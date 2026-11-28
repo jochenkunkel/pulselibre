@@ -13,7 +13,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executor
 
-private data class Day(val pulse: DashboardDaySeries, val steps: DashboardDaySeries, val band: List<DayObservation>)
+private data class Day(val pulse: DashboardDaySeries, val steps: DashboardDaySeries, val band: List<DayObservation>,
+    val sleep: List<SleepStages.Segment> = emptyList(), val activities: List<de.pulselibre.activities.BandSession> = emptyList())
 
 /** #263: heart rate and the step counter of one local day on one shared time axis, read from local data only. */
 internal fun showDayTimeline(activity: MainActivity, worker: Executor) {
@@ -65,12 +66,29 @@ internal fun showDayTimeline(activity: MainActivity, worker: Executor) {
                     FitHistoryReader(activity.applicationContext).read(day.start, maxOf(day.start.plusSeconds(1), minOf(day.end, now.plusSeconds(60))))
                         .points.map { DayObservation(it.receivedAt, it.value.toLong()) }
                 } catch (_: Exception) { emptyList() }
-                Day(reader.read(DashboardMeasurement.PULSE, day, now), reader.read(DashboardMeasurement.STEPS, day, now), band)
+                // #329: sleep stages and band activities as intervals of this day (reported intervals only)
+                val startMs = day.start.toEpochMilli(); val endMs = day.end.toEpochMilli()
+                val (sleep, activities) = try {
+                    CirqaDatabase(activity.applicationContext).use { db ->
+                        val unified = UnifiedMeasurements(db.writableDatabase)
+                        unified.refresh()
+                        val night = SleepStages.of(unified.points(MeasurementOrigin.BAND, SleepStages.METRIC, startMs - SleepStages.MAX_SEGMENT_MS, endMs + 1))
+                        SleepStages.segments(night.events).filter { it.endMs > startMs && it.startMs < endMs } to
+                            de.pulselibre.activities.ActivitiesView.readBandSessions(db.readableDatabase).filter { it.endMs > startMs && it.startMs < endMs }
+                    }
+                } catch (_: Exception) { emptyList<SleepStages.Segment>() to emptyList() }
+                Day(reader.read(DashboardMeasurement.PULSE, day, now), reader.read(DashboardMeasurement.STEPS, day, now), band, sleep, activities)
             } catch (_: Exception) { null }
             activity.runOnUiThread {
                 if (!dialog.isShowing || generation != request || activity.isDestroyed) return@runOnUiThread
                 if (read == null) { summary.text = activity.getString(R.string.day_read_failed); return@runOnUiThread }
                 val (pulse, steps, band) = read
+                val strips = buildList {
+                    if (read.sleep.isNotEmpty()) add(DayTimelineView.Strip(activity.getString(R.string.tl_strip_sleep), read.sleep.map {
+                        DayTimelineView.Segment(Instant.ofEpochMilli(it.startMs), Instant.ofEpochMilli(it.endMs), SleepStages.COLORS[it.code] ?: palette.muted) }))
+                    if (read.activities.isNotEmpty()) add(DayTimelineView.Strip(activity.getString(R.string.tl_strip_activity), read.activities.map {
+                        DayTimelineView.Segment(Instant.ofEpochMilli(it.startMs), Instant.ofEpochMilli(it.endMs), palette.indicator) }))
+                }
                 val allLanes = listOf(
                     // #763: one heart-rate lane, live and band values together
                     DayTimeline.lane(DashboardMeasurement.PULSE, MetricText.title(activity, "Herzfrequenz"), "bpm", TileInsightCalc.merge(pulse.points, band), day, now),
@@ -81,10 +99,10 @@ internal fun showDayTimeline(activity: MainActivity, worker: Executor) {
                 summary.text = description + "\n" + activity.getString(R.string.tl_note_phone) + " " +
                     (if (band.isNotEmpty()) activity.getString(R.string.tl_note_band, bandLaneTitle) + " " else "") +
                     activity.getString(R.string.tl_note_gaps, zone.id)
-                if (lanes.isEmpty()) return@runOnUiThread
+                if (lanes.isEmpty() && strips.isEmpty()) return@runOnUiThread
                 val chart = DayTimelineView(activity, day, lanes, zone,
                     effectiveStepGoal(activity.getSharedPreferences(SpO2DisplaySettings.STORE, android.content.Context.MODE_PRIVATE).getString("step_goal", null), steps.goal), palette.ink, palette.track,
-                    listOf(palette.indicator, palette.accent, palette.muted))
+                    listOf(palette.indicator, palette.accent, palette.muted), strips)
                 chart.contentDescription = description
                 chart.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 chart.onSelect = { _, line -> selected.text = line }
