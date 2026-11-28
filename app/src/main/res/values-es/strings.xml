@@ -1188,6 +1188,8 @@
     <string name="pos_notification_title">PulsLibre graba la traza de posición</string>
     <string name="pos_notification_text">Solo local · finalizar en la app o aquí</string>
     <string name="pos_track_item">%1$s–%2$s · %3$d posiciones</string>
+    <string name="tl_strip_sleep">Fases del sueño (pulsera)</string>
+    <string name="tl_strip_activity">Actividades (pulsera)</string>
     <string name="nav_activities">Actividades</string>
     <string name="act_title">Actividades</string>
     <string name="act_intro">Actividades de la pulsera y rutas del móvil, las más recientes primero. Toca para abrir.</string>
