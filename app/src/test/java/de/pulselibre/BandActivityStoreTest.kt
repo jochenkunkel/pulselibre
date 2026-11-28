@@ -25,4 +25,10 @@ class BandActivityStoreTest {
         assertFalse(BandActivityStore.isActive(null, now, now))
         assertFalse(BandActivityStore.isActive(3, now - BandActivityStore.MAX_AGE_MS - 1, now))
     }
+
+    @Test fun savedActivityIsStoredAsFinished() {
+        assertEquals(BandActivityStore.READY, BandActivityStore.codeToStore("bandActivity=5,activityEnd=save-sent,"))
+        assertEquals(1, BandActivityStore.codeToStore("bandActivity=1,activityEnd=stop-sent,"))
+        assertNull(BandActivityStore.codeToStore("bandActivity=none,activityEnd=no,"))
+    }
 }
