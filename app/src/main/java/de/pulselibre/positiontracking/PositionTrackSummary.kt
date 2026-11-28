@@ -10,6 +10,7 @@ data class PositionTrackSummary(
 ) {
     companion object {
         private const val EARTH_RADIUS_M = 6_371_008.8
+        const val MAX_DISTANCE_ACCURACY_M = 50f
 
         fun haversine(a: PositionPoint, b: PositionPoint): Double {
             val p1 = Math.toRadians(a.latitude); val p2 = Math.toRadians(b.latitude)
@@ -20,7 +21,9 @@ data class PositionTrackSummary(
         }
 
         fun of(sorted: List<PositionPoint>, heartRate: List<Pair<Long, Double>>): PositionTrackSummary {
-            val distance = sorted.zipWithNext { a, b -> haversine(a, b) }.sum()
+            // coarse network fixes (100-400 m on the S10 walk 28.11.2026) zig-zag and inflate the distance
+            val precise = sorted.filter { (it.accuracyMeters ?: 0f) <= MAX_DISTANCE_ACCURACY_M }
+            val distance = precise.zipWithNext { a, b -> haversine(a, b) }.sum()
             val duration = if (sorted.size < 2) 0L else (sorted.last().timeMs - sorted.first().timeMs) / 1000
             val hr = heartRate.map { it.second }
             return PositionTrackSummary(

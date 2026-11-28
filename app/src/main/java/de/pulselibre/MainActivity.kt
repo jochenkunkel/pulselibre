@@ -1219,8 +1219,19 @@ class MainActivity : AppCompatActivity() {
         CirqaDatabase(this).use { db ->
             val unified = UnifiedMeasurements(db.writableDatabase)
             unified.refresh()
-            val rows = unified.seriesRows(setOf("bpm", "heart_rate", "spo2_percent", "spo2"), session.startMs - 60_000L,
-                (session.endMs ?: System.currentTimeMillis()) + 60_000L)
+            val from = session.startMs - 60_000L
+            val to = (session.endMs ?: System.currentTimeMillis()) + 60_000L
+            val metrics = setOf("bpm", "heart_rate", "spo2_percent", "spo2")
+            // #788: the band values of a just-finished activity are in the stored observations before the derived
+            // table has them (S10 walk 28.11.2026: 5475 pulse values stored, none in the export) – read both.
+            val rows = (unified.seriesRows(metrics, from, to) + try {
+                val out = ArrayList<Triple<String, Long, Double>>()
+                db.readableDatabase.rawQuery(
+                    "SELECT metric, measured_at_ms, value FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms >= ? AND measured_at_ms < ?",
+                    arrayOf(from.toString(), to.toString())
+                ).use { c -> while (c.moveToNext()) out.add(Triple(c.getString(0), c.getLong(1), c.getDouble(2))) }
+                out
+            } catch (_: Exception) { emptyList() }).distinctBy { Triple(if (it.first.startsWith("spo2")) "s" else "h", it.second, it.third) }
             mapOf(
                 "heartRateBpm" to rows.filter { it.first == "bpm" || it.first == "heart_rate" }.filter { it.third in 1.0..240.0 }.map { it.second to it.third },
                 "spo2Percent" to rows.filter { it.first == "spo2_percent" || it.first == "spo2" }.filter { it.third in 50.0..100.0 }.map { it.second to it.third }
