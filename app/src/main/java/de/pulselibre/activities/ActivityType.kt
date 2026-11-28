@@ -11,6 +11,19 @@ enum class ActivityType(val label: Int) {
     OTHER(R.string.act_type_other)
 }
 
+/** FIT profile `sport` codes the band writes into its session (#792); unknown or generic codes stay unknown. */
+object FitSportType {
+    fun of(sport: Int?): ActivityType? = when (sport) {
+        1 -> ActivityType.RUNNING
+        2 -> ActivityType.CYCLING
+        5 -> ActivityType.SWIMMING
+        11 -> ActivityType.WALKING
+        17 -> ActivityType.HIKING
+        null, 0, 255 -> null
+        else -> ActivityType.OTHER
+    }
+}
+
 /** The user's own classification; it wins over any suggestion and survives restarts and re-imports. */
 object ActivityTypeStore {
     private const val PREFS = "activity_types"

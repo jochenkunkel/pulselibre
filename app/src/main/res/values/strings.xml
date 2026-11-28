@@ -1208,4 +1208,6 @@
     <string name="dev_group_data">Data, backup and export</string>
     <string name="dev_group_data_info">Export data, create or restore a backup, reset the database. Everything stays on this phone.</string>
     <string name="dev_group_data_open">Open data and backup</string>
+    <string name="ht_m_act_sport">Activity · sport (code)</string>
+    <string name="ht_m_act_sub_sport">Activity · sub-sport (code)</string>
 </resources>

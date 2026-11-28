@@ -68,4 +68,11 @@ class ActivityCatalogTest {
         assertTrue(calm.maxOrNull()!! - calm.minOrNull()!! < 0.15)
         assertTrue(s[60].speedMps > 2.8)
     }
+
+    @Test fun fitSportCodesMapOnlyKnownTypes() {
+        assertEquals(ActivityType.WALKING, FitSportType.of(11))
+        assertEquals(ActivityType.RUNNING, FitSportType.of(1))
+        assertEquals(ActivityType.OTHER, FitSportType.of(10))  // training: not guessed as a specific sport
+        assertNull(FitSportType.of(null)); assertNull(FitSportType.of(0))
+    }
 }

@@ -946,4 +946,15 @@ class FitHistoricalObservationsTest {
         assertEquals(listOf(2.0), severity.map { it.value })
         assertEquals(fitTime((ts + 60).toLong()), severity.single().timestampEpochMillis)
     }
+
+    // #792: session 18/5 sport and 18/6 sub_sport as codes (enum 0xFF = none). Real CIRQA sessions: 10/130.
+    @Test fun sessionSportAndSubSportAreKeptAsCodes() {
+        val ts = 0x10000000 + 600_000
+        val data = byteArrayOf(0x40, 0, 0, 18, 0, 3, 253.toByte(), 4, 0x86.toByte(), 5, 1, 0x00, 6, 1, 0x00) +
+            byteArrayOf(0) + u32(ts) + byteArrayOf(11, 0xFF.toByte())
+        val result = FitHistoricalObservations.decode(fit(data))!!
+        val byMetric = result.observations.associateBy { it.metric }
+        assertEquals(11.0, byMetric.getValue(FitHistoricalObservations.Metric.ACTIVITY_SPORT).value, 0.0)
+        assertFalse(byMetric.containsKey(FitHistoricalObservations.Metric.ACTIVITY_SUB_SPORT))
+    }
 }

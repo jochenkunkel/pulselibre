@@ -8,7 +8,9 @@ data class BandSession(
     val durationSeconds: Double,
     val avgHeartRate: Double? = null,
     val maxHeartRate: Double? = null,
-    val calories: Double? = null
+    val calories: Double? = null,
+    /** FIT `sport` code of the session, when the band wrote one. */
+    val sport: Int? = null
 ) {
     val endMs: Long get() = startMs + (durationSeconds * 1000).toLong()
 }
