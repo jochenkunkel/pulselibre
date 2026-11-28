@@ -50,8 +50,22 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val overview = dashboardOverview(metrics)
         val keys = DashboardLayout.defaultKeys(overview.details.map { it.title })
         val entries = DashboardLayout.resolve(DashboardLayout.decode(displayPrefs.getString(LAYOUT_KEY, null)), keys)
+        addBandActivityBanner()
         if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity) else renderCustom(overview, activity, entries)
         addCustomizeButton(entries)
+    }
+
+    /** #737: while the band reports an unfinished activity it holds its files back; say so above the tiles. */
+    private fun addBandActivityBanner() {
+        val prefs = context.getSharedPreferences(BandActivityStore.PREFS, Context.MODE_PRIVATE)
+        if (!BandActivityStore.isActive(prefs, System.currentTimeMillis())) return
+        addView(label(context.getString(R.string.ov_band_activity_running), 13f, ink, true).apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            tag = "band_activity_banner"
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat(); setColor(palette.card)
+            }
+        }, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
     }
 
     private fun renderDefault(overview: DashboardOverview, activity: StepActivityEstimate) {
@@ -343,6 +357,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private companion object {
         /** Selected sleep night (first report time); kept across the overview's re-renders (#762). */
         @Volatile var selectedSleepNightMs: Long? = null
+        @Volatile var sleepNightsCache: Pair<List<SleepStages.Night>, Long>? = null
+        private const val SLEEP_CACHE_MS = 60_000L
         private const val LAYOUT_KEY = "layout_v1"
         const val INSIGHT_CACHE_MS = 60_000L
         val insightCache = java.util.concurrent.ConcurrentHashMap<String, Pair<TileInsight, Long>>()
@@ -445,7 +461,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         card.content.addView(box, LayoutParams(-1, -2).apply { topMargin = dp(8) })
         fun render(i: TileInsight) {
             box.removeAllViews()
-            if (i.count == 0 && i.fit == null) { box.visibility = View.GONE; return }
+            if (i.count == 0 && i.fit == null && i.bandDay == null) { box.visibility = View.GONE; return }
             val unit = if (measurement.unit.startsWith("Geräteskala")) "" else measurement.unit
             val nf = TileInsightCalc
             val range = when {
@@ -468,6 +484,12 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 if (fit.hourly.count { it != null } >= 2) box.addView(SparkView(context, accent, palette.track).apply {
                     alpha = 0.7f; tag = "tile_fit_spark_${metric.title}"; show(fit.hourly, java.time.LocalTime.now().hour)
                 }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+            }
+            // #329: band daily total of active calories (sum over activity types, midnight reset proven on the S10)
+            i.bandDay?.let { d ->
+                val at = i.bandDayLatestMs?.let { java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(Instant.ofEpochMilli(it)) } ?: "–"
+                box.addView(label(context.getString(R.string.ov_band_active_kcal, nf.format(d.total, ""), at), 11f, muted).apply { tag = "tile_band_day_${metric.title}" },
+                    LayoutParams(-1, -2).apply { topMargin = dp(if (i.count > 0) 8 else 0) })
             }
             i.bands?.let { (hi, mid, lo) ->
                 box.addView(object : View(context) {
@@ -515,10 +537,9 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val box = LinearLayout(context).apply { orientation = VERTICAL; visibility = View.GONE; tag = "sleep_band_stages" }
         content.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val app = context.applicationContext
-        Thread {
-            val nights = try { SleepStages.nights(SleepStages.read(app)) } catch (_: Exception) { emptyList() }
-            post {
-                if (nights.isEmpty()) return@post
+        fun fill(nights: List<SleepStages.Night>) {
+            run {
+                if (nights.isEmpty()) return@run
                 // #762: the headline must not say "no data" while band stages are shown below (no duration is claimed)
                 content.findViewWithTag<TextView>("metric_value")?.text = context.getString(R.string.sleep_band_value)
                 // the selected night survives the frequent re-renders of the overview
@@ -531,7 +552,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     val current = SleepStages.dates(nights[index], zone)?.second ?: java.time.LocalDate.now(zone)
                     android.app.DatePickerDialog(context, { _, y, m, d ->
                         val picked = java.time.LocalDate.of(y, m + 1, d)
-                        val found = nights.indexOfLast { n -> SleepStages.dates(n, zone)?.let { it.second == picked || it.first == picked } == true }
+                        // the picked day is the morning one wakes up on; only without such a night the evening date counts
+                        val found = SleepStages.indexForDay(nights, picked, zone)
                         if (found >= 0) { index = found; show() }
                         else android.widget.Toast.makeText(context, context.getString(R.string.sleep_no_night_on_day), android.widget.Toast.LENGTH_SHORT).show()
                     }, current.year, current.monthValue - 1, current.dayOfMonth).apply {
@@ -541,6 +563,15 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 }
                 box.visibility = View.VISIBLE
             }
+        }
+        // #737 flicker: the overview re-renders every 5 s; reading the nights each time hid the card for a moment.
+        // Show the last known nights at once; re-read them in the background at most once a minute.
+        val cached = sleepNightsCache
+        cached?.let { fill(it.first) }
+        if (cached == null || System.currentTimeMillis() - cached.second >= SLEEP_CACHE_MS) Thread {
+            val nights = try { SleepStages.nights(SleepStages.read(app)) } catch (_: Exception) { emptyList() }
+            sleepNightsCache = nights to System.currentTimeMillis()
+            if (nights != cached?.first) post { if (isAttachedToWindow) fill(nights) }
         }.start()
     }
 
@@ -558,6 +589,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         fun step(symbol: String, cd: Int, target: Int, tagName: String) = label(symbol, 20f, if (target in nights.indices) palette.accent else muted, true).apply {
             gravity = Gravity.CENTER; minWidth = dp(48); minHeight = dp(48); tag = tagName
             isEnabled = target in nights.indices; isClickable = isEnabled; isFocusable = isEnabled
+            alpha = if (isEnabled) 1f else 0.25f // no further night in this direction
             contentDescription = context.getString(cd)
             setOnClickListener { if (target in nights.indices) select(target) }
         }

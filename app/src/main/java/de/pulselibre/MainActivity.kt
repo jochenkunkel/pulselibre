@@ -22,6 +22,10 @@ import androidx.core.app.ActivityCompat
 class MainActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(AppLanguageSettings.wrap(newBase))
     private val handler = Handler(Looper.getMainLooper())
+    private companion object {
+        const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
+        const val RECORDING_SETTLE_MS = 1_500L
+    }
     /** One long-lived helper for the 1-second change poll instead of opening/closing the database every second (#114). */
     private val pollDatabase by lazy { CirqaDatabase(applicationContext) }
     private var dashboardRefresh: (() -> Unit)? = null
@@ -29,6 +33,13 @@ class MainActivity : AppCompatActivity() {
     private var cirqaLink = CirqaLinkStatus.Result(CirqaLinkStatus.Kind.UNAVAILABLE, false, "")
     private var historyRefresh: (() -> Unit)? = null
     private var refreshDailyFreshness: (() -> Unit)? = null
+    private var refreshBandActivity: (() -> Unit)? = null
+    private var refreshPositionTrack: (() -> Unit)? = null
+    private var positionTrackTick = 0
+    private var exportTrackId: Long? = null
+    private val exportTrack = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/geo+json")
+    ) { uri -> uri?.let { writeTrackExport(it) } }
     private var deviceOverviewRef: DeviceOverviewView? = null
     /** Re-reads the profile into the overview card; also needed after saving via the header settings button. */
     private var refreshBodyCardRef: (() -> Unit)? = null
@@ -86,6 +97,7 @@ class MainActivity : AppCompatActivity() {
             if (!dashboardPolling || destroyed) return
             connectionIndicatorRefresh?.invoke()
             recorderRefresh?.invoke()
+            if (positionTrackTick++ % 5 == 0) refreshPositionTrack?.invoke()
             if ((dashboardVisible || historyVisible) && !pollInFlight) {
                 pollInFlight = true
                 dashboardWorker.execute {
@@ -161,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         startDashboardPolling()
         connectionIndicatorRefresh?.invoke()
+        syncPositionTrackWithBand(); refreshPositionTrack?.invoke()
         if (::adapter.isInitialized && ::status.isInitialized && !adapter.isEnabled) {
             status.text = getString(R.string.main_bt_off)
         }
@@ -712,6 +725,11 @@ class MainActivity : AppCompatActivity() {
                 historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
                 return@actionButton
             }
+            // A second press while a manual download runs (or pauses the recording) must not abort it.
+            if (manualHistoricalSyncActive) {
+                android.widget.Toast.makeText(this@MainActivity, getString(R.string.main_hist_running), android.widget.Toast.LENGTH_SHORT).show()
+                return@actionButton
+            }
             if (!ensureSyncPermissions()) return@actionButton
             if (scanning) stopScan()
             androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
@@ -726,6 +744,7 @@ class MainActivity : AppCompatActivity() {
                         historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
                         return@setPositiveButton
                     }
+                    if (manualHistoricalSyncActive) return@setPositiveButton
                     manualHistoricalSyncActive = true
                     historicalSyncStatus.text = getString(R.string.main_hist_running)
                     syncProgress.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
@@ -767,6 +786,53 @@ class MainActivity : AppCompatActivity() {
         }
         refreshDailyFreshness?.invoke()
         deviceView(historicalSyncStatus, 4)
+        // #737: activity state from the last download, with Connect's "end and save" behind a confirmation.
+        val bandActivityText = text(getString(R.string.band_activity_running), 14f, ink, true).apply {
+            setPadding(dp(16), dp(12), dp(16), dp(4))
+            tag = "band_activity_state"
+        }
+        val endActivityButton = actionButton(getString(R.string.band_activity_end_button), true, PlIcon.HISTORY) {
+            if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive) || manualHistoricalSyncActive) {
+                historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
+                return@actionButton
+            }
+            if (!ensureSyncPermissions()) return@actionButton
+            if (scanning) stopScan()
+            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.band_activity_end_title)
+                .setMessage(R.string.band_activity_end_message)
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.band_activity_end_ok) { _, _ ->
+                    if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) return@setPositiveButton
+                    manualHistoricalSyncActive = true
+                    historicalSyncStatus.text = getString(R.string.band_activity_ending)
+                    syncProgress.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
+                    val prefs = getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE)
+                    prefs.edit().putLong("last_attempt", System.currentTimeMillis()).commit()
+                    deviceMetadataProbe?.close()
+                    deviceMetadataProbe = null
+                    runHistoricalDownload(progress = { progress -> if (!destroyed) syncProgress.show(progress) }, endActivity = true) { message ->
+                        runOnUiThread {
+                            manualHistoricalSyncActive = false
+                            recordHistoricalSyncResult(prefs, message)
+                            if (!destroyed) {
+                                historicalSyncStatus.text = SyncReportSummary.display(Strings.of(this@MainActivity), SyncReportStore.forStorage(message))
+                                syncProgress.show(HistorySyncProgress.fromReport(message))
+                                historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
+                            }
+                        }
+                    }
+                }
+                .show()
+        }
+        deviceView(bandActivityText, 4)
+        deviceView(endActivityButton, 4)
+        refreshBandActivity = {
+            val active = BandActivityStore.isActive(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), System.currentTimeMillis())
+            bandActivityText.visibility = if (active) android.view.View.VISIBLE else android.view.View.GONE
+            endActivityButton.visibility = bandActivityText.visibility
+        }
+        refreshBandActivity?.invoke()
         cirqaCard = text("CIRQA Smart Band", 15f, ink, true).apply {
             setPadding(dp(16), dp(16), dp(16), dp(16))
             background = rounded(palette.card)
@@ -825,6 +891,7 @@ class MainActivity : AppCompatActivity() {
         recorderRow.addView(playButton, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
         recorderRow.addView(stopButton, LinearLayout.LayoutParams(0, -2, 1f))
         deviceView(recorderRow, 12)
+        addPositionTrackSection(::deviceView, ::text, ::actionButton)
         var shownRecorderRunning: Boolean? = null
         recorderRefresh = refresh@{
             val running = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
@@ -983,7 +1050,9 @@ class MainActivity : AppCompatActivity() {
                 if (Build.VERSION.SDK_INT >= 31) Manifest.permission.BLUETOOTH_CONNECT
                 else Manifest.permission.ACCESS_FINE_LOCATION
             ) != PackageManager.PERMISSION_GRANTED ||
-            !::adapter.isInitialized || !adapter.isEnabled || CirqaBleSessionGate.isBusy()
+            !::adapter.isInitialized || !adapter.isEnabled ||
+            // a running recording is paused for the download (see pauseRecordingForSync); any other session blocks
+            (CirqaBleSessionGate.isBusy() && !AutoStartRecording.isServiceAlive(this))
         ) return
         val prefs = getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE)
         val now = System.currentTimeMillis()
@@ -1022,19 +1091,218 @@ class MainActivity : AppCompatActivity() {
     private fun runHistoricalDownload(
         progress: (HistorySyncProgress) -> Unit,
         attempt: Int = 1,
+        endActivity: Boolean = false,
+        recordingPaused: Boolean = false,
         onResult: (String) -> Unit
     ) {
+        pauseRecordingForSync(recordingPaused, onBusy = {
+            onResult("CIRQA historical sync: terminal=failed,reason=recording-busy")
+        }) { paused ->
         val probe = CirqaMlHandshakeProbe(this, adapter)
         historicalDownloadProbe?.close()
         historicalDownloadProbe = probe
-        probe.startHistoricalDownload(userConfirmed = true, progress = progress) { message ->
-            if (HistorySyncRetryPolicy.shouldRetry(message, attempt)) {
+        syncLog("download start attempt=$attempt endActivity=$endActivity recordingPaused=$paused")
+        probe.startHistoricalDownload(userConfirmed = true, progress = progress, endActivity = endActivity) { message ->
+            syncLog("download result attempt=$attempt " + SyncLogLine.of(message))
+            BandActivityStore.record(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), message, System.currentTimeMillis())
+            runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand() } }
+            val delay = HistorySyncRetryPolicy.delayFor(message, attempt)
+            // A quick retry (8 s) keeps the recording paused; before a long wait or at the end it runs again.
+            val keepPaused = delay != null && delay <= HistorySyncRetryPolicy.DELAY_MS
+            syncLog("retry delayMs=$delay keepPaused=$keepPaused")
+            if (paused && !keepPaused) runOnUiThread { restartRecordingAfterSync() }
+            if (delay != null) {
+                // the waiting report is shown meanwhile, so a busy band does not look like a hang
+                if (delay > HistorySyncRetryPolicy.DELAY_MS) onResult(message)
                 handler.postDelayed({
-                    if (destroyed) onResult(message) else runHistoricalDownload(progress, attempt + 1, onResult)
-                }, HistorySyncRetryPolicy.DELAY_MS)
+                    if (destroyed) { onResult(message); if (paused && keepPaused) restartRecordingAfterSync() }
+                    else runHistoricalDownload(progress, attempt + 1, endActivity = endActivity, recordingPaused = paused && keepPaused, onResult = onResult)
+                }, delay)
             } else {
                 onResult(message)
             }
+        }
+        }
+    }
+
+    /**
+     * The recording service and a history download cannot share the band (one BLE session). If the recording runs, it is
+     * stopped, the download runs once the session is free, and the caller starts it again afterwards; [block] learns
+     * whether the recording was paused.
+     */
+    /** #788: position track of the activity running on the band (own location service, export as GeoJSON). */
+    private fun addPositionTrackSection(
+        deviceView: (android.view.View, Int) -> Unit,
+        label: (String, Float, Int, Boolean) -> TextView,
+        actionButton: (String, Boolean, PlIcon?, () -> Unit) -> android.view.View
+    ) {
+        val palette = AppPalette.of(this)
+        val heading = label(getString(R.string.pos_heading), 17f, palette.ink, true)
+        deviceView(heading, 16)
+        val state = label("", 13f, palette.ink, true)
+        deviceView(state, 4)
+        val export = actionButton(getString(R.string.pos_export), false, null) {
+            // one GeoJSON per band activity: pick the activity by its start/end time
+            val tracks = try {
+                de.pulselibre.positiontracking.PositionTrackStore(this).use { st ->
+                    st.sessions().filter { it.endMs != null }.map { it to st.pointCount(it.id) }
+                }
+            } catch (_: Exception) { emptyList() }
+            if (tracks.isEmpty()) {
+                android.widget.Toast.makeText(this, getString(R.string.pos_export_none), android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                val zone = java.time.ZoneId.systemDefault()
+                val day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
+                val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
+                val labels = tracks.map { (t, n) ->
+                    getString(R.string.pos_track_item, day.format(java.time.Instant.ofEpochMilli(t.startMs)),
+                        time.format(java.time.Instant.ofEpochMilli(t.endMs ?: t.startMs)), n)
+                }.toTypedArray()
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle(R.string.pos_export)
+                    .setItems(labels) { _, which ->
+                        val t = tracks[which].first
+                        exportTrackId = t.id
+                        exportTrack.launch("pulslibre_spur_" + java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm")
+                            .withZone(zone).format(java.time.Instant.ofEpochMilli(t.startMs)) + ".geojson")
+                    }
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .show()
+            }
+        }
+        deviceView(export, 12)
+        refreshPositionTrack = {
+            val enabled = de.pulselibre.positiontracking.PositionTracking.isEnabled(this)
+            val active = de.pulselibre.positiontracking.PositionTracking.activeSession(this)
+            val v = if (enabled) android.view.View.VISIBLE else android.view.View.GONE
+            heading.visibility = v; state.visibility = v; export.visibility = v
+            state.text = when {
+                active != null -> {
+                    val n = try { de.pulselibre.positiontracking.PositionTrackStore(this).use { it.pointCount(active) } } catch (_: Exception) { 0 }
+                    getString(R.string.pos_state_on, n)
+                }
+                !hasLocationPermission() -> getString(R.string.pos_permission_denied)
+                else -> getString(R.string.pos_state_off)
+            }
+        }
+        refreshPositionTrack?.invoke()
+    }
+
+    /** #788: follow the band – track while it reports an unfinished activity, stop once it is saved or gone. */
+    private fun syncPositionTrackWithBand() {
+        if (!de.pulselibre.positiontracking.PositionTracking.isEnabled(this)) { stopPositionTrack(); return }
+        val active = BandActivityStore.isActive(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), System.currentTimeMillis())
+        val tracking = de.pulselibre.positiontracking.PositionTracking.activeSession(this) != null
+        if (active && !tracking) {
+            if (hasLocationPermission()) startPositionTrack()
+            else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 13)
+        } else if (!active && tracking) stopPositionTrack()
+    }
+
+    private fun hasLocationPermission() =
+        ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun startPositionTrack() {
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(this,
+                Intent(this, de.pulselibre.positiontracking.PositionTrackingService::class.java)
+                    .setAction(de.pulselibre.positiontracking.PositionTrackingService.ACTION_START))
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(this, getString(R.string.pos_start_failed), android.widget.Toast.LENGTH_LONG).show()
+        }
+        handler.postDelayed({ refreshPositionTrack?.invoke() }, 1000L)
+    }
+
+    private fun stopPositionTrack() {
+        if (de.pulselibre.positiontracking.PositionTracking.activeSession(this) == null) return
+        try {
+            startService(Intent(this, de.pulselibre.positiontracking.PositionTrackingService::class.java)
+                .setAction(de.pulselibre.positiontracking.PositionTrackingService.ACTION_STOP))
+        } catch (_: Exception) {}
+        handler.postDelayed({ refreshPositionTrack?.invoke() }, 1000L)
+    }
+
+    /** Heart rate and SpO₂ (live and band) during the track; read-only, an unreadable store just exports without them. */
+    private fun trackHealth(session: de.pulselibre.positiontracking.PositionSession): Map<String, List<Pair<Long, Double>>> = try {
+        CirqaDatabase(this).use { db ->
+            val unified = UnifiedMeasurements(db.writableDatabase)
+            unified.refresh()
+            val from = session.startMs - 60_000L
+            val to = (session.endMs ?: System.currentTimeMillis()) + 60_000L
+            val metrics = setOf("bpm", "heart_rate", "spo2_percent", "spo2")
+            // #788: the band values of a just-finished activity are in the stored observations before the derived
+            // table has them (S10 walk 28.11.2026: 5475 pulse values stored, none in the export) – read both.
+            val rows = (unified.seriesRows(metrics, from, to) + try {
+                val out = ArrayList<Triple<String, Long, Double>>()
+                db.readableDatabase.rawQuery(
+                    "SELECT metric, measured_at_ms, value FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms >= ? AND measured_at_ms < ?",
+                    arrayOf(from.toString(), to.toString())
+                ).use { c -> while (c.moveToNext()) out.add(Triple(c.getString(0), c.getLong(1), c.getDouble(2))) }
+                out
+            } catch (_: Exception) { emptyList() }).distinctBy { Triple(if (it.first.startsWith("spo2")) "s" else "h", it.second, it.third) }
+            mapOf(
+                "heartRateBpm" to rows.filter { it.first == "bpm" || it.first == "heart_rate" }.filter { it.third in 1.0..240.0 }.map { it.second to it.third },
+                "spo2Percent" to rows.filter { it.first == "spo2_percent" || it.first == "spo2" }.filter { it.third in 50.0..100.0 }.map { it.second to it.third }
+            ).mapValues { (_, v) -> v.sortedBy { it.first } }.filterValues { it.isNotEmpty() }
+        }
+    } catch (_: Exception) { emptyMap() }
+
+    private fun writeTrackExport(uri: android.net.Uri) {
+        val id = exportTrackId ?: return
+        Thread {
+            val ok = try {
+                val (session, points) = de.pulselibre.positiontracking.PositionTrackStore(this).use { store ->
+                    store.sessions().first { it.id == id } to store.points(id)
+                }
+                val json = de.pulselibre.positiontracking.PositionGeoJson.export(session, points, trackHealth(session))
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) } != null
+            } catch (_: Exception) { false }
+            runOnUiThread {
+                android.widget.Toast.makeText(this, getString(if (ok) R.string.pos_export_done else R.string.pos_export_failed), android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun pauseRecordingForSync(alreadyPaused: Boolean, onBusy: () -> Unit, block: (paused: Boolean) -> Unit) {
+        if (alreadyPaused) { block(true); return }
+        if (!AutoStartRecording.isServiceAlive(this)) { syncLog("pause: recording not running"); block(false); return }
+        syncLog("pause: stopping recording")
+        try {
+            startService(Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_STOP))
+        } catch (_: Exception) { block(false); return }
+        historicalSyncStatusView?.text = getString(R.string.main_hist_recording_paused)
+        val deadline = android.os.SystemClock.elapsedRealtime() + RECORDING_PAUSE_TIMEOUT_MS
+        fun poll() {
+            val free = !CirqaBleSessionGate.isBusy() && !AutoStartRecording.isServiceAlive(this)
+            if (free) {
+                syncLog("pause: session free")
+                // short pause so the band sees the recording link closed before the sync connects
+                handler.postDelayed({ block(true) }, RECORDING_SETTLE_MS)
+            } else if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                // #791: never open a second BLE session next to a recording that did not let go of the band
+                syncLog("pause: timeout, gateBusy=${CirqaBleSessionGate.isBusy()}")
+                restartRecordingAfterSync()
+                onBusy()
+            } else handler.postDelayed({ poll() }, 500L)
+        }
+        poll()
+    }
+
+    /** #791: pause/download/restart steps in the local log (exportable diagnostics), never logcat. */
+    private fun syncLog(step: String) {
+        try { CirqaLocalLog(this).append("sync_step", mapOf("step" to step)) } catch (_: Exception) {}
+    }
+
+    private fun restartRecordingAfterSync() {
+        val alive = AutoStartRecording.isServiceAlive(this)
+        syncLog("restart recording: alreadyRunning=$alive")
+        if (alive) return
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(this,
+                Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(this, getString(R.string.main_rec_autostart_failed), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1133,6 +1401,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 13) {
+            // #788: coarse-only ("ungefähr") is accepted as well; the track then holds coarse positions.
+            val any = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            if (any) syncPositionTrackWithBand()
+            else if (!any) android.widget.Toast.makeText(this, getString(R.string.pos_permission_denied), android.widget.Toast.LENGTH_LONG).show()
+            refreshPositionTrack?.invoke()
+        }
         if (requestCode == 11) {
             val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             if (!granted && ::output.isInitialized) {
