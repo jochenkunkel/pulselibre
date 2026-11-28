@@ -16,7 +16,7 @@ object FitHistoricalObservations {
     private const val MIN_ABSOLUTE_FIT_TIME = 0x1000_0000L
     private const val INVALID_FIT_TIME = 0xffff_ffffL
     const val MAX_OBSERVATIONS = 50_000
-    const val DECODER_VERSION = "9"
+    const val DECODER_VERSION = "10"
     /** Review candidates evolve independently from the trusted observation decoder. */
     const val REVIEW_CANDIDATE_DECODER_VERSION = "3"
     const val PROFILE_VERSION = "21.222.0"
@@ -64,11 +64,14 @@ object FitHistoricalObservations {
         ACTIVE_TIME("s"),
         MODERATE_ACTIVITY_MINUTES("min"),
         VIGOROUS_ACTIVITY_MINUTES("min"),
-        /** #150: activity summary `session` 18/16, 18/17 (uint8 bpm), 18/11 (uint16 kcal), 18/7 (uint32, scale 1000, s). Time = session end (253). */
+        /** #150: activity summary `session` 18/16, 18/17 (uint8 bpm), 18/11 (uint16 kcal), 18/7 (uint32, scale 1000, s). Time = 253, which the CIRQA writes equal to start_time (2) – checked on 45 originals, 28.11.2026. */
         ACTIVITY_AVG_HEART_RATE("bpm"),
         ACTIVITY_MAX_HEART_RATE("bpm"),
         ACTIVITY_CALORIES("kcal"),
         ACTIVITY_DURATION("s"),
+        /** #792: session 18/5 sport and 18/6 sub_sport (profile enums, codes as written by the band). */
+        ACTIVITY_SPORT("profile_code"),
+        ACTIVITY_SUB_SPORT("profile_code"),
         /** #150: sleep_disruption_severity_period 470/0 and overnight 471/0 – profile enum sleep_disruption_severity (code). */
         SLEEP_DISRUPTION_SEVERITY("profile_code"),
         SLEEP_DISRUPTION_OVERNIGHT_SEVERITY("profile_code"),
@@ -94,6 +97,8 @@ object FitHistoricalObservations {
         ProfileScalar(18, 17, "session_max_heart_rate", 0x02, 1.0, Metric.ACTIVITY_MAX_HEART_RATE),
         ProfileScalar(18, 11, "session_total_calories", 0x84, 1.0, Metric.ACTIVITY_CALORIES),
         ProfileScalar(18, 7, "session_total_elapsed_time", 0x86, 1000.0, Metric.ACTIVITY_DURATION),
+        ProfileScalar(18, 5, "session_sport", 0x00, 1.0, Metric.ACTIVITY_SPORT),
+        ProfileScalar(18, 6, "session_sub_sport", 0x00, 1.0, Metric.ACTIVITY_SUB_SPORT),
         ProfileScalar(470, 0, "sleep_disruption_severity", 0x00, 1.0, Metric.SLEEP_DISRUPTION_SEVERITY),
         ProfileScalar(471, 0, "sleep_disruption_overnight_severity", 0x00, 1.0, Metric.SLEEP_DISRUPTION_OVERNIGHT_SEVERITY)
     )

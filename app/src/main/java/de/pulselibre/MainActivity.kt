@@ -35,6 +35,8 @@ class MainActivity : AppCompatActivity() {
     private var refreshDailyFreshness: (() -> Unit)? = null
     private var refreshBandActivity: (() -> Unit)? = null
     private var refreshPositionTrack: (() -> Unit)? = null
+    private var activitiesRefresh: (() -> Unit)? = null
+    private var activitiesRelease: (() -> Unit)? = null
     private var positionTrackTick = 0
     private var exportTrackId: Long? = null
     private val exportTrack = registerForActivityResult(
@@ -406,15 +408,47 @@ class MainActivity : AppCompatActivity() {
         val historyViews = mutableListOf<android.view.View>()
         val deviceViews = mutableListOf<android.view.View>()
         val analysisViews = mutableListOf<android.view.View>()
+        val activityViews = mutableListOf<android.view.View>()
+        val deviceGroupBodies = mutableListOf<LinearLayout>()
         fun overviewView(view: android.view.View, margin: Int = 12) {
             root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
             overview.add(view)
         }
+        // #792: device tab in collapsible groups; while a group is open for building, views go into its body
+        var deviceGroupBody: LinearLayout? = null
         fun deviceView(view: android.view.View, margin: Int = 12) {
-            root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
+            (deviceGroupBody ?: root).addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
             deviceViews.add(view)
             view.visibility = android.view.View.GONE
         }
+        val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
+        fun beginDeviceGroup(key: String, title: String, openByDefault: Boolean) {
+            deviceGroupBody = null
+            val open = groupPrefs.getBoolean(key, openByDefault)
+            val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "device_group_body_$key" }
+            val header = TextView(this).apply {
+                text = (if (open) "−  " else "+  ") + title
+                textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(palette.ink)
+                minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
+                isFocusable = true; isClickable = true; tag = "device_group_$key"
+                contentDescription = title
+                androidx.core.view.ViewCompat.setStateDescription(this, getString(if (open) R.string.dev_group_open else R.string.dev_group_closed))
+            }
+            header.setOnClickListener {
+                val nowOpen = body.visibility != android.view.View.VISIBLE
+                body.visibility = if (nowOpen) android.view.View.VISIBLE else android.view.View.GONE
+                header.text = (if (nowOpen) "−  " else "+  ") + title
+                androidx.core.view.ViewCompat.setStateDescription(header, getString(if (nowOpen) R.string.dev_group_open else R.string.dev_group_closed))
+                groupPrefs.edit().putBoolean(key, nowOpen).apply()
+            }
+            body.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
+            deviceView(header, 0)
+            root.addView(body, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            deviceGroupBody = body
+            // the body itself follows the tab; its own open/closed state is kept separately
+            deviceGroupBodies.add(body)
+        }
+        fun endDeviceGroup() { deviceGroupBody = null }
         fun analysisView(view: android.view.View, margin: Int = 12) {
             root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
             analysisViews.add(view)
@@ -630,6 +664,13 @@ class MainActivity : AppCompatActivity() {
         lateinit var analysenView: AnalysenView
         analysenView = AnalysenView(this, goHistory = { selectMainTab(1) }, reveal = { y -> scroll.post { scroll.smoothScrollTo(0, analysenView.top + y) } })
         analysisView(analysenView, 12)
+        // #792: main tab "Aktivitäten"; loads only when shown
+        val activitiesView = de.pulselibre.activities.ActivitiesView(this)
+        root.addView(activitiesView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        activitiesView.visibility = android.view.View.GONE
+        activityViews.add(activitiesView)
+        activitiesRefresh = { activitiesView.refresh() }
+        activitiesRelease = { activitiesView.releaseMaps() }
         val deviceHeading = text(getString(R.string.main_device_heading), 22f, ink, true)
         deviceView(deviceHeading)
         val debugDeviceViews = mutableListOf<android.view.View>()
@@ -697,6 +738,7 @@ class MainActivity : AppCompatActivity() {
         })
         // Modern device overview FIRST (connection, battery, facts); the technical download block follows (#159, #172).
         val deviceOverview = DeviceOverviewView(this)
+        beginDeviceGroup("band", getString(R.string.dev_group_band), true)
         deviceView(deviceOverview, 8)
         deviceOverviewRef = deviceOverview
         // #204 phase B: discreet hint for not-yet-decoded FIT fields (only when the stored inventory has entries).
@@ -715,7 +757,7 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
         unknownFieldsView.onStatusChanged = { refreshUnknownFields() }
-        deviceView(text(getString(R.string.main_hist_heading), 17f, ink, true), 16)
+        beginDeviceGroup("history", getString(R.string.main_hist_heading), true)
         deviceView(text(
             getString(R.string.main_hist_info),
             13f, muted
@@ -851,6 +893,7 @@ class MainActivity : AppCompatActivity() {
             recorderState.compoundDrawablePadding = dp(10)
         }
         setRecorderState(getString(R.string.main_rec_off), PlIcon.RECORD_STOP)
+        beginDeviceGroup("recording", getString(R.string.dev_group_recording), true)
         deviceView(recorderState, 8)
         val recorderRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val playButton = actionButton(getString(R.string.main_rec_start), true, PlIcon.RECORD_START) { /* Click handler installed below. */ }
@@ -891,7 +934,15 @@ class MainActivity : AppCompatActivity() {
         recorderRow.addView(playButton, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
         recorderRow.addView(stopButton, LinearLayout.LayoutParams(0, -2, 1f))
         deviceView(recorderRow, 12)
+        beginDeviceGroup("position", getString(R.string.pos_heading), false)
         addPositionTrackSection(::deviceView, ::text, ::actionButton)
+        // #792: the former main tab "Daten" (export, backup, restore, reset) lives here now
+        beginDeviceGroup("data", getString(R.string.dev_group_data), false)
+        deviceView(text(getString(R.string.dev_group_data_info), 13f, muted), 4)
+        deviceView(actionButton(getString(R.string.dev_group_data_open), true, PlIcon.DATA) {
+            startActivity(Intent(this, ExportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }, 12)
+        endDeviceGroup()
         var shownRecorderRunning: Boolean? = null
         recorderRefresh = refresh@{
             val running = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
@@ -934,6 +985,13 @@ class MainActivity : AppCompatActivity() {
             overview.forEach { it.visibility = if (index == 0) android.view.View.VISIBLE else android.view.View.GONE }
             historyViews.forEach { it.visibility = if (index == 1) android.view.View.VISIBLE else android.view.View.GONE }
             analysisViews.forEach { it.visibility = if (index == MainNavigationView.ANALYSEN) android.view.View.VISIBLE else android.view.View.GONE }
+            activityViews.forEach { it.visibility = if (index == MainNavigationView.ACTIVITIES) android.view.View.VISIBLE else android.view.View.GONE }
+            if (index == MainNavigationView.ACTIVITIES) activitiesRefresh?.invoke() else activitiesRelease?.invoke()
+            deviceGroupBodies.forEach { body ->
+                val key = (body.tag as String).removePrefix("device_group_body_")
+                val open = groupPrefs.getBoolean(key, key in setOf("band", "history", "recording"))
+                body.visibility = if (index == 2 && open) android.view.View.VISIBLE else android.view.View.GONE
+            }
             deviceViews.forEach {
                 val shown = index == 2 && (debugDevicesVisible || it !in debugDeviceViews)
                 if (it is TabAwareVisibility) it.tabShown = shown
@@ -945,6 +1003,7 @@ class MainActivity : AppCompatActivity() {
                 historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
             }
             if (index == 2) recorderRefresh?.invoke()
+            refreshPositionTrack?.invoke()
             if (index == 2) refreshUnknownFields()
             if (index == 2) maybeProbeDeviceMetadata()
             connectionIndicatorRefresh?.invoke()
@@ -1138,7 +1197,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         val palette = AppPalette.of(this)
         val heading = label(getString(R.string.pos_heading), 17f, palette.ink, true)
-        deviceView(heading, 16)
+        // #792: the group header carries the title; the label stays only for visibility bookkeeping
         val state = label("", 13f, palette.ink, true)
         deviceView(state, 4)
         val export = actionButton(getString(R.string.pos_export), false, null) {
@@ -1174,7 +1233,8 @@ class MainActivity : AppCompatActivity() {
         refreshPositionTrack = {
             val enabled = de.pulselibre.positiontracking.PositionTracking.isEnabled(this)
             val active = de.pulselibre.positiontracking.PositionTracking.activeSession(this)
-            val v = if (enabled) android.view.View.VISIBLE else android.view.View.GONE
+            // only on the device tab: the periodic refresh must not show it on other tabs (#792)
+            val v = if (enabled && selectedMainTab == 2) android.view.View.VISIBLE else android.view.View.GONE
             heading.visibility = v; state.visibility = v; export.visibility = v
             state.text = when {
                 active != null -> {
