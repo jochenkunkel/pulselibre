@@ -12,11 +12,30 @@ object TrackSpeeds {
     fun precise(points: List<PositionPoint>): List<PositionPoint> = points.sortedBy { it.timeMs }
         .filter { (it.accuracyMeters ?: 0f) <= PositionTrackSummary.MAX_DISTANCE_ACCURACY_M }
 
+    /** Window for the colour speed: GPS jitter at 5-s fixes makes single segments flicker between slow and fast. */
+    const val SMOOTH_WINDOW_MS = 30_000L
+
     fun segments(points: List<PositionPoint>): List<TrackSegment> = precise(points).zipWithNext().mapNotNull { (a, b) ->
         val dt = (b.timeMs - a.timeMs) / 1000.0
         if (dt <= 0 || dt > 60) return@mapNotNull null
         val v = PositionTrackSummary.haversine(a, b) / dt
         if (v > MAX_PLAUSIBLE_MPS) null else TrackSegment(a, b, v)
+    }
+
+    /** Each segment gets distance/time over the segments within ±[SMOOTH_WINDOW_MS]/2 of it (no invented values). */
+    fun smoothed(points: List<PositionPoint>): List<TrackSegment> {
+        val raw = segments(points)
+        if (raw.isEmpty()) return raw
+        val half = SMOOTH_WINDOW_MS / 2
+        var lo = 0; var hi = 0; var dist = 0.0; var time = 0.0
+        fun d(s: TrackSegment) = s.speedMps * (s.to.timeMs - s.from.timeMs) / 1000.0
+        fun t(s: TrackSegment) = (s.to.timeMs - s.from.timeMs) / 1000.0
+        return raw.map { seg ->
+            val mid = (seg.from.timeMs + seg.to.timeMs) / 2
+            while (hi < raw.size && raw[hi].from.timeMs <= mid + half) { dist += d(raw[hi]); time += t(raw[hi]); hi++ }
+            while (lo < hi && raw[lo].to.timeMs < mid - half) { dist -= d(raw[lo]); time -= t(raw[lo]); lo++ }
+            seg.copy(speedMps = if (time > 0) dist / time else seg.speedMps)
+        }
     }
 
     /** Colour scale bounds: 5th..95th percentile so single outliers do not flatten the colours; null = single colour. */

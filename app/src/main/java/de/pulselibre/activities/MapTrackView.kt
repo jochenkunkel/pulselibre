@@ -63,7 +63,7 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>) : 
     }
 
     private fun addTrack(m: org.maplibre.android.maps.MapLibreMap, style: Style) {
-        val segments = TrackSpeeds.segments(points)
+        val segments = TrackSpeeds.smoothed(points)
         val scale = TrackSpeeds.scale(segments)
         val pts = TrackSpeeds.precise(points).ifEmpty { points.sortedBy { it.timeMs } }
         if (pts.size < 2) return
@@ -75,13 +75,14 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>) : 
         style.addLayer(LineLayer("pl-track-line", "pl-track").withProperties(
             PropertyFactory.lineColor(Expression.get("color")), PropertyFactory.lineWidth(5f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)))
-        val ends = listOf(
-            Feature.fromGeometry(p(pts.first())).apply { addStringProperty("color", "#2EBD59") },
-            Feature.fromGeometry(p(pts.last())).apply { addStringProperty("color", "#111111") })
-        style.addSource(GeoJsonSource("pl-ends", FeatureCollection.fromFeatures(ends)))
-        style.addLayer(CircleLayer("pl-ends-dot", "pl-ends").withProperties(
-            PropertyFactory.circleRadius(7f), PropertyFactory.circleColor(Expression.get("color")),
-            PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(2.5f)))
+        fun marker(id: String, at: PositionPoint, fill: String, ring: String) {
+            style.addSource(GeoJsonSource("pl-$id", Feature.fromGeometry(p(at))))
+            style.addLayer(CircleLayer("pl-$id-dot", "pl-$id").withProperties(
+                PropertyFactory.circleRadius(8f), PropertyFactory.circleColor(fill),
+                PropertyFactory.circleStrokeColor(ring), PropertyFactory.circleStrokeWidth(3f)))
+        }
+        marker("finish", pts.last(), "#111111", "#FFFFFF")
+        marker("start", pts.first(), "#2EBD59", "#FFFFFF")
         val bounds = LatLngBounds.Builder().includes(pts.map { LatLng(it.latitude, it.longitude) }).build()
         m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (28 * density).toInt()))
     }
