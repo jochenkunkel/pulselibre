@@ -25,7 +25,13 @@ class CirqaDatabase(private val contextRef: Context) :
         val truncated: Boolean
     )
 
-    init { SqliteOpen.skipLocale(this) }
+    init {
+        SqliteOpen.skipLocale(this)
+        // S10 28.11.2026: the one-time FIT re-decode after an update held write locks; every new helper on the main
+        // thread then waited in "PRAGMA journal_mode" (SQLITE_BUSY) until Android reported an ANR. With WAL, opening
+        // and reading never wait for a writer; writers still serialize. Backups use VACUUM INTO (consistent snapshot).
+        setWriteAheadLoggingEnabled(true)
+    }
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -1771,8 +1777,12 @@ class CirqaDatabase(private val contextRef: Context) :
         try {
             val mainCopy = java.io.File(directory, "main.db")
             val legacyCopy = java.io.File(directory, "legacy.db")
-            writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(mainCopy.absolutePath))
-            LocalReadingStore(contextRef).use { it.writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(legacyCopy.absolutePath)) }
+            // #792 follow-up: wait briefly when the live recorder holds a lock instead of failing the backup
+            CirqaSqliteBusyRetry.runPatiently { mainCopy.delete(); writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(mainCopy.absolutePath)) }
+            CirqaSqliteBusyRetry.runPatiently {
+                legacyCopy.delete()
+                LocalReadingStore(contextRef).use { it.writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(legacyCopy.absolutePath)) }
+            }
             val copy = SQLiteDatabase.openDatabase(mainCopy.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
             try {
                 copy.execSQL("ATTACH DATABASE ? AS legacy", arrayOf(legacyCopy.absolutePath))

@@ -97,4 +97,16 @@ class CirqaSqliteBusyRetryTest {
         assertEquals(2, attempts)
         assertEquals(listOf(250L), pauses)
     }
+
+    @Test fun backupSnapshotWaitsUpToAboutEightSeconds() {
+        var attempts = 0
+        val pauses = mutableListOf<Long>()
+        val result = CirqaSqliteBusyRetry.runPatiently(pause = pauses::add, retryable = { it is BusyException }) {
+            attempts++
+            if (attempts < 5) throw BusyException()
+            "copied"
+        }
+        assertEquals("copied", result)
+        assertEquals(listOf(250L, 500L, 1000L, 2000L), pauses)
+    }
 }

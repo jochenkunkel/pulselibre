@@ -66,6 +66,8 @@ class CirqaContinuousRecordingService : Service() {
     private var probe: RecorderLink? = null
     private var running = false
     private var stopPending = false
+    /** A START that arrived while the previous session was still closing; honoured once the stop completed. */
+    private var restartAfterStop = false
     private lateinit var log: CirqaLocalLog
     private var attempts = 0
     /** Attempts since the last reading: drives the backoff, so a long good connection starts again at 2 s. */
@@ -95,17 +97,27 @@ class CirqaContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action != ACTION_START) return START_NOT_STICKY
-        if (running || stopPending) return START_NOT_STICKY
+        // Android requires startForeground() after every startForegroundService(), also when this START is a
+        // duplicate or arrives while a stop is still draining (S10 28.11.2026: crash after a sync restarted the
+        // recording during the pause stop -> ForegroundServiceDidNotStartInTimeException).
         val notification = notification(getString(R.string.svc_collecting))
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             } else startForeground(ID, notification)
         } catch (_: Exception) {
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
-            stopSelf()
+            if (!running && !stopPending) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
+                stopSelf()
+            }
             return START_NOT_STICKY
         }
+        if (running) return START_NOT_STICKY
+        if (stopPending) { restartAfterStop = true; return START_NOT_STICKY }
+        return startCollection()
+    }
+
+    private fun startCollection(): Int {
         val bluetooth = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
         if (linkFactory == null && (bluetooth == null || !bluetooth.isEnabled)) {
             updateNotification(getString(R.string.svc_bt_off))
@@ -209,6 +221,18 @@ class CirqaContinuousRecordingService : Service() {
         // GATT callbacks can arrive on binder threads. Serialize all service state
         // changes onto the main looper and reject stale callbacks by generation
         // AND probe ownership, including callbacks queued before a stop/reconnect.
+        // #791: activity state from the recorder's own subscription -> same store the UI and position track use
+        (current as? CirqaMlHandshakeProbe)?.onBandActivity = { code ->
+            handler.post {
+                if (attemptGate.accepts(token, current)) {
+                    val prefs = getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE)
+                    val changed = BandActivityStore.code(prefs) != code
+                    BandActivityStore.recordCode(prefs, code, System.currentTimeMillis())
+                    if (changed) write("band_activity", mapOf("code" to code))
+                    if (changed) PositionTrackFollow.follow(this, BandActivityStore.isActive(prefs, System.currentTimeMillis()))
+                }
+            }
+        }
         current.onReading = { service, reading ->
             handler.post {
                 if (attemptGate.accepts(token, current)) {
@@ -276,6 +300,12 @@ class CirqaContinuousRecordingService : Service() {
 
     /** Publish the terminal state only after the link has fenced and drained its writer work. */
     private fun completeStop() {
+        if (restartAfterStop) {
+            restartAfterStop = false
+            stopPending = false
+            startCollection()
+            return
+        }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

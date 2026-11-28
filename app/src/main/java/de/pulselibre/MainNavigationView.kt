@@ -17,13 +17,13 @@ internal class MainNavigationView(
 ) : LinearLayout(activity) {
     private val palette = AppPalette.of(activity)
     /** Stable German ids: used for view tags and tests, never shown. */
-    private val ids = listOf("Übersicht", "Verlauf", "Gerät", "Testlabor", "Daten", "Analysen")
-    private val labels = listOf(R.string.nav_overview, R.string.nav_history, R.string.nav_device, R.string.nav_testlab, R.string.nav_data, R.string.nav_analyses)
+    private val ids = listOf("Übersicht", "Verlauf", "Gerät", "Testlabor", "Daten", "Analysen", "Aktivitäten")
+    private val labels = listOf(R.string.nav_overview, R.string.nav_history, R.string.nav_device, R.string.nav_testlab, R.string.nav_data, R.string.nav_analyses, R.string.nav_activities)
         .map { activity.getString(it) }
-    private val icons = listOf(PlIcon.OVERVIEW, PlIcon.HISTORY, PlIcon.DEVICE, PlIcon.TESTLAB, PlIcon.DATA, PlIcon.FITNESS)
+    private val icons = listOf(PlIcon.OVERVIEW, PlIcon.HISTORY, PlIcon.DEVICE, PlIcon.TESTLAB, PlIcon.DATA, PlIcon.FITNESS, PlIcon.INTENSITY)
     private var selectedTab = initialTab
     /** Tab indexes shown in the strip. The test laboratory (index 3) is no longer a visible tab (#172): it opens by a 3 s long press on the CIRQA heading. */
-    private val visibleTabs = listOf(0, 1, 5, 2, 4)   // Übersicht, Verlauf, Analysen (#227), Gerät, Daten
+    private val visibleTabs = listOf(0, 1, 6, 5, 2)   // Übersicht, Verlauf, Aktivitäten (#792), Analysen (#227), Gerät; "Daten" (4) is opened from Gerät (#792)
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     init {
@@ -73,7 +73,8 @@ internal class MainNavigationView(
         selectedTab = index
         for (i in 0 until childCount) {
             val item = getChildAt(i) as LinearLayout
-            item.isSelected = visibleTabs[i] == index
+            // the data screen (4) belongs to the device tab since #792
+            item.isSelected = visibleTabs[i] == (if (index == 4) 2 else index)
             item.background = if (item.isSelected) GradientDrawable().apply {
                 setColor(palette.tinted)
                 cornerRadius = dp(12).toFloat()
@@ -85,7 +86,7 @@ internal class MainNavigationView(
 
     private fun navigate(index: Int) {
         if (index == selectedTab) return
-        if ((index < 3 || index == ANALYSEN) && activity is MainActivity) {
+        if ((index < 3 || index == ANALYSEN || index == ACTIVITIES) && activity is MainActivity) {
             showMainTab(index)
             return
         }
@@ -96,7 +97,7 @@ internal class MainNavigationView(
         }
         activity.startActivity(Intent(activity, destination).apply {
             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            if (index < 3 || index == ANALYSEN) putExtra(EXTRA_TAB, index)
+            if (index < 3 || index == ANALYSEN || index == ACTIVITIES) putExtra(EXTRA_TAB, index)
         })
     }
 
@@ -104,5 +105,7 @@ internal class MainNavigationView(
         const val EXTRA_TAB = "de.pulselibre.MAIN_TAB"
         /** Tab index of the main tab "Analysen" (#227); 3 stays the hidden test laboratory, 4 the data tab. */
         const val ANALYSEN = 5
+        /** Main tab "Aktivitäten" (#792). */
+        const val ACTIVITIES = 6
     }
 }
