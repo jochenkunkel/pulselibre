@@ -1201,4 +1201,11 @@
     <string name="act_single_colour">Einfarbig: zu wenige genaue Positionen für Geschwindigkeitsfarben.</string>
     <string name="act_no_gps">Zu dieser Aktivität gibt es keine GPS-Spur.</string>
     <string name="act_change_type">Aktivitätstyp ändern</string>
+    <string name="dev_group_open">geöffnet</string>
+    <string name="dev_group_closed">geschlossen</string>
+    <string name="dev_group_band">Band</string>
+    <string name="dev_group_recording">Live-Aufzeichnung</string>
+    <string name="dev_group_data">Daten, Sicherung und Export</string>
+    <string name="dev_group_data_info">Daten exportieren, Sicherung erstellen oder wiederherstellen, Datenbank zurücksetzen. Alles bleibt auf diesem Handy.</string>
+    <string name="dev_group_data_open">Daten und Sicherung öffnen</string>
 </resources>
