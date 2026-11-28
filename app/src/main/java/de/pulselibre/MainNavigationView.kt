@@ -23,7 +23,7 @@ internal class MainNavigationView(
     private val icons = listOf(PlIcon.OVERVIEW, PlIcon.HISTORY, PlIcon.DEVICE, PlIcon.TESTLAB, PlIcon.DATA, PlIcon.FITNESS, PlIcon.INTENSITY)
     private var selectedTab = initialTab
     /** Tab indexes shown in the strip. The test laboratory (index 3) is no longer a visible tab (#172): it opens by a 3 s long press on the CIRQA heading. */
-    private val visibleTabs = listOf(0, 1, 6, 5, 2, 4)   // Übersicht, Verlauf, Aktivitäten (#792), Analysen (#227), Gerät, Daten
+    private val visibleTabs = listOf(0, 1, 6, 5, 2)   // Übersicht, Verlauf, Aktivitäten (#792), Analysen (#227), Gerät; "Daten" (4) is opened from Gerät (#792)
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     init {
@@ -73,7 +73,8 @@ internal class MainNavigationView(
         selectedTab = index
         for (i in 0 until childCount) {
             val item = getChildAt(i) as LinearLayout
-            item.isSelected = visibleTabs[i] == index
+            // the data screen (4) belongs to the device tab since #792
+            item.isSelected = visibleTabs[i] == (if (index == 4) 2 else index)
             item.background = if (item.isSelected) GradientDrawable().apply {
                 setColor(palette.tinted)
                 cornerRadius = dp(12).toFloat()

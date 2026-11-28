@@ -8,10 +8,10 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The shared tab strip must exist, label all five areas and mark the current one (#64). */
+/** The shared tab strip must exist, label all five areas and mark the current one (#64; #792: Aktivitäten, data screen under Gerät). */
 @RunWith(AndroidJUnit4::class)
 class MainNavigationViewTest {
-    private val labels = listOf("Übersicht", "Verlauf", "Analysen", "Gerät", "Daten")
+    private val labels = listOf("Übersicht", "Verlauf", "Aktivitäten", "Analysen", "Gerät")
 
     private fun all(view: View, out: MutableList<View> = mutableListOf()): List<View> {
         out += view
@@ -29,8 +29,9 @@ class MainNavigationViewTest {
                     assertEquals(label, item!!.contentDescription)
                     assertTrue(item.isFocusable)
                 }
-                assertTrue(views.single { it.tag == "navigation_item_Daten" }.isSelected)
-                labels.filter { it != "Daten" }.forEach {
+                assertNull("Daten ist seit #792 kein eigener Reiter", views.singleOrNull { it.tag == "navigation_item_Daten" })
+                assertTrue(views.single { it.tag == "navigation_item_Gerät" }.isSelected)
+                labels.filter { it != "Gerät" }.forEach {
                     assertFalse(views.single { v -> v.tag == "navigation_item_$it" }.isSelected)
                 }
             }

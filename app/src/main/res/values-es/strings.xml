@@ -1209,4 +1209,11 @@
     <string name="act_single_colour">Un solo color: muy pocas posiciones precisas para colorear la velocidad.</string>
     <string name="act_no_gps">Esta actividad no tiene ruta GPS.</string>
     <string name="act_change_type">Cambiar tipo de actividad</string>
+    <string name="dev_group_open">abierto</string>
+    <string name="dev_group_closed">cerrado</string>
+    <string name="dev_group_band">Pulsera</string>
+    <string name="dev_group_recording">Grabación en directo</string>
+    <string name="dev_group_data">Datos, copia de seguridad y exportación</string>
+    <string name="dev_group_data_info">Exportar datos, crear o restaurar una copia de seguridad, restablecer la base de datos. Todo se queda en este móvil.</string>
+    <string name="dev_group_data_open">Abrir datos y copia de seguridad</string>
 </resources>

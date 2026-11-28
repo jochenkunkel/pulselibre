@@ -1201,4 +1201,11 @@
     <string name="act_single_colour">Single colour: too few precise positions for speed colours.</string>
     <string name="act_no_gps">No GPS track for this activity.</string>
     <string name="act_change_type">Change activity type</string>
+    <string name="dev_group_open">open</string>
+    <string name="dev_group_closed">closed</string>
+    <string name="dev_group_band">Band</string>
+    <string name="dev_group_recording">Live recording</string>
+    <string name="dev_group_data">Data, backup and export</string>
+    <string name="dev_group_data_info">Export data, create or restore a backup, reset the database. Everything stays on this phone.</string>
+    <string name="dev_group_data_open">Open data and backup</string>
 </resources>
