@@ -60,7 +60,10 @@ internal object SyncReportSummary {
 
     /** Text for the status card: readable summary, then the hints and the technical report. */
     fun display(strings: Strings, report: String): String {
-        val summary = explain(strings, report) ?: return report
+        val waiting = int(report, "selected") ?: 0
+        // #791: during an activity the band refuses every pull; "0 of 100" read like a failure, say what waits instead
+        val summary = (if (waiting > 0 && HistorySyncRetryPolicy.bandBusy(report) && bandActivityRunning(report))
+            strings.get(R.string.sync_sum_waiting_for_activity, waiting) else explain(strings, report)) ?: return report
         val hints = buildList {
             skippedVerified(report).takeIf { it > 0 }?.let { add(strings.get(R.string.sync_sum_skipped, it)) }
             if (flushUnanswered(report)) add(strings.get(R.string.sync_sum_flush_unanswered))
