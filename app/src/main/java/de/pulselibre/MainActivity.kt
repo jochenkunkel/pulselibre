@@ -1089,7 +1089,9 @@ class MainActivity : AppCompatActivity() {
         recordingPaused: Boolean = false,
         onResult: (String) -> Unit
     ) {
-        pauseRecordingForSync(recordingPaused) { paused ->
+        pauseRecordingForSync(recordingPaused, onBusy = {
+            onResult("CIRQA historical sync: terminal=failed,reason=recording-busy")
+        }) { paused ->
         val probe = CirqaMlHandshakeProbe(this, adapter)
         historicalDownloadProbe?.close()
         historicalDownloadProbe = probe
@@ -1105,7 +1107,7 @@ class MainActivity : AppCompatActivity() {
                 if (delay > HistorySyncRetryPolicy.DELAY_MS) onResult(message)
                 handler.postDelayed({
                     if (destroyed) { onResult(message); if (paused && keepPaused) restartRecordingAfterSync() }
-                    else runHistoricalDownload(progress, attempt + 1, recordingPaused = paused && keepPaused, onResult = onResult)
+                    else runHistoricalDownload(progress, attempt + 1, endActivity = endActivity, recordingPaused = paused && keepPaused, onResult = onResult)
                 }, delay)
             } else {
                 onResult(message)
@@ -1242,7 +1244,7 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun pauseRecordingForSync(alreadyPaused: Boolean, block: (paused: Boolean) -> Unit) {
+    private fun pauseRecordingForSync(alreadyPaused: Boolean, onBusy: () -> Unit, block: (paused: Boolean) -> Unit) {
         if (alreadyPaused) { block(true); return }
         if (!AutoStartRecording.isServiceAlive(this)) { block(false); return }
         try {
@@ -1252,9 +1254,13 @@ class MainActivity : AppCompatActivity() {
         val deadline = android.os.SystemClock.elapsedRealtime() + RECORDING_PAUSE_TIMEOUT_MS
         fun poll() {
             val free = !CirqaBleSessionGate.isBusy() && !AutoStartRecording.isServiceAlive(this)
-            if (free || android.os.SystemClock.elapsedRealtime() > deadline) {
+            if (free) {
                 // short pause so the band sees the recording link closed before the sync connects
                 handler.postDelayed({ block(true) }, RECORDING_SETTLE_MS)
+            } else if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                // #791: never open a second BLE session next to a recording that did not let go of the band
+                restartRecordingAfterSync()
+                onBusy()
             } else handler.postDelayed({ poll() }, 500L)
         }
         poll()

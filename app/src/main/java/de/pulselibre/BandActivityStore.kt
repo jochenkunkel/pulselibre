@@ -21,8 +21,11 @@ object BandActivityStore {
         return value.toIntOrNull() ?: if (value == "subscribed") NONE else null
     }
 
+    /** #791: once the save command went out the activity is finished, even if the last state seen was 1 or 5. */
+    fun codeToStore(report: String): Int? = if (report.contains("activityEnd=save-sent")) READY else fromReport(report)
+
     fun record(prefs: SharedPreferences, report: String, nowMs: Long) {
-        val code = fromReport(report) ?: return
+        val code = codeToStore(report) ?: return
         prefs.edit().putInt(KEY_CODE, code).putLong(KEY_AT, nowMs).apply()
     }
 
