@@ -10,9 +10,38 @@ internal object HistorySyncRetryPolicy {
     const val MAX_ATTEMPTS = 2
     const val DELAY_MS = 8_000L
 
-    fun shouldRetry(report: String, attempt: Int): Boolean =
-        attempt < MAX_ATTEMPTS &&
-            report.contains("incompleteReason=sync-not-accepted") &&
-            report.contains("itemListSent=false") &&
-            (report.contains("(GATT 133") || report.contains("CCCD-Fehler"))
+    /**
+     * S10 28.11.2026: shortly after an activity ended on the band, every pull was rejected with result=3 and the run
+     * stopped after [CirqaPullRejectionPolicy.MAX_CONSECUTIVE] rejections; the same download ~15 minutes later moved all
+     * 20 files. Nothing was transferred or changed, so one later repeat is safe.
+     */
+    const val BUSY_DELAY_MS = 5 * 60_000L
+
+    /**
+     * #791 (S10 28.11.2026, 20:16): the run that sent "save" got no file list and ran into the 120-s limit; the band
+     * released the activity file shortly after. Nothing was transferred, so one earlier repeat is safe.
+     */
+    const val AFTER_SAVE_DELAY_MS = 60_000L
+
+    fun shouldRetry(report: String, attempt: Int): Boolean = delayFor(report, attempt) != null
+
+    /** Pause before the single repeat, or null when the outcome is final. */
+    fun delayFor(report: String, attempt: Int): Long? = when {
+        attempt >= MAX_ATTEMPTS -> null
+        report.contains("incompleteReason=sync-not-accepted") && report.contains("itemListSent=false") &&
+            (report.contains("(GATT 133") || report.contains("CCCD-Fehler")) -> DELAY_MS
+        bandBusy(report) -> BUSY_DELAY_MS
+        savedWithoutFiles(report) -> AFTER_SAVE_DELAY_MS
+        else -> null
+    }
+
+    /** The activity was saved in this run but no file arrived (the band still closes the activity file). */
+    fun savedWithoutFiles(report: String): Boolean =
+        report.contains("activityEnd=save-sent") && !report.contains("files=[successful=") ||
+            report.contains("activityEnd=save-sent") && report.contains("files=[successful=0,")
+
+    /** Every requested pull was refused with result=3 and nothing was transferred (band not ready, e.g. after an activity). */
+    fun bandBusy(report: String): Boolean =
+        report.contains("pull-rejected(result=3)") && report.contains("Ablehnungen in Folge") &&
+            report.contains("files=[successful=0,")
 }
