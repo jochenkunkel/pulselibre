@@ -1180,6 +1180,8 @@
     <string name="pos_notification_title">PulsLibre records the position track</string>
     <string name="pos_notification_text">Local only · end in the app or here</string>
     <string name="pos_track_item">%1$s–%2$s · %3$d positions</string>
+    <string name="tl_strip_sleep">Sleep stages (band)</string>
+    <string name="tl_strip_activity">Activities (band)</string>
     <string name="nav_activities">Activities</string>
     <string name="act_title">Activities</string>
     <string name="act_intro">Band activities and phone tracks, newest first. Tap one to open it.</string>
