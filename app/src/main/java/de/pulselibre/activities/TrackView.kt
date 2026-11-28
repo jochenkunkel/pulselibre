@@ -16,7 +16,7 @@ import de.pulselibre.positiontracking.PositionPoint
 class TrackView(context: Context, points: List<PositionPoint>) : View(context) {
     private val palette = AppPalette.of(context)
     private val pts = TrackSpeeds.precise(points).ifEmpty { points.sortedBy { it.timeMs } }
-    private val segments = TrackSpeeds.segments(points)
+    private val segments = TrackSpeeds.smoothed(points)
     val scale: Pair<Double, Double>? = TrackSpeeds.scale(segments)
     private val density = resources.displayMetrics.density
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -951,6 +951,7 @@ class MainActivity : AppCompatActivity() {
                 historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
             }
             if (index == 2) recorderRefresh?.invoke()
+            refreshPositionTrack?.invoke()
             if (index == 2) refreshUnknownFields()
             if (index == 2) maybeProbeDeviceMetadata()
             connectionIndicatorRefresh?.invoke()
@@ -1180,7 +1181,8 @@ class MainActivity : AppCompatActivity() {
         refreshPositionTrack = {
             val enabled = de.pulselibre.positiontracking.PositionTracking.isEnabled(this)
             val active = de.pulselibre.positiontracking.PositionTracking.activeSession(this)
-            val v = if (enabled) android.view.View.VISIBLE else android.view.View.GONE
+            // only on the device tab: the periodic refresh must not show it on other tabs (#792)
+            val v = if (enabled && selectedMainTab == 2) android.view.View.VISIBLE else android.view.View.GONE
             heading.visibility = v; state.visibility = v; export.visibility = v
             state.text = when {
                 active != null -> {

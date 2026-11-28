@@ -57,4 +57,15 @@ class ActivityCatalogTest {
         assertEquals(0xFF2F6BFF.toInt(), TrackSpeeds.color(1.0, 1.0 to 5.0))
         assertEquals(0xFFE53935.toInt(), TrackSpeeds.color(9.0, 1.0 to 5.0))
     }
+
+    @Test fun smoothingRemovesJitterButKeepsRealChanges() {
+        // alternating 4 m / 8 m steps every 5 s (jitter around 1.2 m/s), then a fast part at 3 m/s
+        val pts = ArrayList<PositionPoint>(); var lat = 47.0
+        for (i in 0 until 40) { pts += PositionPoint(1_000L + i * 5_000, lat, 9.0, accuracyMeters = 4f); lat += (if (i % 2 == 0) 4.0 else 8.0) / 111_195.0 }
+        for (i in 40 until 70) { pts += PositionPoint(1_000L + i * 5_000, lat, 9.0, accuracyMeters = 4f); lat += 15.0 / 111_195.0 }
+        val s = TrackSpeeds.smoothed(pts)
+        val calm = s.subList(5, 30).map { it.speedMps }
+        assertTrue(calm.maxOrNull()!! - calm.minOrNull()!! < 0.15)
+        assertTrue(s[60].speedMps > 2.8)
+    }
 }

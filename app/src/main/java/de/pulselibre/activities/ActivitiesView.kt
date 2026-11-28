@@ -126,7 +126,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             val track = MapTrackView(context, item.points)
             maps[e.key] = track
             details.addView(track, LayoutParams(-1, -2).apply { topMargin = dp(10) })
-            val scale = TrackSpeeds.scale(TrackSpeeds.segments(item.points))
+            val scale = TrackSpeeds.scale(TrackSpeeds.smoothed(item.points))
             if (scale != null) {
                 details.addView(TextView(context).apply { text = context.getString(R.string.act_legend); textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(6), 0, dp(2)) })
                 details.addView(SpeedLegendView(context, scale), LayoutParams(-1, -2))
