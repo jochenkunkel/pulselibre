@@ -26,7 +26,12 @@ internal class DayTimelineView(
     private val ink: Int,
     private val track: Int,
     private val accents: List<Int>,
+    /** #329: interval strips above the lanes (sleep stages, band activities); only reported intervals, never filled. */
+    private val strips: List<Strip> = emptyList(),
 ) : View(context) {
+    data class Strip(val title: String, val segments: List<Segment>)
+    data class Segment(val start: Instant, val end: Instant, val color: Int)
+
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -54,7 +59,7 @@ internal class DayTimelineView(
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val h = (topPad + lanes.size * (laneHeight + laneGap) + margin).toInt()
+        val h = (stripsHeight + topPad + lanes.size * (laneHeight + laneGap) + margin).toInt()
         setMeasuredDimension(MeasureSpec.getSize(widthSpec), h)
     }
 
@@ -84,8 +89,11 @@ internal class DayTimelineView(
     private fun fractionAtScreen(px: Float) = ((px - left) / (width - left - margin)).coerceIn(0f, 1f)
     private fun x(fraction: Float) = left + (width - left - margin) * ((fraction - viewport.start) / viewport.span)
     /** Room above the first lane for its title (S25 check: the title was cut off with only `margin`). */
+    private val stripHeight = 12 * density
+    private val stripBlock = 30 * density
+    private val stripsHeight get() = strips.size * stripBlock
     private val topPad = 26 * density
-    private fun laneTop(index: Int) = topPad + index * (laneHeight + laneGap)
+    private fun laneTop(index: Int) = stripsHeight + topPad + index * (laneHeight + laneGap)
 
     private fun y(lane: DayTimeline.Lane, index: Int, value: Long): Float {
         val lo = if (lane.cumulative) 0L else lane.min!!
@@ -97,6 +105,21 @@ internal class DayTimelineView(
 
     override fun onDraw(canvas: Canvas) {
         val ticks = visibleTicks()   // once per frame, not once per lane (audit A6-60)
+        strips.forEachIndexed { i, strip ->
+            val top = i * stripBlock + text.textSize + 2 * density
+            text.textAlign = Paint.Align.LEFT
+            canvas.drawText(strip.title, left, top - 3 * density, text)
+            paint.style = Paint.Style.FILL; paint.color = track
+            canvas.drawRect(left, top, width - margin, top + stripHeight, paint)
+            canvas.save(); canvas.clipRect(left, top, width - margin, top + stripHeight)
+            strip.segments.forEach { seg ->
+                val a = x(day.fraction(seg.start)); val b = x(day.fraction(seg.end))
+                if (b <= left || a >= width - margin) return@forEach
+                paint.color = seg.color
+                canvas.drawRect(a, top, maxOf(b, a + density), top + stripHeight, paint)
+            }
+            canvas.restore()
+        }
         lanes.forEachIndexed { index, lane ->
             val top = laneTop(index)
             val bottom = top + laneHeight
