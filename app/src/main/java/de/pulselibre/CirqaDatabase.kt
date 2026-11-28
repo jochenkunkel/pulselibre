@@ -1771,8 +1771,12 @@ class CirqaDatabase(private val contextRef: Context) :
         try {
             val mainCopy = java.io.File(directory, "main.db")
             val legacyCopy = java.io.File(directory, "legacy.db")
-            writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(mainCopy.absolutePath))
-            LocalReadingStore(contextRef).use { it.writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(legacyCopy.absolutePath)) }
+            // #792 follow-up: wait briefly when the live recorder holds a lock instead of failing the backup
+            CirqaSqliteBusyRetry.runPatiently { mainCopy.delete(); writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(mainCopy.absolutePath)) }
+            CirqaSqliteBusyRetry.runPatiently {
+                legacyCopy.delete()
+                LocalReadingStore(contextRef).use { it.writableDatabase.execSQL("VACUUM main INTO ?", arrayOf(legacyCopy.absolutePath)) }
+            }
             val copy = SQLiteDatabase.openDatabase(mainCopy.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
             try {
                 copy.execSQL("ATTACH DATABASE ? AS legacy", arrayOf(legacyCopy.absolutePath))
