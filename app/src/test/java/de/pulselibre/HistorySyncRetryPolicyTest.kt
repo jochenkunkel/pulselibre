@@ -32,4 +32,12 @@ class HistorySyncRetryPolicyTest {
         // some files moved: no repeat
         org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(busy.replace("successful=0,", "successful=4,"), 1))
     }
+
+    @Test fun savedActivityWithoutFilesIsRetriedAfterAMinute() {
+        val saved = "120-s-Zeitlimit ohne Fortschritt; bandActivity=5,activityEnd=save-sent,monitoringFlush=sent, files=[successful=0,selected=0]"
+        org.junit.Assert.assertEquals(HistorySyncRetryPolicy.AFTER_SAVE_DELAY_MS, HistorySyncRetryPolicy.delayFor(saved, 1))
+        org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(saved, 2))
+        org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(saved.replace("successful=0,", "successful=3,"), 1))
+        org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(saved.replace("save-sent", "no"), 1))
+    }
 }

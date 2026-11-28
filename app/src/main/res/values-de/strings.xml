@@ -130,6 +130,7 @@
     <string name="sync_sum_complete">Abruf vollständig: %1$d Dateien übertragen.</string>
     <string name="sync_sum_pull_rejected">Das Band hat Dateiabrufe abgelehnt (Code %1$s). Es hatte %2$d Dateien angeboten; %3$d weitere wurden nicht angefragt.</string>
     <string name="sync_sum_followup_empty">%1$d von %2$d angebotenen Dateien übertragen; danach meldete das Band keine weiteren. Ob die Historie vollständig ist, ist nicht nachgewiesen.</string>
+    <string name="sync_sum_waiting_for_activity">%1$d neue Dateien warten – das Band gibt sie erst nach dem Ende der Aktivität frei.</string>
     <string name="sync_sum_partial">%1$d von %2$d angebotenen Dateien übertragen.</string>
     <string name="sync_sum_no_daily_history">Das Band hat nur Aktivitätsaufzeichnungen angeboten, keine Tageshistorie (Stress, SpO₂, Atmung, Ganztagespuls, Schlaf). Häufiger Grund: Garmin Connect hat diese Dateien bereits vom Band abgeholt.</string>
     <string name="sync_sum_skipped">%1$d bereits gespeicherte Dateien wurden nicht erneut übertragen.</string>

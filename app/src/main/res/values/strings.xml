@@ -130,6 +130,7 @@
     <string name="sync_sum_complete">Download complete: %1$d files transferred.</string>
     <string name="sync_sum_pull_rejected">The band rejected file downloads (code %1$s). It had offered %2$d files; %3$d more were not requested.</string>
     <string name="sync_sum_followup_empty">%1$d of %2$d offered files transferred; afterwards the band reported no more. Whether the history is complete is not proven.</string>
+    <string name="sync_sum_waiting_for_activity">%1$d new files are waiting – the band releases them only after the activity has ended.</string>
     <string name="sync_sum_partial">%1$d of %2$d offered files transferred.</string>
     <string name="sync_sum_no_daily_history">The band only offered activity recordings, no daily history (stress, SpO₂, breathing, all-day pulse, sleep). A common reason: Garmin Connect has already collected these files from the band.</string>
     <string name="sync_sum_skipped">%1$d files already stored were not transferred again.</string>

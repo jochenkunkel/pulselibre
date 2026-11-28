@@ -1101,12 +1101,15 @@ class MainActivity : AppCompatActivity() {
         val probe = CirqaMlHandshakeProbe(this, adapter)
         historicalDownloadProbe?.close()
         historicalDownloadProbe = probe
+        syncLog("download start attempt=$attempt endActivity=$endActivity recordingPaused=$paused")
         probe.startHistoricalDownload(userConfirmed = true, progress = progress, endActivity = endActivity) { message ->
+            syncLog("download result attempt=$attempt " + SyncLogLine.of(message))
             BandActivityStore.record(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), message, System.currentTimeMillis())
             runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand() } }
             val delay = HistorySyncRetryPolicy.delayFor(message, attempt)
             // A quick retry (8 s) keeps the recording paused; before a long wait or at the end it runs again.
             val keepPaused = delay != null && delay <= HistorySyncRetryPolicy.DELAY_MS
+            syncLog("retry delayMs=$delay keepPaused=$keepPaused")
             if (paused && !keepPaused) runOnUiThread { restartRecordingAfterSync() }
             if (delay != null) {
                 // the waiting report is shown meanwhile, so a busy band does not look like a hang
@@ -1263,7 +1266,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun pauseRecordingForSync(alreadyPaused: Boolean, onBusy: () -> Unit, block: (paused: Boolean) -> Unit) {
         if (alreadyPaused) { block(true); return }
-        if (!AutoStartRecording.isServiceAlive(this)) { block(false); return }
+        if (!AutoStartRecording.isServiceAlive(this)) { syncLog("pause: recording not running"); block(false); return }
+        syncLog("pause: stopping recording")
         try {
             startService(Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_STOP))
         } catch (_: Exception) { block(false); return }
@@ -1272,10 +1276,12 @@ class MainActivity : AppCompatActivity() {
         fun poll() {
             val free = !CirqaBleSessionGate.isBusy() && !AutoStartRecording.isServiceAlive(this)
             if (free) {
+                syncLog("pause: session free")
                 // short pause so the band sees the recording link closed before the sync connects
                 handler.postDelayed({ block(true) }, RECORDING_SETTLE_MS)
             } else if (android.os.SystemClock.elapsedRealtime() > deadline) {
                 // #791: never open a second BLE session next to a recording that did not let go of the band
+                syncLog("pause: timeout, gateBusy=${CirqaBleSessionGate.isBusy()}")
                 restartRecordingAfterSync()
                 onBusy()
             } else handler.postDelayed({ poll() }, 500L)
@@ -1283,8 +1289,15 @@ class MainActivity : AppCompatActivity() {
         poll()
     }
 
+    /** #791: pause/download/restart steps in the local log (exportable diagnostics), never logcat. */
+    private fun syncLog(step: String) {
+        try { CirqaLocalLog(this).append("sync_step", mapOf("step" to step)) } catch (_: Exception) {}
+    }
+
     private fun restartRecordingAfterSync() {
-        if (AutoStartRecording.isServiceAlive(this)) return
+        val alive = AutoStartRecording.isServiceAlive(this)
+        syncLog("restart recording: alreadyRunning=$alive")
+        if (alive) return
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,
                 Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
