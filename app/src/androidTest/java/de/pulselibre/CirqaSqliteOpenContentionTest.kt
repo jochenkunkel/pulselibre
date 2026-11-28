@@ -19,10 +19,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Isolated stress probe for SQLiteOpenHelper opens during another helper's write transaction. */
+/**
+ * Isolated stress probe for SQLiteOpenHelper opens during another helper's write transaction. Since the database runs
+ * in WAL mode (S10 ANR 28.11.2026), fresh helpers must open and read while the writer still holds its transaction –
+ * without any SQLITE_BUSY – instead of waiting for the lock.
+ */
 @RunWith(AndroidJUnit4::class)
 class CirqaSqliteOpenContentionTest {
-    @Test fun boundedBusyRetryRecoversFreshHelperOpensAfterWriterReleasesLock() {
+    @Test fun freshHelpersOpenAndReadWhileAWriterHoldsItsTransaction() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "sqlite-open-contention-").toFile()
         val context = isolatedContext(base, root)
@@ -89,7 +93,7 @@ class CirqaSqliteOpenContentionTest {
             )
             ownerDatabase?.endTransaction()
             opens.forEach { it.get(15, TimeUnit.SECONDS) }
-            assertTrue("busy retry was not exercised: ${busyFailures.get()}", busyFailures.get() > 0)
+            assertTrue("WAL: opening must not hit SQLITE_BUSY, got ${busyFailures.get()}", busyFailures.get() == 0)
             assertTrue("SQLite helper open failures: ${failures.joinToString()}", failures.isEmpty())
         } finally {
             start.countDown()
