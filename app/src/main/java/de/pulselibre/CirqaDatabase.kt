@@ -25,7 +25,13 @@ class CirqaDatabase(private val contextRef: Context) :
         val truncated: Boolean
     )
 
-    init { SqliteOpen.skipLocale(this) }
+    init {
+        SqliteOpen.skipLocale(this)
+        // S10 28.11.2026: the one-time FIT re-decode after an update held write locks; every new helper on the main
+        // thread then waited in "PRAGMA journal_mode" (SQLITE_BUSY) until Android reported an ANR. With WAL, opening
+        // and reading never wait for a writer; writers still serialize. Backups use VACUUM INTO (consistent snapshot).
+        setWriteAheadLoggingEnabled(true)
+    }
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
