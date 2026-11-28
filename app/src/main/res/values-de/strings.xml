@@ -1180,4 +1180,6 @@
     <string name="pos_notification_title">PulsLibre zeichnet die Positionsspur auf</string>
     <string name="pos_notification_text">Nur lokal · in der App oder hier beenden</string>
     <string name="pos_track_item">%1$s–%2$s · %3$d Positionen</string>
+    <string name="tl_strip_sleep">Schlafphasen (Band)</string>
+    <string name="tl_strip_activity">Aktivitäten (Band)</string>
 </resources>
