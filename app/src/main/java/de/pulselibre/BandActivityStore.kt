@@ -24,6 +24,11 @@ object BandActivityStore {
     /** #791: once the save command went out the activity is finished, even if the last state seen was 1 or 5. */
     fun codeToStore(report: String): Int? = if (report.contains("activityEnd=save-sent")) READY else fromReport(report)
 
+    /** #791: a state seen live by the recorder (30.2 without state = [NONE], or a 30.3 code). */
+    fun recordCode(prefs: SharedPreferences, code: Int, nowMs: Long) {
+        prefs.edit().putInt(KEY_CODE, code).putLong(KEY_AT, nowMs).apply()
+    }
+
     fun record(prefs: SharedPreferences, report: String, nowMs: Long) {
         val code = codeToStore(report) ?: return
         prefs.edit().putInt(KEY_CODE, code).putLong(KEY_AT, nowMs).apply()

@@ -221,6 +221,18 @@ class CirqaContinuousRecordingService : Service() {
         // GATT callbacks can arrive on binder threads. Serialize all service state
         // changes onto the main looper and reject stale callbacks by generation
         // AND probe ownership, including callbacks queued before a stop/reconnect.
+        // #791: activity state from the recorder's own subscription -> same store the UI and position track use
+        (current as? CirqaMlHandshakeProbe)?.onBandActivity = { code ->
+            handler.post {
+                if (attemptGate.accepts(token, current)) {
+                    val prefs = getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE)
+                    val changed = BandActivityStore.code(prefs) != code
+                    BandActivityStore.recordCode(prefs, code, System.currentTimeMillis())
+                    if (changed) write("band_activity", mapOf("code" to code))
+                    if (changed) PositionTrackFollow.follow(this, BandActivityStore.isActive(prefs, System.currentTimeMillis()))
+                }
+            }
+        }
         current.onReading = { service, reading ->
             handler.post {
                 if (attemptGate.accepts(token, current)) {
