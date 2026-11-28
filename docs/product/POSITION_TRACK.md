@@ -37,7 +37,7 @@ Während am CIRQA-Band eine Aktivität läuft, speichert PulsLibre die Position 
 - **Gesundheitswerte:** Es ist der jeweils nächste Messwert aus `unified_measurements` (live und Band), höchstens 10 s entfernt. Es wird nichts interpoliert. Fehlende Werte fehlen auch im Export.
 
 ## Datenschutz
-- Keine INTERNET-Berechtigung, kein Upload.
+- Kein Upload. Die Kartenansicht (#792) lädt nur Kartenkacheln; die Spur bleibt lokal ([Ausnahme](MAP_INTERNET_EXCEPTION.md)).
 - Standortdaten erscheinen weder in Logs noch in Tests oder im Repository; Tests verwenden synthetische Koordinaten.
 - Export nur auf ausdrücklichen Wunsch.
 
