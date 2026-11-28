@@ -58,6 +58,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     @Volatile private var closingGatt: BluetoothGatt? = null
     private var callback: ((String) -> Unit)? = null
     override var onReading: ((Int, GarminRealtime.Reading) -> Unit)? = null
+    /** #791: band activity state seen by the recorder (BandActivityStore codes; NONE = subscribed, no activity). */
+    var onBandActivity: ((Int) -> Unit)? = null
+    private var liveActivity: CirqaLiveActivityChannel? = null
     private var tx: BluetoothGattCharacteristic? = null
     private var selectedRxUuid = "nicht ermittelt"
     private var selectedTxUuid = "nicht ermittelt"
@@ -650,6 +653,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         } else {
             pendingService = -1
             mark("Registrierung beendet; warte auf echte Messwerte")
+            // #791: one read-only Smart 30.1 subscription per recorder connection
+            if (continuousRecordingMode) liveActivity?.takeIf { !it.subscribeSent }?.let { queueAck(g, it.subscribeRequest()) }
         }
     }
 
@@ -1967,6 +1972,21 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             notificationShapes.add("L=${bytes.size}, control=$control, type=${if (control) second else "-"}, reg=${if (parsed == null) "nein" else "service:${parsed.serviceId}/status:${parsed.status}/handle:${parsed.handle}"}")
         }
         mark("ML-Notification empfangen; Protokollantwort wird geprüft")
+        if (continuousRecordingMode) {
+            // #791: remember the GFDI handle of the recorder session; its data carries the activity status
+            GarminMlOffline.inspectRegisterResponse(bytes)?.let { reg ->
+                if (reg.serviceId == GarminMlHandshake.GFDI_SERVICE && reg.accepted && liveActivity == null)
+                    liveActivity = CirqaLiveActivityChannel(reg.handle)
+            }
+            val channel = liveActivity
+            if (channel != null && bytes.firstOrNull()?.toInt() != 0 && GarminMlOffline.inspectDataHandle(bytes) == channel.handle) {
+                val result = channel.accept(payloadAfterHandle(bytes))
+                result.writes.forEach { queueAck(g, it) }
+                if (result.subscribed && result.stateCode == null) onBandActivity?.invoke(BandActivityStore.NONE)
+                result.stateCode?.let { onBandActivity?.invoke(it) }
+                return
+            }
+        }
         if (realtimeMode && pendingService != 0) {
             val response = GarminMlOffline.inspectRegisterResponse(bytes)
             if (response != null && response.serviceId == pendingService) {
