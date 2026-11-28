@@ -73,8 +73,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     private fun typeText(item: Loaded): String {
         val manual = ActivityTypeStore.get(context, item.entry.key)
+        val band = FitSportType.of(item.entry.band?.sport)
         return when {
             manual != null -> context.getString(manual.label)
+            band != null -> context.getString(band.label)
             item.suggestion != null -> context.getString(R.string.act_suggested, context.getString(item.suggestion.label))
             else -> context.getString(R.string.act_type_unknown)
         }
@@ -141,7 +143,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     private fun pickType(item: Loaded) {
         val types = ActivityType.entries
-        val current = ActivityTypeStore.get(context, item.entry.key) ?: item.suggestion ?: ActivityType.UNKNOWN
+        val current = ActivityTypeStore.get(context, item.entry.key) ?: FitSportType.of(item.entry.band?.sport) ?: item.suggestion ?: ActivityType.UNKNOWN
         AlertDialog.Builder(context)
             .setTitle(R.string.act_change_type)
             .setSingleChoiceItems(types.map { context.getString(it.label) }.toTypedArray(), types.indexOf(current)) { d, which ->
@@ -165,12 +167,12 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         fun readBandSessions(db: android.database.sqlite.SQLiteDatabase): List<BandSession> {
             val byStart = LinkedHashMap<Long, MutableMap<String, Double>>()
             db.rawQuery(
-                "SELECT measured_at_ms, metric, value FROM observations WHERE metric IN ('activity_duration','activity_avg_heart_rate','activity_max_heart_rate','activity_calories')",
+                "SELECT measured_at_ms, metric, value FROM observations WHERE metric IN ('activity_duration','activity_avg_heart_rate','activity_max_heart_rate','activity_calories','activity_sport')",
                 null
             ).use { c -> while (c.moveToNext()) byStart.getOrPut(c.getLong(0)) { HashMap() }[c.getString(1)] = c.getDouble(2) }
             return byStart.mapNotNull { (start, v) ->
                 val d = v["activity_duration"] ?: return@mapNotNull null
-                if (d <= 0) null else BandSession(start, d, v["activity_avg_heart_rate"], v["activity_max_heart_rate"], v["activity_calories"])
+                if (d <= 0) null else BandSession(start, d, v["activity_avg_heart_rate"], v["activity_max_heart_rate"], v["activity_calories"], v["activity_sport"]?.toInt())
             }
         }
     }
