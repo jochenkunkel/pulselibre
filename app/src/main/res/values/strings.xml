@@ -1179,4 +1179,26 @@
     <string name="pos_notification_title">PulsLibre records the position track</string>
     <string name="pos_notification_text">Local only · end in the app or here</string>
     <string name="pos_track_item">%1$s–%2$s · %3$d positions</string>
+    <string name="nav_activities">Activities</string>
+    <string name="act_title">Activities</string>
+    <string name="act_intro">Band activities and phone tracks, newest first. Tap one to open it.</string>
+    <string name="act_empty">No activities yet. They appear after a history download or a recorded track.</string>
+    <string name="act_type_unknown">Unknown</string>
+    <string name="act_type_walking">Walking</string>
+    <string name="act_type_running">Running</string>
+    <string name="act_type_cycling">Cycling</string>
+    <string name="act_type_hiking">Hiking</string>
+    <string name="act_type_swimming">Swimming</string>
+    <string name="act_type_other">Other</string>
+    <string name="act_suggested">%1$s (suggestion)</string>
+    <string name="act_sources">Source: %1$s</string>
+    <string name="act_source_band">band</string>
+    <string name="act_source_phone">phone GPS</string>
+    <string name="act_hr">Heart rate avg %1$d · max %2$d bpm</string>
+    <string name="act_kcal">%1$d kcal</string>
+    <string name="act_speed">Avg speed %1$.1f km/h</string>
+    <string name="act_legend">Speed (km/h)</string>
+    <string name="act_single_colour">Single colour: too few precise positions for speed colours.</string>
+    <string name="act_no_gps">No GPS track for this activity.</string>
+    <string name="act_change_type">Change activity type</string>
 </resources>

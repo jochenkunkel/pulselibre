@@ -1187,4 +1187,26 @@
     <string name="pos_notification_title">PulsLibre enregistre la trace de position</string>
     <string name="pos_notification_text">Local uniquement · terminer dans l\'app ou ici</string>
     <string name="pos_track_item">%1$s–%2$s · %3$d positions</string>
+    <string name="nav_activities">Activités</string>
+    <string name="act_title">Activités</string>
+    <string name="act_intro">Activités du bracelet et traces du téléphone, les plus récentes d’abord. Touchez pour ouvrir.</string>
+    <string name="act_empty">Aucune activité pour l’instant. Elles apparaissent après un téléchargement de l’historique ou une trace enregistrée.</string>
+    <string name="act_type_unknown">Inconnu</string>
+    <string name="act_type_walking">Marche</string>
+    <string name="act_type_running">Course</string>
+    <string name="act_type_cycling">Vélo</string>
+    <string name="act_type_hiking">Randonnée</string>
+    <string name="act_type_swimming">Natation</string>
+    <string name="act_type_other">Autre</string>
+    <string name="act_suggested">%1$s (suggestion)</string>
+    <string name="act_sources">Source : %1$s</string>
+    <string name="act_source_band">bracelet</string>
+    <string name="act_source_phone">GPS du téléphone</string>
+    <string name="act_hr">Pouls moy. %1$d · max %2$d bpm</string>
+    <string name="act_kcal">%1$d kcal</string>
+    <string name="act_speed">Vitesse moy. %1$.1f km/h</string>
+    <string name="act_legend">Vitesse (km/h)</string>
+    <string name="act_single_colour">Une seule couleur : trop peu de positions précises pour colorer la vitesse.</string>
+    <string name="act_no_gps">Pas de trace GPS pour cette activité.</string>
+    <string name="act_change_type">Modifier le type d’activité</string>
 </resources>
