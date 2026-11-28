@@ -25,7 +25,7 @@ class LaunchTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             it.onActivity { activity ->
                 val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-                listOf("Übersicht", "Verlauf", "Analysen", "Gerät", "Daten").forEach { label ->
+                listOf("Übersicht", "Verlauf", "Aktivitäten", "Analysen", "Gerät").forEach { label ->
                     val item = root.findViewWithTag<View>("navigation_item_$label")
                     assertNotNull(item)
                     assertEquals(label, item.contentDescription)
@@ -50,9 +50,13 @@ class LaunchTest {
         }
     }
 
-    @Test fun noInternetPermission() {
+    /**
+     * Owner decision 28.11.2026 (#792, docs/product/MAP_INTERNET_EXCEPTION.md): INTERNET exists only for the map tiles
+     * of the activities tab. Which code may use it is enforced by the unit test NetworkUseGuardTest.
+     */
+    @Test fun internetPermissionOnlyForTheMapException() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
+        assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,
             context.checkSelfPermission(android.Manifest.permission.INTERNET))
     }
 }

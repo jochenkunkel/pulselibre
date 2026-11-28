@@ -27,6 +27,18 @@ internal object CirqaSqliteBusyRetry {
         operation: () -> T
     ): T = runWithDelays(longArrayOf(250), pause, retryable, operation)
 
+    /**
+     * Longer wait for a user-started backup snapshot: the live recorder may hold its write lock for a moment
+     * (S10 28.11.2026: "database is locked … PRAGMA journal_mode" aborted the backup). About 8 s in total.
+     */
+    fun <T> runPatiently(
+        pause: (Long) -> Unit = { Thread.sleep(it) },
+        retryable: (Exception) -> Boolean = {
+            it is SQLiteDatabaseLockedException || it is SQLiteTableLockedException
+        },
+        operation: () -> T
+    ): T = runWithDelays(longArrayOf(250, 500, 1000, 2000, 4000), pause, retryable, operation)
+
     private fun <T> runWithDelays(
         delays: LongArray,
         pause: (Long) -> Unit,
