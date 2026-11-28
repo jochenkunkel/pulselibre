@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     private var refreshDailyFreshness: (() -> Unit)? = null
     private var refreshBandActivity: (() -> Unit)? = null
     private var refreshPositionTrack: (() -> Unit)? = null
+    private var activitiesRefresh: (() -> Unit)? = null
     private var positionTrackTick = 0
     private var exportTrackId: Long? = null
     private val exportTrack = registerForActivityResult(
@@ -406,6 +407,7 @@ class MainActivity : AppCompatActivity() {
         val historyViews = mutableListOf<android.view.View>()
         val deviceViews = mutableListOf<android.view.View>()
         val analysisViews = mutableListOf<android.view.View>()
+        val activityViews = mutableListOf<android.view.View>()
         fun overviewView(view: android.view.View, margin: Int = 12) {
             root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
             overview.add(view)
@@ -630,6 +632,12 @@ class MainActivity : AppCompatActivity() {
         lateinit var analysenView: AnalysenView
         analysenView = AnalysenView(this, goHistory = { selectMainTab(1) }, reveal = { y -> scroll.post { scroll.smoothScrollTo(0, analysenView.top + y) } })
         analysisView(analysenView, 12)
+        // #792: main tab "Aktivitäten"; loads only when shown
+        val activitiesView = de.pulselibre.activities.ActivitiesView(this)
+        root.addView(activitiesView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        activitiesView.visibility = android.view.View.GONE
+        activityViews.add(activitiesView)
+        activitiesRefresh = { activitiesView.refresh() }
         val deviceHeading = text(getString(R.string.main_device_heading), 22f, ink, true)
         deviceView(deviceHeading)
         val debugDeviceViews = mutableListOf<android.view.View>()
@@ -928,6 +936,8 @@ class MainActivity : AppCompatActivity() {
             overview.forEach { it.visibility = if (index == 0) android.view.View.VISIBLE else android.view.View.GONE }
             historyViews.forEach { it.visibility = if (index == 1) android.view.View.VISIBLE else android.view.View.GONE }
             analysisViews.forEach { it.visibility = if (index == MainNavigationView.ANALYSEN) android.view.View.VISIBLE else android.view.View.GONE }
+            activityViews.forEach { it.visibility = if (index == MainNavigationView.ACTIVITIES) android.view.View.VISIBLE else android.view.View.GONE }
+            if (index == MainNavigationView.ACTIVITIES) activitiesRefresh?.invoke()
             deviceViews.forEach {
                 val shown = index == 2 && (debugDevicesVisible || it !in debugDeviceViews)
                 if (it is TabAwareVisibility) it.tabShown = shown
