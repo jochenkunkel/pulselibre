@@ -28,6 +28,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     private val main = Handler(Looper.getMainLooper())
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
     private val expanded = mutableSetOf<String>()
+    private val maps = mutableMapOf<String, MapTrackView>()
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
 
     private data class Loaded(val entry: ActivityEntry, val points: List<PositionPoint>, val suggestion: ActivityType?)
@@ -61,6 +62,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     }
 
     private fun render(items: List<Loaded>) {
+        releaseMaps()
         list.removeAllViews()
         if (items.isEmpty()) {
             list.addView(TextView(context).apply { text = context.getString(R.string.act_empty); textSize = 14f; setTextColor(palette.muted) })
@@ -101,6 +103,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             if (!expanded.remove(e.key)) expanded.add(e.key)
             val open = e.key in expanded
             if (open && details.childCount == 0) fillDetails(details, item, summary)
+            if (!open) { maps.remove(e.key)?.release(); details.removeAllViews() }
             details.visibility = if (open) VISIBLE else GONE
             header.text = "${if (open) "−" else "+"}" + header.text.substring(1)
         }
@@ -120,9 +123,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         }
         summary?.averageSpeedMps?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_speed, it * 3.6)) }
         if (item.points.size >= 2) {
-            val track = TrackView(context, item.points)
+            val track = MapTrackView(context, item.points)
+            maps[e.key] = track
             details.addView(track, LayoutParams(-1, -2).apply { topMargin = dp(10) })
-            val scale = track.scale
+            val scale = TrackSpeeds.scale(TrackSpeeds.segments(item.points))
             if (scale != null) {
                 details.addView(TextView(context).apply { text = context.getString(R.string.act_legend); textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(6), 0, dp(2)) })
                 details.addView(SpeedLegendView(context, scale), LayoutParams(-1, -2))
@@ -145,6 +149,12 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
+    }
+
+    /** Called when the tab is left: no map keeps rendering or loading tiles in the background. */
+    fun releaseMaps() {
+        maps.values.forEach { it.release() }
+        maps.clear()
     }
 
     private fun duration(seconds: Long): String =

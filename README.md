@@ -63,7 +63,7 @@
 
 ## Sicherheitsgrenzen
 
-Keine INTERNET-Berechtigung, kein Cloud-Sync, keine Telemetrie, keine erfundenen Gesundheitswerte. Aktive BLE-Verbindungen zum CIRQA starten durch eine Nutzeraktion oder – für den Historien-Abruf – automatisch beim Öffnen der App (begrenzt wie oben, nur bei genau einem gekoppelten CIRQA). Gesendet werden ausschließlich lesende Anfragen: kein Setzen von Flags, kein Archivieren, Löschen, Zurücksetzen, Entkoppeln oder Firmware-Befehl. Die separate reine GATT-Dienstsuche schreibt und abonniert nicht; dies darf nicht pauschal auf den ML-Probe-Pfad übertragen werden. Keine automatische Neu-Kopplung behauptet. Die Android-Systemanzeige „GATT verbunden“ ist **kein** Beweis für Datenzugriff durch PulseLibre.
+Internet nur für Kartenkacheln im Reiter „Aktivitäten“ ([Ausnahme](docs/product/MAP_INTERNET_EXCEPTION.md), OpenFreeMap; Spur und Gesundheitsdaten bleiben lokal), kein Cloud-Sync, keine Telemetrie, keine erfundenen Gesundheitswerte. Aktive BLE-Verbindungen zum CIRQA starten durch eine Nutzeraktion oder – für den Historien-Abruf – automatisch beim Öffnen der App (begrenzt wie oben, nur bei genau einem gekoppelten CIRQA). Gesendet werden ausschließlich lesende Anfragen: kein Setzen von Flags, kein Archivieren, Löschen, Zurücksetzen, Entkoppeln oder Firmware-Befehl. Die separate reine GATT-Dienstsuche schreibt und abonniert nicht; dies darf nicht pauschal auf den ML-Probe-Pfad übertragen werden. Keine automatische Neu-Kopplung behauptet. Die Android-Systemanzeige „GATT verbunden“ ist **kein** Beweis für Datenzugriff durch PulseLibre.
 
 ## Build und Tests
 

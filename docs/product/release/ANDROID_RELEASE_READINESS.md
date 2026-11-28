@@ -27,7 +27,7 @@
 4. Datenschutzrichtlinie und korrektes Play-Data-Safety-Formular anhand **tatsächlich** verarbeiteter Daten; Diagnose-Teilen und BLE-Werbedaten besonders prüfen.
 5. Google-Play-Anforderungen zu Ziel-API, App-Signierung, Store-Listing und Testtracks unmittelbar vor Veröffentlichung anhand der aktuellen Vorgaben prüfen.
 6. Keine Behauptung, die App sei bereits Play-Store-fertig; weder produktives Release-Signing noch AAB-Pipeline oder reale Geräte-Matrix sind derzeit abgenommen.
-7. Keine INTERNET-Berechtigung und kein Health Connect ohne gesonderte Produktentscheidung.
+7. INTERNET nur für Kartenkacheln (Owner-Entscheidung 28.11.2026, [MAP_INTERNET_EXCEPTION.md](../MAP_INTERNET_EXCEPTION.md)); kein Health Connect ohne gesonderte Produktentscheidung.
 
 
 ## CI-Teststrategie (aktualisiert 2026-11-19 nach #155)
