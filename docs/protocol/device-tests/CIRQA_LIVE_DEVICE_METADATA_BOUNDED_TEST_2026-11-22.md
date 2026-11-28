@@ -55,3 +55,20 @@ Alle Gerätezugriffe liefen im gehaltenen Wrapper `python3 tools/s25_lease.py ru
 | Zusatzwerte aus ML-Benachrichtigungen | `GarminDeviceStatusResponseDecoder.extraValues(...)` und `source=GARMIN_GDI_OTHER` sind implementiert und per JVM-Test mit capture-ähnlichen Daten abgesichert. Im abschließenden S25-Lauf kamen keine solchen Werte nach dem Status-Request an, daher wurde keine Zeile gespeichert. |
 
 **Grenzen:** Firmware-/Hardwareversion, Geräteuhrzeit und Restlaufzeit wurden in diesen Läufen nicht angeboten und bleiben deshalb leer. Ein 37-%-Wert wurde nicht erneut beobachtet und wird nicht erfunden. Eine vollständige FIT-Synchronisation ist weiterhin nicht nachgewiesen; die geparkte Architekturarbeit #496 bleibt unberührt.
+
+## Metadaten-Matrix, Stand 28.11.2026 (#142 Abschluss)
+
+| Wert | Quelle | Evidenz | Status in der App |
+|---|---|---|---|
+| Akkustand | Smart 8.2 (Battery-Status) innerhalb der etablierten Sync-Sitzung, wie Connect (#532) | **bestätigt** auf dem S10 (z. B. 26–32 % am 28.11.), Wert mit Zeitstempel in `live_device_metadata` | Kopfzeile, grau wenn veraltet |
+| GATT-Akku `0x180F/0x2A19` | GATT | **nicht angeboten** (22.11.) | nicht genutzt |
+| Firmware | FIT `device_info` (Softwareversion + Datum) | **bestätigt** (#687/#688) | Geräteseite |
+| Gerätename | GATT `0x2A00` | **bestätigt** | Geräteseite |
+| Modell / Erscheinungsbild | GATT `0x2A01` („Sportuhr“), Zusatztexte 1–3 | **bestätigt** | Geräteseite |
+| Seriennummer | GATT, maskiert | **plausibel** (Format) | Geräteseite, maskiert |
+| Verbindungsparameter | GATT `0x2A04` | **bestätigt** | Geräteseite |
+| Uhrzeit des Bands | – | **nicht angeboten**: keine lesende Quelle gefunden; FIT-Zeitstempel sind Messzeiten, keine Uhrzeit | „nicht verfügbar“ |
+| Sync-Zeitpunkt | App-seitig (letzter erfolgreicher Download, `historical_sync_energy_policy.last_success`) | **bestätigt**, kein Gerätewert | „Neueste Tageswerte vom Band“ |
+| Aktivitätszustand | Smart 30.3 (#737, #791) | **bestätigt** (Codes 3/9/1/5/4) | Geräteseite, Positionsspur |
+
+Unbekannt und dokumentiert: Hardwareversion und Gerätezeit liefert das Band über keine bisher gefundene lesende Quelle. Kein Wert wird erfunden.
