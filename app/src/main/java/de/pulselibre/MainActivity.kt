@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private var refreshBandActivity: (() -> Unit)? = null
     private var refreshPositionTrack: (() -> Unit)? = null
     private var activitiesRefresh: (() -> Unit)? = null
+    private var activitiesRelease: (() -> Unit)? = null
     private var positionTrackTick = 0
     private var exportTrackId: Long? = null
     private val exportTrack = registerForActivityResult(
@@ -638,6 +639,7 @@ class MainActivity : AppCompatActivity() {
         activitiesView.visibility = android.view.View.GONE
         activityViews.add(activitiesView)
         activitiesRefresh = { activitiesView.refresh() }
+        activitiesRelease = { activitiesView.releaseMaps() }
         val deviceHeading = text(getString(R.string.main_device_heading), 22f, ink, true)
         deviceView(deviceHeading)
         val debugDeviceViews = mutableListOf<android.view.View>()
@@ -937,7 +939,7 @@ class MainActivity : AppCompatActivity() {
             historyViews.forEach { it.visibility = if (index == 1) android.view.View.VISIBLE else android.view.View.GONE }
             analysisViews.forEach { it.visibility = if (index == MainNavigationView.ANALYSEN) android.view.View.VISIBLE else android.view.View.GONE }
             activityViews.forEach { it.visibility = if (index == MainNavigationView.ACTIVITIES) android.view.View.VISIBLE else android.view.View.GONE }
-            if (index == MainNavigationView.ACTIVITIES) activitiesRefresh?.invoke()
+            if (index == MainNavigationView.ACTIVITIES) activitiesRefresh?.invoke() else activitiesRelease?.invoke()
             deviceViews.forEach {
                 val shown = index == 2 && (debugDevicesVisible || it !in debugDeviceViews)
                 if (it is TabAwareVisibility) it.tabShown = shown
