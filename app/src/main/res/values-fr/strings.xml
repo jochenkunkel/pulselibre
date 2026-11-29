@@ -1245,4 +1245,9 @@
     <string name="act_tile_hr_avg">Pouls moy.</string>
     <string name="act_tile_hr_max">Pouls max.</string>
     <string name="act_tile_kcal">Calories</string>
+    <string name="act_save">Enregistrer pour les analyses</string>
+    <string name="act_unsave">Retirer des enregistrées</string>
+    <string name="act_saved_toast">Enregistrée pour les analyses et la progression.</string>
+    <string name="act_unsaved_toast">Retirée des activités enregistrées.</string>
+    <string name="act_delete_saved">Cette activité est enregistrée pour les analyses. Retirez d’abord le marquage pour la supprimer.</string>
 </resources>

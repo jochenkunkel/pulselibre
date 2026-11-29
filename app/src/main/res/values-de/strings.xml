@@ -1237,4 +1237,9 @@
     <string name="act_tile_hr_avg">Ø Puls</string>
     <string name="act_tile_hr_max">Max. Puls</string>
     <string name="act_tile_kcal">Kalorien</string>
+    <string name="act_save">Für Analysen speichern</string>
+    <string name="act_unsave">Aus Gespeicherten entfernen</string>
+    <string name="act_saved_toast">Für Analysen und Trainingserfolge gespeichert.</string>
+    <string name="act_unsaved_toast">Aus den gespeicherten Aktivitäten entfernt.</string>
+    <string name="act_delete_saved">Diese Aktivität ist für Analysen gespeichert. Zum Löschen zuerst die Markierung entfernen.</string>
 </resources>

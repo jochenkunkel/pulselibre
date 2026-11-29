@@ -118,6 +118,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         // #792: share and delete sit in the row itself, visible collapsed and expanded
         val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         row.addView(header, LayoutParams(0, -2, 1f))
+        val saved = ActivitySavedStore.isSaved(context, e.key)
+        row.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
+            context.getString(if (saved) R.string.act_unsave else R.string.act_save), palette.indicator) { toggleSaved(item, summary, durationS) }
+            .apply { tag = "activity_save_${e.key}" })
         row.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
         row.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
         box.addView(row); box.addView(details)
@@ -195,9 +199,35 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         } catch (_: Exception) { failed() }
     }
 
+    /** #792 (owner 29.11.): keep a stable snapshot for analyses and training progress, or remove the mark. */
+    private fun toggleSaved(item: Loaded, summary: PositionTrackSummary?, durationS: Long?) {
+        val e = item.entry
+        if (ActivitySavedStore.isSaved(context, e.key)) {
+            ActivitySavedStore.unsave(context, e.key)
+            android.widget.Toast.makeText(context, R.string.act_unsaved_toast, android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            val json = org.json.JSONObject().put("startMs", e.startMs).put("endMs", e.endMs ?: org.json.JSONObject.NULL)
+                .put("type", (manualType(e) ?: FitSportType.of(e.band?.sport) ?: item.suggestion ?: ActivityType.UNKNOWN).name)
+                .put("durationS", durationS ?: org.json.JSONObject.NULL)
+                .put("distanceM", summary?.distanceMeters ?: org.json.JSONObject.NULL)
+                .put("avgSpeedMps", summary?.averageSpeedMps ?: org.json.JSONObject.NULL)
+                .put("avgHr", e.band?.avgHeartRate ?: org.json.JSONObject.NULL)
+                .put("maxHr", e.band?.maxHeartRate ?: org.json.JSONObject.NULL)
+                .put("kcal", e.band?.calories ?: org.json.JSONObject.NULL)
+                .put("trackPoints", item.points.size)
+                .put("savedAtMs", System.currentTimeMillis())
+            ActivitySavedStore.save(context, e.key, json.toString())
+            android.widget.Toast.makeText(context, R.string.act_saved_toast, android.widget.Toast.LENGTH_SHORT).show()
+        }
+        refresh()
+    }
+
     /** #792: deletes the phone track and the user's type; band health values stay stored, the entry is only hidden. */
     private fun confirmDelete(item: Loaded) {
         val e = item.entry
+        if (ActivitySavedStore.isSaved(context, e.key)) {
+            android.widget.Toast.makeText(context, R.string.act_delete_saved, android.widget.Toast.LENGTH_LONG).show(); return
+        }
         if (e.track != null && e.track.endMs == null) {
             android.widget.Toast.makeText(context, R.string.act_delete_running, android.widget.Toast.LENGTH_LONG).show(); return
         }
@@ -205,14 +235,18 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             .setTitle(R.string.act_delete_title)
             .setMessage(if (e.band != null) R.string.act_delete_message_band else R.string.act_delete_message_track)
             .setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.act_delete) { _, _ ->
-                Thread {
-                    try { e.track?.let { t -> PositionTrackStore(context).use { it.deleteSession(t.id) } } } catch (_: Exception) {}
-                    ActivityTypeStore.remove(context, e.key, *listOfNotNull(e.track?.let { "gps:${it.startMs}" }).toTypedArray())
-                    ActivityHiddenStore.hide(context, e.key)
-                    main.post { expanded.remove(e.key); maps.remove(e.key)?.release(); refresh() }
-                }.start()
-            }.show()
+            .setPositiveButton(R.string.act_delete) { _, _ -> deleteNow(item) }
+            .show()
+    }
+
+    private fun deleteNow(item: Loaded) {
+        val e = item.entry
+        Thread {
+            try { e.track?.let { t -> PositionTrackStore(context).use { it.deleteSession(t.id) } } } catch (_: Exception) {}
+            ActivityTypeStore.remove(context, e.key, *listOfNotNull(e.track?.let { "gps:${it.startMs}" }).toTypedArray())
+            ActivityHiddenStore.hide(context, e.key)
+            main.post { expanded.remove(e.key); maps.remove(e.key)?.release(); refresh() }
+        }.start()
     }
 
     /** Called when the tab is left: no map keeps rendering or loading tiles in the background. */

@@ -1237,4 +1237,9 @@
     <string name="act_tile_hr_avg">Avg pulse</string>
     <string name="act_tile_hr_max">Max pulse</string>
     <string name="act_tile_kcal">Calories</string>
+    <string name="act_save">Save for analyses</string>
+    <string name="act_unsave">Remove from saved</string>
+    <string name="act_saved_toast">Saved for analyses and training progress.</string>
+    <string name="act_unsaved_toast">Removed from saved activities.</string>
+    <string name="act_delete_saved">This activity is saved for analyses. Remove the mark first to delete it.</string>
 </resources>
