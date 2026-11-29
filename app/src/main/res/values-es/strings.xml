@@ -1240,4 +1240,5 @@
     <string name="act_delete_message_band">Se eliminan la ruta GPS del móvil y el tipo elegido, y la actividad desaparece de esta lista. Los valores de salud de la pulsera (pulso, calorías, archivo FIT) se conservan.</string>
     <string name="act_delete_message_track">Se eliminan la ruta GPS del móvil y el tipo elegido. No se puede deshacer.</string>
     <string name="act_delete_running">Esta ruta todavía se está grabando. Finaliza primero la actividad.</string>
+    <string name="band_activity_ending_live">Finalizando la actividad en la pulsera … la grabación en directo continúa; el archivo de la actividad llega con la próxima descarga.</string>
 </resources>

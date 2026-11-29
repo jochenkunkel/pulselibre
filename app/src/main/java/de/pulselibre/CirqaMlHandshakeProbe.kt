@@ -62,6 +62,35 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     var onBandActivity: ((Int) -> Unit)? = null
     private var liveActivity: CirqaLiveActivityChannel? = null
     private var liveActivityState: Int? = null
+    /** #791 (owner 29.11.): end the band activity over the recorder's own channel – no pause, no download. */
+    @Volatile private var liveEndRequested = false
+    private var liveStopSent = false
+    private var liveSaveSent = false
+    private var liveCommandId = 40
+
+    /**
+     * User-confirmed end of the running band activity while recording: re-subscribe for a fresh state, then the same
+     * stop/save commands as Connect (CirqaActivityStatus.nextEndCommand). False if the channel is not ready.
+     */
+    fun requestEndActivity(): Boolean {
+        val g = gatt ?: return false
+        val ch = liveActivity?.takeIf { it.subscribeSent } ?: return false
+        serial.post {
+            liveEndRequested = true; liveStopSent = false; liveSaveSent = false
+            liveActivityState = null
+            queueAck(g, ch.subscribeRequest())
+        }
+        return true
+    }
+
+    private fun continueLiveEnd(g: BluetoothGatt, ch: CirqaLiveActivityChannel, code: Int) {
+        if (!liveEndRequested) return
+        if (code == BandActivityStore.READY) { liveEndRequested = false; return }
+        val command = CirqaActivityStatus.nextEndCommand(code, liveStopSent, liveSaveSent) ?: return
+        if (command == CirqaActivityStatus.STOP) liveStopSent = true else { liveSaveSent = true; liveEndRequested = false }
+        liveCommandId = if (liveCommandId >= 0xfff0) 40 else liveCommandId + 1
+        queueAck(g, CirqaActivityStatus.commandMlValue(ch.handle, liveCommandId, command))
+    }
     private var tx: BluetoothGattCharacteristic? = null
     private var selectedRxUuid = "nicht ermittelt"
     private var selectedTxUuid = "nicht ermittelt"
@@ -2009,7 +2038,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 if (result.subscribed && result.stateCode == null && liveActivityState == null) {
                     serial.postDelayed({ if (active && liveActivityState == null) onBandActivity?.invoke(BandActivityStore.NONE) }, LIVE_NONE_AFTER_MS)
                 }
-                result.stateCode?.let { liveActivityState = it; onBandActivity?.invoke(it) }
+                result.stateCode?.let { liveActivityState = it; onBandActivity?.invoke(it); continueLiveEnd(g, channel, it) }
                 return
             }
         }

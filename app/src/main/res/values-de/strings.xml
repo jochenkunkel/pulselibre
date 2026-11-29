@@ -1232,4 +1232,5 @@
     <string name="act_delete_message_band">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht, die Aktivität verschwindet aus dieser Liste. Die Gesundheitswerte des Bandes (Puls, Kalorien, FIT-Datei) bleiben gespeichert.</string>
     <string name="act_delete_message_track">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht. Das lässt sich nicht rückgängig machen.</string>
     <string name="act_delete_running">Diese Spur wird noch aufgezeichnet. Bitte zuerst die Aktivität beenden.</string>
+    <string name="band_activity_ending_live">Aktivität wird am Band beendet … die Live-Aufzeichnung läuft weiter; die Aktivitätsdatei kommt mit dem nächsten Download.</string>
 </resources>

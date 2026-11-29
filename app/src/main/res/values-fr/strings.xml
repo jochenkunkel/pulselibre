@@ -1240,4 +1240,5 @@
     <string name="act_delete_message_band">La trace GPS du téléphone et le type choisi sont supprimés et l’activité disparaît de cette liste. Les valeurs santé du bracelet (pouls, calories, fichier FIT) restent enregistrées.</string>
     <string name="act_delete_message_track">La trace GPS du téléphone et le type choisi sont supprimés. Cette action est définitive.</string>
     <string name="act_delete_running">Cette trace est encore en cours d’enregistrement. Terminez d’abord l’activité.</string>
+    <string name="band_activity_ending_live">Fin de l’activité sur le bracelet … l’enregistrement en direct continue ; le fichier de l’activité suit au prochain téléchargement.</string>
 </resources>
