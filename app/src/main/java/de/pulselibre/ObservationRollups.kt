@@ -18,7 +18,7 @@ import java.time.temporal.ChronoUnit
  * Rules: docs/protocol/data-model/OBSERVATION_ROLLUPS.md
  */
 object ObservationRollups {
-    const val AGGREGATION_VERSION = 1
+    const val AGGREGATION_VERSION = 2 // 2: last value with a deterministic tie-break (29.11.2026)
     const val TABLE = "observation_rollups"
     val TIERS_HOURS = listOf(1, 3, 24)
 
@@ -55,7 +55,8 @@ object ObservationRollups {
     private fun localHour(day: ZonedDateTime, hour: Int): ZonedDateTime =
         day.withHour(hour).let { if (it.hour < hour) it.plusHours(1).withMinute(0) else it }
 
-    data class Value(val ms: Long, val value: Double)
+    /** [sampleId] breaks ties: the band reports some counters several times per timestamp (one per activity type). */
+    data class Value(val ms: Long, val value: Double, val sampleId: String = "")
 
     data class Rollup(val deviceId: String, val metric: String, val unit: String, val tierHours: Int, val startMs: Long, val endMs: Long,
                       val count: Long, val sum: Double, val min: Double, val max: Double, val firstMs: Long, val lastMs: Long, val lastValue: Double) {
@@ -67,7 +68,7 @@ object ObservationRollups {
         values.filter { it.value.isFinite() }.groupBy { bucketStart(it.ms, tierHours, zone) }.mapNotNull { (start, vs) ->
             val end = bucketEnd(start, tierHours, zone)
             if (end > completeBeforeMs) return@mapNotNull null
-            val sorted = vs.sortedBy { it.ms }
+            val sorted = vs.sortedWith(compareBy<Value>({ it.ms }, { it.sampleId }))
             Rollup(deviceId, metric, unit, tierHours, start, end, sorted.size.toLong(), sorted.sumOf { it.value },
                 sorted.minOf { it.value }, sorted.maxOf { it.value }, sorted.first().ms, sorted.last().ms, sorted.last().value)
         }.sortedBy { it.startMs }
@@ -214,9 +215,9 @@ object ObservationRollups {
         val dayEnd = bucketEnd(dayStart, 24, zone)
         val metrics = KINDS.keys.joinToString(",") { "'$it'" }
         val series = HashMap<Triple<String, String, String>, MutableList<Value>>()
-        db.rawQuery("SELECT device_id, metric, unit, measured_at_ms, value FROM observations WHERE metric IN ($metrics) AND measured_at_ms >= ? AND measured_at_ms < ?",
+        db.rawQuery("SELECT device_id, metric, unit, measured_at_ms, value, sample_id FROM observations WHERE metric IN ($metrics) AND measured_at_ms >= ? AND measured_at_ms < ?",
             arrayOf(dayStart.toString(), dayEnd.toString())).use { c ->
-            while (c.moveToNext()) series.getOrPut(Triple(c.getString(0), c.getString(1), c.getString(2))) { mutableListOf() } += Value(c.getLong(3), c.getDouble(4))
+            while (c.moveToNext()) series.getOrPut(Triple(c.getString(0), c.getString(1), c.getString(2))) { mutableListOf() } += Value(c.getLong(3), c.getDouble(4), c.getString(5))
         }
         db.beginTransaction()
         try {
@@ -250,7 +251,7 @@ object ObservationRollups {
                        FROM $TABLE WHERE bucket_start_ms >= ? AND bucket_end_ms <= ?""", arrayOf(from.toString(), toMs.toString())).use { c ->
             while (c.moveToNext()) {
                 val raw = db.rawQuery("""SELECT COUNT(*), TOTAL(value), MIN(value), MAX(value),
-                        (SELECT value FROM observations WHERE device_id=?1 AND metric=?2 AND unit=?3 AND measured_at_ms>=?4 AND measured_at_ms<?5 ORDER BY measured_at_ms DESC LIMIT 1)
+                        (SELECT value FROM observations WHERE device_id=?1 AND metric=?2 AND unit=?3 AND measured_at_ms>=?4 AND measured_at_ms<?5 ORDER BY measured_at_ms DESC, sample_id DESC LIMIT 1)
                         FROM observations WHERE device_id=?1 AND metric=?2 AND unit=?3 AND measured_at_ms>=?4 AND measured_at_ms<?5""",
                     arrayOf(c.getString(0), c.getString(1), c.getString(2), c.getLong(4).toString(), c.getLong(5).toString())).use { r ->
                     r.moveToFirst(); listOf(r.getLong(0).toDouble(), r.getDouble(1), r.getDouble(2), r.getDouble(3), r.getDouble(4))

@@ -38,4 +38,11 @@ class ObservationRollupsTest {
         val day = ObservationRollups.aggregate("d", "heart_rate", "bpm", v, 24, berlin, ms(2026, 11, 30, 1))
         assertEquals(77.5, day[0].mean, 1e-9)
     }
+
+    @Test fun sameTimestampTiesAreResolvedBySampleId() {
+        val t = ms(2026, 11, 20, 10, 0)
+        val v = listOf(Value(t, 5.0, "b"), Value(t, 9.0, "a"), Value(t, 7.0, "c"))
+        val r = ObservationRollups.aggregate("d", "active_calories", "kcal", v, 1, berlin, ms(2026, 11, 21, 0))
+        assertEquals(7.0, r[0].lastValue, 0.0) // highest sample id at the latest time, as in verify()
+    }
 }
