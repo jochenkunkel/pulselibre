@@ -70,10 +70,10 @@ class ActivityCatalogTest {
     }
 
     @Test fun fitSportCodesMapOnlyKnownTypes() {
-        assertEquals(ActivityType.WALKING, FitSportType.of(11))
-        assertEquals(ActivityType.RUNNING, FitSportType.of(1))
+        assertEquals(11, FitSportType.of(11))
+        assertEquals(1, FitSportType.of(1))
         assertNull(FitSportType.of(10))  // training (CIRQA default 10/130): the track decides
-        assertEquals(ActivityType.OTHER, FitSportType.of(4))
+        assertEquals(4, FitSportType.of(4)) // #812: the FIT code is the sport
         assertNull(FitSportType.of(null)); assertNull(FitSportType.of(0))
     }
 
@@ -81,5 +81,22 @@ class ActivityCatalogTest {
         // #803/5: points without accuracy are kept as raw data but never count as precise for speed/colour
         val noAcc = (0 until 30).map { i -> PositionPoint(1_000L + i * 5_000, 47.0 + i * 6.0 / 111_195.0, 9.0) }
         assertTrue(TrackSpeeds.segments(noAcc).isEmpty())
+    }
+
+    /** #812: stored choices of the former 7-entry picker are read as their FIT sport; new ones as "sport:<id>". */
+    @Test fun legacyTypeChoicesMigrateToSportIds() {
+        assertEquals(11, ActivityTypeStore.parse("WALKING"))
+        assertEquals(2, ActivityTypeStore.parse("CYCLING"))
+        assertEquals(0, ActivityTypeStore.parse("OTHER"))
+        assertNull(ActivityTypeStore.parse("UNKNOWN"))
+        assertEquals(47, ActivityTypeStore.parse("sport:47"))
+        assertEquals(200, ActivityTypeStore.parse("sport:200")) // unknown future code kept
+    }
+
+    @Test fun catalogHasAll83FitSportsAndOnlyTechnicalCodesAreNotSelectable() {
+        assertEquals(83, SportCatalog.ALL_SPORTS.size)
+        assertEquals(listOf(254, 255), SportCatalog.ALL_SPORTS.filterNot { it.selectable }.map { it.id })
+        assertEquals("WALKING", SportCatalog.of(11)?.enumName)
+        assertNull(SportCatalog.of(200))
     }
 }
