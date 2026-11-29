@@ -1467,6 +1467,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     /** #737: record the band's activity state; with the user's confirmation end the activity like Connect (stop, then save). */
     private fun onActivityState(g: BluetoothGatt, code: Int) {
         syncActivityState = code
+        // owner test 29.11.: report each state at once – the UI no longer waits up to 2 min for the end of the download
+        onBandActivity?.invoke(code)
         if (!syncEndActivityRequested) return
         val handle = historyHandle ?: return
         val command = CirqaActivityStatus.nextEndCommand(code, syncActivityStopSent, syncActivitySaveSent) ?: return

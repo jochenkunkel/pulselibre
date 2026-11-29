@@ -1217,6 +1217,10 @@ class MainActivity : AppCompatActivity() {
         historicalDownloadProbe?.close()
         historicalDownloadProbe = probe
         syncLog("download start attempt=$attempt endActivity=$endActivity recordingPaused=$paused")
+        probe.onBandActivity = { code ->
+            BandActivityStore.recordCode(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), code, System.currentTimeMillis())
+            runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand(); connectionIndicatorRefresh?.invoke() } }
+        }
         probe.startHistoricalDownload(userConfirmed = true, progress = progress, endActivity = endActivity) { message ->
             // #791 (S10 29.11.): the probe also reports progress ("ML-Test: Verbinde …", 5024 host data) through this
             // callback; treating those as the end restarted the recording 2 s into the download -> "Bluetooth belegt".
