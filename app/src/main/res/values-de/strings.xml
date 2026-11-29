@@ -1251,4 +1251,19 @@
     <string name="act_place">Ort: %1$s</string>
     <string name="act_place_loading">Ort wird ermittelt…</string>
     <string name="act_osm_credit">Karte und Ort © OpenStreetMap</string>
+    <string name="prof_pace">Tempo-Profil</string>
+    <string name="prof_elev">Höhenprofil</string>
+    <string name="prof_avg_pace">Ø Pace</string>
+    <string name="prof_moving">Bewegungszeit</string>
+    <string name="prof_elapsed">Verstrichene Zeit</string>
+    <string name="prof_best_pace">Schnellste belastbare Pace</string>
+    <string name="prof_pace_marker">%1$d min · %2$s /km · %3$.2f km</string>
+    <string name="prof_pace_cd">Tempo-Profil, durchschnittliche Pace %1$s pro Kilometer</string>
+    <string name="prof_ascent">Aufstieg</string>
+    <string name="prof_descent">Abstieg</string>
+    <string name="prof_highest">Höchster Punkt</string>
+    <string name="prof_lowest">Tiefster Punkt</string>
+    <string name="prof_elev_marker">%1$.2f km · %2$d m</string>
+    <string name="prof_elev_cd">Aufstieg %1$d Meter, Abstieg %2$d Meter</string>
+    <string name="prof_elev_note">Höhe aus GPS, gefiltert; die absolute Höhe kann um einige zehn Meter abweichen.</string>
 </resources>

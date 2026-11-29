@@ -101,7 +101,9 @@ class PositionTrackingService : Service() {
             latitude = l.latitude, longitude = l.longitude,
             accuracyMeters = if (l.hasAccuracy()) l.accuracy else null,
             provider = l.provider,
-            altitudeMeters = if (l.hasAltitude()) l.altitude else null,
+            // #809: height above sea level where Android provides it (API 34+), else the GPS (ellipsoid) height
+            altitudeMeters = if (android.os.Build.VERSION.SDK_INT >= 34 && l.hasMslAltitude()) l.mslAltitudeMeters
+                else if (l.hasAltitude()) l.altitude else null,
             speedMps = if (l.hasSpeed()) l.speed else null,
             bearingDeg = if (l.hasBearing()) l.bearing else null
         )

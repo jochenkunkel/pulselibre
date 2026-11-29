@@ -31,7 +31,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     private val maps = mutableMapOf<String, MapTrackView>()
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
 
-    private data class Loaded(val entry: ActivityEntry, val points: List<PositionPoint>, val suggestion: ActivityType?)
+    /** #809: both profiles are computed here, on the loading thread; null = quality too low, section hidden. */
+    private data class Loaded(val entry: ActivityEntry, val points: List<PositionPoint>, val suggestion: ActivityType?,
+        val pace: ActivityProfiles.Pace? = null, val elevation: ActivityProfiles.Elevation? = null)
 
     init {
         orientation = VERTICAL; tag = "activities_view"
@@ -61,7 +63,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             return ActivityCatalog.merge(sessions, tracks, System.currentTimeMillis())
                 .filterNot { ActivityHiddenStore.isHidden(context, it.key) }.map { e ->
                 val pts = e.track?.let { store.points(it.id) }.orEmpty()
-                Loaded(e, pts, ActivityTypeSuggestion.suggest(pts))
+                Loaded(e, pts, ActivityTypeSuggestion.suggest(pts), ActivityProfiles.pace(pts), ActivityProfiles.elevation(pts))
             }
         }
     }
@@ -100,8 +102,16 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val durationS = e.band?.durationSeconds?.toLong() ?: summary?.durationSeconds
         val facts = listOfNotNull(typeText(item), durationS?.let { duration(it) },
             summary?.takeIf { it.distanceMeters > 0 }?.let { "%.2f km".format(it.distanceMeters / 1000) })
+        // #809 G: ascent red, descent green, small, right after the distance; only with reliable altitude
+        fun headerText(open: Boolean): CharSequence = android.text.SpannableStringBuilder("${if (open) "−" else "+"}  $start\n${facts.joinToString(" · ")}").also { sb ->
+            val el = item.elevation ?: return@also
+            fun add(s: String, c: Int) { val st = sb.length; sb.append(s)
+                sb.setSpan(android.text.style.ForegroundColorSpan(c), st, sb.length, 0); sb.setSpan(android.text.style.RelativeSizeSpan(0.85f), st, sb.length, 0) }
+            sb.append("  "); add("+${el.ascentM} m", elevUp); sb.append(" "); add("−${el.descentM} m", elevDown)
+        }
         val header = TextView(context).apply {
-            text = "${if (e.key in expanded) "−" else "+"}  $start\n${facts.joinToString(" · ")}"
+            text = headerText(e.key in expanded)
+            item.elevation?.let { el -> contentDescription = "$text. " + context.getString(R.string.prof_elev_cd, el.ascentM, el.descentM) }
             textSize = 15f; setTextColor(palette.ink); setTypeface(null, Typeface.BOLD)
             minHeight = dp(48); isFocusable = true; isClickable = true
         }
@@ -112,7 +122,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             if (open && details.childCount == 0) fillDetails(details, item, summary)
             if (!open) { maps.remove(e.key)?.release(); details.removeAllViews() }
             details.visibility = if (open) VISIBLE else GONE
-            header.text = "${if (open) "−" else "+"}" + header.text.substring(1)
+            header.text = headerText(open)
         }
         if (e.key in expanded) fillDetails(details, item, summary)
         // #792: share and delete sit in the row itself, visible collapsed and expanded
@@ -149,6 +159,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 details.addView(SpeedLegendView(context, scale), LayoutParams(-1, -2))
             } else line(context.getString(R.string.act_single_colour))
         } else line(context.getString(R.string.act_no_gps))
+        item.pace?.let { addPaceSection(details, it) }
+        item.elevation?.let { addElevationSection(details, it) }
         if (item.points.size >= 2 && PlaceNameLookup.isEnabled(context)) {
             val placeLine = TextView(context).apply { textSize = 14f; setTextColor(palette.ink); setPadding(0, dp(4), 0, 0); tag = "activity_place_${e.key}" }
             details.addView(placeLine, 1)
@@ -169,6 +181,67 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             setOnClickListener { pickType(item) }
         })
     }
+
+    /** #809: a closed, separately openable section; the chart is only built when opened. */
+    private fun section(details: LinearLayout, title: String, build: (LinearLayout) -> Unit) {
+        val body = LinearLayout(context).apply { orientation = VERTICAL; visibility = GONE }
+        val head = TextView(context).apply {
+            text = "▸  $title"; textSize = 15f; setTextColor(palette.accent); setTypeface(null, Typeface.BOLD)
+            minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true
+            setOnClickListener {
+                val open = body.visibility != VISIBLE
+                if (open && body.childCount == 0) build(body)
+                if (!open) body.removeAllViews()
+                body.visibility = if (open) VISIBLE else GONE
+                text = "${if (open) "▾" else "▸"}  $title"
+            }
+        }
+        details.addView(head); details.addView(body)
+    }
+
+    private fun statRow(body: LinearLayout, values: List<Pair<String, String>>, cols: Int, colors: List<Int?> = emptyList()) {
+        values.chunked(cols).forEachIndexed { ri, row ->
+            val r = LinearLayout(context).apply { orientation = HORIZONTAL; setPadding(0, dp(6), 0, 0) }
+            row.forEachIndexed { ci, (label, value) ->
+                r.addView(LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    addView(TextView(context).apply { text = label; textSize = 12f; setTextColor(palette.muted) })
+                    addView(TextView(context).apply { text = value; textSize = 16f; setTypeface(null, Typeface.BOLD)
+                        setTextColor(colors.getOrNull(ri * cols + ci) ?: palette.ink) })
+                }, LayoutParams(0, -2, 1f))
+            }
+            body.addView(r)
+        }
+    }
+
+    private fun paceText(sPerKm: Double): String { val s = sPerKm.toInt(); return "%d:%02d".format(s / 60, s % 60) }
+
+    private fun addPaceSection(details: LinearLayout, p: ActivityProfiles.Pace) = section(details, context.getString(R.string.prof_pace)) { body ->
+        val stats = mutableListOf(context.getString(R.string.prof_avg_pace) to "${paceText(p.avgPaceSPerKm)} /km",
+            context.getString(R.string.prof_moving) to duration(p.movingS), context.getString(R.string.prof_elapsed) to duration(p.elapsedS))
+        statRow(body, stats, 3)
+        p.bestPaceSPerKm?.let { statRow(body, listOf(context.getString(R.string.prof_best_pace) to "${paceText(it)} /km"), 3) }
+        body.addView(ProfileChartView(context, p.samples, paceColor, invertY = true,
+            yLabel = { paceText(it) }, xLabel = { "${it.toInt()} min" },
+            marker = { s -> context.getString(R.string.prof_pace_marker, s.x.toInt(), paceText(s.y), s.extra) },
+            description = context.getString(R.string.prof_pace_cd, paceText(p.avgPaceSPerKm))), LayoutParams(-1, -2).apply { topMargin = dp(8) })
+    }
+
+    private fun addElevationSection(details: LinearLayout, el: ActivityProfiles.Elevation) = section(details, context.getString(R.string.prof_elev)) { body ->
+        statRow(body, listOf(context.getString(R.string.prof_ascent) to "+${el.ascentM} m", context.getString(R.string.prof_descent) to "−${el.descentM} m",
+            context.getString(R.string.prof_highest) to "${el.maxM} m", context.getString(R.string.prof_lowest) to "${el.minM} m"), 2,
+            listOf(elevUp, elevDown, null, null))
+        body.addView(ProfileChartView(context, el.samples, elevColor, invertY = false,
+            yLabel = { "${it.toInt()}" }, xLabel = { if (it < 10) "%.1f".format(it) else "${it.toInt()}" },
+            marker = { s -> context.getString(R.string.prof_elev_marker, s.x, s.y.toInt()) },
+            description = context.getString(R.string.prof_elev_cd, el.ascentM, el.descentM)), LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        body.addView(TextView(context).apply { text = context.getString(R.string.prof_elev_note); textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(4), 0, 0) })
+    }
+
+    private val paceColor get() = if (palette.dark) 0xFFFFA040.toInt() else 0xFFE67300.toInt()
+    private val elevColor get() = if (palette.dark) 0xFF52DD7A.toInt() else 0xFF1E9E48.toInt()
+    private val elevUp get() = if (palette.dark) 0xFFFF6B6B.toInt() else 0xFFC62828.toInt()
+    private val elevDown get() = elevColor
 
     private fun pickType(item: Loaded) {
         val types = ActivityType.entries
@@ -203,7 +276,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val date = DateTimeFormatter.ofPattern("EE dd.MM.yyyy · HH:mm").withZone(zone).format(Instant.ofEpochMilli(e.startMs))
         val tiles = listOfNotNull(
             durationS?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_duration), duration(it)) },
-            summary?.takeIf { it.distanceMeters > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_distance), "%.2f km".format(it.distanceMeters / 1000)) },
+            summary?.takeIf { it.distanceMeters > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_distance), "%.2f km".format(it.distanceMeters / 1000),
+                item.elevation?.let { el -> "+${el.ascentM} m" to "−${el.descentM} m" }) },
             summary?.averageSpeedMps?.takeIf { it > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_speed), "%.1f km/h".format(it * 3.6)) },
             e.band?.avgHeartRate?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_hr_avg), "${it.toInt()} bpm") },
             e.band?.maxHeartRate?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_hr_max), "${it.toInt()} bpm") },

@@ -1,0 +1,61 @@
+package de.pulselibre.activities
+
+import de.pulselibre.positiontracking.PositionPoint
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.sin
+
+/** #809 F: acceptance cases on synthetic tracks (fix every 5 s, walking 1.4 m/s eastwards). */
+class ActivityProfilesTest {
+    private val t0 = 1_700_000_000_000L
+    private fun walk(n: Int, acc: Float = 6f, alt: (Int) -> Double? = { 520.0 + it * 0.1 }, speed: (Int) -> Double = { 1.4 }, gapAt: Int = -1): List<PositionPoint> {
+        var lon = 11.5; var time = t0
+        return (0 until n).map { i ->
+            if (i > 0) { val dt = if (i == gapAt) 300 else 5; time += dt * 1000L; lon += speed(i) * dt / (111_320 * 0.68) }
+            PositionPoint(time, 48.1, lon, acc, "gps", alt(i))
+        }
+    }
+
+    @Test fun goodOutdoorTrackHasBothProfiles() {
+        val pts = walk(400) // 33 min, ~2.8 km, gentle 40 m climb
+        val pace = ActivityProfiles.pace(pts)!!
+        assertEquals(1000 / 1.4, pace.avgPaceSPerKm, 15.0)
+        val el = ActivityProfiles.elevation(pts)!!
+        assertEquals(40.0, el.ascentM.toDouble(), 6.0); assertTrue(el.descentM <= 4)
+    }
+
+    @Test fun noGpsNoProfiles() { assertNull(ActivityProfiles.pace(emptyList())); assertNull(ActivityProfiles.elevation(emptyList())) }
+
+    @Test fun networkPositionsUnlockNothing() {
+        val pts = walk(400, acc = 120f)
+        assertNull(ActivityProfiles.pace(pts)); assertNull(ActivityProfiles.elevation(pts))
+    }
+
+    @Test fun trackWithoutHeightShowsOnlyPace() {
+        val pts = walk(400, alt = { null })
+        assertNotNull(ActivityProfiles.pace(pts)); assertNull(ActivityProfiles.elevation(pts))
+    }
+
+    @Test fun jitteringHeightGivesNoInflatedAscent() {
+        val pts = walk(400, alt = { 520.0 + 3 * sin(it * 1.7) })
+        val el = ActivityProfiles.elevation(pts)
+        assertTrue("ascent ${el?.ascentM}", el == null || el.ascentM < 15)
+    }
+
+    @Test fun gpsDropoutIsNotBridged() {
+        val pace = ActivityProfiles.pace(walk(400, gapAt = 200))!!
+        assertTrue(pace.samples.map { it.run }.distinct().size >= 2)
+    }
+
+    @Test fun standstillCountsToElapsedNotMoving() {
+        val pace = ActivityProfiles.pace(walk(400, speed = { if (it in 150..250) 0.0 else 1.4 }))!!
+        assertTrue("moving ${pace.movingS} elapsed ${pace.elapsedS}", pace.movingS < pace.elapsedS - 400)
+    }
+
+    @Test fun longActivityIsThinned() {
+        assertTrue(ActivityProfiles.pace(walk(5000))!!.samples.size <= 420)
+    }
+}
