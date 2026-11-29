@@ -260,6 +260,51 @@ object PersonalSettings {
             { FitStorageSettings.setKeepOriginals(context, it) }, R.string.fitstore_originals_delete_msg) { it.discardFitOriginals(FitStorageSettings.fitRoot(context)) }
         refreshSizes()
 
+        // #810 (owner 29.11.2026): long-term compaction, configurable retention
+        heading(PlIcon.CALENDAR, context.getString(R.string.rollup_heading), context.getString(R.string.rollup_info))
+        val retention = RollupRetentionSettings.retention(context)
+        fun daysLabel(days: Int) = when {
+            days == 0 -> context.getString(R.string.rollup_unlimited)
+            days % 365 == 0 -> context.resources.getQuantityString(R.plurals.rollup_years, days / 365, days / 365)
+            else -> context.resources.getQuantityString(R.plurals.rollup_days, days, days)
+        }
+        fun retentionChoice(label: Int, choices: List<Int>, current: Int, tagName: String): Spinner {
+            layout.addView(TextView(context).apply { text = context.getString(label); textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(6), 0, 0) })
+            return Spinner(context).apply {
+                adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, choices.map(::daysLabel))
+                setSelection(choices.indexOf(current).coerceAtLeast(0)); tag = tagName; contentDescription = context.getString(label)
+                layout.addView(this)
+            }
+        }
+        val rawChoice = retentionChoice(R.string.rollup_raw, RollupRetentionSettings.RAW_CHOICES, retention.rawDays, "rollup_raw")
+        val hourChoice = retentionChoice(R.string.rollup_hour, RollupRetentionSettings.HOUR_CHOICES, retention.hourDays, "rollup_hour")
+        val threeChoice = retentionChoice(R.string.rollup_three, RollupRetentionSettings.THREE_CHOICES, retention.threeHourDays, "rollup_three")
+        layout.addView(TextView(context).apply { text = context.getString(R.string.rollup_day_note); textSize = 12f; setTextColor(palette.muted) })
+        fun saveRetention() = RollupRetentionSettings.save(context, ObservationRollups.Retention(
+            RollupRetentionSettings.RAW_CHOICES[rawChoice.selectedItemPosition], RollupRetentionSettings.HOUR_CHOICES[hourChoice.selectedItemPosition],
+            RollupRetentionSettings.THREE_CHOICES[threeChoice.selectedItemPosition]))
+        var rawShown = retention.rawDays
+        rawChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                val days = RollupRetentionSettings.RAW_CHOICES[position]
+                if (days == rawShown) return
+                // switching from "keep" to a limit deletes old single values: explicit confirmation (irreversible)
+                if (days != 0 && (rawShown == 0 || days < rawShown)) {
+                    AlertDialog.Builder(context).setTitle(R.string.rollup_confirm_title)
+                        .setMessage(context.getString(R.string.rollup_confirm_msg, daysLabel(days)))
+                        .setNegativeButton(R.string.action_cancel) { _, _ -> rawChoice.setSelection(RollupRetentionSettings.RAW_CHOICES.indexOf(rawShown)) }
+                        .setPositiveButton(R.string.rollup_confirm_ok) { _, _ -> rawShown = days; saveRetention() }
+                        .setCancelable(false).show()
+                } else { rawShown = days; saveRetention() }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        val simpleListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) = saveRetention()
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        hourChoice.onItemSelectedListener = simpleListener; threeChoice.onItemSelectedListener = simpleListener
+
         heading(PlIcon.OVERVIEW, context.getString(R.string.appearance_heading))
         val themeChoice = Spinner(context).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,

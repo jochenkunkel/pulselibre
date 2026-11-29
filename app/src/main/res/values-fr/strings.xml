@@ -1299,4 +1299,24 @@
     <string name="share_privacy">Local. Privé. Sans cloud.</string>
     <string name="dev_stats_title">Réception et stockage</string>
     <string name="dev_meta_more">Autres valeurs du bracelet (%1$d)</string>
+    <string name="rollup_heading">Compactage à long terme</string>
+    <string name="rollup_info">Les valeurs anciennes sont conservées sous forme de résumés (par heure, par 3 heures, par jour) au lieu de chaque valeur. Les activités et phases de sommeil restent complètes. Les valeurs journalières ne sont jamais supprimées. Les valeurs supprimées ne peuvent pas être restaurées.</string>
+    <string name="rollup_unlimited">Sans limite</string>
+    <string name="rollup_raw">Conserver les valeurs individuelles</string>
+    <string name="rollup_hour">Conserver les valeurs horaires</string>
+    <string name="rollup_three">Conserver les valeurs de 3 heures</string>
+    <string name="rollup_day_note">Les valeurs journalières sont toujours conservées.</string>
+    <string name="rollup_confirm_title">Supprimer les anciennes valeurs individuelles ?</string>
+    <string name="rollup_confirm_msg">Les valeurs individuelles de plus de %1$s seront supprimées définitivement ; seuls leurs résumés restent. Fais d\'abord une sauvegarde.</string>
+    <string name="rollup_confirm_ok">Oui, compacter</string>
+    <plurals name="rollup_days">
+        <item quantity="one">%d jour</item>
+        <item quantity="many">%d jours</item>
+        <item quantity="other">%d jours</item>
+    </plurals>
+    <plurals name="rollup_years">
+        <item quantity="one">%d an</item>
+        <item quantity="many">%d ans</item>
+        <item quantity="other">%d ans</item>
+    </plurals>
 </resources>

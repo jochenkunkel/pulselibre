@@ -1291,4 +1291,22 @@
     <string name="share_privacy">Lokal. Privat. Ohne Cloud.</string>
     <string name="dev_stats_title">Empfang und Speicher</string>
     <string name="dev_meta_more">Weitere Bandwerte (%1$d)</string>
+    <string name="rollup_heading">Langzeit-Verdichtung</string>
+    <string name="rollup_info">Ältere Werte werden als Zusammenfassung aufgehoben (pro Stunde, pro 3 Stunden, pro Tag: Minimum, Maximum, Mittelwert, Anzahl) statt jedes Einzelwerts. Aktivitäten (Spur, Tempo, Höhe) und Schlafphasen bleiben immer vollständig. Tageswerte werden nie entfernt. Entfernte Einzelwerte lassen sich nicht wiederherstellen (nur aus den FIT-Originalen, solange sie aufgehoben werden).</string>
+    <string name="rollup_unlimited">Unbegrenzt</string>
+    <string name="rollup_raw">Einzelwerte behalten</string>
+    <string name="rollup_hour">Stundenwerte behalten</string>
+    <string name="rollup_three">3-Stunden-Werte behalten</string>
+    <string name="rollup_day_note">Tageswerte bleiben immer erhalten.</string>
+    <string name="rollup_confirm_title">Ältere Einzelwerte löschen?</string>
+    <string name="rollup_confirm_msg">Einzelwerte, die älter als %1$s sind, werden dann endgültig entfernt; nur ihre Zusammenfassungen bleiben. Vorher ein Backup machen, falls du sie noch brauchst.</string>
+    <string name="rollup_confirm_ok">Ja, verdichten</string>
+    <plurals name="rollup_days">
+        <item quantity="one">%d Tag</item>
+        <item quantity="other">%d Tage</item>
+    </plurals>
+    <plurals name="rollup_years">
+        <item quantity="one">%d Jahr</item>
+        <item quantity="other">%d Jahre</item>
+    </plurals>
 </resources>

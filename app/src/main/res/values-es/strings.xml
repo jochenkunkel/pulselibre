@@ -1299,4 +1299,24 @@
     <string name="share_privacy">Local. Privado. Sin nube.</string>
     <string name="dev_stats_title">Recepción y almacenamiento</string>
     <string name="dev_meta_more">Más valores de la pulsera (%1$d)</string>
+    <string name="rollup_heading">Compactación a largo plazo</string>
+    <string name="rollup_info">Los valores antiguos se guardan como resúmenes (por hora, por 3 horas, por día) en lugar de cada valor individual. Las actividades y fases de sueño se conservan completas. Los valores diarios nunca se eliminan. Los valores eliminados no se pueden recuperar.</string>
+    <string name="rollup_unlimited">Sin límite</string>
+    <string name="rollup_raw">Conservar valores individuales</string>
+    <string name="rollup_hour">Conservar valores por hora</string>
+    <string name="rollup_three">Conservar valores de 3 horas</string>
+    <string name="rollup_day_note">Los valores diarios se conservan siempre.</string>
+    <string name="rollup_confirm_title">¿Borrar valores individuales antiguos?</string>
+    <string name="rollup_confirm_msg">Los valores individuales con más de %1$s se eliminarán definitivamente; solo quedan sus resúmenes. Haz antes una copia de seguridad.</string>
+    <string name="rollup_confirm_ok">Sí, compactar</string>
+    <plurals name="rollup_days">
+        <item quantity="one">%d día</item>
+        <item quantity="many">%d días</item>
+        <item quantity="other">%d días</item>
+    </plurals>
+    <plurals name="rollup_years">
+        <item quantity="one">%d año</item>
+        <item quantity="many">%d años</item>
+        <item quantity="other">%d años</item>
+    </plurals>
 </resources>
