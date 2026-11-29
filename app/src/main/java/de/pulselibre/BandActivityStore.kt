@@ -43,8 +43,19 @@ object BandActivityStore {
 
     const val READY = 4
 
-    fun isActive(prefs: SharedPreferences, nowMs: Long): Boolean =
-        isActive(if (prefs.contains(KEY_CODE)) prefs.getInt(KEY_CODE, NONE) else null, prefs.getLong(KEY_AT, 0L), nowMs)
+    fun isActive(prefs: SharedPreferences, nowMs: Long, maxAgeMs: Long = MAX_AGE_MS): Boolean {
+        val code = if (prefs.contains(KEY_CODE)) prefs.getInt(KEY_CODE, NONE) else null
+        val at = prefs.getLong(KEY_AT, 0L)
+        return isActive(code, at, nowMs) && nowMs - at <= maxAgeMs
+    }
+
+    /** With the recorder running the state is re-confirmed every 10 min, so an older "running" is stale. */
+    const val LIVE_MAX_AGE_MS = 20L * 60_000L
+
+    fun isActiveNow(context: android.content.Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val recording = RecorderStatus.isRunning(context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, android.content.Context.MODE_PRIVATE), nowMs)
+        return isActive(context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE), nowMs, if (recording) LIVE_MAX_AGE_MS else MAX_AGE_MS)
+    }
 
     fun code(prefs: SharedPreferences): Int? = if (prefs.contains(KEY_CODE)) prefs.getInt(KEY_CODE, NONE) else null
     fun atMs(prefs: SharedPreferences): Long = prefs.getLong(KEY_AT, 0L)

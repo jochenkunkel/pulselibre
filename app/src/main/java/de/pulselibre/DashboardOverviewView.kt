@@ -57,8 +57,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
 
     /** #737: while the band reports an unfinished activity it holds its files back; say so above the tiles. */
     private fun addBandActivityBanner() {
-        val prefs = context.getSharedPreferences(BandActivityStore.PREFS, Context.MODE_PRIVATE)
-        if (!BandActivityStore.isActive(prefs, System.currentTimeMillis())) return
+        if (!BandActivityStore.isActiveNow(context)) return
         addView(label(context.getString(R.string.ov_band_activity_running), 13f, ink, true).apply {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             tag = "band_activity_banner"
