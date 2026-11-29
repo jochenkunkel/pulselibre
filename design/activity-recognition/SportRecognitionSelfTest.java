@@ -109,6 +109,7 @@ public final class SportRecognitionSelfTest {
         check(ambiguous.candidates.get(0).score==ambiguous.candidates.get(1).score,"equal evidence equal scores");
         advancedChecks();
         version21Checks();
+        version22Checks();
         System.out.println("PASS: "+checks+" checks");
     }
     static Vector temporal(double offset, boolean reversed) {
@@ -241,5 +242,79 @@ public final class SportRecognitionSelfTest {
         start=System.nanoTime();for(int i=0;i<10;i++)balanced.match("benchmark",null,null,walking(1.3));
         double warm=(System.nanoTime()-start)/10e6;
         System.out.printf(java.util.Locale.ROOT,"512-reference local timing: cold %.2f ms; warm mean %.2f ms%n",cold/1e6,warm);
+    }
+    static List<PhoneGpsContext.Fix> phoneTrack(int kind,double accuracy){
+        List<PhoneGpsContext.Fix> fixes=new java.util.ArrayList<>();
+        for(int i=0;i<=60;i++){
+            double x=kind==0?Math.sin(i)*.4:kind==1?i*15:kind==2?(i%8<4?i%8:8-i%8)*8:i*3.5;
+            double y=kind==2?(i%12<6?i%12:12-i%12)*5:0;
+            fixes.add(new PhoneGpsContext.Fix(i*5,48+y/111195.0,11+x/(111195.0*Math.cos(Math.toRadians(48))),accuracy));
+        }
+        return fixes;
+    }
+    static List<SportFeatureExtractor.Window> athlete(double stepRate,double hr,Double cadence){
+        List<SportFeatureExtractor.Window> out=new java.util.ArrayList<>();
+        for(int i=0;i<60;i++)out.add(new SportFeatureExtractor.Window(i*5,(i+1)*5,
+            null,stepRate/12,null,null,hr,cadence,null,null,null));
+        return out;
+    }
+    static void version22Checks() throws Exception {
+        var stationary=phoneTrack(0,3);
+        var moving=phoneTrack(1,1);
+        var court=phoneTrack(2,1);
+        var slow=phoneTrack(3,.5);
+        var absent=List.<PhoneGpsContext.Fix>of();
+        var unknown=PhoneGpsContext.Placement.UNKNOWN;
+        var carried=PhoneGpsContext.Placement.CARRIED;
+        var aside=PhoneGpsContext.Placement.LEFT_ASIDE;
+        check(PhoneGpsContext.analyze(300,stationary,unknown).observed()==PhoneGpsContext.Observed.STATIONARY,"phone stationary context");
+        check(PhoneGpsContext.analyze(300,moving,carried).observed()==PhoneGpsContext.Observed.MOBILE,"moving phone context");
+        check(PhoneGpsContext.analyze(300,court,carried).observed()==PhoneGpsContext.Observed.CONFINED,"confined court context");
+        check(PhoneGpsContext.analyze(300,slow,carried).observed()==PhoneGpsContext.Observed.MOBILE,"slow carried phone");
+        check(PhoneGpsContext.analyze(300,phoneTrack(0,40),unknown).observed()==PhoneGpsContext.Observed.UNAVAILABLE,"poor accuracy rejected");
+        check(PhoneGpsContext.analyze(300,absent,unknown).observed()==PhoneGpsContext.Observed.UNAVAILABLE,"no GPS missing");
+        Vector tennis=PhoneGpsContext.extract(300,60.0,athlete(95,140,null),stationary,aside);
+        check(tennis.get(SPEED_MEDIAN)==null&&tennis.get(STEP_RATE)!=null,"left phone does not imply athlete stationary");
+        check(tennis.get(PHONE_STATIONARY_FRACTION)>.9&&tennis.get(PHONE_LEFT_HINT)==1,"stationary evidence remains phone context");
+        check(tennis.get(PHONE_ACTIVE_STATIONARY_FRACTION)>.9,"band active while phone stationary");
+        Vector golf=PhoneGpsContext.extract(300,60.0,athlete(70,95,null),slow,carried);
+        check(golf.get(SPEED_MEDIAN)!=null&&golf.get(PHONE_EXTENT_M)>100,"confirmed carried usable speed evidence");
+        check(golf.get(PHONE_ACTIVE_MOVING_FRACTION)>.9,"band and phone activity overlap");
+        Vector unknownMoving=PhoneGpsContext.extract(300,60.0,athlete(70,95,null),moving,unknown);
+        check(unknownMoving.get(SPEED_MEDIAN)==null&&unknownMoving.get(PHONE_PATH_PER_MIN)>0,"unknown placement no person GPS speed");
+        Vector spinning=PhoneGpsContext.extract(300,60.0,athlete(0,150,80.0),stationary,carried);
+        check(spinning.get(SPEED_MEDIAN)==null&&spinning.get(CADENCE)==80.0,"stationary phone still supports cycling cadence");
+        check(spinning.get(PHONE_ACTIVE_STATIONARY_FRACTION)>.9,"band cadence while phone stationary");
+        Vector noGps=PhoneGpsContext.extract(300,60.0,athlete(95,140,null),absent,unknown);
+        check(noGps.get(PHONE_STATIONARY_FRACTION)==null&&noGps.get(PHONE_PATH_PER_MIN)==null,"missing is not stationary");
+        check(new Learner().match("unknown",null,null,tennis).assigned==null,"context cannot assign sport");
+        check(new Learner().match("unknown",null,null,tennis).candidates.isEmpty(),"context alone cannot invent tennis");
+        check(SportIntelligence.signalGroups(tennis)==2,"phone context not an independent athlete signal");
+        for(int id:FIT_IDS)check(PhoneGpsContext.expectation(id)!=null,"phone expectation catalog "+id);
+        Learner sports=new Learner();
+        for(int i=0;i<3;i++){sports.confirm("tennis-"+i,8,tennis);sports.confirm("spin-"+i,2,spinning);sports.confirm("golf-"+i,25,golf);}
+        check(top(sports.match("new-tennis",null,null,tennis))==8,"learn tennis despite parked phone");
+        check(top(sports.match("new-spin",null,null,spinning))==2,"learn spin as cycling despite parked phone");
+        check(sports.match("new-golf",null,null,golf).candidates.stream().anyMatch(c->c.sport==25),"learn moving phone golf");
+        check(sports.match("changed-phone",null,null,noGps).candidates.stream().anyMatch(c->c.sport==8),"GPS absence does not eliminate learned tennis");
+        Learner courtSports=new Learner();
+        for(int i=0;i<3;i++){
+            courtSports.confirm("tennis-"+i,8,tennis);
+            courtSports.confirm("basketball-"+i,6,tennis);
+            courtSports.confirm("football-"+i,7,tennis);
+        }
+        Result courtResult=courtSports.match("court",null,null,tennis);
+        check(courtResult.decision==Result.Decision.AMBIGUOUS&&courtResult.candidates.size()==3,"parked phone cannot distinguish court sports");
+        List<PhoneGpsContext.Fix> gap=new java.util.ArrayList<>(moving.subList(0,3));gap.addAll(moving.subList(56,61));
+        check(PhoneGpsContext.analyze(300,gap,carried).observed()==PhoneGpsContext.Observed.UNAVAILABLE,"no bridge over gap");
+        try{PhoneGpsContext.analyze(300,List.of(moving.get(1),moving.get(0)),carried);throw new AssertionError("unordered");}
+        catch(IllegalArgumentException expected){}
+        check(true,"unordered GPS rejected");
+        Path dir=Files.createTempDirectory("sport-v4-test");
+        try{
+            Path file=dir.resolve("v4.bin");save(file,sports);Learner restored=new Learner();load(file,restored);
+            check(top(restored.match("new-tennis",null,null,tennis))==8,"V4 phone context persistence");
+            check(restored.snapshot().get(0).vector.get(PHONE_LEFT_HINT)==1,"placement hint persisted only as summary");
+        }finally{Files.deleteIfExists(dir.resolve("v4.bin"));Files.deleteIfExists(dir);}
     }
 }

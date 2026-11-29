@@ -31,7 +31,7 @@ public final class SportIntelligence {
             case LOG_DURATION,STEP_LENGTH,ENERGY_PER_MINUTE -> Signal.CONTEXT;
             case STEP_RATE,CADENCE,MOTION_PERIODICITY,STEP_RATE_CHANGE -> Signal.MOVEMENT;
             case HR_ABOVE_REST,HR_IQR,RESPIRATION,HR_CHANGE -> Signal.CARDIO;
-            default -> f.name().startsWith("HR_")?Signal.CARDIO:
+            default -> f.name().startsWith("PHONE_")?Signal.CONTEXT:f.name().startsWith("HR_")?Signal.CARDIO:
                 f.name().startsWith("STEP_")?Signal.MOVEMENT:Signal.GPS;
         };
     }
@@ -80,7 +80,9 @@ public final class SportIntelligence {
         EnumSet<Signal> sharedGroups=EnumSet.noneOf(Signal.class);
         int shared=0,na=0,nb=0; boolean movement=false;
         for(Feature f:SUMMARY){
-            Double x=a.get(f),y=b.get(f); if(x!=null)na++;if(y!=null)nb++;
+            Double x=a.get(f),y=b.get(f);
+            boolean core=!f.name().startsWith("PHONE_");
+            if(core&&x!=null)na++;if(core&&y!=null)nb++;
             if(x==null||y==null)continue;
             double reliability=min(a.reliability(f),b.reliability(f));
             if(reliability<.5)continue;
@@ -89,7 +91,7 @@ public final class SportIntelligence {
             sums.merge(g,w*delta*delta,Double::sum);weightsByGroup.merge(g,w,Double::sum);
             groupCoverage.merge(g,reliability,Math::max);
             if(g!=Signal.CONTEXT)sharedGroups.add(g);
-            shared++;movement|=motion(f);
+            if(core)shared++;movement|=motion(f);
         }
         if(shared<3||sharedGroups.size()<2||!movement||shared*2<max(na,nb))return Double.POSITIVE_INFINITY;
         double sum=0,weight=0;
@@ -159,7 +161,7 @@ public final class SportIntelligence {
         int label=majority(rows);
         if(depth==0||rows.size()<6||impurity(rows)<1e-9)return new Node(label);
         List<Feature> features=new ArrayList<>();
-        for(Feature f:SUMMARY)if(query.get(f)!=null&&query.reliability(f)>=.7&&
+        for(Feature f:SUMMARY)if(signal(f)!=Signal.CONTEXT&&query.get(f)!=null&&query.reliability(f)>=.7&&
             rows.stream().allMatch(e->e.vector.get(f)!=null&&e.vector.reliability(f)>=.7))features.add(f);
         Collections.shuffle(features,rng);Feature best=null;double cut=0,gain=.015;
         List<Example> bestL=null,bestR=null;double initial=impurity(rows);
@@ -253,6 +255,8 @@ public final class SportIntelligence {
             if(mode==Mode.HYBRID)score=min(.95,score+.08*votes.getOrDefault(g.getKey(),0.0));
             // Soft family evidence from rules; never exclude other families or turn them into labels.
             if(rules.stream().anyMatch(c->family(c.sport)==family(g.getKey())))score=min(.95,score+.025);
+            // Phone context may reorder supported candidates, never introduce a sport.
+            if(mode==Mode.HYBRID)score=min(.95,score+PhoneGpsContext.compatibility(g.getKey(),vector));
             Candidate c=new Candidate(g.getKey(),score,Source.PERSONAL,"adaptive_personal_"+mode.name().toLowerCase(Locale.ROOT));
             Candidate previous=best.get(c.sport);if(previous==null||previous.score<c.score)best.put(c.sport,c);
         }

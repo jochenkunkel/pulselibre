@@ -16,6 +16,7 @@ public class RunSelfTest {
                 dir.resolve("SportRecognition.java").toString(),
                 dir.resolve("SportFeatureExtractor.java").toString(),
                 dir.resolve("SportIntelligence.java").toString(),
+                dir.resolve("PhoneGpsContext.java").toString(),
                 dir.resolve("SportRecognitionSelfTest.java").toString());
             if(exit!=0) throw new IllegalStateException("compilation failed");
             try(var files=Files.walk(output)) {

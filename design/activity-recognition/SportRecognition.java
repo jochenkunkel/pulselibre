@@ -12,7 +12,7 @@ import static java.lang.Math.*;
  */
 public final class SportRecognition {
     private SportRecognition() {}
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
     public static final int MAX_EXAMPLES = 512;
     private static final int MIN_EXAMPLES = 3;
 
@@ -41,7 +41,12 @@ public final class SportRecognition {
         STEP_FINE_0(40,0), STEP_FINE_1(40,0), STEP_FINE_2(40,0), STEP_FINE_3(40,0),
         STEP_FINE_4(40,0), STEP_FINE_5(40,0), STEP_FINE_6(40,0), STEP_FINE_7(40,0),
         STEP_FINE_8(40,0), STEP_FINE_9(40,0), STEP_FINE_10(40,0), STEP_FINE_11(40,0),
-        STEP_FINE_12(40,0), STEP_FINE_13(40,0), STEP_FINE_14(40,0), STEP_FINE_15(40,0);
+        STEP_FINE_12(40,0), STEP_FINE_13(40,0), STEP_FINE_14(40,0), STEP_FINE_15(40,0),
+        PHONE_STATIONARY_FRACTION(.35,.8), PHONE_EXTENT_M(200,.8),
+        PHONE_PATH_PER_MIN(100,.6), PHONE_PATH_EXTENT_RATIO(8,.5),
+        PHONE_TURNS_PER_MIN(3,.5), PHONE_BURSTS_PER_MIN(2,.5),
+        PHONE_CARRIED_HINT(1,.7), PHONE_LEFT_HINT(1,.7),
+        PHONE_ACTIVE_STATIONARY_FRACTION(.4,.7), PHONE_ACTIVE_MOVING_FRACTION(.4,.7);
         final double scale, weight;
         Feature(double scale, double weight) { this.scale = scale; this.weight = weight; }
     }
@@ -56,7 +61,10 @@ public final class SportRecognition {
         public Vector put(Feature feature, double value,double reliability) {
             if (!Double.isFinite(value) || value < 0) throw new IllegalArgumentException("invalid feature");
             if(!Double.isFinite(reliability)||reliability<=0||reliability>1)throw new IllegalArgumentException("invalid reliability");
-            if ((feature == Feature.MOVING_FRACTION || feature == Feature.MOTION_PERIODICITY) && value > 1)
+            if ((feature == Feature.MOVING_FRACTION || feature == Feature.MOTION_PERIODICITY ||
+                feature==Feature.PHONE_STATIONARY_FRACTION||feature==Feature.PHONE_CARRIED_HINT||
+                feature==Feature.PHONE_LEFT_HINT||feature==Feature.PHONE_ACTIVE_STATIONARY_FRACTION||
+                feature==Feature.PHONE_ACTIVE_MOVING_FRACTION) && value > 1)
                 throw new IllegalArgumentException("fraction outside [0,1]");
             values.put(feature, value);
             coverage.put(feature,reliability);
@@ -218,7 +226,7 @@ public final class SportRecognition {
 
     private static boolean usable(Vector v) {
         // Duration and heart rate alone are not movement evidence.
-        long summaries=Arrays.stream(Feature.values()).filter(f->f.weight>0&&v.get(f)!=null).count();
+        long summaries=Arrays.stream(Feature.values()).filter(f->f.weight>0&&!f.name().startsWith("PHONE_")&&v.get(f)!=null).count();
         return summaries >= 3 && SportIntelligence.signalGroups(v)>=2 && (v.get(Feature.SPEED_MEDIAN) != null ||
             v.get(Feature.STEP_RATE) != null || v.get(Feature.CADENCE) != null ||
             v.get(Feature.MOTION_PERIODICITY) != null);
@@ -290,7 +298,7 @@ public final class SportRecognition {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
             if (in.readInt() != 0x504C5352) throw new IOException("unknown model format");
             int version=in.readInt();
-            if(version!=1&&version!=2&&version!=VERSION) throw new IOException("unknown model version");
+            if(version<1||version>VERSION) throw new IOException("unknown model version");
             int n = in.readInt(); if (n < 0 || n > MAX_EXAMPLES) throw new IOException("example count");
             Set<String> seen=new HashSet<>();
             for (int i=0; i<n; i++) {
