@@ -1309,4 +1309,5 @@
     <string name="fitstore_dont_store">Nicht speichern</string>
     <string name="fitstore_store_confirm">Trotzdem speichern</string>
     <string name="fitstore_fields_warning">Achtung: Hoher Speicherverbrauch. Die ausführliche Speicherung der FIT-Parser-Rohfelder kann mehrere hundert Megabyte oder mehr beanspruchen. Sie dient hauptsächlich der technischen Analyse und Fehlersuche. Für den normalen Betrieb von PulsLibre wird sie nicht benötigt.</string>
+    <string name="dev_data_track_info">Einzelne Positionsspuren separat als GeoJSON-Datei sichern (sie sind auch im Gesamt-Backup enthalten).</string>
 </resources>

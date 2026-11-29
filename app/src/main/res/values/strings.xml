@@ -1309,4 +1309,5 @@
     <string name="fitstore_dont_store">Do not store</string>
     <string name="fitstore_store_confirm">Store anyway</string>
     <string name="fitstore_fields_warning">Warning: high storage use. Storing the FIT parser raw fields in detail can take several hundred megabytes or more. It is mainly used for technical analysis and troubleshooting. PulsLibre does not need it for normal operation.</string>
+    <string name="dev_data_track_info">Save single position tracks separately as GeoJSON files (also contained in the full backup).</string>
 </resources>

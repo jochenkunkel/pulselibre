@@ -1319,4 +1319,5 @@
     <string name="fitstore_dont_store">Ne pas enregistrer</string>
     <string name="fitstore_store_confirm">Enregistrer quand même</string>
     <string name="fitstore_fields_warning">Attention : forte consommation de stockage. L\'enregistrement détaillé des champs bruts de l\'analyseur FIT peut occuper plusieurs centaines de mégaoctets ou plus. Il sert surtout à l\'analyse technique et au dépannage. PulsLibre n\'en a pas besoin pour un fonctionnement normal.</string>
+    <string name="dev_data_track_info">Enregistrer des traces de position séparément en GeoJSON (elles sont aussi dans la sauvegarde complète).</string>
 </resources>

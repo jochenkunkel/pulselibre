@@ -1319,4 +1319,5 @@
     <string name="fitstore_dont_store">No guardar</string>
     <string name="fitstore_store_confirm">Guardar de todos modos</string>
     <string name="fitstore_fields_warning">Atención: alto uso de almacenamiento. Guardar en detalle los campos brutos del analizador FIT puede ocupar varios cientos de megabytes o más. Sirve sobre todo para análisis técnico y depuración. PulsLibre no lo necesita para el uso normal.</string>
+    <string name="dev_data_track_info">Guardar rutas de posición por separado como archivos GeoJSON (también están en la copia completa).</string>
 </resources>
