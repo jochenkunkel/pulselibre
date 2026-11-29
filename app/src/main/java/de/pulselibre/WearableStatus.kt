@@ -26,20 +26,33 @@ internal object WearableStatus {
     const val LOW_BATTERY_PERCENT = 15
 
     /**
-     * [noPulse] (#785, owner 29.11.): readings still arrive but no pulse for over a minute ([WearInference]) – the band is
-     * then shown as "not worn" instead of "?" when the respiration code says nothing.
+     * Owner 29.11.2026 (the icon kept changing while the band was worn): the respiration code alone is often missing or
+     * "-200 large motion" while walking, which showed "?". Now:
+     *  - off-wrist code (-100) or [noPulse] (readings without a pulse for over a minute) -> NOT_WORN
+     *  - a fresh respiration rate or a fresh pulse ([pulseFresh]) -> WORN
+     *  - otherwise UNKNOWN, which [stable] bridges with the last clear state for a few minutes.
      */
-    fun state(online: Boolean, respiration: RespirationSample?, nowMs: Long, noPulse: Boolean = false): WearState {
+    fun state(online: Boolean, respiration: RespirationSample?, nowMs: Long, noPulse: Boolean = false, pulseFresh: Boolean = false): WearState {
         if (!online) return WearState.OFFLINE
         val sample = respiration?.takeIf { it.receivedAtMs in (nowMs - FRESH_MS)..(nowMs + 60_000L) }
-        val fromCode = when {
-            sample == null -> WearState.UNKNOWN
-            sample.value == OFF_WRIST_CODE -> WearState.NOT_WORN
-            sample.value > 0 && sample.value.isFinite() && !noPulse -> WearState.WORN
-            else -> WearState.UNKNOWN // -200 large motion, -300 invalid: no statement about wearing
+        return when {
+            sample?.value == OFF_WRIST_CODE -> WearState.NOT_WORN
+            noPulse -> WearState.NOT_WORN
+            sample != null && sample.value > 0 && sample.value.isFinite() -> WearState.WORN
+            pulseFresh -> WearState.WORN
+            else -> WearState.UNKNOWN // -200 large motion, -300 invalid, nothing fresh: no statement about wearing
         }
-        return if (fromCode == WearState.UNKNOWN && noPulse) WearState.NOT_WORN else fromCode
     }
+
+    /** How long a clear state (worn / not worn) is kept when the next check says nothing. */
+    const val STICKY_MS = 5 * 60_000L
+    /** A pulse younger than this counts as evidence that the band is worn. */
+    const val PULSE_FRESH_MS = 90_000L
+
+    /** Bridges short "no statement" phases so the icon does not flicker; real changes (worn <-> not worn) pass at once. */
+    fun stable(current: WearState, lastClear: WearState?, lastClearAtMs: Long, nowMs: Long): WearState =
+        if (current == WearState.UNKNOWN && lastClear != null && lastClear != WearState.UNKNOWN && lastClear != WearState.OFFLINE &&
+            nowMs - lastClearAtMs in 0..STICKY_MS) lastClear else current
 
     /** What the battery part of the button shows: the newest known value, marked [current] only when it is fresh. */
     data class BatteryShown(val percent: Int, val current: Boolean, val ageMs: Long?)

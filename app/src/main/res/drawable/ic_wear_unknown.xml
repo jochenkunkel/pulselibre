@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- design/status-icons/unknown.svg ("Status unbekannt"); the dashed line as dots (no dashes in VectorDrawable) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:pathData="M17,7c-8,0 -12,8 -12,17s4,17 12,17h15c7,0 11,-7 11,-17S39,7 32,7H17Z" android:strokeColor="#A3B1C6" android:strokeWidth="3" android:fillColor="#00000000"/>
+    <path android:pathData="M10,24A7,15 0,1 0,24 24A7,15 0,1 0,10 24Z" android:fillColor="#F8FAFC" android:strokeColor="#A3B1C6" android:strokeWidth="3"/>
+    <path android:pathData="M32,17v2M32,23v2M32,29v0.1" android:strokeColor="#A3B1C6" android:strokeWidth="3" android:strokeLineCap="round"/>
+</vector>
