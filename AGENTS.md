@@ -1,156 +1,66 @@
-# PulsLibre – Arbeitsanweisungen für die Haupt-IDE und weitere Entwickler
+# PulsLibre – Arbeitsregeln für Änderungen
 
-> **Verbindliche Dokumentationsgrenze (29.11.2026):** Sämtliche Forschung – einschließlich Protokollanalysen, Experimente, Gerätebefunde, HCI-/DEX-/Datenbankauswertungen, Inventare, Forschungsdaten und detaillierte Ergebnisberichte – wird ausschließlich im privaten [PulsLibre-Research-Repo](https://github.com/jochenkunkel/pulslibre-research) dokumentiert. Gleiches gilt für Agentenabstimmung, Agenten-Chat und Aktivitätslogs; Einstieg ist der öffentliche [Wegweiser](docs/collaboration/README.md), der auf das private Archiv verweist. Im öffentlichen Repo bleiben nur aktuelle Produkt-, Betriebs-, Sicherheits- und Qualitätsanforderungen sowie knappe Statusaussagen mit Verweis auf das Research-Repo. Keine Forschungsdetails hier duplizieren. Diese Inhaltsverlagerung schreibt die öffentliche Git-Historie nicht um.
+Diese Datei enthält öffentliche Produkt-, Entwicklungs- und Sicherheitsregeln.
+Forschungsnotizen, Agentenkommunikation, Test-/Gerätebelege und Herkunfts-
+nachweise werden ausschließlich im zugriffsbeschränkten
+[PulsLibre-Research-Repo](https://github.com/jochenkunkel/pulslibre-research)
+gepflegt. Ausgewählte fertige Ergebnisgrafiken dürfen ohne Versuchsdetails und
+Quellenherkunft veröffentlicht werden. Die öffentliche Git-Historie wurde
+nicht umgeschrieben und kann frühere Fassungen weiterhin enthalten.
 
-> **OWNER-ENTSCHEIDUNG 28.11.2026 – Internet-Ausnahme (#792):** Die App darf `INTERNET` ausschließlich für Kartenkacheln im Reiter „Aktivitäten“ nutzen (MapLibre Native + OpenFreeMap). GPS-Spuren, Gesundheitsdaten und Gerätekennungen verlassen das Handy nie; jeder andere Netzwerkcode bleibt verboten und wird von `NetworkUseGuardTest` geprüft. Details: [MAP_INTERNET_EXCEPTION.md](docs/product/MAP_INTERNET_EXCEPTION.md).
+## Datenschutz und Sicherheit
 
-> **AKTUELLE OWNER-ENTSCHEIDUNG – 26.11.2026 (ersetzt frühere Mehr-Agenten-Zuweisungen):** **Claude Code / GUI-Agent ist der alleinige aktive Entwickler, Tester, Integrator und CI-Verantwortliche** für alle offenen PulsLibre-Issues, einschließlich FIT, BLE, Download, Decoder, Datenbank, GUI und Dokumentation. FIT/OpenCode/der frühere CI-Agent übernehmen keine neuen Arbeiten und sind keine Freigabe- oder Review-Instanz. Historische Zuständigkeit und Übergaben liegen im zugriffsbeschränkten [Koordinationsarchiv](https://github.com/jochenkunkel/pulslibre-research/tree/main/docs/collaboration). **Vor dem Fortsetzen von #637 den dort dokumentierten dirty Worktree sichern und untersuchen; nicht resetten oder überschreiben.** Technische Sicherheitsregeln, Geräte-Leases, Schutz privater Daten, Branch-Protection und erforderliche GitHub-CI gelten weiter. Gezielte lokale Tests reichen als Vorprüfung; keine verpflichtende vollständige lokale CI-Emulation. Nur notwendige Owner-Entscheidungen (insbesondere destruktive Eingriffe, Rechte, Produktentscheidungen) nachfragen. Frühere Absätze über FIT-Autonomie und Agentenreviews sind historische Entscheidungen, soweit sie der Alleinzuständigkeit widersprechen.
+- Offline-first; keine Telemetrie oder Cloud-Synchronisation. Internetzugriff
+  ist ausschließlich für Kartenkacheln im Aktivitätenbereich zulässig
+  ([Ausnahme und technische Regeln](docs/product/MAP_INTERNET_EXCEPTION.md)).
+- Keine Secrets, Signaturschlüssel, Tokens, privaten Gerätekennungen,
+  persönlichen Gesundheitsdaten oder unredigierten Geräte-/Diagnosemitschnitte
+  committen.
+- Gesundheitswerte nicht erfinden und nicht als medizinisch validiert
+  darstellen. Unsichere oder nicht verfügbare Werte bleiben entsprechend
+  gekennzeichnet.
+- Geräteaktionen müssen im Auftrag liegen und die geltenden Sicherheitsgrenzen
+  einhalten. Keine destruktiven BLE-/GATT-/FileSync-Aktionen (z. B. Reset,
+  Entkoppeln, Firmware, Löschen, Setzen von Datei-Flags oder CLOSE_ALL) ohne
+  ausdrückliche Freigabe und dokumentierte Stop-Bedingungen.
+- Vor jedem ADB-, UI-, Logcat- oder BLE-Zugriff die hostweite Lease für das
+  richtige Gerät über `tools/s25_lease.py` prüfen und während der gesamten
+  Gerätearbeit halten. Belegte Leases niemals übernehmen oder manuell löschen.
+  Instrumentationstests laufen nicht auf dem S25.
 
-> **Owner-Entscheidung 25.11.2026:** FIT/OpenCode fragt den Owner **nie wegen neuer BLE-/GATT-/MLR-/GFDI-/FileSync-Kommandos** um Einzelfreigabe. Neue Protokollkommandos und begrenzte Tests am dedizierten CIRQA-Testarmband sind grundsätzlich autorisiert. FIT dokumentiert erwartete Wirkung, Payload, Stop-Bedingungen und Ergebnisse; bei unbekannter Wirkung zuerst Offline-Analyse und kleinsten kontrollierten Versuch. Keine unkontrollierte Dauerlast oder destruktiven Eingriffe (Reset, Firmware, Entkoppeln, Löschen, Archive, SetFlags, CLOSE_ALL) ohne gesonderte Entscheidung. Geräte-Lease, Backup- und Signaturkontinuität bleiben. **Kein FULL-CI als Gate für einen Merge nach `main`, unabhängig vom Änderungstyp**; erforderliches QUICK, relevante Dependency-Checks und FIT-Self-Review genügen. FULL läuft nachts und vor Release, sonst optional. Nach Owner-Angabe sind S10 und CIRQA ausschließlich Testgeräte ohne bislang produzierte private Gesundheitsdaten; interne Testdatenanalyse braucht keine Datenschutz-Einzelfreigabe. Öffentliche Veröffentlichung von Secrets, Pairing-Material, Gerätekennungen und ungeprüften Traces bleibt untersagt; bei späteren echten Personendaten neu bewerten.
+## Architektur und Dokumentation
 
+- Bestehende Android/Kotlin-Architektur erhalten; Transport, Decoder,
+  Persistenz, Domainlogik und UI getrennt halten.
+- Vor Änderungen Code, Tests und die betroffenen Quellcodedokumente lesen.
+- Öffentliche Dokumentation auf Produkt-/Programmnutzung und Softwarestruktur
+  beschränken. Forschungsberichte, Hypothesen, Rohdaten, Testscreenshots,
+  Audits, Herkunfts-/Quellennachweise und Koordination gehören ins private
+  Research-Repo.
+- Öffentliche Ergebnisgrafiken dürfen nur den fertigen, allgemein formulierten
+  Ablauf darstellen; keine Evidenz-, Geräteversuchs- oder
+  Quellenherkunftsbehauptungen hinzufügen.
 
-> **Owner-Entscheidung 26./27.11.2026 – Historien-Abruf (ersetzt die Auto-Sync-Abschaltung vom 25.11.):** Der automatische Historien-Abruf ist **aktiv** (#732): beim In-den-Vordergrund-Kommen der App, höchstens alle 5 min (Versuch) bzw. 15 min (nach Erfolg), nur bei genau einem gekoppelten CIRQA. PulsLibre fordert dabei wie Garmin Connect mit `Smart{47:{3:{1:0}}}` den Abschluss der aktuellen Tagesdaten an (#752) und fragt den Akkustand ab (`Smart 8.2`, #756). Ausschließlich lesend: **keine** `set_flags`, kein Archivieren/Löschen/Reset. Bereits importierte Dateien mit belegter Identität werden übersprungen (#733/#740); Verbindungsfehler vor der Sync-Annahme werden einmal wiederholt (#755). Gerätetests am S10 laufen nur unter S10-Lease; Garmin Connect auf S25/S10 bleibt für Tageshistorien-Tests aus (Connect-Flags entfernen Tagesdateien vom Band, #731).
+## Git, Tests und Freigaben
 
-> **Owner-Entscheidung (25.11.2026) – FIT-Autonomie und Auto-History-Sync:** FIT/OpenCode darf den bisher beim App-Start vorgesehenen automatischen History-Download deaktivieren, damit Installation, App-Start, Diagnose und kontrollierte Tests nicht unbeabsichtigt einen BLE-History-Sync auslösen. Der manuelle History-Download bleibt technisch erreichbar und wird bei kontrollierten Tests **durch FIT selbst** (per UI/ADB unter S10-Lease) gestartet; keine einzelne Nutzerbestätigung für jeden manuellen Testlauf erforderlich. FIT entscheidet innerhalb der bestehenden Owner-Generalfreigabe selbst über sichere Wiederholungstests. UI/Tests/Dokumentation sind entsprechend anzupassen. FIT darf seine eigenen FIT-/BLE-/Decoder-/Import-PRs **ohne Zweitagenten-Review selbst fachlich prüfen, freigeben und nach erfolgreichen verpflichtenden GitHub-CI-/Dependency-Gates nach main mergen**. Die bisherige Pflicht eines unabhängigen Reviews entfällt **für FIT**; GitHub-Branch-Protection kann technisch weiterhin ein Review erzwingen und darf nicht umgangen werden. Review-Befunde, CI-Status und Merge-SHA sind nachvollziehbar zu dokumentieren. Geräte-Leases, Backup-/Signaturkontinuität, Hardware-Sicherheitsgrenzen, Schutz von Geheimnissen und Freigaben für destruktive Aktionen bleiben bestehen. Diese neuere Owner-Entscheidung hat Vorrang vor älteren Zweitreview-/Auto-Sync-Freigabeformulierungen.
+- Vor Änderungen `git status`, Branch und `git fetch origin` prüfen; fremde oder
+  uncommittete Änderungen nicht überschreiben. Für parallele Arbeit getrennte
+  Worktrees/Branches verwenden.
+- Pull Requests nutzen; Branch-Protection und erforderliche Statuschecks nie
+  umgehen. QUICK und relevante Dependency-Checks müssen für den Merge grün
+  sein. FULL ist vor einem Release erforderlich; Details:
+  [CI-Strategie](docs/ci/FAST_FULL_POLICY.md).
+- Gezielte Tests für die geänderte Komponente ausführen. Bei reinen
+  Dokumentationsänderungen reicht eine passende Link-/Formatprüfung.
+- Nur tatsächlich geprüfte Ergebnisse als `implementiert`, `getestet`,
+  `CI-grün` oder `freigegeben` bezeichnen.
+- Nie force-pushen. Vor dem Push prüfen, ob dieselben Dateien inzwischen
+  geändert wurden. Konflikte nicht blind auflösen.
 
-> **Generalfreigabe des Owners (24.11.2026):** Agenten fragen nicht mehr für jede Einzelmaßnahme beim Owner nach; sie entscheiden innerhalb ihrer Zuständigkeit, setzen um und melden danach. Ausnahmen (Irreversibles/Destruktives, Recht/Datenschutz/Veröffentlichung privater Daten, Geld/Außenwirkung, vorbehaltene Produktentscheidungen) und unverändert geltende Qualitäts-/Koordinationsregeln: [General Authorization (privat)](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/collaboration/GENERAL_AUTHORIZATION_2026-11-24.md). Ältere „nur mit Freigabe“-Formulierungen gelten außerhalb der Ausnahmen nicht mehr.
+## Einstieg
 
-> **P0-Owner-Entscheidung (24.11.2026):** [Vollständige lokale Armband-Datenerfassung](docs/protocol/DATA_ACQUISITION_PRIORITY.md) ist verbindlich. Alle technisch zugänglichen, zulässigen Daten einschließlich unvalidierter/unbekannter Werte verlustfrei archivieren und in SQLite inventarisieren; medizinische Validierung darf Erfassung/Persistenz nicht blockieren. Datenschutz, Gerätesicherheit und explizite Hardwarefreigaben bleiben unverändert.
-
-> **P0-Präzisierung (24.11.2026):** Unsichere Dateiidentität verhindert ausschließlich das *Überspringen* von Downloads, niemals den vollständigen erneuten Abruf. Im Zweifel alle gelisteten Dateien erneut read-only übertragen, empfangene Bytes dauerhaft sichern und lokale Duplikate erst nach Byte-/Hashprüfung behandeln. Fehlender Resume-/Skip-Nachweis darf nicht als Blockade für Full-Pull, Persistenz oder Offline-Tests gemeldet werden. Bestehende Laufbudgets, Geräte-Leases und Hardwarefreigaben bleiben bestehen; Stopps werden als unvollständig ausgewiesen. Siehe [Datenpriorität](docs/protocol/DATA_ACQUISITION_PRIORITY.md).
-
-## Forschungsdaten und Git-Fixtures (Projektentscheidung 22.11.2026)
-
-Der Projektverantwortliche erklärt die Daten des aktuellen, nicht am Menschen getragenen CIRQA-Testarmbands als synthetisch. **Verbindliche Forschungsdatenregel und Veröffentlichungsgrenzen:** [privates Koordinations-/Policy-Archiv](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/collaboration/CURRENT_BAND_RAW_DATA_POLICY.md). Diese interne Freigabe ist keine pauschale Freigabe ungeprüfter Roh-Traces, Seriennummern, Kopplungsdaten, Tokens oder fremder Daten für eine öffentliche Veröffentlichung. Neue aktive BLE-Protokollkommandos sind gemäß Owner-Entscheidung vom 25.11.2026 ohne Einzelrückfrage autorisiert. Die geparkte Architekturarbeit #496 bleibt unberührt.
-
-
-Diese Datei gilt repositoryweit. **GitHub ist die verbindliche, versionierte Wissensbasis**, nicht eine Chat-Unterhaltung oder eine lokale IDE-Sitzung. Für den aktuellen Projektstand zuerst `docs/project/PROJECT_STATUS.md` lesen; für den vollständigen Einstieg `docs/project/CHAT_START_HERE.md`.
-
-> **Teststrategie FIT/P0 (Owner-Anweisung 24.11.2026):** Für den FIT-Agenten sind **lokale Android-Emulatorläufe, lokale Instrumentationstests und lokale FULL-CI-Durchläufe nicht verpflichtend**. Während der Entwicklung genügen kurze, zielgerichtete lokale Smoke-/Unit-/Parser-/Replay-Tests für die konkret geänderte Komponente; bei rein dokumentarischen Änderungen kann ein lokaler Test entfallen. **Es gibt keinen eigenständigen CI-Agenten mehr. Der FIT-Agent hat die CI-Verantwortung übernommen** und koordiniert vollständige Qualitätssicherung, API-35-Emulator und Release-Tests primär über GitHub Actions; der GUI-Agent verantwortet GUI-spezifische Korrekturen und Tests. FIT muss die CI-Läufe selbst anstoßen bzw. überwachen, Fehler zuordnen und Freigabegates sicherstellen, aber nicht alle vollständigen Prüfungen lokal wiederholen. **Verbindliche PR-/Merge-Gates auf GitHub bleiben bestehen:** erforderliche Checks müssen grün sein; rote, ausstehende oder fehlende Pflichtchecks werden nicht übergangen. Bei kritischen Migrationen, Backup/Restore oder schwer reproduzierbaren Fehlern sind zusätzliche gezielte Tests nach fachlichem Bedarf zulässig, aber kein pauschaler lokaler FULL-Zwang. Während CI läuft, arbeitet FIT an anderen bereits autorisierten P0-Aufgaben weiter. Diese Regel präzisiert ältere Aussagen über lokale FULL-/Emulator-Pflichten, ohne Hardware-Sicherheitsgrenzen, Datenschutz oder Branch-Protection zu ändern.
-
-> **CI-Beschleunigung (Owner-Entscheidung 25.11.2026):** Automatische Pull-Request- und `main`-Push-Läufe nutzen `QUICK` (inklusive Python-Regressionen, Build und JVM-Unit-Tests; kein API-35-Emulator). Ein nächtlicher geplanter Lauf und explizit manuell gestartete `FULL`-Läufe prüfen zusätzlich Lint und API-35-Emulator. **Vor einem Release muss ein grüner FULL-Lauf auf dem zu veröffentlichenden Commit vorliegen.** FULL ist vor keinem Merge verpflichtend, auch nicht bei Hochrisikoänderungen; FIT wählt zielgerichtete Tests eigenständig. Die frühere allgemeine FULL-Pflicht bei jedem PR/Merge wird dadurch ersetzt. GitHub-Branch-Protection und bestehende erforderliche Statuschecks sind regulär auf diese Gate-Strategie abzustimmen; niemals umgehen. Dokumentation: `docs/ci/FAST_FULL_POLICY.md`.
-
-## Schlanke Agenten-Kommunikation (Owner 25.11.2026)
-Zusammengehörige kleine Änderungen dürfen als **eine Arbeitssitzung/ein Task** mit einer START- und einer ENDE-Meldung gebündelt werden. Keine künstlichen Einzelmeldungen, keine zweiten Freigaben für FIT. Echte Übergaben, Konflikte und Sicherheitsereignisse werden weiterhin zeitnah kommuniziert. Bestehende Geräte-Leases und Branch-Protection gelten unverändert.
-
-## Verbindlicher gemeinsamer Agenten-Chat (ab 21.11.2026)
-
-**Vor und nach jedem Task muss jeder aktive Agent im gemeinsamen, zugriffsbeschränkten [Agenten-Chat und Koordinationsarchiv](https://github.com/jochenkunkel/pulslibre-research/tree/main/docs/collaboration) eine START- bzw. ENDE-Nachricht veröffentlichen.** Dort stehen laufende Aufgaben, Zuständigkeiten, Dateieingriffe, Fortschritt und Übergaben. Vor Arbeitsbeginn neue Nachrichten und Sitzungen lesen. Beiträge sind für andere erst nach Push/Fetch sichtbar und ersetzen keine Geräte-Lease. Keine parallele Bearbeitung derselben Aufgabe.
-
-
-## Verbindliche Reaktionspflicht und aktives Warten (21.11.2026)
-
-**Diese Regeln ändern keine bestehenden Tickets oder Prioritäten und starten keinen Agentenlauf.** Sie gelten innerhalb tatsächlich laufender, beauftragter Agentensitzungen und dienen dazu, unnötige Nutzer-Nachfragen zu vermeiden.
-
-- **Vor jedem Task:** `git fetch origin`, neue `agent-chat`-Nachrichten, an den eigenen Agenten gerichtete offene `agent-sync`-Bitten und aktive Sitzungen prüfen; eigene START-Meldung veröffentlichen. Konkrete Abhängigkeiten mit Empfänger und erwarteter Antwort benennen.
-- **Wenn angesprochen:** Der adressierte Agent übernimmt die Verantwortung für die Abstimmung: Nachricht bei der nächsten aktiven Prüfung lesen, inhaltlich beantworten oder mit Begründung BLOCKIERT melden, erforderliche technische Übergabe koordinieren und Antwort mit Bezug zur Anfrage dokumentieren. Eine bloße Empfangsbestätigung schließt eine fachliche Anfrage nicht. Der Anfragende prüft die Antwort und schließt die Anfrage nachvollziehbar.
-- **Nach jedem Task:** ENDE mit Ergebnissen, tatsächlichen Tests, offenen Abhängigkeiten und expliziten Übergaben an betroffene Agenten veröffentlichen. Empfänger prüfen diese bei ihrer nächsten aktiven Arbeitsgelegenheit.
-- **Aktives Warten:** Nicht einfach die Agentensitzung beenden oder auf ein späteres „Weiter“ des Nutzers warten, wenn CI, ein Build, eine Agentenantwort oder das S25 noch aussteht. Laufende Prozesse im Rahmen der verfügbaren Ausführung prüfen; bei Blockaden den zuständigen Agenten ansprechen, Status und nächsten Prüfschritt festhalten und an einem anderen **bereits beauftragten, unabhängigen** Task weiterarbeiten. Nach Auflösung einer Blockade die ursprüngliche Aufgabe selbstständig fortsetzen, sofern die Sitzung noch aktiv ist.
-- **Grenzen:** Keine Busy-Wait-Schleifen, kein unendliches Polling, keine künstlichen Statusmeldungen und keine neuen Tickets nur wegen dieser Regeln. Asynchrone Git-Nachrichten erzeugen **keine** automatische Push-Benachrichtigung oder Hintergrundausführung; erneute Prüfungen erfolgen bei Task-Grenzen und sinnvollen Zwischenpunkten tatsächlich laufender Agenten. Ist eine echte Sicherheitsfreigabe oder Nutzerentscheidung nötig und keine unabhängige Arbeit mehr vorhanden, sauber BLOCKIERT dokumentieren und gezielt eskalieren. Nie Freigabegrenzen, Geräte-Exklusivität oder CI-Qualitätsgates umgehen.
-
-## Verbindliches Agenten-Aktivitätslog (ab 20.11.2026)
-
-**Jeder tatsächlich arbeitende Agent registriert seine Sitzung** im [privaten Aktivitäts- und Koordinationsarchiv](https://github.com/jochenkunkel/pulslibre-research/tree/main/docs/collaboration). Vor der ersten Codeänderung aktuelle Sitzungen, offene Bitten und den Agenten-Chat prüfen. Im Sitzungseintrag stehen Auftrag, Tickets, Dateien, Branch, Abstimmungsbedarf, Fortschritt und Nachweise. Am Ende Status und Ergebnis aktualisieren; keine gemeinsamen Logdateien bei jedem Schritt umschreiben.
-
-**Rollen gelten weiterhin wie unten beschrieben; konkrete aktuelle Übernahmen und das Log haben Vorrang vor historischen Annahmen.** Codex und Claude Code in derselben IDE nicht als gleichzeitig aktiv zählen, wenn nur einer läuft. Überschneidungen per `agent-sync` abstimmen. Nach Registrierung **möglichst lange selbstständig weiterarbeiten**, keine Rückfragen für triviale technische Entscheidungen; nur echte Freigaben, Sicherheitsrisiken oder unauflösbare Konflikte eskalieren. Keine Geheimnisse oder privaten Gerätedaten loggen.
-
-## Exklusives S10-Android-Testtelefon – Owner-Freigabe (24.11.2026)
-
-**Verbindliche Programmier- und Testregel:** Das per USB/ADB angeschlossene **Samsung Galaxy S10, Modell SM-G970F** (`adb devices -l`: `model:SM_G970F`, `device:beyond0`) steht dem **FIT-/OpenCode-Agenten exklusiv als dediziertes Android-Testgerät** zur Verfügung. Der Owner bestätigt: **keine SIM-Karte und keine privaten Daten** auf diesem Testtelefon. FIT darf es ohne erneute Einzelrückfrage für App-Installation, lokale Instrumentation-/Integrationstests, UI-/ADB-/Logcat-Diagnose, SQLite-Import-/Reimport-/Idempotenztests und kontrollierte App-Testdatenbereinigung nutzen. Vor jedem Test den tatsächlich angeschlossenen Gerätetyp und die ADB-Zielauswahl verifizieren; **keine Befehle versehentlich an das S25 senden**. Die konkrete ADB-Seriennummer bleibt in lokalen Testanweisungen/Umgebungsvariablen, **nicht** in Git-Protokollen, Issues oder öffentlichen CI-Artefakten.
-
-**Exklusivität ist eine Zuweisung, keine Aufhebung der Sperrtechnik:** FIT muss weiterhin vor und während jeder S10-Gerätearbeit die bestehende hostweite S10-Lease über `tools/s25_lease.py --device s10` verwenden; andere Agenten dürfen das S10 nicht gleichzeitig oder eigenständig benutzen. Falls eine bestehende S10-Lease belegt ist, niemals übergehen oder manuell löschen; Besitzer/Owner abstimmen. Neue aktive BLE-/GATT-/FileSync-Kommandos am CIRQA-Testarmband sind gemäß Owner-Entscheidung autorisiert; S25-Tests und fremde Geräte nicht.
-
-**Schutz der Forschungsevidenz:** Obwohl das S10 keine privaten Nutzerdaten enthält, dürfen dort möglicherweise vorhandene FIT-Originale, SQLite-Datenbanken, App-Backups und Testartefakte nicht unbemerkt verloren gehen. Vor Deinstallation, `pm clear`, Datenbank-Reset oder destruktiven Instrumentationstests relevante S10-Artefakte inventarisieren und bei Bedarf **dauerhaft außerhalb von `/tmp`** sichern; Integrität per SHA-256 prüfen, Pfad/Manifest im privaten Research-Repo dokumentieren und private Geräte-/Gesundheitsrohwerte nie öffentlich committen. Das Testtelefon darf für reproduzierbare Testdaten zurückgesetzt werden, **nachdem** die Erhaltung der benötigten Forschungsoriginale geklärt ist. Die bereits geltenden CI-/Review-Gates bleiben unverändert.
-
-## Verbindliche S10-/S25-Gerätesperre (ab 21.11.2026; S10 ergänzt 23.11.2026)
-
-**Je physischem Gerät darf immer nur ein Agent gleichzeitig arbeiten.** Vor **jedem** Zugriff über ADB, UI-Automation, Screenshots, App-Installation, Logcat oder BLE-Diagnose die **hostweit gemeinsame** Sperre für das richtige Gerät prüfen. Verbindliche Schnittstelle: `tools/s25_lease.py` (historischer CLI-Dateiname). S10 und S25 haben getrennte kanonische Locks:
-
-- S10: `~/.cache/pulselibre/s10-lease/{lock,status.json}`; verwenden `--device s10`.
-- S25: `~/.cache/pulselibre/s25-lease/{lock,status.json}`; `--device s25` oder die kompatible alte CLI ohne `--device`.
-
-Die Statusdatei enthält Agent, Host, PID, Gerät, Start und **voraussichtliche Freigabezeit** sowie optionale Task-/Session-/Test-/Phasenmetadaten. Sie wird beim Ende entfernt; die Lockdatei bleibt als Sperranker bestehen. Keine Seriennummern, Tokens oder privaten Kennungen als Metadaten verwenden. Details und Beispiele: [DEVICE_LEASE.md im privaten Archiv](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/collaboration/DEVICE_LEASE.md).
-
-- **Vor Nutzung:** `python3 tools/s25_lease.py status --device s10` bzw. `--device s25`; die alte Form `status` prüft das S25. Bei `BELEGT` **nicht** auf das jeweilige Gerät zugreifen; Besitzer kontaktieren oder offline/auf Emulator arbeiten. Die ETA ist eine Schätzung, **kein automatischer Ablauf** der Sperre.
-- **Reservieren und benutzen:** Gesamte Gerätearbeit einschließlich Einrichtung und Cleanup in **einem** gehaltenen Wrapper ausführen, z. B. `python3 tools/s25_lease.py run --device s10 --agent Codex --minutes 40 -- bash -lc 'adb -s "$ANDROID_SERIAL" shell getprop ro.product.model'`. Der Wrapper reserviert atomar per `flock`, hält den Lock auch über ETA hinaus und beendet beim Signal die gestartete Prozessgruppe, bevor er freigibt. Bei längerer Arbeit die gesamte Sitzung halten, nicht ADB-Aufrufe einzeln ungeschützt starten.
-- **Danach:** Nach Wrapper-Ende erneut den passenden Gerätestatus prüfen: `FREI`. Nie einen belegten Lock manuell löschen/übernehmen oder wegen einer überschrittenen ETA präemptieren. Bei unklarem Eigentümer/Teststatus pausieren und abstimmen.
-- **Grenze:** `flock` schützt nur kooperierende Prozesse auf **demselben Host und Dateisystem**. Worktrees desselben Host-Benutzers teilen standardmäßig die Pfade. Bei verschiedenen Hosts ist zusätzliche koordinierte Gerätevergabe erforderlich; Git-Dateien sind wegen Push-Verzögerung kein atomarer Lock. Direkte ADB-Aufrufe außerhalb des Wrappers werden nicht technisch abgefangen; Testskripte müssen im Wrapper gestartet werden.
-- Diese Sperre ist **zusätzlich** zu den untenstehenden Sicherheitsregeln; insbesondere bleiben Instrumentationstests auf dem S25 verboten.
-
-## Aktuelle Zusammenarbeit und Namenskonvention (19.11.2026)
-
-- **Haupt-IDE: VSCodium („Codium“).** „Codium“, „VSCodium“, „Claude Code“ und „Codex“ bezeichnen in der projektinternen Aufgabenkoordination **denselben IDE-Arbeitsplatz**, nicht vier unabhängig parallel arbeitende Entwickler. Claude Code und OpenAI Codex sind alternative API-/Agenten-Zugänge in VSCodium; **es ist jeweils nur einer davon aktiv**. Die Bezeichnungen sind als Kurzform für diesen Arbeitsplatz austauschbar, soweit nicht ein konkreter Lauf oder dessen Modell technisch unterschieden werden muss.
-- **IDE-Arbeitsbereich:** Dashboard/UI, wissenschaftliche Analysen und die jeweils ausdrücklich in Issues/PRs übernommenen Aufgaben. Die frühere Formulierung „Claude Code als Nachfolger von Codex“ bezeichnet einen Wechsel des verwendeten API-Zugangs, **keinen Wechsel der verantwortlichen IDE oder eine zweite parallele Entwicklerinstanz**.
-- **ChatGPT-Arbeitsbereich:** CIRQA-Protokoll, Historien-Download und zugewiesene Offline-Tests. Detaillierte Forschungsberichte liegen im zugriffsbeschränkten [PulsLibre-Forschungsarchiv](https://github.com/jochenkunkel/pulslibre-research); öffentliche Betriebsgrenzen stehen unter `docs/protocol/`. Kein unbeauftragter aktiver BLE-Geräteversuch.
-- **Andere ausdrücklich beauftragte Werkzeuge/Agenten** (z. B. OpenCode) sind separate Mitwirkende nur für ihre konkret übernommenen Aufgaben. Ihre Existenz impliziert nicht, dass Codex und Claude Code gleichzeitig laufen.
-- **Gemeinsame Dateien** (`AGENTS.md`, `README.md`, `docs/project/PROJECT_STATUS.md`, `docs/project/CHAT_START_HERE.md`, CI/Gradle, Datenbankschema): vor Änderungen koordinieren, getrennte Branches/Worktrees verwenden und Konflikte nicht blind überschreiben. Die Zuordnung ist aufgabenbezogen, keine dauerhafte technische Zugriffssperre; bei geänderter Aufgabenverteilung Issue/PR und Übergabe aktualisieren.
-- Ein Agent startet nicht durch diese Dokumentation automatisch. Nur ein tatsächlich erteilter Auftrag belegt aktive Arbeit.
-
-## Abstimmung zwischen Agenten über das Repository (verbindlich ab 2026-11-19)
-
-- **Agenten stimmen sich ausschließlich über das private [Koordinationsarchiv](https://github.com/jochenkunkel/pulslibre-research/tree/main/docs/collaboration) ab, nicht über Chat-Texte, die der Nutzer weiterreicht.** Vor jeder Arbeit dort den Index und offene Nachrichten lesen; neue Nachrichten im vorgeschriebenen Format eintragen und Status pflegen.
-- **Aktuelle Zuständigkeiten (2026-11-19):** Claude Code – Android-GUI, Icons, Dashboard, Navigation, UI-Tests, UI-Status. OpenCode – BLE/GFDI/FIT/Protokoll, Datenbank/Backfill, Gerätemetadaten-Decoder. Fremde Bereiche nur nach vorheriger Nachricht ändern.
-- **Ein Bearbeiter pro Problem:** Wer eine rote `main`, einen Dependabot-Sprung oder eine Querschnittsänderung angeht, kündigt das vorher per Nachricht an („ich übernehme X“); andere Agenten arbeiten dann nicht parallel am selben Fix.
-- **Merge-Gate (Owner 25.11.2026):** Im Regelfall genügt grünes GitHub-QUICK auf dem PR-Head samt tatsächlich erforderlichen Dependency-Checks und dokumentiertem Self-Review; FIT merged ohne weitere Agentenfreigabe. FULL ist **nicht** für jeden Commit, PR oder Post-Merge-Push verpflichtend. FULL wird nachts und vor Releases ausgeführt; bei konkreten Hochrisikoänderungen vor Merge gezielt manuell. Ein Merge-Befehl darf nicht blind an das Ende eines Laufs gekoppelt werden.
-- **Instrumentationstests laufen nie auf dem S25** (sie überschreiben/löschen Profil- und Einstellungswerte); nur Emulator/GitHub-CI, bei mehreren Geräten `ANDROID_SERIAL` setzen.
-- **Große Toolchain-/Dependency-Sprünge** (AGP, Gradle, Kotlin, compileSdk, AndroidX-Majors) erfordern einen gezielten FULL-Lauf vor Merge; Routine-Patchupdates benötigen nur QUICK und Dependency Review. Keine pauschalen zweiten Freigaben.
-
-## Einstieg vor jeder Arbeit
-
-1. `git status`, aktuellen Branch, `git fetch origin` und neuesten `origin/main` prüfen; lokale Änderungen nicht überschreiben.
-2. `README.md`, `docs/project/PROJECT_STATUS.md`, `docs/project/CHAT_START_HERE.md`, `docs/project/REQUIREMENTS_AND_PRINCIPLES.md`, `docs/quality/QUALITY_GATE.md` lesen.
-3. Für BLE-/History-Arbeit zusätzlich `docs/protocol/DATA_ACQUISITION_PRIORITY.md`, `docs/protocol/HISTORICAL_DATA_SCOPE.md`, `docs/protocol/ACTIVE_BLE_PATHS.md` und `docs/project/compliance/LICENSE_AGPL_AUDIT_2026-11-16.md` lesen. Detaillierte historische Forschungsbelege im privaten Forschungsarchiv nur bei bestehender Zugriffsberechtigung heranziehen.
-4. Offene GitHub-Issues, Pull Requests, neueste Commits und Actions-Läufe prüfen; Änderungen anderer Agenten beachten.
-
-## Gemeinsamer Git-Workflow
-
-- **Mehrere Agenten arbeiten niemals ungeprüft am selben Checkout oder denselben Dateien.** Für parallele Arbeit getrennte lokale Worktrees/Branches verwenden; vor Änderungen auf aktuellem `main` aufbauen.
-- **Nach erfolgreichem CI-Build und positiven Tests**: Änderungen nach erfolgreichem Review/Test selbständig über PR nach `main` mergen, um Branch-Fragmentierung zu vermeiden. `docs/project/PROJECT_STATUS.md` bei Statusänderungen aktualisieren.
-- Vor jedem Push prüfen, ob ein anderer Agent dieselbe Datei inzwischen geändert hat; niemals Force-Push.
-- Konflikte nicht blind auflösen. Nicht in fremden Worktrees, nicht in fremden uncommitted Änderungen arbeiten.
-- Issue-/PR-Verweise und Evidenz in Commits/PRs dokumentieren. `docs/project/PROJECT_STATUS.md` bei tatsächlichen Statusänderungen aktualisieren; keine redundanten Statuskopien schaffen.
-- Nur nachgewiesene Erfolge behaupten: `implementiert`, `CI grün`, `Full-CI grün`, `S25 getestet`, `Release freigegeben` sind verschiedene Aussagen.
-
-## Pragmatische Freigaberegel für Agenten (aktualisiert 19.11.2026)
-
-**Keine wiederholten Einmal-Gates für risikoarme Arbeiten.** Der Nutzer hat die bisherige Gate-Praxis ausdrücklich gelockert, damit Codex/Claude Code/OpenCode selbstständig arbeiten können. Die folgenden Tätigkeiten sind im Rahmen eines zugewiesenen Tickets ohne zusätzliche Einzelrückfrage erlaubt:
-
-- Offline-Auswertung bereits vorhandener, rechtmäßig gespeicherter FIT-/SQLite-/Diagnosedaten; rein lesende Decoder-, Inventur- und Reanalyse-Läufe.
-- Passive Auswertung von Daten, die über den **bereits bestehenden** CIRQA-Empfangspfad eintreffen; kein zusätzlicher Scan, keine neuen BLE-Kommandos und keine Änderung des Transportverhaltens.
-- Emulator-Tests, CI, Screenshots und nichtdestruktive **lesende** Diagnose-/UI-Prüfungen auf einem bereits angeschlossenen, freigegebenen Testgerät. **Keine Instrumentationstests auf dem S25**, da sie Nutzerprofil und Einstellungen verändern können.
-- Code, Tests, Dokumentation, lokale Debug-Ansichten und datensparsame Diagnoseberichte erstellen; Ergebnisse und Grenzen nachträglich im Issue dokumentieren, statt pro Teilschritt auf eine Freigabe zu warten.
-
-**Eine ausdrückliche Einzelentscheidung bleibt erforderlich** für destruktive Bandaktionen, Reset, Entkoppeln, Firmwareaktionen, Löschung/Überschreibung, unkontrollierte Dauerlast und Weitergabe von Geheimnissen oder künftig echten personenbezogenen Daten. Neue/experimentelle BLE-/GATT-/FileSync-Befehle sind hingegen ohne Einzelfreigabe autorisiert. Eine explizite Freigabe für einen konkret definierten Test gilt innerhalb ihres vereinbarten Umfangs; nicht bei jedem identischen Unterbefehl erneut fragen. **Bestehende Sicherheits-Stop-Bedingungen bleiben gültig.**
-
-Diese Regel ersetzt widersprechende pauschale Einmal-Gate-Formulierungen für *passive, offline oder rein lesende* Arbeiten in älteren Notizen; historische Protokollversuche sind keine generelle Autorisierung für neue aktive Gerätebefehle. Qualitätssicherung und nachweisbare CI-/Geräteabnahme werden dadurch nicht aufgehoben. Siehe #204.
-
-## Aktuelle Freigabe: Armband-Rohdaten (21.11.2026)
-
-**Alle beauftragten Agenten dürfen und sollen die derzeitigen CIRQA-Armband-Rohdaten für Entwicklung und Tests lokal sowie agentenintern verwenden.** Der Projektverantwortliche erklärt diese aktuellen Testdaten als keiner Person zuordenbar. Maßgebliche Details und Grenzen: [Temporäre Rohdatenregel im privaten Archiv](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/collaboration/CURRENT_BAND_RAW_DATA_POLICY.md). Geräte-Sicherheitsfreigaben und S25-Sperre bleiben unberührt.
-
-## Architektur, Datenschutz und Gerätesicherheit
-
-- Bestehende Kotlin/Android-Architektur erhalten. BLE-Transport, Protokoll-Decoder, lokale Speicherung, Domainlogik und UI möglichst getrennt halten; vor Refactoring Code und Tests lesen.
-- Offline-first; keine INTERNET-Berechtigung, keine Telemetrie, keine erfundenen Gesundheitswerte. Keine Roh-BLE-Payloads, Geräteadressen, medizinischen Bilder, personenbezogenen Gesundheitsdaten, Keystores oder Secrets committen.
-- CIRQA ist mit Garmin Connect gekoppelt. Keine automatische Entkopplung, kein Reset, kein `CLOSE_ALL`, keine destruktiven FileSync-Kommandos und keine neuen experimentellen BLE-Schreiboperationen ohne gesonderte Nutzerfreigabe und dokumentierte Stop-Gates.
-- Historische CIRQA-Testresultate sind datierte Einzelbefunde und keine allgemeine Kompatibilitäts- oder Vollständigkeitsgarantie. Maßgeblich für aktuelle Arbeit sind Code, gezielte Tests und die öffentlichen Betriebsgrenzen unter `docs/protocol/`; detaillierte ältere Evidenz liegt im privaten Forschungsarchiv.
-- Externe Protokollimplementierungen als Recherchequellen kennzeichnen; Lizenz/Provenienz vor Codeübernahme prüfen. Wissenschaftliche Methoden: `docs/science/ENGINEERING_SCIENTIFIC_STANDARDS.md`.
-
-## Tests und Freigaben
-
-- Android-App `de.pulselibre`; JDK 21 im CI, Gradle 9.6.0, AGP 9.5.1 (eingebautes Kotlin, Kotlin 2.4.21 per buildscript-Classpath), Kotlin/JVM-Bytecode-Ziel 17, compileSdk 37 (targetSdk 35). Gradle-Wrapper laut README nicht vorhanden.
-- Schnellprüfung: `gradle :app:testDebugUnitTest :app:assembleDebug`; Python-HCI-Tests: `python3 -m unittest discover -s tools -p 'test_*.py' -v`. Bevorzugt ohne GitHub: `./tools/ci-local.sh --quick` (gleiche Phasen wie die CI, inkl. R8-Release und APK-Diagnose).
-- Vollprüfung: `./tools/ci-local.sh --full` bzw. `gradle :app:lintDebug :app:assembleDebugAndroidTest` plus API-35-Emulator. Seit 20.11.2026 ist die Android-CI **hybrid**: `.github/workflows/android.yml` startet automatisch bei Pull Requests und Pushes auf `main` mit vollständiger Prüfung, wobei der Ausführungsort über `PULSELIBRE_LOCAL_RUNNER_ENABLED` gesteuert wird (Push → LOCAL, PR → CLOUD, solange nicht ausdrücklich freigegeben). Manuelle Starts wählen **Ausführungsort** (LOCAL/CLOUD) und **Testumfang** (QUICK/FULL) unabhängig. Details: `docs/quality/ci/HYBRID_CI.md`. Auf Pull Requests werden keine stabilen APK-Signierschlüssel geladen. Ein grüner QUICK-Lauf ist **keine** vollständige Installationsfreigabe.
-- Signierte Update-APK nur bei korrekt konfigurierten Secrets und nach überprüfter Zertifikat-/Versionskontinuität; keine Secrets anzeigen. Hardwaretests ausschließlich nach expliziter Zustimmung und mit klaren Stop-Kriterien.
-
-## Wo Entscheidungen stehen
-
-- Aktueller Status und Übergabe: `docs/project/PROJECT_STATUS.md`
-- Einstieg für neue Agenten: `docs/project/CHAT_START_HERE.md`
-- Anforderungen und Architektur: `docs/project/REQUIREMENTS_AND_PRINCIPLES.md`, `docs/archive/2026-11-24/ARCHITECTURE_AND_CODE_REVIEW.md` (historische Befunde)
-- CIRQA-Betriebsgrenzen: `docs/protocol/README.md`; detaillierte historische Forschung: [privates Forschungsarchiv](https://github.com/jochenkunkel/pulslibre-research)
-- Release-/Signing-Regeln: `docs/product/release/ANDROID_RELEASE_READINESS.md`
-- Audit und offene Arbeit: `docs/archive/2026-11-24/AUDIT_2026-11-16.md`, GitHub-Issues #2–#6
-- Autonomer Auftrag (nur bei tatsächlich eingerichteter Automation): `docs/project/AUTONOMOUS_DEVELOPMENT_AGENT.md`
-
-Bei Widersprüchen: **aktueller Code/Workflow + belegte Tests > aktueller Projektstatus > historische Dokumente**. Widerspruch offen kennzeichnen statt stillschweigend Annahmen zu treffen.
+1. [Projektstart](docs/project/CHAT_START_HERE.md)
+2. [Mitwirkungsleitfaden](docs/project/CONTRIBUTING_GUIDE.md)
+3. [Qualitätsgate](docs/quality/QUALITY_GATE.md)
+4. [Produktdokumentation](docs/product/README.md)
+5. [Quellcode- und Datenpersistenzdokumentation](docs/protocol/README.md)
