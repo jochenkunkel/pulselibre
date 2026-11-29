@@ -1106,7 +1106,11 @@ class MainActivity : AppCompatActivity() {
             AutoStartRecording.isServiceAlive(this)
         )
         val btOn = try { adapter.isEnabled } catch (_: Exception) { false }
-        if (!AutoStartRecording.shouldStart(AutoStartRecording.isEnabled(this), true, granted, btOn, running)) return
+        // Owner 29.11.2026 (SpO2 gap after updates): a recording that was running when the process was killed (app update,
+        // crash, system) resumes on the next app open even with auto-start off; a user stop clears the flag and stays off.
+        val interrupted = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+            .getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) && !AutoStartRecording.isServiceAlive(this)
+        if (!AutoStartRecording.shouldStart(AutoStartRecording.isEnabled(this) || interrupted, true, granted, btOn, running)) return
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,
                 Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
