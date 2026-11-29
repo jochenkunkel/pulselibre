@@ -1404,6 +1404,15 @@
     <string name="sport_254">Todos (código especial)</string>
     <string name="sport_255">No válido (código especial)</string>
     <string name="sport_unknown_code">Código de deporte %1$d</string>
+    <string name="sport_reason_personal">Similar a tus actividades confirmadas</string>
+    <string name="sport_reason_ascent">Velocidad y desnivel encajan</string>
+    <string name="sport_reason_cycling">Velocidad típica de ciclismo</string>
+    <string name="sport_reason_rule">Velocidad y pasos encajan</string>
+    <string name="sport_learn_title">Reconocimiento de deporte</string>
+    <string name="sport_learn_toggle">Aprender de mis deportes confirmados</string>
+    <string name="sport_learn_count">Referencias aprendidas: %1$d</string>
+    <string name="sport_learn_reset">Restablecer modelo aprendido</string>
+    <string name="sport_learn_reset_done">Modelo aprendido restablecido</string>
     <string name="act_week_header">Semana %1$d · %2$s–%3$s · %4$s</string>
     <string name="act_sport_search">Buscar deporte</string>
     <string name="act_sport_suggested">Sugerido automáticamente</string>

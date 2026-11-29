@@ -1394,6 +1394,15 @@
     <string name="sport_254">Alle (Sondercode)</string>
     <string name="sport_255">Ungültig (Sondercode)</string>
     <string name="sport_unknown_code">Sportcode %1$d</string>
+    <string name="sport_reason_personal">Ähnlich zu deinen bestätigten Aktivitäten</string>
+    <string name="sport_reason_ascent">Tempo und Anstieg passen</string>
+    <string name="sport_reason_cycling">Tempo passt zum Radfahren</string>
+    <string name="sport_reason_rule">Tempo und Schritte passen</string>
+    <string name="sport_learn_title">Sporterkennung</string>
+    <string name="sport_learn_toggle">Aus meinen bestätigten Sportarten lernen</string>
+    <string name="sport_learn_count">Gelernte Referenzen: %1$d</string>
+    <string name="sport_learn_reset">Gelerntes Modell zurücksetzen</string>
+    <string name="sport_learn_reset_done">Gelerntes Modell zurückgesetzt</string>
     <string name="act_week_header">KW %1$d · %2$s–%3$s · %4$s</string>
     <string name="act_sport_search">Sportart suchen</string>
     <string name="act_sport_suggested">Automatisch vorgeschlagen</string>

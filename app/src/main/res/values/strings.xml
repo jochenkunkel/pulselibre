@@ -1394,6 +1394,15 @@
     <string name="sport_254">All (special code)</string>
     <string name="sport_255">Invalid (special code)</string>
     <string name="sport_unknown_code">Sport code %1$d</string>
+    <string name="sport_reason_personal">Similar to your confirmed activities</string>
+    <string name="sport_reason_ascent">Speed and ascent fit</string>
+    <string name="sport_reason_cycling">Speed fits cycling</string>
+    <string name="sport_reason_rule">Speed and steps fit</string>
+    <string name="sport_learn_title">Sport recognition</string>
+    <string name="sport_learn_toggle">Learn from my confirmed sports</string>
+    <string name="sport_learn_count">Learned references: %1$d</string>
+    <string name="sport_learn_reset">Reset learned model</string>
+    <string name="sport_learn_reset_done">Learned model reset</string>
     <string name="act_week_header">Week %1$d · %2$s–%3$s · %4$s</string>
     <string name="act_sport_search">Search sport</string>
     <string name="act_sport_suggested">Suggested automatically</string>
