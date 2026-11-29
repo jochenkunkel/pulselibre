@@ -259,6 +259,13 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         card.content.addView(gauge, LayoutParams(-1, -2))
         card.content.addView(label(DomainText.activityCaption(context, activity), 11f, muted),
             LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        // #785: counters still arrive but no pulse -> the band is probably not on the wrist
+        val rec = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        WearInference.secondsWithoutPulse(RecorderStatus.isRunning(rec), metric.receivedAt?.toEpochMilli(),
+            rec.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, 0L).takeIf { it > 0 }, System.currentTimeMillis())?.let { s ->
+            card.content.addView(label(context.getString(R.string.wear_not_worn, s / 60, s % 60), 12f, palette.pulse).apply { tag = "pulse_not_worn" },
+                LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        }
         attachInsights(card, metric.copy(title = DashboardMeasurement.PULSE.title), card.content.let { palette.pulse })
         if (previous?.bpm != null && model.bpm != null && previous.bpm != model.bpm) {
             gauge.post { if (gauge.isAttachedToWindow) gauge.show(model, activity, previous.fraction) }
