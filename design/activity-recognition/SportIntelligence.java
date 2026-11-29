@@ -25,6 +25,9 @@ public final class SportIntelligence {
     }
     private static final Feature[] SUMMARY=Arrays.stream(Feature.values()).filter(f->f.weight>0).toArray(Feature[]::new);
     private static boolean motion(Feature f) {return f==SPEED_MEDIAN||f==STEP_RATE||f==CADENCE||f==MOTION_PERIODICITY;}
+    private static boolean stepPattern(Feature f){
+        return f.ordinal()>=STEP_RATE_P10.ordinal()&&f.ordinal()<=STEP_RATE_CV.ordinal();
+    }
     enum Signal { GPS, MOVEMENT, CARDIO, CONTEXT }
     static Signal signal(Feature f){
         return switch(f){
@@ -81,12 +84,14 @@ public final class SportIntelligence {
         int shared=0,na=0,nb=0; boolean movement=false;
         for(Feature f:SUMMARY){
             Double x=a.get(f),y=b.get(f);
-            boolean core=!f.name().startsWith("PHONE_");
+            // Optional V2.3 step dynamics do not invalidate otherwise comparable legacy examples.
+            boolean core=!f.name().startsWith("PHONE_")&&!stepPattern(f);
             if(core&&x!=null)na++;if(core&&y!=null)nb++;
             if(x==null||y==null)continue;
             double reliability=min(a.reliability(f),b.reliability(f));
             if(reliability<.5)continue;
-            double w=weights.getOrDefault(f,f.weight)*reliability,delta=min(3,abs(x-y)/f.scale);
+            // The twelve derived step features share a modest weight budget inside the movement group.
+            double w=weights.getOrDefault(f,f.weight)*reliability*(stepPattern(f)?.4:1),delta=min(3,abs(x-y)/f.scale);
             Signal g=signal(f);
             sums.merge(g,w*delta*delta,Double::sum);weightsByGroup.merge(g,w,Double::sum);
             groupCoverage.merge(g,reliability,Math::max);
@@ -256,7 +261,8 @@ public final class SportIntelligence {
             // Soft family evidence from rules; never exclude other families or turn them into labels.
             if(rules.stream().anyMatch(c->family(c.sport)==family(g.getKey())))score=min(.95,score+.025);
             // Phone context may reorder supported candidates, never introduce a sport.
-            if(mode==Mode.HYBRID)score=min(.95,score+PhoneGpsContext.compatibility(g.getKey(),vector));
+            if(mode==Mode.HYBRID)score=min(.95,score+PhoneGpsContext.compatibility(g.getKey(),vector)
+                +BandStepPatterns.compatibility(g.getKey(),vector));
             Candidate c=new Candidate(g.getKey(),score,Source.PERSONAL,"adaptive_personal_"+mode.name().toLowerCase(Locale.ROOT));
             Candidate previous=best.get(c.sport);if(previous==null||previous.score<c.score)best.put(c.sport,c);
         }

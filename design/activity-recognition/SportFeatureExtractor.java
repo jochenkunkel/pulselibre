@@ -137,6 +137,7 @@ public final class SportFeatureExtractor {
             if(count==8&&pairs>=3)out.put(channel==0?SPEED_CHANGE:channel==1?HR_CHANGE:STEP_RATE_CHANGE,changes/pairs,
                 Math.min(1,pairs/7.0));
         }
+        BandStepPatterns.addFeatures(durationSeconds,windows,out);
         return out;
     }
 }

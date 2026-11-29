@@ -110,6 +110,7 @@ public final class SportRecognitionSelfTest {
         advancedChecks();
         version21Checks();
         version22Checks();
+        version23Checks();
         System.out.println("PASS: "+checks+" checks");
     }
     static Vector temporal(double offset, boolean reversed) {
@@ -316,5 +317,72 @@ public final class SportRecognitionSelfTest {
             check(top(restored.match("new-tennis",null,null,tennis))==8,"V4 phone context persistence");
             check(restored.snapshot().get(0).vector.get(PHONE_LEFT_HINT)==1,"placement hint persisted only as summary");
         }finally{Files.deleteIfExists(dir.resolve("v4.bin"));Files.deleteIfExists(dir);}
+    }
+    static List<SportFeatureExtractor.Window> patternedSteps(int kind){
+        // Same 30-second mean, different within-bin step dynamics. Synthetic examples only.
+        int[][] rates={{0,0,180,180,60,60},{0,156,0,156,0,168},{84,84,72,84,84,72}};
+        List<SportFeatureExtractor.Window> out=new java.util.ArrayList<>();
+        for(int i=0;i<96;i++)out.add(new SportFeatureExtractor.Window(i*5,(i+1)*5,
+            null,rates[kind][i%6]/12.0,null,null,140.0,null,null,null,null));
+        return out;
+    }
+    static void version23Checks() throws Exception{
+        for(int id:FIT_IDS)check(BandStepPatterns.expectation(id)!=null,"step policy catalog "+id);
+        var increments=BandStepPatterns.increments(List.of(
+            new BandStepPatterns.CounterSample(0,100,1),new BandStepPatterns.CounterSample(5,110,1),
+            new BandStepPatterns.CounterSample(10,110,1),new BandStepPatterns.CounterSample(15,1,2),
+            new BandStepPatterns.CounterSample(20,5,2),new BandStepPatterns.CounterSample(90,30,2),
+            new BandStepPatterns.CounterSample(95,1000,2)));
+        check(increments.size()==3,"reset, long gap and implausible counter delta rejected");
+        check(increments.get(0).increment()==10&&increments.get(1).increment()==0&&increments.get(2).increment()==4,"increments and actual zero");
+        check(BandStepPatterns.increments(List.of(new BandStepPatterns.CounterSample(0,100,1),
+            new BandStepPatterns.CounterSample(5,1,1))).isEmpty(),"unmarked decrease excluded");
+        try{BandStepPatterns.increments(List.of(new BandStepPatterns.CounterSample(0,1,1),
+            new BandStepPatterns.CounterSample(0,2,1)));throw new AssertionError("duplicate");}
+        catch(IllegalArgumentException expected){}
+        check(true,"duplicate counter timestamp rejected");
+        List<PhoneGpsContext.Fix> phone=new java.util.ArrayList<>();
+        for(int i=0;i<=96;i++)phone.add(new PhoneGpsContext.Fix(i*5,48,11,2));
+        Vector[] profiles=new Vector[3];int[] ids={8,6,7};
+        Learner learned=new Learner();
+        for(int k=0;k<3;k++){
+            profiles[k]=PhoneGpsContext.extract(480,60.0,patternedSteps(k),phone,PhoneGpsContext.Placement.LEFT_ASIDE);
+            check(Math.abs(profiles[k].get(STEP_RATE)-80)<1e-9,"same mean steps "+k);
+            check(profiles[k].get(SPEED_MEDIAN)==null,"no phone velocity "+k);
+            for(int i=0;i<3;i++)learned.confirm("court-"+k+"-"+i,ids[k],profiles[k]);
+        }
+        check(profiles[0].get(STEP_ACTIVE_FRACTION)<profiles[2].get(STEP_ACTIVE_FRACTION),"burst vs continuous step duty");
+        check(profiles[1].get(STEP_STARTS_PER_MIN)>profiles[0].get(STEP_STARTS_PER_MIN),"different interruption frequency");
+        check(profiles[2].get(STEP_HIGH_RATE_FRACTION)==0,"moderate step pattern");
+        int baseline=0,v23=0;
+        for(int k=0;k<3;k++){
+            if(top(learned.matchBaseline("held-out-"+k,null,null,profiles[k]))==ids[k])baseline++;
+            Result r=learned.match("held-out-"+k,null,null,profiles[k]);
+            if(top(r)==ids[k])v23++;
+            check(r.assigned==null,"still advisory "+k);
+        }
+        System.out.println("Synthetic parked-phone, equal step-average profiles: baseline "+baseline+"/3; V2.3 "+v23+"/3");
+        check(v23==3&&v23>baseline,"step dynamics add discriminative evidence");
+        List<SportFeatureExtractor.Window> coarse=List.of(
+            new SportFeatureExtractor.Window(0,60,null,80.0,null,null,120.0,null,null,null,null),
+            new SportFeatureExtractor.Window(60,120,null,80.0,null,null,120.0,null,null,null,null));
+        Vector co=SportFeatureExtractor.extract(120,60.0,coarse);
+        check(co.get(STEP_RATE)==80&&co.get(STEP_STARTS_PER_MIN)==null,"coarse windows do not fake bursts");
+        List<SportFeatureExtractor.Window> missing=new java.util.ArrayList<>(patternedSteps(0));
+        missing.remove(2);missing.remove(2);
+        Vector gap=SportFeatureExtractor.extract(480,60.0,missing);
+        check(gap.reliability(STEP_ACTIVE_FRACTION)<1,"missing step coverage");
+        check(SportIntelligence.signalGroups(profiles[0])==2,"step derivatives do not create extra sensor groups");
+        Vector zero=SportFeatureExtractor.extract(300,60.0,athlete(0,150,80.0));
+        check(zero.get(STEP_ZERO_FRACTION)==1&&zero.get(STEP_RATE_CV)==null,"zero steps retained for cycling; no fake variation");
+        Learner legacy=new Learner();
+        Vector old=new Vector().put(LOG_DURATION,Math.log1p(8)).put(STEP_RATE,80).put(HR_ABOVE_REST,80).put(HR_IQR,0);
+        for(int i=0;i<3;i++)legacy.confirm("old-"+i,8,old);
+        check(legacy.match("new",null,null,profiles[0]).candidates.stream().anyMatch(c->c.sport==8),"legacy examples remain comparable");
+        Path dir=Files.createTempDirectory("sport-v5-test");
+        try{
+            Path file=dir.resolve("v5.bin");save(file,learned);Learner restored=new Learner();load(file,restored);
+            check(top(restored.match("new",null,null,profiles[1]))==6,"step pattern persistence");
+        }finally{Files.deleteIfExists(dir.resolve("v5.bin"));Files.deleteIfExists(dir);}
     }
 }

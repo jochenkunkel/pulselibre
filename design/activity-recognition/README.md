@@ -1,4 +1,4 @@
-# PulsLibre · Sport Intelligence 2.2
+# PulsLibre · Sport Intelligence 2.3
 
 Status: integration candidate, isolated from the Android production code. No change to the active test build, database, BLE or GPS capture. Do not merge before the owner's ongoing test acceptance.
 
@@ -35,6 +35,7 @@ flowchart TD
 - SportIntelligence.java: soft family mapping, adaptive masked neighbour distances, balanced signal-group weighting, local subprofiles, multi-resolution DTW, cached randomized balanced decision-tree ensemble, hybrid ranking and comparison modes.
 - SportFeatureExtractor.java: activity windows to sparse feature vector. Uses actual interval coverage; speed quantiles are time weighted, step increments are summed only over observed coverage. Missing values stay missing. V2.1 adds per-feature coverage and 16-bin fine profiles (91 possible feature slots: 19 summaries and 72 temporal values).
 - PhoneGpsContext.java: V2.2 separates phone placement/trajectory from athlete motion, computes ten additional context slots (101 total); no coordinates in the learner.
+- BandStepPatterns.java: V2.3 band counter-increment adapter and twelve additional step-pattern features (113 possible feature slots total), independent of phone placement.
 - SportRecognitionSelfTest.java: synthetic regression checks.
 - RunSelfTest.java: standalone compiler/test harness; run from repository root with JDK 21+ using `java design/activity-recognition/RunSelfTest.java design/activity-recognition 21` (default target 21) and repeat with target `17` for Android compatibility. It checks each generated class-file major version and compiles in a temporary directory, not an Android build.
 
@@ -44,14 +45,16 @@ Both standalone targets were compiled and executed on OpenJDK 21.0.13.1:
 
 | Target | Class-file major | Checks |
 |---|---:|---:|
-| 21 | 65 | 507 passed |
-| 17 compatibility | 61 | 507 passed |
+| 21 | 65 | 613 passed |
+| 17 compatibility | 61 | 613 passed |
 
 The target 17 run used source/target 17 on JDK 21, not a separate JDK 17 runtime; the Android build and real-device validation remain pending. The local compiler lacks the release-17 platform signature archive, so the compatibility test does not assert an API-level restriction. Core code uses no Java 21-only APIs.
 
 Expanded coverage includes every FIT sport ID and policy, explicit/manual precedence, ambiguous candidate ranking, missing/invalid/zero values, gap handling, bounded training memory, immutable input snapshots, duplicate restore rejection, persistence and relabel/delete/reset. No measured real-world classification accuracy is claimed.
 
 V2.1 added tests for single-signal abstention, low coverage, explicit ambiguity, cache invalidation, rare-class retention, low-quality eviction, multiple local sport profiles, fine vs coarse bins, missing fine bins and V3 persistence. V2.2 additionally checks phone context for all 83 IDs, stationary/slow/mobile/confined phone trajectories, missing GPS, accuracy, temporal band/phone alignment, placement masking, multiple indistinguishable court sports, learned profiles and V4 persistence. Timings are printed by the harness for illustrative synthetic profiles only; no CPU speedup, Android latency or battery improvement is claimed.
+
+V2.3 tests counter resets, interval gaps, genuine zero increments, low-resolution masking, all 83 step-expectation categories, compatibility of older examples and V5 persistence.
 
 ### Synthetic whole-session comparison
 
@@ -66,6 +69,8 @@ Each scenario uses 20 held-out generated sessions, separate from its training se
 | Hybrid | 20/20 | 20/20 |
 
 The forest has no useful split on identical summary features; it abstains. Hybrid uses the temporal evidence instead. This is deliberately constructed evidence for temporal matching, not proof that V2 improves real-world accuracy. Baseline includes built-in rules; comparison modes in this fixture receive no rule candidates.
+
+V2.3 additionally uses three synthetic, parked-phone activity patterns with the same average step rate (80/min), same coarse/fine-bin mean and same HR. Only within-bin step rhythm differs. Baseline matches 1/3 labels, V2.3 matches 3/3 template labels. The held-out keys are separate but the feature templates are deliberately identical to their training patterns: this is a mechanism test, not an estimate of generalization or a claim that these are real tennis/basketball/football signatures.
 
 ## Integration contract
 
@@ -85,7 +90,7 @@ The forest has no useful split on identical summary features; it abstains. Hybri
 - Temporal matching: 8 and 16 normalized bins per speed, HR and step-rate channel. Minimum 60% observed interval coverage per bin; no interpolation across gaps; finer series requires sufficiently fine actual windows. Compare complete channels/resolutions only via constrained DTW (warp at most 12.5%); coexistence blends coarse/fine 40/60 within a channel so it is not counted twice. If unavailable fall back to summary distance. Summary/temporal blend: 72/28. Separate summary-distance ceiling prevents temporal similarity from rescuing an extreme summary outlier.
 - Movement families are soft evidence, not a hard filter: foot, wheel, stationary, water, snow, field, other. Indoor cycling and similar overlaps must remain possible. A matching family can add a small ranking bonus; no family alone assigns a sport.
 - Experimental forest: 12 deterministic depth-3 randomized decision trees, balanced bootstrap of six samples per eligible class, minimum six confirmed samples per class and at least two classes. Only features present and sufficiently covered in all sampled rows and query may split. Gini impurity; no imputation. Votes are not probabilities. They can contribute at most 0.08 score to a candidate already supported by the neighbourhood gate. Never introduce a forest-only sport. Prepared per-class weights reference group and trees are cached in bounded memory (8 exclusion identities, 8 feature masks each); confirmations, corrections, deletion, reset and restore invalidate caches. Compute outside UI thread.
-- Model format V4 reads V1–V3 examples that satisfy stricter evidence gates; low-evidence V1/V2 training examples are dropped from the derived learner, not from activity history or manual assignments. Legacy coverage uses the conservative default, absent phone context/fine channels stay absent. V4 writes feature coverage, fine bins and phone summaries; bounded 512 references and 4 MiB file. Memory eviction selects the largest class, lowest coverage first and oldest as tie-break, protecting rare classes. No raw sample persistence. Disabling learning or model reset must be wired in UI by GUI agent.
+- Model format V5 reads V1–V4 examples that satisfy stricter evidence gates; low-evidence V1/V2 training examples are dropped from the derived learner, not from activity history or manual assignments. Legacy coverage uses the conservative default, absent phone context/fine channels/new step features stay absent. V5 writes feature coverage, fine bins, phone and step summaries; bounded 512 references and 4 MiB file. Optional new features do not count against core shared-feature coverage, so older examples can still match. Memory eviction selects the largest class, lowest coverage first and oldest as tie-break, protecting rare classes. No raw sample persistence. Disabling learning or model reset must be wired in UI by GUI agent.
 - Explicit uncertainty: result decision is ASSIGNED, SUGGESTED, AMBIGUOUS or UNKNOWN. Top-two score margin <= .08 yields AMBIGUOUS; scores are not probabilities and the margin is provisional. No silent classification or training.
 
 ## Phone context (V2.2): sport != phone movement
@@ -102,6 +107,16 @@ All 83 FIT codes have an expectation category (usually carried, often left aside
 Location inputs: sorted elapsed-time fixes, accuracy <=15 m, segments <=30 s, at least 10 segments and >=50% observed session; these are provisional engineering thresholds. Compute robust phone extent (5th–95th percentile bounding rectangle diagonal), conservative noise-subtracted path, stationary-consistent fraction, path/extent ratio, turns and burst rate only with sufficient fine data (<=5 s, <=5 m reported accuracy). The subtraction is a noise heuristic, not a statistical guarantee of distance. Local projection and thresholds require device validation; do not use for authoritative distance or speed. Align observed band movement with phone intervals; association is not proof that the phone is carried or that the athlete is stationary. Coarse or missing tracks remain missing; no interpolation of gaps. Only independently confirmed carried status enables optional conservative speed evidence where path displacement clearly exceeds reported uncertainty, and never overrides or mixes with available athlete speed series. No inferred athlete distance or step length is produced by the phone adapter.
 
 Phone features are grouped as context, not an independent athlete sensor group; they do not satisfy minimum movement evidence, cannot drive forest splits, and are absent if GPS is inadequate. No raw coordinates retained in model snapshots, no map or network lookup. The GUI adapter must not store a private placement history beyond the existing local activity model or log coordinates.
+
+## Band step dynamics (V2.3)
+
+The device's cumulative day counter keeps moving independently of the phone location. Use its valid increments even with a parked, disconnected or missing phone track; missing delivery of actual band data remains missing. Do not derive increments from GPS or infer a paused athlete from stationary phone GPS.
+
+- Adapter helper BandStepPatterns.increments accepts ordered, valid counter snapshots with a caller-provided epoch boundary for local day/device resets. It emits actual nonnegative differences between adjacent observations in the same epoch, including measured zeros, skips counter decreases, implausible increments (>5 steps/s), reset boundaries and gaps >60 s. It does not fill/redistribute gaps. Adapter must deduplicate and align actual measurement timestamps, never sum cumulative snapshots or synthesize short intervals from a day total. If a counter reset or source change is detected, start a new epoch. Pass only intervals fully inside the activity or correctly aligned by the canonical data adapter.
+- Fine dynamics require actual measurement windows <=30 s, at least four valid windows and >=50% session coverage (>=30 s). Use time-weighted P10/P90/IQR, active/zero/high-rate fractions, observed active and high-rate bout starts per minute, median completed active/pause bout lengths, adjacent rate changes and coefficient of variation. Provisional 12/120 steps/min thresholds describe interval rates, not verified foot-strike frequency or true sprint detection. Do not infer dynamics from coarse 60-second buckets, zero from gaps, or bout transitions across gaps; incomplete first/last bouts excluded. Wearable step count can be affected by wrist motion and missed steps; quality must be validated.
+- All 83 sport IDs have a broad step-expectation category (step dominant, intermittent, low/optional, variable, explicit/special). Walking/running/hiking, court/field sports and golf, wheeled/swim/rowing sport patterns can be compared and refined locally. No hard classification from the category, no universal sport-specific rate threshold, no negative penalty for unexpected patterns. A tiny positive bonus (<=.015) may reorder already evidence-supported sport candidates. Explicit-only policies do not change.
+- The twelve features stay in the movement signal group, with reduced within-group weight; they do not add independent sensor evidence. The matcher learns individual signatures using confirmed activities and supports multiple styles per sport. Similar step rhythms or missing step data remain ambiguous/unknown if other evidence is insufficient.
+- Test real sessions with different phone placement and sensor sampling rates, including golf, tennis, basketball, football, cycling and indoor training. Use held-out whole activities and report precision, recall, abstention and confusion by sport. Do not promise to distinguish all sports from step counts alone.
 - Rule/learn candidates remain advisory. Most sports are learn-only; high ambiguity or sensitive categories use explicit FIT/manual assignment only. Catalog integration does not imply universal automatic recognition. Unknown/missing/sparse coverage needs a manual fallback. No opaque model scores presented as probabilities.
 - Score, feature scales and coverage thresholds are versioned; evaluate against device-specific data before tuning. Model persists bounded examples rather than raw streams. On feature semantics changes increment version and rebuild from labelled activities.
 

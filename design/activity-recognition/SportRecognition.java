@@ -12,7 +12,7 @@ import static java.lang.Math.*;
  */
 public final class SportRecognition {
     private SportRecognition() {}
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
     public static final int MAX_EXAMPLES = 512;
     private static final int MIN_EXAMPLES = 3;
 
@@ -46,7 +46,12 @@ public final class SportRecognition {
         PHONE_PATH_PER_MIN(100,.6), PHONE_PATH_EXTENT_RATIO(8,.5),
         PHONE_TURNS_PER_MIN(3,.5), PHONE_BURSTS_PER_MIN(2,.5),
         PHONE_CARRIED_HINT(1,.7), PHONE_LEFT_HINT(1,.7),
-        PHONE_ACTIVE_STATIONARY_FRACTION(.4,.7), PHONE_ACTIVE_MOVING_FRACTION(.4,.7);
+        PHONE_ACTIVE_STATIONARY_FRACTION(.4,.7), PHONE_ACTIVE_MOVING_FRACTION(.4,.7),
+        STEP_RATE_P10(40,.5), STEP_RATE_P90(50,.8), STEP_RATE_IQR(40,.7),
+        STEP_ACTIVE_FRACTION(.4,.8), STEP_ZERO_FRACTION(.4,.6), STEP_HIGH_RATE_FRACTION(.4,.8),
+        STEP_STARTS_PER_MIN(2,.8), STEP_HIGH_STARTS_PER_MIN(2,.8),
+        STEP_ACTIVE_BOUT_MEDIAN_SEC(45,.8), STEP_PAUSE_BOUT_MEDIAN_SEC(30,.7),
+        STEP_ADJACENT_RATE_CHANGE(50,.8), STEP_RATE_CV(.7,.6);
         final double scale, weight;
         Feature(double scale, double weight) { this.scale = scale; this.weight = weight; }
     }
@@ -64,7 +69,8 @@ public final class SportRecognition {
             if ((feature == Feature.MOVING_FRACTION || feature == Feature.MOTION_PERIODICITY ||
                 feature==Feature.PHONE_STATIONARY_FRACTION||feature==Feature.PHONE_CARRIED_HINT||
                 feature==Feature.PHONE_LEFT_HINT||feature==Feature.PHONE_ACTIVE_STATIONARY_FRACTION||
-                feature==Feature.PHONE_ACTIVE_MOVING_FRACTION) && value > 1)
+                feature==Feature.PHONE_ACTIVE_MOVING_FRACTION||feature==Feature.STEP_ACTIVE_FRACTION||
+                feature==Feature.STEP_ZERO_FRACTION||feature==Feature.STEP_HIGH_RATE_FRACTION) && value > 1)
                 throw new IllegalArgumentException("fraction outside [0,1]");
             values.put(feature, value);
             coverage.put(feature,reliability);
@@ -226,7 +232,8 @@ public final class SportRecognition {
 
     private static boolean usable(Vector v) {
         // Duration and heart rate alone are not movement evidence.
-        long summaries=Arrays.stream(Feature.values()).filter(f->f.weight>0&&!f.name().startsWith("PHONE_")&&v.get(f)!=null).count();
+        long summaries=Arrays.stream(Feature.values()).filter(f->f.weight>0&&!f.name().startsWith("PHONE_")&&
+            f.ordinal()<Feature.STEP_RATE_P10.ordinal()&&v.get(f)!=null).count();
         return summaries >= 3 && SportIntelligence.signalGroups(v)>=2 && (v.get(Feature.SPEED_MEDIAN) != null ||
             v.get(Feature.STEP_RATE) != null || v.get(Feature.CADENCE) != null ||
             v.get(Feature.MOTION_PERIODICITY) != null);
@@ -235,7 +242,8 @@ public final class SportRecognition {
         double sum = 0, weight = 0; int shared = 0; boolean movement = false;
         int sizeA=0,sizeB=0;
         for (Feature f : Feature.values()) {
-            if(f.weight==0||f==Feature.SPEED_CHANGE||f==Feature.HR_CHANGE||f==Feature.STEP_RATE_CHANGE) continue;
+            if(f.weight==0||f==Feature.SPEED_CHANGE||f==Feature.HR_CHANGE||f==Feature.STEP_RATE_CHANGE||
+                f.name().startsWith("PHONE_")||f.ordinal()>=Feature.STEP_RATE_P10.ordinal()) continue;
             Double x = a.get(f), y = b.get(f);
             if(x!=null) sizeA++; if(y!=null) sizeB++;
             if (x == null || y == null) continue;
