@@ -860,6 +860,11 @@ class CirqaDatabase(private val contextRef: Context) :
             ).use { row ->
                 if (!row.moveToFirst()) null else (0..3).map { row.getLong(it) }
             }
+            // #144: after retirement a fresh, empty legacy file holds nothing new; the earlier copy stays the reference
+            if (priorCopy != null && sourceCounts.all { it == 0L }) {
+                ensureMissingFitGenerations(destination)
+                return@use
+            }
             if (priorCopy == sourceCounts) {
                 ensureMissingFitGenerations(destination)
                 retireLegacy = sourceCounts.any { it > 0 }
