@@ -1268,7 +1268,7 @@
     <string name="fitstore_heading">FIT-Daten vom Band</string>
     <string name="fitstore_info">Das Band liefert seine Historie als FIT-Dateien. PulsLibre übernimmt daraus die Messwerte (Puls, SpO2, Schlaf …); die bleiben immer erhalten. Zusätzlich kann es die decodierten Rohfelder (alle Felder inkl. unbekannter, für die Forschung) und die Originaldateien (nötig, um sie später mit einem besseren Decoder neu auszuwerten) aufheben. Speichern = Standard. Verwerfen = wird nach jedem Import automatisch entfernt. Alle löschen = wird jetzt entfernt. Beides lässt sich danach nicht wiederherstellen (nur durch einen neuen Download, solange das Band die Datei noch hat).</string>
     <string name="fitstore_size_loading">Größe wird ermittelt …</string>
-    <string name="fitstore_fields_title">Decodierte Rohfelder</string>
+    <string name="fitstore_fields_title">FIT-Parser-Rohfelder</string>
     <string name="fitstore_originals_title">FIT-Originaldateien</string>
     <string name="fitstore_fields_size">Aktuell ca. %1$s (%2$d Felder)</string>
     <string name="fitstore_originals_size">Aktuell %1$s (%2$d Dateien)</string>
@@ -1305,4 +1305,8 @@
         <item quantity="other">%d Jahre</item>
     </plurals>
     <string name="ex_restore_choose">Weiter …</string>
+    <string name="fitstore_store">Speichern</string>
+    <string name="fitstore_dont_store">Nicht speichern</string>
+    <string name="fitstore_store_confirm">Trotzdem speichern</string>
+    <string name="fitstore_fields_warning">Achtung: Hoher Speicherverbrauch. Die ausführliche Speicherung der FIT-Parser-Rohfelder kann mehrere hundert Megabyte oder mehr beanspruchen. Sie dient hauptsächlich der technischen Analyse und Fehlersuche. Für den normalen Betrieb von PulsLibre wird sie nicht benötigt.</string>
 </resources>

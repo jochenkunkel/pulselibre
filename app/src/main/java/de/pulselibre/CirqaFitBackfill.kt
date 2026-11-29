@@ -19,7 +19,9 @@ class CirqaFitBackfill(
     private val readings: FitObservationStore,
     private val deviceKey: String = "cirqa-fit",
     /** Optional private audit DB (#601). Never changes import semantics; failures in audit are ignored. */
-    private val auditDb: SQLiteDatabase? = null
+    private val auditDb: SQLiteDatabase? = null,
+    /** #812: false = new generations without parser raw fields (owner setting, default off in the app). */
+    private val storeFields: Boolean = true
 ) {
     data class Result(
         val filesSeen: Int,
@@ -393,7 +395,7 @@ class CirqaFitBackfill(
                     unmappedFields = result.unknownFields.map(CirqaUnknownFitInventory::toStoredField),
                     deviceKey = deviceKey,
                     reviewCandidates = result.reviewCandidates,
-                    decodedFields = result.decodedFields
+                    decodedFields = if (storeFields) result.decodedFields else emptyList()
                 )
             } finally {
                 onAfterSqliteCommit()

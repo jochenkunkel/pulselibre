@@ -225,16 +225,27 @@ object PersonalSettings {
                 originalSize.text = if (s == null) "–" else context.getString(R.string.fitstore_originals_size, FitStorageSettings.formatBytes(s.originalBytes), s.originalFiles)
             }
         }.start()
-        fun storeBlock(title: Int, size: TextView, keep: Boolean, tagName: String, onKeep: (Boolean) -> Unit, deleteMsg: Int, delete: (CirqaDatabase) -> Unit) {
+        fun storeBlock(title: Int, size: TextView, keep: Boolean, tagName: String, onKeep: (Boolean) -> Unit, deleteMsg: Int,
+                       keepLabel: Int = R.string.fitstore_keep, dropLabel: Int = R.string.fitstore_discard, keepWarning: Int? = null,
+                       delete: (CirqaDatabase) -> Unit) {
             layout.addView(TextView(context).apply { text = context.getString(title); textSize = 15f; setTextColor(palette.ink)
                 setTypeface(null, android.graphics.Typeface.BOLD); setPadding(0, dp(8), 0, 0) })
             layout.addView(size)
             val group = RadioGroup(context).apply { orientation = RadioGroup.HORIZONTAL }
-            val keepBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(R.string.fitstore_keep); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_keep" }
-            val dropBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(R.string.fitstore_discard); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_discard" }
+            val keepBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(keepLabel); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_keep" }
+            val dropBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(dropLabel); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_discard" }
             group.addView(keepBtn); group.addView(dropBtn)
             group.check(if (keep) keepBtn.id else dropBtn.id)
-            group.setOnCheckedChangeListener { _, checked -> onKeep(checked == keepBtn.id) }
+            group.setOnCheckedChangeListener { g, checked ->
+                val on = checked == keepBtn.id
+                if (on && keepWarning != null) {
+                    // #812: storing parser raw fields can take several hundred MB – confirm first
+                    AlertDialog.Builder(context).setTitle(title).setMessage(keepWarning)
+                        .setNegativeButton(R.string.action_cancel) { _, _ -> g.check(dropBtn.id) }
+                        .setPositiveButton(R.string.fitstore_store_confirm) { _, _ -> onKeep(true) }
+                        .setCancelable(false).show()
+                } else onKeep(on)
+            }
             layout.addView(group)
             layout.addView(TextView(context).apply {
                 text = context.getString(R.string.fitstore_delete_all); setTextColor(palette.pulse); textSize = 15f
@@ -255,7 +266,8 @@ object PersonalSettings {
             })
         }
         storeBlock(R.string.fitstore_fields_title, fieldSize, FitStorageSettings.keepFields(context), "fit_fields",
-            { FitStorageSettings.setKeepFields(context, it) }, R.string.fitstore_fields_delete_msg) { it.discardFitRawFields() }
+            { FitStorageSettings.setKeepFields(context, it) }, R.string.fitstore_fields_delete_msg,
+            R.string.fitstore_store, R.string.fitstore_dont_store, R.string.fitstore_fields_warning) { it.discardFitRawFields() }
         storeBlock(R.string.fitstore_originals_title, originalSize, FitStorageSettings.keepOriginals(context), "fit_originals",
             { FitStorageSettings.setKeepOriginals(context, it) }, R.string.fitstore_originals_delete_msg) { it.discardFitOriginals(FitStorageSettings.fitRoot(context)) }
         refreshSizes()
