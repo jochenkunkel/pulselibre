@@ -43,7 +43,7 @@
     <string name="recording_heading">Recording</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="recording_info">When enabled, PulsLibre starts the recording service automatically when the app is opened and connects to the CIRQA band. This only happens if Bluetooth is already on and the permissions have already been granted; PulsLibre never turns Bluetooth on by itself. Default: off. Recordings that are already running are not started twice. You can still stop them in the app or from the notification.</string>
-    <string name="recording_autostart">Record automatically at app start</string>
+    <string name="recording_autostart">Start live recording when the app opens</string>
     <string name="recording_autostart_cd">Start recording automatically at app start, on or off</string>
     <string name="appearance_heading">Appearance</string>
     <string name="appearance_theme_cd">Choose app theme</string>
@@ -1165,8 +1165,8 @@
     <string name="ov_band_activity_running">An activity is running on the band. History arrives once it has ended (device tab).</string>
     <string name="main_hist_recording_paused">Recording paused for the history download; it resumes afterwards …</string>
     <string name="pos_heading">Position track</string>
-    <string name="pos_switch">GPS track for active activity</string>
-    <string name="pos_info">Optional, off by default. While the band reports a running activity (detected at each history download, e.g. when the app is opened), PulsLibre stores the most precise Android position (GPS, Wi-Fi, mobile network) every 5 s with its accuracy. The track ends when the activity is ended on the band or in the app. Local only; GeoJSON export on request.</string>
+    <string name="pos_switch">Record precise location during band activities</string>
+    <string name="pos_info">Optional, off by default. As soon as the band reports an activity (the live recording sees it immediately, otherwise at the next history download), PulsLibre stores the most precise Android position (GPS, Wi-Fi, mobile network) every 5 s with its accuracy. The track ends when the activity is ended on the band or in the app. Local only; GeoJSON export on request.</string>
     <string name="pos_stop">End activity</string>
     <string name="pos_state_off">No band activity with track running.</string>
     <string name="pos_state_on">Band activity running · %1$d positions stored</string>
@@ -1213,4 +1213,12 @@
     <string name="dev_group_data_open">Open data and backup</string>
     <string name="ht_m_act_sport">Activity · sport (code)</string>
     <string name="ht_m_act_sub_sport">Activity · sub-sport (code)</string>
+    <string name="pos_bg_title">Track without opening the app</string>
+    <string name="pos_bg_message">When the band reports an activity, PulsLibre starts the position track by itself. Android allows this only with location access "Allow all the time". Positions stay on this phone and are recorded only while a band activity runs.</string>
+    <string name="pos_bg_ok">Continue</string>
+    <string name="pos_bg_hint_missing">Location access "Allow all the time" is missing – without it no track is recorded while the app is closed.</string>
+    <string name="pos_bg_hint_ok">Location access "Allow all the time" is granted.</string>
+    <string name="pos_bg_setup">Set up location "Allow all the time"</string>
+    <string name="pos_bg_settings_toast">Permissions → Location → "Allow all the time"</string>
+    <string name="wear_no_pulse_hint">Band probably not worn – no pulse for %1$d:%2$02d min (assumed)</string>
 </resources>

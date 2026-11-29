@@ -178,6 +178,26 @@ object PersonalSettings {
             text = context.getString(R.string.pos_info)
             setTextColor(palette.muted); textSize = 13f
         })
+        // #791: without "Allow all the time" the track started by the recorder gets no positions
+        val bgMissing = android.os.Build.VERSION.SDK_INT >= 29 && androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        layout.addView(TextView(context).apply {
+            text = context.getString(if (bgMissing) R.string.pos_bg_hint_missing else R.string.pos_bg_hint_ok)
+            setTextColor(if (bgMissing) palette.pulse else palette.muted); textSize = 13f
+            setPadding(0, dp(6), 0, 0)
+            tag = "settings_gps_bg_hint"
+        })
+        if (bgMissing && context is MainActivity) layout.addView(TextView(context).apply {
+            text = context.getString(R.string.pos_bg_setup)
+            setTextColor(palette.accent); textSize = 15f; setTypeface(null, android.graphics.Typeface.BOLD)
+            minimumHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
+            isFocusable = true; isClickable = true; tag = "settings_gps_bg_setup"
+            setOnClickListener {
+                de.pulselibre.positiontracking.PositionTracking.setEnabled(context, true)
+                gpsTrack.isChecked = true
+                context.askBackgroundLocationAgain()
+            }
+        })
 
         heading(PlIcon.OVERVIEW, context.getString(R.string.appearance_heading))
         val themeChoice = Spinner(context).apply {
