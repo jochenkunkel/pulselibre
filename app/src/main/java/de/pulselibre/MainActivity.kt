@@ -889,7 +889,7 @@ class MainActivity : AppCompatActivity() {
         deviceView(bandActivityText, 4)
         deviceView(endActivityButton, 4)
         refreshBandActivity = {
-            val active = BandActivityStore.isActive(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), System.currentTimeMillis())
+            val active = BandActivityStore.isActiveNow(this)
             bandActivityText.visibility = if (active) android.view.View.VISIBLE else android.view.View.GONE
             endActivityButton.visibility = bandActivityText.visibility
         }
@@ -1287,7 +1287,7 @@ class MainActivity : AppCompatActivity() {
     /** #788: follow the band – track while it reports an unfinished activity, stop once it is saved or gone. */
     private fun syncPositionTrackWithBand() {
         if (!de.pulselibre.positiontracking.PositionTracking.isEnabled(this)) { stopPositionTrack(); return }
-        val active = BandActivityStore.isActive(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), System.currentTimeMillis())
+        val active = BandActivityStore.isActiveNow(this)
         val tracking = de.pulselibre.positiontracking.PositionTracking.liveSession(this) != null
         if (active && !tracking) {
             if (hasLocationPermission()) startPositionTrack()

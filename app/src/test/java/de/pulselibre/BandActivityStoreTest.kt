@@ -31,4 +31,11 @@ class BandActivityStoreTest {
         assertEquals(1, BandActivityStore.codeToStore("bandActivity=1,activityEnd=stop-sent,"))
         assertNull(BandActivityStore.codeToStore("bandActivity=none,activityEnd=no,"))
     }
+
+    @Test fun liveRecorderShortensTheAgeOfARunningState() {
+        // S10 29.11.2026: with the recorder re-confirming every 10 min, a 'running' older than 20 min is stale
+        val now = 10_000_000_000L
+        assertTrue(BandActivityStore.isActive(3, now - 19 * 60_000L, now) && 19 * 60_000L <= BandActivityStore.LIVE_MAX_AGE_MS)
+        assertTrue(25 * 60_000L > BandActivityStore.LIVE_MAX_AGE_MS)
+    }
 }
