@@ -1229,4 +1229,5 @@
     <string name="pos_bg_setup">Configurar ubicación «Permitir siempre»</string>
     <string name="pos_bg_settings_toast">Permisos → Ubicación → «Permitir siempre»</string>
     <string name="wear_no_pulse_hint">Pulsera probablemente no puesta – sin pulso desde hace %1$d:%2$02d min (supuesto)</string>
+    <string name="logo_open_activity">Abrir la actividad en curso</string>
 </resources>
