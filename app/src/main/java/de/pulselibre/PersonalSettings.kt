@@ -199,6 +199,112 @@ object PersonalSettings {
             }
         })
 
+        // owner 29.11.: optional place name from OpenStreetMap Nominatim, default off (second internet exception)
+        val placeNames = androidx.appcompat.widget.SwitchCompat(context).apply {
+            text = context.getString(R.string.place_switch)
+            isChecked = de.pulselibre.activities.PlaceNameLookup.isEnabled(context)
+            tag = "settings_place_names"
+            setTextColor(palette.ink)
+            minimumHeight = dp(48)
+            layout.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        layout.addView(TextView(context).apply {
+            text = context.getString(R.string.place_info)
+            setTextColor(palette.muted); textSize = 13f
+        })
+
+        // Owner 29.11.2026: what is kept of the FIT files – raw fields and originals separately, with their current size
+        heading(PlIcon.CIRQA_BAND, context.getString(R.string.fitstore_heading), context.getString(R.string.fitstore_info))
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val fieldSize = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
+        val originalSize = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
+        fun refreshSizes() = Thread {
+            val s = try { FitStorageSettings.sizes(context) } catch (_: Exception) { null }
+            main.post {
+                fieldSize.text = if (s == null) "–" else context.getString(R.string.fitstore_fields_size, FitStorageSettings.formatBytes(s.fieldBytes), s.fieldRows)
+                originalSize.text = if (s == null) "–" else context.getString(R.string.fitstore_originals_size, FitStorageSettings.formatBytes(s.originalBytes), s.originalFiles)
+            }
+        }.start()
+        fun storeBlock(title: Int, size: TextView, keep: Boolean, tagName: String, onKeep: (Boolean) -> Unit, deleteMsg: Int, delete: (CirqaDatabase) -> Unit) {
+            layout.addView(TextView(context).apply { text = context.getString(title); textSize = 15f; setTextColor(palette.ink)
+                setTypeface(null, android.graphics.Typeface.BOLD); setPadding(0, dp(8), 0, 0) })
+            layout.addView(size)
+            val group = RadioGroup(context).apply { orientation = RadioGroup.HORIZONTAL }
+            val keepBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(R.string.fitstore_keep); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_keep" }
+            val dropBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(R.string.fitstore_discard); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_discard" }
+            group.addView(keepBtn); group.addView(dropBtn)
+            group.check(if (keep) keepBtn.id else dropBtn.id)
+            group.setOnCheckedChangeListener { _, checked -> onKeep(checked == keepBtn.id) }
+            layout.addView(group)
+            layout.addView(TextView(context).apply {
+                text = context.getString(R.string.fitstore_delete_all); setTextColor(palette.pulse); textSize = 15f
+                setTypeface(null, android.graphics.Typeface.BOLD); minimumHeight = dp(48); gravity = Gravity.CENTER_VERTICAL
+                isClickable = true; isFocusable = true; tag = "${tagName}_delete"
+                setOnClickListener {
+                    AlertDialog.Builder(context).setTitle(R.string.fitstore_delete_all).setMessage(deleteMsg)
+                        .setNegativeButton(R.string.action_cancel, null)
+                        .setPositiveButton(R.string.fitstore_delete_confirm) { _, _ ->
+                            size.text = context.getString(R.string.fitstore_deleting)
+                            Thread {
+                                try { CirqaDatabase(context.applicationContext).use { delete(it) } } catch (_: Exception) {}
+                                context.getSharedPreferences("storage_maintenance", Context.MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                                refreshSizes()
+                            }.start()
+                        }.show()
+                }
+            })
+        }
+        storeBlock(R.string.fitstore_fields_title, fieldSize, FitStorageSettings.keepFields(context), "fit_fields",
+            { FitStorageSettings.setKeepFields(context, it) }, R.string.fitstore_fields_delete_msg) { it.discardFitRawFields() }
+        storeBlock(R.string.fitstore_originals_title, originalSize, FitStorageSettings.keepOriginals(context), "fit_originals",
+            { FitStorageSettings.setKeepOriginals(context, it) }, R.string.fitstore_originals_delete_msg) { it.discardFitOriginals(FitStorageSettings.fitRoot(context)) }
+        refreshSizes()
+
+        // #810 (owner 29.11.2026): long-term compaction, configurable retention
+        heading(PlIcon.CALENDAR, context.getString(R.string.rollup_heading), context.getString(R.string.rollup_info))
+        val retention = RollupRetentionSettings.retention(context)
+        fun daysLabel(days: Int) = when {
+            days == 0 -> context.getString(R.string.rollup_unlimited)
+            days % 365 == 0 -> context.resources.getQuantityString(R.plurals.rollup_years, days / 365, days / 365)
+            else -> context.resources.getQuantityString(R.plurals.rollup_days, days, days)
+        }
+        fun retentionChoice(label: Int, choices: List<Int>, current: Int, tagName: String): Spinner {
+            layout.addView(TextView(context).apply { text = context.getString(label); textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(6), 0, 0) })
+            return Spinner(context).apply {
+                adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, choices.map(::daysLabel))
+                setSelection(choices.indexOf(current).coerceAtLeast(0)); tag = tagName; contentDescription = context.getString(label)
+                layout.addView(this)
+            }
+        }
+        val rawChoice = retentionChoice(R.string.rollup_raw, RollupRetentionSettings.RAW_CHOICES, retention.rawDays, "rollup_raw")
+        val hourChoice = retentionChoice(R.string.rollup_hour, RollupRetentionSettings.HOUR_CHOICES, retention.hourDays, "rollup_hour")
+        val threeChoice = retentionChoice(R.string.rollup_three, RollupRetentionSettings.THREE_CHOICES, retention.threeHourDays, "rollup_three")
+        layout.addView(TextView(context).apply { text = context.getString(R.string.rollup_day_note); textSize = 12f; setTextColor(palette.muted) })
+        fun saveRetention() = RollupRetentionSettings.save(context, ObservationRollups.Retention(
+            RollupRetentionSettings.RAW_CHOICES[rawChoice.selectedItemPosition], RollupRetentionSettings.HOUR_CHOICES[hourChoice.selectedItemPosition],
+            RollupRetentionSettings.THREE_CHOICES[threeChoice.selectedItemPosition]))
+        var rawShown = retention.rawDays
+        rawChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                val days = RollupRetentionSettings.RAW_CHOICES[position]
+                if (days == rawShown) return
+                // switching from "keep" to a limit deletes old single values: explicit confirmation (irreversible)
+                if (days != 0 && (rawShown == 0 || days < rawShown)) {
+                    AlertDialog.Builder(context).setTitle(R.string.rollup_confirm_title)
+                        .setMessage(context.getString(R.string.rollup_confirm_msg, daysLabel(days)))
+                        .setNegativeButton(R.string.action_cancel) { _, _ -> rawChoice.setSelection(RollupRetentionSettings.RAW_CHOICES.indexOf(rawShown)) }
+                        .setPositiveButton(R.string.rollup_confirm_ok) { _, _ -> rawShown = days; saveRetention() }
+                        .setCancelable(false).show()
+                } else { rawShown = days; saveRetention() }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        val simpleListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) = saveRetention()
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        hourChoice.onItemSelectedListener = simpleListener; threeChoice.onItemSelectedListener = simpleListener
+
         heading(PlIcon.OVERVIEW, context.getString(R.string.appearance_heading))
         val themeChoice = Spinner(context).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
@@ -364,6 +470,7 @@ object PersonalSettings {
                 }
                 AutoStartRecording.save(context, autoStart.isChecked)
                 de.pulselibre.positiontracking.PositionTracking.setEnabled(context, gpsTrack.isChecked)
+                de.pulselibre.activities.PlaceNameLookup.setEnabled(context, placeNames.isChecked)
                 // #803/1: switching off ends a running track at once
                 if (!gpsTrack.isChecked) PositionTrackFollow.follow(context, false)
                 ActivityDetectionPreference.save(context, ActivityDetectionSettings(

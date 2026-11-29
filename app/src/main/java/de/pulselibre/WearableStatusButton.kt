@@ -3,7 +3,6 @@ package de.pulselibre
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
@@ -44,7 +43,6 @@ internal class WearableStatusButton(context: Context) : View(context) {
     /** Sized in design units: the canvas is scaled to the view height (48 units). */
     private val innerText = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = 11f; textAlign = Paint.Align.CENTER }
     private val rect = RectF()
-    private val path = Path()
 
     init {
         // Drawing only: the three touch areas of [WearableStatusControl] carry clicks and TalkBack labels.
@@ -64,14 +62,14 @@ internal class WearableStatusButton(context: Context) : View(context) {
 
     /** Touch-area widths in design units (status | battery | settings) for the current variant. */
     internal fun zoneUnits(): Triple<Float, Float, Float> =
-        if (compact) Triple(48f, 51f, 48f) else Triple(56f, 81f, 49f)
+        if (compact) Triple(48f, 48f, 48f) else Triple(56f, 50f, 46f) // owner 29.11.: less gap between battery and gear
 
     // Horizontal layout in design units; the full variant follows the SVG exactly.
     private val statusDx get() = if (compact) -20f else 0f
-    private val batteryDx get() = if (compact) -23f else 0f
-    private val dividerX get() = if (compact) 108f else 137f
-    private val gearX get() = if (compact) 127f else 160f
-    private val designWidth get() = if (compact) 147f else 186f
+    private val batteryDx get() = if (compact) -12f else 0f // owner 29.11.: even spacing, no hole before the divider
+    private val dividerX get() = if (compact) 101f else 106f
+    private val gearX get() = if (compact) 124f else 127f
+    private val designWidth get() = if (compact) 144f else 152f // 3 × 48 dp touch zones
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension((designWidth * density).toInt(), (48 * density).toInt())
@@ -97,9 +95,17 @@ internal class WearableStatusButton(context: Context) : View(context) {
             stroke(ink, 1.5f); canvas.drawLine(18f, 13f, 25f, 13f, paint); canvas.drawLine(18f, 35f, 25f, 35f, paint)
         }
         canvas.save(); canvas.translate(statusDx, 0f)
-        paint.style = Paint.Style.FILL; paint.color = colors.status
-        canvas.drawCircle(40f, 24f, 11f, paint)
-        drawGlyph(canvas)
+        // owner 29.11.2026: the design icons (design/status-icons/*.svg) instead of a coloured circle with a glyph
+        val icon = when (state) {
+            WearState.WORN -> R.drawable.ic_wear_worn
+            WearState.NOT_WORN -> R.drawable.ic_wear_off_wrist
+            WearState.UNKNOWN -> R.drawable.ic_wear_unknown
+            WearState.OFFLINE -> R.drawable.ic_wear_bluetooth_off
+        }
+        androidx.core.content.ContextCompat.getDrawable(context, icon)?.let { d ->
+            d.setBounds(0, 0, 32, 32)
+            canvas.save(); canvas.translate(24f, 8f); d.draw(canvas); canvas.restore()
+        }
         if (activityRunning) {
             // #801: a band activity runs – small orange marker on the status, the logo carries the main signal
             paint.style = Paint.Style.FILL; paint.color = 0xFFFFFFFF.toInt(); canvas.drawCircle(50f, 14f, 6f, paint)
@@ -130,30 +136,6 @@ internal class WearableStatusButton(context: Context) : View(context) {
         stroke(divider, 1.5f); canvas.drawLine(dividerX, 12f, dividerX, 36f, paint)
         drawGear(canvas, gearX, 24f)
         canvas.restore()
-    }
-
-    private fun drawGlyph(canvas: Canvas) {
-        stroke(android.graphics.Color.WHITE, 2.8f)
-        paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
-        path.reset()
-        when (state) {
-            // Check spans x 34.5–45.5 and y 20.5–28.5: centred on the circle (40/24); the SVG path sat 2 units too high.
-            WearState.WORN -> { path.moveTo(34.5f, 24.5f); path.rLineTo(4f, 4f); path.rLineTo(7f, -8f); canvas.drawPath(path, paint) }
-            WearState.NOT_WORN -> {
-                canvas.drawLine(40f, 18f, 40f, 26f, paint)
-                paint.style = Paint.Style.FILL; canvas.drawCircle(40f, 30f, 1.5f, paint)
-            }
-            WearState.UNKNOWN -> {
-                // Shifted 2 units down so the glyph's weight sits on the circle centre (40/24), like the check mark.
-                path.moveTo(37f, 23f); path.arcTo(RectF(36.6f, 18.4f, 43.8f, 25.6f), 180f, 260f); path.lineTo(40f, 29f)
-                canvas.drawPath(path, paint)
-                paint.style = Paint.Style.FILL; canvas.drawCircle(40f, 32.5f, 1.5f, paint)
-            }
-            WearState.OFFLINE -> {
-                stroke(LOW, 2.6f); canvas.drawLine(28f, 35f, 49f, 14f, paint) // crosses band and status: "no link"
-            }
-        }
-        paint.strokeCap = Paint.Cap.BUTT; paint.strokeJoin = Paint.Join.MITER
     }
 
     private fun drawGear(canvas: Canvas, cx: Float, cy: Float) {

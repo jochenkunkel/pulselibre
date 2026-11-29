@@ -403,7 +403,7 @@ class DatabaseBackupTest {
 
             val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(bytes.toByteArray()))
             try {
-                assertEquals(13, plan.version)
+                assertEquals(14, plan.version)
                 assertEquals(3L, plan.canonicalReadings)
                 assertEquals(1L, plan.canonicalDeviceMetadata)
                 assertEquals(1L, plan.rawDeviceMetadata)
@@ -852,7 +852,7 @@ class DatabaseBackupTest {
             DatabaseBackup.write(context, archive)
             val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive.toByteArray()))
             plan.use {
-                assertEquals(13, it.version)
+                assertEquals(14, it.version)
                 assertEquals(2L, it.liveDeviceMetadata)
                 // Restore into a fresh store to prove the entry is actually replayed.
                 val freshRoot = Files.createTempDirectory(base.cacheDir.toPath(), "backup-v8-restore-").toFile()
@@ -1015,6 +1015,11 @@ class DatabaseBackupTest {
                 ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
                 assertEquals(listOf("monitoring_current_activity_type", "monitoring_intensity_code"), metrics)
             }
+            // 29.11.2026 (S10 backup -> S25): the restore check used the old key without the metric and refused the backup
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { plan ->
+                assertEquals(2L, plan.canonicalFitReviewCandidates)
+            }
         } finally { root.deleteRecursively() }
     }
 
@@ -1112,7 +1117,7 @@ class DatabaseBackupTest {
             }
             val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
             val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup))
-            assertEquals(13, plan.version)
+            assertEquals(14, plan.version)
             DatabaseBackup.reset(context)
             plan.use { DatabaseBackup.restore(context, it) }
             CirqaDatabase(context).use { store ->

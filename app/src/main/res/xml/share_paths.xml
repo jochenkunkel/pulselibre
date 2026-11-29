@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #792: only the generated activity images are shared, from their own cache folder -->
+<paths>
+    <cache-path name="activity_share" path="activity_share/" />
+</paths>

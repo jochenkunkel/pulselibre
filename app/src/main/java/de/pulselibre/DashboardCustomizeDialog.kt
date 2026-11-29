@@ -15,6 +15,10 @@ internal fun showDashboardCustomize(
     initial: List<DashboardLayout.Entry>,
     onSave: (List<DashboardLayout.Entry>) -> Unit,
     onReset: () -> Unit,
+    title: Int = R.string.cust_title,
+    note: String? = null,
+    favorites: Boolean = true,
+    nameOf: ((String) -> String)? = null,
 ) {
     val palette = AppPalette.of(context)
     val density = context.resources.displayMetrics.density
@@ -22,7 +26,7 @@ internal fun showDashboardCustomize(
     var entries = initial
     val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
     list.addView(TextView(context).apply {
-        text = context.getString(R.string.cust_note, context.getString(R.string.ov_in_focus))
+        text = note ?: context.getString(R.string.cust_note, context.getString(R.string.ov_in_focus))
         textSize = 12f; setTextColor(palette.muted)
     })
     fun small(label: String, description: String, enabled: Boolean = true, action: () -> Unit) = Button(context).apply {
@@ -34,7 +38,7 @@ internal fun showDashboardCustomize(
     render = {
         while (list.childCount > 1) list.removeViewAt(1)
         entries.forEachIndexed { index, e ->
-            val name = when (e.key) {
+            val name = nameOf?.invoke(e.key) ?: when (e.key) {
                 DashboardLayout.SPO2 -> MetricText.shortTitle(context, e.key)
                 DashboardLayout.STEPS -> MetricText.title(context, "Schritte heute")
                 DashboardLayout.NIGHT -> context.getString(R.string.ov_night_title)
@@ -47,7 +51,7 @@ internal fun showDashboardCustomize(
                 setOnCheckedChangeListener { _, _ -> entries = DashboardLayout.toggleVisible(entries, e.key); render() }
             })
             val controls = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
-            controls.addView(small(context.getString(if (e.favorite) R.string.cust_fav_on else R.string.cust_fav_off),
+            if (favorites) controls.addView(small(context.getString(if (e.favorite) R.string.cust_fav_on else R.string.cust_fav_off),
                 context.getString(if (e.favorite) R.string.cust_fav_remove_cd else R.string.cust_fav_add_cd, name, context.getString(R.string.ov_in_focus))) {
                 entries = DashboardLayout.toggleFavorite(entries, e.key); render()
             })
@@ -58,7 +62,7 @@ internal fun showDashboardCustomize(
         }
     }
     render()
-    AlertDialog.Builder(context).setTitle(R.string.cust_title)
+    AlertDialog.Builder(context).setTitle(title)
         .setView(ScrollView(context).apply { addView(list) })
         .setPositiveButton(R.string.action_save) { _, _ -> onSave(entries) }
         .setNeutralButton(R.string.cust_reset) { _, _ -> onReset() }

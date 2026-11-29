@@ -27,7 +27,7 @@ class DeviceBatteryViewTest {
             view.showBattery(null)
             assertNull(view.findViewWithTag<View>("device_battery_row"))
             val texts = all(view).filterIsInstance<TextView>().map { it.text.toString() }
-            assertEquals(4, texts.count { it == "Nicht verfügbar" })
+            assertEquals(3, texts.count { it == "Nicht verfügbar" }) // battery, firmware, identity (no band clock row since 29.11.)
         }
     }
 
@@ -43,7 +43,7 @@ class DeviceBatteryViewTest {
             assertNotNull(row.findViewWithTag<View>("battery_bar"))
             assertTrue(row.contentDescription.toString().startsWith("Akku: 37 Prozent"))
             // the other three band values stay honestly unavailable
-            assertEquals(3, all(view).filterIsInstance<TextView>().count { it.text.toString() == "Nicht verfügbar" })
+            assertEquals(2, all(view).filterIsInstance<TextView>().count { it.text.toString() == "Nicht verfügbar" })
         }
     }
 
@@ -52,11 +52,13 @@ class DeviceBatteryViewTest {
             val view = DeviceOverviewView(context)
             val stats = DeviceStats(emptyMap(), 12, 1, 0, 340L, 4096L, null)
             view.showStats(stats)
-            val firstChild = view.getChildAt(0)
+            // the hero sits in a fixed container (the recording slot follows it and is never rebuilt)
+            fun hero() = (view.getChildAt(0) as android.view.ViewGroup).getChildAt(0)
+            val firstChild = hero()
             view.showStats(stats.copy())
-            assertTrue("same visible content must keep the existing views", view.getChildAt(0) === firstChild)
+            assertTrue("same visible content must keep the existing views", hero() === firstChild)
             view.showStats(stats.copy(readingsLastHour = 13))
-            assertTrue("changed content must rebuild", view.getChildAt(0) !== firstChild)
+            assertTrue("changed content must rebuild", hero() !== firstChild)
         }
     }
 

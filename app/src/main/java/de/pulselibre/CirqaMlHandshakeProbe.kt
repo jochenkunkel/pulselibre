@@ -62,6 +62,35 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     var onBandActivity: ((Int) -> Unit)? = null
     private var liveActivity: CirqaLiveActivityChannel? = null
     private var liveActivityState: Int? = null
+    /** #791 (owner 29.11.): end the band activity over the recorder's own channel – no pause, no download. */
+    @Volatile private var liveEndRequested = false
+    private var liveStopSent = false
+    private var liveSaveSent = false
+    private var liveCommandId = 40
+
+    /**
+     * User-confirmed end of the running band activity while recording: re-subscribe for a fresh state, then the same
+     * stop/save commands as Connect (CirqaActivityStatus.nextEndCommand). False if the channel is not ready.
+     */
+    fun requestEndActivity(): Boolean {
+        val g = gatt ?: return false
+        val ch = liveActivity?.takeIf { it.subscribeSent } ?: return false
+        serial.post {
+            liveEndRequested = true; liveStopSent = false; liveSaveSent = false
+            liveActivityState = null
+            queueAck(g, ch.subscribeRequest())
+        }
+        return true
+    }
+
+    private fun continueLiveEnd(g: BluetoothGatt, ch: CirqaLiveActivityChannel, code: Int) {
+        if (!liveEndRequested) return
+        if (code == BandActivityStore.READY) { liveEndRequested = false; return }
+        val command = CirqaActivityStatus.nextEndCommand(code, liveStopSent, liveSaveSent) ?: return
+        if (command == CirqaActivityStatus.STOP) liveStopSent = true else { liveSaveSent = true; liveEndRequested = false }
+        liveCommandId = if (liveCommandId >= 0xfff0) 40 else liveCommandId + 1
+        queueAck(g, CirqaActivityStatus.commandMlValue(ch.handle, liveCommandId, command))
+    }
     private var tx: BluetoothGattCharacteristic? = null
     private var selectedRxUuid = "nicht ermittelt"
     private var selectedTxUuid = "nicht ermittelt"
@@ -1184,7 +1213,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         val sha = targetedPullManifest.completedImportSha256(item) ?: return true
         // The archived original must still be there (a database reset deletes it; then pull again).
         val local = java.io.File(java.io.File(context.filesDir, "verified_fit"), "$sha.fit")
-        val localCopyVerified = CirqaTargetedPullPolicy.localCopyMatches(local, item.dataSize, sha)
+        // Owner 29.11.2026: originals discarded on purpose leave a size marker – counts as present, no new download
+        val marker = java.io.File(local.parentFile, "$sha.fit.discarded")
+        val discarded = try { marker.isFile && marker.readText().trim() == item.dataSize.toString() } catch (_: Exception) { false }
+        val localCopyVerified = discarded || CirqaTargetedPullPolicy.localCopyMatches(local, item.dataSize, sha)
         return CirqaTargetedPullPolicy.shouldPull(
             identity.policyIdentity,
             listOf(CirqaTargetedPullPolicy.CompletedImport(identity.policyIdentity, sha, true, null, localCopyVerified))
@@ -1467,6 +1499,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     /** #737: record the band's activity state; with the user's confirmation end the activity like Connect (stop, then save). */
     private fun onActivityState(g: BluetoothGatt, code: Int) {
         syncActivityState = code
+        // owner test 29.11.: report each state at once – the UI no longer waits up to 2 min for the end of the download
+        onBandActivity?.invoke(code)
         if (!syncEndActivityRequested) return
         val handle = historyHandle ?: return
         val command = CirqaActivityStatus.nextEndCommand(code, syncActivityStopSent, syncActivitySaveSent) ?: return
@@ -2007,7 +2041,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 if (result.subscribed && result.stateCode == null && liveActivityState == null) {
                     serial.postDelayed({ if (active && liveActivityState == null) onBandActivity?.invoke(BandActivityStore.NONE) }, LIVE_NONE_AFTER_MS)
                 }
-                result.stateCode?.let { liveActivityState = it; onBandActivity?.invoke(it) }
+                result.stateCode?.let { liveActivityState = it; onBandActivity?.invoke(it); continueLiveEnd(g, channel, it) }
                 return
             }
         }
