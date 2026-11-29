@@ -658,7 +658,20 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             pendingService = -1
             mark("Registrierung beendet; warte auf echte Messwerte")
             // #791: one read-only Smart 30.1 subscription per recorder connection
-            if (continuousRecordingMode) liveActivity?.takeIf { !it.subscribeSent }?.let { queueAck(g, it.subscribeRequest()) }
+            if (continuousRecordingMode) liveActivity?.takeIf { !it.subscribeSent }?.let { ch ->
+                queueAck(g, ch.subscribeRequest())
+                // S10 29.11.2026: an end reported while the recorder was paused for a download was missed and the app
+                // kept showing "activity running". Ask again every 10 min so the stored state stays current.
+                val again = object : Runnable {
+                    override fun run() {
+                        if (!active || liveActivity !== ch) return
+                        liveActivityState = null
+                        queueAck(g, ch.subscribeRequest())
+                        serial.postDelayed(this, LIVE_RESUBSCRIBE_MS)
+                    }
+                }
+                serial.postDelayed(again, LIVE_RESUBSCRIBE_MS)
+            }
         }
     }
 
@@ -3324,6 +3337,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     companion object {
         /** #791: a subscription answer without a following state means "no activity" only after this quiet time. */
         const val LIVE_NONE_AFTER_MS = 5_000L
+        /** #791: re-subscription interval while recording. */
+        const val LIVE_RESUBSCRIBE_MS = 10 * 60_000L
         /** incompleteReason / terminalCause of a run ended by [abort] (screen closed, owner stopped it). */
         const val ABORTED_BY_CALLER = "aborted-by-caller"
         private const val MAX_DIRECTORY_DIAGNOSTIC_ENTRIES = 12
