@@ -32,6 +32,8 @@ internal class RestingPulseChartView(context: Context) : View(context) {
         invalidate()
     }
 
+    private val gapStyle by lazy { ChartGaps.Style(palette.muted, d) }
+
     override fun onMeasure(widthSpec: Int, heightSpec: Int) =
         setMeasuredDimension(MeasureSpec.getSize(widthSpec), (150 * d).toInt())
 
@@ -59,6 +61,13 @@ internal class RestingPulseChartView(context: Context) : View(context) {
         m.baselineBpm?.let { b ->
             dash.color = palette.muted
             canvas.drawLine(left, y(b), right, y(b), dash)
+        }
+        // owner 29.11.: days without a resting-pulse value as hatched "no data" boxes (ChartGaps)
+        val present = m.points.map { it.dayIndex }.toSet()
+        val daily = (0 until m.windowDays).map { if (it in present) 0.0 else null }
+        ChartGaps.missingRuns(daily).forEach { run ->
+            ChartGaps.draw(canvas, left + (right - left) * run.first / m.windowDays, top,
+                left + (right - left) * (run.last + 1) / m.windowDays, bottom, gapStyle)
         }
         line.color = palette.pulse
         area.color = (palette.pulse and 0x00FFFFFF) or 0x33000000

@@ -261,8 +261,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         // #785: counters still arrive but no pulse -> the band is probably not on the wrist
         val rec = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
         WearInference.secondsWithoutPulse(RecorderStatus.isRunning(rec), metric.receivedAt?.toEpochMilli(),
-            rec.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, 0L).takeIf { it > 0 }, System.currentTimeMillis())?.let { s ->
-            card.content.addView(label(context.getString(R.string.wear_no_pulse_hint, s / 60, s % 60), 12f, palette.pulse).apply { tag = "pulse_not_worn" },
+            rec.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, 0L).takeIf { it > 0 }, System.currentTimeMillis())?.let { _ ->
+            // owner 29.11.: the time since removal is unknowable; the clock time of the last pulse is exact
+            val last = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(metric.receivedAt)
+            card.content.addView(label(context.getString(R.string.wear_no_pulse_hint, last), 12f, palette.pulse).apply { tag = "pulse_not_worn" },
                 LayoutParams(-1, -2).apply { topMargin = dp(2) })
         }
         attachInsights(card, metric.copy(title = DashboardMeasurement.PULSE.title), card.content.let { palette.pulse })

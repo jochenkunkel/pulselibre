@@ -24,6 +24,8 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private companion object {
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
+        /** #791: one download this long after an activity ended; the band releases the file only then. */
+        const val AFTER_ACTIVITY_DOWNLOAD_MS = 3 * 60_000L
         const val RECORDING_SETTLE_MS = 1_500L
     }
     /** One long-lived helper for the 1-second change poll instead of opening/closing the database every second (#114). */
@@ -37,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private var refreshPositionTrack: (() -> Unit)? = null
     private var activitiesRefresh: (() -> Unit)? = null
     private var logoRef: PulseLogoView? = null
+    private var lastBandActivityRunning = false
     private var statusButtonRef: WearableStatusControl? = null
     /** #801: scrolls the device tab to the band-activity controls (end and save behind a confirmation). */
     private var showActivityControls: (() -> Unit)? = null
@@ -172,7 +175,18 @@ class MainActivity : AppCompatActivity() {
                     // #144: legacy store only after a verified copy; the renamed file stays 30 days
                     try { database.retireLegacyStoreIfVerified() } catch (_: Exception) {}
                     LegacyStoreRetirement.purgeExpired(applicationContext, System.currentTimeMillis())
-                    val removed = database.pruneSupersededFitGenerations()
+                    // #810 step 3: rollups (1 h / 3 h / day) of the measurement values – additive, nothing deleted
+                    try {
+                        ObservationRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis()) {
+                            Thread.currentThread().isInterrupted
+                        }
+                        // #810 step 4: thinning only with a configured retention (default: keep everything)
+                        val thinned = ObservationRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
+                            System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
+                        if (thinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                    } catch (_: Exception) {}
+                    val removed = database.pruneSupersededFitGenerations() +
+                        (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice
                     if (removed > 0) {
                         getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     }
@@ -328,7 +342,7 @@ class MainActivity : AppCompatActivity() {
             }
             statusZone.setOnClickListener {
                 val now = System.currentTimeMillis()
-                val state = WearableStatus.state(cirqaLink.online, wearInputs?.respiration, now)
+                val state = headerWearState(cirqaLink.online, wearInputs, now)
                 DialogProbe.track(androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle(R.string.wear_status_title)
                     .setMessage(WearableStatus.statusDetails(Strings.of(this@MainActivity), cirqaLink, state))
@@ -389,7 +403,7 @@ class MainActivity : AppCompatActivity() {
                 }.start()
             }
             val inputs = wearInputs
-            val state = WearableStatus.state(link.online, inputs?.respiration, now)
+            val state = headerWearState(link.online, inputs, now)
             val battery = WearableStatus.battery(link.online, inputs?.battery, now)
             val strings = Strings.of(this)
             statusButton.show(state, battery, WearableStatus.statusZoneDescription(strings, link, state),
@@ -399,6 +413,12 @@ class MainActivity : AppCompatActivity() {
         connectionIndicatorRefresh = {
             refreshAvatarConnectionBorder()
             val running = BandActivityStore.isActiveNow(this)
+            // #791: an activity just ended -> one download 3 min later (the band releases the file only then)
+            if (lastBandActivityRunning && !running) {
+                getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE).edit().putBoolean("after_activity_pending", true).apply()
+                handler.postDelayed({ if (!destroyed) maybeStartAutomaticHistoricalSync() }, AFTER_ACTIVITY_DOWNLOAD_MS)
+            }
+            lastBandActivityRunning = running
             statusButtonRef?.drawing?.activityRunning = running
             logoRef?.let { l ->
                 if (l.activityRunning != running) {
@@ -466,7 +486,8 @@ class MainActivity : AppCompatActivity() {
             view.visibility = android.view.View.GONE
         }
         val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
-        fun beginDeviceGroup(key: String, title: String, openByDefault: Boolean) {
+        /** [host]: where the group goes (default the tab root); owner 29.11.: the recording sits under the connection hero. */
+        fun beginDeviceGroup(key: String, title: String, openByDefault: Boolean, host: LinearLayout? = null) {
             deviceGroupBody = null
             val open = groupPrefs.getBoolean(key, openByDefault)
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "device_group_body_$key" }
@@ -486,8 +507,9 @@ class MainActivity : AppCompatActivity() {
                 groupPrefs.edit().putBoolean(key, nowOpen).apply()
             }
             body.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
-            deviceView(header, 0)
-            root.addView(body, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            if (host == null) deviceView(header, 0)
+            else { host.addView(header, LinearLayout.LayoutParams(-1, -2)); deviceViews.add(header); header.visibility = android.view.View.GONE }
+            (host ?: root).addView(body, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             deviceGroupBody = body
             // the body itself follows the tab; its own open/closed state is kept separately
             deviceGroupBodies.add(body)
@@ -558,9 +580,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, 0)
         }
         val bodyFigure = BodyProfileAvatarView(this)
-        val avatarSize = if (compactProfile) 72 else 88   // the profile is only background information: keep the card small
+        // owner 29.11.: about 40 % lower – values in a 2 × 2 grid next to a smaller avatar
+        val avatarSize = if (compactProfile) 72 else 68   // the profile is only background information: keep the card small
         bodyRow.addView(bodyFigure, LinearLayout.LayoutParams(dp(avatarSize), dp(avatarSize)).apply {
-            if (compactProfile) bottomMargin = dp(6) else marginEnd = dp(30)
+            if (compactProfile) bottomMargin = dp(6) else marginEnd = dp(14)
         })
         val bodyValues = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         bodyRow.addView(bodyValues, if (compactProfile) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
@@ -568,6 +591,7 @@ class MainActivity : AppCompatActivity() {
         fun refreshBodyCard() {
             val p = getSharedPreferences(SpO2DisplaySettings.STORE, MODE_PRIVATE)
             bodyValues.removeAllViews()
+            var pairRow: LinearLayout? = null
             bodyFigure.contentDescription = getString(R.string.main_body_figure_cd)
             val heightText = p.getString("height_cm", "").orEmpty()
             val weightText = p.getString("weight_kg", "").orEmpty()
@@ -592,6 +616,28 @@ class MainActivity : AppCompatActivity() {
                     scaleType = android.widget.ImageView.ScaleType.CENTER
                     importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                if (!compactProfile) {
+                    // grid cell: icon | label over value (BMI category under the value), two cells per line
+                    val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+                    stack.addView(text(title, 11f, heroSecondary)); stack.addView(text(value, 15f, valueColor, true).apply { maxLines = 1 })
+                    if (extra != null) {
+                        val span = android.text.SpannableString(extra)
+                        if (extra.startsWith("●")) span.setSpan(android.text.style.ForegroundColorSpan(bmiTone), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        stack.addView(text("", 11f, heroSecondary).apply { this.text = span; contentDescription = extra.removePrefix("● "); maxLines = 1 })
+                    }
+                    row.addView(stack, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+                    if (onClick != null) {
+                        row.isClickable = true; row.isFocusable = true; row.setOnClickListener { onClick() }
+                        row.minimumHeight = dp(48)
+                        if (tagName != null) row.tag = tagName
+                        if (description != null) row.contentDescription = description
+                    }
+                    val line = pairRow ?: LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+                        .also { bodyValues.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) }); pairRow = it }
+                    line.addView(row, LinearLayout.LayoutParams(0, -2, 1f))
+                    if (line.childCount == 2) pairRow = null
+                    return
+                }
                 if (compactProfile) {
                     val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_VERTICAL }
                     stack.addView(text(title, 12f, heroSecondary)); stack.addView(text(value, 15f, valueColor, true))
@@ -889,6 +935,17 @@ class MainActivity : AppCompatActivity() {
                 .setMessage(R.string.band_activity_end_message)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.band_activity_end_ok) { _, _ ->
+                    // #791 (owner 29.11.): with the live recording running, end over its channel – no pause, no
+                    // download, the UI follows the band's live states; the activity file comes with the next download.
+                    if (AutoStartRecording.isServiceAlive(this@MainActivity) &&
+                        RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))) {
+                        try {
+                            startService(Intent(this@MainActivity, CirqaContinuousRecordingService::class.java)
+                                .setAction(CirqaContinuousRecordingService.ACTION_END_ACTIVITY))
+                            historicalSyncStatus.text = getString(R.string.band_activity_ending_live)
+                            return@setPositiveButton
+                        } catch (_: Exception) { /* fall back to the download path below */ }
+                    }
                     if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) return@setPositiveButton
                     manualHistoricalSyncActive = true
                     historicalSyncStatus.text = getString(R.string.band_activity_ending)
@@ -947,7 +1004,7 @@ class MainActivity : AppCompatActivity() {
             recorderState.compoundDrawablePadding = dp(10)
         }
         setRecorderState(getString(R.string.main_rec_off), PlIcon.RECORD_STOP)
-        beginDeviceGroup("recording", getString(R.string.dev_group_recording), true)
+        beginDeviceGroup("recording", getString(R.string.dev_group_recording), true, deviceOverview.recordingSlot)
         deviceView(recorderState, 8)
         val recorderRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val playButton = actionButton(getString(R.string.main_rec_start), true, PlIcon.RECORD_START) { /* Click handler installed below. */ }
@@ -1078,6 +1135,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Opt-in from the settings: start the recording service on a fresh launch if everything is already in place. */
+    private var lastClearWear: WearState? = null
+    private var lastClearWearAt = 0L
+
+    /** Header wear state: evidence from respiration and pulse, short gaps bridged (owner 29.11.: no flicker). */
+    private fun headerWearState(online: Boolean, inputs: WearableStatusReader.Inputs?, now: Long): WearState {
+        val pulseFresh = inputs?.lastPulseMs?.let { now - it in 0..WearableStatus.PULSE_FRESH_MS } == true
+        val raw = WearableStatus.state(online, inputs?.respiration, now, noPulseNow(inputs, now), pulseFresh)
+        if (raw == WearState.WORN || raw == WearState.NOT_WORN) { lastClearWear = raw; lastClearWearAt = now }
+        return WearableStatus.stable(raw, lastClearWear, lastClearWearAt, now)
+    }
+
+    /** #785: readings arrive but no pulse for over a minute -> header shows "not worn" (same rule as the pulse card). */
+    private fun noPulseNow(inputs: WearableStatusReader.Inputs?, now: Long): Boolean {
+        val rec = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        return WearInference.secondsWithoutPulse(RecorderStatus.isRunning(rec), inputs?.lastPulseMs,
+            rec.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, 0L).takeIf { it > 0 }, now)
+            ?.let { it >= 120 } == true // header: 2 min (inputs are read every 15 s; short pulse pauses while moving are normal)
+    }
+
     private fun autoStartRecordingIfEnabled() {
         val granted = permissions().all { ActivityCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
         // A fresh heartbeat of a killed process must not block the start (#212): require the service to be alive too.
@@ -1086,7 +1162,12 @@ class MainActivity : AppCompatActivity() {
             AutoStartRecording.isServiceAlive(this)
         )
         val btOn = try { adapter.isEnabled } catch (_: Exception) { false }
-        if (!AutoStartRecording.shouldStart(AutoStartRecording.isEnabled(this), true, granted, btOn, running)) return
+        // Owner 29.11.2026 (SpO2 gap after updates): a recording that was running when the process was killed (app update,
+        // crash, system) resumes on the next app open even with auto-start off; a user stop clears the flag and stays off.
+        val recorderPrefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        val interrupted = (recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) ||
+            recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)) && !AutoStartRecording.isServiceAlive(this)
+        if (!AutoStartRecording.shouldStart(AutoStartRecording.isEnabled(this) || interrupted, true, granted, btOn, running)) return
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,
                 Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
@@ -1171,7 +1252,10 @@ class MainActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val lastAttempt = prefs.getLong("last_attempt", 0L)
         val lastSuccess = prefs.getLong("last_success", 0L)
-        if (!HistoricalSyncPolicy.isDue(now, lastAttempt, lastSuccess)) return
+        val afterActivity = prefs.getBoolean("after_activity_pending", false)
+        if (afterActivity && now - lastAttempt >= HistoricalSyncPolicy.MIN_ATTEMPT_INTERVAL_MS) {
+            prefs.edit().putBoolean("after_activity_pending", false).apply() // the freshness rule does not hold back this one
+        } else if (!HistoricalSyncPolicy.isDue(now, lastAttempt, lastSuccess)) return
         val targetCount = try {
             adapter.bondedDevices.orEmpty().count { it.name?.contains("CIRQA", ignoreCase = true) == true }
         } catch (_: SecurityException) { return }
@@ -1217,6 +1301,10 @@ class MainActivity : AppCompatActivity() {
         historicalDownloadProbe?.close()
         historicalDownloadProbe = probe
         syncLog("download start attempt=$attempt endActivity=$endActivity recordingPaused=$paused")
+        probe.onBandActivity = { code ->
+            BandActivityStore.recordCode(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), code, System.currentTimeMillis())
+            runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand(); connectionIndicatorRefresh?.invoke() } }
+        }
         probe.startHistoricalDownload(userConfirmed = true, progress = progress, endActivity = endActivity) { message ->
             // #791 (S10 29.11.): the probe also reports progress ("ML-Test: Verbinde …", 5024 host data) through this
             // callback; treating those as the end restarted the recording 2 s into the download -> "Bluetooth belegt".
@@ -1434,6 +1522,9 @@ class MainActivity : AppCompatActivity() {
         if (alreadyPaused) { block(true); return }
         if (!AutoStartRecording.isServiceAlive(this)) { syncLog("pause: recording not running"); block(false); return }
         syncLog("pause: stopping recording")
+        // owner 29.11.: an update/kill during the download must not leave the recording off – remembered until it runs again
+        getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE).edit()
+            .putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, true).apply()
         try {
             startService(Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_STOP))
         } catch (_: Exception) { block(false); return }
