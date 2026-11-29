@@ -5,16 +5,10 @@ import java.nio.file.LinkOption
 import java.security.MessageDigest
 
 /**
- * Skip a listed file only with proven identity (owner rule 24.11.2026, #148/#599).
- *
- * Evidence (docs/protocol/research/ISSUE148_FILE_IDENTITY_EVIDENCE_2026-11-27.md): 15 private HCI captures from
- * 21.–25.11.2026, 96 files with fully reconstructed content; 70 UIDs seen on two or more days. Every time UID,
- * type, size and the band's per-file transaction ID (ItemReference field 5) matched, the content was byte-identical
- * (0 counterexamples), and no UID ever changed content. Without a transaction ID there is no such evidence.
- *
- * A file is therefore skipped only when all of these hold; otherwise it is pulled again (never lose data):
- * the band reported a transaction ID; an earlier run of THIS identity (incl. transaction) finished a successful
- * SQLite import with a valid content SHA-256; and the verified local original with that SHA still exists.
+ * Conservative file-identity policy. A listed file is skipped only when its
+ * identity matches an earlier successful import and the verified local
+ * original with the recorded SHA-256 is still present. Otherwise it is pulled
+ * again.
  */
 object CirqaTargetedPullPolicy {
     data class ItemIdentity(
@@ -22,7 +16,7 @@ object CirqaTargetedPullPolicy {
         val dataTypeKey: String,
         val dataSize: Long,
         val flags: Long,
-        /** Band-side per-file transaction ID (ItemReference field 5); part of the proven identity. */
+        /** Per-file transaction identifier, when available. */
         val transactionId: Long? = null
     )
 

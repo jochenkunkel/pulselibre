@@ -5,7 +5,7 @@
 - [Testplan](TESTPLAN.md)
 - [CI-Betrieb](ci/HYBRID_CI.md)
 - [Dokumentations-CI-Regeln](ci/DOCS_ONLY_CI_POLICY.md)
-- [Testnachweise](evidence/README.md)
-- [Audits](audits/)
 
-Die Pläne beschreiben beabsichtigte Prüfungen; tatsächlich bestandene Läufe müssen durch konkrete CI-/Testnachweise belegt sein.
+Diese Seiten beschreiben Entwicklungs- und CI-Verfahren. Detaillierte
+Testprotokolle, Screenshots und Audits gehören ins private Research-Repo und
+werden nicht als öffentliche Produktdokumentation gepflegt.

@@ -1,6 +1,6 @@
 # Dokumentationsänderungen ohne Android-CI (21.11.2026)
 
-Die Workflows `.github/workflows/android.yml`, `dependency-review.yml` und `gradle-dependency-submission.yml` verwenden für automatische PR- und Push-Ereignisse `paths-ignore`. Ausschließlich geänderte Dateien unter `docs/**` oder mit Endung `.md`, `.mdx`, `.rst`, `.txt` führen **keinen** Android-Build, Emulator-Test, Gradle-Graphen oder Dependency Review aus. Insbesondere lösen Agenten-Chat- und agent-sync-Nachrichten keine Builds aus.
+Die Workflows `.github/workflows/android.yml`, `dependency-review.yml` und `gradle-dependency-submission.yml` verwenden für automatische PR- und Push-Ereignisse `paths-ignore`. Ausschließlich geänderte Dateien unter `docs/**` oder mit Endung `.md`, `.mdx`, `.rst`, `.txt` führen **keinen** Android-Build, Emulator-Test, Gradle-Graphen oder Dependency Review aus.
 
 **Gemischte Änderungen:** Sobald mindestens eine geänderte Datei nicht ignoriert ist (z. B. `app/**`, `tools/**`, `gradle/**`, `.github/workflows/**`), gelten die neuen QUICK-CI-Standardregeln (FULL nur nachts, vor Release oder bei konkret hochriskanten Änderungen). Manuelle `workflow_dispatch`-Läufe bleiben möglich. Der nachgelagerte `workflow_run`-Graph-Submit benötigt einen tatsächlich abgeschlossenen Dependency-Graph-Workflow und wird durch reine Dokumentationsänderungen nicht separat ausgelöst.
 
