@@ -42,11 +42,15 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         addView(list)
     }
 
+    /** #803/12: results of an older refresh, or one finished after the tab was left, are dropped (no late map). */
+    private var generation = 0
+
     /** Reads in the background; the tab never blocks on the database. */
     fun refresh() {
+        val gen = ++generation
         Thread {
             val loaded = try { load() } catch (_: Exception) { emptyList() }
-            main.post { render(loaded) }
+            main.post { if (gen == generation && isShown) render(loaded) }
         }.start()
     }
 
@@ -72,7 +76,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     }
 
     private fun typeText(item: Loaded): String {
-        val manual = ActivityTypeStore.get(context, item.entry.key)
+        val manual = manualType(item.entry)
         val band = FitSportType.of(item.entry.band?.sport)
         return when {
             manual != null -> context.getString(manual.label)
@@ -143,7 +147,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     private fun pickType(item: Loaded) {
         val types = ActivityType.entries
-        val current = ActivityTypeStore.get(context, item.entry.key) ?: FitSportType.of(item.entry.band?.sport) ?: item.suggestion ?: ActivityType.UNKNOWN
+        val current = manualType(item.entry) ?: FitSportType.of(item.entry.band?.sport) ?: item.suggestion ?: ActivityType.UNKNOWN
         AlertDialog.Builder(context)
             .setTitle(R.string.act_change_type)
             .setSingleChoiceItems(types.map { context.getString(it.label) }.toTypedArray(), types.indexOf(current)) { d, which ->
@@ -155,9 +159,17 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     /** Called when the tab is left: no map keeps rendering or loading tiles in the background. */
     fun releaseMaps() {
+        generation++
         maps.values.forEach { it.release() }
         maps.clear()
     }
+
+    /**
+     * #803/10: a type chosen while the entry was a phone track ("gps:<start>") stays visible after the band session is
+     * imported and the entry becomes "band:<start>". A choice made on the merged entry wins; nothing is overwritten.
+     */
+    private fun manualType(e: ActivityEntry): ActivityType? =
+        ActivityTypeStore.get(context, e.key) ?: e.track?.let { ActivityTypeStore.get(context, "gps:${it.startMs}") }
 
     private fun duration(seconds: Long): String =
         if (seconds >= 3600) "%d:%02d h".format(seconds / 3600, seconds % 3600 / 60) else "%d:%02d min".format(seconds / 60, seconds % 60)

@@ -27,7 +27,9 @@ import de.pulselibre.R
 class PositionTrackingService : Service() {
     private var thread: HandlerThread? = null
     private var store: PositionTrackStore? = null
-    private var sessionId: Long? = null
+    @Volatile private var sessionId: Long? = null
+    /** #803/11: bumped on every stop; a provider registration queued before the stop checks it and does nothing. */
+    @Volatile private var generation = 0
     private val listener = LocationListener { onLocation(it) }
     private var handler: Handler? = null
     /** Most accurate fix of the current 5-s window (owner 28.11.: one point, the most precise, every 5 s). */
@@ -78,8 +80,11 @@ class PositionTrackingService : Service() {
         }
         val h = Handler(t.looper).also { handler = it }
         h.postDelayed(flush, WINDOW_MS)
+        val gen = generation
+        running = true
         h.post {
             for (p in wanted) {
+                if (gen != generation || sessionId == null) return@post
                 try {
                     if (lm.allProviders.contains(p)) lm.requestLocationUpdates(p, INTERVAL_MS, 0f, listener, t.looper)
                 } catch (_: SecurityException) {} catch (_: IllegalArgumentException) {}
@@ -89,6 +94,8 @@ class PositionTrackingService : Service() {
 
     private fun onLocation(l: Location) {
         if (sessionId == null) return
+        // #803/1: switching the option off ends the track at once, also when the app is closed
+        if (!PositionTracking.isEnabled(this)) { android.os.Handler(mainLooper).post { stopTracking() }; return }
         val point = PositionPoint(
             timeMs = l.time.takeIf { it > 0 } ?: System.currentTimeMillis(),
             latitude = l.latitude, longitude = l.longitude,
@@ -102,18 +109,37 @@ class PositionTrackingService : Service() {
         best = PositionBest.pick(best, point)
     }
 
+    /**
+     * Idempotent. Main thread: no new registration may happen after this (generation), updates are removed at once
+     * and again on the worker after any queued registration; the last point, the session end and the DB close run on
+     * the worker in order, so no callback ever writes into a closed store (#803/11).
+     */
     private fun stopTracking() {
+        generation++
+        running = false
         val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         try { lm.removeUpdates(listener) } catch (_: Exception) {}
-        handler?.removeCallbacks(flush)
-        val pending = best; best = null
-        sessionId?.let { id -> pending?.let { try { store?.add(id, it) } catch (_: Exception) {} } }
-        sessionId?.let { id -> try { store?.endSession(id, System.currentTimeMillis()) } catch (_: Exception) {} }
+        val id = sessionId
         sessionId = null
         PositionTracking.setActive(this, null)
-        handler = null
-        thread?.quitSafely(); thread = null
-        store?.close(); store = null
+        val h = handler; val t = thread; val db = store
+        handler = null; thread = null; store = null
+        if (h != null) {
+            h.removeCallbacks(flush)
+            h.post {
+                try { lm.removeUpdates(listener) } catch (_: Exception) {}
+                val pending = best; best = null
+                if (id != null) {
+                    pending?.let { try { db?.add(id, it) } catch (_: Exception) {} }
+                    try { db?.endSession(id, System.currentTimeMillis()) } catch (_: Exception) {}
+                }
+                try { db?.close() } catch (_: Exception) {}
+            }
+            t?.quitSafely()
+        } else {
+            if (id != null) try { db?.endSession(id, System.currentTimeMillis()) } catch (_: Exception) {}
+            try { db?.close() } catch (_: Exception) {}
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -136,6 +162,9 @@ class PositionTrackingService : Service() {
     }
 
     companion object {
+        /** #803/2: true only while this process really runs a track; a persisted session id alone proves nothing. */
+        @Volatile var running = false
+            private set
         const val ACTION_START = "de.pulselibre.position.START"
         const val ACTION_STOP = "de.pulselibre.position.STOP"
         private const val CHANNEL = "position_track"

@@ -41,4 +41,30 @@ class PositionTrackBackupTest {
         val bad = """{"kind":"point","session":9,"t":1,"lat":48.0,"lon":11.0,"acc":null,"prov":null,"alt":null,"spd":null,"brg":null}"""
         assertTrue(runCatching { PositionTrackBackup.validateAll(sequenceOf(bad)) }.isFailure)
     }
+
+    @Test fun unknownProviderIsDeduplicated() {
+        // #803/6: two identical points without provider are stored once and read back with provider = null
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.deleteDatabase(PositionTrackStore.NAME)
+        PositionTrackStore(context).use { s ->
+            val id = s.startSession(1L, null)
+            assertTrue(s.add(id, PositionPoint(5_000L, 48.0, 11.0, 3f, null)))
+            assertTrue(!s.add(id, PositionPoint(5_000L, 48.0, 11.0, 3f, null)))
+            assertTrue(s.add(id, PositionPoint(5_000L, 48.0, 11.0, 3f, "gps")))
+            val pts = s.points(id)
+            assertEquals(2, pts.size)
+            assertEquals(null, pts.first { it.provider == null }.provider)
+        }
+    }
+
+    @Test fun staleActiveSessionIsClosedWhenNoServiceRuns() {
+        // #803/2: an id left by a killed process does not count as a running track
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.deleteDatabase(PositionTrackStore.NAME)
+        val id = PositionTrackStore(context).use { it.startSession(1_000L, null) }
+        context.getSharedPreferences("position_tracking", android.content.Context.MODE_PRIVATE).edit().putLong("active_session", id).commit()
+        assertEquals(null, de.pulselibre.positiontracking.PositionTracking.liveSession(context))
+        assertEquals(null, de.pulselibre.positiontracking.PositionTracking.activeSession(context))
+        PositionTrackStore(context).use { assertEquals(1_000L, it.sessions().single().endMs) }
+    }
 }

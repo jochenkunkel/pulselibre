@@ -11,8 +11,14 @@ import de.pulselibre.positiontracking.PositionTrackingService
  */
 object PositionTrackFollow {
     fun follow(context: Context, active: Boolean) {
-        if (!PositionTracking.isEnabled(context)) return
-        val tracking = PositionTracking.activeSession(context) != null
+        val tracking = PositionTracking.liveSession(context) != null
+        // #803/1: with the option off, a running track is stopped, never started
+        if (!PositionTracking.isEnabled(context)) {
+            if (tracking) try {
+                context.startService(Intent(context, PositionTrackingService::class.java).setAction(PositionTrackingService.ACTION_STOP))
+            } catch (_: Exception) {}
+            return
+        }
         try {
             if (active && !tracking) {
                 androidx.core.content.ContextCompat.startForegroundService(context,
