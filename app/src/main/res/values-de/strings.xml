@@ -201,8 +201,6 @@
     <string name="reception_old">lange ohne neuen Empfang</string>
 
     <!-- Übersicht: Kacheln, Nacht, Schritte, Empfangsdialog -->
-    <string name="ov_today_glance">Heute auf einen Blick</string>
-    <string name="ov_more_health">Weitere Gesundheitswerte</string>
     <string name="ov_all_hidden">Alle Kacheln sind ausgeblendet. Unter „Startseite anpassen“ lassen sie sich wieder einblenden.</string>
     <string name="ov_in_focus">Im Fokus</string>
     <string name="ov_more_tiles">Weitere Kacheln</string>
@@ -232,8 +230,6 @@
     <string name="ov_night_footer">Nur Originalpunkte · keine Diagnose</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_footer_cd">Nur gespeicherte Originalmessungen; keine Diagnose</string>
-    <string name="ov_step_day_state">Tagesstand</string>
-    <string name="ov_step_day_state_cd">Tagesstand. Kumulativer Gerätezähler; Messpunkte werden nicht addiert.</string>
     <string name="ov_today_value">Heute %1$s</string>
     <string name="ov_today_single">Heute %1$s (%2$s)</string>
     <string name="ov_today_range">Heute Ø %1$s · %2$s–%3$s</string>

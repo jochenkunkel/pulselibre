@@ -201,8 +201,6 @@
     <string name="reception_old">long without new reception</string>
 
     <!-- Übersicht: Kacheln, Nacht, Schritte, Empfangsdialog -->
-    <string name="ov_today_glance">Today at a glance</string>
-    <string name="ov_more_health">More health values</string>
     <string name="ov_all_hidden">All tiles are hidden. You can show them again under “Customize home”.</string>
     <string name="ov_in_focus">In focus</string>
     <string name="ov_more_tiles">More tiles</string>
@@ -232,8 +230,6 @@
     <string name="ov_night_footer">Original points only · not a diagnosis</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_footer_cd">Stored original measurements only; not a diagnosis</string>
-    <string name="ov_step_day_state">Daily total</string>
-    <string name="ov_step_day_state_cd">Daily total. Cumulative device counter; data points are not added up.</string>
     <string name="ov_today_value">Today %1$s</string>
     <string name="ov_today_single">Today %1$s (%2$s)</string>
     <string name="ov_today_range">Today Ø %1$s · %2$s–%3$s</string>

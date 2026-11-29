@@ -75,11 +75,9 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         addView(sleepCard(overview.sleep),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         addNightOxygenCard()
-        heading(context.getString(R.string.ov_today_glance))
-        addStepContextChip()
+        // #812: no "Heute auf einen Blick" / "Tagesstand" / "Weitere Gesundheitswerte" headings (the tiles say it)
         addView(stepCard(overview.steps, overview.stepGoal),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        heading(context.getString(R.string.ov_more_health))
         overview.details.chunked(2).forEach { pair ->
             addCardPair(pair) { metric -> metricCard(metric, ink) }
         }
@@ -101,10 +99,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 when {
                     key == DashboardLayout.SLEEP -> addView(sleepCard(overview.sleep), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                     key == DashboardLayout.NIGHT -> addNightOxygenCard()
-                    key == DashboardLayout.STEPS -> {
-                        addStepContextChip()
-                        addView(stepCard(overview.steps, overview.stepGoal), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-                    }
+                    key == DashboardLayout.STEPS -> addView(stepCard(overview.steps, overview.stepGoal), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                     else -> addCardPair(row.mapNotNull { byKey[it] }) { metric ->
                         when (metric.title) {
                             DashboardLayout.HEART -> pulseCard(metric, activity)
@@ -395,27 +390,6 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             addView(label(value, 12f, ink).apply { gravity = Gravity.CENTER }, LayoutParams(-1, -2).apply { topMargin = dp(2) })
         }
         parent.addView(cell, LayoutParams(0, -2, 1f))
-    }
-
-    private fun addStepContextChip() {
-        val chip = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(5), dp(10), dp(5))
-            background = GradientDrawable().apply {
-                setColor(palette.tinted)
-                cornerRadius = dp(12).toFloat()
-            }
-            isFocusable = true
-            contentDescription = context.getString(R.string.ov_step_day_state_cd)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            val stepIconParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(5) }
-            addView(PlIcon.view(context, PlIcon.STEPS, 18, palette.indicator), stepIconParams)
-            addView(label(context.getString(R.string.ov_step_day_state), 11f, muted, true), LinearLayout.LayoutParams(-2, -2))
-        }
-        chip.getChildAt(0).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        chip.getChildAt(1).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        addView(chip, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(12) })
     }
 
     private fun addCardPair(metrics: List<DashboardMetric>, create: (DashboardMetric) -> View) {

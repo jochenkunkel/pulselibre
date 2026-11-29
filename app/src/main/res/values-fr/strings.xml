@@ -201,8 +201,6 @@
     <string name="reception_old">aucune nouvelle réception depuis longtemps</string>
 
     <!-- Übersicht: Kacheln, Nacht, Schritte, Empfangsdialog -->
-    <string name="ov_today_glance">Aujourd’hui en un coup d’œil</string>
-    <string name="ov_more_health">Autres valeurs de santé</string>
     <string name="ov_all_hidden">Toutes les tuiles sont masquées. Vous pouvez les afficher à nouveau sous « Personnaliser l’accueil ».</string>
     <string name="ov_in_focus">En vedette</string>
     <string name="ov_more_tiles">Autres tuiles</string>
@@ -232,8 +230,6 @@
     <string name="ov_night_footer">Points d’origine uniquement · pas de diagnostic</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_footer_cd">Mesures d’origine enregistrées uniquement ; pas de diagnostic</string>
-    <string name="ov_step_day_state">Total du jour</string>
-    <string name="ov_step_day_state_cd">Total du jour. Compteur cumulatif de l’appareil ; les points de mesure ne sont pas additionnés.</string>
     <string name="ov_today_value">Aujourd’hui %1$s</string>
     <string name="ov_today_single">Aujourd’hui %1$s (%2$s)</string>
     <string name="ov_today_range">Aujourd’hui Ø %1$s · %2$s–%3$s</string>
