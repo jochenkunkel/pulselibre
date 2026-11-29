@@ -1,4 +1,4 @@
-# PulsLibre · offline sport recognition prototype
+# PulsLibre · Sport Intelligence 2.0
 
 Status: integration candidate, isolated from the Android production code. No change to the active test build, database, BLE or GPS capture. Do not merge before the owner's ongoing test acceptance.
 
@@ -14,7 +14,11 @@ flowchart TD
     C -->|no| E{Valid explicit FIT sport?}
     E -->|yes| F[Keep device sport]
     E -->|no| G[Extract masked features from aligned windows]
-    G --> H[Compare global rules and personal examples]
+    G --> P[Soft movement-family evidence]
+    P --> Q[Adaptive neighbours + temporal DTW]
+    P --> R[Bounded tree ensemble]
+    Q --> H[Evidence-gated candidate ranking]
+    R --> H
     H --> I{Usable matching candidates?}
     I -->|yes| J[Show up to three suggestions]
     I -->|no| K[Unknown]
@@ -27,8 +31,9 @@ flowchart TD
 
 ## Files
 
-- SportRecognition.java: catalog, per-ID eligibility policy, rule suggestions, nearest-three masked feature distance, confirm/relabel/delete/reset, bounded model persistence.
-- SportFeatureExtractor.java: activity windows to sparse feature vector. Uses actual interval coverage; speed quantiles are time weighted, step increments are summed only over observed coverage. Missing values stay missing.
+- SportRecognition.java: catalog, per-ID eligibility policy, rule suggestions, V1 baseline, V2 entry point, confirm/relabel/delete/reset, bounded model persistence.
+- SportIntelligence.java: soft family mapping, adaptive masked neighbour distances, bounded DTW, randomized balanced decision-tree ensemble, hybrid ranking and comparison modes.
+- SportFeatureExtractor.java: activity windows to sparse feature vector. Uses actual interval coverage; speed quantiles are time weighted, step increments are summed only over observed coverage. Missing values stay missing. V2 adds three change summaries and up to 24 temporal bin values (43 total feature slots).
 - SportRecognitionSelfTest.java: synthetic regression checks.
 - RunSelfTest.java: standalone compiler/test harness; run from repository root with JDK 21+ using `java design/activity-recognition/RunSelfTest.java design/activity-recognition 21` (default target 21) and repeat with target `17` for Android compatibility. It checks each generated class-file major version and compiles in a temporary directory, not an Android build.
 
@@ -38,12 +43,26 @@ Both standalone targets were compiled and executed on OpenJDK 21.0.13.1:
 
 | Target | Class-file major | Checks |
 |---|---:|---:|
-| 21 | 65 | 280 passed |
-| 17 compatibility | 61 | 280 passed |
+| 21 | 65 | 379 passed |
+| 17 compatibility | 61 | 379 passed |
 
 The target 17 run used source/target 17 on JDK 21, not a separate JDK 17 runtime; the Android build and real-device validation remain pending. The local compiler lacks the release-17 platform signature archive, so the compatibility test does not assert an API-level restriction. Core code uses no Java 21-only APIs.
 
 Expanded coverage includes every FIT sport ID and policy, explicit/manual precedence, ambiguous candidate ranking, missing/invalid/zero values, gap handling, bounded training memory, immutable input snapshots, duplicate restore rejection, persistence and relabel/delete/reset. No measured real-world classification accuracy is claimed.
+
+### Synthetic whole-session comparison
+
+Each scenario uses 20 held-out generated sessions, separate from its training sessions. The temporal scenario intentionally holds summary values constant and reverses the order of the heart-rate bins. This establishes algorithm behaviour, not performance on real CIRQA or sports data.
+
+| Method | Distinct summaries | Identical summaries, different time order |
+|---|---:|---:|
+| V1 baseline | 20/20 | 10/20 |
+| Adaptive neighbours | 20/20 | 10/20 |
+| Adaptive + DTW | 20/20 | 20/20 |
+| Forest experiment (distance-gated) | 20/20 | 0/20 (abstained) |
+| Hybrid | 20/20 | 20/20 |
+
+The forest has no useful split on identical summary features; it abstains. Hybrid uses the temporal evidence instead. This is deliberately constructed evidence for temporal matching, not proof that V2 improves real-world accuracy. Baseline includes built-in rules; comparison modes in this fixture receive no rule candidates.
 
 ## Integration contract
 
@@ -58,7 +77,11 @@ Expanded coverage includes every FIT sport ID and policy, explicit/manual preced
 
 - A sparse feature vector represents valid coverage only. Minimum 3 features plus movement evidence; compared examples must share at least 3 features including movement and at least half of the larger vector.
 - Rule candidates: walking/running from compatible speed and step rate, hiking from walking + reliable ascent, cycling from speed + cadence + low steps. Overlapping candidates are intentional. No stationary pulse-only cycling rule. All thresholds are provisional engineering hypotheses, not Garmin or medically validated thresholds.
-- Personalized matching: at least 3 distinct confirmed examples per class; mean masked, weighted normalized distance of the nearest three. Current cutoffs are starting hypotheses. The model is non-parametric, so confirming a new example changes future matching immediately. Never self-match or silently classify.
+- Personalized matching: at least 3 distinct confirmed examples per class; mean masked, weighted normalized distance of the nearest three. V2 learns bounded class-specific feature relevance only when at least 6 examples exist on both sides; otherwise prior weights apply. Multiple nearest exemplars retain distinct training styles. Current cutoffs are starting hypotheses. Confirming a new example changes future matching immediately. Never self-match or silently classify.
+- Temporal matching: up to eight normalized bins per speed, HR and step-rate channel. Minimum 60% observed interval coverage per bin; no interpolation across gaps; overly coarse input windows excluded. Compare complete channels only via constrained DTW (one-bin warp); if unavailable fall back to summary distance. Summary/temporal blend: 72/28. Separate summary-distance ceiling prevents temporal similarity from rescuing an extreme summary outlier.
+- Movement families are soft evidence, not a hard filter: foot, wheel, stationary, water, snow, field, other. Indoor cycling and similar overlaps must remain possible. A matching family can add a small ranking bonus; no family alone assigns a sport.
+- Experimental forest: 12 deterministic depth-3 randomized decision trees, balanced bootstrap of six samples per eligible class, minimum six confirmed samples per class and at least two classes. Only features present in all sampled rows and query may split. Gini impurity; no imputation. Votes are not probabilities. They can contribute at most 0.08 score to a candidate already supported by the neighbourhood gate. Never introduce a forest-only sport. Recompute outside UI thread; benchmark latency and cache by model revision before integration.
+- Model format V2 loads V1 labelled examples (temporal slots remain absent), writes V2, and never fabricates missing channels. No raw sample persistence. Disabling learning or model reset must be wired in UI by GUI agent.
 - Rule/learn candidates remain advisory. Most sports are learn-only; high ambiguity or sensitive categories use explicit FIT/manual assignment only. Catalog integration does not imply universal automatic recognition. Unknown/missing/sparse coverage needs a manual fallback. No opaque model scores presented as probabilities.
 - Score, feature scales and coverage thresholds are versioned; evaluate against device-specific data before tuning. Model persists bounded examples rather than raw streams. On feature semantics changes increment version and rebuild from labelled activities.
 

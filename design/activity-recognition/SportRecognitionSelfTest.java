@@ -107,6 +107,85 @@ public final class SportRecognitionSelfTest {
         Result ambiguous=competing.match("new",null,null,indoor(51));
         check(ambiguous.assigned==null&&ambiguous.candidates.size()==2,"ambiguity remains advisory");
         check(ambiguous.candidates.get(0).score==ambiguous.candidates.get(1).score,"equal evidence equal scores");
+        advancedChecks();
         System.out.println("PASS: "+checks+" checks");
+    }
+    static Vector temporal(double offset, boolean reversed) {
+        Vector v=new Vector().put(LOG_DURATION,4).put(STEP_RATE,0).put(CADENCE,70)
+            .put(HR_ABOVE_REST,50).put(HR_IQR,15);
+        for(int i=0;i<8;i++)v.put(Feature.valueOf("HR_BIN_"+i),100+offset+10*(reversed?7-i:i));
+        return v;
+    }
+    static Vector distinct(int sport,double jitter) {
+        return new Vector().put(LOG_DURATION,4).put(SPEED_MEDIAN,sport==11?1.3+jitter:5+jitter)
+            .put(STEP_RATE,sport==11?105+jitter:8+jitter).put(CADENCE,sport==11?100:75)
+            .put(HR_ABOVE_REST,sport==11?25:55);
+    }
+    static int top(Result r){return r.candidates.isEmpty()?-1:r.candidates.get(0).sport;}
+    static void advancedChecks() throws Exception {
+        Vector rising=temporal(0,false),falling=temporal(0,true);
+        check(SportIntelligence.temporalDistance(rising,rising)==0,"DTW identity");
+        check(SportIntelligence.temporalDistance(rising,falling)>.5,"DTW distinguishes order");
+        check(Double.isNaN(SportIntelligence.temporalDistance(rising,indoor(50))),"DTW does not invent missing series");
+        Learner temporal=new Learner();
+        for(int i=0;i<8;i++){temporal.confirm("rise-"+i,4,temporal(i*.1,false));temporal.confirm("fall-"+i,62,temporal(i*.1,true));}
+        check(top(temporal.match("heldout",null,null,falling))==62,"temporal evidence resolves tied summaries");
+        check(temporal.match("heldout",null,null,falling).assigned==null,"never silent assignment");
+        for(int id:FIT_IDS)check(SportIntelligence.family(id)!=null,"family mapping");
+        List<SportFeatureExtractor.Window> bins=new java.util.ArrayList<>();
+        for(int i=0;i<8;i++)bins.add(new SportFeatureExtractor.Window(i*60,(i+1)*60,1.0+i*.1,
+            100.0,60.0,null,100.0+i*5,null,null,null,null));
+        Vector extracted=SportFeatureExtractor.extract(480,70.0,bins);
+        check(extracted.get(HR_BIN_0)==100&&extracted.get(HR_BIN_7)==135,"ordered temporal extraction");
+        check(Math.abs(extracted.get(HR_CHANGE)-5)<1e-9,"adjacent change");
+        bins.remove(3);
+        Vector missing=SportFeatureExtractor.extract(480,70.0,bins);
+        check(missing.get(HR_BIN_3)==null,"missing temporal bin");
+        check(Double.isNaN(SportIntelligence.temporalDistance(
+            new Vector().put(HR_BIN_0,100),missing)),"partial temporal comparison rejected");
+        Path dir=Files.createTempDirectory("sport-v2-test");
+        try {
+            Path file=dir.resolve("v2.bin");save(file,temporal);Learner restored=new Learner();load(file,restored);
+            check(top(restored.match("heldout",null,null,falling))==62,"temporal persistence");
+            // Handwritten v1 fixture: old feature names and the original binary layout.
+            try(java.io.DataOutputStream out=new java.io.DataOutputStream(Files.newOutputStream(file))){
+                out.writeInt(0x504C5352);out.writeInt(1);out.writeInt(1);
+                out.writeUTF("old");out.writeInt(11);out.writeInt(3);
+                out.writeUTF("LOG_DURATION");out.writeDouble(4);
+                out.writeUTF("STEP_RATE");out.writeDouble(100);
+                out.writeUTF("SPEED_MEDIAN");out.writeDouble(1.3);
+            }
+            load(file,restored);check(restored.snapshot().size()==1&&restored.snapshot().get(0).vector.get(HR_BIN_0)==null,"v1 migration");
+        } finally {Files.deleteIfExists(dir.resolve("v2.bin"));Files.deleteIfExists(dir);}
+        Learner simple=new Learner();
+        for(int i=0;i<8;i++){simple.confirm("walk-"+i,11,distinct(11,i*.01));simple.confirm("bike-"+i,2,distinct(2,i*.01));}
+        Map<Integer,List<Example>> groups=new java.util.TreeMap<>();
+        for(Example e:simple.snapshot())groups.computeIfAbsent(e.sport,k->new java.util.ArrayList<>()).add(e);
+        Map<Integer,Double> votes=SportIntelligence.forest(distinct(11,.035),groups);
+        check(votes.getOrDefault(11,0.0)>votes.getOrDefault(2,0.0),"forest learns separable examples");
+        check(votes.equals(SportIntelligence.forest(distinct(11,.035),groups)),"forest repeatability");
+        // Synthetic whole-session comparison: 20 distinct held-out sessions per scenario.
+        // Not a device accuracy estimate; fixtures explicitly test separability and temporal ambiguity.
+        int[] hits=new int[5];int[] temporalHits=new int[5];int n=0;
+        for(int i=0;i<20;i++){
+            int label=i%2==0?11:2, timeLabel=i%2==0?4:62;
+            Vector q=distinct(label,.15+i*.005),t=temporal(.25+i*.025,timeLabel==62);
+            if(top(simple.matchBaseline("test-"+i,null,null,q))==label)hits[0]++;
+            if(top(temporal.matchBaseline("test-"+i,null,null,t))==timeLabel)temporalHits[0]++;
+            int m=1;
+            for(SportIntelligence.Mode mode:SportIntelligence.Mode.values()){
+                if(top(SportIntelligence.rank("test-"+i,q,simple.snapshot(),List.of(),mode))==label)hits[m]++;
+                if(top(SportIntelligence.rank("test-"+i,t,temporal.snapshot(),List.of(),mode))==timeLabel)temporalHits[m]++;
+                m++;
+            }
+            n++;
+        }
+        System.out.println("Synthetic holdout (baseline, adaptive, DTW, forest-gated, hybrid), n="+n+" per scenario");
+        System.out.println("Separated summaries: "+Arrays.toString(hits));
+        System.out.println("Identical summaries, different time order: "+Arrays.toString(temporalHits));
+        check(hits[4]==n,"hybrid separable holdout");
+        check(temporalHits[4]>temporalHits[0]&&temporalHits[4]==n,"hybrid temporal holdout");
+        Vector outlier=new Vector().put(LOG_DURATION,20).put(SPEED_MEDIAN,100).put(STEP_RATE,300).put(CADENCE,300).put(HR_ABOVE_REST,200);
+        check(SportIntelligence.rank("unknown",outlier,simple.snapshot(),List.of()).candidates.isEmpty(),"forest cannot bypass distance gate");
     }
 }

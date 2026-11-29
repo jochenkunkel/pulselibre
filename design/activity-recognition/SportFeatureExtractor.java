@@ -97,6 +97,34 @@ public final class SportFeatureExtractor {
         if(motionTime>=required) out.put(MOTION_PERIODICITY,quantile(motions,.5));
         if(distanceTime>=required) out.put(DISTANCE_PER_MINUTE,distance*60/distanceTime);
         if(energyTime>=required) out.put(ENERGY_PER_MINUTE,energy*60/energyTime);
+        // Eight normalized time bins, separate channel coverage, no filling across gaps.
+        // Adjacent-bin change is deliberately not calculated through a missing bin.
+        for(int channel=0;channel<3;channel++){
+            double[] sum=new double[8], covered=new double[8];
+            double binWidth=durationSeconds/8;
+            String prefix=channel==0?"SPEED_BIN_":channel==1?"HR_BIN_":"STEP_BIN_";
+            for(Window w:windows){
+                double dt=w.endSeconds-w.startSeconds;
+                if(dt>300 || dt>binWidth*2) continue;
+                Double value=channel==0?w.speedMps:channel==1?w.heartRate:w.stepDelta;
+                if(channel==0&&!valid(value,100)||channel==1&&(!valid(value,240)||value<1)||
+                    channel==2&&!valid(value,dt*5)) continue;
+                double actual=channel==2?value*60/dt:value;
+                for(int b=0;b<8;b++){
+                    double overlap=Math.max(0,Math.min(w.endSeconds,(b+1)*binWidth)-Math.max(w.startSeconds,b*binWidth));
+                    sum[b]+=actual*overlap;covered[b]+=overlap;
+                }
+            }
+            double changes=0; int pairs=0; Double previous=null;
+            for(int b=0;b<8;b++){
+                if(covered[b]<binWidth*.6){previous=null;continue;}
+                double value=sum[b]/covered[b];
+                out.put(SportRecognition.Feature.valueOf(prefix+b),value);
+                if(previous!=null){changes+=Math.abs(value-previous);pairs++;}
+                previous=value;
+            }
+            if(pairs>=3)out.put(channel==0?SPEED_CHANGE:channel==1?HR_CHANGE:STEP_RATE_CHANGE,changes/pairs);
+        }
         return out;
     }
 }

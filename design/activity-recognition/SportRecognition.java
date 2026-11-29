@@ -12,7 +12,7 @@ import static java.lang.Math.*;
  */
 public final class SportRecognition {
     private SportRecognition() {}
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
     public static final int MAX_EXAMPLES = 512;
     private static final int MIN_EXAMPLES = 3;
 
@@ -22,7 +22,14 @@ public final class SportRecognition {
         STEP_LENGTH(.5, 1), ASCENT_PER_KM(50, 1), HR_ABOVE_REST(30, 1),
         HR_IQR(20, .6), CADENCE(40, 1), RESPIRATION(10, .4),
         STOP_RATE(4, .5), DISTANCE_PER_MINUTE(100, .8),
-        ENERGY_PER_MINUTE(5, .4), MOTION_PERIODICITY(.3, 1);
+        ENERGY_PER_MINUTE(5, .4), MOTION_PERIODICITY(.3, 1),
+        SPEED_CHANGE(2, .8), HR_CHANGE(15, .6), STEP_RATE_CHANGE(30, .8),
+        SPEED_BIN_0(4,0), SPEED_BIN_1(4,0), SPEED_BIN_2(4,0), SPEED_BIN_3(4,0),
+        SPEED_BIN_4(4,0), SPEED_BIN_5(4,0), SPEED_BIN_6(4,0), SPEED_BIN_7(4,0),
+        HR_BIN_0(30,0), HR_BIN_1(30,0), HR_BIN_2(30,0), HR_BIN_3(30,0),
+        HR_BIN_4(30,0), HR_BIN_5(30,0), HR_BIN_6(30,0), HR_BIN_7(30,0),
+        STEP_BIN_0(40,0), STEP_BIN_1(40,0), STEP_BIN_2(40,0), STEP_BIN_3(40,0),
+        STEP_BIN_4(40,0), STEP_BIN_5(40,0), STEP_BIN_6(40,0), STEP_BIN_7(40,0);
         final double scale, weight;
         Feature(double scale, double weight) { this.scale = scale; this.weight = weight; }
     }
@@ -129,6 +136,13 @@ public final class SportRecognition {
             if (manual != null && selectable(manual)) return new Result(manual, Source.MANUAL, Collections.emptyList());
             if (fit != null && selectable(fit) && fit != 0) return new Result(fit, Source.FIT, Collections.emptyList());
             if (vector == null || !usable(vector)) return new Result(null, Source.UNKNOWN, Collections.emptyList());
+            return SportIntelligence.rank(key, vector, snapshot(), rules(vector));
+        }
+        /** Retained baseline for whole-session evaluation. */
+        public Result matchBaseline(String key, Integer manual, Integer fit, Vector vector) {
+            if (manual != null && selectable(manual)) return new Result(manual, Source.MANUAL, Collections.emptyList());
+            if (fit != null && selectable(fit) && fit != 0) return new Result(fit, Source.FIT, Collections.emptyList());
+            if (vector == null || !usable(vector)) return new Result(null, Source.UNKNOWN, Collections.emptyList());
             Map<Integer, Candidate> best = new HashMap<>();
             for (Candidate c : rules(vector)) best.put(c.sport, c);
             Map<Integer, List<Double>> groups = new HashMap<>();
@@ -157,14 +171,18 @@ public final class SportRecognition {
 
     private static boolean usable(Vector v) {
         // Duration and heart rate alone are not movement evidence.
-        return v.size() >= 3 && (v.get(Feature.SPEED_MEDIAN) != null ||
+        long summaries=Arrays.stream(Feature.values()).filter(f->f.weight>0&&v.get(f)!=null).count();
+        return summaries >= 3 && (v.get(Feature.SPEED_MEDIAN) != null ||
             v.get(Feature.STEP_RATE) != null || v.get(Feature.CADENCE) != null ||
             v.get(Feature.MOTION_PERIODICITY) != null);
     }
     private static double distance(Vector a, Vector b) {
         double sum = 0, weight = 0; int shared = 0; boolean movement = false;
+        int sizeA=0,sizeB=0;
         for (Feature f : Feature.values()) {
+            if(f.weight==0||f==Feature.SPEED_CHANGE||f==Feature.HR_CHANGE||f==Feature.STEP_RATE_CHANGE) continue;
             Double x = a.get(f), y = b.get(f);
+            if(x!=null) sizeA++; if(y!=null) sizeB++;
             if (x == null || y == null) continue;
             shared++; weight += f.weight;
             double delta = min(3, abs(x-y) / f.scale);
@@ -172,7 +190,7 @@ public final class SportRecognition {
             if (f == Feature.SPEED_MEDIAN || f == Feature.STEP_RATE || f == Feature.CADENCE ||
                 f == Feature.MOTION_PERIODICITY) movement = true;
         }
-        if (shared < 3 || !movement || shared * 2 < max(a.size(), b.size())) return Double.POSITIVE_INFINITY;
+        if (shared < 3 || !movement || shared * 2 < max(sizeA, sizeB)) return Double.POSITIVE_INFINITY;
         return sqrt(sum / weight);
     }
     private static List<Candidate> rules(Vector v) {
@@ -219,7 +237,9 @@ public final class SportRecognition {
         if (Files.size(file) > 1024*1024) throw new IOException("model too large");
         List<Example> next = new ArrayList<>();
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
-            if (in.readInt() != 0x504C5352 || in.readInt() != VERSION) throw new IOException("unknown model version");
+            if (in.readInt() != 0x504C5352) throw new IOException("unknown model format");
+            int version=in.readInt();
+            if(version!=1&&version!=VERSION) throw new IOException("unknown model version");
             int n = in.readInt(); if (n < 0 || n > MAX_EXAMPLES) throw new IOException("example count");
             for (int i=0; i<n; i++) {
                 String key = in.readUTF(); int sport = in.readInt(); int count = in.readInt();
