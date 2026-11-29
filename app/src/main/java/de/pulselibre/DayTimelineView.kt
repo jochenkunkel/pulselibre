@@ -156,6 +156,7 @@ internal class DayTimelineView(
                 canvas.drawLine(left, y(lane, index, goal), width - margin, y(lane, index, goal), paint)
                 paint.pathEffect = null; paint.alpha = 255
             }
+            if (!lane.cumulative) { drawMeanLine(canvas, lane, index, color); canvas.restore(); return@forEachIndexed }
             paint.color = color; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.6f * density
             val path = Path()
             lane.points.forEachIndexed { i, p ->
@@ -198,6 +199,40 @@ internal class DayTimelineView(
     }
 
     /** Ticks (day fraction, label) inside the viewport; labels come from real instants, so DST days stay correct. */
+    /**
+     * #812 3: continuous metrics as a thin mean line (5-minute buckets for the whole day, finer when zoomed in) with a
+     * faint min–max band. A bucket without values or a reported gap ends the line; nothing is interpolated or set to 0.
+     */
+    private fun drawMeanLine(canvas: Canvas, lane: DayTimeline.Lane, index: Int, color: Int) {
+        val dayMinutes = java.time.Duration.between(day.start, day.end).toMinutes().coerceAtLeast(1)
+        val visible = dayMinutes * viewport.span
+        val minutes = when { visible > 360 -> 5L; visible > 120 -> 2L; else -> 1L }
+        val buckets = DayTimeline.buckets(lane.points, day.start, java.time.Duration.ofMinutes(minutes))
+        if (buckets.isEmpty()) return
+        fun broken(a: DayTimeline.Bucket, b: DayTimeline.Bucket) = b.start != a.end ||
+            lane.gaps.any { it.start < b.start && it.end > a.end }
+        val band = Path(); val line = Path()
+        var run = ArrayList<DayTimeline.Bucket>()
+        fun flush() {
+            if (run.isEmpty()) return
+            run.forEachIndexed { i, b -> val px = x(day.fraction(b.start.plusMillis((b.end.toEpochMilli() - b.start.toEpochMilli()) / 2)))
+                if (i == 0) band.moveTo(px, y(lane, index, b.max)) else band.lineTo(px, y(lane, index, b.max)) }
+            run.asReversed().forEach { b -> band.lineTo(x(day.fraction(b.start.plusMillis((b.end.toEpochMilli() - b.start.toEpochMilli()) / 2))), y(lane, index, b.min)) }
+            band.close()
+            run.forEachIndexed { i, b -> val px = x(day.fraction(b.start.plusMillis((b.end.toEpochMilli() - b.start.toEpochMilli()) / 2)))
+                val py = y(lane, index, Math.round(b.mean)); if (i == 0) line.moveTo(px, py) else line.lineTo(px, py) }
+            if (run.size == 1) line.lineTo(x(day.fraction(run[0].end)), y(lane, index, Math.round(run[0].mean)))
+            run = ArrayList()
+        }
+        buckets.forEachIndexed { i, b -> if (i > 0 && broken(buckets[i - 1], b)) flush(); run.add(b) }
+        flush()
+        paint.style = Paint.Style.FILL; paint.color = color; paint.alpha = 45
+        canvas.drawPath(band, paint)
+        paint.alpha = 255; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.8f * density
+        paint.strokeJoin = Paint.Join.ROUND; paint.strokeCap = Paint.Cap.ROUND
+        canvas.drawPath(line, paint)
+    }
+
     private fun visibleTicks(): List<Pair<Float, String>> {
         val dayMinutes = java.time.Duration.between(day.start, day.end).toMinutes()
         val step = DayViewport.tickMinutes(viewport.span, dayMinutes)
