@@ -167,16 +167,22 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             setImageResource(SportCatalog.icon(sportOf(item) ?: item.suggestion?.sportId)); setColorFilter(iconTint)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; tag = "activity_icon_${e.key}"
         }, LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) })
-        row.addView(header, LayoutParams(0, -2, 1f))
+        // S25 test 30.11.: title gets the full width; thumbnail and actions sit on a second line (no 5-line wrap)
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        column.addView(header, LayoutParams(-1, -2))
+        val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        column.addView(actions, LayoutParams(-1, -2))
+        row.addView(column, LayoutParams(0, -2, 1f))
         // #812 5.5: route miniature (no map, offline) – left out without a usable GPS track
-        TrackThumbView(context, item.points, iconTint).takeIf { it.usable }?.let { row.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
+        TrackThumbView(context, item.points, iconTint).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
+        actions.addView(android.view.View(context), LayoutParams(0, 1, 1f))
         val saved = ActivitySavedStore.isSaved(context, e.key)
-        row.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
+        actions.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
             context.getString(if (saved) R.string.act_unsave else R.string.act_save), palette.indicator) { toggleSaved(item, summary, durationS) }
             .apply { tag = "activity_save_${e.key}" })
-        row.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
+        actions.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
         // owner 29.11.: activities saved for analyses show no delete symbol at all
-        if (!saved) row.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
+        if (!saved) actions.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
         box.addView(row); box.addView(details)
         return box
     }
