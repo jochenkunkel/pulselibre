@@ -17,7 +17,7 @@ internal object AppSettingsBackup {
         // #792: the user's own activity types (key = "band:<start ms>" or "gps:<start ms>")
         "activity_types", "activity_hidden", "activity_saved",
         // Verlauf: folded charts and the user's section layout; place names already looked up (no second request)
-        "history_charts", "activity_places")
+        "history_charts", "activity_places_v2")
     private val KEY = Regex("[A-Za-z0-9_.:-]{1,64}")
     private const val MAX_STRING = 16 * 1024
     private const val MAX_VALUES = 500

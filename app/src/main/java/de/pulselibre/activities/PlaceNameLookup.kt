@@ -13,11 +13,11 @@ import java.util.Locale
  * Owner decision 29.11.2026 (docs/product/MAP_INTERNET_EXCEPTION.md, second exception): an optional place name for an
  * activity ("Gehen im Forstenrieder Park", "Gehen zwischen Neuried und Forstenried") from the open OpenStreetMap
  * reverse geocoder Nominatim. Off by default; asked only when an activity is opened or shared, never in the background;
- * at most three positions (start, middle, end) per activity, one request per second, result cached per activity.
+ * at most five positions (start to end) per activity, one request per second, result cached per activity.
  */
 object PlaceNameLookup {
     private const val KEY_ENABLED = "place_names_enabled"
-    private const val CACHE = "activity_places"
+    private const val CACHE = "activity_places_v2" // v2 (29.11.): finer names, earlier results are asked again
     private const val HOST = "https://nominatim.openstreetmap.org/reverse"
 
     data class Place(val area: String?, val from: String?, val to: String?)
@@ -38,7 +38,7 @@ object PlaceNameLookup {
         if (!isEnabled(context) || points.size < 2) return null
         cached(context, key)?.let { return it }
         val sorted = points.sortedBy { it.timeMs }
-        val probes = listOf(sorted.first(), sorted[sorted.size / 2], sorted.last())
+        val probes = listOf(0.0, 0.25, 0.5, 0.75, 1.0).map { sorted[((sorted.size - 1) * it).toInt()] }
         val answers = probes.mapIndexed { i, p -> if (i > 0) Thread.sleep(1100); query(context, p) ?: return null }
         val place = combine(answers)
         cache(context).edit().putString(key, JSONObject().put("area", place.area.orEmpty()).put("from", place.from.orEmpty()).put("to", place.to.orEmpty()).toString()).apply()
@@ -56,15 +56,23 @@ object PlaceNameLookup {
         val name = o.optString("name").ifEmpty { null }
         val area = name?.takeIf { o.optString("type") in areaTypes || o.optString("addresstype") in areaTypes }
             ?: a?.let { ad -> listOf("park", "leisure", "natural", "wood", "forest").firstNotNullOfOrNull { ad.optString(it).ifEmpty { null } } }
-        val locality = a?.let { ad -> listOf("suburb", "village", "town", "hamlet", "city_district", "city", "municipality").firstNotNullOfOrNull { ad.optString(it).ifEmpty { null } } }
-        return Answer(area, locality)
+        // finest name first: "Fürstenried Ost" (neighbourhood) before "Forstenried" (suburb)
+        val locality = a?.let { ad -> listOf("neighbourhood", "quarter", "suburb", "village", "hamlet", "town", "city_district", "city", "municipality").firstNotNullOfOrNull { ad.optString(it).ifEmpty { null } } }
+        // unincorporated forests are delivered as "city" (Forstenrieder Park): a park/forest name counts as the area
+        val namedArea = area ?: locality?.takeIf { l -> AREA_WORDS.any { l.substringAfterLast(' ').lowercase(Locale.GERMAN).endsWith(it) } }
+        return Answer(namedArea, locality)
     }
+
+    private val AREA_WORDS = listOf("park", "wald", "forst", "garten", "anlage", "heide", "lohe", "au", "aue", "wiese", "hain")
 
     internal fun combine(answers: List<Answer>): Place {
         val areas = answers.mapNotNull { it.area }
         if (areas.size >= 2 && areas.groupingBy { it }.eachCount().maxOf { it.value } >= 2) return Place(areas.groupingBy { it }.eachCount().maxBy { it.value }.key, null, null)
         val from = answers.first().locality; val to = answers.last().locality
-        return if (from != null && to != null && from != to) Place(null, from, to) else Place(null, from ?: to ?: answers[1].locality, null)
+        if (from != null && to != null && from != to) return Place(null, from, to)
+        // round trip: the place most of the probes lie in (the turning point may be elsewhere than start/end)
+        val most = answers.mapNotNull { it.locality }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        return Place(null, most ?: from ?: to, null)
     }
 
     /** "Gehen im Forstenrieder Park" / "Gehen zwischen Neuried und Forstenried" / "Gehen in Neuried". */

@@ -26,7 +26,7 @@ OpenFreeMap: freie Nutzung ohne Schlüssel, Attribution von OpenStreetMap erford
 ## Zweite Ausnahme: Ortsname einer Aktivität (Owner-Entscheidung 29.11.2026)
 - Dienst: **Nominatim** von OpenStreetMap (`https://nominatim.openstreetmap.org/reverse`), offen, ohne Konto/Schlüssel. Nutzungsregeln: höchstens 1 Anfrage/s, eigene App-Kennung im User-Agent, Attribution „© OpenStreetMap“ (im Teilen-Bild eingeblendet).
 - **Standardmäßig aus.** Schalter in der Konfiguration („Ort einer Aktivität benennen (Internet)“).
-- Abfrage nur beim Aufklappen oder Teilen einer Aktivität, nie im Hintergrund. Je Aktivität höchstens drei Positionen (Start, Mitte, Ende), auf 5 Nachkommastellen gerundet; danach wird das Ergebnis lokal gespeichert (`activity_places`) und nicht erneut gefragt.
+- Abfrage nur beim Aufklappen oder Teilen einer Aktivität, nie im Hintergrund. Je Aktivität höchstens fünf Positionen (Start, ¼, Mitte, ¾, Ende), auf 5 Nachkommastellen gerundet; danach wird das Ergebnis lokal gespeichert (`activity_places`) und nicht erneut gefragt.
 - Datenschutz: Diese drei Koordinaten und die IP-Adresse erreichen den OSM-Server. Keine Gesundheitswerte, keine Zeiten, keine Gerätekennung.
 - Ergebnis: „Gehen im Forstenrieder Park“ (gleiches Gebiet an ≥ 2 Punkten), „Gehen zwischen Neuried und Forstenried“ (Start und Ende in verschiedenen Orten), sonst „Gehen in Neuried“.
 - Code nur in `activities/PlaceNameLookup.kt`; `NetworkUseGuardTest` erzwingt das und den Standard „aus“.

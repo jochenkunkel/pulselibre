@@ -1255,7 +1255,7 @@
     <string name="place_title_in">%1$s à %2$s</string>
     <string name="place_prep_area">à</string>
     <string name="place_switch">Nommer le lieu d\'une activité (internet)</string>
-    <string name="place_info">Facultatif, désactivé par défaut. À l\'ouverture ou au partage d\'une activité, PulsLibre envoie une fois trois positions de la trace (début, milieu, fin) au service Nominatim d\'OpenStreetMap et affiche le lieu. Le résultat est enregistré sur le téléphone ; rien n\'est envoyé en arrière-plan.</string>
+    <string name="place_info">Facultatif, désactivé par défaut. À l\'ouverture ou au partage d\'une activité, PulsLibre envoie une fois cinq positions de la trace (du début à la fin) au service Nominatim d\'OpenStreetMap et affiche le lieu. Le résultat est enregistré sur le téléphone ; rien n\'est envoyé en arrière-plan.</string>
     <string name="act_place">Lieu : %1$s</string>
     <string name="act_place_loading">Recherche du lieu…</string>
     <string name="act_osm_credit">Carte et lieu © OpenStreetMap</string>
