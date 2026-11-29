@@ -21,7 +21,7 @@ import kotlin.math.pow
 class ProfileChartView(
     context: Context,
     private val samples: List<ActivityProfiles.Sample>,
-    private val color: Int,
+    private val curveColor: Int,
     private val invertY: Boolean,
     private val yLabel: (Double) -> String,
     private val xLabel: (Double) -> String,
@@ -30,8 +30,8 @@ class ProfileChartView(
 ) : View(context) {
     private val palette = AppPalette.of(context)
     private val d = resources.displayMetrics.density
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d; this.color = color; strokeJoin = Paint.Join.ROUND }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; this.color = (color and 0x00FFFFFF) or 0x33000000 }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d; this.color = curveColor; strokeJoin = Paint.Join.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; this.color = (curveColor and 0x00FFFFFF) or 0x33000000 }
     private val grid = Paint().apply { strokeWidth = 1f; this.color = palette.track }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * d; this.color = palette.muted }
     private var touched: ActivityProfiles.Sample? = null
@@ -41,7 +41,8 @@ class ProfileChartView(
     init {
         contentDescription = description
         // 2..98 % of the values so one remaining spike cannot squash the curve; nice rounded bounds
-        val ys = samples.filterNot { it.stopped }.map { it.y }.sorted().ifEmpty { listOf(0.0) }
+        // pace: slower than 30 min/km is shown at the slow edge (a crawl between stops would squash the walking range)
+        val ys = samples.filterNot { it.stopped }.map { if (invertY) it.y.coerceAtMost(1800.0) else it.y }.sorted().ifEmpty { listOf(0.0) }
         var lo = ys[(ys.size * 0.02).toInt()]; var hi = ys[(ys.size * 0.98).toInt().coerceAtMost(ys.size - 1)]
         if (hi - lo < 1) { lo -= 5; hi += 5 }
         val step = niceStep((hi - lo) / 4)
@@ -82,8 +83,11 @@ class ProfileChartView(
         samples.groupBy { it.run }.values.forEach { r ->
             if (r.size < 2) return@forEach
             val path = Path(); val area = Path()
+            // owner 29.11.: moving and standing still are separate pieces – no vertical spikes down to the zero line
             r.forEachIndexed { i, s ->
-                if (i == 0) { path.moveTo(px(s.x), py(s.y)); area.moveTo(px(s.x), bottom) } else path.lineTo(px(s.x), py(s.y))
+                val jump = i > 0 && r[i - 1].stopped != s.stopped
+                if (i == 0 || jump) path.moveTo(px(s.x), py(s.y)) else path.lineTo(px(s.x), py(s.y))
+                if (i == 0) area.moveTo(px(s.x), bottom)
                 area.lineTo(px(s.x), py(s.y))
             }
             area.lineTo(px(r.last().x), bottom); area.close()
@@ -93,7 +97,7 @@ class ProfileChartView(
             val sx = px(s.x); val sy = py(s.y)
             canvas.drawLine(sx, top, sx, bottom, line.apply { strokeWidth = 1f * d })
             line.strokeWidth = 2f * d
-            canvas.drawCircle(sx, sy, 4.5f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+            canvas.drawCircle(sx, sy, 4.5f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = curveColor })
             val label = marker(s); text.color = palette.ink; text.textSize = 12f * d
             val w = text.measureText(label); val lx = (sx).coerceIn(left + w / 2, right - w / 2)
             canvas.drawRect(lx - w / 2 - 4 * d, top, lx + w / 2 + 4 * d, top + 17 * d, Paint().apply { this.color = palette.card })
