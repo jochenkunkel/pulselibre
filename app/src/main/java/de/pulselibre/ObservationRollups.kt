@@ -241,6 +241,32 @@ object ObservationRollups {
     }
 
     /**
+     * #810 step 5: what history and export show for the thinned period [startMs, endMs) – for each series the finest stored
+     * tier, without overlap (1 h where kept, else 3 h, else the day). Only before the raw cutoff; newer data comes raw.
+     */
+    fun forDisplay(db: SQLiteDatabase, startMs: Long, endMs: Long): List<Rollup> {
+        val cutoff = rawCutoff(db)
+        val until = minOf(endMs, cutoff)
+        if (until <= startMs) return emptyList()
+        ensureSchema(db)
+        val rows = db.rawQuery("""SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms, value_count, value_sum,
+                value_min, value_max, first_ms, last_ms, last_value FROM $TABLE WHERE bucket_end_ms > ? AND bucket_start_ms < ?
+                ORDER BY tier_hours, bucket_start_ms""", arrayOf(startMs.toString(), until.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(Rollup(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4), c.getLong(5),
+                c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) } }
+        val out = ArrayList<Rollup>()
+        rows.groupBy { Triple(it.deviceId, it.metric, it.unit) }.values.forEach { series ->
+            val taken = ArrayList<LongRange>()
+            for (r in series.sortedBy { it.tierHours }) {
+                if (r.startMs >= until) continue
+                if (taken.any { r.startMs < it.last && it.first < r.endMs }) continue
+                taken += r.startMs..r.endMs; out += r
+            }
+        }
+        return out.sortedBy { it.startMs }
+    }
+
+    /**
      * #810 step 4 check: recomputes every stored rollup from the raw values and returns the buckets that differ (must be
      * empty before any raw value may be deleted). Count, min, max, last value exact; sum within 1e-6 relative.
      */
