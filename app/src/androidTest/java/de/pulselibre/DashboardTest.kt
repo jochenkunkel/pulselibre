@@ -19,8 +19,9 @@ class DashboardTest {
                 assertTrue(containsText(root, "Herzfrequenz"))
                 assertTrue(containsText(root, "SpO₂"))
                 assertTrue(containsText(root, "Schlaf"))
-                assertTrue(containsText(root, "Heute auf einen Blick"))
-                assertTrue(containsText(root, "Weitere Gesundheitswerte"))
+                // #812: the redundant headings are gone
+                org.junit.Assert.assertFalse(containsText(root, "Heute auf einen Blick"))
+                org.junit.Assert.assertFalse(containsText(root, "Weitere Gesundheitswerte"))
             }
         }
     }

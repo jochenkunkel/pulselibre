@@ -174,16 +174,14 @@ class DashboardOverviewViewTest {
         }
     }
 
-    @Test fun stepCounterExplanationIsCompactButFullyAccessible() {
+    /** #812: no "Tagesstand" chip and no section headings above the step tile any more. */
+    @Test fun overviewHasNoRedundantHeadings() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val view = DashboardOverviewView(context(1f, 400))
             view.render(emptyList())
-            val chip = descendants(view).single { it.contentDescription?.startsWith("Tagesstand.") == true }
-            assertTrue(chip.contentDescription.contains("Kumulativer Gerätezähler"))
-            assertTrue(chip.contentDescription.contains("nicht addiert"))
-            assertTrue(descendants(chip).any { it is android.widget.ImageView })
-            assertFalse(descendants(view).filterIsInstance<android.widget.TextView>()
-                .any { it.text.toString().contains("kumulativer Tageszähler, keine Summe") })
+            val texts = descendants(view).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+            assertFalse(texts.any { it == "Tagesstand" || it == "Heute auf einen Blick" || it == "Weitere Gesundheitswerte" })
+            assertFalse(descendants(view).any { it.contentDescription?.startsWith("Tagesstand.") == true })
         }
     }
 

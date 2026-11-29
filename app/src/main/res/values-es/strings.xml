@@ -201,8 +201,6 @@
     <string name="reception_old">sin nuevas recepciones desde hace tiempo</string>
 
     <!-- Übersicht: Kacheln, Nacht, Schritte, Empfangsdialog -->
-    <string name="ov_today_glance">Hoy de un vistazo</string>
-    <string name="ov_more_health">Más valores de salud</string>
     <string name="ov_all_hidden">Todas las tarjetas están ocultas. Puedes volver a mostrarlas en «Personalizar inicio».</string>
     <string name="ov_in_focus">Destacadas</string>
     <string name="ov_more_tiles">Más tarjetas</string>
@@ -232,8 +230,6 @@
     <string name="ov_night_footer">Solo puntos originales · no es un diagnóstico</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_footer_cd">Solo mediciones originales guardadas; no es un diagnóstico</string>
-    <string name="ov_step_day_state">Total del día</string>
-    <string name="ov_step_day_state_cd">Total del día. Contador acumulado del dispositivo; los puntos de medición no se suman.</string>
     <string name="ov_today_value">Hoy %1$s</string>
     <string name="ov_today_single">Hoy %1$s (%2$s)</string>
     <string name="ov_today_range">Hoy Ø %1$s · %2$s–%3$s</string>
