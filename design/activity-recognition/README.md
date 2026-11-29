@@ -1,0 +1,62 @@
+# PulsLibre · offline sport recognition prototype
+
+Status: integration candidate, isolated from the Android production code. No change to the active test build, database, BLE or GPS capture. Do not merge before the owner's ongoing test acceptance.
+
+This is a dependency-free Java 17 module callable directly from Kotlin. It uses a transparent rules + personal nearest-neighbour approach, not a cloud service or a fake calibrated probability. The official FIT sport IDs (profile 21.222.0) are supported as an identity catalog; sub_sport is intentionally deferred.
+
+## Flow
+
+```mermaid
+flowchart TD
+    A[Activity completed or imported] --> B[Resolve source and quality]
+    B --> C{Manual sport set?}
+    C -->|yes| D[Keep manual sport]
+    C -->|no| E{Valid explicit FIT sport?}
+    E -->|yes| F[Keep device sport]
+    E -->|no| G[Extract masked features from aligned windows]
+    G --> H[Compare global rules and personal examples]
+    H --> I{Usable matching candidates?}
+    I -->|yes| J[Show up to three suggestions]
+    I -->|no| K[Unknown]
+    J --> L[User selects or confirms]
+    K --> L
+    L --> M[Store manual sport]
+    M --> N[Replace labelled example and atomically persist]
+    N --> H
+```
+
+## Files
+
+- SportRecognition.java: catalog, per-ID eligibility policy, rule suggestions, nearest-three masked feature distance, confirm/relabel/delete/reset, bounded model persistence.
+- SportFeatureExtractor.java: activity windows to sparse feature vector. Uses actual interval coverage; speed quantiles are time weighted, step increments are summed only over observed coverage. Missing values stay missing.
+- SportRecognitionSelfTest.java: synthetic regression checks.
+- RunSelfTest.java: standalone compiler/test harness; run from repository root with a JDK 17+ using `java design/activity-recognition/RunSelfTest.java design/activity-recognition`. It compiles in a temporary directory, not an Android build.
+
+## Integration contract
+
+1. Keep the existing source priority: manual override > valid explicitly recorded FIT sport > suggestions > unknown. Preserve unknown raw FIT numeric IDs. Technical 254/255 are not selectable sports. A generic code is not a specific sport. A valid FIT label is a device classification, never a sensor verification.
+2. Adapter: use existing ActivityCatalog, PositionTrackStore, TrackSpeeds and canonical FIT/observations query. Build non-overlapping time windows in elapsed seconds, align source timestamps, use actual coverage, deduplicate FIT/live measurements, discard invalid/sentinel/status values. Do not invent a zero for missing samples. Distinguish valid zero steps from missing step intervals. For a cumulative step counter, calculate validated increments before calling extractor; never sum snapshots. Use filtered ascent from #809; only use cadence/respiration/energy/motion if their units, source and semantics are verified. Do not require optional FIT raw field persistence. No additional sampling or network access.
+3. Extract using SportFeatureExtractor.extract(durationSeconds, restingHrOrNull, windows) outside the UI thread. Call Learner.match(opaqueKey, manualSportIdOrNull, fitSportIdOrNull, vector). Display candidate source and localized reason; do not show score as probability or silently assign it. Cache by activity identity + feature/model version, invalidate on new data, correction, deletion, restore.
+4. On explicit confirmation only: persist manual assignment in existing store; call confirm(stableOpaqueKey, sportId, vector). Correcting the type replaces that example. Never feed predictions back as training labels. When deleting an activity remove the associated example. On phone-track-to-band merge remap the stable identity without duplicating training evidence; use existing ActivityCatalog identity rules. Preserve old manual labels when migrating from seven types.
+5. Save/load using app-private storage (prefer context.noBackupFilesDir unless owner explicitly opts into model backup). This is sensitive derived health information: do not log vectors/keys, upload, share, or put in crash reports. Store only opaque activity keys, no raw coordinate trace or raw samples. Serialize IO on a worker and use atomic replacement. Offer a learning setting and a separate clear-model action; disabling learning stops updates and ignores personal suggestions. Deleting a model must not delete activities. Rebuild from explicitly confirmed labels if needed. Handle corrupt/unsupported models without silently overwriting a good in-memory model. Model capped at 512 examples; no persistent DB migration required for the prototype. Integration must use stable opaque keys, not personally identifying names or raw position/timestamp strings.
+6. UI: suggestions (up to 3, if evidence), five most-used sports from actual effective activity classifications (descending count; localized label as tie breaker), complete localized alphabetical list with search and icons. No duplicate section entries if desired but all types remain discoverable; manual choices always win. Keep weekly grouping and miniature route from ticket.
+
+## Model
+
+- A sparse feature vector represents valid coverage only. Minimum 3 features plus movement evidence; compared examples must share at least 3 features including movement and at least half of the larger vector.
+- Rule candidates: walking/running from compatible speed and step rate, hiking from walking + reliable ascent, cycling from speed + cadence + low steps. Overlapping candidates are intentional. No stationary pulse-only cycling rule. All thresholds are provisional engineering hypotheses, not Garmin or medically validated thresholds.
+- Personalized matching: at least 3 distinct confirmed examples per class; mean masked, weighted normalized distance of the nearest three. Current cutoffs are starting hypotheses. The model is non-parametric, so confirming a new example changes future matching immediately. Never self-match or silently classify.
+- Rule/learn candidates remain advisory. Most sports are learn-only; high ambiguity or sensitive categories use explicit FIT/manual assignment only. Catalog integration does not imply universal automatic recognition. Unknown/missing/sparse coverage needs a manual fallback. No opaque model scores presented as probabilities.
+- Score, feature scales and coverage thresholds are versioned; evaluate against device-specific data before tuning. Model persists bounded examples rather than raw streams. On feature semantics changes increment version and rebuild from labelled activities.
+
+## Scientific verification and release
+
+Use Garmin Move IQ as a product benchmark (recognizes a limited set of common movements, not all FIT sports). PAMAP2 (UCI, 18 activities, IMUs + HR) is useful for experimental evaluation, not direct validation of CIRQA. Do not claim accelerometer, cycling cadence or other sensors are supported until verified. Compare rules-only with rules + personal model on held-out whole sessions, not windows of the same sessions; separate training and validation, test chronological holdout, class precision/recall, rejection rate and false predictions with missing data. Report per-class coverage and limitations. No real user data in git/CI.
+
+Sources:
+- https://github.com/garmin/fit-java-sdk/blob/main/src/main/java/com/garmin/fit/Sport.java
+- https://support.garmin.com/en-ZA/?faq=zgFpy8MShkArqAxCug5wC6
+- https://archive.ics.uci.edu/dataset/231/pamap2%2Bphysical%2Bactivity%2Bmonitoring
+- https://www.nature.com/articles/s41746-026-02694-3
+
+Prototype checks do not replace Android integration and regular CI. No full local emulator CI required. Keep this isolated until tests currently in progress are accepted by project owner.
