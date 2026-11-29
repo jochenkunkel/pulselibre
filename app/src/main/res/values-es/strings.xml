@@ -43,7 +43,7 @@
     <string name="recording_heading">Grabación</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="recording_info">Si está activado, PulsLibre inicia automáticamente el servicio de grabación al abrir la app y se conecta a la pulsera CIRQA. Esto solo ocurre si el Bluetooth ya está encendido y los permisos ya se han concedido; PulsLibre nunca enciende el Bluetooth por sí misma. Por defecto: desactivado. Las grabaciones en curso no se inician dos veces. Sigues pudiendo detenerlas en la app o desde la notificación.</string>
-    <string name="recording_autostart">Grabar automáticamente al iniciar la app</string>
+    <string name="recording_autostart">Iniciar la grabación en directo al abrir la app</string>
     <string name="recording_autostart_cd">Iniciar la grabación automáticamente al abrir la app, activado o desactivado</string>
     <string name="appearance_heading">Apariencia</string>
     <string name="appearance_theme_cd">Elegir el tema de la app</string>
@@ -1173,8 +1173,8 @@
     <string name="ov_band_activity_running">Hay una actividad en curso en la pulsera. El historial llega cuando termine (pestaña Dispositivo).</string>
     <string name="main_hist_recording_paused">Grabación en pausa para la descarga del historial; se reanuda después …</string>
     <string name="pos_heading">Traza de posición</string>
-    <string name="pos_switch">Traza GPS de la actividad en curso</string>
-    <string name="pos_info">Opcional, desactivado por defecto. Mientras la pulsera indique una actividad en curso (detectada en cada descarga del historial, p. ej. al abrir la app), PulsLibre guarda cada 5 s la posición de Android más precisa (GPS, Wi-Fi, red móvil) con su precisión. La traza termina cuando la actividad se finaliza en la pulsera o en la app. Solo local; exportación GeoJSON a petición.</string>
+    <string name="pos_switch">Grabar la ubicación precisa durante las actividades de la pulsera</string>
+    <string name="pos_info">Opcional, desactivado por defecto. En cuanto la pulsera indica una actividad (la grabación en directo la detecta al instante, si no la próxima descarga del historial), PulsLibre guarda cada 5 s la posición de Android más precisa (GPS, Wi-Fi, red móvil) con su precisión. La traza termina cuando la actividad se finaliza en la pulsera o en la app. Solo local; exportación GeoJSON a petición.</string>
     <string name="pos_stop">Finalizar actividad</string>
     <string name="pos_state_off">No hay actividad de la pulsera con traza en curso.</string>
     <string name="pos_state_on">Actividad de la pulsera en curso · %1$d posiciones guardadas</string>
@@ -1221,4 +1221,12 @@
     <string name="dev_group_data_open">Abrir datos y copia de seguridad</string>
     <string name="ht_m_act_sport">Actividad · deporte (código)</string>
     <string name="ht_m_act_sub_sport">Actividad · subdeporte (código)</string>
+    <string name="pos_bg_title">Ruta sin abrir la app</string>
+    <string name="pos_bg_message">Cuando la pulsera indica una actividad, PulsLibre inicia la ruta por sí misma. Android solo lo permite con el acceso a la ubicación «Permitir siempre». Las posiciones se quedan en este móvil y solo se registran mientras dura una actividad de la pulsera.</string>
+    <string name="pos_bg_ok">Continuar</string>
+    <string name="pos_bg_hint_missing">Falta el acceso a la ubicación «Permitir siempre»: sin él no se graba ninguna ruta con la app cerrada.</string>
+    <string name="pos_bg_hint_ok">El acceso a la ubicación «Permitir siempre» está concedido.</string>
+    <string name="pos_bg_setup">Configurar ubicación «Permitir siempre»</string>
+    <string name="pos_bg_settings_toast">Permisos → Ubicación → «Permitir siempre»</string>
+    <string name="wear_no_pulse_hint">Pulsera probablemente no puesta – sin pulso desde hace %1$d:%2$02d min (supuesto)</string>
 </resources>
