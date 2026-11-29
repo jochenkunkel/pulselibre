@@ -50,7 +50,7 @@ Nach den gezielten Dokumentationskorrekturen werden alle **veränderten** Dateie
 
 ## Durchgang 2 – tatsächliche Nachprüfung und Ergebnis (19.11.2026)
 
-**Erneut aus GitHub gelesen:** `README.md`, `docs/project/CHAT_START_HERE.md`, `docs/project/PROJECT_STATUS.md`, `docs/product/ui/DASHBOARD_IMPLEMENTATION.md`, `docs/science/SCIENTIFIC_DASHBOARD_TILE_BLUEPRINT.md`, `docs/protocol/data-model/CIRQA_DASHBOARD_GROUND_RULES.md`, `docs/product/release/ANDROID_RELEASE_READINESS.md`, `docs/science/ANALYSEN_NAVIGATION_CONCEPT.md`. Zusätzlich existierende Quellen `docs/science/SCIENTIFIC_REFERENCES.md` und `docs/collaboration/agent-sync/INDEX.md` geprüft.
+**Erneut aus GitHub gelesen:** `README.md`, `docs/project/CHAT_START_HERE.md`, `docs/project/PROJECT_STATUS.md`, `docs/product/ui/DASHBOARD_IMPLEMENTATION.md`, `docs/science/SCIENTIFIC_DASHBOARD_TILE_BLUEPRINT.md`, `docs/protocol/data-model/CIRQA_DASHBOARD_GROUND_RULES.md`, `docs/product/release/ANDROID_RELEASE_READINESS.md`, `docs/science/ANALYSEN_NAVIGATION_CONCEPT.md`. Zusätzlich existierende Quellen `docs/science/SCIENTIFIC_REFERENCES.md` und den damaligen Agenten-Sync-Index geprüft; die [historischen Koordinationsaufzeichnungen liegen inzwischen im privaten Archiv](https://github.com/jochenkunkel/pulslibre-research/tree/main/docs/collaboration).
 
 | Kontrolle | Ergebnis | Nachweis / Einschränkung |
 |---|---|---|

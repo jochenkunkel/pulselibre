@@ -19,7 +19,7 @@ Dieser Ordner ist nach Arbeitsbereichen gegliedert. Die oberste Ebene enthält n
 | [`protocol/`](protocol/README.md) | Öffentliche CIRQA-Betriebsgrenzen, Datenmodell und Persistenz |
 | [`science/`](science/README.md) | Messwerte, wissenschaftliche Methoden, Referenzen und Analysen |
 | [`quality/`](quality/README.md) | Qualitätsregeln, Testpläne, CI und Testnachweise |
-| [`collaboration/`](collaboration/README.md) | Agentenabstimmung, Sitzungsnachweise und verbindliche Kollaborationsregeln |
+| [`collaboration/`](collaboration/README.md) | Öffentlicher Wegweiser zum privaten Forschungs- und Koordinationsarchiv |
 | [`architecture/`](architecture/README.md) | Architekturübersicht, technische Diagramme und geparkte Architekturprüfung |
 | [`archive/`](archive/2026-11-24/README.md) | Historische Dokumente; nicht mehr aktuelle Arbeitsanweisung |
 
