@@ -18,7 +18,7 @@ Beide Profile werden bei Bedarf aus den gespeicherten Positionen berechnet (`act
 Lücken (> 60 s ohne Fix, Stillstand, > 200 m ohne Höhenwert) bleiben im Diagramm offen. Lange Aktivitäten werden auf etwa 400 Punkte gemittelt.
 
 ## Höhe
-Ab Android 14 wird die Höhe über dem Meeresspiegel gespeichert, sonst die GPS-Höhe über dem Ellipsoid (in Mitteleuropa etwa 45–50 m höher). Auf- und Abstieg sind davon nicht betroffen. Bis 29.11.2026 wurde die Höhe wegen eines Fehlers gar nicht gespeichert; ältere Spuren zeigen deshalb kein Höhenprofil.
+Ab Android 14 (z. B. S25) wird die Höhe über dem Meeresspiegel gespeichert: vom Standortdienst, oder auf dem Handy mit dem in Android enthaltenen Geoid-Modell (`AltitudeConverter`, offline) umgerechnet. Darunter (z. B. S10, Android 12) die GPS-Höhe über dem Ellipsoid (in Mitteleuropa etwa 45–50 m höher). Auf- und Abstieg sind davon nicht betroffen. Bis 29.11.2026 wurde die Höhe wegen eines Fehlers gar nicht gespeichert; ältere Spuren zeigen deshalb kein Höhenprofil.
 
 ## Tests
 `ActivityProfilesTest` deckt die Abnahmefälle aus #809 F ab (gute Spur, ohne GPS, Netzwerkpositionen, ohne Höhe, schwankende Höhe, GPS-Ausfall, Stillstand, lange Aktivität). Die Schwellen sind an realen S10-Spuren nachzuprüfen.

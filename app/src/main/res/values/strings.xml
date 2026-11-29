@@ -1265,5 +1265,5 @@
     <string name="prof_lowest">Lowest point</string>
     <string name="prof_elev_marker">%1$.2f km · %2$d m</string>
     <string name="prof_elev_cd">Ascent %1$d metres, descent %2$d metres</string>
-    <string name="prof_elev_note">Height from GPS, filtered; the absolute height can differ by some tens of metres.</string>
+    <string name="prof_elev_note">Height from GPS, filtered. Android 14 and newer: above sea level; older Android: GPS height, absolute values can be some tens of metres higher.</string>
 </resources>
