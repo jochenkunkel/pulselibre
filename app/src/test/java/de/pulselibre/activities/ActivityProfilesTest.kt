@@ -46,8 +46,9 @@ class ActivityProfilesTest {
     }
 
     @Test fun gpsDropoutIsNotBridged() {
+        // owner 29.11.: a GPS dropout is drawn as standing still (zero line), not bridged with a made-up pace
         val pace = ActivityProfiles.pace(walk(400, gapAt = 200))!!
-        assertTrue(pace.samples.map { it.run }.distinct().size >= 2)
+        assertTrue(pace.samples.count { it.stopped } >= 2)
     }
 
     @Test fun standstillCountsToElapsedNotMoving() {

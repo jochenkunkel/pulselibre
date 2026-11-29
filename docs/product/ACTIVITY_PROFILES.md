@@ -15,7 +15,7 @@ Beide Profile werden bei Bedarf aus den gespeicherten Positionen berechnet (`act
 | Höhe: Rauschen | Median |roh − gefiltert| ≤ 8 m |
 | Höhe: Filter | gleitender Median über 7 Fixes, Auf-/Abstieg mit 4-m-Hysterese |
 
-Owner 29.11.2026: Stillstand erscheint im Tempo-Profil als Linie am unteren Rand (nicht weggelassen); GPS-Ausfälle (> 60 s ohne Fix) bleiben dort Lücken. Im Höhenprofil gibt es keine Lücken: ohne Höhenwert (Geschäft, Tunnel) gilt der letzte Wert weiter, bis ein neuer kommt. Lange Aktivitäten werden auf etwa 400 Punkte gemittelt.
+Owner 29.11.2026: Stillstand erscheint im Tempo-Profil als Linie am unteren Rand (nicht weggelassen); GPS-Ausfälle (> 60 s ohne Fix) erscheinen ebenfalls als Nulllinie (ohne erfundenes Tempo). Im Höhenprofil gibt es keine Lücken: ohne Höhenwert (Geschäft, Tunnel) gilt der letzte Wert weiter, bis ein neuer kommt. Lange Aktivitäten werden auf etwa 400 Punkte gemittelt.
 
 ## Höhe
 Ab Android 14 (z. B. S25) wird die Höhe über dem Meeresspiegel gespeichert: vom Standortdienst, oder auf dem Handy mit dem in Android enthaltenen Geoid-Modell (`AltitudeConverter`, offline) umgerechnet. Darunter (z. B. S10, Android 12) die GPS-Höhe über dem Ellipsoid (in Mitteleuropa etwa 45–50 m höher). Auf- und Abstieg sind davon nicht betroffen. Bis 29.11.2026 wurde die Höhe wegen eines Fehlers gar nicht gespeichert; ältere Spuren zeigen deshalb kein Höhenprofil.

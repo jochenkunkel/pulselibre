@@ -54,7 +54,11 @@ object ActivityProfiles {
             val dt = (s.to.timeMs - s.from.timeMs) / 1000.0
             val d = PositionTrackSummary.haversine(s.from, s.to)
             distKm += d / 1000
-            if (lastTo >= 0 && s.from.timeMs != lastTo) run++
+            // owner 29.11.: a stretch without GPS (shop, building) is shown as standing still – a zero line, no empty gap
+            if (lastTo >= 0 && s.from.timeMs != lastTo) {
+                all += Sample((lastTo - t0) / 60_000.0, STOPPED, run, distKm)
+                all += Sample((s.from.timeMs - t0) / 60_000.0, STOPPED, run, distKm)
+            }
             lastTo = s.to.timeMs
             if (s.speedMps < MOVING_MPS) { all += Sample((s.to.timeMs - t0) / 60_000.0, STOPPED, run, distKm); continue }
             movingS += dt; movingM += d; speeds += s.speedMps
