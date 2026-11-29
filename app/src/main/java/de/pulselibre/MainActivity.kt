@@ -302,6 +302,8 @@ class MainActivity : AppCompatActivity() {
         // #801: the mark pulses green while a band activity runs and then opens its controls (device tab)
         val logo = PulseLogoView(this).apply {
             setOnClickListener { if (activityRunning) openRunningActivity() }
+            // setOnClickListener makes a view clickable; without a running activity it is decoration (no label, no target)
+            isClickable = false; isFocusable = false
             minimumHeight = dp(48); minimumWidth = dp(48)
         }
         logoRef = logo
