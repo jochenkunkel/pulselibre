@@ -1310,4 +1310,5 @@
     </plurals>
     <string name="ex_restore_choose">Continue…</string>
     <string name="wear_battery_charging">, charging</string>
+    <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
 </resources>
