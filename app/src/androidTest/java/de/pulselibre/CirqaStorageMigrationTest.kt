@@ -45,6 +45,27 @@ class CirqaStorageMigrationTest {
         }
     }
 
+    /** #144: the legacy store is renamed only after a verified copy; data stays readable from the canonical store. */
+    @Test fun legacyStoreIsRetiredOnlyAfterVerifiedCopy() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "cirqa-legacy-retire-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            LocalReadingStore(context).use { it.commitBatch("device", listOf(RawExportRecord("device", "heart_rate", 5_000, 65.0, "bpm", "r1"))) }
+            CirqaDatabase(context).use { database ->
+                assertTrue(database.retireLegacyStoreIfVerified())
+                assertTrue(!context.getDatabasePath(LegacyStoreRetirement.NAME).exists())
+                assertTrue(root.walkTopDown().any { LegacyStoreRetirement.retiredAt(it.name) != null })
+                assertEquals(1L, database.readableDatabase.rawQuery("SELECT COUNT(*) FROM observations", null).use { it.moveToFirst(); it.getLong(0) })
+                // a fresh empty legacy file afterwards neither fails the copy check nor gets retired again
+                database.ensureHistoricalStoreCopied()
+                assertTrue(!database.retireLegacyStoreIfVerified())
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun canonicalSchemaV8DowngradeThenUpgradeKeepsCandidateTableAndRows() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "cirqa-schema-v8-reupgrade-").toFile()
