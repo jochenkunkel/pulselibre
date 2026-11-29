@@ -75,10 +75,10 @@ object ActivityShareImage {
             canvas.drawText(context.getString(R.string.act_no_gps), card.centerX(), card.centerY(), t); t.textAlign = Paint.Align.LEFT
         }
         if (map != null) {
-            t.typeface = Typeface.DEFAULT; t.textSize = 22f; t.textAlign = Paint.Align.RIGHT
+            t.typeface = Typeface.DEFAULT; t.textSize = 18f; t.textAlign = Paint.Align.RIGHT
             val credit = context.getString(R.string.act_osm_credit); val cw = t.measureText(credit)
-            canvas.drawRoundRect(RectF(MAP_R - cw - 36f, MAP_B - 44f, MAP_R, MAP_B), 0f, 0f, Paint().apply { color = 0xB3FFFFFF.toInt() })
-            t.color = 0xFF333333.toInt(); canvas.drawText(credit, MAP_R - 18f, MAP_B - 15f, t); t.textAlign = Paint.Align.LEFT
+            canvas.drawRoundRect(RectF(MAP_R - cw - 28f, MAP_B - 34f, MAP_R, MAP_B), 0f, 0f, Paint().apply { color = 0xB3FFFFFF.toInt() })
+            t.color = 0xFF333333.toInt(); canvas.drawText(credit, MAP_R - 14f, MAP_B - 11f, t); t.textAlign = Paint.Align.LEFT
         }
         canvas.restore()
         canvas.drawRoundRect(card, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0x55FFFFFF })

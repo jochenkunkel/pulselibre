@@ -405,6 +405,7 @@ internal object FitObservationCommitter {
             )
         }
         val outputDigest = FitDecoderGeneration.outputDigest(generationRows, fieldRows)
+        var fieldsDiscarded = false
         db.execSQL(
             """INSERT OR IGNORE INTO fit_decoder_generations
                (generation_id, source_sha256, decoder_version, profile_version,
@@ -422,9 +423,16 @@ internal object FitObservationCommitter {
             arrayOf(generationId)
         ).use { row ->
             check(row.moveToFirst() && row.getString(0) == sourceSha256 &&
-                row.getString(1) == decoderVersion && row.getString(2) == profileVersion &&
-                row.getString(3) == outputDigest && row.getLong(4) == generationRows.size.toLong() &&
-                row.getLong(5) == fieldRows.size.toLong()) {
+                row.getString(1) == decoderVersion && row.getString(2) == profileVersion) {
+                "FIT decoder output conflicts with immutable generation identity"
+            }
+            // Owner 29.11.2026: raw fields may have been discarded on purpose (FitRawStorage) – the generation then
+            // keeps only its observations, with the digest over them; a re-import must not bring the fields back.
+            fieldsDiscarded = fieldRows.isNotEmpty() && row.getLong(5) == 0L &&
+                row.getString(3) == FitDecoderGeneration.outputDigest(generationRows) &&
+                row.getLong(4) == generationRows.size.toLong()
+            check(fieldsDiscarded || (row.getString(3) == outputDigest && row.getLong(4) == generationRows.size.toLong() &&
+                row.getLong(5) == fieldRows.size.toLong())) {
                 "FIT decoder output conflicts with immutable generation identity"
             }
         }
@@ -480,7 +488,7 @@ internal object FitObservationCommitter {
                 measured_at_ms, timestamp_origin)
                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
         )
-        for (field in fieldRows) {
+        for (field in if (fieldsDiscarded) emptyList() else fieldRows) {
             fieldInsert.clearBindings()
             fieldInsert.bindString(1, field.generationId)
             fieldInsert.bindLong(2, field.recordOrdinal.toLong())
@@ -516,7 +524,7 @@ internal object FitObservationCommitter {
             "SELECT COUNT(*) FROM fit_generation_fields WHERE generation_id = ?",
             arrayOf(generationId)
         ).use { row ->
-            check(row.moveToFirst() && row.getLong(0) == fieldRows.size.toLong()) {
+            check(row.moveToFirst() && row.getLong(0) == (if (fieldsDiscarded) 0L else fieldRows.size.toLong())) {
                 "FIT raw field generation is incomplete"
             }
         }

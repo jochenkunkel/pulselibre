@@ -213,6 +213,53 @@ object PersonalSettings {
             setTextColor(palette.muted); textSize = 13f
         })
 
+        // Owner 29.11.2026: what is kept of the FIT files – raw fields and originals separately, with their current size
+        heading(PlIcon.CIRQA_BAND, context.getString(R.string.fitstore_heading), context.getString(R.string.fitstore_info))
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val fieldSize = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
+        val originalSize = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
+        fun refreshSizes() = Thread {
+            val s = try { FitStorageSettings.sizes(context) } catch (_: Exception) { null }
+            main.post {
+                fieldSize.text = if (s == null) "–" else context.getString(R.string.fitstore_fields_size, FitStorageSettings.formatBytes(s.fieldBytes), s.fieldRows)
+                originalSize.text = if (s == null) "–" else context.getString(R.string.fitstore_originals_size, FitStorageSettings.formatBytes(s.originalBytes), s.originalFiles)
+            }
+        }.start()
+        fun storeBlock(title: Int, size: TextView, keep: Boolean, tagName: String, onKeep: (Boolean) -> Unit, deleteMsg: Int, delete: (CirqaDatabase) -> Unit) {
+            layout.addView(TextView(context).apply { text = context.getString(title); textSize = 15f; setTextColor(palette.ink)
+                setTypeface(null, android.graphics.Typeface.BOLD); setPadding(0, dp(8), 0, 0) })
+            layout.addView(size)
+            val group = RadioGroup(context).apply { orientation = RadioGroup.HORIZONTAL }
+            val keepBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(R.string.fitstore_keep); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_keep" }
+            val dropBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(R.string.fitstore_discard); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_discard" }
+            group.addView(keepBtn); group.addView(dropBtn)
+            group.check(if (keep) keepBtn.id else dropBtn.id)
+            group.setOnCheckedChangeListener { _, checked -> onKeep(checked == keepBtn.id) }
+            layout.addView(group)
+            layout.addView(TextView(context).apply {
+                text = context.getString(R.string.fitstore_delete_all); setTextColor(palette.pulse); textSize = 15f
+                setTypeface(null, android.graphics.Typeface.BOLD); minimumHeight = dp(48); gravity = Gravity.CENTER_VERTICAL
+                isClickable = true; isFocusable = true; tag = "${tagName}_delete"
+                setOnClickListener {
+                    AlertDialog.Builder(context).setTitle(R.string.fitstore_delete_all).setMessage(deleteMsg)
+                        .setNegativeButton(R.string.action_cancel, null)
+                        .setPositiveButton(R.string.fitstore_delete_confirm) { _, _ ->
+                            size.text = context.getString(R.string.fitstore_deleting)
+                            Thread {
+                                try { CirqaDatabase(context.applicationContext).use { delete(it) } } catch (_: Exception) {}
+                                context.getSharedPreferences("storage_maintenance", Context.MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                                refreshSizes()
+                            }.start()
+                        }.show()
+                }
+            })
+        }
+        storeBlock(R.string.fitstore_fields_title, fieldSize, FitStorageSettings.keepFields(context), "fit_fields",
+            { FitStorageSettings.setKeepFields(context, it) }, R.string.fitstore_fields_delete_msg) { it.discardFitRawFields() }
+        storeBlock(R.string.fitstore_originals_title, originalSize, FitStorageSettings.keepOriginals(context), "fit_originals",
+            { FitStorageSettings.setKeepOriginals(context, it) }, R.string.fitstore_originals_delete_msg) { it.discardFitOriginals(FitStorageSettings.fitRoot(context)) }
+        refreshSizes()
+
         heading(PlIcon.OVERVIEW, context.getString(R.string.appearance_heading))
         val themeChoice = Spinner(context).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,

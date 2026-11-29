@@ -1258,7 +1258,7 @@
     <string name="place_info">Facultatif, désactivé par défaut. À l\'ouverture ou au partage d\'une activité, PulsLibre envoie une fois cinq positions de la trace (du début à la fin) au service Nominatim d\'OpenStreetMap et affiche le lieu. Le résultat est enregistré sur le téléphone ; rien n\'est envoyé en arrière-plan.</string>
     <string name="act_place">Lieu : %1$s</string>
     <string name="act_place_loading">Recherche du lieu…</string>
-    <string name="act_osm_credit">Carte et lieu © OpenStreetMap</string>
+    <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Carte et lieu © OpenStreetMap</string>
     <string name="prof_pace">Profil d\'allure</string>
     <string name="prof_elev">Profil d\'altitude</string>
     <string name="prof_avg_pace">Allure moyenne</string>
@@ -1280,4 +1280,18 @@
     <string name="hv_all_hidden">Toutes les sections sont masquées. « Personnaliser l\'historique » permet de les réafficher.</string>
     <string name="ex_restore_partial">Partiellement…</string>
     <string name="ex_restore_data_only">Uniquement les données de santé</string>
+    <string name="fitstore_heading">Données FIT du bracelet</string>
+    <string name="fitstore_info">Le bracelet fournit son historique sous forme de fichiers FIT. PulsLibre en reprend les valeurs mesurées (pouls, SpO2, sommeil …), qui sont toujours conservées. Il peut en plus garder les champs bruts décodés et les fichiers originaux. Conserver = par défaut. Abandonner = supprimés automatiquement après chaque import. Tout supprimer = supprimés maintenant. Ils ne peuvent pas être restaurés ensuite.</string>
+    <string name="fitstore_size_loading">Calcul de la taille…</string>
+    <string name="fitstore_fields_title">Champs bruts décodés</string>
+    <string name="fitstore_originals_title">Fichiers FIT originaux</string>
+    <string name="fitstore_fields_size">Actuellement env. %1$s (%2$d champs)</string>
+    <string name="fitstore_originals_size">Actuellement %1$s (%2$d fichiers)</string>
+    <string name="fitstore_keep">Conserver automatiquement</string>
+    <string name="fitstore_discard">Abandonner</string>
+    <string name="fitstore_delete_all">Tout supprimer</string>
+    <string name="fitstore_delete_confirm">Supprimer</string>
+    <string name="fitstore_deleting">Suppression…</string>
+    <string name="fitstore_fields_delete_msg">Tous les champs bruts décodés sont supprimés. Les valeurs mesurées sont conservées.</string>
+    <string name="fitstore_originals_delete_msg">Tous les fichiers FIT originaux sont supprimés. Les valeurs mesurées sont conservées. Une réévaluation ne sera plus possible ; ils ne seront pas retéléchargés.</string>
 </resources>

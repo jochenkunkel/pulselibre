@@ -1250,7 +1250,7 @@
     <string name="place_info">Optional, standardmäßig aus. Beim Aufklappen oder Teilen einer Aktivität schickt PulsLibre einmalig fünf Positionen der Spur (von Start bis Ende) an den OpenStreetMap-Dienst Nominatim und zeigt den Ort, z. B. „Gehen im Forstenrieder Park“. Das Ergebnis wird auf dem Handy gespeichert; im Hintergrund wird nichts gesendet.</string>
     <string name="act_place">Ort: %1$s</string>
     <string name="act_place_loading">Ort wird ermittelt…</string>
-    <string name="act_osm_credit">Karte und Ort © OpenStreetMap</string>
+    <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Karte und Ort © OpenStreetMap</string>
     <string name="prof_pace">Tempo-Profil</string>
     <string name="prof_elev">Höhenprofil</string>
     <string name="prof_avg_pace">Ø Pace</string>
@@ -1272,4 +1272,18 @@
     <string name="hv_all_hidden">Alle Abschnitte sind ausgeblendet. Unter „Verlauf anpassen“ lassen sie sich wieder einblenden.</string>
     <string name="ex_restore_partial">Teilweise …</string>
     <string name="ex_restore_data_only">Nur Gesundheitsdaten</string>
+    <string name="fitstore_heading">FIT-Daten vom Band</string>
+    <string name="fitstore_info">Das Band liefert seine Historie als FIT-Dateien. PulsLibre übernimmt daraus die Messwerte (Puls, SpO2, Schlaf …); die bleiben immer erhalten. Zusätzlich kann es die decodierten Rohfelder (alle Felder inkl. unbekannter, für die Forschung) und die Originaldateien (nötig, um sie später mit einem besseren Decoder neu auszuwerten) aufheben. Speichern = Standard. Verwerfen = wird nach jedem Import automatisch entfernt. Alle löschen = wird jetzt entfernt. Beides lässt sich danach nicht wiederherstellen (nur durch einen neuen Download, solange das Band die Datei noch hat).</string>
+    <string name="fitstore_size_loading">Größe wird ermittelt …</string>
+    <string name="fitstore_fields_title">Decodierte Rohfelder</string>
+    <string name="fitstore_originals_title">FIT-Originaldateien</string>
+    <string name="fitstore_fields_size">Aktuell ca. %1$s (%2$d Felder)</string>
+    <string name="fitstore_originals_size">Aktuell %1$s (%2$d Dateien)</string>
+    <string name="fitstore_keep">Automatisch speichern</string>
+    <string name="fitstore_discard">Verwerfen</string>
+    <string name="fitstore_delete_all">Alle löschen</string>
+    <string name="fitstore_delete_confirm">Löschen</string>
+    <string name="fitstore_deleting">Wird gelöscht …</string>
+    <string name="fitstore_fields_delete_msg">Alle decodierten Rohfelder (auch unbekannte Felder) werden gelöscht. Die Messwerte bleiben. Rohfelder lassen sich nur aus den Originaldateien neu erzeugen.</string>
+    <string name="fitstore_originals_delete_msg">Alle FIT-Originaldateien werden gelöscht. Die Messwerte bleiben. Eine spätere Neuauswertung mit einem besseren Decoder ist für diese Dateien dann nicht mehr möglich; sie werden auch nicht erneut heruntergeladen.</string>
 </resources>

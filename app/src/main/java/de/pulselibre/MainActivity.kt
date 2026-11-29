@@ -175,7 +175,8 @@ class MainActivity : AppCompatActivity() {
                     // #144: legacy store only after a verified copy; the renamed file stays 30 days
                     try { database.retireLegacyStoreIfVerified() } catch (_: Exception) {}
                     LegacyStoreRetirement.purgeExpired(applicationContext, System.currentTimeMillis())
-                    val removed = database.pruneSupersededFitGenerations()
+                    val removed = database.pruneSupersededFitGenerations() +
+                        (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice
                     if (removed > 0) {
                         getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     }

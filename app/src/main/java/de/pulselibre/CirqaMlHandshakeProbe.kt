@@ -1213,7 +1213,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         val sha = targetedPullManifest.completedImportSha256(item) ?: return true
         // The archived original must still be there (a database reset deletes it; then pull again).
         val local = java.io.File(java.io.File(context.filesDir, "verified_fit"), "$sha.fit")
-        val localCopyVerified = CirqaTargetedPullPolicy.localCopyMatches(local, item.dataSize, sha)
+        // Owner 29.11.2026: originals discarded on purpose leave a size marker – counts as present, no new download
+        val marker = java.io.File(local.parentFile, "$sha.fit.discarded")
+        val discarded = try { marker.isFile && marker.readText().trim() == item.dataSize.toString() } catch (_: Exception) { false }
+        val localCopyVerified = discarded || CirqaTargetedPullPolicy.localCopyMatches(local, item.dataSize, sha)
         return CirqaTargetedPullPolicy.shouldPull(
             identity.policyIdentity,
             listOf(CirqaTargetedPullPolicy.CompletedImport(identity.policyIdentity, sha, true, null, localCopyVerified))
