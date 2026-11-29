@@ -38,7 +38,7 @@ internal class DayTimelineView(
         color = ink
         textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, resources.displayMetrics)
     }
-    private val hatch = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = track; alpha = 110; style = Paint.Style.STROKE; strokeWidth = 0.8f * density }
+    private val gapStyle = ChartGaps.Style(track, density)
     private val margin = 8 * density
     private val left = 40 * density
     private val laneGap = 22 * density
@@ -142,10 +142,7 @@ internal class DayTimelineView(
             lane.gaps.forEach { gap ->
                 val a = x(day.fraction(gap.start)).coerceAtLeast(left); val b = x(day.fraction(gap.end)).coerceAtMost(width - margin)
                 if (b <= a) return@forEach
-                canvas.save(); canvas.clipRect(a, top, b, bottom)
-                var sx = a - laneHeight
-                while (sx < b) { canvas.drawLine(sx, bottom, sx + laneHeight, top, hatch); sx += 10 * density }
-                canvas.restore()
+                ChartGaps.draw(canvas, a, top, b, bottom, gapStyle)
                 if (b - a > text.measureText(noData) + 8 * density) {
                     text.textAlign = Paint.Align.CENTER
                     canvas.drawText(noData, (a + b) / 2, (top + bottom) / 2, text)

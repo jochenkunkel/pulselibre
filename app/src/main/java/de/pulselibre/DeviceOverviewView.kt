@@ -26,7 +26,41 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
     private var battery: BatteryReading? = null
     private var metadata: List<LiveDeviceMetadata> = emptyList()
 
-    init { orientation = VERTICAL; tag = "device_overview"; render() }
+    // Owner 29.11.2026: hero, then the live recording (slot filled by MainActivity, never rebuilt), then foldable cards
+    private val heroBox = LinearLayout(context).apply { orientation = VERTICAL }
+    /** Holds the live-recording controls directly under the connection hero. */
+    val recordingSlot = LinearLayout(context).apply { orientation = VERTICAL; tag = "device_recording_slot" }
+    private val details = LinearLayout(context).apply { orientation = VERTICAL }
+    private val foldPrefs = context.getSharedPreferences("device_groups", Context.MODE_PRIVATE)
+
+    init {
+        orientation = VERTICAL; tag = "device_overview"
+        addView(heroBox); addView(recordingSlot, LayoutParams(-1, -2).apply { bottomMargin = dp(8) }); addView(details)
+        render()
+    }
+
+    /** A card whose content folds in and out; the state is kept across restarts. Returns the content container. */
+    private fun foldCard(key: String, title: String, openByDefault: Boolean, parent: LinearLayout = details, inner: Boolean = false): LinearLayout {
+        val box = if (inner) LinearLayout(context).apply { orientation = VERTICAL } else card()
+        val body = LinearLayout(context).apply { orientation = VERTICAL }
+        val open = foldPrefs.getBoolean(key, openByDefault)
+        val head = label((if (open) "−  " else "+  ") + title, if (inner) 13f else 14f, if (inner) palette.accent else palette.ink, true).apply {
+            minHeight = dp(48); gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; tag = "device_fold_$key"
+            contentDescription = title
+            androidx.core.view.ViewCompat.setStateDescription(this, context.getString(if (open) R.string.dev_group_open else R.string.dev_group_closed))
+        }
+        body.visibility = if (open) VISIBLE else GONE
+        head.setOnClickListener {
+            val nowOpen = body.visibility != VISIBLE
+            body.visibility = if (nowOpen) VISIBLE else GONE
+            head.text = (if (nowOpen) "−  " else "+  ") + title
+            androidx.core.view.ViewCompat.setStateDescription(head, context.getString(if (nowOpen) R.string.dev_group_open else R.string.dev_group_closed))
+            foldPrefs.edit().putBoolean(key, nowOpen).apply()
+        }
+        box.addView(head); box.addView(body)
+        parent.addView(box, LayoutParams(-1, -2).apply { bottomMargin = dp(if (inner) 0 else 12); if (inner) topMargin = dp(8) })
+        return body
+    }
 
     /** Stored band battery (#159); null keeps the honest "not available" state. */
     fun showBattery(reading: BatteryReading?) { if (battery != reading) { battery = reading; render() } }
@@ -81,7 +115,7 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
 
     private fun render() {
         renderedKey = renderKey()
-        removeAllViews()
+        heroBox.removeAllViews(); details.removeAllViews()
         val l = link
         // --- hero ---
         val online = l?.online == true
@@ -113,7 +147,7 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         hero.addView(top)
         hero.contentDescription = context.getString(if (online) R.string.dev_hero_cd_connected else R.string.dev_hero_cd_not_connected, l?.label.orEmpty())
         hero.isFocusable = true
-        addView(hero, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        heroBox.addView(hero, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
         val s = stats
         // --- facts as icon chips (2 per row) ---
@@ -127,17 +161,18 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
             Triple(PlIcon.CALENDAR, context.getString(R.string.dev_chip_since),
                 s?.firstReading?.let { DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale).withZone(ZoneId.systemDefault()).format(it) } ?: "–")
         )
+        // owner 29.11.: the four facts in one foldable card
+        val statsBody = foldCard("dev_stats", context.getString(R.string.dev_stats_title), false)
         chips.chunked(2).forEach { pair ->
             val row = LinearLayout(context).apply { orientation = HORIZONTAL }
             pair.forEachIndexed { i, (icon, title, value) ->
                 row.addView(chip(icon, title, value), LayoutParams(0, -1, 1f).apply { if (i == 0) marginEnd = dp(8) })
             }
-            addView(row, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            statsBody.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
 
         // --- reception per source ---
-        val reception = card()
-        reception.addView(label(context.getString(R.string.dev_reception_title), 14f, palette.ink, true))
+        val reception = foldCard("dev_reception", context.getString(R.string.dev_reception_title), false)
         val now = Instant.now()
         DeviceSource.entries.forEach { src ->
             val last = s?.lastBySource?.get(src)
@@ -157,21 +192,19 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
                 if (s == null) context.getString(R.string.dev_being_read) else DeviceFormat.age(strings, last, now))
             reception.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
-        addView(reception, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
         // --- band metadata: never infer battery, firmware or band clock from reception statistics ---
-        val meta = card()
-        meta.addView(label(context.getString(R.string.dev_meta_title), 14f, palette.ink, true))
+        val meta = foldCard("dev_meta", context.getString(R.string.dev_meta_title), true)
         meta.addView(label(context.getString(R.string.dev_meta_note), 11f, palette.muted),
             LayoutParams(-1, -2).apply { topMargin = dp(2) })
         val firmware = DeviceInfoRows.firmware(metadata, strings)
-        val clock = DeviceInfoRows.bandClock(metadata, strings)
         val identity = DeviceInfoRows.identity(metadata, strings)
+        // owner 29.11.: no band clock row – the band does not report its time
         listOf(PlIcon.BATTERY to context.getString(R.string.dev_meta_battery), PlIcon.FIRMWARE to context.getString(R.string.dev_meta_firmware),
-            PlIcon.BAND_TIME to context.getString(R.string.dev_meta_clock), PlIcon.IDENTITY to context.getString(R.string.dev_meta_identity)).forEach { (icon, name) ->
+            PlIcon.IDENTITY to context.getString(R.string.dev_meta_identity)).forEach { (icon, name) ->
             val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(34) }
             val reading = if (icon == PlIcon.BATTERY) battery else null
-            val fixed = when (icon) { PlIcon.FIRMWARE -> firmware; PlIcon.BAND_TIME -> clock; PlIcon.IDENTITY -> identity; else -> null }
+            val fixed = when (icon) { PlIcon.FIRMWARE -> firmware; PlIcon.IDENTITY -> identity; else -> null }
             row.addView(PlIcon.view(context, icon, 22).apply { alpha = if (reading != null || fixed != null) 1f else 0.55f }, LayoutParams(dp(28), dp(22)))
             row.addView(label(name, 13f, palette.ink), LayoutParams(0, -2, 1f))
             if (reading != null) {
@@ -205,10 +238,13 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         // Additional values actually offered by the band. Nothing is invented here: a row exists
         // only for a stored observation, and identifiers are masked by DeviceMetadataFormat.
         val covered = DeviceInfoRows.coveredByFixedRows(metadata, strings)
+        val extras = metadata.filterNot { it.fieldKey in DeviceMetadataFields.PROMINENT || it.fieldKey == DeviceMetadataFields.BATTERY_LEVEL || covered(it) }
+        // owner 29.11.: everything after name/serial is additional data – its own fold inside the band information
+        val more = if (extras.isEmpty()) meta else foldCard("dev_meta_more", context.getString(R.string.dev_meta_more, extras.size), false, meta, inner = true)
         if (metadata.any { DeviceInfoRows.gdiTextNumber(it.fieldKey) != null })
-            meta.addView(label(context.getString(R.string.dev_meta_gdi_note), 11f, palette.muted).apply { tag = "device_gdi_note" },
+            more.addView(label(context.getString(R.string.dev_meta_gdi_note), 11f, palette.muted).apply { tag = "device_gdi_note" },
                 LayoutParams(-1, -2).apply { topMargin = dp(10) })
-        metadata.filterNot { it.fieldKey in DeviceMetadataFields.PROMINENT || it.fieldKey == DeviceMetadataFields.BATTERY_LEVEL || covered(it) }
+        extras
             .sortedBy { DeviceInfoRows.gdiTextNumber(it.fieldKey) ?: 0 }
             .forEach { entry ->
                 val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(34) }
@@ -226,9 +262,8 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
                 row.contentDescription = strings.get(R.string.dev_meta_value_cd,
                     DeviceMetadataFormat.label(entry, strings), DeviceMetadataFormat.displayValue(entry, strings), sourceLabel, freshness)
                 row.tag = "device_metadata_${entry.fieldKey}"
-                meta.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                more.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(4) })
             }
-        addView(meta, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
     }
 
     private fun chip(icon: PlIcon, title: String, value: String): View = LinearLayout(context).apply {

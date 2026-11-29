@@ -440,14 +440,25 @@ class ExportActivity : AppCompatActivity() {
                 plan.close()
                 databaseFeedback.text = getString(R.string.ex_restore_cancelled)
             }
-            .setPositiveButton(getString(if (plan.containsSettings) R.string.ex_restore_all else R.string.ex_replace)) { _, _ ->
-                stopRecorderThen(onCancel = { plan.close() }) { stopped -> runRestore(plan, includeData = true, restartRecorder = stopped) }
-            }
-            .apply {
-                // Owner request 26.11.2026: a v12 backup can bring back only the configuration, leaving health data alone.
-                if (plan.containsSettings) setNeutralButton(getString(R.string.ex_restore_settings_only)) { _, _ ->
-                    runRestore(plan, includeData = false) // the databases are not touched: the recorder may keep running
+            // owner 29.11.2026: a third dialog button fell below the screen edge (long message) – the choice is a list now
+            .setPositiveButton(getString(if (plan.containsSettings) R.string.ex_restore_choose else R.string.ex_replace)) { _, _ ->
+                if (!plan.containsSettings) {
+                    stopRecorderThen(onCancel = { plan.close() }) { stopped -> runRestore(plan, includeData = true, restartRecorder = stopped) }
+                    return@setPositiveButton
                 }
+                AlertDialog.Builder(this@ExportActivity)
+                    .setTitle(R.string.ex_restore_choose)
+                    .setItems(arrayOf(getString(R.string.ex_restore_all), getString(R.string.ex_restore_settings_only), getString(R.string.ex_restore_data_only))) { _, which ->
+                        when (which) {
+                            0 -> stopRecorderThen(onCancel = { plan.close() }) { stopped -> runRestore(plan, includeData = true, restartRecorder = stopped) }
+                            1 -> runRestore(plan, includeData = false) // databases untouched: the recorder may keep running
+                            else -> stopRecorderThen(onCancel = { plan.close() }) { stopped ->
+                                runRestore(plan, includeData = true, restartRecorder = stopped, includeSettings = false) }
+                        }
+                    }
+                    .setNegativeButton(R.string.action_cancel) { _, _ -> plan.close(); databaseFeedback.text = getString(R.string.ex_restore_cancelled) }
+                    .setOnCancelListener { plan.close(); databaseFeedback.text = getString(R.string.ex_restore_cancelled) }
+                    .show()
             }
             .setOnCancelListener {
                 plan.close()
@@ -456,7 +467,7 @@ class ExportActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun runRestore(plan: PreparedDatabaseRestore, includeData: Boolean, restartRecorder: Boolean = false) {
+    private fun runRestore(plan: PreparedDatabaseRestore, includeData: Boolean, restartRecorder: Boolean = false, includeSettings: Boolean = true) {
         // Replacing the databases while a BLE session (e.g. a history download) still writes would mix both states.
         val gate = Any()
         if (includeData && !CirqaBleSessionGate.acquire(gate)) {
@@ -468,8 +479,8 @@ class ExportActivity : AppCompatActivity() {
         databaseFeedback.text = getString(if (includeData) R.string.ex_restore_running else R.string.ex_progress_settings)
         executor.execute {
             try {
-                val settingsRestored = plan.containsSettings
-                DatabaseBackup.restore(this, plan, progressSink(), includeData)
+                val settingsRestored = plan.containsSettings && includeSettings
+                DatabaseBackup.restore(this, plan, progressSink(), includeData, includeSettings)
                 if (includeData) HistoryDataCache.invalidate()
                 runOnUiThread {
                     hideProgress()

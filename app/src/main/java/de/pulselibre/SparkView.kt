@@ -6,13 +6,17 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
 
-/** 24-hour sparkline of a tile: hourly values, gaps stay gaps, a "now" marker on the current hour. Decorative (the text carries the data). */
+/**
+ * 24-hour sparkline of a tile: hourly values, a "now" marker on the current hour. Hours without data up to now are drawn
+ * as hatched "no data" boxes (ChartGaps; band not worn, charging, recording off). Decorative (the text carries the data).
+ */
 internal class SparkView(context: Context, private val color: Int, private val track: Int) : View(context) {
     private val d = resources.displayMetrics.density
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val path = Path()
+    private val gaps = ChartGaps.Style(track, resources.displayMetrics.density)
     private var values: List<Double?> = emptyList()
     private var nowHour = -1
 
@@ -31,6 +35,12 @@ internal class SparkView(context: Context, private val color: Int, private val t
         val padTop = 3 * d; val padBottom = 4 * d
         fun x(i: Int) = i * (w / (values.size - 1))
         fun y(v: Double) = (h - padBottom - ((v - lo) / span).toFloat() * (h - padTop - padBottom))
+        // no-data hours (up to the current hour) as hatched boxes behind the line; the future stays empty
+        val last = if (nowHour in values.indices) nowHour else values.lastIndex
+        val first = values.indexOfFirst { it != null }
+        ChartGaps.missingRuns(values, last).filter { it.first > first }.forEach { run ->
+            ChartGaps.draw(canvas, x(run.first - 1), padTop, x((run.last + 1).coerceAtMost(last)), h - padBottom, gaps)
+        }
         line.color = color; line.strokeWidth = 2f * d
         fill.color = color; fill.alpha = 38
         var segment: MutableList<Int> = mutableListOf()

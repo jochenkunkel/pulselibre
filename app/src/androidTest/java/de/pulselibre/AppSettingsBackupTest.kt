@@ -126,8 +126,11 @@ class AppSettingsBackupTest {
     @Test fun strictParserRejectsForeignStoresTypesAndOversizedValues() {
         val ok = AppSettingsBackup.parse("""{"store":"app_appearance","key":"theme","type":"string","value":"dark"}""")
         assertEquals("dark", ok.value)
+        // 29.11.2026: an unknown/foreign store is parsed but never written back (restore() only touches STORES)
+        val foreign = AppSettingsBackup.parse("""{"store":"cirqa_sync_attempt","key":"x","type":"boolean","value":true}""")
+        assertTrue(foreign.store !in AppSettingsBackup.STORES)
         listOf(
-            """{"store":"cirqa_sync_attempt","key":"x","type":"boolean","value":true}""",          // technical store
+            """{"store":"bad store!","key":"x","type":"boolean","value":true}""",
             """{"store":"app_appearance","key":"bad key!","type":"string","value":"x"}""",
             """{"store":"app_appearance","key":"theme","type":"set","value":[]}""",
             """{"store":"app_appearance","key":"theme","type":"int","value":"7"}""",

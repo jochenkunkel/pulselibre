@@ -114,6 +114,35 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>) : 
     private fun hex(c: Int) = "#%06X".format(c and 0xFFFFFF)
 
     companion object {
+        /**
+         * #792 share image: a static map picture of the track region (same OpenFreeMap tiles as the map view; only tiles
+         * are loaded, the track never leaves the phone). [done] gets the bitmap and a projection lat/lon -> pixel, or
+         * nulls when the map cannot load (offline) – the caller then draws the track on a neutral ground.
+         */
+        fun snapshot(context: Context, points: List<PositionPoint>, width: Int, height: Int, dark: Boolean,
+                     done: (android.graphics.Bitmap?, ((Double, Double) -> android.graphics.PointF)?) -> Unit) {
+            val pts = TrackSpeeds.precise(points).ifEmpty { points }
+            if (pts.size < 2) { done(null, null); return }
+            try {
+                MapLibre.getInstance(context.applicationContext)
+                // 18 % margin so the track does not touch the picture edges
+                val la = pts.map { it.latitude }; val lo = pts.map { it.longitude }
+                val dLa = ((la.max() - la.min()) * 0.18).coerceAtLeast(0.0008); val dLo = ((lo.max() - lo.min()) * 0.18).coerceAtLeast(0.0008)
+                val bounds = LatLngBounds.Builder().include(LatLng(la.min() - dLa, lo.min() - dLo)).include(LatLng(la.max() + dLa, lo.max() + dLo)).build()
+                val options = org.maplibre.android.snapshotter.MapSnapshotter.Options(width, height)
+                    .withStyleBuilder(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT))
+                    .withRegion(bounds).withLogo(false).withPixelRatio(1f)
+                // owner 29.11.: the renderer's own attribution overlapped ours – the share image draws one combined,
+                // complete credit line itself (ActivityShareImage), so the snapshot gets no overlay
+                val snapper = object : org.maplibre.android.snapshotter.MapSnapshotter(context, options) {
+                    override fun addOverlay(mapSnapshot: org.maplibre.android.snapshotter.MapSnapshot) {}
+                }
+                snapper.start({ snap ->
+                    done(snap.bitmap) { lat, lon -> snap.pixelForLatLng(LatLng(lat, lon)) }
+                }, { _ -> done(null, null) })
+            } catch (_: Exception) { done(null, null) }
+        }
+
         /** OpenFreeMap (OpenStreetMap data, ODbL; no key, no account). Exchangeable here only. */
         const val STYLE_LIGHT = "https://tiles.openfreemap.org/styles/positron"
         const val STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
