@@ -1268,7 +1268,6 @@
     <string name="hv_customize_cd">Customize history. Show or hide sections and change their order.</string>
     <string name="hv_customize_note">Hidden sections keep being recorded, they are just not shown.</string>
     <string name="hv_all_hidden">All sections are hidden. Use “Customize history” to show them again.</string>
-    <string name="ex_restore_partial">Partly…</string>
     <string name="ex_restore_data_only">Only health data</string>
     <string name="fitstore_heading">FIT data from the band</string>
     <string name="fitstore_info">The band delivers its history as FIT files. PulsLibre takes the measurement values (pulse, SpO2, sleep …) from them; these always stay. In addition it can keep the decoded raw fields (all fields incl. unknown ones, for research) and the original files (needed to evaluate them again later with a better decoder). Keep = default. Discard = removed automatically after each import. Delete all = removed now. Both cannot be restored afterwards (only by a new download, as long as the band still holds the file).</string>
@@ -1309,4 +1308,5 @@
         <item quantity="one">%d year</item>
         <item quantity="other">%d years</item>
     </plurals>
+    <string name="ex_restore_choose">Continue…</string>
 </resources>
