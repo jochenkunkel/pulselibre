@@ -123,7 +123,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             context.getString(if (saved) R.string.act_unsave else R.string.act_save), palette.indicator) { toggleSaved(item, summary, durationS) }
             .apply { tag = "activity_save_${e.key}" })
         row.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
-        row.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
+        // owner 29.11.: activities saved for analyses show no delete symbol at all
+        if (!saved) row.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
         box.addView(row); box.addView(details)
         return box
     }

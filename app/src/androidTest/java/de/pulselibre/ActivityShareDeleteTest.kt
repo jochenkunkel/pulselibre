@@ -21,7 +21,7 @@ class ActivityShareDeleteTest {
             val bmp = ActivityShareImage.render(context, ActivityShareImage.Content("Gehen", "Sonntag", listOf(ActivityShareImage.Tile("Dauer", "3:15 min")), pts))
             assertEquals(1080, bmp.width); assertEquals(1350, bmp.height)
             val colours = HashSet<Int>()
-            for (y in 310 until 1000 step 7) for (x in 60 until 1020 step 7) colours += bmp.getPixel(x, y)
+            for (y in 310 until 940 step 7) for (x in 60 until 1020 step 7) colours += bmp.getPixel(x, y)
             assertTrue("track drawn", colours.size > 5)
         }
     }
