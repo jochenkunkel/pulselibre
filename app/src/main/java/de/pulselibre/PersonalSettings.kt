@@ -223,7 +223,7 @@ object PersonalSettings {
             val n = try { recognizer.referenceCount(context) } catch (_: Exception) { 0 }
             main.post { refCount.text = context.getString(R.string.sport_learn_count, n) }
         }.start()
-        layout.addView(android.widget.CheckBox(context).apply {
+        layout.addView(androidx.appcompat.widget.SwitchCompat(context).apply {
             text = context.getString(R.string.sport_learn_toggle); isChecked = recognizer.isEnabled(context)
             tag = "settings_sport_learning"; setTextColor(palette.ink); minimumHeight = dp(48)
             setOnCheckedChangeListener { _, on -> recognizer.setEnabled(context, on) }
