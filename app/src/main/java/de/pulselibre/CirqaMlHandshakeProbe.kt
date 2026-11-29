@@ -61,6 +61,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     /** #791: band activity state seen by the recorder (BandActivityStore codes; NONE = subscribed, no activity). */
     var onBandActivity: ((Int) -> Unit)? = null
     private var liveActivity: CirqaLiveActivityChannel? = null
+    private var liveActivityState: Int? = null
     private var tx: BluetoothGattCharacteristic? = null
     private var selectedRxUuid = "nicht ermittelt"
     private var selectedTxUuid = "nicht ermittelt"
@@ -1988,8 +1989,12 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             if (channel != null && bytes.firstOrNull()?.toInt() != 0 && GarminMlOffline.inspectDataHandle(bytes) == channel.handle) {
                 val result = channel.accept(payloadAfterHandle(bytes))
                 result.writes.forEach { queueAck(g, it) }
-                if (result.subscribed && result.stateCode == null) onBandActivity?.invoke(BandActivityStore.NONE)
-                result.stateCode?.let { onBandActivity?.invoke(it) }
+                // S10 29.11.2026: the band answers the subscription (30.2) and sends the running state (30.3) about 1 s
+                // later. Taking 30.2 alone as "no activity" ended the position track at every reconnect and began a new one.
+                if (result.subscribed && result.stateCode == null && liveActivityState == null) {
+                    serial.postDelayed({ if (active && liveActivityState == null) onBandActivity?.invoke(BandActivityStore.NONE) }, LIVE_NONE_AFTER_MS)
+                }
+                result.stateCode?.let { liveActivityState = it; onBandActivity?.invoke(it) }
                 return
             }
         }
@@ -3317,6 +3322,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             txTrace.summary()
 
     companion object {
+        /** #791: a subscription answer without a following state means "no activity" only after this quiet time. */
+        const val LIVE_NONE_AFTER_MS = 5_000L
         /** incompleteReason / terminalCause of a run ended by [abort] (screen closed, owner stopped it). */
         const val ABORTED_BY_CALLER = "aborted-by-caller"
         private const val MAX_DIRECTORY_DIAGNOSTIC_ENTRIES = 12

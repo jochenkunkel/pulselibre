@@ -175,7 +175,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         startDashboardPolling()
         connectionIndicatorRefresh?.invoke()
-        syncPositionTrackWithBand(); refreshPositionTrack?.invoke()
+        syncPositionTrackWithBand(); refreshPositionTrack?.invoke(); maybeAskBackgroundLocation()
         if (::adapter.isInitialized && ::status.isInitialized && !adapter.isEnabled) {
             status.text = getString(R.string.main_bt_off)
         }
@@ -1162,6 +1162,9 @@ class MainActivity : AppCompatActivity() {
         historicalDownloadProbe = probe
         syncLog("download start attempt=$attempt endActivity=$endActivity recordingPaused=$paused")
         probe.startHistoricalDownload(userConfirmed = true, progress = progress, endActivity = endActivity) { message ->
+            // #791 (S10 29.11.): the probe also reports progress ("ML-Test: Verbinde …", 5024 host data) through this
+            // callback; treating those as the end restarted the recording 2 s into the download -> "Bluetooth belegt".
+            if (HistorySyncRetryPolicy.isProgressMessage(message)) return@startHistoricalDownload
             syncLog("download result attempt=$attempt " + SyncLogLine.of(message))
             BandActivityStore.record(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), message, System.currentTimeMillis())
             runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand() } }
@@ -1257,6 +1260,36 @@ class MainActivity : AppCompatActivity() {
             if (hasLocationPermission()) startPositionTrack()
             else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 13)
         } else if (!active && tracking) stopPositionTrack()
+    }
+
+    /**
+     * #791 (owner decision 29.11.2026): the recorder starts the position track when the band reports an activity, also
+     * with the app closed. Android gives such a service location only with "Allow all the time", so ask once, with an
+     * explanation, when the track is switched on. A refusal is respected; the track then starts on the next app open.
+     */
+    /** #791: from the settings dialog – ask again; if Android no longer shows the prompt, open the app's permission page. */
+    fun askBackgroundLocationAgain() {
+        if (!hasLocationPermission()) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 13)
+            return
+        }
+        getSharedPreferences("position_tracking", MODE_PRIVATE).edit().putBoolean("bg_location_asked", false).apply()
+        maybeAskBackgroundLocation()
+    }
+
+    private fun maybeAskBackgroundLocation() {
+        if (Build.VERSION.SDK_INT < 29 || !de.pulselibre.positiontracking.PositionTracking.isEnabled(this) || !hasLocationPermission()) return
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("position_tracking", MODE_PRIVATE)
+        if (prefs.getBoolean("bg_location_asked", false)) return
+        prefs.edit().putBoolean("bg_location_asked", true).apply()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.pos_bg_title)
+            .setMessage(R.string.pos_bg_message)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.pos_bg_ok) { _, _ ->
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 14)
+            }.show()
     }
 
     private fun hasLocationPermission() =
@@ -1464,9 +1497,17 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == 13) {
             // #788: coarse-only ("ungefähr") is accepted as well; the track then holds coarse positions.
             val any = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
-            if (any) syncPositionTrackWithBand()
+            if (any) { syncPositionTrackWithBand(); maybeAskBackgroundLocation() }
             else if (!any) android.widget.Toast.makeText(this, getString(R.string.pos_permission_denied), android.widget.Toast.LENGTH_LONG).show()
             refreshPositionTrack?.invoke()
+        }
+        if (requestCode == 14 && grantResults.none { it == PackageManager.PERMISSION_GRANTED } &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
+            // Android stopped showing the prompt: the choice is only possible on the app's permission page
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+                android.widget.Toast.makeText(this, getString(R.string.pos_bg_settings_toast), android.widget.Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {}
         }
         if (requestCode == 11) {
             val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }

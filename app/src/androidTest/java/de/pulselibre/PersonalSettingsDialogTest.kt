@@ -87,7 +87,7 @@ class PersonalSettingsDialogTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { PersonalSettings.show(it) }
             val settings = DialogTestSupport.awaitDialog("Speichern")
-            assertTrue(DialogTestSupport.containsText(settings, "Beim App-Start automatisch aufzeichnen"))
+            assertTrue(DialogTestSupport.containsText(settings, "Live-Aufzeichnung beim Öffnen der App starten"))
             var sw: androidx.appcompat.widget.SwitchCompat? = null
             instrumentation.runOnMainSync { sw = settings.window!!.decorView.findViewWithTag("settings_auto_start") }
             assertFalse("Standard muss aus sein", sw!!.isChecked)
