@@ -41,7 +41,7 @@ class ActivityCatalogTest {
     @Test fun walkingPaceIsOnlyASuggestion() {
         assertEquals(ActivityType.WALKING, ActivityTypeSuggestion.suggest(walk(60, 6.0)))   // 1.2 m/s
         assertEquals(ActivityType.RUNNING, ActivityTypeSuggestion.suggest(walk(60, 15.0)))  // 3 m/s
-        assertNull(ActivityTypeSuggestion.suggest(walk(60, 40.0)))                           // 8 m/s: not guessed
+        assertEquals(ActivityType.CYCLING, ActivityTypeSuggestion.suggest(walk(60, 40.0)))   // 8 m/s = 29 km/h
         assertNull(ActivityTypeSuggestion.suggest(walk(5, 6.0)))                             // too little data
     }
 
@@ -72,7 +72,8 @@ class ActivityCatalogTest {
     @Test fun fitSportCodesMapOnlyKnownTypes() {
         assertEquals(ActivityType.WALKING, FitSportType.of(11))
         assertEquals(ActivityType.RUNNING, FitSportType.of(1))
-        assertEquals(ActivityType.OTHER, FitSportType.of(10))  // training: not guessed as a specific sport
+        assertNull(FitSportType.of(10))  // training (CIRQA default 10/130): the track decides
+        assertEquals(ActivityType.OTHER, FitSportType.of(4))
         assertNull(FitSportType.of(null)); assertNull(FitSportType.of(0))
     }
 

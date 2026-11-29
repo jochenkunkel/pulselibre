@@ -1245,4 +1245,9 @@
     <string name="act_tile_hr_avg">Pulso medio</string>
     <string name="act_tile_hr_max">Pulso máx.</string>
     <string name="act_tile_kcal">Calorías</string>
+    <string name="act_save">Guardar para análisis</string>
+    <string name="act_unsave">Quitar de guardadas</string>
+    <string name="act_saved_toast">Guardada para análisis y progreso.</string>
+    <string name="act_unsaved_toast">Quitada de las actividades guardadas.</string>
+    <string name="act_delete_saved">Esta actividad está guardada para análisis. Quita primero la marca para eliminarla.</string>
 </resources>
