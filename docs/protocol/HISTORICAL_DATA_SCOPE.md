@@ -42,7 +42,7 @@ Das umfasst grundsätzlich sämtliche vom Gerät angebotenen Dateien, Datensätz
 - Für einen sicheren Skip vor dem Pull fehlen belegte Semantiken zur Stabilität und Wiederverwendung der File-UIDs zwischen Listungen bzw. nach Geräte-Retention/Dateiersetzung. Daher darf der Produktivpfad aktuell nicht anhand einer ungeprüften UID/Größe/Dateityp-Kombination Dateien überspringen.
 - Kein automatischer Hintergrundabruf, dauerhafter UID-zu-Importstatus, reconnect/resume-Checkpoint oder vollständiger List-Paging-Nachweis ist implementiert. Die dafür nötige Identitäts-/Delta-Forschung bleibt in [#148](https://github.com/jochenkunkel/pulselibre/issues/148), die Pipeline-Härtung in [#149](https://github.com/jochenkunkel/pulselibre/issues/149).
 
-Belege: [V24](device-tests/CIRQA_SYNC_V24_DEVICE_RESULT_2026-11-18.md), [V25](device-tests/CIRQA_SYNC_V25_DEVICE_RESULT_2026-11-18.md), [V26](device-tests/CIRQA_SYNC_V26_DEVICE_RESULT_2026-11-19.md), [Forschungsstand](research/CIRQA_HISTORICAL_RESEARCH_STATUS_2026-11-18.md).
+Belege: [V24](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_SYNC_V24_DEVICE_RESULT_2026-11-18.md), [V25](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_SYNC_V25_DEVICE_RESULT_2026-11-18.md), [V26](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_SYNC_V26_DEVICE_RESULT_2026-11-19.md), [Forschungsstand](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/research/CIRQA_HISTORICAL_RESEARCH_STATUS_2026-11-18.md).
 
 ## Feldinventur und Erkenntnisstufen
 

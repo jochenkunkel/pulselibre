@@ -16,7 +16,7 @@ erhalten bleibt:
   kanonischen DB erhält einen transaktionalen, wiederholbaren Kopierpfad; die
   FIT-Originale und die Historien-Quell-DB werden nicht gelöscht. Die physische
   Konsolidierung ist im
-  [Storage-ADR](protocol/data-model/CIRQA_STORAGE_ARCHITECTURE_ADR_2026-11-18.md)
+  [Storage-ADR](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/data-model/CIRQA_STORAGE_ARCHITECTURE_ADR_2026-11-18.md)
   beschrieben und noch nicht umgesetzt.
 
 Dashboard/Statistik lesen weiterhin den Ereignisspeicher. CSV bezieht alte

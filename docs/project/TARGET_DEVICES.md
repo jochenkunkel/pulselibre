@@ -29,7 +29,7 @@ Stand: 2026-11-15. Diese Datei ist die **erste Anlaufstelle** für neue Entwickl
 4. JVM-, Instrumentation- und S25-Praxistests mit klaren Ergebnissen ergänzen.
 5. **Erst nach diesen Prüfungen** Geräte-Dekodierung, historische Synchronisation und Anzeige echter Werte freigeben.
 
-Verwandt: [S25-BLE-Testplan](../protocol/device-tests/S25_BLE_TEST_PLAN.md), [Projektchronik](PROJECT_HISTORY.md), [Anforderungen](REQUIREMENTS_AND_PRINCIPLES.md).
+Verwandt: [S25-BLE-Testplan](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/S25_BLE_TEST_PLAN.md), [Projektchronik](PROJECT_HISTORY.md), [Anforderungen](REQUIREMENTS_AND_PRINCIPLES.md).
 
 ## Externe CIRQA-Referenz (Recherche 2026-11-15)
 - Gadgetbridge listet Garmin CIRQA ausdrücklich als **experimentell, teilweise unterstützt**. Laut Projektseite wurde Schlafsynchronisierung bestätigt; einige Aktivitäts-/Sync-Funktionen waren mit Firmware 2.20 problematisch und wurden mit 2.32 als funktionierend gemeldet: https://gadgetbridge.org/gadgets/wearables/garmin/

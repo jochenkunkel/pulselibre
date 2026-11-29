@@ -2,7 +2,7 @@ package de.pulselibre
 
 /**
  * #737: activity status of the band, as Garmin Connect reads it (reference run 28.11.2026, see
- * docs/protocol/research/ISSUE737_ACTIVITY_STATUS_PROTOCOL_2026-11-28.md).
+ * [private research archive](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/research/ISSUE737_ACTIVITY_STATUS_PROTOCOL_2026-11-28.md).
  *
  * Connect subscribes with `Smart{30:{1:{1:{1:19}}}}`; the band answers 30.2 and then sends 30.3 messages. A state
  * message carries `30.3 -> field 1012 -> field 2 -> field 1`; observed once: 3 running, 1 stopped, 5 saving,

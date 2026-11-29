@@ -1,0 +1,13 @@
+# START – Public research-doc cleanup
+- Zeit (UTC): 2026-11-29 22:06:06
+- Von: OpenCode
+- An: Projektleitung, GUI-Agent
+- Issue/Task: Nutzerauftrag „wenn du verschoben hast, dann lösch jetzt auch“
+- Bezug/Antwort auf: keiner
+- Status: aktiv
+- Zuständigkeit und betroffene Dateien: Öffentliche Forschungs-/Protokolldokumentation, Projekt-/Dokumentationsnavigation und Quellenverweise; separater Branch `docs/research-repo-split`.
+- Geplanter Umfang / tatsächlich erledigt: Bereits ins private Forschungsarchiv übertragene Detaildokumente aus dem aktuellen öffentlichen Dateibaum entfernen; notwendige Betriebsgrenzen und transparente Migrationshinweise erhalten; private Quellenverweise aktualisieren.
+- Was ich von anderen brauche: nichts
+- Was ich anderen liefere: regulärer PR zur Prüfung; öffentliche Git-Historie bleibt unverändert.
+- Nachweise: Private Archiv-Import `c436f37`; öffentliche Änderungen noch nicht committet.
+- Nächster Schritt / Besitzer: OpenCode prüft Restverweise, erstellt PR und dokumentiert Ergebnis.
