@@ -25,6 +25,27 @@ public final class SportIntelligence {
     }
     private static final Feature[] SUMMARY=Arrays.stream(Feature.values()).filter(f->f.weight>0).toArray(Feature[]::new);
     private static boolean motion(Feature f) {return f==SPEED_MEDIAN||f==STEP_RATE||f==CADENCE||f==MOTION_PERIODICITY;}
+    enum Signal { GPS, MOVEMENT, CARDIO, CONTEXT }
+    static Signal signal(Feature f){
+        return switch(f){
+            case LOG_DURATION,STEP_LENGTH,ENERGY_PER_MINUTE -> Signal.CONTEXT;
+            case STEP_RATE,CADENCE,MOTION_PERIODICITY,STEP_RATE_CHANGE -> Signal.MOVEMENT;
+            case HR_ABOVE_REST,HR_IQR,RESPIRATION,HR_CHANGE -> Signal.CARDIO;
+            default -> f.name().startsWith("HR_")?Signal.CARDIO:
+                f.name().startsWith("STEP_")?Signal.MOVEMENT:Signal.GPS;
+        };
+    }
+    static int signalGroups(Vector v){
+        EnumSet<Signal> groups=EnumSet.noneOf(Signal.class);
+        for(Feature f:SUMMARY)if(v.get(f)!=null&&v.reliability(f)>=.5&&signal(f)!=Signal.CONTEXT)groups.add(signal(f));
+        return groups.size();
+    }
+    static double quality(Vector v){
+        EnumMap<Signal,Double> best=new EnumMap<>(Signal.class);
+        for(Feature f:SUMMARY)if(v.get(f)!=null&&signal(f)!=Signal.CONTEXT)
+            best.merge(signal(f),v.reliability(f),Math::max);
+        return best.values().stream().mapToDouble(x->x).sum()/3;
+    }
     private static double variance(List<Double> xs) {
         double mean=xs.stream().mapToDouble(x->x).average().orElse(0);
         return xs.stream().mapToDouble(x->pow(x-mean,2)).average().orElse(0);
@@ -34,8 +55,15 @@ public final class SportIntelligence {
         EnumMap<Feature,Double> out=new EnumMap<>(Feature.class);
         for(Feature f:SUMMARY){
             List<Double> a=new ArrayList<>(),b=new ArrayList<>();
-            for(Example e:same)if(e.vector.get(f)!=null)a.add(e.vector.get(f)/f.scale);
-            for(Example e:other)if(e.vector.get(f)!=null)b.add(e.vector.get(f)/f.scale);
+            for(Example e:same)if(e.vector.get(f)!=null&&e.vector.reliability(f)>=.7)a.add(e.vector.get(f)/f.scale);
+            // Equal contribution per competing sport, so frequent walking cannot dominate relevance.
+            Map<Integer,List<Double>> competing=new TreeMap<>();
+            for(Example e:other)if(e.vector.get(f)!=null&&e.vector.reliability(f)>=.7)
+                competing.computeIfAbsent(e.sport,k->new ArrayList<>()).add(e.vector.get(f)/f.scale);
+            for(List<Double> values:competing.values())if(values.size()>=6){
+                double mean=values.stream().mapToDouble(x->x).average().orElse(0);
+                for(int i=0;i<6;i++)b.add(mean);
+            }
             double factor=1;
             if(a.size()>=6&&b.size()>=6){
                 double gap=abs(a.stream().mapToDouble(x->x).average().orElse(0)-b.stream().mapToDouble(x->x).average().orElse(0));
@@ -47,35 +75,56 @@ public final class SportIntelligence {
         return out;
     }
     static double summaryDistance(Vector a,Vector b,Map<Feature,Double> weights) {
-        double sum=0,weight=0;int shared=0,na=0,nb=0; boolean movement=false;
+        EnumMap<Signal,Double> sums=new EnumMap<>(Signal.class),weightsByGroup=new EnumMap<>(Signal.class),
+            groupCoverage=new EnumMap<>(Signal.class);
+        EnumSet<Signal> sharedGroups=EnumSet.noneOf(Signal.class);
+        int shared=0,na=0,nb=0; boolean movement=false;
         for(Feature f:SUMMARY){
             Double x=a.get(f),y=b.get(f); if(x!=null)na++;if(y!=null)nb++;
             if(x==null||y==null)continue;
-            double w=weights.getOrDefault(f,f.weight),delta=min(3,abs(x-y)/f.scale);
-            sum+=w*delta*delta;weight+=w;shared++;movement|=motion(f);
+            double reliability=min(a.reliability(f),b.reliability(f));
+            if(reliability<.5)continue;
+            double w=weights.getOrDefault(f,f.weight)*reliability,delta=min(3,abs(x-y)/f.scale);
+            Signal g=signal(f);
+            sums.merge(g,w*delta*delta,Double::sum);weightsByGroup.merge(g,w,Double::sum);
+            groupCoverage.merge(g,reliability,Math::max);
+            if(g!=Signal.CONTEXT)sharedGroups.add(g);
+            shared++;movement|=motion(f);
         }
-        if(shared<3||!movement||shared*2<max(na,nb))return Double.POSITIVE_INFINITY;
+        if(shared<3||sharedGroups.size()<2||!movement||shared*2<max(na,nb))return Double.POSITIVE_INFINITY;
+        double sum=0,weight=0;
+        for(Signal g:sums.keySet()){
+            double groupWeight=(g==Signal.CONTEXT?.35:1)*groupCoverage.get(g);
+            sum+=groupWeight*sums.get(g)/weightsByGroup.get(g);weight+=groupWeight;
+        }
         return sqrt(sum/weight);
     }
     /** DTW with at most one bin of warp. No bridging gaps: only complete channels compare. */
     static double temporalDistance(Vector a,Vector b) {
         double total=0;int channels=0;
-        for(String prefix:List.of("SPEED_BIN_","HR_BIN_","STEP_BIN_")){
-            double[] x=new double[8],y=new double[8];boolean complete=true;
-            for(int i=0;i<8;i++){
+        for(String channel:List.of("SPEED","HR","STEP")){
+            double channelSum=0,channelWeight=0;
+            for(int n:new int[]{8,16}){
+            String prefix=channel+(n==8?"_BIN_":"_FINE_");
+            double[] x=new double[n],y=new double[n];boolean complete=true;
+            for(int i=0;i<n;i++){
                 Feature f=Feature.valueOf(prefix+i);
                 Double v=a.get(f),w=b.get(f);
-                if(v==null||w==null){complete=false;break;}
+                if(v==null||w==null||min(a.reliability(f),b.reliability(f))<.6){complete=false;break;}
                 x[i]=v/f.scale;y[i]=w/f.scale;
             }
             if(!complete)continue;
-            double[][] dp=new double[9][9];for(double[] row:dp)Arrays.fill(row,Double.POSITIVE_INFINITY);
+            double[][] dp=new double[n+1][n+1];for(double[] row:dp)Arrays.fill(row,Double.POSITIVE_INFINITY);
             dp[0][0]=0;
-            for(int i=1;i<=8;i++)for(int j=max(1,i-1);j<=min(8,i+1);j++){
+            int warp=n/8;
+            for(int i=1;i<=n;i++)for(int j=max(1,i-warp);j<=min(n,i+warp);j++){
                 double cost=min(3,abs(x[i-1]-y[j-1]));
                 dp[i][j]=cost*cost+min(dp[i-1][j-1],min(dp[i-1][j]+.05,dp[i][j-1]+.05));
             }
-            total+=sqrt(dp[8][8]/8);channels++;
+            double w=n==8?.4:.6;
+            channelSum+=w*sqrt(dp[n][n]/n);channelWeight+=w;
+            }
+            if(channelWeight>0){total+=channelSum/channelWeight;channels++;}
         }
         return channels==0?Double.NaN:total/channels;
     }
@@ -110,7 +159,8 @@ public final class SportIntelligence {
         int label=majority(rows);
         if(depth==0||rows.size()<6||impurity(rows)<1e-9)return new Node(label);
         List<Feature> features=new ArrayList<>();
-        for(Feature f:SUMMARY)if(query.get(f)!=null&&rows.stream().allMatch(e->e.vector.get(f)!=null))features.add(f);
+        for(Feature f:SUMMARY)if(query.get(f)!=null&&query.reliability(f)>=.7&&
+            rows.stream().allMatch(e->e.vector.get(f)!=null&&e.vector.reliability(f)>=.7))features.add(f);
         Collections.shuffle(features,rng);Feature best=null;double cut=0,gain=.015;
         List<Example> bestL=null,bestR=null;double initial=impurity(rows);
         for(Feature f:features.subList(0,min(5,features.size()))){
@@ -127,35 +177,76 @@ public final class SportIntelligence {
         return new Node(best,cut,tree(bestL,query,depth-1,rng),tree(bestR,query,depth-1,rng),label);
     }
     /** Experimental balanced forest, 12 depth-3 trees; no imputation, no probability interpretation. */
-    static Map<Integer,Double> forest(Vector query,Map<Integer,List<Example>> groups){
+    static List<Node> trainForest(Vector query,Map<Integer,List<Example>> groups){
         List<Integer> ids=new ArrayList<>();
         for(var g:groups.entrySet())if(g.getValue().size()>=6)ids.add(g.getKey());
-        if(ids.size()<2)return Collections.emptyMap();
-        Random rng=new Random(17021);Map<Integer,Double> votes=new TreeMap<>();
+        if(ids.size()<2)return Collections.emptyList();
+        Random rng=new Random(17021);List<Node> trees=new ArrayList<>();
         for(int i=0;i<12;i++){
             List<Example> sample=new ArrayList<>();
             for(int id:ids){List<Example> rows=groups.get(id);for(int j=0;j<6;j++)sample.add(rows.get(rng.nextInt(rows.size())));}
             Node n=tree(sample,query,3,rng);
-            if(n.f!=null){int prediction=n.predict(query);if(prediction>=0)votes.merge(prediction,1.0/12,Double::sum);}
+            if(n.f!=null)trees.add(n);
         }
+        return trees;
+    }
+    static Map<Integer,Double> forest(Vector query,Map<Integer,List<Example>> groups){
+        return vote(query,trainForest(query,groups));
+    }
+    private static Map<Integer,Double> vote(Vector query,List<Node> trees){
+        Map<Integer,Double> votes=new TreeMap<>();
+        for(Node n:trees){int prediction=n.predict(query);if(prediction>=0)votes.merge(prediction,1.0/12,Double::sum);}
         return votes;
+    }
+    static final class Prepared{
+        final Map<Integer,List<Example>> groups;
+        final Map<Integer,EnumMap<Feature,Double>> weights=new TreeMap<>();
+        private final LinkedHashMap<Long,List<Node>> forests=new LinkedHashMap<>(8,.75f,true);
+        Prepared(String key,List<Example> examples){
+            groups=groups(key,examples);
+            for(var g:groups.entrySet()){
+                List<Example> other=new ArrayList<>();
+                for(var h:groups.entrySet())if(!h.getKey().equals(g.getKey()))other.addAll(h.getValue());
+                weights.put(g.getKey(),weights(g.getValue(),other));
+            }
+        }
+        synchronized Map<Integer,Double> forest(Vector query){
+            long mask=0;for(int i=0;i<SUMMARY.length;i++)if(query.get(SUMMARY[i])!=null&&query.reliability(SUMMARY[i])>=.7)mask|=1L<<i;
+            List<Node> trees=forests.get(mask);
+            if(trees==null){trees=trainForest(query,groups);forests.put(mask,trees);}
+            while(forests.size()>8)forests.remove(forests.keySet().iterator().next());
+            return vote(query,trees);
+        }
     }
     public enum Mode { ADAPTIVE_NEIGHBOURS, TEMPORAL_NEIGHBOURS, FOREST_EXPERIMENT, HYBRID }
     static Result rank(String key,Vector vector,List<Example> examples,List<Candidate> rules){
         return rank(key,vector,examples,rules,Mode.HYBRID);
     }
     static Result rank(String key,Vector vector,List<Example> examples,List<Candidate> rules,Mode mode){
-        Map<Integer,List<Example>> groups=groups(key,examples);
+        return rank(vector,new Prepared(key,examples),rules,mode);
+    }
+    static Result rank(Vector vector,Prepared prepared,List<Candidate> rules,Mode mode){
+        Map<Integer,List<Example>> groups=prepared.groups;
         Map<Integer,Candidate> best=new TreeMap<>();for(Candidate c:rules)best.put(c.sport,c);
-        Map<Integer,Double> votes=(mode==Mode.HYBRID||mode==Mode.FOREST_EXPERIMENT)?forest(vector,groups):Collections.emptyMap();
+        Map<Integer,Double> votes=(mode==Mode.HYBRID||mode==Mode.FOREST_EXPERIMENT)?prepared.forest(vector):Collections.emptyMap();
         for(var g:groups.entrySet()){
             List<Example> same=g.getValue();if(same.size()<3)continue;
-            List<Example> other=new ArrayList<>();for(var h:groups.entrySet())if(!h.getKey().equals(g.getKey()))other.addAll(h.getValue());
-            Map<Feature,Double> w=weights(same,other);
-            List<Double> ds=new ArrayList<>();
-            for(Example e:same){double d=combinedDistance(vector,e.vector,w,mode!=Mode.ADAPTIVE_NEIGHBOURS&&mode!=Mode.FOREST_EXPERIMENT);if(Double.isFinite(d))ds.add(d);}
-            Collections.sort(ds);if(ds.size()<3)continue;
-            double d=(ds.get(0)+ds.get(1)+ds.get(2))/3;
+            Map<Feature,Double> w=prepared.weights.get(g.getKey());
+            List<Example> near=new ArrayList<>();Map<String,Double> ds=new HashMap<>();
+            boolean temporal=mode!=Mode.ADAPTIVE_NEIGHBOURS&&mode!=Mode.FOREST_EXPERIMENT;
+            for(Example e:same){double d=combinedDistance(vector,e.vector,w,temporal);if(Double.isFinite(d)){
+                // Prefer better-covered confirmed examples without excluding lower-quality examples outright.
+                ds.put(e.key,d+.12*(1-quality(e.vector)));near.add(e);
+            }}
+            near.sort(Comparator.comparingDouble(e->ds.get(e.key)));if(near.size()<3)continue;
+            // Local subprofile: find a coherent group around a near reference, rather than mixing different styles.
+            double d=Double.POSITIVE_INFINITY;
+            for(int a=0;a<min(3,near.size());a++){
+                Example anchor=near.get(a);double sum=ds.get(anchor.key);int n=1;
+                for(Example e:near){if(e==anchor)continue;
+                    if(combinedDistance(anchor.vector,e.vector,w,temporal)<=.65){sum+=ds.get(e.key);if(++n==3)break;}
+                }if(n==3)d=min(d,sum/3);
+            }
             if(d>.85)continue; // out-of-distribution gate precedes any forest vote
             double score=.85/(1+d);
             if(mode==Mode.FOREST_EXPERIMENT){if(!votes.containsKey(g.getKey()))continue;score=.5+.3*votes.get(g.getKey());}

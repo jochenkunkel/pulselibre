@@ -12,7 +12,7 @@ import static java.lang.Math.*;
  */
 public final class SportRecognition {
     private SportRecognition() {}
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
     public static final int MAX_EXAMPLES = 512;
     private static final int MIN_EXAMPLES = 3;
 
@@ -29,7 +29,19 @@ public final class SportRecognition {
         HR_BIN_0(30,0), HR_BIN_1(30,0), HR_BIN_2(30,0), HR_BIN_3(30,0),
         HR_BIN_4(30,0), HR_BIN_5(30,0), HR_BIN_6(30,0), HR_BIN_7(30,0),
         STEP_BIN_0(40,0), STEP_BIN_1(40,0), STEP_BIN_2(40,0), STEP_BIN_3(40,0),
-        STEP_BIN_4(40,0), STEP_BIN_5(40,0), STEP_BIN_6(40,0), STEP_BIN_7(40,0);
+        STEP_BIN_4(40,0), STEP_BIN_5(40,0), STEP_BIN_6(40,0), STEP_BIN_7(40,0),
+        SPEED_FINE_0(4,0), SPEED_FINE_1(4,0), SPEED_FINE_2(4,0), SPEED_FINE_3(4,0),
+        SPEED_FINE_4(4,0), SPEED_FINE_5(4,0), SPEED_FINE_6(4,0), SPEED_FINE_7(4,0),
+        SPEED_FINE_8(4,0), SPEED_FINE_9(4,0), SPEED_FINE_10(4,0), SPEED_FINE_11(4,0),
+        SPEED_FINE_12(4,0), SPEED_FINE_13(4,0), SPEED_FINE_14(4,0), SPEED_FINE_15(4,0),
+        HR_FINE_0(30,0), HR_FINE_1(30,0), HR_FINE_2(30,0), HR_FINE_3(30,0),
+        HR_FINE_4(30,0), HR_FINE_5(30,0), HR_FINE_6(30,0), HR_FINE_7(30,0),
+        HR_FINE_8(30,0), HR_FINE_9(30,0), HR_FINE_10(30,0), HR_FINE_11(30,0),
+        HR_FINE_12(30,0), HR_FINE_13(30,0), HR_FINE_14(30,0), HR_FINE_15(30,0),
+        STEP_FINE_0(40,0), STEP_FINE_1(40,0), STEP_FINE_2(40,0), STEP_FINE_3(40,0),
+        STEP_FINE_4(40,0), STEP_FINE_5(40,0), STEP_FINE_6(40,0), STEP_FINE_7(40,0),
+        STEP_FINE_8(40,0), STEP_FINE_9(40,0), STEP_FINE_10(40,0), STEP_FINE_11(40,0),
+        STEP_FINE_12(40,0), STEP_FINE_13(40,0), STEP_FINE_14(40,0), STEP_FINE_15(40,0);
         final double scale, weight;
         Feature(double scale, double weight) { this.scale = scale; this.weight = weight; }
     }
@@ -37,16 +49,24 @@ public final class SportRecognition {
     /** Validated summary features; no coordinates, names or raw sensor samples. */
     public static final class Vector {
         private final EnumMap<Feature, Double> values = new EnumMap<>(Feature.class);
+        private final EnumMap<Feature, Double> coverage = new EnumMap<>(Feature.class);
         public Vector put(Feature feature, double value) {
+            return put(feature,value,.8); // legacy/direct inputs: conservative default, not measured coverage
+        }
+        public Vector put(Feature feature, double value,double reliability) {
             if (!Double.isFinite(value) || value < 0) throw new IllegalArgumentException("invalid feature");
+            if(!Double.isFinite(reliability)||reliability<=0||reliability>1)throw new IllegalArgumentException("invalid reliability");
             if ((feature == Feature.MOVING_FRACTION || feature == Feature.MOTION_PERIODICITY) && value > 1)
                 throw new IllegalArgumentException("fraction outside [0,1]");
             values.put(feature, value);
+            coverage.put(feature,reliability);
             return this;
         }
         public Double get(Feature feature) { return values.get(feature); }
+        public double reliability(Feature feature){return coverage.getOrDefault(feature,0.0);}
+        void setReliability(Feature feature,double reliability){if(get(feature)!=null)put(feature,get(feature),Math.min(1,reliability));}
         public int size() { return values.size(); }
-        public Vector copy() { Vector c = new Vector(); c.values.putAll(values); return c; }
+        public Vector copy() { Vector c = new Vector(); c.values.putAll(values);c.coverage.putAll(coverage); return c; }
     }
 
     /** Stable FIT sport IDs; technical codes are never offered as sports. */
@@ -98,26 +118,45 @@ public final class SportRecognition {
         }
     }
     public static final class Result {
+        public enum Decision { ASSIGNED, SUGGESTED, AMBIGUOUS, UNKNOWN }
         public final Integer assigned; public final Source source; public final List<Candidate> candidates;
+        public final Decision decision;
         Result(Integer assigned, Source source, List<Candidate> candidates) {
             this.assigned = assigned; this.source = source;
             this.candidates = Collections.unmodifiableList(new ArrayList<>(candidates));
+            this.decision=assigned!=null?Decision.ASSIGNED:candidates.isEmpty()?Decision.UNKNOWN:
+                candidates.size()>1&&candidates.get(0).score-candidates.get(1).score<=.08+1e-9?
+                    Decision.AMBIGUOUS:Decision.SUGGESTED;
         }
     }
 
     // Only explicit user confirmations become training examples. Prediction never trains itself.
     public static final class Learner {
         private final LinkedHashMap<String, Example> examples = new LinkedHashMap<>();
+        private final LinkedHashMap<String,SportIntelligence.Prepared> prepared=new LinkedHashMap<>(8,.75f,true);
+        private void invalidate(){prepared.clear();}
         public synchronized void confirm(String key, int sport, Vector vector) {
             if (key == null || key.isEmpty() || key.length() > 128 || !selectable(sport))
                 throw new IllegalArgumentException("invalid key or sport");
             examples.remove(key);
+            invalidate();
             if (!learnable(sport) || vector == null || !usable(vector)) return;
             examples.put(key, new Example(key, sport, vector));
-            while (examples.size() > MAX_EXAMPLES) examples.remove(examples.keySet().iterator().next());
+            while (examples.size() > MAX_EXAMPLES) {
+                Map<Integer,Integer> counts=new HashMap<>();
+                for(Example e:examples.values())counts.merge(e.sport,1,Integer::sum);
+                int maxCount=Collections.max(counts.values());
+                Example victim=null;
+                for(Example e:examples.values()){
+                    if(counts.get(e.sport)!=maxCount)continue;
+                    if(victim==null||SportIntelligence.quality(e.vector)<SportIntelligence.quality(victim.vector)-1e-9)
+                        victim=e;
+                }
+                examples.remove(victim.key);
+            }
         }
-        public synchronized void remove(String key) { examples.remove(key); }
-        public synchronized void clear() { examples.clear(); }
+        public synchronized void remove(String key) { examples.remove(key);invalidate(); }
+        public synchronized void clear() { examples.clear();invalidate(); }
         public synchronized List<Example> snapshot() {
             List<Example> out = new ArrayList<>();
             for (Example e : examples.values()) out.add(new Example(e.key, e.sport, e.vector));
@@ -131,12 +170,20 @@ public final class SportRecognition {
                     throw new IllegalArgumentException("invalid or duplicate example");
             }
             examples.clear(); examples.putAll(next);
+            invalidate();
+        }
+        private synchronized SportIntelligence.Prepared prepare(String key){
+            String excluded=examples.containsKey(key)?key:null;
+            SportIntelligence.Prepared p=prepared.get(excluded);
+            if(p==null){p=new SportIntelligence.Prepared(excluded,snapshot());prepared.put(excluded,p);}
+            while(prepared.size()>8)prepared.remove(prepared.keySet().iterator().next());
+            return p;
         }
         public Result match(String key, Integer manual, Integer fit, Vector vector) {
             if (manual != null && selectable(manual)) return new Result(manual, Source.MANUAL, Collections.emptyList());
             if (fit != null && selectable(fit) && fit != 0) return new Result(fit, Source.FIT, Collections.emptyList());
             if (vector == null || !usable(vector)) return new Result(null, Source.UNKNOWN, Collections.emptyList());
-            return SportIntelligence.rank(key, vector, snapshot(), rules(vector));
+            return SportIntelligence.rank(vector, prepare(key), rules(vector),SportIntelligence.Mode.HYBRID);
         }
         /** Retained baseline for whole-session evaluation. */
         public Result matchBaseline(String key, Integer manual, Integer fit, Vector vector) {
@@ -172,7 +219,7 @@ public final class SportRecognition {
     private static boolean usable(Vector v) {
         // Duration and heart rate alone are not movement evidence.
         long summaries=Arrays.stream(Feature.values()).filter(f->f.weight>0&&v.get(f)!=null).count();
-        return summaries >= 3 && (v.get(Feature.SPEED_MEDIAN) != null ||
+        return summaries >= 3 && SportIntelligence.signalGroups(v)>=2 && (v.get(Feature.SPEED_MEDIAN) != null ||
             v.get(Feature.STEP_RATE) != null || v.get(Feature.CADENCE) != null ||
             v.get(Feature.MOTION_PERIODICITY) != null);
     }
@@ -200,6 +247,10 @@ public final class SportRecognition {
         Double cadence = v.get(Feature.CADENCE);
         // Deliberately overlapping hypotheses; no fixed confidence/probability claims.
         // Units: speed m/s, step rate steps/min, ascent m/km, cadence rpm.
+        if(v.reliability(Feature.SPEED_MEDIAN)<.5)speed=null;
+        if(v.reliability(Feature.STEP_RATE)<.5)steps=null;
+        if(v.reliability(Feature.CADENCE)<.5)cadence=null;
+        if(v.reliability(Feature.ASCENT_PER_KM)<.5)ascent=null;
         if (speed != null && steps != null && steps >= 45 && steps <= 150 && speed >= .4 && speed <= 2.3) {
             out.add(new Candidate(11,.60,Source.RULE,"walking_speed_and_steps"));
             if (ascent != null && ascent >= 45)
@@ -226,7 +277,7 @@ public final class SportRecognition {
                     out.writeUTF(e.key); out.writeInt(e.sport); out.writeInt(e.vector.size());
                     for (Feature f : Feature.values()) {
                         Double value = e.vector.get(f);
-                        if (value != null) { out.writeUTF(f.name()); out.writeDouble(value); }
+                        if (value != null) { out.writeUTF(f.name()); out.writeDouble(value);out.writeDouble(e.vector.reliability(f)); }
                     }
                 }
             }
@@ -234,23 +285,29 @@ public final class SportRecognition {
         } finally { Files.deleteIfExists(temp); }
     }
     public static void load(Path file, Learner learner) throws IOException {
-        if (Files.size(file) > 1024*1024) throw new IOException("model too large");
+        if (Files.size(file) > 4*1024*1024) throw new IOException("model too large");
         List<Example> next = new ArrayList<>();
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
             if (in.readInt() != 0x504C5352) throw new IOException("unknown model format");
             int version=in.readInt();
-            if(version!=1&&version!=VERSION) throw new IOException("unknown model version");
+            if(version!=1&&version!=2&&version!=VERSION) throw new IOException("unknown model version");
             int n = in.readInt(); if (n < 0 || n > MAX_EXAMPLES) throw new IOException("example count");
+            Set<String> seen=new HashSet<>();
             for (int i=0; i<n; i++) {
                 String key = in.readUTF(); int sport = in.readInt(); int count = in.readInt();
+                if(!seen.add(key))throw new IOException("duplicate activity");
                 if (count < 0 || count > Feature.values().length) throw new IOException("feature count");
                 Vector v = new Vector();
                 for (int j=0; j<count; j++) {
                     Feature f = Feature.valueOf(in.readUTF());
                     if (v.get(f) != null) throw new IOException("duplicate feature");
-                    v.put(f, in.readDouble());
+                    double value=in.readDouble();
+                    if(version>=3)v.put(f,value,in.readDouble());else v.put(f,value);
                 }
-                next.add(new Example(key, sport, v));
+                // V1/V2 low-evidence training entries are not promoted to V3.
+                Example example=new Example(key,sport,v);
+                if(usable(v))next.add(example);
+                else if(version>=3)throw new IOException("insufficient saved evidence");
             }
             if (in.read() != -1) throw new IOException("unexpected trailing data");
             learner.restore(next);

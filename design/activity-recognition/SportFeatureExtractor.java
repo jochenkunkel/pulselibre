@@ -97,33 +97,45 @@ public final class SportFeatureExtractor {
         if(motionTime>=required) out.put(MOTION_PERIODICITY,quantile(motions,.5));
         if(distanceTime>=required) out.put(DISTANCE_PER_MINUTE,distance*60/distanceTime);
         if(energyTime>=required) out.put(ENERGY_PER_MINUTE,energy*60/energyTime);
-        // Eight normalized time bins, separate channel coverage, no filling across gaps.
+        out.setReliability(LOG_DURATION,1);
+        for(SportRecognition.Feature f:new SportRecognition.Feature[]{SPEED_MEDIAN,SPEED_P90,SPEED_IQR,MOVING_FRACTION,STOP_RATE})
+            out.setReliability(f,speedTime/durationSeconds);
+        out.setReliability(STEP_RATE,stepTime/durationSeconds);
+        out.setReliability(STEP_LENGTH,pairedTime/durationSeconds);
+        out.setReliability(ASCENT_PER_KM,ascentTime/durationSeconds);
+        out.setReliability(HR_IQR,hrTime/durationSeconds);out.setReliability(HR_ABOVE_REST,hrTime/durationSeconds);
+        out.setReliability(CADENCE,cadenceTime/durationSeconds);out.setReliability(RESPIRATION,breathTime/durationSeconds);
+        out.setReliability(MOTION_PERIODICITY,motionTime/durationSeconds);
+        out.setReliability(DISTANCE_PER_MINUTE,distanceTime/durationSeconds);
+        out.setReliability(ENERGY_PER_MINUTE,energyTime/durationSeconds);
+        // Eight and sixteen normalized time bins, separate channel coverage, no filling across gaps.
         // Adjacent-bin change is deliberately not calculated through a missing bin.
-        for(int channel=0;channel<3;channel++){
-            double[] sum=new double[8], covered=new double[8];
-            double binWidth=durationSeconds/8;
-            String prefix=channel==0?"SPEED_BIN_":channel==1?"HR_BIN_":"STEP_BIN_";
+        for(int channel=0;channel<3;channel++)for(int count:new int[]{8,16}){
+            double[] sum=new double[count], covered=new double[count];
+            double binWidth=durationSeconds/count;
+            String prefix=(channel==0?"SPEED":channel==1?"HR":"STEP")+(count==8?"_BIN_":"_FINE_");
             for(Window w:windows){
                 double dt=w.endSeconds-w.startSeconds;
-                if(dt>300 || dt>binWidth*2) continue;
+                if(dt>300 || dt>binWidth*(count==8?2:1)) continue;
                 Double value=channel==0?w.speedMps:channel==1?w.heartRate:w.stepDelta;
                 if(channel==0&&!valid(value,100)||channel==1&&(!valid(value,240)||value<1)||
                     channel==2&&!valid(value,dt*5)) continue;
                 double actual=channel==2?value*60/dt:value;
-                for(int b=0;b<8;b++){
+                for(int b=0;b<count;b++){
                     double overlap=Math.max(0,Math.min(w.endSeconds,(b+1)*binWidth)-Math.max(w.startSeconds,b*binWidth));
                     sum[b]+=actual*overlap;covered[b]+=overlap;
                 }
             }
             double changes=0; int pairs=0; Double previous=null;
-            for(int b=0;b<8;b++){
+            for(int b=0;b<count;b++){
                 if(covered[b]<binWidth*.6){previous=null;continue;}
                 double value=sum[b]/covered[b];
-                out.put(SportRecognition.Feature.valueOf(prefix+b),value);
+                out.put(SportRecognition.Feature.valueOf(prefix+b),value,Math.min(1,covered[b]/binWidth));
                 if(previous!=null){changes+=Math.abs(value-previous);pairs++;}
                 previous=value;
             }
-            if(pairs>=3)out.put(channel==0?SPEED_CHANGE:channel==1?HR_CHANGE:STEP_RATE_CHANGE,changes/pairs);
+            if(count==8&&pairs>=3)out.put(channel==0?SPEED_CHANGE:channel==1?HR_CHANGE:STEP_RATE_CHANGE,changes/pairs,
+                Math.min(1,pairs/7.0));
         }
         return out;
     }

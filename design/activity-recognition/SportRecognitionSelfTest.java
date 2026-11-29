@@ -108,6 +108,7 @@ public final class SportRecognitionSelfTest {
         check(ambiguous.assigned==null&&ambiguous.candidates.size()==2,"ambiguity remains advisory");
         check(ambiguous.candidates.get(0).score==ambiguous.candidates.get(1).score,"equal evidence equal scores");
         advancedChecks();
+        version21Checks();
         System.out.println("PASS: "+checks+" checks");
     }
     static Vector temporal(double offset, boolean reversed) {
@@ -187,5 +188,58 @@ public final class SportRecognitionSelfTest {
         check(temporalHits[4]>temporalHits[0]&&temporalHits[4]==n,"hybrid temporal holdout");
         Vector outlier=new Vector().put(LOG_DURATION,20).put(SPEED_MEDIAN,100).put(STEP_RATE,300).put(CADENCE,300).put(HR_ABOVE_REST,200);
         check(SportIntelligence.rank("unknown",outlier,simple.snapshot(),List.of()).candidates.isEmpty(),"forest cannot bypass distance gate");
+    }
+    static void version21Checks() throws Exception {
+        Learner l=new Learner();
+        Vector gpsOnly=new Vector().put(LOG_DURATION,4).put(SPEED_MEDIAN,1.2).put(SPEED_P90,1.6)
+            .put(SPEED_IQR,.2).put(DISTANCE_PER_MINUTE,70);
+        l.confirm("gps",11,gpsOnly);
+        check(l.snapshot().isEmpty(),"GPS derivatives are one signal group");
+        check(l.match("gps",null,null,gpsOnly).decision==Result.Decision.UNKNOWN,"single signal abstains");
+        Vector low=walking(1.3).put(STEP_RATE,100,.3).put(HR_ABOVE_REST,30,.3);
+        check(l.match("low",null,null,low).candidates.isEmpty(),"low coverage cannot satisfy independent groups");
+        Vector a=walking(1.3), b=walking(1.3);
+        for(int i=0;i<3;i++){l.confirm("a-"+i,11,a);l.confirm("b-"+i,17,b);}
+        check(l.match("q",null,null,a).decision==Result.Decision.AMBIGUOUS,"explicit ambiguity");
+        l.remove("b-0");l.remove("b-1");l.remove("b-2");
+        check(l.match("q",null,null,a).decision==Result.Decision.SUGGESTED,"cache invalidated by deletion");
+        l.clear();check(l.match("q",null,null,indoor(50)).decision==Result.Decision.UNKNOWN,"cache invalidated by reset");
+        Learner balanced=new Learner();
+        for(int i=0;i<3;i++)balanced.confirm("rare-"+i,5,indoor(50));
+        for(int i=0;i<MAX_EXAMPLES+5;i++)balanced.confirm("common-"+i,11,walking(1.3));
+        check(balanced.snapshot().stream().filter(e->e.sport==5).count()==3,"rare class retained under frequent additions");
+        check(balanced.snapshot().size()==MAX_EXAMPLES,"balanced global bound");
+        Vector weak=walking(1.3).put(SPEED_MEDIAN,1.3,.51).put(STEP_RATE,100,.51)
+            .put(HR_ABOVE_REST,30,.51).put(MOVING_FRACTION,.9,.51);
+        balanced.confirm("weak",11,weak);
+        check(balanced.snapshot().stream().noneMatch(e->e.key.equals("weak")),"weak reference evicted before better coverage");
+        Learner styles=new Learner();
+        Vector near=distinct(2,0), far=distinct(11,0);
+        for(int i=0;i<3;i++){styles.confirm("fast-"+i,2,near);styles.confirm("slow-"+i,2,far);}
+        check(top(styles.match("new",null,null,near))==2,"fast subprofile");
+        check(styles.match("new",null,null,far).candidates.stream().anyMatch(c->c.sport==2),"slow subprofile retained");
+        List<SportFeatureExtractor.Window> fine=new java.util.ArrayList<>();
+        for(int i=0;i<16;i++)fine.add(new SportFeatureExtractor.Window(i*30,(i+1)*30,1.3,50.0,39.0,
+            null,i%2==0?90.0:150.0,null,null,null,null));
+        Vector full=SportFeatureExtractor.extract(480,70.0,fine);
+        check(full.get(HR_FINE_0)==90&&full.get(HR_FINE_1)==150,"fine profile exposes intra-coarse variation");
+        check(full.get(HR_BIN_0)==120,"coarse profile averages fine variation");
+        check(full.reliability(HR_FINE_0)==1,"observed coverage retained");
+        fine.remove(1);
+        Vector partial=SportFeatureExtractor.extract(480,70.0,fine);
+        check(partial.get(HR_FINE_1)==null,"fine gap stays missing");
+        check(partial.reliability(HR_IQR)<1,"summary coverage reflects gap");
+        Path dir=Files.createTempDirectory("sport-v3-test");
+        try{
+            Path file=dir.resolve("v3.bin");
+            Learner saved=new Learner();saved.confirm("full",11,full);save(file,saved);
+            Learner restored=new Learner();load(file,restored);
+            check(restored.snapshot().get(0).vector.get(HR_FINE_1)==150,"V3 fine persistence");
+            check(restored.snapshot().get(0).vector.reliability(HR_FINE_1)==1,"V3 reliability persistence");
+        }finally{Files.deleteIfExists(dir.resolve("v3.bin"));Files.deleteIfExists(dir);}
+        long start=System.nanoTime();balanced.match("benchmark",null,null,walking(1.3));long cold=System.nanoTime()-start;
+        start=System.nanoTime();for(int i=0;i<10;i++)balanced.match("benchmark",null,null,walking(1.3));
+        double warm=(System.nanoTime()-start)/10e6;
+        System.out.printf(java.util.Locale.ROOT,"512-reference local timing: cold %.2f ms; warm mean %.2f ms%n",cold/1e6,warm);
     }
 }
