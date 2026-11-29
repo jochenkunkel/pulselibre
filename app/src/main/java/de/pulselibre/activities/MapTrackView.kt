@@ -45,7 +45,8 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>) : 
         map.getMapAsync { m ->
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
-            m.setStyle(Style.Builder().fromUri(if (palette.dark) STYLE_DARK else STYLE_LIGHT)) { style -> addTrack(m, style) }
+            if (mapReleased) return@getMapAsync
+            m.setStyle(Style.Builder().fromUri(if (palette.dark) STYLE_DARK else STYLE_LIGHT)) { style -> if (!mapReleased) addTrack(m, style) }
         }
         map.onStart(); map.onResume()
     }
@@ -87,16 +88,26 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>) : 
         m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (28 * density).toInt()))
     }
 
+    private var released = false
+
     private fun showFallback() {
-        if (fallbackShown) return
+        if (fallbackShown || released) return
         fallbackShown = true
+        releaseMap() // #803/4: a failed map is shut down like a closed one
         removeAllViews()
         addView(TrackView(context, points), LayoutParams(-1, -1))
     }
 
     /** Stops rendering and network use when the entry is closed or the list is rebuilt. */
     fun release() {
-        if (fallbackShown) return
+        releaseMap()
+        released = true
+    }
+
+    private var mapReleased = false
+    private fun releaseMap() {
+        if (mapReleased) return
+        mapReleased = true
         try { map.onPause(); map.onStop(); map.onDestroy() } catch (_: Exception) {}
     }
 

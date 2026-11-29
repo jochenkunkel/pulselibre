@@ -364,6 +364,8 @@ object PersonalSettings {
                 }
                 AutoStartRecording.save(context, autoStart.isChecked)
                 de.pulselibre.positiontracking.PositionTracking.setEnabled(context, gpsTrack.isChecked)
+                // #803/1: switching off ends a running track at once
+                if (!gpsTrack.isChecked) PositionTrackFollow.follow(context, false)
                 ActivityDetectionPreference.save(context, ActivityDetectionSettings(
                     restBelowStepsPerMinute = restSteps.text.toString().toInt(),
                     sportAboveStepsPerMinute = sportSteps.text.toString().toInt(),

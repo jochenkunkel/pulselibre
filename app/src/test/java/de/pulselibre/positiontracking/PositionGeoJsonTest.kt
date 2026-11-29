@@ -56,4 +56,11 @@ class PositionGeoJsonTest {
         assertEquals(80.0, PositionGeoJson.nearest(listOf(0L to 80.0, 50_000L to 90.0), 9_000L)!!, 0.0)
         assertEquals(90.0, PositionGeoJson.nearest(listOf(0L to 80.0, 50_000L to 90.0), 45_000L)!!, 0.0)
     }
+
+    @Test fun jumpsAndUnknownAccuracyAddNoDistance() {
+        // #803/5: a 10 km jump within 5 s and points without accuracy do not count as walked distance
+        val pts = listOf(PositionPoint(1_000L, 10.0, 20.0, 5f, "gps"), PositionPoint(6_000L, 10.09, 20.0, 5f, "gps"),
+            PositionPoint(11_000L, 10.0905, 20.0), PositionPoint(16_000L, 10.091, 20.0))
+        assertEquals(0.0, PositionTrackSummary.of(pts, emptyList()).distanceMeters, 0.001)
+    }
 }

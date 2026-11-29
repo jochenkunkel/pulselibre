@@ -75,4 +75,10 @@ class ActivityCatalogTest {
         assertEquals(ActivityType.OTHER, FitSportType.of(10))  // training: not guessed as a specific sport
         assertNull(FitSportType.of(null)); assertNull(FitSportType.of(0))
     }
+
+    @Test fun unknownAccuracyIsNotPrecise() {
+        // #803/5: points without accuracy are kept as raw data but never count as precise for speed/colour
+        val noAcc = (0 until 30).map { i -> PositionPoint(1_000L + i * 5_000, 47.0 + i * 6.0 / 111_195.0, 9.0) }
+        assertTrue(TrackSpeeds.segments(noAcc).isEmpty())
+    }
 }

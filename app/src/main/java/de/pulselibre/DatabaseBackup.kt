@@ -27,7 +27,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
-private const val BACKUP_VERSION = 12
+private const val BACKUP_VERSION = 13
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
  * lines; real data (all FIT field generations, original files) passed it, every backup failed and left a 0-byte file.
@@ -91,6 +91,8 @@ private val BACKUP_V11_ENTRIES = BACKUP_V10_ENTRIES + setOf(
 )
 /** v12: personal configuration (profile, theme, language, activity detection, auto-start, dashboard layout). */
 private val BACKUP_V12_ENTRIES = BACKUP_V11_ENTRIES + AppSettingsBackup.ENTRY
+/** v13: position tracks (#144/#792). */
+private val BACKUP_V13_ENTRIES = BACKUP_V12_ENTRIES + de.pulselibre.positiontracking.PositionTrackBackup.ENTRY
 
 data class DatabaseBackupReport(
     val createdAt: String,
@@ -210,7 +212,8 @@ object DatabaseBackup {
                 9 -> BACKUP_V9_ENTRIES
                 10 -> BACKUP_V10_ENTRIES
                 11 -> BACKUP_V11_ENTRIES
-                BACKUP_VERSION -> BACKUP_V12_ENTRIES
+                12 -> BACKUP_V12_ENTRIES
+                BACKUP_VERSION -> BACKUP_V13_ENTRIES
                 else -> throw IllegalArgumentException("Backup-Version wird nicht unterstützt")
             }
             require(extracted.keys == dataEntries + MANIFEST_ENTRY) {
@@ -237,6 +240,9 @@ object DatabaseBackup {
             progress.update(BackupProgress.Phase.REFERENCES, 0, 1)
             if (version >= 12) {
                 File(directory, AppSettingsBackup.ENTRY).useLines { AppSettingsBackup.validateAll(it) }
+            }
+            if (version >= 13) {
+                File(directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY).useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) }
             }
             if (version >= 9) {
                 File(directory, DownloadedFileArchive.BACKUP_ENTRY).useLines { lines ->
@@ -341,6 +347,11 @@ object DatabaseBackup {
                 progress.update(BackupProgress.Phase.SETTINGS, 0, 0)
                 val settings = File(plan.directory, AppSettingsBackup.ENTRY).useLines { AppSettingsBackup.validateAll(it) }
                 AppSettingsBackup.restore(context, settings)
+            }
+            if (plan.version >= 13) {
+                val tracks = File(plan.directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY)
+                    .useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) }
+                de.pulselibre.positiontracking.PositionTrackBackup.restore(context, tracks)
             }
         } finally { TrendCache.invalidate() } // A6-33
     }
@@ -553,7 +564,7 @@ object DatabaseBackup {
     private fun writeArchive(context: Context, target: File, progress: BackupProgress): DatabaseBackupReport {
         val now = Instant.now().toString()
         val metadata = JSONObject()
-        val entriesTotal = BACKUP_V12_ENTRIES.size
+        val entriesTotal = BACKUP_V13_ENTRIES.size
         var eventCount = 0L
         var readingCount = 0L
         var cursorCount = 0L
@@ -998,6 +1009,10 @@ object DatabaseBackup {
                     val settings = writeJsonLines(zip, AppSettingsBackup.ENTRY) { emit -> AppSettingsBackup.export(context, emit) }
                     metadata.put(AppSettingsBackup.ENTRY, entryMetadata(settings))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
+                    val tracks = writeJsonLines(zip, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY) { emit ->
+                        de.pulselibre.positiontracking.PositionTrackBackup.export(context, emit) }
+                    metadata.put(de.pulselibre.positiontracking.PositionTrackBackup.ENTRY, entryMetadata(tracks))
+                    progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
                     require(
                         events.bytes + readings.bytes + cursors.bytes + sources.bytes + provenance.bytes +
                             canonicalReadings.bytes + canonicalCursors.bytes + canonicalSources.bytes +
@@ -1006,7 +1021,7 @@ object DatabaseBackup {
                             generations.bytes + generationObservations.bytes + activeGenerations.bytes +
                             generationFields.bytes + reviewCandidates.bytes + legacyReviewCandidates.bytes +
                             liveMetadata.bytes + originalFiles.bytes + importRuns.bytes +
-                            importErrors.bytes + statusEvents.bytes + settings.bytes <= MAX_UNCOMPRESSED_BYTES
+                            importErrors.bytes + statusEvents.bytes + settings.bytes + tracks.bytes <= MAX_UNCOMPRESSED_BYTES
                     ) {
                         "Lokale Datenbank ist zu groß für ein Backup"
                     }
@@ -1064,7 +1079,7 @@ object DatabaseBackup {
         .put("sha256", value.sha256)
 
     private fun extractArchive(source: InputStream, directory: File): Map<String, File> {
-        val allowed = BACKUP_V12_ENTRIES + MANIFEST_ENTRY
+        val allowed = BACKUP_V13_ENTRIES + MANIFEST_ENTRY
         val files = linkedMapOf<String, File>()
         var totalBytes = 0L
         ZipInputStream(BufferedInputStream(source)).use { zip ->
@@ -1163,6 +1178,7 @@ object DatabaseBackup {
                     LIVE_DEVICE_METADATA_ENTRY -> parseLiveDeviceMetadata(line)
                     IMPORT_RUNS_ENTRY, IMPORT_ERRORS_ENTRY, OBSERVATION_STATUS_EVENTS_ENTRY -> JSONObject(line)
                     AppSettingsBackup.ENTRY -> AppSettingsBackup.parse(line)
+                    de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
                     DownloadedFileArchive.BACKUP_ENTRY -> DownloadedFileArchive.parse(line)
                 }
                 count++

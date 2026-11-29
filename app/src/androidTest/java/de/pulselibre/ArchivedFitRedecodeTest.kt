@@ -58,6 +58,37 @@ class ArchivedFitRedecodeTest {
         return file
     }
 
+    /** #144: only the active generation stays; a superseded one goes with its fields and observations. */
+    @Test fun supersededGenerationIsPrunedActiveOneStays() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "fit-prune-").toFile()
+        val context = isolated(base, root)
+        val fit = syntheticMonitoringFit()
+        val sha = DownloadedFileArchive.sha256(fit)
+        val fitRoot = File(root, "verified_fit")
+        try {
+            CirqaDatabase(context).use { database ->
+                CirqaVerifiedFitStore(fitRoot).saveVerified(fit)
+                CirqaFitBackfill(fitRoot, database).run()
+                val first = database.readableDatabase.rawQuery("SELECT generation_id FROM fit_active_generations WHERE source_sha256 = ?",
+                    arrayOf(sha)).use { assertTrue(it.moveToFirst()); it.getString(0) }
+                val decoded = requireNotNull(FitHistoricalObservations.decode(fit))
+                val second = database.storeFitDecoderReplay(sourceSha256 = sha, decoderVersion = "99",
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION, replayedAtEpochMillis = 1L,
+                    observations = decoded.observations.filter { it.quality == FitHistoricalObservations.Quality.PROFILE_VALID && it.timestampEpochMillis != null },
+                    deviceKey = "cirqa-fit", decodedFields = decoded.decodedFields)
+                database.activateFitDecoderGeneration(sha, second)
+                fun count(sql: String, id: String) = database.readableDatabase.rawQuery(sql, arrayOf(id)).use { it.moveToFirst(); it.getLong(0) }
+                val activeObs = count("SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id = ?", second)
+                assertEquals(1, database.pruneSupersededFitGenerations())
+                assertEquals(0L, count("SELECT COUNT(*) FROM fit_decoder_generations WHERE generation_id = ?", first))
+                assertEquals(0L, count("SELECT COUNT(*) FROM fit_generation_fields WHERE generation_id = ?", first))
+                assertEquals(activeObs, count("SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id = ?", second))
+                assertEquals(0, database.pruneSupersededFitGenerations())
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun staleActiveGenerationIsReplayedAndActivatedFromArchivedOriginal() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "archived-fit-redecode-").toFile()
