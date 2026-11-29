@@ -273,17 +273,18 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     private fun share(item: Loaded, summary: PositionTrackSummary?, durationS: Long?) {
         val e = item.entry
         val zone = ZoneId.systemDefault()
-        val date = DateTimeFormatter.ofPattern("EE dd.MM.yyyy · HH:mm").withZone(zone).format(Instant.ofEpochMilli(e.startMs))
+        // #811: activity start in the phone's locale, not the export time
+        val date = DateTimeFormatter.ofPattern("EE dd.MM.yyyy · HH:mm", resources.configuration.locales[0]).withZone(zone).format(Instant.ofEpochMilli(e.startMs))
+        val distance = summary?.takeIf { it.distanceMeters > 0 && item.points.size >= 2 }?.let { "%.2f km".format(it.distanceMeters / 1000) }
+        // five values in the fixed order of #811; a missing value drops its group (no zero placeholders)
         val tiles = listOfNotNull(
             durationS?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_duration), duration(it)) },
-            summary?.takeIf { it.distanceMeters > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_distance), "%.2f km".format(it.distanceMeters / 1000),
-                item.elevation?.let { el -> "+${el.ascentM} m" to "−${el.descentM} m" }) },
             summary?.averageSpeedMps?.takeIf { it > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_speed), "%.1f km/h".format(it * 3.6)) },
             e.band?.avgHeartRate?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_hr_avg), "${it.toInt()} bpm") },
             e.band?.maxHeartRate?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_hr_max), "${it.toInt()} bpm") },
             e.band?.calories?.takeIf { it > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_kcal), "${it.toInt()} kcal") })
         val failed = { android.widget.Toast.makeText(context, R.string.act_share_failed, android.widget.Toast.LENGTH_LONG).show() }
-        // owner 29.11.: the display name from Config goes into the image; the place (if switched on) into the title
+        // owner 29.11.: the display name from Config goes into the image (none = no name); the place (if on) into the title
         val name = context.getSharedPreferences(de.pulselibre.SpO2DisplaySettings.STORE, android.content.Context.MODE_PRIVATE)
             .getString("display_name", null)?.trim()?.takeIf { it.isNotEmpty() }
         val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -291,8 +292,12 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             val place = PlaceNameLookup.resolve(context.applicationContext, e.key, item.points)
             main.post {
                 try {
-                    ActivityShareImage.share(context, ActivityShareImage.Content(PlaceNameLookup.title(context, typeText(item), place),
-                        if (name != null) "$name · $date" else date, tiles, item.points), palette.dark, failed)
+                    ActivityShareImage.share(context, ActivityShareImage.Content(
+                        title = PlaceNameLookup.title(context, typeText(item), place), owner = name, date = date,
+                        distance = distance, heroFallback = if (distance == null) durationS?.let { duration(it) } else null,
+                        elevation = item.elevation?.let { el -> "+${el.ascentM} m" to "−${el.descentM} m" },
+                        tiles = if (distance == null) tiles.drop(if (durationS != null) 1 else 0) else tiles,
+                        points = item.points, pace = item.pace, height = item.elevation), failed)
                 } catch (_: Exception) { failed() }
             }
         }.start()
