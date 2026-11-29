@@ -68,6 +68,45 @@ public final class SportRecognitionSelfTest {
         try { SportFeatureExtractor.extract(120,70.0,Arrays.asList(windows.get(0),windows.get(0)));
             throw new AssertionError("overlap accepted"); } catch(IllegalArgumentException expected) {}
         check(true,"overlap rejection");
+        for(int id:FIT_IDS) {
+            check(policy(id)!=null,"policy "+id);
+            if(selectable(id)) {
+                check(l.match("x",id,null,null).assigned==id,"manual catalog "+id);
+                if(id!=0) check(l.match("x",null,id,null).assigned==id,"FIT catalog "+id);
+            }
+        }
+        check(l.match("x",null,999,null).assigned==null,"future code not guessed");
+        Learner bounded=new Learner();
+        for(int i=0;i<MAX_EXAMPLES+3;i++) bounded.confirm("example-"+i,11,walking(1.3));
+        check(bounded.snapshot().size()==MAX_EXAMPLES,"bounded model");
+        check(bounded.snapshot().stream().noneMatch(e->e.key.equals("example-0")),"oldest example evicted");
+        Vector mutable=walking(1.3);
+        bounded.confirm("mutable",11,mutable);
+        mutable.put(SPEED_MEDIAN,99);
+        check(bounded.snapshot().stream().filter(e->e.key.equals("mutable")).findFirst().orElseThrow()
+            .vector.get(SPEED_MEDIAN)==1.3,"training copy isolation");
+        try { bounded.restore(Arrays.asList(bounded.snapshot().get(0),bounded.snapshot().get(0)));
+              throw new AssertionError("duplicate restore accepted"); } catch(IllegalArgumentException expected) {}
+        check(bounded.snapshot().size()==MAX_EXAMPLES,"failed restore preserves model");
+        Vector invalid=SportFeatureExtractor.extract(60,70.0,List.of(
+            new SportFeatureExtractor.Window(0,60,Double.NaN,-1.0,null,null,255.0,null,null,null,null)));
+        check(invalid.size()==1,"invalid features excluded");
+        Vector justZero=SportFeatureExtractor.extract(60,70.0,List.of(
+            new SportFeatureExtractor.Window(0,60,0.0,0.0,0.0,null,80.0,null,null,null,null)));
+        check(justZero.get(STEP_RATE)==0.0 && justZero.get(SPEED_MEDIAN)==0.0,"valid zero preserved");
+        check(new Learner().match("zero",null,null,justZero).candidates.isEmpty(),"stationary no rule");
+        Vector gap=SportFeatureExtractor.extract(180,70.0,List.of(
+            new SportFeatureExtractor.Window(0,60,1.3,null,null,null,null,null,null,null,null),
+            new SportFeatureExtractor.Window(120,180,0.0,null,null,null,null,null,null,null,null)));
+        check(gap.get(STOP_RATE)==0.0,"gap not counted as stop");
+        Learner competing=new Learner();
+        for(int i=0;i<3;i++) {
+            competing.confirm("cycling-"+i,2,indoor(50+i));
+            competing.confirm("gym-"+i,4,indoor(50+i));
+        }
+        Result ambiguous=competing.match("new",null,null,indoor(51));
+        check(ambiguous.assigned==null&&ambiguous.candidates.size()==2,"ambiguity remains advisory");
+        check(ambiguous.candidates.get(0).score==ambiguous.candidates.get(1).score,"equal evidence equal scores");
         System.out.println("PASS: "+checks+" checks");
     }
 }

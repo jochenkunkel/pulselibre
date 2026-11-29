@@ -2,7 +2,7 @@
 
 Status: integration candidate, isolated from the Android production code. No change to the active test build, database, BLE or GPS capture. Do not merge before the owner's ongoing test acceptance.
 
-This is a dependency-free Java 17 module callable directly from Kotlin. It uses a transparent rules + personal nearest-neighbour approach, not a cloud service or a fake calibrated probability. The official FIT sport IDs (profile 21.222.0) are supported as an identity catalog; sub_sport is intentionally deferred.
+This is a dependency-free Java 21 standalone module callable directly from Kotlin. The default self-test build generates Java 21 class files (major 65). The Android integration must retain compatibility with the current application targets (Java 17 class files, major 61) until the separate application-wide bytecode experiment has been accepted. The core source intentionally supports both. It uses a transparent rules + personal nearest-neighbour approach, not a cloud service or a fake calibrated probability. The official FIT sport IDs (profile 21.222.0) are supported as an identity catalog; sub_sport is intentionally deferred.
 
 ## Flow
 
@@ -30,7 +30,20 @@ flowchart TD
 - SportRecognition.java: catalog, per-ID eligibility policy, rule suggestions, nearest-three masked feature distance, confirm/relabel/delete/reset, bounded model persistence.
 - SportFeatureExtractor.java: activity windows to sparse feature vector. Uses actual interval coverage; speed quantiles are time weighted, step increments are summed only over observed coverage. Missing values stay missing.
 - SportRecognitionSelfTest.java: synthetic regression checks.
-- RunSelfTest.java: standalone compiler/test harness; run from repository root with a JDK 17+ using `java design/activity-recognition/RunSelfTest.java design/activity-recognition`. It compiles in a temporary directory, not an Android build.
+- RunSelfTest.java: standalone compiler/test harness; run from repository root with JDK 21+ using `java design/activity-recognition/RunSelfTest.java design/activity-recognition 21` (default target 21) and repeat with target `17` for Android compatibility. It checks each generated class-file major version and compiles in a temporary directory, not an Android build.
+
+## Verification (JDK 21)
+
+Both standalone targets were compiled and executed on OpenJDK 21.0.13.1:
+
+| Target | Class-file major | Checks |
+|---|---:|---:|
+| 21 | 65 | 280 passed |
+| 17 compatibility | 61 | 280 passed |
+
+The target 17 run used source/target 17 on JDK 21, not a separate JDK 17 runtime; the Android build and real-device validation remain pending. The local compiler lacks the release-17 platform signature archive, so the compatibility test does not assert an API-level restriction. Core code uses no Java 21-only APIs.
+
+Expanded coverage includes every FIT sport ID and policy, explicit/manual precedence, ambiguous candidate ranking, missing/invalid/zero values, gap handling, bounded training memory, immutable input snapshots, duplicate restore rejection, persistence and relabel/delete/reset. No measured real-world classification accuracy is claimed.
 
 ## Integration contract
 
