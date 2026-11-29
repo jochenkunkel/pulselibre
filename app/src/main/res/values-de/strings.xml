@@ -1216,4 +1216,8 @@
     <string name="pos_bg_title">Spur ohne App-Öffnen</string>
     <string name="pos_bg_message">Meldet das Band eine Aktivität, startet PulsLibre die Positionsspur von selbst. Android erlaubt das nur mit dem Standortzugriff „Immer erlauben“. Die Positionen bleiben auf diesem Handy und werden nur aufgezeichnet, solange eine Bandaktivität läuft.</string>
     <string name="pos_bg_ok">Weiter</string>
+    <string name="pos_bg_hint_missing">Standortzugriff „Immer erlauben“ fehlt – ohne ihn wird bei geschlossener App keine Spur aufgezeichnet.</string>
+    <string name="pos_bg_hint_ok">Standortzugriff „Immer erlauben“ ist erteilt.</string>
+    <string name="pos_bg_setup">Standort „Immer erlauben“ einrichten</string>
+    <string name="pos_bg_settings_toast">Berechtigungen → Standort → „Immer erlauben“</string>
 </resources>

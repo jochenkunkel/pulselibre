@@ -1216,4 +1216,8 @@
     <string name="pos_bg_title">Track without opening the app</string>
     <string name="pos_bg_message">When the band reports an activity, PulsLibre starts the position track by itself. Android allows this only with location access "Allow all the time". Positions stay on this phone and are recorded only while a band activity runs.</string>
     <string name="pos_bg_ok">Continue</string>
+    <string name="pos_bg_hint_missing">Location access "Allow all the time" is missing – without it no track is recorded while the app is closed.</string>
+    <string name="pos_bg_hint_ok">Location access "Allow all the time" is granted.</string>
+    <string name="pos_bg_setup">Set up location "Allow all the time"</string>
+    <string name="pos_bg_settings_toast">Permissions → Location → "Allow all the time"</string>
 </resources>

@@ -1224,4 +1224,8 @@
     <string name="pos_bg_title">Trace sans ouvrir l’app</string>
     <string name="pos_bg_message">Quand le bracelet signale une activité, PulsLibre démarre la trace de position tout seul. Android ne le permet qu’avec l’accès à la position « Toujours autoriser ». Les positions restent sur ce téléphone et ne sont enregistrées que pendant une activité du bracelet.</string>
     <string name="pos_bg_ok">Continuer</string>
+    <string name="pos_bg_hint_missing">L’accès à la position « Toujours autoriser » manque – sans lui, aucune trace n’est enregistrée app fermée.</string>
+    <string name="pos_bg_hint_ok">L’accès à la position « Toujours autoriser » est accordé.</string>
+    <string name="pos_bg_setup">Configurer la position « Toujours autoriser »</string>
+    <string name="pos_bg_settings_toast">Autorisations → Position → « Toujours autoriser »</string>
 </resources>
