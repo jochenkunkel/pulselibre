@@ -1222,4 +1222,14 @@
     <string name="pos_bg_settings_toast">Berechtigungen → Standort → „Immer erlauben“</string>
     <string name="wear_no_pulse_hint">Band vermutlich nicht getragen – seit %1$d:%2$02d min kein Puls (vermutet)</string>
     <string name="logo_open_activity">Laufende Aktivität öffnen</string>
+    <string name="act_share">Teilen</string>
+    <string name="act_delete">Löschen</string>
+    <string name="act_share_footer">Aufgezeichnet mit PulsLibre – lokal, privat, ohne Cloud</string>
+    <string name="act_share_duration">Dauer %1$s</string>
+    <string name="act_share_distance">Strecke %1$.2f km</string>
+    <string name="act_share_failed">Bild konnte nicht erstellt werden.</string>
+    <string name="act_delete_title">Aktivität löschen?</string>
+    <string name="act_delete_message_band">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht, die Aktivität verschwindet aus dieser Liste. Die Gesundheitswerte des Bandes (Puls, Kalorien, FIT-Datei) bleiben gespeichert.</string>
+    <string name="act_delete_message_track">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht. Das lässt sich nicht rückgängig machen.</string>
+    <string name="act_delete_running">Diese Spur wird noch aufgezeichnet. Bitte zuerst die Aktivität beenden.</string>
 </resources>

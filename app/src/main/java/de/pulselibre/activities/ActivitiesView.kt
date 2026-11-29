@@ -58,7 +58,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val sessions = CirqaDatabase(context).use { db -> readBandSessions(db.readableDatabase) }
         PositionTrackStore(context).use { store ->
             val tracks = store.sessions()
-            return ActivityCatalog.merge(sessions, tracks, System.currentTimeMillis()).map { e ->
+            return ActivityCatalog.merge(sessions, tracks, System.currentTimeMillis())
+                .filterNot { ActivityHiddenStore.isHidden(context, it.key) }.map { e ->
                 val pts = e.track?.let { store.points(it.id) }.orEmpty()
                 Loaded(e, pts, ActivityTypeSuggestion.suggest(pts))
             }
@@ -114,7 +115,12 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             header.text = "${if (open) "−" else "+"}" + header.text.substring(1)
         }
         if (e.key in expanded) fillDetails(details, item, summary)
-        box.addView(header); box.addView(details)
+        // #792: share and delete sit in the row itself, visible collapsed and expanded
+        val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        row.addView(header, LayoutParams(0, -2, 1f))
+        row.addView(actionText(context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
+        row.addView(actionText(context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
+        box.addView(row); box.addView(details)
         return box
     }
 
@@ -155,6 +161,54 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
+    }
+
+    private fun actionText(label: String, color: Int, onClick: () -> Unit) = TextView(context).apply {
+        text = label; textSize = 13f; setTextColor(color); setTypeface(null, Typeface.BOLD)
+        gravity = android.view.Gravity.CENTER; minHeight = dp(48); minWidth = dp(48); setPadding(dp(8), 0, dp(8), 0)
+        isFocusable = true; isClickable = true
+        background = android.util.TypedValue().let { tv ->
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+            androidx.core.content.ContextCompat.getDrawable(context, tv.resourceId)
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun share(item: Loaded, summary: PositionTrackSummary?, durationS: Long?) {
+        val e = item.entry
+        val zone = ZoneId.systemDefault()
+        val date = DateTimeFormatter.ofPattern("EEEE, dd.MM.yyyy, HH:mm").withZone(zone).format(Instant.ofEpochMilli(e.startMs))
+        val facts = listOfNotNull(
+            durationS?.let { context.getString(R.string.act_share_duration, duration(it)) },
+            summary?.takeIf { it.distanceMeters > 0 }?.let { context.getString(R.string.act_share_distance, it.distanceMeters / 1000) },
+            summary?.averageSpeedMps?.takeIf { it > 0 }?.let { context.getString(R.string.act_speed, it * 3.6) },
+            e.band?.let { b -> if (b.avgHeartRate != null && b.maxHeartRate != null) context.getString(R.string.act_hr, b.avgHeartRate.toInt(), b.maxHeartRate.toInt()) else null },
+            e.band?.calories?.takeIf { it > 0 }?.let { context.getString(R.string.act_kcal, it.toInt()) })
+        try {
+            ActivityShareImage.share(context, ActivityShareImage.Content(typeText(item), date, facts, item.points))
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(context, R.string.act_share_failed, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** #792: deletes the phone track and the user's type; band health values stay stored, the entry is only hidden. */
+    private fun confirmDelete(item: Loaded) {
+        val e = item.entry
+        if (e.track != null && e.track.endMs == null) {
+            android.widget.Toast.makeText(context, R.string.act_delete_running, android.widget.Toast.LENGTH_LONG).show(); return
+        }
+        AlertDialog.Builder(context)
+            .setTitle(R.string.act_delete_title)
+            .setMessage(if (e.band != null) R.string.act_delete_message_band else R.string.act_delete_message_track)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.act_delete) { _, _ ->
+                Thread {
+                    try { e.track?.let { t -> PositionTrackStore(context).use { it.deleteSession(t.id) } } } catch (_: Exception) {}
+                    ActivityTypeStore.remove(context, e.key, *listOfNotNull(e.track?.let { "gps:${it.startMs}" }).toTypedArray())
+                    ActivityHiddenStore.hide(context, e.key)
+                    main.post { expanded.remove(e.key); maps.remove(e.key)?.release(); refresh() }
+                }.start()
+            }.show()
     }
 
     /** Called when the tab is left: no map keeps rendering or loading tiles in the background. */

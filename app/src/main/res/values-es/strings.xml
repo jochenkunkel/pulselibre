@@ -1230,4 +1230,14 @@
     <string name="pos_bg_settings_toast">Permisos → Ubicación → «Permitir siempre»</string>
     <string name="wear_no_pulse_hint">Pulsera probablemente no puesta – sin pulso desde hace %1$d:%2$02d min (supuesto)</string>
     <string name="logo_open_activity">Abrir la actividad en curso</string>
+    <string name="act_share">Compartir</string>
+    <string name="act_delete">Eliminar</string>
+    <string name="act_share_footer">Grabado con PulsLibre – local, privado, sin nube</string>
+    <string name="act_share_duration">Duración %1$s</string>
+    <string name="act_share_distance">Distancia %1$.2f km</string>
+    <string name="act_share_failed">No se pudo crear la imagen.</string>
+    <string name="act_delete_title">¿Eliminar actividad?</string>
+    <string name="act_delete_message_band">Se eliminan la ruta GPS del móvil y el tipo elegido, y la actividad desaparece de esta lista. Los valores de salud de la pulsera (pulso, calorías, archivo FIT) se conservan.</string>
+    <string name="act_delete_message_track">Se eliminan la ruta GPS del móvil y el tipo elegido. No se puede deshacer.</string>
+    <string name="act_delete_running">Esta ruta todavía se está grabando. Finaliza primero la actividad.</string>
 </resources>
