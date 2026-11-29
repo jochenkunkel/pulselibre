@@ -1264,6 +1264,16 @@ class MainActivity : AppCompatActivity() {
      * with the app closed. Android gives such a service location only with "Allow all the time", so ask once, with an
      * explanation, when the track is switched on. A refusal is respected; the track then starts on the next app open.
      */
+    /** #791: from the settings dialog – ask again; if Android no longer shows the prompt, open the app's permission page. */
+    fun askBackgroundLocationAgain() {
+        if (!hasLocationPermission()) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 13)
+            return
+        }
+        getSharedPreferences("position_tracking", MODE_PRIVATE).edit().putBoolean("bg_location_asked", false).apply()
+        maybeAskBackgroundLocation()
+    }
+
     private fun maybeAskBackgroundLocation() {
         if (Build.VERSION.SDK_INT < 29 || !de.pulselibre.positiontracking.PositionTracking.isEnabled(this) || !hasLocationPermission()) return
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED) return
@@ -1487,6 +1497,14 @@ class MainActivity : AppCompatActivity() {
             if (any) { syncPositionTrackWithBand(); maybeAskBackgroundLocation() }
             else if (!any) android.widget.Toast.makeText(this, getString(R.string.pos_permission_denied), android.widget.Toast.LENGTH_LONG).show()
             refreshPositionTrack?.invoke()
+        }
+        if (requestCode == 14 && grantResults.none { it == PackageManager.PERMISSION_GRANTED } &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
+            // Android stopped showing the prompt: the choice is only possible on the app's permission page
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+                android.widget.Toast.makeText(this, getString(R.string.pos_bg_settings_toast), android.widget.Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {}
         }
         if (requestCode == 11) {
             val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
