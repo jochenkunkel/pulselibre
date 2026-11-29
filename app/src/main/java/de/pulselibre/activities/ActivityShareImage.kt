@@ -271,7 +271,9 @@ object ActivityShareImage {
         if (samples.size < 2) return
         val xs = samples.map { it.x }; val ys = samples.map(y)
         val x0 = xs.min(); val x1 = max(xs.max(), x0 + 1e-6)
-        val sorted = ys.sorted(); var lo = sorted[(sorted.size * 0.02).toInt()]; var hi = sorted[(sorted.size * 0.98).toInt().coerceAtMost(sorted.size - 1)]
+        val moving = samples.indices.filterNot { samples[it].stopped }.map { ys[it] }.sorted().ifEmpty { ys.sorted() }
+        var lo = if (samples.any { it.stopped }) 0.0 else moving[(moving.size * 0.02).toInt()]
+        var hi = moving[(moving.size * 0.98).toInt().coerceAtMost(moving.size - 1)]
         if (hi - lo < 1) { hi += 1; lo -= 1 }
         fun px(v: Double) = plot.left + ((v - x0) / (x1 - x0) * plot.width()).toFloat()
         fun py(v: Double) = plot.bottom - ((v.coerceIn(lo, hi) - lo) / (hi - lo) * plot.height()).toFloat()
@@ -282,9 +284,12 @@ object ActivityShareImage {
         samples.indices.groupBy { samples[it].run }.values.forEach { idx ->
             if (idx.size < 2) return@forEach
             val line = Path(); val area = Path()
+            // owner 29.11.: standing still is a straight line on zero – moving and standing pieces are not joined
             idx.forEachIndexed { k, i ->
                 val px = px(xs[i]); val py = py(ys[i])
-                if (k == 0) { line.moveTo(px, py); area.moveTo(px, plot.bottom); area.lineTo(px, py) } else { line.lineTo(px, py); area.lineTo(px, py) }
+                val jump = k > 0 && samples[idx[k - 1]].stopped != samples[i].stopped
+                if (k == 0) { line.moveTo(px, py); area.moveTo(px, plot.bottom); area.lineTo(px, py) }
+                else { if (jump) line.moveTo(px, py) else line.lineTo(px, py); area.lineTo(px, py) }
             }
             area.lineTo(px(xs[idx.last()]), plot.bottom); area.close()
             canvas.drawPath(area, fill); canvas.drawPath(line, stroke)
