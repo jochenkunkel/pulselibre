@@ -32,15 +32,15 @@ class HistoryOverviewView(
     /** Which clock a series' time axis follows; the two are never merged into one series (#334). */
     internal enum class TimeBasis(val legend: String, val info: String, val emptyText: String) {
         PHONE_RECEIVED(
-            "Zeitachse: Telefonzeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten",
+            "Zeitachse: Telefonzeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten",
             "Zeitstempel = Empfang auf dem Telefon.",
             "Keine Messdaten in diesem Zeitraum"),
         DEVICE_MEASURED(
-            "Zeitachse: Messzeit des Bandes (aus FIT-Dateien) · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten",
+            "Zeitachse: Messzeit des Bandes (aus FIT-Dateien) · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten",
             "Zeitstempel = vom Band gemessen (FIT-Datei), nicht der Empfang auf dem Telefon. Bei einem Teil der Werte ist die Zeit aus der Kurzform der Datei zurückgerechnet.",
             "Keine Band-Verlaufsdaten in diesem Zeitraum"),
         COMBINED(
-            "Zeitachse: Band-Werte zur Messzeit, Live-Werte zur Empfangszeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten",
+            "Zeitachse: Band-Werte zur Messzeit, Live-Werte zur Empfangszeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten",
             "Live- und Band-Werte derselben Messgröße in einem Diagramm. Band-Werte stehen zur Messzeit des Bandes, Live-Werte zur Empfangszeit auf dem Telefon. Doppelte Band-Werte werden einmal gezählt; die Herkunft bleibt in der Tabelle sichtbar.",
             "Keine Messdaten in diesem Zeitraum")
     }
