@@ -34,6 +34,8 @@ class CirqaContinuousRecordingService : Service() {
         const val ACTION_STOP = "de.pulselibre.STOP_OVERNIGHT"
         const val PREFS = "cirqa_recorder_state"
         const val KEY_RUNNING = "running"
+        /** Set while a history download has paused the recording; cleared as soon as the recording runs again. */
+        const val KEY_RESUME_AFTER_SYNC = "resume_after_sync"
         const val KEY_LAST_READING_MS = "last_reading_ms"
         const val KEY_HEARTBEAT_MS = "heartbeat_ms"
         private const val CHANNEL = "cirqa_collection"
@@ -135,7 +137,7 @@ class CirqaContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         running = true
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true)
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).putBoolean(KEY_RESUME_AFTER_SYNC, false)
             .putLong(KEY_HEARTBEAT_MS, System.currentTimeMillis()).apply()
         heartbeat()
         registerBluetoothStateReceiver()
