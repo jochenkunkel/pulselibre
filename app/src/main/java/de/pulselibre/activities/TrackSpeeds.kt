@@ -10,7 +10,7 @@ object TrackSpeeds {
     const val MAX_PLAUSIBLE_MPS = 40.0
 
     fun precise(points: List<PositionPoint>): List<PositionPoint> = points.sortedBy { it.timeMs }
-        .filter { (it.accuracyMeters ?: 0f) <= PositionTrackSummary.MAX_DISTANCE_ACCURACY_M }
+        .filter { a -> a.accuracyMeters.let { it != null && it <= PositionTrackSummary.MAX_DISTANCE_ACCURACY_M } } // #803/5: unknown is not precise
 
     /** Window for the colour speed: GPS jitter at 5-s fixes makes single segments flicker between slow and fast. */
     const val SMOOTH_WINDOW_MS = 30_000L

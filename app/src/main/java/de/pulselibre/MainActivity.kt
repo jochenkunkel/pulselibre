@@ -36,6 +36,10 @@ class MainActivity : AppCompatActivity() {
     private var refreshBandActivity: (() -> Unit)? = null
     private var refreshPositionTrack: (() -> Unit)? = null
     private var activitiesRefresh: (() -> Unit)? = null
+    /** #803/8: generation of the current logical history download. */
+    private var downloadGeneration = 0
+    /** #803/9: a short retry holds the recording paused; if the screen dies before it runs, the recording restarts. */
+    private var pausedRetryPending = false
     private var activitiesRelease: (() -> Unit)? = null
     private var positionTrackTick = 0
     private var exportTrackId: Long? = null
@@ -158,6 +162,18 @@ class MainActivity : AppCompatActivity() {
                     }
                     CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase).run {
                         Thread.currentThread().isInterrupted
+                    }
+                    // #144: superseded decoder generations go after every backfill/redecode; compact only when the
+                    // recorder is not writing (VACUUM blocks writers) and something was removed.
+                    val removed = database.pruneSupersededFitGenerations()
+                    if (removed > 0) {
+                        getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                    }
+                    val recording = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
+                    val maintenance = getSharedPreferences("storage_maintenance", MODE_PRIVATE)
+                    if (!recording && maintenance.getBoolean("vacuum_pending", false)) {
+                        database.compact()
+                        maintenance.edit().putBoolean("vacuum_pending", false).apply()
                     }
                     CirqaUnknownFitInventory.scanAndPersist(
                         root = fitRoot,
@@ -1154,6 +1170,8 @@ class MainActivity : AppCompatActivity() {
         recordingPaused: Boolean = false,
         onResult: (String) -> Unit
     ) {
+        // #803/8: every new logical download gets a generation; a delayed retry of an older one is dropped
+        val gen = if (attempt == 1) ++downloadGeneration else downloadGeneration
         pauseRecordingForSync(recordingPaused, onBusy = {
             onResult("CIRQA historical sync: terminal=failed,reason=recording-busy")
         }) { paused ->
@@ -1176,9 +1194,21 @@ class MainActivity : AppCompatActivity() {
             if (delay != null) {
                 // the waiting report is shown meanwhile, so a busy band does not look like a hang
                 if (delay > HistorySyncRetryPolicy.DELAY_MS) onResult(message)
+                // #803/7: once stop or save went out, a repeat only fetches files – it never sends end commands again,
+                // because by then a new activity could be running on the band.
+                val retryEnd = endActivity && message.contains("activityEnd=requested")
+                if (paused && keepPaused) pausedRetryPending = true
                 handler.postDelayed({
-                    if (destroyed) { onResult(message); if (paused && keepPaused) restartRecordingAfterSync() }
-                    else runHistoricalDownload(progress, attempt + 1, endActivity = endActivity, recordingPaused = paused && keepPaused, onResult = onResult)
+                    pausedRetryPending = false
+                    when {
+                        destroyed -> { onResult(message); if (paused && keepPaused) restartRecordingAfterSync() }
+                        gen != downloadGeneration -> {
+                            // #803/8: another download started meanwhile and owns the band and the probe
+                            syncLog("retry dropped: newer download")
+                            if (paused && keepPaused) restartRecordingAfterSync()
+                        }
+                        else -> runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd, recordingPaused = paused && keepPaused, onResult = onResult)
+                    }
                 }, delay)
             } else {
                 onResult(message)
@@ -1235,7 +1265,7 @@ class MainActivity : AppCompatActivity() {
         deviceView(export, 12)
         refreshPositionTrack = {
             val enabled = de.pulselibre.positiontracking.PositionTracking.isEnabled(this)
-            val active = de.pulselibre.positiontracking.PositionTracking.activeSession(this)
+            val active = de.pulselibre.positiontracking.PositionTracking.liveSession(this)
             // only on the device tab: the periodic refresh must not show it on other tabs (#792)
             val v = if (enabled && selectedMainTab == 2) android.view.View.VISIBLE else android.view.View.GONE
             heading.visibility = v; state.visibility = v; export.visibility = v
@@ -1255,7 +1285,7 @@ class MainActivity : AppCompatActivity() {
     private fun syncPositionTrackWithBand() {
         if (!de.pulselibre.positiontracking.PositionTracking.isEnabled(this)) { stopPositionTrack(); return }
         val active = BandActivityStore.isActive(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), System.currentTimeMillis())
-        val tracking = de.pulselibre.positiontracking.PositionTracking.activeSession(this) != null
+        val tracking = de.pulselibre.positiontracking.PositionTracking.liveSession(this) != null
         if (active && !tracking) {
             if (hasLocationPermission()) startPositionTrack()
             else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 13)
@@ -1308,7 +1338,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopPositionTrack() {
-        if (de.pulselibre.positiontracking.PositionTracking.activeSession(this) == null) return
+        if (de.pulselibre.positiontracking.PositionTracking.liveSession(this) == null) return
         try {
             startService(Intent(this, de.pulselibre.positiontracking.PositionTrackingService::class.java)
                 .setAction(de.pulselibre.positiontracking.PositionTrackingService.ACTION_STOP))
@@ -1722,6 +1752,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // #803/9: removeCallbacksAndMessages below drops a pending short retry; the paused recording must not stay off
+        if (pausedRetryPending) { pausedRetryPending = false; try { restartRecordingAfterSync() } catch (_: Exception) {} }
         dashboardWorker.shutdownNow()
         stopDashboardPolling()
         runCatching { pollDatabase.close() }
