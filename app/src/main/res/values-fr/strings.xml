@@ -43,7 +43,7 @@
     <string name="recording_heading">Enregistrement</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="recording_info">Si cette option est active, PulsLibre démarre automatiquement le service d’enregistrement à l’ouverture de l’app et se connecte au bracelet CIRQA. Cela n’a lieu que si le Bluetooth est déjà activé et que les autorisations ont déjà été accordées ; PulsLibre n’active jamais le Bluetooth de lui-même. Par défaut : désactivé. Les enregistrements déjà en cours ne sont pas démarrés deux fois. Vous pouvez toujours les arrêter dans l’app ou depuis la notification.</string>
-    <string name="recording_autostart">Enregistrer automatiquement au démarrage de l’app</string>
+    <string name="recording_autostart">Démarrer l’enregistrement en direct à l’ouverture de l’app</string>
     <string name="recording_autostart_cd">Démarrer l’enregistrement automatiquement au lancement de l’app, activé ou désactivé</string>
     <string name="appearance_heading">Affichage</string>
     <string name="appearance_theme_cd">Choisir le thème de l’app</string>
@@ -1173,8 +1173,8 @@
     <string name="ov_band_activity_running">Une activité est en cours sur le bracelet. L’historique arrive une fois terminée (onglet Appareil).</string>
     <string name="main_hist_recording_paused">Enregistrement en pause pour le téléchargement de l\'historique ; il reprend ensuite …</string>
     <string name="pos_heading">Trace de position</string>
-    <string name="pos_switch">Trace GPS de l\'activité en cours</string>
-    <string name="pos_info">Facultatif, désactivé par défaut. Tant que le bracelet signale une activité en cours (détectée à chaque téléchargement de l\'historique, p. ex. à l\'ouverture de l\'app), PulsLibre enregistre toutes les 5 s la position Android la plus précise (GPS, Wi-Fi, réseau mobile) avec sa précision. La trace se termine quand l\'activité est terminée sur le bracelet ou dans l\'app. Local uniquement ; export GeoJSON sur demande.</string>
+    <string name="pos_switch">Enregistrer la position précise pendant les activités du bracelet</string>
+    <string name="pos_info">Facultatif, désactivé par défaut. Dès que le bracelet signale une activité (l’enregistrement en direct la voit immédiatement, sinon au prochain téléchargement de l’historique), PulsLibre enregistre toutes les 5 s la position Android la plus précise (GPS, Wi-Fi, réseau mobile) avec sa précision. La trace se termine quand l’activité est terminée sur le bracelet ou dans l’app. Local uniquement ; export GeoJSON sur demande.</string>
     <string name="pos_stop">Terminer l\'activité</string>
     <string name="pos_state_off">Aucune activité du bracelet avec trace en cours.</string>
     <string name="pos_state_on">Activité du bracelet en cours · %1$d positions enregistrées</string>
@@ -1221,4 +1221,12 @@
     <string name="dev_group_data_open">Ouvrir données et sauvegarde</string>
     <string name="ht_m_act_sport">Activité · sport (code)</string>
     <string name="ht_m_act_sub_sport">Activité · sous-sport (code)</string>
+    <string name="pos_bg_title">Trace sans ouvrir l’app</string>
+    <string name="pos_bg_message">Quand le bracelet signale une activité, PulsLibre démarre la trace de position tout seul. Android ne le permet qu’avec l’accès à la position « Toujours autoriser ». Les positions restent sur ce téléphone et ne sont enregistrées que pendant une activité du bracelet.</string>
+    <string name="pos_bg_ok">Continuer</string>
+    <string name="pos_bg_hint_missing">L’accès à la position « Toujours autoriser » manque – sans lui, aucune trace n’est enregistrée app fermée.</string>
+    <string name="pos_bg_hint_ok">L’accès à la position « Toujours autoriser » est accordé.</string>
+    <string name="pos_bg_setup">Configurer la position « Toujours autoriser »</string>
+    <string name="pos_bg_settings_toast">Autorisations → Position → « Toujours autoriser »</string>
+    <string name="wear_no_pulse_hint">Bracelet probablement pas porté – pas de pouls depuis %1$d:%2$02d min (supposé)</string>
 </resources>
