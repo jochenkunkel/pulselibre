@@ -313,8 +313,10 @@ object DatabaseBackup {
      */
     fun restore(context: Context, plan: PreparedDatabaseRestore, progress: BackupProgress = BackupProgress.NONE,
                 /** false = only the personal settings (v12+); the databases stay exactly as they are. */
-                includeData: Boolean = true) {
-        require(includeData || plan.containsSettings) { "Dieses Backup enthält keine Einstellungen" }
+                includeData: Boolean = true,
+                /** false = only the health data (owner 29.11.2026); the phone keeps its own settings. */
+                includeSettings: Boolean = true) {
+        require(includeData || (includeSettings && plan.containsSettings)) { "Dieses Backup enthält keine Einstellungen" }
         try {
             if (includeData) {
                 progress.update(BackupProgress.Phase.RESTORE, 0, 0)
@@ -343,12 +345,13 @@ object DatabaseBackup {
                     db.close()
                 }
             }
-            if (plan.version >= 12) {
+            if (includeSettings && plan.version >= 12) {
                 progress.update(BackupProgress.Phase.SETTINGS, 0, 0)
                 val settings = File(plan.directory, AppSettingsBackup.ENTRY).useLines { AppSettingsBackup.validateAll(it) }
                 AppSettingsBackup.restore(context, settings)
             }
-            if (plan.version >= 13) {
+            // GPS tracks are health/activity data: not touched by a settings-only restore (bug until 29.11.2026)
+            if (includeData && plan.version >= 13) {
                 val tracks = File(plan.directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY)
                     .useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) }
                 de.pulselibre.positiontracking.PositionTrackBackup.restore(context, tracks)

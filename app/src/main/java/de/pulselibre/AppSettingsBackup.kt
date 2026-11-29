@@ -18,6 +18,7 @@ internal object AppSettingsBackup {
         "activity_types", "activity_hidden", "activity_saved",
         // Verlauf: folded charts and the user's section layout; place names already looked up (no second request)
         "history_charts", "activity_places_v2")
+    private val STORE_NAME = Regex("[a-z0-9_]{1,64}")
     private val KEY = Regex("[A-Za-z0-9_.:-]{1,64}")
     private const val MAX_STRING = 16 * 1024
     private const val MAX_VALUES = 500
@@ -43,7 +44,9 @@ internal object AppSettingsBackup {
         val o = JSONObject(line)
         require(o.length() == 4) { "Ungültiger Einstellungseintrag im Backup" }
         val store = o.getString("store")
-        require(store in STORES) { "Unbekannter Einstellungsbereich im Backup" }
+        // 29.11.2026 (S10 -> S25): a store renamed or dropped in a newer/older app version must not make the whole backup
+        // unusable; the name is still format-checked, and restore() writes only the stores this version knows.
+        require(STORE_NAME.matches(store)) { "Ungültiger Einstellungsbereich im Backup" }
         val key = o.getString("key")
         require(KEY.matches(key)) { "Ungültiger Einstellungsname im Backup" }
         val value: Any = when (o.getString("type")) {
