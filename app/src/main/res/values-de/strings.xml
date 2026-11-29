@@ -1289,4 +1289,6 @@
     <string name="share_speed_profile">Tempo-Profil</string>
     <string name="share_slogan">Deine Bewegung. Deine Daten.</string>
     <string name="share_privacy">Lokal. Privat. Ohne Cloud.</string>
+    <string name="dev_stats_title">Empfang und Speicher</string>
+    <string name="dev_meta_more">Weitere Bandwerte (%1$d)</string>
 </resources>

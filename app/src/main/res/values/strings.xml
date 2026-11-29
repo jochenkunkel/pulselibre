@@ -1289,4 +1289,6 @@
     <string name="share_speed_profile">Speed profile</string>
     <string name="share_slogan">Your movement. Your data.</string>
     <string name="share_privacy">Local. Private. No cloud.</string>
+    <string name="dev_stats_title">Reception and storage</string>
+    <string name="dev_meta_more">More band values (%1$d)</string>
 </resources>

@@ -1297,4 +1297,6 @@
     <string name="share_speed_profile">Profil de vitesse</string>
     <string name="share_slogan">Ton mouvement. Tes données.</string>
     <string name="share_privacy">Local. Privé. Sans cloud.</string>
+    <string name="dev_stats_title">Réception et stockage</string>
+    <string name="dev_meta_more">Autres valeurs du bracelet (%1$d)</string>
 </resources>

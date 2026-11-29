@@ -1297,4 +1297,6 @@
     <string name="share_speed_profile">Perfil de velocidad</string>
     <string name="share_slogan">Tu movimiento. Tus datos.</string>
     <string name="share_privacy">Local. Privado. Sin nube.</string>
+    <string name="dev_stats_title">Recepción y almacenamiento</string>
+    <string name="dev_meta_more">Más valores de la pulsera (%1$d)</string>
 </resources>

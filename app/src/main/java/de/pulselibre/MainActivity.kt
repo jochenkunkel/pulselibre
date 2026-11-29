@@ -476,7 +476,8 @@ class MainActivity : AppCompatActivity() {
             view.visibility = android.view.View.GONE
         }
         val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
-        fun beginDeviceGroup(key: String, title: String, openByDefault: Boolean) {
+        /** [host]: where the group goes (default the tab root); owner 29.11.: the recording sits under the connection hero. */
+        fun beginDeviceGroup(key: String, title: String, openByDefault: Boolean, host: LinearLayout? = null) {
             deviceGroupBody = null
             val open = groupPrefs.getBoolean(key, openByDefault)
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "device_group_body_$key" }
@@ -496,8 +497,9 @@ class MainActivity : AppCompatActivity() {
                 groupPrefs.edit().putBoolean(key, nowOpen).apply()
             }
             body.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
-            deviceView(header, 0)
-            root.addView(body, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            if (host == null) deviceView(header, 0)
+            else { host.addView(header, LinearLayout.LayoutParams(-1, -2)); deviceViews.add(header); header.visibility = android.view.View.GONE }
+            (host ?: root).addView(body, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             deviceGroupBody = body
             // the body itself follows the tab; its own open/closed state is kept separately
             deviceGroupBodies.add(body)
@@ -992,7 +994,7 @@ class MainActivity : AppCompatActivity() {
             recorderState.compoundDrawablePadding = dp(10)
         }
         setRecorderState(getString(R.string.main_rec_off), PlIcon.RECORD_STOP)
-        beginDeviceGroup("recording", getString(R.string.dev_group_recording), true)
+        beginDeviceGroup("recording", getString(R.string.dev_group_recording), true, deviceOverview.recordingSlot)
         deviceView(recorderState, 8)
         val recorderRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val playButton = actionButton(getString(R.string.main_rec_start), true, PlIcon.RECORD_START) { /* Click handler installed below. */ }
