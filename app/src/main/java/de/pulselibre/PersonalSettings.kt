@@ -213,9 +213,40 @@ object PersonalSettings {
             setTextColor(palette.muted); textSize = 13f
         })
 
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        // #815: personal sport recognition – learning off by default, local model only, resettable
+        val recognizer = de.pulselibre.activities.SportRecognizer
+        layout.addView(TextView(context).apply { text = context.getString(R.string.sport_learn_title); textSize = 15f; setTextColor(palette.ink)
+            setTypeface(null, android.graphics.Typeface.BOLD); setPadding(0, dp(12), 0, 0) })
+        val refCount = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
+        fun refreshRefs() = Thread {
+            val n = try { recognizer.referenceCount(context) } catch (_: Exception) { 0 }
+            main.post { refCount.text = context.getString(R.string.sport_learn_count, n) }
+        }.start()
+        layout.addView(android.widget.CheckBox(context).apply {
+            text = context.getString(R.string.sport_learn_toggle); isChecked = recognizer.isEnabled(context)
+            tag = "settings_sport_learning"; setTextColor(palette.ink); minimumHeight = dp(48)
+            setOnCheckedChangeListener { _, on -> recognizer.setEnabled(context, on) }
+        }, LinearLayout.LayoutParams(-1, -2))
+        layout.addView(refCount)
+        layout.addView(TextView(context).apply {
+            text = context.getString(R.string.sport_learn_reset); setTextColor(palette.pulse); textSize = 15f
+            setTypeface(null, android.graphics.Typeface.BOLD); minimumHeight = dp(48); gravity = Gravity.CENTER_VERTICAL
+            isClickable = true; isFocusable = true; tag = "settings_sport_reset"
+            setOnClickListener {
+                AlertDialog.Builder(context).setTitle(R.string.sport_learn_reset)
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .setPositiveButton(R.string.sport_learn_reset) { _, _ ->
+                        Thread { try { recognizer.reset(context) } catch (_: Exception) {}
+                            main.post { android.widget.Toast.makeText(context, R.string.sport_learn_reset_done, android.widget.Toast.LENGTH_SHORT).show() }
+                            refreshRefs() }.start()
+                    }.show()
+            }
+        })
+        refreshRefs()
+
         // Owner 29.11.2026: what is kept of the FIT files – raw fields and originals separately, with their current size
         heading(PlIcon.CIRQA_BAND, context.getString(R.string.fitstore_heading), context.getString(R.string.fitstore_info))
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
         val fieldSize = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
         val originalSize = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
         fun refreshSizes() = Thread {
