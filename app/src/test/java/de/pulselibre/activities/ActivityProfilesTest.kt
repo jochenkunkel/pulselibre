@@ -58,4 +58,13 @@ class ActivityProfilesTest {
     @Test fun longActivityIsThinned() {
         assertTrue(ActivityProfiles.pace(walk(5000))!!.samples.size <= 420)
     }
+
+    @Test fun climbFollowsExtremesSoNetMatchesStartToEnd() {
+        // 610 down to 607, up to 613, down to 603: the 6 m climb from the low must count (before the fix: 0)
+        val f = listOf(610.0, 608.0, 607.0, 609.0, 611.0, 613.0, 611.0, 607.0, 603.0)
+        val (up, down) = ActivityProfiles.climb(f)
+        assertEquals(6.0, up, 1e-9); assertEquals(10.0, down, 1e-9)
+        // ascent - descent matches end - start within one dead band
+        assertTrue(kotlin.math.abs((up - down) - (603.0 - 610.0)) < ActivityProfiles.ALT_HYSTERESIS_M)
+    }
 }
