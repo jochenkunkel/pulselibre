@@ -72,7 +72,7 @@ class WearableStatusButtonTest {
             button.show(WearState.WORN, WearableStatus.BatteryShown(100, true, 0))
             assertEquals((152 * d).toInt(), render(button).width)
             button.compact = true
-            assertEquals((147 * d).toInt(), render(button).width)
+            assertEquals((144 * d).toInt(), render(button).width)
         }
     }
 

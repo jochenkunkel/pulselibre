@@ -64,14 +64,14 @@ internal class WearableStatusButton(context: Context) : View(context) {
 
     /** Touch-area widths in design units (status | battery | settings) for the current variant. */
     internal fun zoneUnits(): Triple<Float, Float, Float> =
-        if (compact) Triple(48f, 51f, 48f) else Triple(56f, 50f, 46f) // owner 29.11.: less gap between battery and gear
+        if (compact) Triple(48f, 48f, 48f) else Triple(56f, 50f, 46f) // owner 29.11.: less gap between battery and gear
 
     // Horizontal layout in design units; the full variant follows the SVG exactly.
     private val statusDx get() = if (compact) -20f else 0f
-    private val batteryDx get() = if (compact) -23f else 0f
-    private val dividerX get() = if (compact) 108f else 106f
-    private val gearX get() = if (compact) 127f else 127f
-    private val designWidth get() = if (compact) 147f else 152f
+    private val batteryDx get() = if (compact) -12f else 0f // owner 29.11.: even spacing, no hole before the divider
+    private val dividerX get() = if (compact) 101f else 106f
+    private val gearX get() = if (compact) 124f else 127f
+    private val designWidth get() = if (compact) 144f else 152f // 3 × 48 dp touch zones
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension((designWidth * density).toInt(), (48 * density).toInt())
