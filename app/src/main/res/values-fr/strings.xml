@@ -1230,4 +1230,14 @@
     <string name="pos_bg_settings_toast">Autorisations → Position → « Toujours autoriser »</string>
     <string name="wear_no_pulse_hint">Bracelet probablement pas porté – pas de pouls depuis %1$d:%2$02d min (supposé)</string>
     <string name="logo_open_activity">Ouvrir l’activité en cours</string>
+    <string name="act_share">Partager</string>
+    <string name="act_delete">Supprimer</string>
+    <string name="act_share_footer">Enregistré avec PulsLibre – local, privé, sans cloud</string>
+    <string name="act_share_duration">Durée %1$s</string>
+    <string name="act_share_distance">Distance %1$.2f km</string>
+    <string name="act_share_failed">L’image n’a pas pu être créée.</string>
+    <string name="act_delete_title">Supprimer l’activité ?</string>
+    <string name="act_delete_message_band">La trace GPS du téléphone et le type choisi sont supprimés et l’activité disparaît de cette liste. Les valeurs santé du bracelet (pouls, calories, fichier FIT) restent enregistrées.</string>
+    <string name="act_delete_message_track">La trace GPS du téléphone et le type choisi sont supprimés. Cette action est définitive.</string>
+    <string name="act_delete_running">Cette trace est encore en cours d’enregistrement. Terminez d’abord l’activité.</string>
 </resources>

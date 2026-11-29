@@ -54,6 +54,17 @@ class PositionTrackStore(context: Context) : SQLiteOpenHelper(context.applicatio
         }
     }
 
+    /** #792: user-requested deletion of one track (session and all its points). */
+    fun deleteSession(sessionId: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("points", "session_id=?", arrayOf(sessionId.toString()))
+            db.delete("sessions", "id=?", arrayOf(sessionId.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
     fun pointCount(sessionId: Long): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM points WHERE session_id=?",
         arrayOf(sessionId.toString())).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 

@@ -32,6 +32,16 @@ object ActivityTypeStore {
     fun set(c: Context, key: String, type: ActivityType) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, type.name).apply()
     }
+    fun remove(c: Context, vararg keys: String) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply { keys.forEach { remove(it) } }.apply()
+    }
+}
+
+/** #792: activities the user deleted from the list. Band health values stay stored; only the entry is hidden. */
+object ActivityHiddenStore {
+    const val PREFS = "activity_hidden"
+    fun isHidden(c: Context, key: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(key, false)
+    fun hide(c: Context, key: String) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(key, true).apply() }
 }
 
 /**

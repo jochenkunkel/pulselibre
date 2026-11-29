@@ -1222,4 +1222,14 @@
     <string name="pos_bg_settings_toast">Permissions → Location → "Allow all the time"</string>
     <string name="wear_no_pulse_hint">Band probably not worn – no pulse for %1$d:%2$02d min (assumed)</string>
     <string name="logo_open_activity">Open running activity</string>
+    <string name="act_share">Share</string>
+    <string name="act_delete">Delete</string>
+    <string name="act_share_footer">Recorded with PulsLibre – local, private, no cloud</string>
+    <string name="act_share_duration">Duration %1$s</string>
+    <string name="act_share_distance">Distance %1$.2f km</string>
+    <string name="act_share_failed">Image could not be created.</string>
+    <string name="act_delete_title">Delete activity?</string>
+    <string name="act_delete_message_band">The phone GPS track and your chosen type are deleted and the activity is removed from this list. The band's health values (pulse, calories, FIT file) stay stored.</string>
+    <string name="act_delete_message_track">The phone GPS track and your chosen type are deleted. This cannot be undone.</string>
+    <string name="act_delete_running">This track is still being recorded. End the activity first.</string>
 </resources>
