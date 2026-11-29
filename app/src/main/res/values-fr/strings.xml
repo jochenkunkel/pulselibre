@@ -1229,4 +1229,5 @@
     <string name="pos_bg_setup">Configurer la position « Toujours autoriser »</string>
     <string name="pos_bg_settings_toast">Autorisations → Position → « Toujours autoriser »</string>
     <string name="wear_no_pulse_hint">Bracelet probablement pas porté – pas de pouls depuis %1$d:%2$02d min (supposé)</string>
+    <string name="logo_open_activity">Ouvrir l’activité en cours</string>
 </resources>

@@ -36,6 +36,10 @@ class MainActivity : AppCompatActivity() {
     private var refreshBandActivity: (() -> Unit)? = null
     private var refreshPositionTrack: (() -> Unit)? = null
     private var activitiesRefresh: (() -> Unit)? = null
+    private var logoRef: PulseLogoView? = null
+    private var statusButtonRef: WearableStatusControl? = null
+    /** #801: scrolls the device tab to the band-activity controls (end and save behind a confirmation). */
+    private var showActivityControls: (() -> Unit)? = null
     /** #803/8: generation of the current logical history download. */
     private var downloadGeneration = 0
     /** #803/9: a short retry holds the recording paused; if the screen dies before it runs, the recording restarts. */
@@ -295,7 +299,15 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(12), dp(20), dp(8))
             minimumHeight = dp(68)
         }
-        headerRow.addView(PulseLogoView(this), LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
+        // #801: the mark pulses green while a band activity runs and then opens its controls (device tab)
+        val logo = PulseLogoView(this).apply {
+            setOnClickListener { if (activityRunning) openRunningActivity() }
+            // setOnClickListener makes a view clickable; without a running activity it is decoration (no label, no target)
+            isClickable = false; isFocusable = false
+            minimumHeight = dp(48); minimumWidth = dp(48)
+        }
+        logoRef = logo
+        headerRow.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
         val headerTitle = text("PulsLibre", 30f, Color.WHITE, true).apply {
             // #248: bei 320 dp bricht der Titel sonst mitten im Wort um -> einzeilig, Schrift schrumpft bis 18 sp.
             maxLines = 1
@@ -383,7 +395,20 @@ class MainActivity : AppCompatActivity() {
             statusButton.show(state, battery, WearableStatus.statusZoneDescription(strings, link, state),
                 WearableStatus.batteryZoneDescription(strings, battery), getString(R.string.wear_zone_settings_cd))
         }
-        connectionIndicatorRefresh = { refreshAvatarConnectionBorder() }
+        statusButtonRef = statusButton
+        connectionIndicatorRefresh = {
+            refreshAvatarConnectionBorder()
+            val running = BandActivityStore.isActiveNow(this)
+            statusButtonRef?.drawing?.activityRunning = running
+            logoRef?.let { l ->
+                if (l.activityRunning != running) {
+                    l.activityRunning = running
+                    l.isClickable = running; l.isFocusable = running
+                    l.importantForAccessibility = if (running) android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES else android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    l.contentDescription = if (running) getString(R.string.logo_open_activity) else null
+                }
+            }
+        }
         headerRow.addView(statusButton, LinearLayout.LayoutParams(-2, dp(48)))
         // Large fonts / narrow screens: the subtitle uses the full width (no 60 dp indent) and wraps instead of being cut off.
         // #179/#209: reference variant 4 shows only "Deine Daten. Deine Kontrolle."; the former "· Offline" suffix was removed
@@ -887,6 +912,16 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
         deviceView(bandActivityText, 4)
+        showActivityControls = {
+            root.findViewWithTag<android.view.View>("device_group_body_history")?.let { body ->
+                if (body.visibility != android.view.View.VISIBLE) root.findViewWithTag<android.view.View>("device_group_history")?.performClick()
+            }
+            scroll.post {
+                val r = android.graphics.Rect(); bandActivityText.getDrawingRect(r)
+                scroll.offsetDescendantRectToMyCoords(bandActivityText, r)
+                scroll.smoothScrollTo(0, (r.top - dp(96)).coerceAtLeast(0))
+            }
+        }
         deviceView(endActivityButton, 4)
         refreshBandActivity = {
             val active = BandActivityStore.isActiveNow(this)
@@ -1301,6 +1336,11 @@ class MainActivity : AppCompatActivity() {
      * explanation, when the track is switched on. A refusal is respected; the track then starts on the next app open.
      */
     /** #791: from the settings dialog – ask again; if Android no longer shows the prompt, open the app's permission page. */
+    private fun openRunningActivity() {
+        selectMainTab(2)
+        showActivityControls?.invoke()
+    }
+
     fun askBackgroundLocationAgain() {
         if (!hasLocationPermission()) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 13)

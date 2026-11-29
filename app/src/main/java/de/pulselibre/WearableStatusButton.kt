@@ -17,6 +17,8 @@ import android.view.View
 internal class WearableStatusButton(context: Context) : View(context) {
     var state: WearState = WearState.UNKNOWN
         private set
+    var activityRunning = false
+        set(value) { if (field != value) { field = value; invalidate() } }
     var batteryPercent: Int? = null
         private set
     /** The shown value is only the last known one (offline or older than 12 h): drawn grey. */
@@ -38,10 +40,9 @@ internal class WearableStatusButton(context: Context) : View(context) {
     private val ink = if (dark) AppPalette(true).ink else INK
     private val muted = if (dark) AppPalette(true).muted else MUTED
     private val divider = if (dark) DARK_DIVIDER else DIVIDER
-    private val batteryFill = if (dark) AppPalette(true).accent else BATTERY
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     /** Sized in design units: the canvas is scaled to the view height (48 units). */
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = 15f }
+    private val innerText = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = 11f; textAlign = Paint.Align.CENTER }
     private val rect = RectF()
     private val path = Path()
 
@@ -99,22 +100,32 @@ internal class WearableStatusButton(context: Context) : View(context) {
         paint.style = Paint.Style.FILL; paint.color = colors.status
         canvas.drawCircle(40f, 24f, 11f, paint)
         drawGlyph(canvas)
+        if (activityRunning) {
+            // #801: a band activity runs – small orange marker on the status, the logo carries the main signal
+            paint.style = Paint.Style.FILL; paint.color = 0xFFFFFFFF.toInt(); canvas.drawCircle(50f, 14f, 6f, paint)
+            paint.color = ACTIVITY; canvas.drawCircle(50f, 14f, 4.5f, paint)
+        }
         canvas.restore()
         canvas.save(); canvas.translate(batteryDx, 0f)
-        // Battery outline, fill proportional to the real percentage, or a dash without a value.
-        stroke(ink, 2f)
-        rect.set(61f, 17f, 82f, 31f); canvas.drawRoundRect(rect, 2f, 2f, paint)
-        stroke(ink, 3f); canvas.drawLine(83f, 21f, 83f, 27f, paint)
+        // #801: one battery with the percentage inside; the fill colour shows the level (green / orange / red),
+        // grey for a stale value, a dash without a value. The phone battery is never shown here.
         val percent = batteryPercent
-        if (percent != null) {
-            paint.style = Paint.Style.FILL
-            paint.color = if (batteryStale) muted else if (WearableStatus.isLow(percent)) LOW else batteryFill
-            rect.set(64f, 20f, 64f + 15f * percent / 100f, 28f); canvas.drawRoundRect(rect, 1f, 1f, paint)
-        } else {
-            stroke(muted, 2f); canvas.drawLine(66f, 24f, 78f, 24f, paint)
+        val level = when {
+            percent == null || batteryStale -> muted
+            percent < WearableStatus.LOW_BATTERY_PERCENT -> LOW
+            percent < 50 -> MID
+            else -> HIGH
         }
-        textPaint.color = if (batteryStale) muted else ink
-        canvas.drawText(percent?.let { "$it%" } ?: "–", 90f, 30f, textPaint)
+        stroke(level, 2.2f)
+        rect.set(58f, 14f, 92f, 34f); canvas.drawRoundRect(rect, 4f, 4f, paint)
+        paint.style = Paint.Style.FILL; rect.set(93f, 20f, 96f, 28f); canvas.drawRoundRect(rect, 1f, 1f, paint)
+        if (percent != null) {
+            paint.alpha = 70
+            rect.set(60.5f, 16.5f, 60.5f + 29f * percent / 100f, 31.5f); canvas.drawRoundRect(rect, 2.5f, 2.5f, paint)
+            paint.alpha = 255
+        }
+        innerText.color = if (percent == null || batteryStale) muted else ink
+        canvas.drawText(percent?.let { "$it%" } ?: "–", 75f, 28.5f, innerText)
         canvas.restore()
         stroke(divider, 1.5f); canvas.drawLine(dividerX, 12f, dividerX, 36f, paint)
         drawGear(canvas, gearX, 24f)
@@ -165,7 +176,9 @@ internal class WearableStatusButton(context: Context) : View(context) {
     companion object {
         const val TAG = "wearable_status_button"
         private val INK = 0xFF31165B.toInt()
-        private val BATTERY = 0xFF58309A.toInt()
+        private val HIGH = 0xFF16A34A.toInt()
+        private val MID = 0xFFEA580C.toInt()
+        private val ACTIVITY = 0xFFEA580C.toInt()
         private val LOW = 0xFFD33D46.toInt()
         private val MUTED = 0xFF8990A0.toInt()
         private val DIVIDER = 0xFFA899C1.toInt()
