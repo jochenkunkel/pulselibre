@@ -1224,7 +1224,6 @@
     <string name="logo_open_activity">Laufende Aktivität öffnen</string>
     <string name="act_share">Teilen</string>
     <string name="act_delete">Löschen</string>
-    <string name="act_share_footer">Aufgezeichnet mit PulsLibre – lokal, privat, ohne Cloud</string>
     <string name="act_share_failed">Bild konnte nicht erstellt werden.</string>
     <string name="act_delete_title">Aktivität löschen?</string>
     <string name="act_delete_message_band">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht, die Aktivität verschwindet aus dieser Liste. Die Gesundheitswerte des Bandes (Puls, Kalorien, FIT-Datei) bleiben gespeichert.</string>
@@ -1232,7 +1231,6 @@
     <string name="act_delete_running">Diese Spur wird noch aufgezeichnet. Bitte zuerst die Aktivität beenden.</string>
     <string name="band_activity_ending_live">Aktivität wird am Band beendet … die Live-Aufzeichnung läuft weiter; die Aktivitätsdatei kommt mit dem nächsten Download.</string>
     <string name="act_tile_duration">Dauer</string>
-    <string name="act_tile_distance">Strecke</string>
     <string name="act_tile_speed">Ø Tempo</string>
     <string name="act_tile_hr_avg">Ø Puls</string>
     <string name="act_tile_hr_max">Max. Puls</string>
@@ -1287,4 +1285,8 @@
     <string name="fitstore_fields_delete_msg">Alle decodierten Rohfelder (auch unbekannte Felder) werden gelöscht. Die Messwerte bleiben. Rohfelder lassen sich nur aus den Originaldateien neu erzeugen.</string>
     <string name="fitstore_originals_delete_msg">Alle FIT-Originaldateien werden gelöscht. Die Messwerte bleiben. Eine spätere Neuauswertung mit einem besseren Decoder ist für diese Dateien dann nicht mehr möglich; sie werden auch nicht erneut heruntergeladen.</string>
     <string name="prof_pace_stopped">%1$d min · Stillstand</string>
+    <string name="share_speed_legend">Tempo (km/h)</string>
+    <string name="share_speed_profile">Tempo-Profil</string>
+    <string name="share_slogan">Deine Bewegung. Deine Daten.</string>
+    <string name="share_privacy">Lokal. Privat. Ohne Cloud.</string>
 </resources>
