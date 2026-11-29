@@ -339,10 +339,10 @@
     <string name="hv_density_title">%1$s · Zeitfenster</string>
     <string name="hv_failed">Der lokale Verlauf konnte nicht geladen werden.</string>
     <string name="hv_no_norm">Keine validierte Norm für Einzelmesswerte.</string>
-    <string name="hv_basis_phone_legend">Zeitachse: Telefonzeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten</string>
+    <string name="hv_basis_phone_legend">Zeitachse: Telefonzeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten</string>
     <string name="hv_basis_phone_info">Zeitstempel = Empfang auf dem Telefon.</string>
     <string name="hv_basis_phone_empty">Keine Messdaten in diesem Zeitraum</string>
-    <string name="hv_basis_band_legend">Zeitachse: Messzeit des Bandes (aus FIT-Dateien) · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten</string>
+    <string name="hv_basis_band_legend">Zeitachse: Messzeit des Bandes (aus FIT-Dateien) · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten</string>
     <string name="hv_basis_band_info">Zeitstempel = vom Band gemessen (FIT-Datei), nicht der Empfang auf dem Telefon. Bei einem Teil der Werte ist die Zeit aus der Kurzform der Datei zurückgerechnet.</string>
     <string name="hv_basis_band_empty">Keine Band-Verlaufsdaten in diesem Zeitraum</string>
     <string name="hv_title_fit">Herzfrequenz · Band-Verlauf (FIT)</string>
@@ -1134,7 +1134,7 @@
     <string name="wear_src_gdi">Gerätestatus des Armbands</string>
     <string name="wear_src_fit">FIT-Datei des Armbands</string>
     <string name="wear_src_other">Armband</string>
-    <string name="hv_basis_combined_legend">Zeitachse: Band-Werte zur Messzeit, Live-Werte zur Empfangszeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten</string>
+    <string name="hv_basis_combined_legend">Zeitachse: Band-Werte zur Messzeit, Live-Werte zur Empfangszeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten</string>
     <string name="hv_basis_combined_info">Live- und Band-Werte derselben Messgröße in einem Diagramm. Band-Werte stehen zur Messzeit des Bandes, Live-Werte zur Empfangszeit auf dem Telefon. Doppelte Band-Werte werden einmal gezählt; die Herkunft bleibt in der Tabelle sichtbar.</string>
     <string name="hv_fold_count">%1$d Werte</string>
     <string name="hv_fold_collapse_cd">Diagramm %1$s einklappen</string>

@@ -339,10 +339,10 @@
     <string name="hv_density_title">%1$s · time window</string>
     <string name="hv_failed">The local history could not be loaded.</string>
     <string name="hv_no_norm">No validated norm for single measurements.</string>
-    <string name="hv_basis_phone_legend">Time axis: phone time · dot: median · ring: mean (for several values) · line: min–max · gaps: no data</string>
+    <string name="hv_basis_phone_legend">Time axis: phone time · dot: median · ring: mean (for several values) · vertical line: min–max · connected line: mean · gaps: no data</string>
     <string name="hv_basis_phone_info">Timestamp = reception on the phone.</string>
     <string name="hv_basis_phone_empty">No data in this period</string>
-    <string name="hv_basis_band_legend">Time axis: measurement time of the band (from FIT files) · dot: median · ring: mean (for several values) · line: min–max · gaps: no data</string>
+    <string name="hv_basis_band_legend">Time axis: measurement time of the band (from FIT files) · dot: median · ring: mean (for several values) · vertical line: min–max · connected line: mean · gaps: no data</string>
     <string name="hv_basis_band_info">Timestamp = measured by the band (FIT file), not the reception on the phone. For some values the time is reconstructed from the file’s short form.</string>
     <string name="hv_basis_band_empty">No band history data in this period</string>
     <string name="hv_title_fit">Heart rate · band history (FIT)</string>
@@ -1134,7 +1134,7 @@
     <string name="wear_src_gdi">band device status</string>
     <string name="wear_src_fit">band FIT file</string>
     <string name="wear_src_other">band</string>
-    <string name="hv_basis_combined_legend">Time axis: band values at measurement time, live values at phone reception time · Dot: median · Ring: mean (if several values) · Line: min–max · Gaps: no data</string>
+    <string name="hv_basis_combined_legend">Time axis: band values at measurement time, live values at phone reception time · Dot: median · Ring: mean (if several values) · Vertical line: min–max · Connected line: mean · Gaps: no data</string>
     <string name="hv_basis_combined_info">Live and band values of the same measure in one chart. Band values use the band’s measurement time, live values the phone’s reception time. Duplicate band values are counted once; the origin stays visible in the table.</string>
     <string name="hv_fold_count">%1$d values</string>
     <string name="hv_fold_collapse_cd">Collapse %1$s chart</string>

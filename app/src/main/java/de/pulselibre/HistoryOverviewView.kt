@@ -707,6 +707,21 @@ private class HistoryScatterChartView(
                 if (i == tickCount - 1) flush(tickCount)
             }
         }
+        // #812 4: thin line through the bucket means (sum/count of the single values) of directly adjacent buckets;
+        // an empty bucket ends it – no bridge over gaps
+        run {
+            val line = android.graphics.Path(); var prevEnd: java.time.Instant? = null
+            buckets.sortedBy { it.start }.forEach { b ->
+                val c = b.start.plusMillis(java.time.Duration.between(b.start, b.end).toMillis() / 2L)
+                val px = plot.left + (java.time.Duration.between(start, c).toMillis().toDouble() / span).toFloat().coerceIn(0f, 1f) * plot.width()
+                val py = plot.bottom - ((b.mean.toFloat() - axis.minimum) / axis.span).coerceIn(0f, 1f) * plot.height()
+                if (prevEnd == b.start) line.lineTo(px, py) else line.moveTo(px, py)
+                prevEnd = b.end
+            }
+            paint.color = palette.ink; paint.alpha = 200; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.6f * density
+            paint.strokeJoin = Paint.Join.ROUND; paint.strokeCap = Paint.Cap.ROUND
+            canvas.drawPath(line, paint); paint.alpha = 255
+        }
         buckets.forEach { bucket ->
             val center = bucket.start.plusMillis(java.time.Duration.between(bucket.start, bucket.end).toMillis() / 2L)
             val xFraction = (java.time.Duration.between(start, center).toMillis().toDouble() / span)
