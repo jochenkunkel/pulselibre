@@ -1361,9 +1361,11 @@ object DatabaseBackup {
                 require(sampleIds.add(candidate.sampleId)) {
                     "Doppelte sample_id bei untrusted FIT-Kandidaten"
                 }
+                // Same key as the table's UNIQUE: one packed field (e.g. message 55 field 24) carries two metrics
+                // (activity type and intensity), so the metric belongs to the key – without it newer backups were refused.
                 val sourceField = listOf(
                     candidate.sourceSha256, candidate.recordOrdinal.toString(),
-                    candidate.globalMessageNumber.toString(), candidate.fieldNumber.toString()
+                    candidate.globalMessageNumber.toString(), candidate.fieldNumber.toString(), candidate.metric
                 ).joinToString(":")
                 require(sourceFields.add(sourceField)) {
                     "Doppeltes FIT-Quellfeld bei untrusted FIT-Kandidaten"
