@@ -180,6 +180,10 @@ class MainActivity : AppCompatActivity() {
                         ObservationRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis()) {
                             Thread.currentThread().isInterrupted
                         }
+                        // #810 step 4: thinning only with a configured retention (default: keep everything)
+                        val thinned = ObservationRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
+                            System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
+                        if (thinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (_: Exception) {}
                     val removed = database.pruneSupersededFitGenerations() +
                         (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice

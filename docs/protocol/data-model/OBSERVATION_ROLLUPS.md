@@ -23,3 +23,13 @@ App-Wartung beim Start (nach dem FIT-Backfill). Ein lokaler Tag wird neu berechn
 
 ## Befund für Schritt 4
 Jeder FIT-Messwert liegt dreifach vor: `observations`, `fit_generation_observations` (Teil des Generations-Digests) und `fit_observation_provenance`. Ein Löschen nur in `observations` würde bei einer Neuprojektion aus den Generationen wieder aufgefüllt. Ein wirksamer Löschplan muss alle drei konsistent behandeln (inkl. Backup-Prüfung) – Entscheidung im Löschplan.
+
+## Schritt 4: Verdichten (Owner-Freigabe 29.11.2026, Fristen konfigurierbar)
+Konfiguration → „Langzeit-Verdichtung“: Einzelwerte behalten (unbegrenzt / 7 / 14 / 30 / 90 Tage; **Standard unbegrenzt**, Umstellen nur mit Bestätigungsdialog), Stundenwerte (30 / 90 / 180 Tage / unbegrenzt; Standard 30), 3-Stunden-Werte (1 / 2 Jahre / unbegrenzt; Standard 1 Jahr). Tageswerte bleiben immer.
+
+Ablauf in der App-Wartung (`ObservationRollups.thin`): Grenze = Beginn des lokalen Tages vor der Frist. Gelöscht wird nur, wenn jeder betroffene Tag aktuelle Tages-Rollups hat **und** `verify` für den Zeitraum keine Abweichung findet. Dann in einer Transaktion: Rohwerte der verdichteten Metriken aus `observations` (Herkunft und Qualität folgen per Kaskade) und aus `fit_generation_observations` (Generationen bekommen neue Anzahl und Digest, wie bei verworfenen Rohfeldern); je FIT-Quelle wird die Grenze in `observation_thinning` vermerkt, global in `unified_state`.
+
+- Re-Import/neue Decodergeneration: Werte vor der Grenze werden beim Import herausgefiltert (kein Wiederauffüllen, kein Konflikt). Verspätet eintreffende Werte für bereits verdichtete Tage werden dadurch ebenfalls verworfen.
+- Bereits verdichtete Tage werden vom Rollup-Job nicht neu berechnet.
+- Backup v14 enthält `observation_rollups.jsonl` (Rollups, Grenzen je Quelle, globale Grenze); Wiederherstellung ersetzt sie. Ältere Backups (≤ v13) bleiben lesbar.
+- Test: `ObservationThinningTest`.

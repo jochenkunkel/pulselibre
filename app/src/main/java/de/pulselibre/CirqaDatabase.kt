@@ -1175,9 +1175,15 @@ class CirqaDatabase(private val contextRef: Context) :
         decodedFields: List<FitHistoricalObservations.DecodedField>
     ): Int {
         ensureHistoricalStoreCopied()
+        // #810 step 4: values of rolled-up metrics before the thinning time stay out (a re-import must not refill
+        // thinned days; for those only the rollups exist)
+        ObservationRollups.ensureSchema(writableDatabase)
+        val cutoff = maxOf(ObservationRollups.sourceCutoff(writableDatabase, sourceSha256), ObservationRollups.rawCutoff(writableDatabase))
+        val kept = if (cutoff <= 0) observations else observations.filterNot {
+            it.metric.name.lowercase() in ObservationRollups.KINDS && (it.timestampEpochMillis ?: Long.MAX_VALUE) < cutoff }
         return FitObservationCommitter.commit(
             writableDatabase, "observations", sourceSha256, fileBytes, relativePath,
-            validatedAtEpochMillis, decoderVersion, profileVersion, observations, deviceMetadata,
+            validatedAtEpochMillis, decoderVersion, profileVersion, kept, deviceMetadata,
             unmappedFields, deviceKey, reviewCandidates, decodedFields
         )
     }

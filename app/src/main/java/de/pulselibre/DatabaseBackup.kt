@@ -27,7 +27,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
-private const val BACKUP_VERSION = 13
+private const val BACKUP_VERSION = 14
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
  * lines; real data (all FIT field generations, original files) passed it, every backup failed and left a 0-byte file.
@@ -93,6 +93,8 @@ private val BACKUP_V11_ENTRIES = BACKUP_V10_ENTRIES + setOf(
 private val BACKUP_V12_ENTRIES = BACKUP_V11_ENTRIES + AppSettingsBackup.ENTRY
 /** v13: position tracks (#144/#792). */
 private val BACKUP_V13_ENTRIES = BACKUP_V12_ENTRIES + de.pulselibre.positiontracking.PositionTrackBackup.ENTRY
+/** v14: rollups and thinning state (#810 step 4) – the only record of thinned days. */
+private val BACKUP_V14_ENTRIES = BACKUP_V13_ENTRIES + RollupBackup.ENTRY
 
 data class DatabaseBackupReport(
     val createdAt: String,
@@ -213,7 +215,8 @@ object DatabaseBackup {
                 10 -> BACKUP_V10_ENTRIES
                 11 -> BACKUP_V11_ENTRIES
                 12 -> BACKUP_V12_ENTRIES
-                BACKUP_VERSION -> BACKUP_V13_ENTRIES
+                13 -> BACKUP_V13_ENTRIES
+                BACKUP_VERSION -> BACKUP_V14_ENTRIES
                 else -> throw IllegalArgumentException("Backup-Version wird nicht unterstützt")
             }
             require(extracted.keys == dataEntries + MANIFEST_ENTRY) {
@@ -244,6 +247,7 @@ object DatabaseBackup {
             if (version >= 13) {
                 File(directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY).useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) }
             }
+            if (version >= 14) File(directory, RollupBackup.ENTRY).useLines { RollupBackup.validateAll(it) }
             if (version >= 9) {
                 File(directory, DownloadedFileArchive.BACKUP_ENTRY).useLines { lines ->
                     DownloadedFileArchive.consume(lines.map(DownloadedFileArchive::parse))
@@ -351,6 +355,10 @@ object DatabaseBackup {
                 AppSettingsBackup.restore(context, settings)
             }
             // GPS tracks are health/activity data: not touched by a settings-only restore (bug until 29.11.2026)
+            if (includeData && plan.version >= 14) {
+                val rollups = File(plan.directory, RollupBackup.ENTRY).useLines { RollupBackup.validateAll(it) }
+                CirqaDatabase(context).use { RollupBackup.restore(it.writableDatabase, rollups) }
+            }
             if (includeData && plan.version >= 13) {
                 val tracks = File(plan.directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY)
                     .useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) }
@@ -567,7 +575,7 @@ object DatabaseBackup {
     private fun writeArchive(context: Context, target: File, progress: BackupProgress): DatabaseBackupReport {
         val now = Instant.now().toString()
         val metadata = JSONObject()
-        val entriesTotal = BACKUP_V13_ENTRIES.size
+        val entriesTotal = BACKUP_V14_ENTRIES.size
         var eventCount = 0L
         var readingCount = 0L
         var cursorCount = 0L
@@ -1016,6 +1024,9 @@ object DatabaseBackup {
                         de.pulselibre.positiontracking.PositionTrackBackup.export(context, emit) }
                     metadata.put(de.pulselibre.positiontracking.PositionTrackBackup.ENTRY, entryMetadata(tracks))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
+                    val rollups = writeJsonLines(zip, RollupBackup.ENTRY) { emit -> RollupBackup.export(db, emit) }
+                    metadata.put(RollupBackup.ENTRY, entryMetadata(rollups))
+                    progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
                     require(
                         events.bytes + readings.bytes + cursors.bytes + sources.bytes + provenance.bytes +
                             canonicalReadings.bytes + canonicalCursors.bytes + canonicalSources.bytes +
@@ -1082,7 +1093,7 @@ object DatabaseBackup {
         .put("sha256", value.sha256)
 
     private fun extractArchive(source: InputStream, directory: File): Map<String, File> {
-        val allowed = BACKUP_V13_ENTRIES + MANIFEST_ENTRY
+        val allowed = BACKUP_V14_ENTRIES + MANIFEST_ENTRY
         val files = linkedMapOf<String, File>()
         var totalBytes = 0L
         ZipInputStream(BufferedInputStream(source)).use { zip ->
@@ -1182,6 +1193,7 @@ object DatabaseBackup {
                     IMPORT_RUNS_ENTRY, IMPORT_ERRORS_ENTRY, OBSERVATION_STATUS_EVENTS_ENTRY -> JSONObject(line)
                     AppSettingsBackup.ENTRY -> AppSettingsBackup.parse(line)
                     de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
+                    RollupBackup.ENTRY -> RollupBackup.parse(line)
                     DownloadedFileArchive.BACKUP_ENTRY -> DownloadedFileArchive.parse(line)
                 }
                 count++

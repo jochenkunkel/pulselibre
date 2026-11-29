@@ -1291,4 +1291,22 @@
     <string name="share_privacy">Local. Private. No cloud.</string>
     <string name="dev_stats_title">Reception and storage</string>
     <string name="dev_meta_more">More band values (%1$d)</string>
+    <string name="rollup_heading">Long-term compaction</string>
+    <string name="rollup_info">Older values are kept as summaries (per hour, per 3 hours, per day: minimum, maximum, mean, count) instead of every single value. Activities (track, pace, height) and sleep stages always stay complete. Day summaries are never removed. Removed single values cannot be restored (only from the FIT originals while they are kept).</string>
+    <string name="rollup_unlimited">Without limit</string>
+    <string name="rollup_raw">Keep single values</string>
+    <string name="rollup_hour">Keep hourly values</string>
+    <string name="rollup_three">Keep 3-hour values</string>
+    <string name="rollup_day_note">Daily values are always kept.</string>
+    <string name="rollup_confirm_title">Delete older single values?</string>
+    <string name="rollup_confirm_msg">Single values older than %1$s are then removed for good; only their summaries remain. Make a backup first if you may need them.</string>
+    <string name="rollup_confirm_ok">Yes, compact</string>
+    <plurals name="rollup_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="rollup_years">
+        <item quantity="one">%d year</item>
+        <item quantity="other">%d years</item>
+    </plurals>
 </resources>

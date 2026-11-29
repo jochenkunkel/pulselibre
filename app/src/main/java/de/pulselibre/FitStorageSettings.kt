@@ -46,3 +46,20 @@ object FitStorageSettings {
         else -> "$bytes B"
     }
 }
+
+/** #810 step 4 (owner 29.11.2026): retention of raw values and fine rollups, configurable; raw default = no limit. */
+object RollupRetentionSettings {
+    private const val KEY_RAW = "rollup_raw_days"
+    private const val KEY_HOUR = "rollup_hour_days"
+    private const val KEY_THREE = "rollup_3h_days"
+    val RAW_CHOICES = listOf(0, 7, 14, 30, 90)
+    val HOUR_CHOICES = listOf(30, 90, 180, 0)
+    val THREE_CHOICES = listOf(365, 730, 0)
+    private fun prefs(context: Context) = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
+
+    fun retention(context: Context) = ObservationRollups.Retention(
+        prefs(context).getInt(KEY_RAW, 0), prefs(context).getInt(KEY_HOUR, 30), prefs(context).getInt(KEY_THREE, 365))
+
+    fun save(context: Context, r: ObservationRollups.Retention) =
+        prefs(context).edit().putInt(KEY_RAW, r.rawDays).putInt(KEY_HOUR, r.hourDays).putInt(KEY_THREE, r.threeHourDays).apply()
+}
