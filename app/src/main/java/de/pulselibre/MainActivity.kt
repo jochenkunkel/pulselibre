@@ -163,11 +163,13 @@ class MainActivity : AppCompatActivity() {
             try {
                 val fitRoot = java.io.File(applicationContext.filesDir, "verified_fit")
                 CirqaDatabase(applicationContext).use { database ->
+                    val storeFields = FitStorageSettings.keepFields(applicationContext) // #812
+                    database.storeFitParserFields = storeFields
                     database.archiveExistingDownloads()
                     database.recoverArchivedFitSources(fitRoot) {
                         Thread.currentThread().isInterrupted
                     }
-                    CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase).run {
+                    CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase, storeFields = storeFields).run {
                         Thread.currentThread().isInterrupted
                     }
                     // #144: superseded decoder generations go after every backfill/redecode; compact only when the

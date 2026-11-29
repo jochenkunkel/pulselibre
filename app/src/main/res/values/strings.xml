@@ -1268,7 +1268,7 @@
     <string name="fitstore_heading">FIT data from the band</string>
     <string name="fitstore_info">The band delivers its history as FIT files. PulsLibre takes the measurement values (pulse, SpO2, sleep …) from them; these always stay. In addition it can keep the decoded raw fields (all fields incl. unknown ones, for research) and the original files (needed to evaluate them again later with a better decoder). Keep = default. Discard = removed automatically after each import. Delete all = removed now. Both cannot be restored afterwards (only by a new download, as long as the band still holds the file).</string>
     <string name="fitstore_size_loading">Size is being determined…</string>
-    <string name="fitstore_fields_title">Decoded raw fields</string>
+    <string name="fitstore_fields_title">FIT parser raw fields</string>
     <string name="fitstore_originals_title">FIT original files</string>
     <string name="fitstore_fields_size">Currently about %1$s (%2$d fields)</string>
     <string name="fitstore_originals_size">Currently %1$s (%2$d files)</string>
@@ -1305,4 +1305,8 @@
         <item quantity="other">%d years</item>
     </plurals>
     <string name="ex_restore_choose">Continue…</string>
+    <string name="fitstore_store">Store</string>
+    <string name="fitstore_dont_store">Do not store</string>
+    <string name="fitstore_store_confirm">Store anyway</string>
+    <string name="fitstore_fields_warning">Warning: high storage use. Storing the FIT parser raw fields in detail can take several hundred megabytes or more. It is mainly used for technical analysis and troubleshooting. PulsLibre does not need it for normal operation.</string>
 </resources>

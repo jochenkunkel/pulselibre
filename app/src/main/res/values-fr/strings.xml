@@ -1276,7 +1276,7 @@
     <string name="fitstore_heading">Données FIT du bracelet</string>
     <string name="fitstore_info">Le bracelet fournit son historique sous forme de fichiers FIT. PulsLibre en reprend les valeurs mesurées (pouls, SpO2, sommeil …), qui sont toujours conservées. Il peut en plus garder les champs bruts décodés et les fichiers originaux. Conserver = par défaut. Abandonner = supprimés automatiquement après chaque import. Tout supprimer = supprimés maintenant. Ils ne peuvent pas être restaurés ensuite.</string>
     <string name="fitstore_size_loading">Calcul de la taille…</string>
-    <string name="fitstore_fields_title">Champs bruts décodés</string>
+    <string name="fitstore_fields_title">Champs bruts de l\'analyseur FIT</string>
     <string name="fitstore_originals_title">Fichiers FIT originaux</string>
     <string name="fitstore_fields_size">Actuellement env. %1$s (%2$d champs)</string>
     <string name="fitstore_originals_size">Actuellement %1$s (%2$d fichiers)</string>
@@ -1315,4 +1315,8 @@
         <item quantity="other">%d ans</item>
     </plurals>
     <string name="ex_restore_choose">Continuer…</string>
+    <string name="fitstore_store">Enregistrer</string>
+    <string name="fitstore_dont_store">Ne pas enregistrer</string>
+    <string name="fitstore_store_confirm">Enregistrer quand même</string>
+    <string name="fitstore_fields_warning">Attention : forte consommation de stockage. L\'enregistrement détaillé des champs bruts de l\'analyseur FIT peut occuper plusieurs centaines de mégaoctets ou plus. Il sert surtout à l\'analyse technique et au dépannage. PulsLibre n\'en a pas besoin pour un fonctionnement normal.</string>
 </resources>
