@@ -1220,5 +1220,5 @@
     <string name="pos_bg_hint_ok">Location access "Allow all the time" is granted.</string>
     <string name="pos_bg_setup">Set up location "Allow all the time"</string>
     <string name="pos_bg_settings_toast">Permissions → Location → "Allow all the time"</string>
-    <string name="wear_not_worn">Band probably not worn – no pulse for %1$d:%2$02d min (assumed)</string>
+    <string name="wear_no_pulse_hint">Band probably not worn – no pulse for %1$d:%2$02d min (assumed)</string>
 </resources>

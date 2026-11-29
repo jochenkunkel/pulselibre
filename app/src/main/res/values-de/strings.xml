@@ -1220,5 +1220,5 @@
     <string name="pos_bg_hint_ok">Standortzugriff „Immer erlauben“ ist erteilt.</string>
     <string name="pos_bg_setup">Standort „Immer erlauben“ einrichten</string>
     <string name="pos_bg_settings_toast">Berechtigungen → Standort → „Immer erlauben“</string>
-    <string name="wear_not_worn">Band vermutlich nicht getragen – seit %1$d:%2$02d min kein Puls (vermutet)</string>
+    <string name="wear_no_pulse_hint">Band vermutlich nicht getragen – seit %1$d:%2$02d min kein Puls (vermutet)</string>
 </resources>
