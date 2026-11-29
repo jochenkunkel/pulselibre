@@ -86,7 +86,7 @@ class DatabaseBackupV9ArchiveGapTest {
 
             DatabaseBackup.reset(context)
             val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup))
-            assertEquals(12, plan.version)
+            assertEquals(13, plan.version)
             plan.use { DatabaseBackup.restore(context, it) }
 
             CirqaDatabase(context).use { database ->
