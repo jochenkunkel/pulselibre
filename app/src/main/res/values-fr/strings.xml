@@ -1319,4 +1319,5 @@
         <item quantity="other">%d ans</item>
     </plurals>
     <string name="ex_restore_choose">Continuer…</string>
+    <string name="wear_battery_charging">, en charge</string>
 </resources>

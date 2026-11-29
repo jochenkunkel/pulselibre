@@ -1309,4 +1309,5 @@
         <item quantity="other">%d Jahre</item>
     </plurals>
     <string name="ex_restore_choose">Weiter …</string>
+    <string name="wear_battery_charging">, wird geladen</string>
 </resources>
