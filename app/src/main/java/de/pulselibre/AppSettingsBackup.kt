@@ -15,7 +15,9 @@ internal object AppSettingsBackup {
     const val ENTRY = "app_settings.jsonl"
     val STORES = listOf("local_personal_profile", "app_appearance", "activity_detection", "recording_settings", "dashboard_display",
         // #792: the user's own activity types (key = "band:<start ms>" or "gps:<start ms>")
-        "activity_types", "activity_hidden", "activity_saved")
+        "activity_types", "activity_hidden", "activity_saved",
+        // Verlauf: folded charts and the user's section layout; place names already looked up (no second request)
+        "history_charts", "activity_places")
     private val KEY = Regex("[A-Za-z0-9_.:-]{1,64}")
     private const val MAX_STRING = 16 * 1024
     private const val MAX_VALUES = 500

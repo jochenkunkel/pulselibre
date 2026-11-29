@@ -1274,4 +1274,8 @@
     <string name="prof_elev_marker">%1$.2f km · %2$d m</string>
     <string name="prof_elev_cd">Montée %1$d mètres, descente %2$d mètres</string>
     <string name="prof_elev_note">Altitude GPS filtrée. À partir d\'Android 14 au-dessus du niveau de la mer ; sur un Android plus ancien, altitude GPS, valeurs absolues jusqu\'à quelques dizaines de mètres plus hautes.</string>
+    <string name="hv_customize">Personnaliser l\'historique</string>
+    <string name="hv_customize_cd">Personnaliser l\'historique. Afficher ou masquer des sections et changer leur ordre.</string>
+    <string name="hv_customize_note">Les sections masquées continuent d\'être enregistrées, elles ne sont simplement pas affichées.</string>
+    <string name="hv_all_hidden">Toutes les sections sont masquées. « Personnaliser l\'historique » permet de les réafficher.</string>
 </resources>
