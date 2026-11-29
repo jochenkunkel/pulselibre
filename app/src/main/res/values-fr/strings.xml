@@ -1250,4 +1250,13 @@
     <string name="act_saved_toast">Enregistrée pour les analyses et la progression.</string>
     <string name="act_unsaved_toast">Retirée des activités enregistrées.</string>
     <string name="act_delete_saved">Cette activité est enregistrée pour les analyses. Retirez d’abord le marquage pour la supprimer.</string>
+    <string name="place_title_area">%1$s %2$s %3$s</string>
+    <string name="place_title_between">%1$s entre %2$s et %3$s</string>
+    <string name="place_title_in">%1$s à %2$s</string>
+    <string name="place_prep_area">à</string>
+    <string name="place_switch">Nommer le lieu d\'une activité (internet)</string>
+    <string name="place_info">Facultatif, désactivé par défaut. À l\'ouverture ou au partage d\'une activité, PulsLibre envoie une fois trois positions de la trace (début, milieu, fin) au service Nominatim d\'OpenStreetMap et affiche le lieu. Le résultat est enregistré sur le téléphone ; rien n\'est envoyé en arrière-plan.</string>
+    <string name="act_place">Lieu : %1$s</string>
+    <string name="act_place_loading">Recherche du lieu…</string>
+    <string name="act_osm_credit">Carte et lieu © OpenStreetMap</string>
 </resources>

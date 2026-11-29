@@ -1242,4 +1242,13 @@
     <string name="act_saved_toast">Saved for analyses and training progress.</string>
     <string name="act_unsaved_toast">Removed from saved activities.</string>
     <string name="act_delete_saved">This activity is saved for analyses. Remove the mark first to delete it.</string>
+    <string name="place_title_area">%1$s %2$s %3$s</string>
+    <string name="place_title_between">%1$s between %2$s and %3$s</string>
+    <string name="place_title_in">%1$s in %2$s</string>
+    <string name="place_prep_area">in</string>
+    <string name="place_switch">Name the place of an activity (internet)</string>
+    <string name="place_info">Optional, off by default. When you open or share an activity, PulsLibre sends three positions of the track (start, middle, end) once to the OpenStreetMap service Nominatim and shows the place, e.g. “Walking in Forstenried Park”. The result is stored on the phone; nothing is sent in the background.</string>
+    <string name="act_place">Place: %1$s</string>
+    <string name="act_place_loading">Place is being looked up…</string>
+    <string name="act_osm_credit">Map and place © OpenStreetMap</string>
 </resources>

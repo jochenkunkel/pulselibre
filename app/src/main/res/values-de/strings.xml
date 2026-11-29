@@ -1242,4 +1242,13 @@
     <string name="act_saved_toast">Für Analysen und Trainingserfolge gespeichert.</string>
     <string name="act_unsaved_toast">Aus den gespeicherten Aktivitäten entfernt.</string>
     <string name="act_delete_saved">Diese Aktivität ist für Analysen gespeichert. Zum Löschen zuerst die Markierung entfernen.</string>
+    <string name="place_title_area">%1$s %2$s %3$s</string>
+    <string name="place_title_between">%1$s zwischen %2$s und %3$s</string>
+    <string name="place_title_in">%1$s in %2$s</string>
+    <string name="place_prep_area">im</string>
+    <string name="place_switch">Ort einer Aktivität benennen (Internet)</string>
+    <string name="place_info">Optional, standardmäßig aus. Beim Aufklappen oder Teilen einer Aktivität schickt PulsLibre einmalig drei Positionen der Spur (Start, Mitte, Ende) an den OpenStreetMap-Dienst Nominatim und zeigt den Ort, z. B. „Gehen im Forstenrieder Park“. Das Ergebnis wird auf dem Handy gespeichert; im Hintergrund wird nichts gesendet.</string>
+    <string name="act_place">Ort: %1$s</string>
+    <string name="act_place_loading">Ort wird ermittelt…</string>
+    <string name="act_osm_credit">Karte und Ort © OpenStreetMap</string>
 </resources>

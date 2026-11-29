@@ -199,6 +199,20 @@ object PersonalSettings {
             }
         })
 
+        // owner 29.11.: optional place name from OpenStreetMap Nominatim, default off (second internet exception)
+        val placeNames = androidx.appcompat.widget.SwitchCompat(context).apply {
+            text = context.getString(R.string.place_switch)
+            isChecked = de.pulselibre.activities.PlaceNameLookup.isEnabled(context)
+            tag = "settings_place_names"
+            setTextColor(palette.ink)
+            minimumHeight = dp(48)
+            layout.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        layout.addView(TextView(context).apply {
+            text = context.getString(R.string.place_info)
+            setTextColor(palette.muted); textSize = 13f
+        })
+
         heading(PlIcon.OVERVIEW, context.getString(R.string.appearance_heading))
         val themeChoice = Spinner(context).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
@@ -364,6 +378,7 @@ object PersonalSettings {
                 }
                 AutoStartRecording.save(context, autoStart.isChecked)
                 de.pulselibre.positiontracking.PositionTracking.setEnabled(context, gpsTrack.isChecked)
+                de.pulselibre.activities.PlaceNameLookup.setEnabled(context, placeNames.isChecked)
                 // #803/1: switching off ends a running track at once
                 if (!gpsTrack.isChecked) PositionTrackFollow.follow(context, false)
                 ActivityDetectionPreference.save(context, ActivityDetectionSettings(
