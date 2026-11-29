@@ -868,6 +868,25 @@ class CirqaDatabase(private val contextRef: Context) :
     /** Gives the freed pages back to the file system. Only while nothing else writes (recording stopped). */
     @Synchronized fun compact() { writableDatabase.execSQL("VACUUM") }
 
+    /**
+     * #144 (owner decision 29.11.2026): retire `pulselibre_readings.db` once its rows are verifiably copied – the counts
+     * recorded by the verified copy equal the file's current counts. Only from app maintenance, never inside the copy.
+     */
+    @Synchronized fun retireLegacyStoreIfVerified(): Boolean {
+        if (!contextRef.getDatabasePath(LegacyStoreRetirement.NAME).exists()) return false
+        ensureHistoricalStoreCopied()
+        val recorded = readableDatabase.rawQuery(
+            """SELECT source_readings, source_cursors, source_fit_sources, source_fit_provenance
+               FROM storage_migrations WHERE migration_key = 'historical-v1-v2-copy'""", null
+        ).use { row -> if (!row.moveToFirst()) null else (0..3).map { row.getLong(it) } } ?: return false
+        val current = LocalReadingStore(contextRef).use { store ->
+            val db = store.readableDatabase
+            listOf(rowCount(db, "readings"), rowCount(db, "sync_cursors"), rowCount(db, "fit_sources"), rowCount(db, "fit_observation_provenance"))
+        }
+        if (current != recorded) return false
+        return LegacyStoreRetirement.retire(contextRef)
+    }
+
     @Synchronized fun ensureHistoricalStoreCopied() {
         LocalReadingStore(contextRef).use { sourceStore ->
             val source = sourceStore.readableDatabase
@@ -883,6 +902,11 @@ class CirqaDatabase(private val contextRef: Context) :
                    FROM storage_migrations WHERE migration_key = 'historical-v1-v2-copy'""", null
             ).use { row ->
                 if (!row.moveToFirst()) null else (0..3).map { row.getLong(it) }
+            }
+            // #144: after retirement a fresh, empty legacy file holds nothing new; the earlier copy stays the reference
+            if (priorCopy != null && sourceCounts.all { it == 0L }) {
+                ensureMissingFitGenerations(destination)
+                return
             }
             if (priorCopy == sourceCounts) {
                 ensureMissingFitGenerations(destination)
