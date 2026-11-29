@@ -1,7 +1,9 @@
 # Architektur und technische Übersichten
 
-- [Technische Diagramme](diagrams/README.md)
-- [Geparkte Modularitätsprüfung #496](MODULARITY_AUDIT_CHATGPT.md)
+- [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [Diagramm-Assets](assets/)
+- [Datenpersistenz-Vertrag](../protocol/data/COMPLETE_BAND_DATA_PERSISTENCE.md)
+- [Datenmodell und lokale Speicherung](../protocol/data-model/CIRQA_SQLITE_STORAGE.md)
 
-Die CIRQA-spezifische Transport- und Datenarchitektur ist unter [Protokoll und Datenmodell](../protocol/README.md) dokumentiert. Die geparkte Modularitätsarbeit bleibt unverändert.
+Die Dokumentation dieses Ordners beschreibt Produkt- und Softwarestrukturen.
+Forschungsnotizen, Audits und Versuchsbelege werden nicht hier gepflegt.

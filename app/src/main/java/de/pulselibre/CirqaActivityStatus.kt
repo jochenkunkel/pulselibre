@@ -1,13 +1,8 @@
 package de.pulselibre
 
 /**
- * #737: activity status of the band, as Garmin Connect reads it (reference run 28.11.2026, see
- * docs/protocol/research/ISSUE737_ACTIVITY_STATUS_PROTOCOL_2026-11-28.md).
- *
- * Connect subscribes with `Smart{30:{1:{1:{1:19}}}}`; the band answers 30.2 and then sends 30.3 messages. A state
- * message carries `30.3 -> field 1012 -> field 2 -> field 1`; observed once: 3 running, 1 stopped, 5 saving,
- * 4 saved/ready. This class only SUBSCRIBES and READS – it sends no stop/save command. The meaning of the codes is
- * provisional until a second run confirms it, so [State.UNKNOWN] is used for anything not observed.
+ * Parses activity-state updates. This class only subscribes and reads; it does
+ * not send stop or save commands. Unrecognized values map to [State.UNKNOWN].
  */
 object CirqaActivityStatus {
     const val SMART_FIELD = 30
