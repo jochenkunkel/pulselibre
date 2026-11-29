@@ -45,7 +45,7 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         val body = LinearLayout(context).apply { orientation = VERTICAL }
         val open = foldPrefs.getBoolean(key, openByDefault)
         val head = label((if (open) "−  " else "+  ") + title, if (inner) 13f else 14f, if (inner) palette.accent else palette.ink, true).apply {
-            minHeight = dp(40); gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; tag = "device_fold_$key"
+            minHeight = dp(48); gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; tag = "device_fold_$key"
             contentDescription = title
             androidx.core.view.ViewCompat.setStateDescription(this, context.getString(if (open) R.string.dev_group_open else R.string.dev_group_closed))
         }
