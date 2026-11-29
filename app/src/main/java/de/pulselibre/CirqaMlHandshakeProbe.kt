@@ -154,6 +154,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var archivedRawNotifications = 0
     private var archivedRawNotificationBytes = 0L
     private var syncListedItemCount = 0
+    /** #148: range of the band's item modified times (field 7, raw) over all listed items – retention evidence. */
+    private var syncListedModifiedMin: Long? = null
+    private var syncListedModifiedMax: Long? = null
     private var syncSessionPageRequestCount = 0
     private var syncPullRequestsQueued = 0
     private var syncQueuedFiles = 0
@@ -1307,6 +1310,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
         syncListPageCount++
         syncListedItemCount += page.items.size
+        page.items.mapNotNull { it.modifiedTime }.forEach { t ->
+            syncListedModifiedMin = minOf(syncListedModifiedMin ?: t, t); syncListedModifiedMax = maxOf(syncListedModifiedMax ?: t, t)
+        }
         syncPageSessionId = CirqaFileAccessListRequest.nextPageSessionId(page)
         syncPageNextTransactionId = page.nextTransactionId
         syncHasPaginationSession = progress == CirqaItemListProgress.Next.SESSION_PAGE
@@ -2380,6 +2386,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         archivedRawNotifications = 0
         archivedRawNotificationBytes = 0L
         syncListedItemCount = 0
+        syncListedModifiedMin = null; syncListedModifiedMax = null
         syncSessionPageRequestCount = 0
         syncPullRequestsQueued = 0
         syncQueuedFiles = 0
@@ -3765,7 +3772,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     "transactionFollowupResponseItemCounts=${syncTransactionFollowupResponseItemCounts.joinToString(
                         prefix = "[", postfix = "]"
                     )}," +
-                    "selected=$syncSelectedFiles,queuedTotal=$syncQueuedFiles,selectedBytes=$syncQueuedBytes,skipped=$syncSkippedFiles,pushed=$syncPushedFiles,battery=${syncBatteryLevel?.let { "$it%" } ?: "none"},bandActivity=${syncActivityState ?: if (syncActivitySubscribed) "subscribed" else "none"},activityEnd=${if (!syncEndActivityRequested) "no" else if (syncActivitySaveSent) "save-sent" else if (syncActivityStopSent) "stop-sent" else "requested"},monitoringFlush=${if (syncMonitoringFlushSent) (if (syncMonitoringFlushAnswered) "answered" else "sent") else "no"}," +
+                    "selected=$syncSelectedFiles,queuedTotal=$syncQueuedFiles,selectedBytes=$syncQueuedBytes,skipped=$syncSkippedFiles,pushed=$syncPushedFiles,battery=${syncBatteryLevel?.let { "$it%" } ?: "none"},bandActivity=${syncActivityState ?: if (syncActivitySubscribed) "subscribed" else "none"},activityEnd=${if (!syncEndActivityRequested) "no" else if (syncActivitySaveSent) "save-sent" else if (syncActivityStopSent) "stop-sent" else "requested"},listedModified=${syncListedModifiedMin?.let { "$it-$syncListedModifiedMax" } ?: "none"},monitoringFlush=${if (syncMonitoringFlushSent) (if (syncMonitoringFlushAnswered) "answered" else "sent") else "no"}," +
                     "pages=$syncListPageCount,currentBytes=${mlrData.size()},details=$syncFileResults," +
                     "pipeline=[${syncPipelineLedger.summary()}],pipelineItems=[${syncPipelineLedger.orderedSummary()}]," +
                     "pipelineStageOrder=selected,queued,ble-write-accepted,response-received,transfer-completed," +
