@@ -47,6 +47,8 @@ class HistoryOverviewView(
 
     private companion object {
         const val CHART_PREFS = "history_charts"
+        const val HISTORY_LAYOUT_KEY = "history_layout_v1"
+        const val ALL_DATA_KEY = "all_data"
         val worker: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
     }
 
@@ -180,14 +182,31 @@ class HistoryOverviewView(
         addView(rangeRow, LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         addWindowNavigation(snapshot)
         val resolution = HistoryResolution.forRange(snapshot.range)
-        allDataCard(snapshot)
         // #763: one chart per measure; live and band values share it (origin stays in the table above and in the DB).
         // #764: each chart folds in and out; the choice is kept across restarts.
-        HistoryMetricCatalog.SPECS.forEach { spec ->
+        // Owner 29.11.: order and visibility of the sections are user-defined, like "Startseite anpassen" (no favourites).
+        val entries = historyLayout()
+        entries.filter { it.visible }.forEach { e ->
+            if (e.key == ALL_DATA_KEY) { allDataCard(snapshot); return@forEach }
+            val spec = HistoryMetricCatalog.SPECS.firstOrNull { it.key == e.key } ?: return@forEach
             val points = seriesFor(spec, snapshot)
             if (points.isEmpty() && !spec.alwaysShown) return@forEach
             addView(specCard(spec, points, snapshot, resolution), LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         }
+        if (entries.none { it.visible }) addView(label(context.getString(R.string.hv_all_hidden), 13f, palette.muted), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        addView(label(context.getString(R.string.hv_customize), 13f, palette.accent, true).apply {
+            tag = "history_customize"; gravity = Gravity.CENTER; minimumHeight = dp(48)
+            isClickable = true; isFocusable = true
+            contentDescription = context.getString(R.string.hv_customize_cd)
+            setOnClickListener {
+                showDashboardCustomize(context, entries,
+                    onSave = { saved -> chartPrefs.edit().putString(HISTORY_LAYOUT_KEY, DashboardLayout.encode(saved)).apply(); render(snapshot) },
+                    onReset = { chartPrefs.edit().remove(HISTORY_LAYOUT_KEY).apply(); render(snapshot) },
+                    title = R.string.hv_customize, note = context.getString(R.string.hv_customize_note), favorites = false,
+                    nameOf = { key -> if (key == ALL_DATA_KEY) context.getString(R.string.ht_title)
+                        else HistoryMetricCatalog.SPECS.firstOrNull { it.key == key }?.let { DomainText.tr(context, it.title) } ?: key })
+            }
+        }, LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(8) })
         // The scientific trend block now lives in the main tab "Analysen" (#227).
     }
 
@@ -195,6 +214,9 @@ class HistoryOverviewView(
      * One table for live (phone) and imported (band) data: a row per day, source and measure, newest day first.
      * Sources keep their own clock and are never merged; the caption says which time each source uses.
      */
+    private fun historyLayout(): List<DashboardLayout.Entry> = DashboardLayout.resolve(
+        DashboardLayout.decode(chartPrefs.getString(HISTORY_LAYOUT_KEY, null)), listOf(ALL_DATA_KEY) + HistoryMetricCatalog.SPECS.map { it.key })
+
     private fun allDataCard(snapshot: HistorySnapshot) {
         val rows = snapshot.allData
         val locale = context.resources.configuration.locales[0]

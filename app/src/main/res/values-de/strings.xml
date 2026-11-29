@@ -1266,4 +1266,8 @@
     <string name="prof_elev_marker">%1$.2f km · %2$d m</string>
     <string name="prof_elev_cd">Aufstieg %1$d Meter, Abstieg %2$d Meter</string>
     <string name="prof_elev_note">Höhe aus GPS, gefiltert. Ab Android 14 über dem Meeresspiegel; bei älterem Android GPS-Höhe, absolute Werte bis zu einige zehn Meter höher.</string>
+    <string name="hv_customize">Verlauf anpassen</string>
+    <string name="hv_customize_cd">Verlauf anpassen. Abschnitte ein- oder ausblenden und die Reihenfolge ändern.</string>
+    <string name="hv_customize_note">Ausgeblendete Abschnitte werden weiter aufgezeichnet, nur nicht angezeigt.</string>
+    <string name="hv_all_hidden">Alle Abschnitte sind ausgeblendet. Unter „Verlauf anpassen“ lassen sie sich wieder einblenden.</string>
 </resources>
