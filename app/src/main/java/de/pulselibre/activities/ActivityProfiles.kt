@@ -86,14 +86,14 @@ object ActivityProfiles {
         val coverKm = withAlt.zipWithNext().sumOf { (a, b) -> if (b.first - a.first <= 0.2 && b.second.timeMs - a.second.timeMs <= 60_000) b.first - a.first else 0.0 }
         if (coverKm < totalKm * 0.7) return null
         val alts = withAlt.map { it.second.altitudeMeters!! }
-        val filtered = alts.indices.map { i -> alts.subList((i - 3).coerceAtLeast(0), (i + 4).coerceAtMost(alts.size)).sorted().let { it[it.size / 2] } }
+        // median over 15 heights; at both ends the window stays full (unsettled GPS heights at start/end are removed too)
+        val window = minOf(15, alts.size)
+        val filtered = alts.indices.map { i ->
+            val start = (i - window / 2).coerceIn(0, alts.size - window)
+            alts.subList(start, start + window).sorted().let { it[it.size / 2] } }
         val noise = alts.indices.map { abs(alts[it] - filtered[it]) }.sorted().let { it[it.size / 2] }
         if (noise > 8.0) return null
-        var up = 0.0; var down = 0.0; var ref = filtered.first()
-        for (h in filtered) {
-            if (h - ref >= ALT_HYSTERESIS_M) { up += h - ref; ref = h }
-            else if (ref - h >= ALT_HYSTERESIS_M) { down += ref - h; ref = h }
-        }
+        val (up, down) = climb(filtered)
         // owner 29.11.2026: no gaps in the height – without a value (shop, tunnel) the last height holds until the next one
         val samples = ArrayList<Sample>()
         withAlt.indices.forEach { i ->
@@ -102,6 +102,23 @@ object ActivityProfiles {
             samples += Sample(withAlt[i].first, filtered[i], 0)
         }
         return Elevation(thin(samples), up.toInt(), down.toInt(), filtered.max().toInt(), filtered.min().toInt())
+    }
+
+    /**
+     * Ascent/descent with a [ALT_HYSTERESIS_M] dead band that follows the extremes: while climbing the reference moves up
+     * with every new high, while descending down with every new low; a turn counts once it exceeds the band. So
+     * ascent − descent matches the start-to-end difference within one band (owner 29.11.: a 6 m climb was lost).
+     */
+    internal fun climb(f: List<Double>, band: Double = ALT_HYSTERESIS_M): Pair<Double, Double> {
+        var up = 0.0; var down = 0.0; var trend = 0
+        var lo = f.first(); var hi = f.first(); var ref = f.first()
+        for (h in f) when {
+            trend == 0 -> { lo = minOf(lo, h); hi = maxOf(hi, h)
+                if (h - lo >= band) { up += h - lo; ref = h; trend = 1 } else if (hi - h >= band) { down += hi - h; ref = h; trend = -1 } }
+            trend > 0 -> if (h > ref) { up += h - ref; ref = h } else if (ref - h >= band) { down += ref - h; ref = h; trend = -1 }
+            else -> if (h < ref) { down += ref - h; ref = h } else if (h - ref >= band) { up += h - ref; ref = h; trend = 1 }
+        }
+        return up to down
     }
 
     /** Keeps long activities light: averages neighbours inside one run down to about [MAX_SAMPLES] values. */
