@@ -229,7 +229,8 @@ class CirqaContinuousRecordingService : Service() {
                     val changed = BandActivityStore.code(prefs) != code
                     BandActivityStore.recordCode(prefs, code, System.currentTimeMillis())
                     if (changed) write("band_activity", mapOf("code" to code))
-                    if (changed) PositionTrackFollow.follow(this, BandActivityStore.isActive(prefs, System.currentTimeMillis()))
+                    // #803/2: also on a repeated code – follow() is idempotent and repairs a track lost with a killed process
+                    PositionTrackFollow.follow(this, BandActivityStore.isActive(prefs, System.currentTimeMillis()))
                 }
             }
         }

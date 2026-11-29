@@ -34,7 +34,7 @@ class PositionTrackStore(context: Context) : SQLiteOpenHelper(context.applicatio
         if (!p.isValid()) return false
         return writableDatabase.insertWithOnConflict("points", null, ContentValues().apply {
             put("session_id", sessionId); put("time_ms", p.timeMs); put("lat", p.latitude); put("lon", p.longitude)
-            put("accuracy_m", p.accuracyMeters); put("provider", p.provider); put("altitude_m", p.altitudeMeters)
+            put("accuracy_m", p.accuracyMeters); put("provider", p.provider ?: "") // #803/6: '' so UNIQUE dedupes unknown providers; put("altitude_m", p.altitudeMeters)
             put("speed_mps", p.speedMps); put("bearing_deg", p.bearingDeg)
         }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
     }
@@ -49,7 +49,7 @@ class PositionTrackStore(context: Context) : SQLiteOpenHelper(context.applicatio
         arrayOf(sessionId.toString())).use { c ->
         buildList {
             while (c.moveToNext()) add(PositionPoint(c.getLong(0), c.getDouble(1), c.getDouble(2),
-                if (c.isNull(3)) null else c.getFloat(3), c.getString(4),
+                if (c.isNull(3)) null else c.getFloat(3), c.getString(4)?.ifEmpty { null },
                 if (c.isNull(5)) null else c.getDouble(5), if (c.isNull(6)) null else c.getFloat(6), if (c.isNull(7)) null else c.getFloat(7)))
         }
     }
