@@ -63,7 +63,7 @@ class ProfileChartView(
     private val bottom get() = height - 22 * d
     private fun px(x: Double) = (left + (x - xMin) / (xMax - xMin) * (right - left)).toFloat()
     private fun py(y: Double): Float {
-        if (y == ActivityProfiles.STOPPED) return bottom // standstill: the zero line on the slow edge
+        if (y == ActivityProfiles.STOPPED) return bottom - line.strokeWidth // standstill: zero line just above the axis, visible
         val f = ((y.coerceIn(yLo, yHi) - yLo) / (yHi - yLo))
         return (if (invertY) top + f * (bottom - top) else bottom - f * (bottom - top)).toFloat()
     }
@@ -88,6 +88,7 @@ class ProfileChartView(
                 val jump = i > 0 && r[i - 1].stopped != s.stopped
                 if (i == 0 || jump) path.moveTo(px(s.x), py(s.y)) else path.lineTo(px(s.x), py(s.y))
                 if (i == 0) area.moveTo(px(s.x), bottom)
+                if (jump) area.lineTo(px(s.x), bottom) // the fill drops straight down at a stop, no slanted edge
                 area.lineTo(px(s.x), py(s.y))
             }
             area.lineTo(px(r.last().x), bottom); area.close()
