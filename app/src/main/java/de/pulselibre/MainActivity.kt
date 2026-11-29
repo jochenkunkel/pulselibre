@@ -567,9 +567,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, 0)
         }
         val bodyFigure = BodyProfileAvatarView(this)
-        val avatarSize = if (compactProfile) 72 else 88   // the profile is only background information: keep the card small
+        // owner 29.11.: about 40 % lower – values in a 2 × 2 grid next to a smaller avatar
+        val avatarSize = if (compactProfile) 72 else 68   // the profile is only background information: keep the card small
         bodyRow.addView(bodyFigure, LinearLayout.LayoutParams(dp(avatarSize), dp(avatarSize)).apply {
-            if (compactProfile) bottomMargin = dp(6) else marginEnd = dp(30)
+            if (compactProfile) bottomMargin = dp(6) else marginEnd = dp(14)
         })
         val bodyValues = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         bodyRow.addView(bodyValues, if (compactProfile) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
@@ -577,6 +578,7 @@ class MainActivity : AppCompatActivity() {
         fun refreshBodyCard() {
             val p = getSharedPreferences(SpO2DisplaySettings.STORE, MODE_PRIVATE)
             bodyValues.removeAllViews()
+            var pairRow: LinearLayout? = null
             bodyFigure.contentDescription = getString(R.string.main_body_figure_cd)
             val heightText = p.getString("height_cm", "").orEmpty()
             val weightText = p.getString("weight_kg", "").orEmpty()
@@ -601,6 +603,28 @@ class MainActivity : AppCompatActivity() {
                     scaleType = android.widget.ImageView.ScaleType.CENTER
                     importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                if (!compactProfile) {
+                    // grid cell: icon | label over value (BMI category under the value), two cells per line
+                    val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+                    stack.addView(text(title, 11f, heroSecondary)); stack.addView(text(value, 15f, valueColor, true).apply { maxLines = 1 })
+                    if (extra != null) {
+                        val span = android.text.SpannableString(extra)
+                        if (extra.startsWith("●")) span.setSpan(android.text.style.ForegroundColorSpan(bmiTone), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        stack.addView(text("", 11f, heroSecondary).apply { this.text = span; contentDescription = extra.removePrefix("● "); maxLines = 1 })
+                    }
+                    row.addView(stack, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+                    if (onClick != null) {
+                        row.isClickable = true; row.isFocusable = true; row.setOnClickListener { onClick() }
+                        row.minimumHeight = dp(48)
+                        if (tagName != null) row.tag = tagName
+                        if (description != null) row.contentDescription = description
+                    }
+                    val line = pairRow ?: LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+                        .also { bodyValues.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) }); pairRow = it }
+                    line.addView(row, LinearLayout.LayoutParams(0, -2, 1f))
+                    if (line.childCount == 2) pairRow = null
+                    return
+                }
                 if (compactProfile) {
                     val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_VERTICAL }
                     stack.addView(text(title, 12f, heroSecondary)); stack.addView(text(value, 15f, valueColor, true))
