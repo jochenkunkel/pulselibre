@@ -25,14 +25,20 @@ internal object WearableStatus {
     const val BATTERY_MAX_AGE_MS = 12 * 3_600_000L
     const val LOW_BATTERY_PERCENT = 15
 
-    fun state(online: Boolean, respiration: RespirationSample?, nowMs: Long): WearState {
+    /**
+     * [noPulse] (#785, owner 29.11.): readings still arrive but no pulse for over a minute ([WearInference]) – the band is
+     * then shown as "not worn" instead of "?" when the respiration code says nothing.
+     */
+    fun state(online: Boolean, respiration: RespirationSample?, nowMs: Long, noPulse: Boolean = false): WearState {
         if (!online) return WearState.OFFLINE
-        val sample = respiration?.takeIf { it.receivedAtMs in (nowMs - FRESH_MS)..(nowMs + 60_000L) } ?: return WearState.UNKNOWN
-        return when {
+        val sample = respiration?.takeIf { it.receivedAtMs in (nowMs - FRESH_MS)..(nowMs + 60_000L) }
+        val fromCode = when {
+            sample == null -> WearState.UNKNOWN
             sample.value == OFF_WRIST_CODE -> WearState.NOT_WORN
-            sample.value > 0 && sample.value.isFinite() -> WearState.WORN
+            sample.value > 0 && sample.value.isFinite() && !noPulse -> WearState.WORN
             else -> WearState.UNKNOWN // -200 large motion, -300 invalid: no statement about wearing
         }
+        return if (fromCode == WearState.UNKNOWN && noPulse) WearState.NOT_WORN else fromCode
     }
 
     /** What the battery part of the button shows: the newest known value, marked [current] only when it is fresh. */
@@ -99,7 +105,7 @@ internal object WearableStatus {
 
 /** Reads the inputs of the header button from local storage only: no BLE access, no sync. Call off the UI thread. */
 internal object WearableStatusReader {
-    data class Inputs(val respiration: RespirationSample?, val battery: BatteryReading?)
+    data class Inputs(val respiration: RespirationSample?, val battery: BatteryReading?, val lastPulseMs: Long? = null)
 
     fun read(context: Context, database: CirqaDatabase): Inputs {
         val respiration = try {
@@ -116,6 +122,20 @@ internal object WearableStatusReader {
             }
         } catch (_: Exception) { null }
         val live = try { DeviceMetadataFormat.batteryReading(database.latestLiveDeviceMetadata()) } catch (_: Exception) { null }
-        return Inputs(respiration, WearableStatus.newestBattery(live, DeviceBatteryReader.read(context)))
+        // newest valid live pulse (service 6), for the "not worn" inference
+        val lastPulse = try {
+            database.readableDatabase.rawQuery(
+                """SELECT payload_json FROM events WHERE kind = 'reading' AND service = 6
+                   ORDER BY dashboard_time DESC, id DESC LIMIT 30""", null
+            ).use { c ->
+                var found: Long? = null
+                while (found == null && c.moveToNext()) {
+                    val item = JSONObject(c.getString(0))
+                    if (item.optLong("bpm", -1) in 1..240) found = Instant.parse(item.getString("received_at_utc")).toEpochMilli()
+                }
+                found
+            }
+        } catch (_: Exception) { null }
+        return Inputs(respiration, WearableStatus.newestBattery(live, DeviceBatteryReader.read(context)), lastPulse)
     }
 }

@@ -331,7 +331,7 @@ class MainActivity : AppCompatActivity() {
             }
             statusZone.setOnClickListener {
                 val now = System.currentTimeMillis()
-                val state = WearableStatus.state(cirqaLink.online, wearInputs?.respiration, now)
+                val state = WearableStatus.state(cirqaLink.online, wearInputs?.respiration, now, noPulseNow(wearInputs, now))
                 DialogProbe.track(androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle(R.string.wear_status_title)
                     .setMessage(WearableStatus.statusDetails(Strings.of(this@MainActivity), cirqaLink, state))
@@ -392,7 +392,7 @@ class MainActivity : AppCompatActivity() {
                 }.start()
             }
             val inputs = wearInputs
-            val state = WearableStatus.state(link.online, inputs?.respiration, now)
+            val state = WearableStatus.state(link.online, inputs?.respiration, now, noPulseNow(inputs, now))
             val battery = WearableStatus.battery(link.online, inputs?.battery, now)
             val strings = Strings.of(this)
             statusButton.show(state, battery, WearableStatus.statusZoneDescription(strings, link, state),
@@ -1122,6 +1122,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Opt-in from the settings: start the recording service on a fresh launch if everything is already in place. */
+    /** #785: readings arrive but no pulse for over a minute -> header shows "not worn" (same rule as the pulse card). */
+    private fun noPulseNow(inputs: WearableStatusReader.Inputs?, now: Long): Boolean {
+        val rec = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        return WearInference.secondsWithoutPulse(RecorderStatus.isRunning(rec), inputs?.lastPulseMs,
+            rec.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, 0L).takeIf { it > 0 }, now) != null
+    }
+
     private fun autoStartRecordingIfEnabled() {
         val granted = permissions().all { ActivityCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
         // A fresh heartbeat of a killed process must not block the start (#212): require the service to be alive too.
