@@ -889,6 +889,17 @@ class MainActivity : AppCompatActivity() {
                 .setMessage(R.string.band_activity_end_message)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.band_activity_end_ok) { _, _ ->
+                    // #791 (owner 29.11.): with the live recording running, end over its channel – no pause, no
+                    // download, the UI follows the band's live states; the activity file comes with the next download.
+                    if (AutoStartRecording.isServiceAlive(this@MainActivity) &&
+                        RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))) {
+                        try {
+                            startService(Intent(this@MainActivity, CirqaContinuousRecordingService::class.java)
+                                .setAction(CirqaContinuousRecordingService.ACTION_END_ACTIVITY))
+                            historicalSyncStatus.text = getString(R.string.band_activity_ending_live)
+                            return@setPositiveButton
+                        } catch (_: Exception) { /* fall back to the download path below */ }
+                    }
                     if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) return@setPositiveButton
                     manualHistoricalSyncActive = true
                     historicalSyncStatus.text = getString(R.string.band_activity_ending)
