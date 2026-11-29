@@ -175,6 +175,12 @@ class MainActivity : AppCompatActivity() {
                     // #144: legacy store only after a verified copy; the renamed file stays 30 days
                     try { database.retireLegacyStoreIfVerified() } catch (_: Exception) {}
                     LegacyStoreRetirement.purgeExpired(applicationContext, System.currentTimeMillis())
+                    // #810 step 3: rollups (1 h / 3 h / day) of the measurement values – additive, nothing deleted
+                    try {
+                        ObservationRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis()) {
+                            Thread.currentThread().isInterrupted
+                        }
+                    } catch (_: Exception) {}
                     val removed = database.pruneSupersededFitGenerations() +
                         (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice
                     if (removed > 0) {
