@@ -440,24 +440,25 @@ class ExportActivity : AppCompatActivity() {
                 plan.close()
                 databaseFeedback.text = getString(R.string.ex_restore_cancelled)
             }
-            .setPositiveButton(getString(if (plan.containsSettings) R.string.ex_restore_all else R.string.ex_replace)) { _, _ ->
-                stopRecorderThen(onCancel = { plan.close() }) { stopped -> runRestore(plan, includeData = true, restartRecorder = stopped) }
-            }
-            .apply {
-                // Owner request 26.11.2026: a v12 backup can bring back only the configuration, leaving health data alone.
-                // Owner 29.11.2026: also the other way round – only the health data, the phone keeps its settings.
-                if (plan.containsSettings) setNeutralButton(getString(R.string.ex_restore_partial)) { _, _ ->
-                    AlertDialog.Builder(this@ExportActivity)
-                        .setTitle(R.string.ex_restore_partial)
-                        .setItems(arrayOf(getString(R.string.ex_restore_settings_only), getString(R.string.ex_restore_data_only))) { _, which ->
-                            if (which == 0) runRestore(plan, includeData = false) // databases untouched: recorder may keep running
-                            else stopRecorderThen(onCancel = { plan.close() }) { stopped ->
+            // owner 29.11.2026: a third dialog button fell below the screen edge (long message) – the choice is a list now
+            .setPositiveButton(getString(if (plan.containsSettings) R.string.ex_restore_choose else R.string.ex_replace)) { _, _ ->
+                if (!plan.containsSettings) {
+                    stopRecorderThen(onCancel = { plan.close() }) { stopped -> runRestore(plan, includeData = true, restartRecorder = stopped) }
+                    return@setPositiveButton
+                }
+                AlertDialog.Builder(this@ExportActivity)
+                    .setTitle(R.string.ex_restore_choose)
+                    .setItems(arrayOf(getString(R.string.ex_restore_all), getString(R.string.ex_restore_settings_only), getString(R.string.ex_restore_data_only))) { _, which ->
+                        when (which) {
+                            0 -> stopRecorderThen(onCancel = { plan.close() }) { stopped -> runRestore(plan, includeData = true, restartRecorder = stopped) }
+                            1 -> runRestore(plan, includeData = false) // databases untouched: the recorder may keep running
+                            else -> stopRecorderThen(onCancel = { plan.close() }) { stopped ->
                                 runRestore(plan, includeData = true, restartRecorder = stopped, includeSettings = false) }
                         }
-                        .setNegativeButton(R.string.action_cancel) { _, _ -> plan.close(); databaseFeedback.text = getString(R.string.ex_restore_cancelled) }
-                        .setOnCancelListener { plan.close(); databaseFeedback.text = getString(R.string.ex_restore_cancelled) }
-                        .show()
-                }
+                    }
+                    .setNegativeButton(R.string.action_cancel) { _, _ -> plan.close(); databaseFeedback.text = getString(R.string.ex_restore_cancelled) }
+                    .setOnCancelListener { plan.close(); databaseFeedback.text = getString(R.string.ex_restore_cancelled) }
+                    .show()
             }
             .setOnCancelListener {
                 plan.close()
