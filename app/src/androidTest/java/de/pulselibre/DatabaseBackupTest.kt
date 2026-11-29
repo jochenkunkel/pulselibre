@@ -1015,6 +1015,11 @@ class DatabaseBackupTest {
                 ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
                 assertEquals(listOf("monitoring_current_activity_type", "monitoring_intensity_code"), metrics)
             }
+            // 29.11.2026 (S10 backup -> S25): the restore check used the old key without the metric and refused the backup
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { plan ->
+                assertEquals(2L, plan.canonicalFitReviewCandidates)
+            }
         } finally { root.deleteRecursively() }
     }
 
