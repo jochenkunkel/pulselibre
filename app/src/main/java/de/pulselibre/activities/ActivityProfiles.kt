@@ -77,7 +77,10 @@ object ActivityProfiles {
         precise.forEachIndexed { i, p ->
             if (i > 0) km += PositionTrackSummary.haversine(precise[i - 1], p) / 1000
             val alt = p.altitudeMeters
-            if (alt != null && alt.isFinite() && alt in -450.0..9000.0 && (p.accuracyMeters ?: 99f) <= ALT_ACCURACY_M) withAlt += km to p
+            // owner 29.11.: standing still adds no distance, but the GPS height keeps drifting – only take a height after
+            // moving on at least 10 m, otherwise the drift shows as a vertical drop at one point of the profile
+            if (alt != null && alt.isFinite() && alt in -450.0..9000.0 && (p.accuracyMeters ?: 99f) <= ALT_ACCURACY_M &&
+                (withAlt.isEmpty() || km - withAlt.last().first >= 0.010)) withAlt += km to p
         }
         if (withAlt.size < 30) return null
         val coverKm = withAlt.zipWithNext().sumOf { (a, b) -> if (b.first - a.first <= 0.2 && b.second.timeMs - a.second.timeMs <= 60_000) b.first - a.first else 0.0 }
