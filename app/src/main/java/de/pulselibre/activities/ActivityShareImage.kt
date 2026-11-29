@@ -28,7 +28,10 @@ import java.io.File
 object ActivityShareImage {
     const val W = 1080
     const val H = 1350
-    private const val MAP_L = 48f; private const val MAP_T = 300f; private const val MAP_R = 1032f; private const val MAP_B = 1010f
+    private const val MAP_L = 48f; private const val MAP_T = 300f; private const val MAP_R = 1032f; private const val MAP_B = 950f
+
+    /** GitHub mark (octicon "mark-github", 16 × 16), drawn next to the repository address. */
+    private const val GITHUB_MARK = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
 
     data class Tile(val label: String, val value: String)
     data class Content(val title: String, val date: String, val tiles: List<Tile>, val points: List<PositionPoint>)
@@ -75,15 +78,23 @@ object ActivityShareImage {
         val tiles = c.tiles.take(6)
         val cols = 3; val gap = 18f; val tw = (W - 96f - gap * (cols - 1)) / cols; val th = 122f
         tiles.forEachIndexed { i, tile ->
-            val x = 48f + (i % cols) * (tw + gap); val y = 1040f + (i / cols) * (th + gap)
+            val x = 48f + (i % cols) * (tw + gap); val y = 978f + (i / cols) * (th + gap)
             canvas.drawRoundRect(RectF(x, y, x + tw, y + th), 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFFFFF })
             t.typeface = Typeface.DEFAULT; t.textSize = 27f; t.color = 0xFFC9C3E0.toInt()
             canvas.drawText(tile.label, x + 24f, y + 44f, t)
             t.typeface = Typeface.DEFAULT_BOLD; t.textSize = 44f; t.color = Color.WHITE
             canvas.drawText(tile.value, x + 24f, y + 98f, t)
         }
+        // footer (owner 29.11.): where it comes from – GitHub mark + repository, then the privacy line
+        val repo = "github.com/jochenkunkel/pulselibre"
+        t.typeface = Typeface.DEFAULT_BOLD; t.textSize = 32f; t.color = 0xFFE6E1F5.toInt(); t.textAlign = Paint.Align.LEFT
+        val repoW = t.measureText(repo); val markSize = 40f; val startX = (W - (markSize + 16f + repoW)) / 2f
+        canvas.save(); canvas.translate(startX, 1262f); canvas.scale(markSize / 16f, markSize / 16f)
+        canvas.drawPath(androidx.core.graphics.PathParser.createPathFromPathData(GITHUB_MARK), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE6E1F5.toInt() })
+        canvas.restore()
+        canvas.drawText(repo, startX + markSize + 16f, 1294f, t)
         t.typeface = Typeface.DEFAULT; t.textSize = 24f; t.color = 0xFF8A85A0.toInt(); t.textAlign = Paint.Align.CENTER
-        canvas.drawText(context.getString(R.string.act_share_footer), W / 2f, H - 22f, t)
+        canvas.drawText(context.getString(R.string.act_share_footer), W / 2f, H - 14f, t)
         return bmp
     }
 
@@ -108,7 +119,7 @@ object ActivityShareImage {
     /** Map first (async), then render on the UI thread, write the JPEG on a worker, then the share sheet. */
     @androidx.annotation.UiThread
     fun share(context: Context, c: Content, dark: Boolean, onFailure: () -> Unit) {
-        MapTrackView.snapshot(context, c.points, 984, 710, dark) { map, project ->
+        MapTrackView.snapshot(context, c.points, 984, 650, dark) { map, project ->
             val bmp = try { render(context, c, map, project) } catch (_: Exception) { onFailure(); return@snapshot }
             val main = android.os.Handler(android.os.Looper.getMainLooper())
             Thread {
