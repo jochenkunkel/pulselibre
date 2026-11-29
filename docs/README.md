@@ -6,7 +6,7 @@ Dieser Ordner ist nach Arbeitsbereichen gegliedert. Die oberste Ebene enthält n
 
 - [Aktueller Projektstatus](project/PROJECT_STATUS.md)
 - [Start für Mitwirkende und Agenten](project/CHAT_START_HERE.md)
-- [Kuratierte CIRQA-Wissensbasis](knowledge/00_INDEX.md)
+- [CIRQA-Betriebsgrenzen und öffentliche Dokumentation](protocol/README.md)
 - [Arbeitsregeln](../AGENTS.md)
 - [Beitragsleitfaden](project/CONTRIBUTING_GUIDE.md)
 
@@ -16,13 +16,16 @@ Dieser Ordner ist nach Arbeitsbereichen gegliedert. Die oberste Ebene enthält n
 |---|---|
 | [`project/`](project/README.md) | Projektstatus, Historie, Anforderungen, Mitarbeit und Compliance |
 | [`product/`](product/README.md) | App, UI, Bedienung, Datenexport und Release-/Update-Hinweise |
-| [`protocol/`](protocol/README.md) | CIRQA/BLE, FIT, Sync, Datenmodell, Geräteversuche und Protokollforschung |
+| [`protocol/`](protocol/README.md) | Öffentliche CIRQA-Betriebsgrenzen, Datenmodell und Persistenz |
 | [`science/`](science/README.md) | Messwerte, wissenschaftliche Methoden, Referenzen und Analysen |
 | [`quality/`](quality/README.md) | Qualitätsregeln, Testpläne, CI und Testnachweise |
 | [`collaboration/`](collaboration/README.md) | Agentenabstimmung, Sitzungsnachweise und verbindliche Kollaborationsregeln |
-| [`knowledge/`](knowledge/00_INDEX.md) | Kompakte thematische Wissensbasis mit Quellenverweisen |
 | [`architecture/`](architecture/README.md) | Architekturübersicht, technische Diagramme und geparkte Architekturprüfung |
 | [`archive/`](archive/2026-11-24/README.md) | Historische Dokumente; nicht mehr aktuelle Arbeitsanweisung |
+
+Ausführliche Forschungsberichte, Experimente, Geräteberichte und die frühere
+Wissensbasis wurden in das [private PulsLibre-Forschungsarchiv](https://github.com/jochenkunkel/pulslibre-research)
+übertragen. Die öffentliche Git-Historie wurde nicht umgeschrieben.
 
 ## Pflegeprinzipien
 

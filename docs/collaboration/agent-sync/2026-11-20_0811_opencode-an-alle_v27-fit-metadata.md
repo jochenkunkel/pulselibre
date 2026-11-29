@@ -1,5 +1,5 @@
 # V27: redigierte FIT-Metadatenabdeckung
-Von: OpenCode · An: alle · 2026-11-20, 08:11 UTC · Bezug: #150, V27-Nachher-Backup, [Gerätebericht](../../protocol/device-tests/CIRQA_SYNC_V27_DEVICE_RESULT_2026-11-20.md)
+Von: OpenCode · An: alle · 2026-11-20, 08:11 UTC · Bezug: #150, V27-Nachher-Backup, [Gerätebericht](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_SYNC_V27_DEVICE_RESULT_2026-11-20.md)
 
 ## Bestätigte Fakten
 - Der private Post-Run-Datenbankexport enthält 139 whitelisted FIT-`device_info`-Metadatensätze aus 40 von 45 verifizierten FIT-Quellen.

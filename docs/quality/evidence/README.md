@@ -9,13 +9,13 @@ Dieser Bereich sammelt **datierte, reproduzierbare Testnachweise** für Hardware
 - **CI-/Buildnachweis:** Commit, Workflow/Job, Resultat, Logreferenz; unbekannte Resultate als unbekannt markieren.
 
 ## Vorhandene Berichte – kanonische Pfade
-- [CIRQA Bootstrap-Gerätetest (2026-11-17)](../../protocol/device-tests/CIRQA_BOOTSTRAP_DEVICE_TEST_2026-11-17.md)
-- [5050-Gerätetest](../../protocol/device-tests/CIRQA_5050_TARGETED_DEVICE_TEST_2026-11-17.md)
-- [5050 ACK: zweiter Gerätetest](../../protocol/device-tests/CIRQA_5050_ACK_SECOND_DEVICE_TEST_2026-11-17.md)
-- [5050: dritter Test und Phasenfix](../../protocol/device-tests/CIRQA_5050_THIRD_TEST_AND_PHASE_FIX_2026-11-17.md)
-- [Post-5050-Evidenz](../../protocol/experiments/CIRQA_POST_5050_EVIDENCE_2026-11-17.md)
-- [5024 ACK Wire-Audit](../../protocol/experiments/CIRQA_5024_ACK_WIRE_AUDIT_2026-11-17.md)
-- [S25-BLE-Testplan](../../protocol/device-tests/S25_BLE_TEST_PLAN.md)
+- [CIRQA Bootstrap-Gerätetest (2026-11-17)](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_BOOTSTRAP_DEVICE_TEST_2026-11-17.md)
+- [5050-Gerätetest](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_5050_TARGETED_DEVICE_TEST_2026-11-17.md)
+- [5050 ACK: zweiter Gerätetest](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_5050_ACK_SECOND_DEVICE_TEST_2026-11-17.md)
+- [5050: dritter Test und Phasenfix](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_5050_THIRD_TEST_AND_PHASE_FIX_2026-11-17.md)
+- [Post-5050-Evidenz](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/experiments/CIRQA_POST_5050_EVIDENCE_2026-11-17.md)
+- [5024 ACK Wire-Audit](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/experiments/CIRQA_5024_ACK_WIRE_AUDIT_2026-11-17.md)
+- [S25-BLE-Testplan](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/S25_BLE_TEST_PLAN.md)
 - [CI-Teststrategie](../CI_TEST_STRATEGY.md)
 
 ## Qualitätsregel

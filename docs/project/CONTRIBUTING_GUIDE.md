@@ -8,7 +8,7 @@
 2. [AGENTS.md](../../AGENTS.md): Arbeitsregeln, Datenschutz, Gerätesicherheit und parallele Agenten.
 3. [Projektstatus](PROJECT_STATUS.md): datierte Team- und Entwicklungsübergabe; historische Abschnitte bleiben archiviert.
 4. [Dokumentationswegweiser](../../README.md): UI, Wissenschaft, Protokoll und Tests.
-5. [Aktueller CIRQA-Forschungsstand](../protocol/research/CIRQA_HISTORICAL_RESEARCH_STATUS_2026-11-18.md): bestätigte BLE-Befunde, RFCOMM-Versuche und offene Fragen.
+5. [Aktueller CIRQA-Forschungsstand](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/research/CIRQA_HISTORICAL_RESEARCH_STATUS_2026-11-18.md): bestätigte BLE-Befunde, RFCOMM-Versuche und offene Fragen.
 
 ## Woran Mitarbeit sinnvoll ist
 
@@ -22,7 +22,7 @@
 - Einen kleinen, klar abgegrenzten GitHub-Issue-Bereich wählen; vor Änderungen den aktuellen `main`-Stand und parallele Arbeiten prüfen.
 - Keine echten Gesundheitsdaten, Geräteadressen, Zugangsdaten, APK-/DEX-Dateien, Schlüssel oder privaten Diagnoserohdaten in Commits, Issues oder Logs veröffentlichen.
 - Für Protokolländerungen zunächst synthetische Fixtures und deterministische Tests nutzen; Geräteaktionen erfordern eine separate, ausdrückliche Freigabe.
-- Fremden Quellcode nicht ungeprüft übernehmen: Lizenz, Urheberschaft und Herkunft dokumentieren. Für Garmin-Connect-Binary-Forschung gelten die [Interoperabilitätsleitplanken](../protocol/research/GARMIN_CONNECT_BINARY_ANALYSIS.md).
+- Fremden Quellcode nicht ungeprüft übernehmen: Lizenz, Urheberschaft und Herkunft dokumentieren. Für Garmin-Connect-Binary-Forschung gelten die [Interoperabilitätsleitplanken](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/research/GARMIN_CONNECT_BINARY_ANALYSIS.md).
 - Änderungen nachvollziehbar beschreiben: **Was wurde geändert? Warum? Welche Tests liefen tatsächlich? Was bleibt unbestätigt?**
 - Bei paralleler Arbeit separate Branches/Worktrees verwenden und den in [AGENTS.md](../../AGENTS.md) beschriebenen Review-/Merge-Prozess beachten.
 

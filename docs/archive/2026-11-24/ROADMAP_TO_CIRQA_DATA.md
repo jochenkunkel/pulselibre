@@ -89,4 +89,4 @@ flowchart LR
 - Vollständige FIT-Dateiauswertung.
 - Hintergrundsynchronisierung und Produktionsrelease.
 
-Weiterführend: [Architektur und Code-Review](ARCHITECTURE_AND_CODE_REVIEW.md), [Protokollrecherche](protocol/research/GARMIN_PROTOCOL_RESEARCH.md), [S25-Testplan](../../protocol/device-tests/S25_BLE_TEST_PLAN.md).
+Weiterführend: [Architektur und Code-Review](ARCHITECTURE_AND_CODE_REVIEW.md), [Protokollrecherche](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/GARMIN_PROTOCOL_RESEARCH.md), [S25-Testplan](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/S25_BLE_TEST_PLAN.md).

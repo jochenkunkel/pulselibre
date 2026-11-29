@@ -7,7 +7,7 @@ import java.security.MessageDigest
 /**
  * Skip a listed file only with proven identity (owner rule 24.11.2026, #148/#599).
  *
- * Evidence (docs/protocol/research/ISSUE148_FILE_IDENTITY_EVIDENCE_2026-11-27.md): 15 private HCI captures from
+ * Evidence ([private research archive](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/research/ISSUE148_FILE_IDENTITY_EVIDENCE_2026-11-27.md)): 15 private HCI captures from
  * 21.–25.11.2026, 96 files with fully reconstructed content; 70 UIDs seen on two or more days. Every time UID,
  * type, size and the band's per-file transaction ID (ItemReference field 5) matched, the content was byte-identical
  * (0 counterexamples), and no UID ever changed content. Without a transaction ID there is no such evidence.

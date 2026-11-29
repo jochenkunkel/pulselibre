@@ -4,7 +4,7 @@
 
 ## Aktuelle Einstiege
 
-- [Kuratierte CIRQA-Wissensbasis](../../knowledge/00_INDEX.md)
+- [Kuratierte CIRQA-Wissensbasis](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/knowledge/00_INDEX.md)
 - [Dokumentationswegweiser](../../README.md)
 
 ## Archivierte Dateien
@@ -34,30 +34,30 @@
 | `docs/archive/2026-11-24/HISTORY_PERFORMANCE_2026-11-18.md` | [`HISTORY_PERFORMANCE_2026-11-18.md`](HISTORY_PERFORMANCE_2026-11-18.md) |
 | `docs/archive/2026-11-24/SCA_DEPENDENCY_REVIEW_2026-11-20.md` | [`SCA_DEPENDENCY_REVIEW_2026-11-20.md`](SCA_DEPENDENCY_REVIEW_2026-11-20.md) |
 | `docs/archive/2026-11-24/ISSUE_TRIAGE_2026-11-17.md` | [`ISSUE_TRIAGE_2026-11-17.md`](ISSUE_TRIAGE_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_EXTERNAL_PROTOCOL_RESEARCH.md` | [`CIRQA_EXTERNAL_PROTOCOL_RESEARCH.md`](protocol/research/CIRQA_EXTERNAL_PROTOCOL_RESEARCH.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_CAPABILITIES_RESEARCH_2026-11-17.md` | [`CIRQA_5050_CAPABILITIES_RESEARCH_2026-11-17.md`](protocol/research/CIRQA_5050_CAPABILITIES_RESEARCH_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_GADGETBRIDGE_COMPARISON_2026-11-17.md` | [`CIRQA_5050_GADGETBRIDGE_COMPARISON_2026-11-17.md`](protocol/research/CIRQA_5050_GADGETBRIDGE_COMPARISON_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_MINIMAL_HOST_CAPABILITIES_2026-11-17.md` | [`CIRQA_5050_MINIMAL_HOST_CAPABILITIES_2026-11-17.md`](protocol/research/CIRQA_5050_MINIMAL_HOST_CAPABILITIES_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_PUBLIC_PROTOCOL_COMPARISON_2026-11-17.md` | [`CIRQA_5050_PUBLIC_PROTOCOL_COMPARISON_2026-11-17.md`](protocol/research/CIRQA_5050_PUBLIC_PROTOCOL_COMPARISON_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_RAW_FRAME_ANALYSIS_2026-11-17.md` | [`CIRQA_5050_RAW_FRAME_ANALYSIS_2026-11-17.md`](protocol/research/CIRQA_5050_RAW_FRAME_ANALYSIS_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_5024_REFERENCE_FIELD_LAYOUT_2026-11-17.md` | [`CIRQA_5024_REFERENCE_FIELD_LAYOUT_2026-11-17.md`](protocol/research/CIRQA_5024_REFERENCE_FIELD_LAYOUT_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_EXTENDED_5024_REFERENCE_COMPARISON_2026-11-17.md` | [`CIRQA_EXTENDED_5024_REFERENCE_COMPARISON_2026-11-17.md`](protocol/research/CIRQA_EXTENDED_5024_REFERENCE_COMPARISON_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_FILESYNC_REFERENCE_COMPARISON_2026-11-16.md` | [`CIRQA_FILESYNC_REFERENCE_COMPARISON_2026-11-16.md`](protocol/research/CIRQA_FILESYNC_REFERENCE_COMPARISON_2026-11-16.md) |
-| `docs/archive/2026-11-24/protocol/research/CIRQA_PUBLIC_BLE_CAPTURE_SEARCH_2026-11-17.md` | [`CIRQA_PUBLIC_BLE_CAPTURE_SEARCH_2026-11-17.md`](protocol/research/CIRQA_PUBLIC_BLE_CAPTURE_SEARCH_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/research/GARMIN_PROTOCOL_RESEARCH.md` | [`GARMIN_PROTOCOL_RESEARCH.md`](protocol/research/GARMIN_PROTOCOL_RESEARCH.md) |
-| `docs/archive/2026-11-24/protocol/sync/CIRQA_HISTORY_SYNC_PLAN.md` | [`CIRQA_HISTORY_SYNC_PLAN.md`](protocol/sync/CIRQA_HISTORY_SYNC_PLAN.md) |
-| `docs/archive/2026-11-24/protocol/sync/CIRQA_HISTORICAL_DOWNLOAD_RELEASE_GATE_2026-11-17.md` | [`CIRQA_HISTORICAL_DOWNLOAD_RELEASE_GATE_2026-11-17.md`](protocol/sync/CIRQA_HISTORICAL_DOWNLOAD_RELEASE_GATE_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/sync/CIRQA_5050_TO_SYNC_TRANSITION_2026-11-17.md` | [`CIRQA_5050_TO_SYNC_TRANSITION_2026-11-17.md`](protocol/sync/CIRQA_5050_TO_SYNC_TRANSITION_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/experiments/CIRQA_RFCOMM_PREPARATION_2026-11-18.md` | [`CIRQA_RFCOMM_PREPARATION_2026-11-18.md`](protocol/experiments/CIRQA_RFCOMM_PREPARATION_2026-11-18.md) |
-| `docs/archive/2026-11-24/protocol/experiments/CIRQA_HISTORICAL_SYNC_V1_2026-11-18.md` | [`CIRQA_HISTORICAL_SYNC_V1_2026-11-18.md`](protocol/experiments/CIRQA_HISTORICAL_SYNC_V1_2026-11-18.md) |
-| `docs/archive/2026-11-24/protocol/experiments/CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md` | [`CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md`](protocol/experiments/CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md) |
-| `docs/archive/2026-11-24/protocol/device-tests/CIRQA_NEXT_DEVICE_TEST.md` | [`CIRQA_NEXT_DEVICE_TEST.md`](protocol/device-tests/CIRQA_NEXT_DEVICE_TEST.md) |
-| `docs/archive/2026-11-24/protocol/data-model/CIRQA_STORAGE_ARCHITECTURE_ADR_2026-11-18.md` | [`CIRQA_STORAGE_ARCHITECTURE_ADR_2026-11-18.md`](protocol/data-model/CIRQA_STORAGE_ARCHITECTURE_ADR_2026-11-18.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_EXTERNAL_PROTOCOL_RESEARCH.md` | [`CIRQA_EXTERNAL_PROTOCOL_RESEARCH.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_EXTERNAL_PROTOCOL_RESEARCH.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_CAPABILITIES_RESEARCH_2026-11-17.md` | [`CIRQA_5050_CAPABILITIES_RESEARCH_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_5050_CAPABILITIES_RESEARCH_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_GADGETBRIDGE_COMPARISON_2026-11-17.md` | [`CIRQA_5050_GADGETBRIDGE_COMPARISON_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_5050_GADGETBRIDGE_COMPARISON_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_MINIMAL_HOST_CAPABILITIES_2026-11-17.md` | [`CIRQA_5050_MINIMAL_HOST_CAPABILITIES_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_5050_MINIMAL_HOST_CAPABILITIES_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_PUBLIC_PROTOCOL_COMPARISON_2026-11-17.md` | [`CIRQA_5050_PUBLIC_PROTOCOL_COMPARISON_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_5050_PUBLIC_PROTOCOL_COMPARISON_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_5050_RAW_FRAME_ANALYSIS_2026-11-17.md` | [`CIRQA_5050_RAW_FRAME_ANALYSIS_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_5050_RAW_FRAME_ANALYSIS_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_5024_REFERENCE_FIELD_LAYOUT_2026-11-17.md` | [`CIRQA_5024_REFERENCE_FIELD_LAYOUT_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_5024_REFERENCE_FIELD_LAYOUT_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_EXTENDED_5024_REFERENCE_COMPARISON_2026-11-17.md` | [`CIRQA_EXTENDED_5024_REFERENCE_COMPARISON_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_EXTENDED_5024_REFERENCE_COMPARISON_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_FILESYNC_REFERENCE_COMPARISON_2026-11-16.md` | [`CIRQA_FILESYNC_REFERENCE_COMPARISON_2026-11-16.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_FILESYNC_REFERENCE_COMPARISON_2026-11-16.md) |
+| `docs/archive/2026-11-24/protocol/research/CIRQA_PUBLIC_BLE_CAPTURE_SEARCH_2026-11-17.md` | [`CIRQA_PUBLIC_BLE_CAPTURE_SEARCH_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/CIRQA_PUBLIC_BLE_CAPTURE_SEARCH_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/research/GARMIN_PROTOCOL_RESEARCH.md` | [`GARMIN_PROTOCOL_RESEARCH.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/research/GARMIN_PROTOCOL_RESEARCH.md) |
+| `docs/archive/2026-11-24/protocol/sync/CIRQA_HISTORY_SYNC_PLAN.md` | [`CIRQA_HISTORY_SYNC_PLAN.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/sync/CIRQA_HISTORY_SYNC_PLAN.md) |
+| `docs/archive/2026-11-24/protocol/sync/CIRQA_HISTORICAL_DOWNLOAD_RELEASE_GATE_2026-11-17.md` | [`CIRQA_HISTORICAL_DOWNLOAD_RELEASE_GATE_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/sync/CIRQA_HISTORICAL_DOWNLOAD_RELEASE_GATE_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/sync/CIRQA_5050_TO_SYNC_TRANSITION_2026-11-17.md` | [`CIRQA_5050_TO_SYNC_TRANSITION_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/sync/CIRQA_5050_TO_SYNC_TRANSITION_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/experiments/CIRQA_RFCOMM_PREPARATION_2026-11-18.md` | [`CIRQA_RFCOMM_PREPARATION_2026-11-18.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/experiments/CIRQA_RFCOMM_PREPARATION_2026-11-18.md) |
+| `docs/archive/2026-11-24/protocol/experiments/CIRQA_HISTORICAL_SYNC_V1_2026-11-18.md` | [`CIRQA_HISTORICAL_SYNC_V1_2026-11-18.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/experiments/CIRQA_HISTORICAL_SYNC_V1_2026-11-18.md) |
+| `docs/archive/2026-11-24/protocol/experiments/CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md` | [`CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/experiments/CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md) |
+| `docs/archive/2026-11-24/protocol/device-tests/CIRQA_NEXT_DEVICE_TEST.md` | [`CIRQA_NEXT_DEVICE_TEST.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/device-tests/CIRQA_NEXT_DEVICE_TEST.md) |
+| `docs/archive/2026-11-24/protocol/data-model/CIRQA_STORAGE_ARCHITECTURE_ADR_2026-11-18.md` | [`CIRQA_STORAGE_ARCHITECTURE_ADR_2026-11-18.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/data-model/CIRQA_STORAGE_ARCHITECTURE_ADR_2026-11-18.md) |
 | `docs/archive/2026-11-24/ci/LOCAL_RUNNER_MIGRATION_PACK_2026-11-20.md` | [`LOCAL_RUNNER_MIGRATION_PACK_2026-11-20.md`](ci/LOCAL_RUNNER_MIGRATION_PACK_2026-11-20.md) |
 | `docs/archive/2026-11-24/ci/COMBINED_COVERAGE_2026-11-22.md` | [`COMBINED_COVERAGE_2026-11-22.md`](ci/COMBINED_COVERAGE_2026-11-22.md) |
 | `docs/archive/2026-11-24/ci/DEVICE_SAFETY_GATE_2026-11-22.md` | [`DEVICE_SAFETY_GATE_2026-11-22.md`](ci/DEVICE_SAFETY_GATE_2026-11-22.md) |
-| `docs/archive/2026-11-24/research/ISSUE_150_OFFLINE_INVENTORY_2026-11-19.md` | [`ISSUE_150_OFFLINE_INVENTORY_2026-11-19.md`](research/ISSUE_150_OFFLINE_INVENTORY_2026-11-19.md) |
-| `docs/archive/2026-11-24/research/GARMIN_CONNECT_BENCHMARK_261_2026-11-20.md` | [`GARMIN_CONNECT_BENCHMARK_261_2026-11-20.md`](research/GARMIN_CONNECT_BENCHMARK_261_2026-11-20.md) |
+| `docs/archive/2026-11-24/research/ISSUE_150_OFFLINE_INVENTORY_2026-11-19.md` | [`ISSUE_150_OFFLINE_INVENTORY_2026-11-19.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/research/ISSUE_150_OFFLINE_INVENTORY_2026-11-19.md) |
+| `docs/archive/2026-11-24/research/GARMIN_CONNECT_BENCHMARK_261_2026-11-20.md` | [`GARMIN_CONNECT_BENCHMARK_261_2026-11-20.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/research/GARMIN_CONNECT_BENCHMARK_261_2026-11-20.md) |
 
 ## Grenzen
 

@@ -35,7 +35,7 @@ The wearable is not continuously connected. Measurements made while out of Bluet
 - The listed files **do not prove** exhaustive history. The non-FIT files are not yet semantically decoded. The current FIT parser supports a restricted set of Record/Monitoring fields; other fields and sleep-related content require the [offline field inventory](https://github.com/jochenkunkel/pulselibre/issues/141).
 - The V26 item list also does not prove exhaustive history; the missing prior FIT and limited list page remain unresolved. No further device run, gate reset, archive, flag, delete, or CLOSE_ALL operation is authorized by this document.
 
-Primary evidence: [V24](../device-tests/CIRQA_SYNC_V24_DEVICE_RESULT_2026-11-18.md), [V25](../device-tests/CIRQA_SYNC_V25_DEVICE_RESULT_2026-11-18.md), [V26](../device-tests/CIRQA_SYNC_V26_DEVICE_RESULT_2026-11-19.md), [historical data scope](../HISTORICAL_DATA_SCOPE.md), [incremental-sync research #148](https://github.com/jochenkunkel/pulselibre/issues/148).
+Primary evidence: [V24](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_SYNC_V24_DEVICE_RESULT_2026-11-18.md), [V25](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_SYNC_V25_DEVICE_RESULT_2026-11-18.md), [V26](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/device-tests/CIRQA_SYNC_V26_DEVICE_RESULT_2026-11-19.md), [historical data scope](../HISTORICAL_DATA_SCOPE.md), [incremental-sync research #148](https://github.com/jochenkunkel/pulselibre/issues/148).
 
 ## Acceptance tests planned
 1. Band out of range for 24h, then reconnect and backfill original timestamps.

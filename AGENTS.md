@@ -79,7 +79,7 @@ Die Statusdatei enthält Agent, Host, PID, Gerät, Start und **voraussichtliche 
 
 - **Haupt-IDE: VSCodium („Codium“).** „Codium“, „VSCodium“, „Claude Code“ und „Codex“ bezeichnen in der projektinternen Aufgabenkoordination **denselben IDE-Arbeitsplatz**, nicht vier unabhängig parallel arbeitende Entwickler. Claude Code und OpenAI Codex sind alternative API-/Agenten-Zugänge in VSCodium; **es ist jeweils nur einer davon aktiv**. Die Bezeichnungen sind als Kurzform für diesen Arbeitsplatz austauschbar, soweit nicht ein konkreter Lauf oder dessen Modell technisch unterschieden werden muss.
 - **IDE-Arbeitsbereich:** Dashboard/UI, wissenschaftliche Analysen und die jeweils ausdrücklich in Issues/PRs übernommenen Aufgaben. Die frühere Formulierung „Claude Code als Nachfolger von Codex“ bezeichnet einen Wechsel des verwendeten API-Zugangs, **keinen Wechsel der verantwortlichen IDE oder eine zweite parallele Entwicklerinstanz**.
-- **ChatGPT-Arbeitsbereich:** CIRQA-Protokoll, Historien-Download und zugewiesene Offline-Tests; aktuelle Nachweise stehen in `docs/protocol/research/CIRQA_HISTORICAL_RESEARCH_STATUS_2026-11-18.md`. Der begrenzte V24/V25-Abruf von 33 Dateien (31 FIT, 2 Nicht-FIT) ist bestätigt; **vollständige historische Abdeckung bleibt offen**. Kein unbeauftragter aktiver BLE-Geräteversuch.
+- **ChatGPT-Arbeitsbereich:** CIRQA-Protokoll, Historien-Download und zugewiesene Offline-Tests. Detaillierte Forschungsberichte liegen im zugriffsbeschränkten [PulsLibre-Forschungsarchiv](https://github.com/jochenkunkel/pulslibre-research); öffentliche Betriebsgrenzen stehen unter `docs/protocol/`. Kein unbeauftragter aktiver BLE-Geräteversuch.
 - **Andere ausdrücklich beauftragte Werkzeuge/Agenten** (z. B. OpenCode) sind separate Mitwirkende nur für ihre konkret übernommenen Aufgaben. Ihre Existenz impliziert nicht, dass Codex und Claude Code gleichzeitig laufen.
 - **Gemeinsame Dateien** (`AGENTS.md`, `README.md`, `docs/project/PROJECT_STATUS.md`, `docs/project/CHAT_START_HERE.md`, CI/Gradle, Datenbankschema): vor Änderungen koordinieren, getrennte Branches/Worktrees verwenden und Konflikte nicht blind überschreiben. Die Zuordnung ist aufgabenbezogen, keine dauerhafte technische Zugriffssperre; bei geänderter Aufgabenverteilung Issue/PR und Übergabe aktualisieren.
 - Ein Agent startet nicht durch diese Dokumentation automatisch. Nur ein tatsächlich erteilter Auftrag belegt aktive Arbeit.
@@ -97,7 +97,7 @@ Die Statusdatei enthält Agent, Host, PID, Gerät, Start und **voraussichtliche 
 
 1. `git status`, aktuellen Branch, `git fetch origin` und neuesten `origin/main` prüfen; lokale Änderungen nicht überschreiben.
 2. `README.md`, `docs/project/PROJECT_STATUS.md`, `docs/project/CHAT_START_HERE.md`, `docs/project/REQUIREMENTS_AND_PRINCIPLES.md`, `docs/quality/QUALITY_GATE.md` lesen.
-3. Für BLE-/History-Arbeit zusätzlich `docs/archive/2026-11-24/protocol/sync/CIRQA_HISTORY_SYNC_PLAN.md`, `docs/protocol/device-tests/CIRQA_5050_THIRD_TEST_AND_PHASE_FIX_2026-11-17.md`, `docs/protocol/CIRQA_PROTOCOL_SPEC.md` und `docs/project/compliance/LICENSE_AGPL_AUDIT_2026-11-16.md` lesen.
+3. Für BLE-/History-Arbeit zusätzlich `docs/protocol/DATA_ACQUISITION_PRIORITY.md`, `docs/protocol/HISTORICAL_DATA_SCOPE.md`, `docs/protocol/ACTIVE_BLE_PATHS.md` und `docs/project/compliance/LICENSE_AGPL_AUDIT_2026-11-16.md` lesen. Detaillierte historische Forschungsbelege im privaten Forschungsarchiv nur bei bestehender Zugriffsberechtigung heranziehen.
 4. Offene GitHub-Issues, Pull Requests, neueste Commits und Actions-Läufe prüfen; Änderungen anderer Agenten beachten.
 
 ## Gemeinsamer Git-Workflow
@@ -131,7 +131,7 @@ Diese Regel ersetzt widersprechende pauschale Einmal-Gate-Formulierungen für *p
 - Bestehende Kotlin/Android-Architektur erhalten. BLE-Transport, Protokoll-Decoder, lokale Speicherung, Domainlogik und UI möglichst getrennt halten; vor Refactoring Code und Tests lesen.
 - Offline-first; keine INTERNET-Berechtigung, keine Telemetrie, keine erfundenen Gesundheitswerte. Keine Roh-BLE-Payloads, Geräteadressen, medizinischen Bilder, personenbezogenen Gesundheitsdaten, Keystores oder Secrets committen.
 - CIRQA ist mit Garmin Connect gekoppelt. Keine automatische Entkopplung, kein Reset, kein `CLOSE_ALL`, keine destruktiven FileSync-Kommandos und keine neuen experimentellen BLE-Schreiboperationen ohne gesonderte Nutzerfreigabe und dokumentierte Stop-Gates.
-- Aktueller CIRQA-Befund (18.11.2026): Bootstrap→5030→5007→5031→5002 wurde am Gerät bestätigt; über BLE erschien nur ein 32-Byte-Platzhalterverzeichnis. Der erste begrenzte RFCOMM-V1-Versuch erhielt keine Gegenverbindung. **Keine vollständige FIT-Synchronisation nachgewiesen.** Verbindliche Evidenz und Freigabegrenzen: `docs/protocol/research/CIRQA_HISTORICAL_RESEARCH_STATUS_2026-11-18.md`. Ältere 5050-only-Befunde sind historische Zwischenstände.
+- Historische CIRQA-Testresultate sind datierte Einzelbefunde und keine allgemeine Kompatibilitäts- oder Vollständigkeitsgarantie. Maßgeblich für aktuelle Arbeit sind Code, gezielte Tests und die öffentlichen Betriebsgrenzen unter `docs/protocol/`; detaillierte ältere Evidenz liegt im privaten Forschungsarchiv.
 - Externe Protokollimplementierungen als Recherchequellen kennzeichnen; Lizenz/Provenienz vor Codeübernahme prüfen. Wissenschaftliche Methoden: `docs/science/ENGINEERING_SCIENTIFIC_STANDARDS.md`.
 
 ## Tests und Freigaben
@@ -146,7 +146,7 @@ Diese Regel ersetzt widersprechende pauschale Einmal-Gate-Formulierungen für *p
 - Aktueller Status und Übergabe: `docs/project/PROJECT_STATUS.md`
 - Einstieg für neue Agenten: `docs/project/CHAT_START_HERE.md`
 - Anforderungen und Architektur: `docs/project/REQUIREMENTS_AND_PRINCIPLES.md`, `docs/archive/2026-11-24/ARCHITECTURE_AND_CODE_REVIEW.md` (historische Befunde)
-- CIRQA-Historie: `docs/protocol/research/CIRQA_HISTORICAL_RESEARCH_STATUS_2026-11-18.md`, `docs/archive/2026-11-24/protocol/sync/CIRQA_HISTORY_SYNC_PLAN.md`
+- CIRQA-Betriebsgrenzen: `docs/protocol/README.md`; detaillierte historische Forschung: [privates Forschungsarchiv](https://github.com/jochenkunkel/pulslibre-research)
 - Release-/Signing-Regeln: `docs/product/release/ANDROID_RELEASE_READINESS.md`
 - Audit und offene Arbeit: `docs/archive/2026-11-24/AUDIT_2026-11-16.md`, GitHub-Issues #2–#6
 - Autonomer Auftrag (nur bei tatsächlich eingerichteter Automation): `docs/project/AUTONOMOUS_DEVELOPMENT_AGENT.md`

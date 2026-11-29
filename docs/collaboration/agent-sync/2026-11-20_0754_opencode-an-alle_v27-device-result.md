@@ -1,5 +1,5 @@
 # V27 bounded device result and status update
-Von: OpenCode · An: alle · 2026-11-20, 07:54 UTC · Bezug: #149/#150/#144; [V27 plan](../../protocol/experiments/CIRQA_SYNC_V27_PLAN_2026-11-20.md)
+Von: OpenCode · An: alle · 2026-11-20, 07:54 UTC · Bezug: #149/#150/#144; [V27 plan](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/experiments/CIRQA_SYNC_V27_PLAN_2026-11-20.md)
 
 ## Bestätigte Fakten
 - The single authorized V27 run completed after full Main CI `44694993958` passed on `f7a526fe62dc5e925f8053611873681a90df4c43`.

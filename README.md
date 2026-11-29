@@ -16,7 +16,7 @@
 
 *Unsere Vision: Selbstbestimmung, Offline-first, Transparenz, Wissenschaft und Sicherheit. [Poster als SVG ansehen](design/pulselibre-vision-poster-2026.svg). Der begrenzte historische Mehrdateiabruf ist durch V24/V25 nachgewiesen; die vollständige historische Abdeckung bleibt offen.*
 
-**Projektstatus (18.11.2026):** Die CIRQA-Synchronisation und der begrenzte Mehrdateiabruf sind am Gerät nachgewiesen: V24/V25 übertrugen jeweils 33 gelistete Dateien (31 FIT, 2 Nicht-FIT). Die 31 FIT-Dateien wurden auf Länge, Header, CRC und SHA-256 geprüft; der SQLite-Import enthält 294 Metrikzeilen und wurde bei V25 ohne Duplikate wiederholt. **Nicht nachgewiesen** sind die vollständige historische Abdeckung, eine vollständige Feldinventur und die Validierung weiterer Gesundheitsmetriken. Frühere Legacy-Directory- und RFCOMM-Fehlversuche sind historische Zwischenstände. Die App ist **keine produktionsreife Garmin-Connect-Alternative**. Details und Grenzen: [aktueller Forschungsstand](docs/protocol/research/CIRQA_HISTORICAL_RESEARCH_STATUS_2026-11-18.md).
+**Projektstatus:** PulsLibre ist eine experimentelle Offline-first-App für lokale CIRQA-Daten. Sie ist keine produktionsreife Garmin-Connect-Alternative und Gesundheitswerte sind nicht medizinisch validiert. Detaillierte Forschungsberichte und historische technische Evidenz liegen im [privaten PulsLibre-Forschungsarchiv](https://github.com/jochenkunkel/pulslibre-research). Diese Auslagerung ändert die öffentliche Git-Historie nicht.
 
 **Für die Haupt-IDE VSCodium/Codium (Claude Code oder Codex als alternativ genutzter API-Zugang) und weitere Mitwirkende:** [AGENTS.md](AGENTS.md) beschreibt die gemeinsamen Arbeitsregeln, Branch-/Review-Absprachen und Sicherheitsgrenzen. Für die aktuelle CIRQA-Evidenz gilt [PROJECT_STATUS.md](docs/project/PROJECT_STATUS.md); ältere Protokollnotizen sind historische Beobachtungen.
 
@@ -42,8 +42,7 @@
 - [Priorisierte Roadmap bis zu echten CIRQA-Messwerten](docs/archive/2026-11-24/ROADMAP_TO_CIRQA_DATA.md)
 - [Android-Gerätekompatibilität, Updates und Play-Store-Vorbereitung](docs/product/release/ANDROID_RELEASE_READINESS.md)
 - [Geräte, Einschränkungen und Sicherheitsregeln](docs/project/TARGET_DEVICES.md)
-- [Garmin-Protokollrecherche](docs/archive/2026-11-24/protocol/research/GARMIN_PROTOCOL_RESEARCH.md)
-- [S25-Testplan](docs/protocol/device-tests/S25_BLE_TEST_PLAN.md)
+- [CIRQA-Dokumentation und Betriebsgrenzen](docs/protocol/README.md)
 - [Projektziele und Anforderungen](docs/project/REQUIREMENTS_AND_PRINCIPLES.md)
 - [Qualitätsanforderungen](docs/quality/QUALITY_GATE.md)
 - [Design und Branding](docs/product/BRANDING.md)
@@ -91,7 +90,7 @@ Voraussetzungen, Runner-Installation, Sicherheitsregeln, Umschalten zwischen LOC
 
 ## Ausblick
 
-Nächster Forschungsschwerpunkt ist die abgesicherte Klärung des Bluetooth-Classic-/RFCOMM-Transportwegs. Der erste begrenzte RFCOMM-Versuch ergab keine Gegenverbindung; weitere Geräteversuche benötigen eine eigene Freigabe. Für neue Mitwirkende sind [Dokumentationswegweiser](docs/README.md), [Entwicklungsregeln](AGENTS.md) und [aktueller CIRQA-Forschungsstand](docs/protocol/research/CIRQA_HISTORICAL_RESEARCH_STATUS_2026-11-18.md) die besten Einstiege.
+Für neue Mitwirkende sind [Dokumentationswegweiser](docs/README.md), [Entwicklungsregeln](AGENTS.md) und [CIRQA-Betriebsgrenzen](docs/protocol/README.md) die besten Einstiege. Detaillierte historische Forschung ist im privaten Archiv abgelegt; der öffentliche Git-Verlauf enthält weiterhin frühere Fassungen.
 
 **Aktuelle Aufgaben:** [GitHub-Issues](https://github.com/jochenkunkel/pulselibre/issues) · [Historischer Audit und Reparaturplan (geschlossener, nicht gemergter PR #1)](https://github.com/jochenkunkel/pulselibre/pull/1). Die Architektur-Review-Datei enthält historische Befunde und ist noch nicht vollständig aktualisiert.
 

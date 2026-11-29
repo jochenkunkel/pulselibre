@@ -121,9 +121,9 @@ Diese Schritte sind ein **noch auszuführender** S25-Testplan. Automatisierte JV
 | T25 | Bereich „Passiv beobachtete Protokolle und lokale Logs“ ansehen | Das Labor sagt ausdrücklich, dass keine passiven CIRQA-Rohframes gespeichert sind. SQLite-Zähler sind App-Ereignisse und kein passiver Protokollmitschnitt. |
 | T26 | GFDI-5007-Karte im Testlabor prüfen | Bytepreview zeigt den Connect-5.31-Kandidaten. Jeder ausdrücklich freigegebene Versuch verlangt direkte Bestätigung; der persistente Gate lässt maximal fünf ausdrücklich autorisierte Läufe zu. Lauf 5 sendet erst nach bestätigtem 5024/5050-Bootstrap höchstens einen 5007-Write. Keine CIRQA-Kompatibilität ohne passende CRC-validierte Antwort behaupten. |
 
-**Stufe-2-Vorschlag:** siehe [CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md](../archive/2026-11-24/protocol/experiments/CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md). Nur der gesondert freigegebene 5007-Test ist erlaubt; jede andere Stufe benötigt eine neue ausdrückliche Freigabe.
+**Stufe-2-Vorschlag:** siehe [CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/archive/2026-11-24/protocol/experiments/CIRQA_TEST_LAB_STAGE2_PROPOSAL_2026-11-17.md). Nur der gesondert freigegebene 5007-Test ist erlaubt; jede andere Stufe benötigt eine neue ausdrückliche Freigabe.
 
-**Issue #22 / 5007:** [Byte-/Risiko-Review und kontrollierte Implementierung](../protocol/experiments/CIRQA_5007_CONTROLLED_TEST_PREPARATION_2026-11-17.md). Der Request bleibt auf genau einen dynamisch gerouteten Write mit fünf Sekunden Beobachtungsfenster begrenzt.
+**Issue #22 / 5007:** [Byte-/Risiko-Review und kontrollierte Implementierung](https://github.com/jochenkunkel/pulslibre-research/blob/main/docs/protocol/experiments/CIRQA_5007_CONTROLLED_TEST_PREPARATION_2026-11-17.md). Der Request bleibt auf genau einen dynamisch gerouteten Write mit fünf Sekunden Beobachtungsfenster begrenzt.
 
 ```text
 Testlabor APK/Version:
