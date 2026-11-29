@@ -1294,4 +1294,5 @@
     <string name="fitstore_deleting">Borrando…</string>
     <string name="fitstore_fields_delete_msg">Se borran todos los campos brutos decodificados. Los valores medidos se conservan.</string>
     <string name="fitstore_originals_delete_msg">Se borran todos los archivos FIT originales. Los valores medidos se conservan. Ya no será posible reevaluarlos; no se volverán a descargar.</string>
+    <string name="prof_pace_stopped">%1$d min · parado</string>
 </resources>

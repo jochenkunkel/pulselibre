@@ -1294,4 +1294,5 @@
     <string name="fitstore_deleting">Suppression…</string>
     <string name="fitstore_fields_delete_msg">Tous les champs bruts décodés sont supprimés. Les valeurs mesurées sont conservées.</string>
     <string name="fitstore_originals_delete_msg">Tous les fichiers FIT originaux sont supprimés. Les valeurs mesurées sont conservées. Une réévaluation ne sera plus possible ; ils ne seront pas retéléchargés.</string>
+    <string name="prof_pace_stopped">%1$d min · à l\'arrêt</string>
 </resources>
