@@ -134,9 +134,7 @@ class CirqaFitBackfill(
             totalBytes += bytes
             var decodedBeforeFailure: ImportOutcome? = null
             val outcome = try {
-                importVerifiedFileDetailed(file, readings, deviceKey) {
-                    decodedBeforeFailure = it
-                }
+                importVerifiedFileDetailed(file, readings, deviceKey, onDecoded = { decodedBeforeFailure = it }, storeFields = storeFields)
             } catch (e: IOException) {
                 failed++
                 auditFailure("file-${index + 1}", "READ", file.name.substringBefore('.'), e)
@@ -297,7 +295,8 @@ class CirqaFitBackfill(
             deviceKey: String,
             onBeforeSqliteCommit: () -> Unit = {},
             onAfterSqliteCommit: () -> Unit = {},
-            onDecoded: (ImportOutcome) -> Unit = {}
+            onDecoded: (ImportOutcome) -> Unit = {},
+            storeFields: Boolean = true
         ): ImportOutcome? {
             require(deviceKey.isNotBlank())
             if (!file.isFile || file.length() !in 1..MAX_FIT_FILE_BYTES ||
@@ -313,7 +312,8 @@ class CirqaFitBackfill(
                 deviceKey,
                 onBeforeSqliteCommit,
                 onAfterSqliteCommit,
-                onDecoded
+                onDecoded,
+                storeFields
             )
         }
 
@@ -360,7 +360,8 @@ class CirqaFitBackfill(
             deviceKey: String,
             onBeforeSqliteCommit: () -> Unit,
             onAfterSqliteCommit: () -> Unit,
-            onDecoded: (ImportOutcome) -> Unit = {}
+            onDecoded: (ImportOutcome) -> Unit = {},
+            storeFields: Boolean = true
         ): ImportOutcome {
             // Only timestamped, profile-valid values are importable. Invalid
             // quality values remain in the immutable original, not SQLite.
