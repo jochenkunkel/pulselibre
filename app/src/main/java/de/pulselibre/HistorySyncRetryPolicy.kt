@@ -23,6 +23,10 @@ internal object HistorySyncRetryPolicy {
      */
     const val AFTER_SAVE_DELAY_MS = 60_000L
 
+    /** Progress lines the probe reports before its final report; never an end of the run. */
+    fun isProgressMessage(message: String): Boolean =
+        message.startsWith("ML-Test: Verbinde") || message.startsWith("5024-Hostdaten")
+
     fun shouldRetry(report: String, attempt: Int): Boolean = delayFor(report, attempt) != null
 
     /** Pause before the single repeat, or null when the outcome is final. */
