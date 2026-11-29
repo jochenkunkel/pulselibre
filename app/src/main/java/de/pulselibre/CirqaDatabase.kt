@@ -868,6 +868,79 @@ class CirqaDatabase(private val contextRef: Context) :
     /** Gives the freed pages back to the file system. Only while nothing else writes (recording stopped). */
     @Synchronized fun compact() { writableDatabase.execSQL("VACUUM") }
 
+    /** Rows and approximate bytes (raw bytes + ~48 B per row) of the decoded FIT raw fields (owner 29.11.2026). */
+    @Synchronized fun fitRawFieldSize(): Pair<Long, Long> = readableDatabase.rawQuery(
+        "SELECT COUNT(*), COALESCE(SUM(length(raw_bytes)), 0) FROM fit_generation_fields", null
+    ).use { it.moveToFirst(); it.getLong(0) to (it.getLong(1) + it.getLong(0) * 48) }
+
+    /**
+     * Owner decision 29.11.2026: drops the decoded raw fields of every generation. The measurement values stay; each
+     * generation keeps a consistent record (field count 0, digest over its observations only), so backup validation,
+     * restore and a later re-import of the same file accept it. Returns the number of removed field rows.
+     */
+    @Synchronized fun discardFitRawFields(): Long {
+        val db = writableDatabase
+        val generations = db.rawQuery("SELECT DISTINCT generation_id FROM fit_generation_fields", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+        var removed = 0L
+        for (generationId in generations) {
+            db.beginTransaction()
+            try {
+                val rows = db.rawQuery(
+                    """SELECT generation_id, sample_id, device_id, metric, measured_at_ms, value, unit, received_at_ms,
+                              record_ordinal, global_message_number, field_number, quality, timestamp_origin
+                       FROM fit_generation_observations WHERE generation_id = ?""", arrayOf(generationId)
+                ).use { c -> buildList { while (c.moveToNext()) add(StoredFitGenerationObservation(
+                    c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4), c.getDouble(5), c.getString(6),
+                    if (c.isNull(7)) null else c.getLong(7), c.getInt(8), c.getInt(9), c.getInt(10), c.getString(11), c.getString(12))) } }
+                removed += db.compileStatement("SELECT COUNT(*) FROM fit_generation_fields WHERE generation_id = ?")
+                    .apply { bindString(1, generationId) }.simpleQueryForLong()
+                db.execSQL("DELETE FROM fit_generation_fields WHERE generation_id = ?", arrayOf(generationId))
+                db.execSQL("UPDATE fit_decoder_generations SET decoded_field_count = 0, output_digest = ?, output_count = ? WHERE generation_id = ?",
+                    arrayOf<Any>(FitDecoderGeneration.outputDigest(rows), rows.size, generationId))
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+        return removed
+    }
+
+    /** Files and bytes of the FIT originals: private files plus their archived copies in the database. */
+    @Synchronized fun fitOriginalSize(fitRoot: java.io.File): Pair<Int, Long> {
+        val files = fitRoot.listFiles { f -> f.isFile && f.name.endsWith(".fit") }.orEmpty()
+        val archived = readableDatabase.rawQuery(
+            """SELECT COALESCE(SUM(f.file_bytes), 0) FROM downloaded_files f
+               WHERE f.content_sha256 IN (SELECT source_sha256 FROM fit_sources)""", null
+        ).use { it.moveToFirst(); it.getLong(0) }
+        return files.size to (files.sumOf { it.length() } + archived)
+    }
+
+    /**
+     * Owner decision 29.11.2026: deletes the FIT originals (file and archived copy) of every imported FIT source. A small
+     * marker `<sha>.fit.discarded` (holding the size) stays, so the download does not fetch the same file again.
+     * Measurement values are not touched; a later re-decode of these files is no longer possible.
+     */
+    @Synchronized fun discardFitOriginals(fitRoot: java.io.File): Int {
+        require(!java.nio.file.Files.isSymbolicLink(fitRoot.toPath()))
+        val db = writableDatabase
+        val sources = db.rawQuery("SELECT source_sha256, file_bytes FROM fit_sources", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getLong(1)) } }
+        var count = 0
+        for ((sha, bytes) in sources) {
+            if (!sha.matches(Regex("[0-9a-f]{64}"))) continue
+            val file = java.io.File(fitRoot, "$sha.fit")
+            val marker = java.io.File(fitRoot, "$sha.fit.discarded")
+            if (!marker.exists()) { fitRoot.mkdirs(); marker.writeText(bytes.toString()) }
+            db.beginTransaction()
+            try {
+                db.execSQL("DELETE FROM downloaded_file_references WHERE content_sha256 = ?", arrayOf(sha))
+                db.execSQL("DELETE FROM downloaded_files WHERE content_sha256 = ?", arrayOf(sha))
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+            if (file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) && file.delete()) count++
+        }
+        return count
+    }
+
     /**
      * #144 (owner decision 29.11.2026): retire `pulselibre_readings.db` once its rows are verifiably copied – the counts
      * recorded by the verified copy equal the file's current counts. Only from app maintenance, never inside the copy.

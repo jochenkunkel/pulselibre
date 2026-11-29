@@ -132,7 +132,11 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>) : 
                 val options = org.maplibre.android.snapshotter.MapSnapshotter.Options(width, height)
                     .withStyleBuilder(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT))
                     .withRegion(bounds).withLogo(false).withPixelRatio(1f)
-                val snapper = org.maplibre.android.snapshotter.MapSnapshotter(context, options)
+                // owner 29.11.: the renderer's own attribution overlapped ours – the share image draws one combined,
+                // complete credit line itself (ActivityShareImage), so the snapshot gets no overlay
+                val snapper = object : org.maplibre.android.snapshotter.MapSnapshotter(context, options) {
+                    override fun addOverlay(mapSnapshot: org.maplibre.android.snapshotter.MapSnapshot) {}
+                }
                 snapper.start({ snap ->
                     done(snap.bitmap) { lat, lon -> snap.pixelForLatLng(LatLng(lat, lon)) }
                 }, { _ -> done(null, null) })
