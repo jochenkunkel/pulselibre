@@ -843,6 +843,31 @@ class CirqaDatabase(private val contextRef: Context) :
      * Idempotently copies legacy historical rows into this canonical store and
      * verifies exact row equality. The source SQLite file remains untouched.
      */
+    /**
+     * #144 (owner decision 29.11.2026): keep only the ACTIVE decoder generation per FIT source. Superseded generations
+     * (older decoder versions) are pure derivations of the kept FIT originals and can be rebuilt from them at any time;
+     * they were about two thirds of the database. Active generations, observations, originals and unknown-field
+     * inventory are untouched. Returns the number of generations removed.
+     */
+    @Synchronized fun pruneSupersededFitGenerations(): Int {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val stale = "SELECT generation_id FROM fit_decoder_generations WHERE generation_id NOT IN (SELECT generation_id FROM fit_active_generations)"
+            val count = db.rawQuery("SELECT COUNT(*) FROM ($stale)", null).use { it.moveToFirst(); it.getInt(0) }
+            if (count > 0) {
+                db.execSQL("DELETE FROM fit_generation_fields WHERE generation_id IN ($stale)")
+                db.execSQL("DELETE FROM fit_generation_observations WHERE generation_id IN ($stale)")
+                db.execSQL("DELETE FROM fit_decoder_generations WHERE generation_id NOT IN (SELECT generation_id FROM fit_active_generations)")
+            }
+            db.setTransactionSuccessful()
+            return count
+        } finally { db.endTransaction() }
+    }
+
+    /** Gives the freed pages back to the file system. Only while nothing else writes (recording stopped). */
+    @Synchronized fun compact() { writableDatabase.execSQL("VACUUM") }
+
     @Synchronized fun ensureHistoricalStoreCopied() {
         LocalReadingStore(contextRef).use { sourceStore ->
             val source = sourceStore.readableDatabase

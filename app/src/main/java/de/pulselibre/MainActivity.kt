@@ -163,6 +163,18 @@ class MainActivity : AppCompatActivity() {
                     CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase).run {
                         Thread.currentThread().isInterrupted
                     }
+                    // #144: superseded decoder generations go after every backfill/redecode; compact only when the
+                    // recorder is not writing (VACUUM blocks writers) and something was removed.
+                    val removed = database.pruneSupersededFitGenerations()
+                    if (removed > 0) {
+                        getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                    }
+                    val recording = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
+                    val maintenance = getSharedPreferences("storage_maintenance", MODE_PRIVATE)
+                    if (!recording && maintenance.getBoolean("vacuum_pending", false)) {
+                        database.compact()
+                        maintenance.edit().putBoolean("vacuum_pending", false).apply()
+                    }
                     CirqaUnknownFitInventory.scanAndPersist(
                         root = fitRoot,
                         store = database,
