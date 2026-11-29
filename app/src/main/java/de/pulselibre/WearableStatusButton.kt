@@ -22,6 +22,8 @@ internal class WearableStatusButton(context: Context) : View(context) {
         private set
     /** The shown value is only the last known one (offline or older than 12 h): drawn grey. */
     var batteryStale: Boolean = false
+    /** #801 E: small bolt inside the battery while the band reports charging. */
+    var batteryCharging: Boolean = false
         private set
     /**
      * Phones narrower than 412 dp (e.g. S10, 360 dp): no band outline and tighter spacing (147 instead of 186 units),
@@ -43,6 +45,7 @@ internal class WearableStatusButton(context: Context) : View(context) {
     /** Sized in design units: the canvas is scaled to the view height (48 units). */
     private val innerText = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = 11f; textAlign = Paint.Align.CENTER }
     private val rect = RectF()
+    private val boltPath = androidx.core.graphics.PathParser.createPathFromPathData("M 39 5 L 32 15 H 37 L 35 23 L 44 12 H 38 L 39 5 Z")
 
     init {
         // Drawing only: the three touch areas of [WearableStatusControl] carry clicks and TalkBack labels.
@@ -53,7 +56,9 @@ internal class WearableStatusButton(context: Context) : View(context) {
     fun show(state: WearState, battery: WearableStatus.BatteryShown?) {
         val percent = battery?.percent
         val stale = battery != null && !battery.current
-        val changed = state != this.state || percent != batteryPercent || stale != batteryStale
+        val charging = battery?.charging == true
+        val changed = state != this.state || percent != batteryPercent || stale != batteryStale || charging != batteryCharging
+        batteryCharging = charging
         this.state = state
         batteryPercent = percent
         batteryStale = stale
@@ -131,7 +136,13 @@ internal class WearableStatusButton(context: Context) : View(context) {
             paint.alpha = 255
         }
         innerText.color = if (percent == null || batteryStale) muted else ink
-        canvas.drawText(percent?.let { "$it%" } ?: "–", 75f, 28.5f, innerText)
+        if (batteryCharging) {
+            // bolt inside the body (design/status-icons/charging-percent-reference.svg), percentage moved left
+            paint.style = Paint.Style.FILL; paint.color = BOLT
+            canvas.save(); canvas.translate(58f - 1.5f * 0.74f, 14f - 3.5f * 0.95f); canvas.scale(0.74f, 0.95f)
+            canvas.drawPath(boltPath, paint); canvas.restore()
+            percent?.let { canvas.drawText("$it%", 70f, 28.5f, innerText) } // unknown level: bolt only, no made-up number
+        } else canvas.drawText(percent?.let { "$it%" } ?: "–", 75f, 28.5f, innerText)
         canvas.restore()
         stroke(divider, 1.5f); canvas.drawLine(dividerX, 12f, dividerX, 36f, paint)
         drawGear(canvas, gearX, 24f)
@@ -159,6 +170,7 @@ internal class WearableStatusButton(context: Context) : View(context) {
         const val TAG = "wearable_status_button"
         private val INK = 0xFF31165B.toInt()
         private val HIGH = 0xFF16A34A.toInt()
+        private val BOLT = 0xFFFFD43B.toInt() // yellow bolt reads on green, orange and red fills
         private val MID = 0xFFEA580C.toInt()
         private val ACTIVITY = 0xFFEA580C.toInt()
         private val LOW = 0xFFD33D46.toInt()
