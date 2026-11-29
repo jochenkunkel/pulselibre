@@ -24,6 +24,8 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private companion object {
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
+        /** #791: one download this long after an activity ended; the band releases the file only then. */
+        const val AFTER_ACTIVITY_DOWNLOAD_MS = 3 * 60_000L
         const val RECORDING_SETTLE_MS = 1_500L
     }
     /** One long-lived helper for the 1-second change poll instead of opening/closing the database every second (#114). */
@@ -37,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private var refreshPositionTrack: (() -> Unit)? = null
     private var activitiesRefresh: (() -> Unit)? = null
     private var logoRef: PulseLogoView? = null
+    private var lastBandActivityRunning = false
     private var statusButtonRef: WearableStatusControl? = null
     /** #801: scrolls the device tab to the band-activity controls (end and save behind a confirmation). */
     private var showActivityControls: (() -> Unit)? = null
@@ -399,6 +402,12 @@ class MainActivity : AppCompatActivity() {
         connectionIndicatorRefresh = {
             refreshAvatarConnectionBorder()
             val running = BandActivityStore.isActiveNow(this)
+            // #791: an activity just ended -> one download 3 min later (the band releases the file only then)
+            if (lastBandActivityRunning && !running) {
+                getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE).edit().putBoolean("after_activity_pending", true).apply()
+                handler.postDelayed({ if (!destroyed) maybeStartAutomaticHistoricalSync() }, AFTER_ACTIVITY_DOWNLOAD_MS)
+            }
+            lastBandActivityRunning = running
             statusButtonRef?.drawing?.activityRunning = running
             logoRef?.let { l ->
                 if (l.activityRunning != running) {
@@ -1182,7 +1191,10 @@ class MainActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val lastAttempt = prefs.getLong("last_attempt", 0L)
         val lastSuccess = prefs.getLong("last_success", 0L)
-        if (!HistoricalSyncPolicy.isDue(now, lastAttempt, lastSuccess)) return
+        val afterActivity = prefs.getBoolean("after_activity_pending", false)
+        if (afterActivity && now - lastAttempt >= HistoricalSyncPolicy.MIN_ATTEMPT_INTERVAL_MS) {
+            prefs.edit().putBoolean("after_activity_pending", false).apply() // the freshness rule does not hold back this one
+        } else if (!HistoricalSyncPolicy.isDue(now, lastAttempt, lastSuccess)) return
         val targetCount = try {
             adapter.bondedDevices.orEmpty().count { it.name?.contains("CIRQA", ignoreCase = true) == true }
         } catch (_: SecurityException) { return }
