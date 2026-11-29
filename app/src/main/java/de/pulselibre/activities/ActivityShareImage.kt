@@ -1,91 +1,138 @@
 package de.pulselibre.activities
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.View
 import androidx.core.content.FileProvider
 import de.pulselibre.DesignTokens
+import de.pulselibre.R
 import de.pulselibre.positiontracking.PositionPoint
 import java.io.File
 
 /**
- * #792: a shareable JPEG of one activity – title, date, values and the speed-coloured track drawn offline (no map tiles,
- * so no street map and no network). Written to cache/activity_share and handed to Android's share sheet read-only.
+ * #792: a post-ready 4:5 JPEG of one activity (1080 × 1350, the Instagram/WhatsApp portrait format): map section with
+ * the speed-coloured track, value tiles, PulsLibre mark. The map picture comes from the same OpenFreeMap tiles as the map
+ * view (only tiles are loaded; the track is drawn here on the phone); offline the track is drawn on a neutral ground.
  */
 object ActivityShareImage {
-    private const val W = 1080
-    private const val H = 1350
+    const val W = 1080
+    const val H = 1350
+    private const val MAP_L = 48f; private const val MAP_T = 300f; private const val MAP_R = 1032f; private const val MAP_B = 1010f
 
-    data class Content(val title: String, val date: String, val facts: List<String>, val points: List<PositionPoint>)
+    data class Tile(val label: String, val value: String)
+    data class Content(val title: String, val date: String, val tiles: List<Tile>, val points: List<PositionPoint>)
 
-    fun render(context: Context, c: Content): Bitmap {
+    @androidx.annotation.UiThread
+    fun render(context: Context, c: Content, map: Bitmap? = null, project: ((Double, Double) -> PointF)? = null): Bitmap {
         val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val bg = Paint().apply { shader = LinearGradient(0f, 0f, 0f, H.toFloat(), 0xFF1A1033.toInt(), 0xFF0D1220.toInt(), Shader.TileMode.CLAMP) }
-        canvas.drawRect(0f, 0f, W.toFloat(), H.toFloat(), bg)
+        canvas.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply {
+            shader = LinearGradient(0f, 0f, W.toFloat(), H.toFloat(), 0xFF2A1458.toInt(), 0xFF0B1020.toInt(), Shader.TileMode.CLAMP)
+        })
+        // header: mark + brand left, date right
         val brand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = DesignTokens.BRAND_PURPLE }
-        canvas.drawRoundRect(RectF(60f, 60f, 156f, 156f), 26f, 26f, brand)
-        val ecg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 7f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-        canvas.drawPath(android.graphics.Path().apply {
-            moveTo(75f, 112f); lineTo(93f, 112f); lineTo(101f, 89f); lineTo(113f, 133f); lineTo(121f, 112f); lineTo(141f, 112f)
-        }, ecg)
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F2FB.toInt(); typeface = Typeface.DEFAULT_BOLD; textSize = 54f }
-        canvas.drawText("PulsLibre", 180f, 125f, text)
-        text.textSize = 64f; canvas.drawText(c.title, 60f, 250f, text)
-        text.typeface = Typeface.DEFAULT; text.textSize = 38f; text.color = 0xFFB9B4CB.toInt()
-        canvas.drawText(c.date, 60f, 305f, text)
-        // track area
-        val top = 350; val trackH = 640
-        if (c.points.size >= 2) {
+        canvas.drawRoundRect(RectF(48f, 52f, 128f, 132f), 22f, 22f, brand)
+        val ecg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2EE07A.toInt(); style = Paint.Style.STROKE; strokeWidth = 6f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        canvas.drawPath(Path().apply { moveTo(61f, 95f); lineTo(76f, 95f); lineTo(83f, 76f); lineTo(93f, 113f); lineTo(100f, 95f); lineTo(116f, 95f) }, ecg)
+        val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F2FB.toInt(); typeface = Typeface.DEFAULT_BOLD; textSize = 42f }
+        canvas.drawText("PulsLibre", 148f, 106f, t)
+        t.typeface = Typeface.DEFAULT; t.textSize = 30f; t.color = 0xFFC9C3E0.toInt(); t.textAlign = Paint.Align.RIGHT
+        canvas.drawText(c.date, W - 48f, 104f, t)
+        t.textAlign = Paint.Align.LEFT
+        t.typeface = Typeface.DEFAULT_BOLD; t.textSize = 76f; t.color = Color.WHITE
+        canvas.drawText(c.title, 48f, 250f, t)
+        // map card
+        val card = RectF(MAP_L, MAP_T, MAP_R, MAP_B)
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(card, 36f, 36f, Path.Direction.CW) })
+        if (map != null && project != null) {
+            canvas.drawBitmap(map, null, card, Paint(Paint.FILTER_BITMAP_FLAG))
+            drawTrack(canvas, c.points) { lat, lon -> project(lat, lon).let { PointF(MAP_L + it.x * card.width() / map.width, MAP_T + it.y * card.height() / map.height) } }
+        } else if (c.points.size >= 2) {
             val track = TrackView(context, c.points)
-            track.measure(View.MeasureSpec.makeMeasureSpec(W - 120, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(trackH, View.MeasureSpec.EXACTLY))
-            track.layout(0, 0, W - 120, trackH)
-            canvas.save(); canvas.translate(60f, top.toFloat())
-            canvas.clipRect(RectF(0f, 0f, (W - 120).toFloat(), trackH.toFloat()))
-            track.draw(canvas)
-            canvas.restore()
+            track.measure(View.MeasureSpec.makeMeasureSpec(card.width().toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(card.height().toInt(), View.MeasureSpec.EXACTLY))
+            track.layout(0, 0, card.width().toInt(), card.height().toInt())
+            canvas.translate(MAP_L, MAP_T); track.draw(canvas)
         } else {
-            text.textSize = 34f; canvas.drawText(context.getString(de.pulselibre.R.string.act_no_gps), 60f, top + 60f, text)
+            canvas.drawColor(0xFF1B2236.toInt())
+            t.typeface = Typeface.DEFAULT; t.textSize = 34f; t.color = 0xFFB9B4CB.toInt(); t.textAlign = Paint.Align.CENTER
+            canvas.drawText(context.getString(R.string.act_no_gps), card.centerX(), card.centerY(), t); t.textAlign = Paint.Align.LEFT
         }
-        // values
-        text.color = 0xFFF4F2FB.toInt(); text.typeface = Typeface.DEFAULT_BOLD; text.textSize = 46f
-        var y = top + trackH + 90f
-        c.facts.take(5).forEach { canvas.drawText(it, 60f, y, text); y += 64f }
-        text.typeface = Typeface.DEFAULT; text.textSize = 28f; text.color = 0xFF8A85A0.toInt()
-        canvas.drawText(context.getString(de.pulselibre.R.string.act_share_footer), 60f, H - 50f, text)
+        canvas.restore()
+        canvas.drawRoundRect(card, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0x55FFFFFF })
+        // value tiles: up to 3 per row, two rows
+        val tiles = c.tiles.take(6)
+        val cols = 3; val gap = 18f; val tw = (W - 96f - gap * (cols - 1)) / cols; val th = 122f
+        tiles.forEachIndexed { i, tile ->
+            val x = 48f + (i % cols) * (tw + gap); val y = 1040f + (i / cols) * (th + gap)
+            canvas.drawRoundRect(RectF(x, y, x + tw, y + th), 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFFFFF })
+            t.typeface = Typeface.DEFAULT; t.textSize = 27f; t.color = 0xFFC9C3E0.toInt()
+            canvas.drawText(tile.label, x + 24f, y + 44f, t)
+            t.typeface = Typeface.DEFAULT_BOLD; t.textSize = 44f; t.color = Color.WHITE
+            canvas.drawText(tile.value, x + 24f, y + 98f, t)
+        }
+        t.typeface = Typeface.DEFAULT; t.textSize = 24f; t.color = 0xFF8A85A0.toInt(); t.textAlign = Paint.Align.CENTER
+        canvas.drawText(context.getString(R.string.act_share_footer), W / 2f, H - 22f, t)
         return bmp
     }
 
-    /** Draws on the UI thread (views), writes the JPEG on a worker, then opens the share sheet on the UI thread. */
+    private fun drawTrack(canvas: Canvas, points: List<PositionPoint>, xy: (Double, Double) -> PointF) {
+        val segs = TrackSpeeds.smoothed(points)
+        val scale = TrackSpeeds.scale(segs)
+        val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 16f; strokeCap = Paint.Cap.ROUND; color = 0x99000000.toInt() }
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 10f; strokeCap = Paint.Cap.ROUND }
+        segs.forEach { s -> val a = xy(s.from.latitude, s.from.longitude); val b = xy(s.to.latitude, s.to.longitude); canvas.drawLine(a.x, a.y, b.x, b.y, halo) }
+        segs.forEach { s ->
+            line.color = if (scale != null) TrackSpeeds.color(s.speedMps, scale) else 0xFFC0A0FF.toInt()
+            val a = xy(s.from.latitude, s.from.longitude); val b = xy(s.to.latitude, s.to.longitude); canvas.drawLine(a.x, a.y, b.x, b.y, line)
+        }
+        val pts = TrackSpeeds.precise(points).ifEmpty { points }
+        if (pts.isEmpty()) return
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+        fun marker(p: PositionPoint, fill: Int) { val q = xy(p.latitude, p.longitude)
+            dot.color = Color.WHITE; canvas.drawCircle(q.x, q.y, 17f, dot); dot.color = fill; canvas.drawCircle(q.x, q.y, 12f, dot) }
+        marker(pts.last(), 0xFF111111.toInt()); marker(pts.first(), 0xFF2EBD59.toInt())
+    }
+
+    /** Map first (async), then render on the UI thread, write the JPEG on a worker, then the share sheet. */
     @androidx.annotation.UiThread
-    fun share(context: Context, c: Content, onFailure: () -> Unit) {
-        val bmp = render(context, c)
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
-        Thread {
-            val uri = try { write(context, bmp) } catch (_: Exception) { null }
-            main.post {
-                if (uri == null) { onFailure(); return@post }
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/jpeg"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    fun share(context: Context, c: Content, dark: Boolean, onFailure: () -> Unit) {
+        MapTrackView.snapshot(context, c.points, 984, 710, dark) { map, project ->
+            val bmp = try { render(context, c, map, project) } catch (_: Exception) { onFailure(); return@snapshot }
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            Thread {
+                val uri = try { write(context, bmp) } catch (_: Exception) { null }
+                main.post {
+                    if (uri == null) { onFailure(); return@post }
+                    // WhatsApp & co. need the read grant on the ClipData, not only on the extra (owner test 29.11.)
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"; putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newRawUri(null, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(send, context.getString(R.string.act_share))
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                 }
-                context.startActivity(Intent.createChooser(send, context.getString(de.pulselibre.R.string.act_share))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-        }.start()
+            }.start()
+        }
     }
 
     @androidx.annotation.WorkerThread
     private fun write(context: Context, bmp: Bitmap): android.net.Uri {
         val dir = File(context.cacheDir, "activity_share").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() } // keep only the newest image
-        val file = File(dir, "pulslibre_aktivitaet.jpg")
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, "pulslibre_aktivitaet_${System.currentTimeMillis() / 1000}.jpg")
         file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         return FileProvider.getUriForFile(context, context.packageName + ".share", file)
     }

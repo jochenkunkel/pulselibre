@@ -118,8 +118,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         // #792: share and delete sit in the row itself, visible collapsed and expanded
         val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         row.addView(header, LayoutParams(0, -2, 1f))
-        row.addView(actionText(context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
-        row.addView(actionText(context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
+        row.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
+        row.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
         box.addView(row); box.addView(details)
         return box
     }
@@ -163,9 +163,13 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             .show()
     }
 
-    private fun actionText(label: String, color: Int, onClick: () -> Unit) = TextView(context).apply {
-        text = label; textSize = 13f; setTextColor(color); setTypeface(null, Typeface.BOLD)
-        gravity = android.view.Gravity.CENTER; minHeight = dp(48); minWidth = dp(48); setPadding(dp(8), 0, dp(8), 0)
+    /** Standard Material symbols (share, delete); the label is the accessibility text and the long-press tooltip. */
+    private fun actionIcon(icon: Int, label: String, color: Int, onClick: () -> Unit) = android.widget.ImageView(context).apply {
+        setImageResource(icon); setColorFilter(color)
+        scaleType = android.widget.ImageView.ScaleType.CENTER
+        minimumHeight = dp(48); minimumWidth = dp(48)
+        contentDescription = label
+        androidx.core.view.ViewCompat.setTooltipText(this, label)
         isFocusable = true; isClickable = true
         background = android.util.TypedValue().let { tv ->
             context.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
@@ -177,16 +181,17 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     private fun share(item: Loaded, summary: PositionTrackSummary?, durationS: Long?) {
         val e = item.entry
         val zone = ZoneId.systemDefault()
-        val date = DateTimeFormatter.ofPattern("EEEE, dd.MM.yyyy, HH:mm").withZone(zone).format(Instant.ofEpochMilli(e.startMs))
-        val facts = listOfNotNull(
-            durationS?.let { context.getString(R.string.act_share_duration, duration(it)) },
-            summary?.takeIf { it.distanceMeters > 0 }?.let { context.getString(R.string.act_share_distance, it.distanceMeters / 1000) },
-            summary?.averageSpeedMps?.takeIf { it > 0 }?.let { context.getString(R.string.act_speed, it * 3.6) },
-            e.band?.let { b -> if (b.avgHeartRate != null && b.maxHeartRate != null) context.getString(R.string.act_hr, b.avgHeartRate.toInt(), b.maxHeartRate.toInt()) else null },
-            e.band?.calories?.takeIf { it > 0 }?.let { context.getString(R.string.act_kcal, it.toInt()) })
+        val date = DateTimeFormatter.ofPattern("EE dd.MM.yyyy · HH:mm").withZone(zone).format(Instant.ofEpochMilli(e.startMs))
+        val tiles = listOfNotNull(
+            durationS?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_duration), duration(it)) },
+            summary?.takeIf { it.distanceMeters > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_distance), "%.2f km".format(it.distanceMeters / 1000)) },
+            summary?.averageSpeedMps?.takeIf { it > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_speed), "%.1f km/h".format(it * 3.6)) },
+            e.band?.avgHeartRate?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_hr_avg), "${it.toInt()} bpm") },
+            e.band?.maxHeartRate?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_hr_max), "${it.toInt()} bpm") },
+            e.band?.calories?.takeIf { it > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_kcal), "${it.toInt()} kcal") })
         val failed = { android.widget.Toast.makeText(context, R.string.act_share_failed, android.widget.Toast.LENGTH_LONG).show() }
         try {
-            ActivityShareImage.share(context, ActivityShareImage.Content(typeText(item), date, facts, item.points), failed)
+            ActivityShareImage.share(context, ActivityShareImage.Content(typeText(item), date, tiles, item.points), palette.dark, failed)
         } catch (_: Exception) { failed() }
     }
 

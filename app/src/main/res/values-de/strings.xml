@@ -1225,12 +1225,16 @@
     <string name="act_share">Teilen</string>
     <string name="act_delete">Löschen</string>
     <string name="act_share_footer">Aufgezeichnet mit PulsLibre – lokal, privat, ohne Cloud</string>
-    <string name="act_share_duration">Dauer %1$s</string>
-    <string name="act_share_distance">Strecke %1$.2f km</string>
     <string name="act_share_failed">Bild konnte nicht erstellt werden.</string>
     <string name="act_delete_title">Aktivität löschen?</string>
     <string name="act_delete_message_band">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht, die Aktivität verschwindet aus dieser Liste. Die Gesundheitswerte des Bandes (Puls, Kalorien, FIT-Datei) bleiben gespeichert.</string>
     <string name="act_delete_message_track">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht. Das lässt sich nicht rückgängig machen.</string>
     <string name="act_delete_running">Diese Spur wird noch aufgezeichnet. Bitte zuerst die Aktivität beenden.</string>
     <string name="band_activity_ending_live">Aktivität wird am Band beendet … die Live-Aufzeichnung läuft weiter; die Aktivitätsdatei kommt mit dem nächsten Download.</string>
+    <string name="act_tile_duration">Dauer</string>
+    <string name="act_tile_distance">Strecke</string>
+    <string name="act_tile_speed">Ø Tempo</string>
+    <string name="act_tile_hr_avg">Ø Puls</string>
+    <string name="act_tile_hr_max">Max. Puls</string>
+    <string name="act_tile_kcal">Kalorien</string>
 </resources>
