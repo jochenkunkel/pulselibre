@@ -184,11 +184,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             summary?.averageSpeedMps?.takeIf { it > 0 }?.let { context.getString(R.string.act_speed, it * 3.6) },
             e.band?.let { b -> if (b.avgHeartRate != null && b.maxHeartRate != null) context.getString(R.string.act_hr, b.avgHeartRate.toInt(), b.maxHeartRate.toInt()) else null },
             e.band?.calories?.takeIf { it > 0 }?.let { context.getString(R.string.act_kcal, it.toInt()) })
+        val failed = { android.widget.Toast.makeText(context, R.string.act_share_failed, android.widget.Toast.LENGTH_LONG).show() }
         try {
-            ActivityShareImage.share(context, ActivityShareImage.Content(typeText(item), date, facts, item.points))
-        } catch (_: Exception) {
-            android.widget.Toast.makeText(context, R.string.act_share_failed, android.widget.Toast.LENGTH_LONG).show()
-        }
+            ActivityShareImage.share(context, ActivityShareImage.Content(typeText(item), date, facts, item.points), failed)
+        } catch (_: Exception) { failed() }
     }
 
     /** #792: deletes the phone track and the user's type; band health values stay stored, the entry is only hidden. */

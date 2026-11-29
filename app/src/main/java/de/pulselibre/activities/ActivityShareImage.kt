@@ -63,15 +63,30 @@ object ActivityShareImage {
         return bmp
     }
 
-    fun share(context: Context, c: Content) {
+    /** Draws on the UI thread (views), writes the JPEG on a worker, then opens the share sheet on the UI thread. */
+    @androidx.annotation.UiThread
+    fun share(context: Context, c: Content, onFailure: () -> Unit) {
+        val bmp = render(context, c)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val uri = try { write(context, bmp) } catch (_: Exception) { null }
+            main.post {
+                if (uri == null) { onFailure(); return@post }
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/jpeg"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, context.getString(de.pulselibre.R.string.act_share))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }.start()
+    }
+
+    @androidx.annotation.WorkerThread
+    private fun write(context: Context, bmp: Bitmap): android.net.Uri {
         val dir = File(context.cacheDir, "activity_share").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() } // keep only the newest image
         val file = File(dir, "pulslibre_aktivitaet.jpg")
-        file.outputStream().use { render(context, c).compress(Bitmap.CompressFormat.JPEG, 92, it) }
-        val uri = FileProvider.getUriForFile(context, context.packageName + ".share", file)
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(send, context.getString(de.pulselibre.R.string.act_share)))
+        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        return FileProvider.getUriForFile(context, context.packageName + ".share", file)
     }
 }
