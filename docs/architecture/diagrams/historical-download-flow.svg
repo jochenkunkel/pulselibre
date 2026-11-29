@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="title desc">
+  <title id="title">Schematischer Ablauf für historische Gerätedaten</title>
+  <desc id="desc">Ein schematischer Datenfluss von einer Historienanfrage über Dateiauswahl und Abruf bis zur lokalen Ablage, Dekodierung, Datenbank und Anzeige.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6655a5"/>
+    </marker>
+    <style>
+      .bg { fill: #f8f7fc; }
+      .title { font: 700 30px sans-serif; fill: #30264d; }
+      .note { font: 16px sans-serif; fill: #554d68; }
+      .node { fill: #fff; stroke: #7663ba; stroke-width: 2.5; rx: 18; }
+      .label { font: 600 19px sans-serif; fill: #30264d; text-anchor: middle; }
+      .arrow { stroke: #6655a5; stroke-width: 3; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect class="bg" width="1120" height="630" rx="24"/>
+  <text id="title-text" class="title" x="56" y="60">Historische Gerätedaten · schematischer Ablauf</text>
+  <text class="note" x="56" y="91">Übersicht der Verarbeitungsschritte; Umfang und verfügbare Werte können variieren.</text>
+
+  <rect class="node" x="60" y="140" width="220" height="82"/>
+  <text class="label" x="170" y="176"><tspan x="170">Historien-</tspan><tspan x="170" dy="25">anfrage</tspan></text>
+  <path class="arrow" d="M280 181 H330"/>
+
+  <rect class="node" x="340" y="140" width="220" height="82"/>
+  <text class="label" x="450" y="176"><tspan x="450">Verfügbare Dateien</tspan><tspan x="450" dy="25">ermitteln</tspan></text>
+  <path class="arrow" d="M560 181 H610"/>
+
+  <rect class="node" x="620" y="140" width="220" height="82"/>
+  <text class="label" x="730" y="176"><tspan x="730">Ausgewählte Dateien</tspan><tspan x="730" dy="25">abrufen</tspan></text>
+  <path class="arrow" d="M840 181 H890"/>
+
+  <rect class="node" x="900" y="140" width="160" height="82"/>
+  <text class="label" x="980" y="176"><tspan x="980">Daten</tspan><tspan x="980" dy="25">prüfen</tspan></text>
+  <path class="arrow" d="M980 222 V300"/>
+
+  <rect class="node" x="790" y="320" width="270" height="82"/>
+  <text class="label" x="925" y="356"><tspan x="925">Originaldateien lokal</tspan><tspan x="925" dy="25">aufbewahren</tspan></text>
+  <path class="arrow" d="M790 361 H740"/>
+
+  <rect class="node" x="510" y="320" width="220" height="82"/>
+  <text class="label" x="620" y="356"><tspan x="620">Unterstützte Inhalte</tspan><tspan x="620" dy="25">dekodieren</tspan></text>
+  <path class="arrow" d="M510 361 H460"/>
+
+  <rect class="node" x="230" y="320" width="220" height="82"/>
+  <text class="label" x="340" y="356"><tspan x="340">Lokal</tspan><tspan x="340" dy="25">persistieren</tspan></text>
+  <path class="arrow" d="M340 402 V480"/>
+
+  <rect class="node" x="230" y="500" width="220" height="72"/>
+  <text class="label" x="340" y="545">Verfügbare Daten anzeigen</text>
+</svg>

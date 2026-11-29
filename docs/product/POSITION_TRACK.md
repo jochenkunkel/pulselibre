@@ -19,7 +19,9 @@ Während am CIRQA-Band eine Aktivität läuft, speichert PulsLibre die Position 
 - **Quellen:** `LocationManager` mit GPS, Netzwerk und (ab API 31) fused, je 1 s angefragt.
 - **Speicherung:** alle 5 s der genaueste Punkt des Fensters (Owner-Vorgabe 28.11.2026). Dazu Genauigkeit, Provider, Höhe, Tempo und Richtung, soweit Android sie liefert.
 - **Datenhaltung:** eigene App-private Datenbank `position_tracks.db` (Tabellen `sessions`, `points`). Ungültige Koordinaten (NaN, außerhalb des Wertebereichs, 0/0) werden verworfen, Duplikate (Zeit + Provider) ignoriert. Nach einem Prozessabbruch wird eine offene Sitzung beim nächsten Start am letzten Punkt geschlossen.
-- **Bandzustand:** Smart 30.3 (siehe `docs/protocol/research/ISSUE737_ACTIVITY_STATUS_PROTOCOL_2026-11-28.md`). Als laufend gilt jeder Code außer 4 (gespeichert) und „kein Zustand“. Beobachtet: 3 = läuft, 9 = läuft (Geh-Aktivität, S10 28.11.2026), 1 = angehalten, 5 = wird gespeichert.
+- **Recording status:** the application maps supported device-state values
+  into its activity-session model. Keep protocol-specific decoding in the
+  transport layer and the user-facing status in the presentation layer.
 
 ## GeoJSON-Format
 `FeatureCollection` nach RFC 7946, Koordinaten `[Länge, Breite]` (WGS84).

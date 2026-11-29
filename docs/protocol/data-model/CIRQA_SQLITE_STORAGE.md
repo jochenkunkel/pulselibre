@@ -2,7 +2,8 @@
 
 Stand: 2026-11-20. For the complete code-backed table/index/constraint inventory,
 IST ERD, target ERD and migration assessment, see the
-[2026-11-20 data architecture audit](CIRQA_DATA_ARCHITECTURE_AUDIT_2026-11-20.md).
+This page describes the local SQLite storage implementation. Current schema and
+migrations in source code are authoritative.
 `CirqaDatabase` uses Android `SQLiteOpenHelper`; no cloud or `INTERNET`
 permission is involved.
 
@@ -36,7 +37,8 @@ migrated:
 
 The stores, observed source-file relationship, proposed normalized schema, and
 additive no-delete migration stages are described in the
-[storage architecture ADR](../../archive/2026-11-24/protocol/data-model/CIRQA_STORAGE_ARCHITECTURE_ADR_2026-11-18.md).
+The storage layout and migration behavior are defined by the current database
+implementation and migration tests.
 
 ## Writers, readers and retained legacy data
 
