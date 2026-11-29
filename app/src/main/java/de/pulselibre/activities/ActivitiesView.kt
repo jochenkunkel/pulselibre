@@ -223,7 +223,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         p.bestPaceSPerKm?.let { statRow(body, listOf(context.getString(R.string.prof_best_pace) to "${paceText(it)} /km"), 3) }
         body.addView(ProfileChartView(context, p.samples, paceColor, invertY = true,
             yLabel = { paceText(it) }, xLabel = { "${it.toInt()} min" },
-            marker = { s -> context.getString(R.string.prof_pace_marker, s.x.toInt(), paceText(s.y), s.extra) },
+            marker = { s -> if (s.stopped) context.getString(R.string.prof_pace_stopped, s.x.toInt()) else context.getString(R.string.prof_pace_marker, s.x.toInt(), paceText(s.y), s.extra) },
             description = context.getString(R.string.prof_pace_cd, paceText(p.avgPaceSPerKm))), LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
 

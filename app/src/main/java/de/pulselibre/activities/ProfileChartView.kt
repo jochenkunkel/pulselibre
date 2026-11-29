@@ -41,7 +41,7 @@ class ProfileChartView(
     init {
         contentDescription = description
         // 2..98 % of the values so one remaining spike cannot squash the curve; nice rounded bounds
-        val ys = samples.map { it.y }.sorted()
+        val ys = samples.filterNot { it.stopped }.map { it.y }.sorted().ifEmpty { listOf(0.0) }
         var lo = ys[(ys.size * 0.02).toInt()]; var hi = ys[(ys.size * 0.98).toInt().coerceAtMost(ys.size - 1)]
         if (hi - lo < 1) { lo -= 5; hi += 5 }
         val step = niceStep((hi - lo) / 4)
@@ -62,6 +62,7 @@ class ProfileChartView(
     private val bottom get() = height - 22 * d
     private fun px(x: Double) = (left + (x - xMin) / (xMax - xMin) * (right - left)).toFloat()
     private fun py(y: Double): Float {
+        if (y == ActivityProfiles.STOPPED) return bottom // standstill: the zero line on the slow edge
         val f = ((y.coerceIn(yLo, yHi) - yLo) / (yHi - yLo))
         return (if (invertY) top + f * (bottom - top) else bottom - f * (bottom - top)).toFloat()
     }

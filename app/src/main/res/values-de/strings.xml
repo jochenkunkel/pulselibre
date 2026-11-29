@@ -1286,4 +1286,5 @@
     <string name="fitstore_deleting">Wird gelöscht …</string>
     <string name="fitstore_fields_delete_msg">Alle decodierten Rohfelder (auch unbekannte Felder) werden gelöscht. Die Messwerte bleiben. Rohfelder lassen sich nur aus den Originaldateien neu erzeugen.</string>
     <string name="fitstore_originals_delete_msg">Alle FIT-Originaldateien werden gelöscht. Die Messwerte bleiben. Eine spätere Neuauswertung mit einem besseren Decoder ist für diese Dateien dann nicht mehr möglich; sie werden auch nicht erneut heruntergeladen.</string>
+    <string name="prof_pace_stopped">%1$d min · Stillstand</string>
 </resources>

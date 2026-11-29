@@ -23,7 +23,11 @@ object ActivityProfiles {
     private const val MAX_SAMPLES = 400
 
     /** One drawn value; [run] changes at every gap so the chart does not connect across it. */
-    data class Sample(val x: Double, val y: Double, val run: Int, val extra: Double = 0.0)
+    data class Sample(val x: Double, val y: Double, val run: Int, val extra: Double = 0.0) {
+        /** Pace: standing still – drawn as a line on the slow (lower) edge (owner 29.11.2026), not left out. */
+        val stopped get() = y == STOPPED
+    }
+    const val STOPPED = Double.MAX_VALUE
 
     /** x = minutes since start, y = pace in seconds per km, extra = distance in km at that point. */
     data class Pace(val samples: List<Sample>, val avgPaceSPerKm: Double, val movingS: Long, val elapsedS: Long, val bestPaceSPerKm: Double?)
@@ -52,7 +56,7 @@ object ActivityProfiles {
             distKm += d / 1000
             if (lastTo >= 0 && s.from.timeMs != lastTo) run++
             lastTo = s.to.timeMs
-            if (s.speedMps < MOVING_MPS) { run++; continue }
+            if (s.speedMps < MOVING_MPS) { all += Sample((s.to.timeMs - t0) / 60_000.0, STOPPED, run, distKm); continue }
             movingS += dt; movingM += d; speeds += s.speedMps
             all += Sample((s.to.timeMs - t0) / 60_000.0, 1000.0 / s.speedMps, run, distKm)
         }
@@ -87,10 +91,12 @@ object ActivityProfiles {
             if (h - ref >= ALT_HYSTERESIS_M) { up += h - ref; ref = h }
             else if (ref - h >= ALT_HYSTERESIS_M) { down += ref - h; ref = h }
         }
-        var run = 0
-        val samples = withAlt.indices.map { i ->
-            if (i > 0) { val (k0, p0) = withAlt[i - 1]; val (k1, p1) = withAlt[i]; if (k1 - k0 > 0.2 || p1.timeMs - p0.timeMs > 60_000) run++ }
-            Sample(withAlt[i].first, filtered[i], run)
+        // owner 29.11.2026: no gaps in the height – without a value (shop, tunnel) the last height holds until the next one
+        val samples = ArrayList<Sample>()
+        withAlt.indices.forEach { i ->
+            if (i > 0) { val (k0, p0) = withAlt[i - 1]; val (k1, p1) = withAlt[i]
+                if (k1 - k0 > 0.2 || p1.timeMs - p0.timeMs > 60_000) samples += Sample(k1, filtered[i - 1], 0) }
+            samples += Sample(withAlt[i].first, filtered[i], 0)
         }
         return Elevation(thin(samples), up.toInt(), down.toInt(), filtered.max().toInt(), filtered.min().toInt())
     }
@@ -99,6 +105,8 @@ object ActivityProfiles {
     internal fun thin(s: List<Sample>): List<Sample> {
         if (s.size <= MAX_SAMPLES) return s
         val step = (s.size + MAX_SAMPLES - 1) / MAX_SAMPLES
-        return s.groupBy { it.run }.values.flatMap { r -> r.chunked(step).map { c -> Sample(c.map { it.x }.average(), c.map { it.y }.average(), c[0].run, c.last().extra) } }
+        return s.groupBy { it.run }.values.flatMap { r -> r.chunked(step).map { c ->
+            val moving = c.filterNot { it.stopped }
+            Sample(c.map { it.x }.average(), if (moving.isEmpty()) STOPPED else moving.map { it.y }.average(), c[0].run, c.last().extra) } }
     }
 }
