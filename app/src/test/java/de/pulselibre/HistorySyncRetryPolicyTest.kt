@@ -40,4 +40,10 @@ class HistorySyncRetryPolicyTest {
         org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(saved.replace("successful=0,", "successful=3,"), 1))
         org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(saved.replace("save-sent", "no"), 1))
     }
+
+    @Test fun progressLinesAreNotTheEndOfARun() {
+        assertTrue(HistorySyncRetryPolicy.isProgressMessage("ML-Test: Verbinde und suche Garmin-Dienste …"))
+        assertTrue(HistorySyncRetryPolicy.isProgressMessage("5024-Hostdaten (nur lokal): Hersteller vorhanden=true"))
+        assertFalse(HistorySyncRetryPolicy.isProgressMessage("Sync-Beobachtung: runId=x; runDrained=false"))
+    }
 }
