@@ -18,10 +18,10 @@ class ActivityShareDeleteTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val context = ApplicationProvider.getApplicationContext<android.content.Context>()
             val pts = (0 until 40).map { i -> PositionPoint(1_000L + i * 5_000, 48.1 + i * 0.0001, 11.5, 4f, "gps") }
-            val bmp = ActivityShareImage.render(context, ActivityShareImage.Content("Gehen", "Sonntag", listOf("Dauer 3:15 min"), pts))
+            val bmp = ActivityShareImage.render(context, ActivityShareImage.Content("Gehen", "Sonntag", listOf(ActivityShareImage.Tile("Dauer", "3:15 min")), pts))
             assertEquals(1080, bmp.width); assertEquals(1350, bmp.height)
             val colours = HashSet<Int>()
-            for (y in 360 until 990 step 7) for (x in 60 until 1020 step 7) colours += bmp.getPixel(x, y)
+            for (y in 310 until 1000 step 7) for (x in 60 until 1020 step 7) colours += bmp.getPixel(x, y)
             assertTrue("track drawn", colours.size > 5)
         }
     }

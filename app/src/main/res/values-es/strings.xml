@@ -1233,12 +1233,16 @@
     <string name="act_share">Compartir</string>
     <string name="act_delete">Eliminar</string>
     <string name="act_share_footer">Grabado con PulsLibre – local, privado, sin nube</string>
-    <string name="act_share_duration">Duración %1$s</string>
-    <string name="act_share_distance">Distancia %1$.2f km</string>
     <string name="act_share_failed">No se pudo crear la imagen.</string>
     <string name="act_delete_title">¿Eliminar actividad?</string>
     <string name="act_delete_message_band">Se eliminan la ruta GPS del móvil y el tipo elegido, y la actividad desaparece de esta lista. Los valores de salud de la pulsera (pulso, calorías, archivo FIT) se conservan.</string>
     <string name="act_delete_message_track">Se eliminan la ruta GPS del móvil y el tipo elegido. No se puede deshacer.</string>
     <string name="act_delete_running">Esta ruta todavía se está grabando. Finaliza primero la actividad.</string>
     <string name="band_activity_ending_live">Finalizando la actividad en la pulsera … la grabación en directo continúa; el archivo de la actividad llega con la próxima descarga.</string>
+    <string name="act_tile_duration">Duración</string>
+    <string name="act_tile_distance">Distancia</string>
+    <string name="act_tile_speed">Velocidad media</string>
+    <string name="act_tile_hr_avg">Pulso medio</string>
+    <string name="act_tile_hr_max">Pulso máx.</string>
+    <string name="act_tile_kcal">Calorías</string>
 </resources>
