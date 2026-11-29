@@ -92,10 +92,22 @@ class PositionTrackingService : Service() {
         }
     }
 
+    /** Runs on the location HandlerThread (the converter must not run on the main thread). */
+    @androidx.annotation.RequiresApi(34)
+    @androidx.annotation.WorkerThread
+    private fun addMsl(l: Location) {
+        try { ((mslConverter as? android.location.altitude.AltitudeConverter) ?: android.location.altitude.AltitudeConverter().also { mslConverter = it }).addMslAltitudeToLocation(this, l) }
+        catch (_: Exception) { } // model unavailable: keep the GPS height
+    }
+    private var mslConverter: Any? = null
+
     private fun onLocation(l: Location) {
         if (sessionId == null) return
         // #803/1: switching the option off ends the track at once, also when the app is closed
         if (!PositionTracking.isEnabled(this)) { android.os.Handler(mainLooper).post { stopTracking() }; return }
+        // #809: on Android 14+ (S25) the height above sea level is computed on the phone from Android's bundled geoid
+        // model when the provider did not deliver it; no network. Older Android (S10) keeps the GPS ellipsoid height.
+        if (android.os.Build.VERSION.SDK_INT >= 34 && l.hasAltitude() && !l.hasMslAltitude()) addMsl(l)
         val point = PositionPoint(
             timeMs = l.time.takeIf { it > 0 } ?: System.currentTimeMillis(),
             latitude = l.latitude, longitude = l.longitude,

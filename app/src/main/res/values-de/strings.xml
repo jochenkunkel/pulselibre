@@ -1265,5 +1265,5 @@
     <string name="prof_lowest">Tiefster Punkt</string>
     <string name="prof_elev_marker">%1$.2f km · %2$d m</string>
     <string name="prof_elev_cd">Aufstieg %1$d Meter, Abstieg %2$d Meter</string>
-    <string name="prof_elev_note">Höhe aus GPS, gefiltert; die absolute Höhe kann um einige zehn Meter abweichen.</string>
+    <string name="prof_elev_note">Höhe aus GPS, gefiltert. Ab Android 14 über dem Meeresspiegel; bei älterem Android GPS-Höhe, absolute Werte bis zu einige zehn Meter höher.</string>
 </resources>
