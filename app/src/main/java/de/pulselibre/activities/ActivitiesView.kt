@@ -149,6 +149,20 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 details.addView(SpeedLegendView(context, scale), LayoutParams(-1, -2))
             } else line(context.getString(R.string.act_single_colour))
         } else line(context.getString(R.string.act_no_gps))
+        if (item.points.size >= 2 && PlaceNameLookup.isEnabled(context)) {
+            val placeLine = TextView(context).apply { textSize = 14f; setTextColor(palette.ink); setPadding(0, dp(4), 0, 0); tag = "activity_place_${e.key}" }
+            details.addView(placeLine, 1)
+            val known = PlaceNameLookup.cached(context, e.key)
+            if (known != null) placeLine.text = context.getString(R.string.act_place, PlaceNameLookup.title(context, typeText(item), known))
+            else {
+                placeLine.text = context.getString(R.string.act_place_loading)
+                val main = android.os.Handler(android.os.Looper.getMainLooper())
+                Thread {
+                    val place = PlaceNameLookup.resolve(context.applicationContext, e.key, item.points)
+                    main.post { if (place == null) placeLine.visibility = GONE else placeLine.text = context.getString(R.string.act_place, PlaceNameLookup.title(context, typeText(item), place)) }
+                }.start()
+            }
+        }
         details.addView(TextView(context).apply {
             text = context.getString(R.string.act_change_type); textSize = 14f; setTextColor(palette.accent); setTypeface(null, Typeface.BOLD)
             minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true
@@ -195,9 +209,19 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             e.band?.maxHeartRate?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_hr_max), "${it.toInt()} bpm") },
             e.band?.calories?.takeIf { it > 0 }?.let { ActivityShareImage.Tile(context.getString(R.string.act_tile_kcal), "${it.toInt()} kcal") })
         val failed = { android.widget.Toast.makeText(context, R.string.act_share_failed, android.widget.Toast.LENGTH_LONG).show() }
-        try {
-            ActivityShareImage.share(context, ActivityShareImage.Content(typeText(item), date, tiles, item.points), palette.dark, failed)
-        } catch (_: Exception) { failed() }
+        // owner 29.11.: the display name from Config goes into the image; the place (if switched on) into the title
+        val name = context.getSharedPreferences(de.pulselibre.SpO2DisplaySettings.STORE, android.content.Context.MODE_PRIVATE)
+            .getString("display_name", null)?.trim()?.takeIf { it.isNotEmpty() }
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val place = PlaceNameLookup.resolve(context.applicationContext, e.key, item.points)
+            main.post {
+                try {
+                    ActivityShareImage.share(context, ActivityShareImage.Content(PlaceNameLookup.title(context, typeText(item), place),
+                        if (name != null) "$name · $date" else date, tiles, item.points), palette.dark, failed)
+                } catch (_: Exception) { failed() }
+            }
+        }.start()
     }
 
     /** #792 (owner 29.11.): keep a stable snapshot for analyses and training progress, or remove the mark. */
