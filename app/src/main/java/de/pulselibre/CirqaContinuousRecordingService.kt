@@ -29,9 +29,13 @@ import android.os.Looper
 class CirqaContinuousRecordingService : Service() {
     companion object {
         const val ACTION_START = "de.pulselibre.START_OVERNIGHT"
+        /** #791: end the running band activity over the recorder's channel (user-confirmed in the app). */
+        const val ACTION_END_ACTIVITY = "de.pulselibre.END_BAND_ACTIVITY"
         const val ACTION_STOP = "de.pulselibre.STOP_OVERNIGHT"
         const val PREFS = "cirqa_recorder_state"
         const val KEY_RUNNING = "running"
+        /** Set while a history download has paused the recording; cleared as soon as the recording runs again. */
+        const val KEY_RESUME_AFTER_SYNC = "resume_after_sync"
         const val KEY_LAST_READING_MS = "last_reading_ms"
         const val KEY_HEARTBEAT_MS = "heartbeat_ms"
         private const val CHANNEL = "cirqa_collection"
@@ -92,6 +96,12 @@ class CirqaContinuousRecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_END_ACTIVITY) {
+            // #791: user-confirmed end over the live channel; the answer arrives as band states (onBandActivity)
+            val ok = (probe as? CirqaMlHandshakeProbe)?.requestEndActivity() == true
+            write("end_activity_request", mapOf("sent" to ok))
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             stopCollection("user_stop")
             return START_NOT_STICKY
@@ -127,7 +137,7 @@ class CirqaContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         running = true
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true)
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).putBoolean(KEY_RESUME_AFTER_SYNC, false)
             .putLong(KEY_HEARTBEAT_MS, System.currentTimeMillis()).apply()
         heartbeat()
         registerBluetoothStateReceiver()

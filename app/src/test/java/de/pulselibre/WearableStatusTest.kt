@@ -78,4 +78,19 @@ class WearableStatusTest {
         val text = WearableStatus.statusDetails(GermanStrings, offline, WearState.OFFLINE)
         assertTrue(text, text.startsWith("Verbindung: nicht verbunden") && text.contains("Android das Armband als verbunden meldet"))
     }
+
+    @Test fun freshPulseMeansWornEvenDuringMotion() {
+        val now = 10_000_000L
+        assertEquals(WearState.WORN, WearableStatus.state(true, RespirationSample(now, -200.0), now, pulseFresh = true))
+        assertEquals(WearState.NOT_WORN, WearableStatus.state(true, RespirationSample(now, -100.0), now, pulseFresh = true))
+        assertEquals(WearState.NOT_WORN, WearableStatus.state(true, null, now, noPulse = true))
+    }
+
+    @Test fun shortUnknownPhasesKeepTheLastClearState() {
+        val now = 10_000_000L
+        assertEquals(WearState.WORN, WearableStatus.stable(WearState.UNKNOWN, WearState.WORN, now - 60_000, now))
+        assertEquals(WearState.UNKNOWN, WearableStatus.stable(WearState.UNKNOWN, WearState.WORN, now - WearableStatus.STICKY_MS - 1, now))
+        assertEquals(WearState.NOT_WORN, WearableStatus.stable(WearState.NOT_WORN, WearState.WORN, now - 1_000, now))
+        assertEquals(WearState.OFFLINE, WearableStatus.stable(WearState.OFFLINE, WearState.WORN, now - 1_000, now))
+    }
 }

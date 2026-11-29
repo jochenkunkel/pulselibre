@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- design/status-icons/bluetooth-off.svg ("Bluetooth getrennt") -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:pathData="M21,5v38l12,-10 -22,-22m0,25 22,-20L21,5" android:strokeColor="#A3B1C6" android:strokeWidth="3" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+    <path android:pathData="M33,34l10,10m0,-10L33,44" android:strokeColor="#EF4444" android:strokeWidth="3.5" android:strokeLineCap="round"/>
+</vector>
