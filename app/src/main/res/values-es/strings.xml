@@ -1221,4 +1221,7 @@
     <string name="dev_group_data_open">Abrir datos y copia de seguridad</string>
     <string name="ht_m_act_sport">Actividad · deporte (código)</string>
     <string name="ht_m_act_sub_sport">Actividad · subdeporte (código)</string>
+    <string name="pos_bg_title">Ruta sin abrir la app</string>
+    <string name="pos_bg_message">Cuando la pulsera indica una actividad, PulsLibre inicia la ruta por sí misma. Android solo lo permite con el acceso a la ubicación «Permitir siempre». Las posiciones se quedan en este móvil y solo se registran mientras dura una actividad de la pulsera.</string>
+    <string name="pos_bg_ok">Continuar</string>
 </resources>
