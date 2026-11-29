@@ -844,7 +844,6 @@ class CirqaDatabase(private val contextRef: Context) :
      * verifies exact row equality. The source SQLite file remains untouched.
      */
     @Synchronized fun ensureHistoricalStoreCopied() {
-        var retireLegacy = false
         LocalReadingStore(contextRef).use { sourceStore ->
             val source = sourceStore.readableDatabase
             val destination = writableDatabase
@@ -862,8 +861,7 @@ class CirqaDatabase(private val contextRef: Context) :
             }
             if (priorCopy == sourceCounts) {
                 ensureMissingFitGenerations(destination)
-                retireLegacy = sourceCounts.any { it > 0 }
-                return@use
+                return
             }
 
             source.beginTransactionNonExclusive()
@@ -1026,9 +1024,6 @@ class CirqaDatabase(private val contextRef: Context) :
                 source.endTransaction()
             }
         }
-        // #144 (owner decision 29.11.2026): the legacy store may go once its rows are verifiably in this database.
-        if (retireLegacy) LegacyStoreRetirement.retire(contextRef)
-        LegacyStoreRetirement.purgeExpired(contextRef, System.currentTimeMillis())
     }
 
     private fun checkCountsMatch(source: SQLiteDatabase, destination: SQLiteDatabase, sourceTable: String, targetTable: String) {
