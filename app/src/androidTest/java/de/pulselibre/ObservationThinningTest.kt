@@ -22,7 +22,8 @@ class ObservationThinningTest {
     private val sha = "%064x".format(810)
     private val zone = ZoneId.systemDefault()
     private val now = System.currentTimeMillis()
-    private val old = now - 20L * 86_400_000L
+    // noon of a day 20 days ago: the hour of test data never crosses midnight (the CI once ran at 23:30 and got two days)
+    private val old = java.time.Instant.ofEpochMilli(now - 20L * 86_400_000L).atZone(zone).toLocalDate().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
     private fun commit(db: CirqaDatabase) = db.commitFitFile(
         sourceSha256 = sha, fileBytes = 1_000, relativePath = "verified_fit/$sha.fit", validatedAtEpochMillis = old,
