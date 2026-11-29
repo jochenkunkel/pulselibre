@@ -595,6 +595,8 @@ private class HistoryScatterChartView(
 ) : View(context) {
     private val palette = AppPalette.of(context)
     private val density = resources.displayMetrics.density
+    private val gapStyle = ChartGaps.Style(palette.muted, density)
+    private val noDataText: String = context.getString(R.string.tl_no_data)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val plot = RectF()
     private val timeFormatter = DateTimeFormatter.ofPattern(if (range == HistoryRange.DAY) "HH:mm" else "dd.MM")
@@ -663,6 +665,26 @@ private class HistoryScatterChartView(
             }
         }
 
+        // owner 29.11.: time slots without any value up to now as hatched "no data" boxes (ChartGaps), like every chart
+        run {
+            val nowMs = System.currentTimeMillis()
+            val starts = buckets.map { it.start.toEpochMilli() }.sorted()
+            var runStart = -1
+            fun flush(endIndex: Int) {
+                if (runStart >= 0) {
+                    ChartGaps.draw(canvas, plot.left + runStart.toFloat() / tickCount * plot.width(), plot.top,
+                        plot.left + endIndex.toFloat() / tickCount * plot.width(), plot.bottom, gapStyle, noDataText)
+                    runStart = -1
+                }
+            }
+            for (i in 0 until tickCount) {
+                val slot = start.toEpochMilli() + i * bucketMillis
+                if (slot >= nowMs) { flush(i); break }
+                val has = starts.any { it >= slot && it < slot + bucketMillis }
+                if (!has) { if (runStart < 0) runStart = i } else flush(i)
+                if (i == tickCount - 1) flush(tickCount)
+            }
+        }
         buckets.forEach { bucket ->
             val center = bucket.start.plusMillis(java.time.Duration.between(bucket.start, bucket.end).toMillis() / 2L)
             val xFraction = (java.time.Duration.between(start, center).toMillis().toDouble() / span)
