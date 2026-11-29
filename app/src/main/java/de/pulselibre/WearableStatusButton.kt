@@ -16,9 +16,9 @@ import android.view.View
  */
 internal class WearableStatusButton(context: Context) : View(context) {
     var state: WearState = WearState.UNKNOWN
+        private set
     var activityRunning = false
         set(value) { if (field != value) { field = value; invalidate() } }
-        private set
     var batteryPercent: Int? = null
         private set
     /** The shown value is only the last known one (offline or older than 12 h): drawn grey. */
