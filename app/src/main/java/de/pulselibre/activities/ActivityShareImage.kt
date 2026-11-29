@@ -289,7 +289,7 @@ object ActivityShareImage {
                 val px = px(xs[i]); val py = py(ys[i])
                 val jump = k > 0 && samples[idx[k - 1]].stopped != samples[i].stopped
                 if (k == 0) { line.moveTo(px, py); area.moveTo(px, plot.bottom); area.lineTo(px, py) }
-                else { if (jump) line.moveTo(px, py) else line.lineTo(px, py); area.lineTo(px, py) }
+                else { if (jump) { line.moveTo(px, py); area.lineTo(px, plot.bottom) } else line.lineTo(px, py); area.lineTo(px, py) }
             }
             area.lineTo(px(xs[idx.last()]), plot.bottom); area.close()
             canvas.drawPath(area, fill); canvas.drawPath(line, stroke)
