@@ -1259,4 +1259,19 @@
     <string name="act_place">Lieu : %1$s</string>
     <string name="act_place_loading">Recherche du lieu…</string>
     <string name="act_osm_credit">Carte et lieu © OpenStreetMap</string>
+    <string name="prof_pace">Profil d\'allure</string>
+    <string name="prof_elev">Profil d\'altitude</string>
+    <string name="prof_avg_pace">Allure moyenne</string>
+    <string name="prof_moving">Temps en mouvement</string>
+    <string name="prof_elapsed">Temps écoulé</string>
+    <string name="prof_best_pace">Allure la plus rapide fiable</string>
+    <string name="prof_pace_marker">%1$d min · %2$s /km · %3$.2f km</string>
+    <string name="prof_pace_cd">Profil d\'allure, allure moyenne %1$s par kilomètre</string>
+    <string name="prof_ascent">Montée</string>
+    <string name="prof_descent">Descente</string>
+    <string name="prof_highest">Point le plus haut</string>
+    <string name="prof_lowest">Point le plus bas</string>
+    <string name="prof_elev_marker">%1$.2f km · %2$d m</string>
+    <string name="prof_elev_cd">Montée %1$d mètres, descente %2$d mètres</string>
+    <string name="prof_elev_note">Altitude GPS filtrée ; l\'altitude absolue peut varier de quelques dizaines de mètres.</string>
 </resources>

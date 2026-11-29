@@ -1251,4 +1251,19 @@
     <string name="act_place">Place: %1$s</string>
     <string name="act_place_loading">Place is being looked up…</string>
     <string name="act_osm_credit">Map and place © OpenStreetMap</string>
+    <string name="prof_pace">Pace profile</string>
+    <string name="prof_elev">Elevation profile</string>
+    <string name="prof_avg_pace">Average pace</string>
+    <string name="prof_moving">Moving time</string>
+    <string name="prof_elapsed">Elapsed time</string>
+    <string name="prof_best_pace">Fastest reliable pace</string>
+    <string name="prof_pace_marker">%1$d min · %2$s /km · %3$.2f km</string>
+    <string name="prof_pace_cd">Pace profile, average pace %1$s per kilometre</string>
+    <string name="prof_ascent">Ascent</string>
+    <string name="prof_descent">Descent</string>
+    <string name="prof_highest">Highest point</string>
+    <string name="prof_lowest">Lowest point</string>
+    <string name="prof_elev_marker">%1$.2f km · %2$d m</string>
+    <string name="prof_elev_cd">Ascent %1$d metres, descent %2$d metres</string>
+    <string name="prof_elev_note">Height from GPS, filtered; the absolute height can differ by some tens of metres.</string>
 </resources>
