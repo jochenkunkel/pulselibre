@@ -58,13 +58,20 @@ internal object HistoryDataCache {
         val fit = try { FitHistoryReader(context).read(start, windowEnd) } catch (_: Exception) { fitFailed = true; null }
         // One table for live, imported and band data (derived `unified_measurements`, refreshed incrementally).
         var series: Map<String, List<HistoryPoint>>? = null
+        var compactedBefore: Instant? = null
         val allData = try {
             CirqaDatabase(context).use { db ->
                 db.ensureHistoricalStoreCopied()
                 val unified = UnifiedMeasurements(db.writableDatabase)
                 unified.refresh()
                 // #763: one query for all chart measures, same connection as the summary.
-                series = HistoryMetricCatalog.group(unified.seriesRows(HistoryMetricCatalog.ALL_METRICS, start.toEpochMilli(), windowEnd.toEpochMilli()))
+                // #810 step 5: the thinned period is shown from the rollups (mean per bucket, at the bucket middle)
+                val compacted = ObservationRollups.forDisplay(db.readableDatabase, start.toEpochMilli(), windowEnd.toEpochMilli())
+                    .filter { it.metric in HistoryMetricCatalog.ALL_METRICS && ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
+                    .map { Triple(it.metric, (it.startMs + it.endMs) / 2, it.mean) }
+                compactedBefore = ObservationRollups.rawCutoff(db.readableDatabase).takeIf { it > start.toEpochMilli() }?.let { Instant.ofEpochMilli(it) }
+                series = HistoryMetricCatalog.group((compacted + unified.seriesRows(HistoryMetricCatalog.ALL_METRICS, start.toEpochMilli(), windowEnd.toEpochMilli()))
+                    .sortedBy { it.second })
                 val offset = java.time.ZoneId.systemDefault().rules.getOffset(windowEnd).totalSeconds * 1000L
                 unified.dailySummary(start.toEpochMilli(), windowEnd.toEpochMilli(), offset)
             }
@@ -72,7 +79,8 @@ internal object HistoryDataCache {
         return HistorySnapshot(range, start, windowEnd,
             pulse.slice(start.toEpochMilli(), windowEnd.toEpochMilli()),
             oxygen.slice(start.toEpochMilli(), windowEnd.toEpochMilli()),
-            fit?.points.orEmpty(), fit?.available ?: false, fitFailed, fit?.newest, fit?.kinds.orEmpty(), fit?.duplicates ?: 0, allData, series)
+            fit?.points.orEmpty(), fit?.available ?: false, fitFailed, fit?.newest, fit?.kinds.orEmpty(), fit?.duplicates ?: 0, allData, series,
+            compactedBefore)
     }
 
     private fun sync(context: Context, now: Instant) {

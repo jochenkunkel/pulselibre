@@ -89,21 +89,29 @@ object ObservationRollups {
         db.execSQL("""CREATE TABLE IF NOT EXISTS $THINNING_TABLE (
             source_sha256 TEXT PRIMARY KEY NOT NULL CHECK(length(source_sha256) = 64),
             before_ms INTEGER NOT NULL CHECK(before_ms >= 0))""")
-        db.execSQL("CREATE TABLE IF NOT EXISTS unified_state(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+        // own state table: unified_state belongs to the derived history table and is cleared when that is rebuilt
+        db.execSQL("CREATE TABLE IF NOT EXISTS $STATE_TABLE(key TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL)")
     }
 
     const val THINNING_TABLE = "observation_thinning"
-    private const val CUTOFF_KEY = "rollup_raw_cutoff_ms"
+    private const val CUTOFF_KEY = "raw_cutoff_ms"
+    const val STATE_TABLE = "observation_rollup_state"
 
     /** Everything before this time is held only as rollups (0 = nothing thinned yet). */
     fun rawCutoff(db: SQLiteDatabase): Long = try {
-        db.rawQuery("SELECT value FROM unified_state WHERE key = ?", arrayOf(CUTOFF_KEY)).use { if (it.moveToFirst()) it.getString(0).toLongOrNull() ?: 0L else 0L }
+        db.rawQuery("SELECT value FROM $STATE_TABLE WHERE key = ?", arrayOf(CUTOFF_KEY)).use { if (it.moveToFirst()) it.getLong(0) else 0L }
     } catch (_: Exception) { 0L }
 
     /** Thinning time of one FIT source (0 = not thinned); used by the importer so a re-import does not refill. */
     fun sourceCutoff(db: SQLiteDatabase, sourceSha256: String): Long = try {
         db.rawQuery("SELECT before_ms FROM $THINNING_TABLE WHERE source_sha256 = ?", arrayOf(sourceSha256)).use { if (it.moveToFirst()) it.getLong(0) else 0L }
     } catch (_: Exception) { 0L }
+
+    /** Removes rollups, thinning times and the cutoff (database reset, restore of a backup without them). */
+    fun clearAll(db: SQLiteDatabase) {
+        ensureSchema(db)
+        db.execSQL("DELETE FROM $TABLE"); db.execSQL("DELETE FROM $THINNING_TABLE"); db.execSQL("DELETE FROM $STATE_TABLE")
+    }
 
     /** Retention in days (owner 29.11.2026: configurable; 0 = keep without limit). */
     data class Retention(val rawDays: Int, val hourDays: Int, val threeHourDays: Int)
@@ -153,7 +161,7 @@ object ObservationRollups {
                 .apply { bindLong(1, cutoff) }.simpleQueryForLong()
             db.execSQL("DELETE FROM observations WHERE metric IN ($metrics) AND measured_at_ms < ?", arrayOf<Any>(cutoff))
             for (s in sources) db.execSQL("INSERT OR REPLACE INTO $THINNING_TABLE(source_sha256, before_ms) VALUES(?, ?)", arrayOf<Any>(s, cutoff))
-            db.execSQL("INSERT OR REPLACE INTO unified_state(key, value) VALUES(?, ?)", arrayOf<Any>(CUTOFF_KEY, cutoff.toString()))
+            db.execSQL("INSERT OR REPLACE INTO $STATE_TABLE(key, value) VALUES(?, ?)", arrayOf<Any>(CUTOFF_KEY, cutoff))
             db.setTransactionSuccessful()
             return removed
         } finally { db.endTransaction() }
@@ -238,6 +246,32 @@ object ObservationRollups {
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+    }
+
+    /**
+     * #810 step 5: what history and export show for the thinned period [startMs, endMs) – for each series the finest stored
+     * tier, without overlap (1 h where kept, else 3 h, else the day). Only before the raw cutoff; newer data comes raw.
+     */
+    fun forDisplay(db: SQLiteDatabase, startMs: Long, endMs: Long): List<Rollup> {
+        val cutoff = rawCutoff(db)
+        val until = minOf(endMs, cutoff)
+        if (until <= startMs) return emptyList()
+        ensureSchema(db)
+        val rows = db.rawQuery("""SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms, value_count, value_sum,
+                value_min, value_max, first_ms, last_ms, last_value FROM $TABLE WHERE bucket_end_ms > ? AND bucket_start_ms < ?
+                ORDER BY tier_hours, bucket_start_ms""", arrayOf(startMs.toString(), until.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(Rollup(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4), c.getLong(5),
+                c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) } }
+        val out = ArrayList<Rollup>()
+        rows.groupBy { Triple(it.deviceId, it.metric, it.unit) }.values.forEach { series ->
+            val taken = ArrayList<LongRange>()
+            for (r in series.sortedBy { it.tierHours }) {
+                if (r.startMs >= until) continue
+                if (taken.any { r.startMs < it.last && it.first < r.endMs }) continue
+                taken += r.startMs..r.endMs; out += r
+            }
+        }
+        return out.sortedBy { it.startMs }
     }
 
     /**
@@ -329,14 +363,14 @@ object RollupBackup {
         db.beginTransaction()
         try {
             db.execSQL("DELETE FROM ${ObservationRollups.TABLE}"); db.execSQL("DELETE FROM ${ObservationRollups.THINNING_TABLE}")
-            db.execSQL("DELETE FROM unified_state WHERE key = 'rollup_raw_cutoff_ms'")
+            db.execSQL("DELETE FROM ${ObservationRollups.STATE_TABLE} WHERE key = 'raw_cutoff_ms'")
             for (l in lines) when (l) {
                 is Bucket -> db.execSQL("""INSERT INTO ${ObservationRollups.TABLE} (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
                     value_count, value_sum, value_min, value_max, first_ms, last_ms, last_value, aggregation_version, computed_at_ms)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", arrayOf<Any>(l.r.deviceId, l.r.metric, l.r.unit, l.r.tierHours, l.r.startMs,
                     l.r.endMs, l.r.count, l.r.sum, l.r.min, l.r.max, l.r.firstMs, l.r.lastMs, l.r.lastValue, l.version, l.computedAtMs))
                 is Source -> db.execSQL("INSERT OR REPLACE INTO ${ObservationRollups.THINNING_TABLE}(source_sha256, before_ms) VALUES(?, ?)", arrayOf<Any>(l.sha, l.beforeMs))
-                is Cutoff -> db.execSQL("INSERT OR REPLACE INTO unified_state(key, value) VALUES('rollup_raw_cutoff_ms', ?)", arrayOf<Any>(l.ms.toString()))
+                is Cutoff -> db.execSQL("INSERT OR REPLACE INTO ${ObservationRollups.STATE_TABLE}(key, value) VALUES('raw_cutoff_ms', ?)", arrayOf<Any>(l.ms))
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }

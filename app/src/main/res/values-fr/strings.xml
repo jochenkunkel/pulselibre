@@ -1423,4 +1423,6 @@
         <item quantity="many">%d activités</item>
         <item quantity="other">%d activités</item>
     </plurals>
+    <string name="wear_battery_charging">, en charge</string>
+    <string name="hv_compacted_note">Avant le %1$s, le graphique affiche des moyennes (heure, 3 heures ou jour) : les valeurs individuelles ont été compactées.</string>
 </resources>
