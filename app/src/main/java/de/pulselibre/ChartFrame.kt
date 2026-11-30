@@ -11,7 +11,7 @@ import kotlin.math.log10
 import kotlin.math.pow
 
 /** Shared coordinate system and rendering for time and distance charts. Data and gaps stay with the caller. */
-internal class ChartFrame(context: Context, private val compact: Boolean = false) {
+internal class ChartFrame(context: Context, private val compact: Boolean = false, leftMarginDp: Float = 44f) {
     private val d = context.resources.displayMetrics.density
     private val palette = AppPalette.of(context)
     private val axisNumber = java.text.NumberFormat.getNumberInstance(context.displayLocale()).apply {
@@ -23,7 +23,7 @@ internal class ChartFrame(context: Context, private val compact: Boolean = false
         color = palette.muted
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10f, context.resources.displayMetrics)
     }
-    val left = if (compact) 2 * d else 44 * d
+    val left = if (compact) 2 * d else leftMarginDp * d
     val rightMargin = if (compact) 2 * d else 8 * d
     val topMargin = if (compact) 3 * d else 10 * d
     val bottomMargin = if (compact) 4 * d else label.textSize + 12 * d

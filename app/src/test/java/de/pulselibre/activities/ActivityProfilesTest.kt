@@ -23,8 +23,23 @@ class ActivityProfilesTest {
         val pts = walk(400) // 33 min, ~2.8 km, gentle 40 m climb
         val pace = ActivityProfiles.pace(pts)!!
         assertEquals(1000 / 1.4, pace.avgPaceSPerKm, 15.0)
+        assertEquals(5.04, pace.averageSpeedKmh, 0.12)
         val el = ActivityProfiles.elevation(pts)!!
         assertEquals(40.0, el.ascentM.toDouble(), 6.0); assertTrue(el.descentM <= 4)
+    }
+
+    @Test fun speedPresentationPreservesStopsDistanceAndRuns() {
+        val points = listOf(ActivityProfiles.Sample(1.0, 720.0, 0, 0.1),
+            ActivityProfiles.Sample(2.0, ActivityProfiles.STOPPED, 0, 0.1),
+            ActivityProfiles.Sample(3.0, 360.0, 1, 0.2))
+        val p = ActivityProfiles.Pace(points, 720.0, 90, 180, 360.0)
+        assertEquals(5.0, p.averageSpeedKmh, 0.0)
+        assertEquals(10.0, p.bestSpeedKmh!!, 0.0)
+        assertEquals(0.0, ActivityProfiles.speedKmh(ActivityProfiles.STOPPED), 0.0)
+        val speeds = p.speedSamples()
+        assertEquals(points[0].copy(y = 5.0), speeds[0])
+        assertEquals(points[1], speeds[1])
+        assertEquals(points[2].copy(y = 10.0), speeds[2])
     }
 
     @Test fun noGpsNoProfiles() { assertNull(ActivityProfiles.pace(emptyList())); assertNull(ActivityProfiles.elevation(emptyList())) }
