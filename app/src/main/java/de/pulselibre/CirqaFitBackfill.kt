@@ -19,7 +19,9 @@ class CirqaFitBackfill(
     private val readings: FitObservationStore,
     private val deviceKey: String = "cirqa-fit",
     /** Optional private audit DB (#601). Never changes import semantics; failures in audit are ignored. */
-    private val auditDb: SQLiteDatabase? = null
+    private val auditDb: SQLiteDatabase? = null,
+    /** #812: false = new generations without parser raw fields (owner setting, default off in the app). */
+    private val storeFields: Boolean = true
 ) {
     data class Result(
         val filesSeen: Int,
@@ -132,9 +134,7 @@ class CirqaFitBackfill(
             totalBytes += bytes
             var decodedBeforeFailure: ImportOutcome? = null
             val outcome = try {
-                importVerifiedFileDetailed(file, readings, deviceKey) {
-                    decodedBeforeFailure = it
-                }
+                importVerifiedFileDetailed(file, readings, deviceKey, onDecoded = { decodedBeforeFailure = it }, storeFields = storeFields)
             } catch (e: IOException) {
                 failed++
                 auditFailure("file-${index + 1}", "READ", file.name.substringBefore('.'), e)
@@ -295,7 +295,8 @@ class CirqaFitBackfill(
             deviceKey: String,
             onBeforeSqliteCommit: () -> Unit = {},
             onAfterSqliteCommit: () -> Unit = {},
-            onDecoded: (ImportOutcome) -> Unit = {}
+            onDecoded: (ImportOutcome) -> Unit = {},
+            storeFields: Boolean = true
         ): ImportOutcome? {
             require(deviceKey.isNotBlank())
             if (!file.isFile || file.length() !in 1..MAX_FIT_FILE_BYTES ||
@@ -311,7 +312,8 @@ class CirqaFitBackfill(
                 deviceKey,
                 onBeforeSqliteCommit,
                 onAfterSqliteCommit,
-                onDecoded
+                onDecoded,
+                storeFields
             )
         }
 
@@ -358,7 +360,8 @@ class CirqaFitBackfill(
             deviceKey: String,
             onBeforeSqliteCommit: () -> Unit,
             onAfterSqliteCommit: () -> Unit,
-            onDecoded: (ImportOutcome) -> Unit = {}
+            onDecoded: (ImportOutcome) -> Unit = {},
+            storeFields: Boolean = true
         ): ImportOutcome {
             // Only timestamped, profile-valid values are importable. Invalid
             // quality values remain in the immutable original, not SQLite.
@@ -393,7 +396,7 @@ class CirqaFitBackfill(
                     unmappedFields = result.unknownFields.map(CirqaUnknownFitInventory::toStoredField),
                     deviceKey = deviceKey,
                     reviewCandidates = result.reviewCandidates,
-                    decodedFields = result.decodedFields
+                    decodedFields = if (storeFields) result.decodedFields else emptyList()
                 )
             } finally {
                 onAfterSqliteCommit()

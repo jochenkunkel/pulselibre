@@ -11,13 +11,14 @@ import androidx.annotation.WorkerThread
  * once now. The measurement values (pulse, SpO2, sleep …) are never touched.
  */
 object FitStorageSettings {
-    private const val KEY_KEEP_FIELDS = "fit_raw_fields_keep"
+    private const val KEY_STORE_FIELDS = "fit_parser_fields_store" // #812: new key, default off (the old key defaulted on)
     private const val KEY_KEEP_ORIGINALS = "fit_originals_keep"
     private fun prefs(context: Context) = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
 
-    fun keepFields(context: Context) = prefs(context).getBoolean(KEY_KEEP_FIELDS, true)
+    /** #812: parser raw fields are stored only on request (default off); switching off stops new ones, deletes nothing. */
+    fun keepFields(context: Context) = prefs(context).getBoolean(KEY_STORE_FIELDS, false)
     fun keepOriginals(context: Context) = prefs(context).getBoolean(KEY_KEEP_ORIGINALS, true)
-    fun setKeepFields(context: Context, keep: Boolean) = prefs(context).edit().putBoolean(KEY_KEEP_FIELDS, keep).apply()
+    fun setKeepFields(context: Context, keep: Boolean) = prefs(context).edit().putBoolean(KEY_STORE_FIELDS, keep).apply()
     fun setKeepOriginals(context: Context, keep: Boolean) = prefs(context).edit().putBoolean(KEY_KEEP_ORIGINALS, keep).apply()
 
     fun fitRoot(context: Context) = java.io.File(context.applicationContext.filesDir, "verified_fit")
@@ -35,7 +36,7 @@ object FitStorageSettings {
     @WorkerThread
     fun applyAutomatic(context: Context, db: CirqaDatabase): Boolean {
         var removed = false
-        if (!keepFields(context)) removed = db.discardFitRawFields() > 0
+        // #812: not storing raw fields never deletes existing ones silently – only "delete all" does
         if (!keepOriginals(context)) removed = db.discardFitOriginals(fitRoot(context)) > 0 || removed
         return removed
     }

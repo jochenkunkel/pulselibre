@@ -201,8 +201,6 @@
     <string name="reception_old">lange ohne neuen Empfang</string>
 
     <!-- Übersicht: Kacheln, Nacht, Schritte, Empfangsdialog -->
-    <string name="ov_today_glance">Heute auf einen Blick</string>
-    <string name="ov_more_health">Weitere Gesundheitswerte</string>
     <string name="ov_all_hidden">Alle Kacheln sind ausgeblendet. Unter „Startseite anpassen“ lassen sie sich wieder einblenden.</string>
     <string name="ov_in_focus">Im Fokus</string>
     <string name="ov_more_tiles">Weitere Kacheln</string>
@@ -232,8 +230,6 @@
     <string name="ov_night_footer">Nur Originalpunkte · keine Diagnose</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_footer_cd">Nur gespeicherte Originalmessungen; keine Diagnose</string>
-    <string name="ov_step_day_state">Tagesstand</string>
-    <string name="ov_step_day_state_cd">Tagesstand. Kumulativer Gerätezähler; Messpunkte werden nicht addiert.</string>
     <string name="ov_today_value">Heute %1$s</string>
     <string name="ov_today_single">Heute %1$s (%2$s)</string>
     <string name="ov_today_range">Heute Ø %1$s · %2$s–%3$s</string>
@@ -343,10 +339,10 @@
     <string name="hv_density_title">%1$s · Zeitfenster</string>
     <string name="hv_failed">Der lokale Verlauf konnte nicht geladen werden.</string>
     <string name="hv_no_norm">Keine validierte Norm für Einzelmesswerte.</string>
-    <string name="hv_basis_phone_legend">Zeitachse: Telefonzeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten</string>
+    <string name="hv_basis_phone_legend">Zeitachse: Telefonzeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten</string>
     <string name="hv_basis_phone_info">Zeitstempel = Empfang auf dem Telefon.</string>
     <string name="hv_basis_phone_empty">Keine Messdaten in diesem Zeitraum</string>
-    <string name="hv_basis_band_legend">Zeitachse: Messzeit des Bandes (aus FIT-Dateien) · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten</string>
+    <string name="hv_basis_band_legend">Zeitachse: Messzeit des Bandes (aus FIT-Dateien) · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten</string>
     <string name="hv_basis_band_info">Zeitstempel = vom Band gemessen (FIT-Datei), nicht der Empfang auf dem Telefon. Bei einem Teil der Werte ist die Zeit aus der Kurzform der Datei zurückgerechnet.</string>
     <string name="hv_basis_band_empty">Keine Band-Verlaufsdaten in diesem Zeitraum</string>
     <string name="hv_title_fit">Herzfrequenz · Band-Verlauf (FIT)</string>
@@ -1138,7 +1134,7 @@
     <string name="wear_src_gdi">Gerätestatus des Armbands</string>
     <string name="wear_src_fit">FIT-Datei des Armbands</string>
     <string name="wear_src_other">Armband</string>
-    <string name="hv_basis_combined_legend">Zeitachse: Band-Werte zur Messzeit, Live-Werte zur Empfangszeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten</string>
+    <string name="hv_basis_combined_legend">Zeitachse: Band-Werte zur Messzeit, Live-Werte zur Empfangszeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten</string>
     <string name="hv_basis_combined_info">Live- und Band-Werte derselben Messgröße in einem Diagramm. Band-Werte stehen zur Messzeit des Bandes, Live-Werte zur Empfangszeit auf dem Telefon. Doppelte Band-Werte werden einmal gezählt; die Herkunft bleibt in der Tabelle sichtbar.</string>
     <string name="hv_fold_count">%1$d Werte</string>
     <string name="hv_fold_collapse_cd">Diagramm %1$s einklappen</string>
@@ -1272,7 +1268,7 @@
     <string name="fitstore_heading">FIT-Daten vom Band</string>
     <string name="fitstore_info">Das Band liefert seine Historie als FIT-Dateien. PulsLibre übernimmt daraus die Messwerte (Puls, SpO2, Schlaf …); die bleiben immer erhalten. Zusätzlich kann es die decodierten Rohfelder (alle Felder inkl. unbekannter, für die Forschung) und die Originaldateien (nötig, um sie später mit einem besseren Decoder neu auszuwerten) aufheben. Speichern = Standard. Verwerfen = wird nach jedem Import automatisch entfernt. Alle löschen = wird jetzt entfernt. Beides lässt sich danach nicht wiederherstellen (nur durch einen neuen Download, solange das Band die Datei noch hat).</string>
     <string name="fitstore_size_loading">Größe wird ermittelt …</string>
-    <string name="fitstore_fields_title">Decodierte Rohfelder</string>
+    <string name="fitstore_fields_title">FIT-Parser-Rohfelder</string>
     <string name="fitstore_originals_title">FIT-Originaldateien</string>
     <string name="fitstore_fields_size">Aktuell ca. %1$s (%2$d Felder)</string>
     <string name="fitstore_originals_size">Aktuell %1$s (%2$d Dateien)</string>
@@ -1309,4 +1305,104 @@
         <item quantity="other">%d Jahre</item>
     </plurals>
     <string name="ex_restore_choose">Weiter …</string>
+    <string name="fitstore_store">Speichern</string>
+    <string name="fitstore_dont_store">Nicht speichern</string>
+    <string name="fitstore_store_confirm">Trotzdem speichern</string>
+    <string name="fitstore_fields_warning">Achtung: Hoher Speicherverbrauch. Die ausführliche Speicherung der FIT-Parser-Rohfelder kann mehrere hundert Megabyte oder mehr beanspruchen. Sie dient hauptsächlich der technischen Analyse und Fehlersuche. Für den normalen Betrieb von PulsLibre wird sie nicht benötigt.</string>
+    <string name="dev_data_track_info">Einzelne Positionsspuren separat als GeoJSON-Datei sichern (sie sind auch im Gesamt-Backup enthalten).</string>
+    <string name="sport_000">Allgemein</string>
+    <string name="sport_001">Laufen</string>
+    <string name="sport_002">Radfahren</string>
+    <string name="sport_003">Wechselzone</string>
+    <string name="sport_004">Fitnessgeräte</string>
+    <string name="sport_005">Schwimmen</string>
+    <string name="sport_006">Basketball</string>
+    <string name="sport_007">Fußball</string>
+    <string name="sport_008">Tennis</string>
+    <string name="sport_009">American Football</string>
+    <string name="sport_010">Training</string>
+    <string name="sport_011">Gehen</string>
+    <string name="sport_012">Skilanglauf</string>
+    <string name="sport_013">Ski alpin</string>
+    <string name="sport_014">Snowboard</string>
+    <string name="sport_015">Rudern</string>
+    <string name="sport_016">Bergsteigen</string>
+    <string name="sport_017">Wandern</string>
+    <string name="sport_018">Multisport</string>
+    <string name="sport_019">Paddeln</string>
+    <string name="sport_020">Fliegen</string>
+    <string name="sport_021">E-Bike</string>
+    <string name="sport_022">Motorrad</string>
+    <string name="sport_023">Bootfahren</string>
+    <string name="sport_024">Autofahren</string>
+    <string name="sport_025">Golf</string>
+    <string name="sport_026">Drachenfliegen</string>
+    <string name="sport_027">Reiten</string>
+    <string name="sport_028">Jagd</string>
+    <string name="sport_029">Angeln</string>
+    <string name="sport_030">Inline-Skating</string>
+    <string name="sport_031">Klettern</string>
+    <string name="sport_032">Segeln</string>
+    <string name="sport_033">Eislaufen</string>
+    <string name="sport_034">Fallschirmspringen</string>
+    <string name="sport_035">Schneeschuhwandern</string>
+    <string name="sport_036">Schneemobil</string>
+    <string name="sport_037">Stand-up-Paddling</string>
+    <string name="sport_038">Surfen</string>
+    <string name="sport_039">Wakeboard</string>
+    <string name="sport_040">Wasserski</string>
+    <string name="sport_041">Kajak</string>
+    <string name="sport_042">Rafting</string>
+    <string name="sport_043">Windsurfen</string>
+    <string name="sport_044">Kitesurfen</string>
+    <string name="sport_045">Taktiktraining</string>
+    <string name="sport_046">Fallschirmtraining</string>
+    <string name="sport_047">Boxen</string>
+    <string name="sport_048">Treppensteigen</string>
+    <string name="sport_049">Baseball</string>
+    <string name="sport_053">Tauchen</string>
+    <string name="sport_056">Schießsport</string>
+    <string name="sport_058">Wintersport</string>
+    <string name="sport_059">Grinder-Training</string>
+    <string name="sport_062">HIIT</string>
+    <string name="sport_063">Gaming</string>
+    <string name="sport_064">Schlägersport</string>
+    <string name="sport_065">Rollstuhl – Gehen</string>
+    <string name="sport_066">Rollstuhl – Rennen</string>
+    <string name="sport_067">Meditation</string>
+    <string name="sport_068">Parasport</string>
+    <string name="sport_069">Disc Golf</string>
+    <string name="sport_070">Mannschaftssport</string>
+    <string name="sport_071">Cricket</string>
+    <string name="sport_072">Rugby</string>
+    <string name="sport_073">Hockey</string>
+    <string name="sport_074">Lacrosse</string>
+    <string name="sport_075">Volleyball</string>
+    <string name="sport_076">Reifenziehen</string>
+    <string name="sport_077">Wakesurfen</string>
+    <string name="sport_078">Wassersport</string>
+    <string name="sport_079">Bogenschießen</string>
+    <string name="sport_080">Mixed Martial Arts</string>
+    <string name="sport_081">Motorsport</string>
+    <string name="sport_082">Schnorcheln</string>
+    <string name="sport_083">Tanzen</string>
+    <string name="sport_084">Seilspringen</string>
+    <string name="sport_085">Apnoetauchen im Pool</string>
+    <string name="sport_086">Mobilität</string>
+    <string name="sport_087">Geocaching</string>
+    <string name="sport_088">Kanufahren</string>
+    <string name="sport_254">Alle (Sondercode)</string>
+    <string name="sport_255">Ungültig (Sondercode)</string>
+    <string name="sport_unknown_code">Sportcode %1$d</string>
+    <string name="act_week_header">KW %1$d · %2$s–%3$s · %4$s</string>
+    <string name="act_sport_search">Sportart suchen</string>
+    <string name="act_sport_suggested">Automatisch vorgeschlagen</string>
+    <string name="act_sport_frequent">Häufig verwendet</string>
+    <string name="act_sport_all">Alle Sportarten</string>
+    <plurals name="act_week_count">
+        <item quantity="one">%d Aktivität</item>
+        <item quantity="other">%d Aktivitäten</item>
+    </plurals>
+    <string name="wear_battery_charging">, wird geladen</string>
+    <string name="hv_compacted_note">Vor dem %1$s zeigt das Diagramm Mittelwerte (Stunde, 3 Stunden oder Tag) – die Einzelwerte dort wurden verdichtet.</string>
 </resources>

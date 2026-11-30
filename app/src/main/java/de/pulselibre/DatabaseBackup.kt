@@ -355,6 +355,8 @@ object DatabaseBackup {
                 AppSettingsBackup.restore(context, settings)
             }
             // GPS tracks are health/activity data: not touched by a settings-only restore (bug until 29.11.2026)
+            // #810: a backup without rollups (≤ v13) holds all single values – no cutoff may survive from before
+            if (includeData && plan.version < 14) CirqaDatabase(context).use { ObservationRollups.clearAll(it.writableDatabase) }
             if (includeData && plan.version >= 14) {
                 val rollups = File(plan.directory, RollupBackup.ENTRY).useLines { RollupBackup.validateAll(it) }
                 CirqaDatabase(context).use { RollupBackup.restore(it.writableDatabase, rollups) }
@@ -550,7 +552,8 @@ object DatabaseBackup {
 
     /** Empties both databases and deletes the downloaded originals; returns how many original files were deleted. */
     fun reset(context: Context): Int {
-        CirqaDatabase(context).use { it.replaceAllStoredRows(emptySequence(), emptySequence(), emptySequence()) }
+        CirqaDatabase(context).use { it.replaceAllStoredRows(emptySequence(), emptySequence(), emptySequence())
+            ObservationRollups.clearAll(it.writableDatabase) } // #810: a stale cutoff would drop re-imported values
         return deleteOriginals(context.filesDir)
     }
 

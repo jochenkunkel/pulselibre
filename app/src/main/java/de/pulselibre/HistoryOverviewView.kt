@@ -32,15 +32,15 @@ class HistoryOverviewView(
     /** Which clock a series' time axis follows; the two are never merged into one series (#334). */
     internal enum class TimeBasis(val legend: String, val info: String, val emptyText: String) {
         PHONE_RECEIVED(
-            "Zeitachse: Telefonzeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten",
+            "Zeitachse: Telefonzeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten",
             "Zeitstempel = Empfang auf dem Telefon.",
             "Keine Messdaten in diesem Zeitraum"),
         DEVICE_MEASURED(
-            "Zeitachse: Messzeit des Bandes (aus FIT-Dateien) · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten",
+            "Zeitachse: Messzeit des Bandes (aus FIT-Dateien) · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten",
             "Zeitstempel = vom Band gemessen (FIT-Datei), nicht der Empfang auf dem Telefon. Bei einem Teil der Werte ist die Zeit aus der Kurzform der Datei zurückgerechnet.",
             "Keine Band-Verlaufsdaten in diesem Zeitraum"),
         COMBINED(
-            "Zeitachse: Band-Werte zur Messzeit, Live-Werte zur Empfangszeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Linie: Min–Max · Lücken: keine Messdaten",
+            "Zeitachse: Band-Werte zur Messzeit, Live-Werte zur Empfangszeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten",
             "Live- und Band-Werte derselben Messgröße in einem Diagramm. Band-Werte stehen zur Messzeit des Bandes, Live-Werte zur Empfangszeit auf dem Telefon. Doppelte Band-Werte werden einmal gezählt; die Herkunft bleibt in der Tabelle sichtbar.",
             "Keine Messdaten in diesem Zeitraum")
     }
@@ -181,6 +181,12 @@ class HistoryOverviewView(
         }
         addView(rangeRow, LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         addWindowNavigation(snapshot)
+        // #810 step 5: say honestly where the chart shows means instead of single values
+        snapshot.compactedBefore?.let { before ->
+            val day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.").withZone(java.time.ZoneId.systemDefault()).format(before)
+            addView(label(context.getString(R.string.hv_compacted_note, day), 12f, palette.muted).apply { tag = "history_compacted_note" },
+                LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
         val resolution = HistoryResolution.forRange(snapshot.range)
         // #763: one chart per measure; live and band values share it (origin stays in the table above and in the DB).
         // #764: each chart folds in and out; the choice is kept across restarts.
@@ -706,6 +712,21 @@ private class HistoryScatterChartView(
                 if (!has) { if (runStart < 0) runStart = i } else flush(i)
                 if (i == tickCount - 1) flush(tickCount)
             }
+        }
+        // #812 4: thin line through the bucket means (sum/count of the single values) of directly adjacent buckets;
+        // an empty bucket ends it – no bridge over gaps
+        run {
+            val line = android.graphics.Path(); var prevEnd: java.time.Instant? = null
+            buckets.sortedBy { it.start }.forEach { b ->
+                val c = b.start.plusMillis(java.time.Duration.between(b.start, b.end).toMillis() / 2L)
+                val px = plot.left + (java.time.Duration.between(start, c).toMillis().toDouble() / span).toFloat().coerceIn(0f, 1f) * plot.width()
+                val py = plot.bottom - ((b.mean.toFloat() - axis.minimum) / axis.span).coerceIn(0f, 1f) * plot.height()
+                if (prevEnd == b.start) line.lineTo(px, py) else line.moveTo(px, py)
+                prevEnd = b.end
+            }
+            paint.color = palette.ink; paint.alpha = 200; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.6f * density
+            paint.strokeJoin = Paint.Join.ROUND; paint.strokeCap = Paint.Cap.ROUND
+            canvas.drawPath(line, paint); paint.alpha = 255
         }
         buckets.forEach { bucket ->
             val center = bucket.start.plusMillis(java.time.Duration.between(bucket.start, bucket.end).toMillis() / 2L)

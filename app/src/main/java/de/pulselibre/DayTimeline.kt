@@ -44,6 +44,21 @@ internal object DayTimeline {
         }
     }
 
+    /** #812 3: one time bucket of a continuous metric – arithmetic mean of the single values, with their range. */
+    data class Bucket(val start: Instant, val end: Instant, val mean: Double, val min: Long, val max: Long, val count: Int)
+
+    /**
+     * Means per [bucket] from the single observations (never from other aggregates), aligned to the day start. Empty
+     * buckets do not exist in the result, so a drawn line breaks there; it also breaks where [Lane.gaps] say so.
+     */
+    fun buckets(points: List<DayObservation>, dayStart: Instant, bucket: Duration): List<Bucket> {
+        val size = bucket.toMillis().coerceAtLeast(1)
+        return points.groupBy { Math.floorDiv(it.time.toEpochMilli() - dayStart.toEpochMilli(), size) }.toSortedMap().map { (k, v) ->
+            val s = dayStart.plusMillis(k * size)
+            Bucket(s, s.plusMillis(size), v.sumOf { it.value }.toDouble() / v.size, v.minOf { it.value }, v.maxOf { it.value }, v.size)
+        }
+    }
+
     /** Gaps = time without observation longer than [threshold], including day start → first and last → now. */
     fun gapsOf(sorted: List<DayObservation>, day: DashboardDay, now: Instant, threshold: Duration): List<Gap> {
         if (day.availableMinutes(now) <= 0) return emptyList()
