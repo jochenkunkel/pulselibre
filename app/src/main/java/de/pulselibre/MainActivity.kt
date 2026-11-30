@@ -59,7 +59,7 @@ class MainActivity : AppCompatActivity() {
     private var deviceOverviewRef: DeviceOverviewView? = null
     /** Re-reads the profile into the overview card; also needed after saving via the header settings button. */
     private var refreshBodyCardRef: (() -> Unit)? = null
-    private var bodyBatteryAvatar: BodyProfileAvatarView? = null
+    private var bodyBatteryAvatar: BodyProfileBatteryView? = null
     private var deviceStatsLoadedAt = 0L
     /** One bounded, read-only metadata query per visit to the "Geräte" tab (#142/#159). */
     private var deviceMetadataProbe: DeviceMetadataProbe? = null
@@ -638,11 +638,11 @@ class MainActivity : AppCompatActivity() {
             gravity = if (compactProfile) android.view.Gravity.CENTER_HORIZONTAL else android.view.Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)
         }
-        val bodyFigure = BodyProfileAvatarView(this)
-        bodyBatteryAvatar = bodyFigure
         // owner 29.11.: about 40 % lower – values in a 2 × 2 grid next to a smaller avatar
         val avatarSize = if (compactProfile) 72 else 68   // the profile is only background information: keep the card small
-        bodyRow.addView(bodyFigure, LinearLayout.LayoutParams(dp(avatarSize), dp(avatarSize)).apply {
+        val bodyFigure = BodyProfileBatteryView(this, avatarSize, heroText, heroAccent)
+        bodyBatteryAvatar = bodyFigure
+        bodyRow.addView(bodyFigure, LinearLayout.LayoutParams(if (compactProfile) -2 else dp(avatarSize), -2).apply {
             if (compactProfile) bottomMargin = dp(6) else marginEnd = dp(14)
         })
         val bodyValues = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -652,7 +652,7 @@ class MainActivity : AppCompatActivity() {
             val p = getSharedPreferences(SpO2DisplaySettings.STORE, MODE_PRIVATE)
             bodyValues.removeAllViews()
             var pairRow: LinearLayout? = null
-            bodyFigure.contentDescription = getString(R.string.main_body_figure_cd)
+            bodyFigure.avatar.contentDescription = getString(R.string.main_body_figure_cd)
             val heightText = p.getString("height_cm", "").orEmpty()
             val weightText = p.getString("weight_kg", "").orEmpty()
             // Age is derived from the birth date for today; a legacy stored age is only a fallback (#117).
