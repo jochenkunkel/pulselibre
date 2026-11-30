@@ -2,12 +2,13 @@ package de.pulslibre
 
 import android.content.Context
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Rect
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.doOnNextLayout
 
 /**
  * Main tab "Analysen" (#227): five module groups as section header + cards. The only computed content is the existing
@@ -22,6 +23,8 @@ internal class AnalysenView(
     private val palette = AppPalette.of(context)
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
     private val trendBlock = TrendCardView(context)
+    private val foldPrefs = context.getSharedPreferences("analysis_groups", Context.MODE_PRIVATE)
+    private lateinit var heartTile: FoldTiles.Tile
 
     init {
         orientation = VERTICAL; tag = "analysen_view"
@@ -30,20 +33,36 @@ internal class AnalysenView(
             text = context.getString(R.string.an_intro)
             textSize = 13f; setTextColor(palette.muted); setPadding(0, dp(4), 0, dp(8))
         })
-        addView(ScienceDashboardView(context), LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(8) })
+        val science = FoldTiles.create(context, "science", context.getString(R.string.sd_title), true,
+            FoldTiles.Level.GROUP, "analysis_science_group", foldPrefs)
+        science.body.addView(ScienceDashboardView(context, showTitle = false), LayoutParams(-1, -2))
+        addView(science.root, FoldTiles.params(context, FoldTiles.Level.GROUP))
         AnalysisCatalog.byCategory().forEach { (category, modules) ->
-            addView(TextView(context).apply {
-                text = "%02d · %s".format(category.number, DomainText.tr(context, category.title)); textSize = 16f; setTypeface(null, Typeface.BOLD)
-                setTextColor(palette.ink); setPadding(0, dp(16), 0, dp(2)); tag = "analysis_group_${category.number}"
-                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES; isFocusable = true
-                contentDescription = context.getString(R.string.an_group_cd, category.number.toString(), DomainText.tr(context, category.title), DomainText.tr(context, category.subtitle))
-            })
-            addView(TextView(context).apply { text = DomainText.tr(context, category.subtitle); textSize = 12f; setTextColor(palette.muted); setPadding(0, 0, 0, dp(6)) })
-            modules.forEach { addView(card(it), LayoutParams(-1, -2).apply { topMargin = dp(6) }) }
+            val title = "%02d · %s".format(category.number, DomainText.tr(context, category.title))
+            val tile = FoldTiles.create(context, "category_${category.name}", title, category == AnalysisCatalog.Category.HEART,
+                FoldTiles.Level.GROUP, "analysis_group_${category.number}", foldPrefs)
+            tile.header.contentDescription = context.getString(R.string.an_group_cd, category.number.toString(), DomainText.tr(context, category.title), DomainText.tr(context, category.subtitle))
+            tile.body.addView(TextView(context).apply { text = DomainText.tr(context, category.subtitle); textSize = 12f; setTextColor(palette.muted); setPadding(0, 0, 0, dp(6)) })
+            modules.forEach { tile.body.addView(card(it), FoldTiles.params(context, FoldTiles.Level.SUB)) }
             if (category == AnalysisCatalog.Category.HEART) {
-                addView(trendBlock, LayoutParams(-1, -2).apply { topMargin = dp(10) })
+                heartTile = tile
+                tile.body.addView(trendBlock, FoldTiles.params(context, FoldTiles.Level.SUB))
             }
+            addView(tile.root, FoldTiles.params(context, FoldTiles.Level.GROUP))
         }
+    }
+
+    /** An inline link may target a collapsed category; expand it and use the real descendant offset. */
+    private fun revealTrend() {
+        fun scrollToTrend() {
+            val bounds = Rect(0, 0, trendBlock.width, trendBlock.height)
+            offsetDescendantRectToMyCoords(trendBlock, bounds)
+            reveal(bounds.top)
+        }
+        if (!heartTile.isOpen) {
+            doOnNextLayout { scrollToTrend() }
+            heartTile.header.performClick()
+        } else scrollToTrend()
     }
 
     private fun chipColor(a: AnalysisCatalog.Availability) = when (a) {
@@ -54,8 +73,7 @@ internal class AnalysenView(
 
     private fun card(m: AnalysisCatalog.Module): View = LinearLayout(context).apply {
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(56); tag = "analysis_module_${m.id.name}"
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-        background = GradientDrawable().apply { setColor(palette.card); cornerRadius = dp(16).toFloat(); setStroke(dp(1), palette.track) }
+        FoldTiles.style(context, this, FoldTiles.Level.SUB)
         val clickable = m.route != AnalysisCatalog.Route.NONE
         isClickable = clickable; isFocusable = true
         contentDescription = context.getString(R.string.an_module_cd, DomainText.tr(context, m.title), DomainText.tr(context, m.availability.label), DomainText.tr(context, m.note)) + if (clickable) context.getString(R.string.an_tap_open) else ""
@@ -73,7 +91,7 @@ internal class AnalysenView(
         }, LayoutParams(dp(92), -2))
         if (clickable) setOnClickListener {
             when (m.route) {
-                AnalysisCatalog.Route.INLINE -> reveal(trendBlock.top)
+                AnalysisCatalog.Route.INLINE -> revealTrend()
                 AnalysisCatalog.Route.HISTORY -> goHistory()
                 AnalysisCatalog.Route.METHODS -> DialogProbe.track(AlertDialog.Builder(context)
                     .setTitle(context.getString(R.string.an_methods_title)).setMessage(DomainText.tr(context, AnalysisCatalog.METHODS_TEXT))

@@ -2,7 +2,6 @@ package de.pulslibre.activities
 
 import android.content.Context
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -11,6 +10,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import de.pulslibre.AppPalette
 import de.pulslibre.CirqaDatabase
+import de.pulslibre.FoldTiles
 import de.pulslibre.R
 import de.pulslibre.positiontracking.PositionPoint
 import de.pulslibre.positiontracking.PositionTrackStore
@@ -27,7 +27,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val main = Handler(Looper.getMainLooper())
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
-    private val expanded = mutableSetOf<String>()
+    private val foldPrefs = context.getSharedPreferences("activity_groups", Context.MODE_PRIVATE)
     private val maps = mutableMapOf<String, MapTrackView>()
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
 
@@ -84,32 +84,24 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val currentWeek = weekKey(System.currentTimeMillis())
         items.sortedByDescending { it.entry.startMs }.groupBy { weekKey(it.entry.startMs) }.forEach { (week, inWeek) ->
             val monday = Instant.ofEpochMilli(inWeek.first().entry.startMs).atZone(zone).toLocalDate().with(java.time.DayOfWeek.MONDAY)
-            val open = weekOpen[week] ?: (week == currentWeek)
-            val body = LinearLayout(context).apply { orientation = VERTICAL; visibility = if (open) VISIBLE else GONE }
             val fmt = DateTimeFormatter.ofPattern("dd.MM.")
             val title = context.getString(R.string.act_week_header, week % 100, monday.format(fmt), monday.plusDays(6).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 context.resources.getQuantityString(R.plurals.act_week_count, inWeek.size, inWeek.size))
-            val head = TextView(context).apply {
-                text = (if (open) "−  " else "+  ") + title; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink)
-                minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; tag = "activity_week_$week"
-                setOnClickListener {
-                    val nowOpen = body.visibility != VISIBLE
-                    weekOpen[week] = nowOpen
-                    body.visibility = if (nowOpen) VISIBLE else GONE
-                    text = (if (nowOpen) "−  " else "+  ") + title
-                    if (nowOpen && body.childCount == 0) inWeek.forEach { body.addView(card(it), LayoutParams(-1, -2).apply { bottomMargin = dp(10) }) }
-                    if (!nowOpen) { inWeek.forEach { maps.remove(it.entry.key)?.release() }; body.removeAllViews() }
-                }
+            fun populate(body: LinearLayout) {
+                inWeek.forEach { body.addView(card(it), FoldTiles.params(context, FoldTiles.Level.SUB)) }
             }
-            list.addView(head)
-            list.addView(body)
+            val tile = FoldTiles.create(context, "week_$week", title, week == currentWeek,
+                FoldTiles.Level.GROUP, "activity_week_$week", foldPrefs) { body, open ->
+                if (open && body.childCount == 0) populate(body)
+                if (!open) { inWeek.forEach { maps.remove(it.entry.key)?.release() }; body.removeAllViews() }
+            }
+            list.addView(tile.root, FoldTiles.params(context, FoldTiles.Level.GROUP))
             // closed weeks build their rows only when opened (no maps or thumbnails for hidden weeks)
-            if (open) inWeek.forEach { body.addView(card(it), LayoutParams(-1, -2).apply { bottomMargin = dp(10) }) }
+            if (tile.isOpen) populate(tile.body)
         }
     }
 
     private var lastItems: List<Loaded> = emptyList()
-    private val weekOpen = mutableMapOf<Int, Boolean>()
 
     /** Effective sport (#812 5.4): manual choice > explicit FIT sport of the band > none (the suggestion is shown apart). */
     private fun sportOf(item: Loaded): Int? = manualType(item.entry) ?: FitSportType.of(item.entry.band?.sport)
@@ -126,11 +118,6 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     private fun card(item: Loaded): View {
         val e = item.entry
-        val box = LinearLayout(context).apply {
-            orientation = VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply { setColor(palette.card); cornerRadius = dp(16).toFloat() }
-            tag = "activity_${e.key}"
-        }
         val zone = ZoneId.systemDefault()
         val start = DateTimeFormatter.ofPattern("EE dd.MM.yy, HH:mm").withZone(zone).format(Instant.ofEpochMilli(e.startMs))
         val summary = if (item.points.size >= 2) PositionTrackSummary.of(item.points.sortedBy { it.timeMs }, emptyList()) else null
@@ -138,53 +125,45 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val facts = listOfNotNull(typeText(item), durationS?.let { duration(it) },
             summary?.takeIf { it.distanceMeters > 0 }?.let { "%.2f km".format(it.distanceMeters / 1000) })
         // #809 G: ascent red, descent green, small, right after the distance; only with reliable altitude
-        fun headerText(open: Boolean): CharSequence = android.text.SpannableStringBuilder("${if (open) "−" else "+"}  $start\n${facts.joinToString(" · ")}").also { sb ->
+        val title = android.text.SpannableStringBuilder("$start\n${facts.joinToString(" · ")}").also { sb ->
             val el = item.elevation ?: return@also
             fun add(s: String, c: Int) { val st = sb.length; sb.append(s)
                 sb.setSpan(android.text.style.ForegroundColorSpan(c), st, sb.length, 0); sb.setSpan(android.text.style.RelativeSizeSpan(0.85f), st, sb.length, 0) }
             sb.append("  "); add("+${el.ascentM} m", elevUp); sb.append(" "); add("−${el.descentM} m", elevDown)
         }
-        val header = TextView(context).apply {
-            text = headerText(e.key in expanded)
-            item.elevation?.let { el -> contentDescription = "$text. " + context.getString(R.string.prof_elev_cd, el.ascentM, el.descentM) }
-            textSize = 15f; setTextColor(palette.ink); setTypeface(null, Typeface.BOLD)
-            minHeight = dp(48); isFocusable = true; isClickable = true
+        fun headerLayout(header: TextView): View {
+            item.elevation?.let { el -> header.contentDescription = "$title. " + context.getString(R.string.prof_elev_cd, el.ascentM, el.descentM) }
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+            row.addView(android.widget.ImageView(context).apply {
+                setImageResource(SportCatalog.icon(sportOf(item) ?: item.suggestion?.sportId)); setColorFilter(iconTint)
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; tag = "activity_icon_${e.key}"
+            }, LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) })
+            row.addView(header, LayoutParams(0, -2, 1f))
+            // The second line uses the full available width even inside the nested tile.
+            val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+            TrackThumbView(context, item.points, iconTint).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
+            actions.addView(View(context), LayoutParams(0, 1, 1f))
+            val saved = ActivitySavedStore.isSaved(context, e.key)
+            actions.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
+                context.getString(if (saved) R.string.act_unsave else R.string.act_save), palette.indicator) { toggleSaved(item, summary, durationS) }
+                .apply { tag = "activity_save_${e.key}" })
+            actions.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
+            // Saved activities cannot be deleted until explicitly unsaved.
+            if (!saved) actions.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
+            return LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(row, LayoutParams(-1, -2))
+                addView(actions, LayoutParams(-1, -2))
+            }
         }
-        val details = LinearLayout(context).apply { orientation = VERTICAL; visibility = if (e.key in expanded) VISIBLE else GONE }
-        header.setOnClickListener {
-            if (!expanded.remove(e.key)) expanded.add(e.key)
-            val open = e.key in expanded
+        val tile = FoldTiles.create(context, "entry_${e.key}", title, false, FoldTiles.Level.SUB,
+            "activity_header_${e.key}", foldPrefs, headerLayout = ::headerLayout) { details, open ->
             if (open && details.childCount == 0) fillDetails(details, item, summary)
             if (!open) { maps.remove(e.key)?.release(); details.removeAllViews() }
-            details.visibility = if (open) VISIBLE else GONE
-            header.text = headerText(open)
         }
-        if (e.key in expanded) fillDetails(details, item, summary)
-        // #792: share and delete sit in the row itself, visible collapsed and expanded
-        val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-        // #812 5.2: sport icon on the left, also when folded (tinted; mint in the dark design)
-        row.addView(android.widget.ImageView(context).apply {
-            setImageResource(SportCatalog.icon(sportOf(item) ?: item.suggestion?.sportId)); setColorFilter(iconTint)
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; tag = "activity_icon_${e.key}"
-        }, LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) })
-        // S25 test 30.11.: title gets the full width; thumbnail and actions sit on a second line (no 5-line wrap)
-        val column = LinearLayout(context).apply { orientation = VERTICAL }
-        column.addView(header, LayoutParams(-1, -2))
-        val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-        column.addView(actions, LayoutParams(-1, -2))
-        row.addView(column, LayoutParams(0, -2, 1f))
-        // #812 5.5: route miniature (no map, offline) – left out without a usable GPS track
-        TrackThumbView(context, item.points, iconTint).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
-        actions.addView(android.view.View(context), LayoutParams(0, 1, 1f))
-        val saved = ActivitySavedStore.isSaved(context, e.key)
-        actions.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
-            context.getString(if (saved) R.string.act_unsave else R.string.act_save), palette.indicator) { toggleSaved(item, summary, durationS) }
-            .apply { tag = "activity_save_${e.key}" })
-        actions.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
-        // owner 29.11.: activities saved for analyses show no delete symbol at all
-        if (!saved) actions.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
-        box.addView(row); box.addView(details)
-        return box
+        tile.root.tag = "activity_${e.key}"
+        if (tile.isOpen) fillDetails(tile.body, item, summary)
+        return tile.root
     }
 
     private fun fillDetails(details: LinearLayout, item: Loaded, summary: PositionTrackSummary?) {
@@ -207,8 +186,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 details.addView(SpeedLegendView(context, scale), LayoutParams(-1, -2))
             } else line(context.getString(R.string.act_single_colour))
         } else line(context.getString(R.string.act_no_gps))
-        item.pace?.let { addPaceSection(details, it) }
-        item.elevation?.let { addElevationSection(details, it) }
+        item.pace?.let { addPaceSection(details, e.key, it) }
+        item.elevation?.let { addElevationSection(details, e.key, it) }
         if (item.points.size >= 2 && PlaceNameLookup.isEnabled(context)) {
             val placeLine = TextView(context).apply { textSize = 14f; setTextColor(palette.ink); setPadding(0, dp(4), 0, 0); tag = "activity_place_${e.key}" }
             details.addView(placeLine, 1)
@@ -231,20 +210,13 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     }
 
     /** #809: a closed, separately openable section; the chart is only built when opened. */
-    private fun section(details: LinearLayout, title: String, build: (LinearLayout) -> Unit) {
-        val body = LinearLayout(context).apply { orientation = VERTICAL; visibility = GONE }
-        val head = TextView(context).apply {
-            text = "▸  $title"; textSize = 15f; setTextColor(palette.accent); setTypeface(null, Typeface.BOLD)
-            minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true
-            setOnClickListener {
-                val open = body.visibility != VISIBLE
-                if (open && body.childCount == 0) build(body)
-                if (!open) body.removeAllViews()
-                body.visibility = if (open) VISIBLE else GONE
-                text = "${if (open) "▾" else "▸"}  $title"
-            }
+    private fun section(details: LinearLayout, key: String, title: String, build: (LinearLayout) -> Unit) {
+        val tile = FoldTiles.create(context, key, title, false, FoldTiles.Level.SUB, key, foldPrefs) { body, open ->
+            if (open && body.childCount == 0) build(body)
+            if (!open) body.removeAllViews()
         }
-        details.addView(head); details.addView(body)
+        details.addView(tile.root, FoldTiles.params(context, FoldTiles.Level.SUB))
+        if (tile.isOpen) build(tile.body)
     }
 
     private fun statRow(body: LinearLayout, values: List<Pair<String, String>>, cols: Int, colors: List<Int?> = emptyList()) {
@@ -266,7 +238,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         maximumFractionDigits = 1
     }.format(kmh) + " km/h"
 
-    private fun addPaceSection(details: LinearLayout, p: ActivityProfiles.Pace) = section(details, context.getString(R.string.prof_pace)) { body ->
+    private fun addPaceSection(details: LinearLayout, key: String, p: ActivityProfiles.Pace) = section(details, "activity_pace_$key", context.getString(R.string.prof_pace)) { body ->
         val stats = mutableListOf(context.getString(R.string.prof_avg_pace) to speedText(p.averageSpeedKmh),
             context.getString(R.string.prof_moving) to duration(p.movingS), context.getString(R.string.prof_elapsed) to duration(p.elapsedS))
         statRow(body, stats, 3)
@@ -277,7 +249,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             description = context.getString(R.string.prof_pace_cd, speedText(p.averageSpeedKmh))), LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
 
-    private fun addElevationSection(details: LinearLayout, el: ActivityProfiles.Elevation) = section(details, context.getString(R.string.prof_elev)) { body ->
+    private fun addElevationSection(details: LinearLayout, key: String, el: ActivityProfiles.Elevation) = section(details, "activity_elevation_$key", context.getString(R.string.prof_elev)) { body ->
         statRow(body, listOf(context.getString(R.string.prof_ascent) to "+${el.ascentM} m", context.getString(R.string.prof_descent) to "−${el.descentM} m",
             context.getString(R.string.prof_highest) to "${el.maxM} m", context.getString(R.string.prof_lowest) to "${el.minM} m"), 2,
             listOf(elevUp, elevDown, null, null))
@@ -459,7 +431,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             ActivityTypeStore.remove(context, e.key, *listOfNotNull(e.track?.let { "gps:${it.startMs}" }).toTypedArray())
             ActivityHiddenStore.hide(context, e.key)
             try { SportRecognizer.forget(context, e.key) } catch (_: Exception) {}
-            main.post { expanded.remove(e.key); maps.remove(e.key)?.release(); refresh() }
+            main.post { foldPrefs.edit().remove("entry_${e.key}").remove("activity_pace_${e.key}").remove("activity_elevation_${e.key}").apply(); maps.remove(e.key)?.release(); refresh() }
         }.start()
     }
 

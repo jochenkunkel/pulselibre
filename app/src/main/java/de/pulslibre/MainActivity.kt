@@ -1071,10 +1071,7 @@ class MainActivity : AppCompatActivity() {
         deviceView(actionButton(getString(R.string.dev_group_data_open), true, PlIcon.DATA) {
             startActivity(Intent(this, ExportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }, 12)
-        // #812: own sub-section "Positionsspur" – export a stored track on request (same GeoJSON as before, nothing new stored)
-        beginDeviceSubgroup("data_track", getString(R.string.pos_heading), true)
-        deviceView(text(getString(R.string.dev_data_track_info), 13f, muted), 4)
-        deviceView(actionButton(getString(R.string.pos_export), false, null) { pickTrackForExport() }.apply { tag = "data_track_export" }, 12)
+        // Position-track export now lives in ExportActivity between CSV and local database.
         endDeviceGroup()
         var shownRecorderRunning: Boolean? = null
         recorderRefresh = refresh@{
