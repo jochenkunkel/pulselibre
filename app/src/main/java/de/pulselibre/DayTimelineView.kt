@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -33,14 +34,15 @@ internal class DayTimelineView(
     data class Segment(val start: Instant, val end: Instant, val color: Int)
 
     private val density = resources.displayMetrics.density
+    private val frame = ChartFrame(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ink
         textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, resources.displayMetrics)
     }
     private val gapStyle = ChartGaps.Style(track, density)
-    private val margin = 8 * density
-    private val left = 40 * density
+    private val margin = frame.rightMargin
+    private val left = frame.left
     private val laneGap = 22 * density
     private val laneHeight = 88 * density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -130,11 +132,10 @@ internal class DayTimelineView(
             canvas.drawText(lane.title, left, top - 4 * density, text)
             // Value axis first (outside the plot clip): low and high of the lane scale.
             if (lane.points.isNotEmpty()) {
-                text.textAlign = Paint.Align.RIGHT
                 val lo = if (lane.cumulative) 0L else lane.min!!
                 val hi = maxOf(if (lane.cumulative) maxOf(goal ?: 0L, lane.max!!) else lane.max!!, lo + 1)
-                canvas.drawText(lo.toString(), left - 4 * density, bottom, text)
-                canvas.drawText(hi.toString(), left - 4 * density, top + text.textSize, text)
+                frame.horizontal(canvas, RectF(left, top, width - margin, bottom), ChartFrame.ticks(lo.toDouble(), hi.toDouble(), 1.0),
+                    { value -> bottom - ((value - lo) / (hi - lo) * laneHeight).toFloat() }, { it.toLong().toString() })
             }
             // Gaps: a light box with 45-degree hatching, clipped to the gap, plus the label "keine Daten"
             // (a gap is readable without colour).
@@ -173,28 +174,11 @@ internal class DayTimelineView(
             canvas.restore()
         }
         // Axis labels under the last lane.
-        text.textAlign = Paint.Align.CENTER; text.color = ink
-        val labelY = laneTop(lanes.size - 1) + laneHeight + text.textSize + 2 * density
-        val showMiddle = width >= 5 * (text.measureText("00:00") + margin)
-        // Collect label boxes first; on a collision the later label is dropped, except the last one (the end of the
-        // axis), which replaces its crowded neighbour.
-        class Label(val text: String, val x: Float, val align: Paint.Align, val left: Float, val right: Float)
-        val labels = mutableListOf<Label>()
-        ticks.forEachIndexed { i, (f, label) ->
-            if (!(showMiddle || i == 0 || i == ticks.lastIndex)) return@forEachIndexed
-            val align = when (i) { 0 -> Paint.Align.LEFT; ticks.lastIndex -> Paint.Align.RIGHT; else -> Paint.Align.CENTER }
-            val w = text.measureText(label)
-            val l = when (align) { Paint.Align.LEFT -> x(f); Paint.Align.RIGHT -> x(f) - w; else -> x(f) - w / 2 }
-            val item = Label(label, x(f), align, l, l + w)
-            val prev = labels.lastOrNull()
-            if (prev == null || item.left >= prev.right + 6 * density) labels += item
-            else if (i == ticks.lastIndex) { labels.removeAt(labels.lastIndex); labels += item }
-        }
-        labels.forEach { text.textAlign = it.align; canvas.drawText(it.text, it.x, labelY, text) }
+        if (lanes.isEmpty()) return
+        val plot = RectF(left, laneTop(0), width - margin, laneTop(lanes.size - 1) + laneHeight)
+        frame.xAxis(canvas, plot, ticks.map { x(it.first) to it.second })
         selected?.let { t ->
-            paint.color = ink; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.5f * density; paint.alpha = 255
-            val cx = x(day.fraction(t))
-            if (cx >= left && cx <= width - margin) canvas.drawLine(cx, laneTop(0), cx, laneTop(lanes.size - 1) + laneHeight, paint)
+            frame.crosshair(canvas, plot, x(day.fraction(t)))
         }
     }
 

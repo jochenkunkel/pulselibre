@@ -622,11 +622,13 @@ private class HistoryScatterChartView(
     private val resolution: HistoryResolution
 ) : View(context) {
     private val palette = AppPalette.of(context)
+    private val frame = ChartFrame(context)
     private val density = resources.displayMetrics.density
     private val gapStyle = ChartGaps.Style(palette.muted, density)
     private val noDataText: String = context.getString(R.string.tl_no_data)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val plot = RectF()
+    private var selectedTime: java.time.Instant? = null
     private val timeFormatter = DateTimeFormatter.ofPattern(if (range == HistoryRange.DAY) "HH:mm" else "dd.MM")
         .withZone(ZoneId.systemDefault())
 
@@ -641,33 +643,19 @@ private class HistoryScatterChartView(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val left = 42f * density
-        val right = w - 18f * density
-        val top = 12f * density
-        val bottom = h - 31f * density
+        val left = frame.left
+        val right = w - frame.rightMargin
+        val top = frame.topMargin
+        val bottom = h - frame.bottomMargin
         if (right <= left || bottom <= top) return
         plot.set(left, top, right, bottom)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = density
-        paint.color = palette.track
-        for (i in 0..4) {
-            val fraction = i / 4f
-            val y = plot.bottom - fraction * plot.height()
-            canvas.drawLine(plot.left, y, plot.right, y, paint)
-            paint.style = Paint.Style.FILL
-            paint.textSize = 10f * density
-            paint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            paint.textAlign = Paint.Align.RIGHT
-            paint.color = palette.muted
-            canvas.drawText((axis.minimum + axis.span * fraction).toInt().toString(), plot.left - 5f * density,
-                y + 3.5f * density, paint)
-            paint.style = Paint.Style.STROKE
-            paint.color = palette.track
-        }
+        frame.horizontal(canvas, plot, ChartFrame.ticks(axis.minimum.toDouble(), axis.maximum.toDouble(), 1.0),
+            { value -> plot.bottom - ((value - axis.minimum) / axis.span * plot.height()).toFloat() }, { it.toInt().toString() })
         val zone = ZoneId.systemDefault()
         val span = java.time.Duration.between(start, end).toMillis().coerceAtLeast(1L)
         val bucketMillis = resolution.duration.toMillis()
         val tickCount = ((span + bucketMillis - 1L) / bucketMillis).toInt().coerceAtLeast(1)
+        val labels = mutableListOf<Pair<Float, String>>()
         paint.style = Paint.Style.STROKE
         for (index in 0..tickCount) {
             val fraction = index.toFloat() / tickCount
@@ -684,14 +672,10 @@ private class HistoryScatterChartView(
             canvas.drawLine(x, plot.bottom, x, plot.bottom + (if (major) 4f else 2.5f) * density, paint)
             if (major) {
                 val time = start.plusMillis(span * index / tickCount).atZone(zone)
-                paint.style = Paint.Style.FILL
-                paint.textSize = 10f * density
-                paint.color = palette.muted
-                paint.textAlign = Paint.Align.CENTER // all labels centred on their tick: uniform spacing
-                canvas.drawText(timeFormatter.format(time), x, h - 7f * density, paint)
-                paint.style = Paint.Style.STROKE
+                labels += x to timeFormatter.format(time)
             }
         }
+        frame.xAxis(canvas, plot, labels)
 
         // owner 29.11.: time slots without any value up to now as hatched "no data" boxes (ChartGaps), like every chart
         run {
@@ -752,5 +736,43 @@ private class HistoryScatterChartView(
                 paint.style = Paint.Style.FILL
             }
         }
+        selectedTime?.let { time ->
+            val selected = buckets.firstOrNull { time >= it.start && time < it.end }
+            if (selected == null) {
+                val x = plot.left + (historyTimeFraction(time, start, end) ?: 0f) * plot.width()
+                frame.crosshair(canvas, plot, x)
+                frame.markerLabel(canvas, plot, x, "${timeFormatter.format(time)} · $noDataText")
+            } else {
+                val center = selected.start.plusMillis(java.time.Duration.between(selected.start, selected.end).toMillis() / 2)
+                val x = plot.left + (historyTimeFraction(center, start, end) ?: 0f) * plot.width()
+                val y = plot.bottom - ((selected.mean - axis.minimum) / axis.span).coerceIn(0.0, 1.0).toFloat() * plot.height()
+                frame.marker(canvas, plot, x, y, "${timeFormatter.format(center)} · ${formatMean(selected.mean)}", accent)
+            }
+        }
     }
+
+    private fun formatMean(value: Double): String = java.text.NumberFormat.getNumberInstance(context.displayLocale()).apply {
+        maximumFractionDigits = 1
+    }.format(value)
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> {
+                if (plot.width() <= 0) return false
+                val span = java.time.Duration.between(start, end).toMillis().coerceAtLeast(1L)
+                val offset = (ChartFrame.fractionAt(event.x, plot.left, plot.right) * span).toLong().coerceIn(0L, span - 1)
+                val time = start.plusMillis(offset)
+                selectedTime = time
+                val bucket = buckets.firstOrNull { time >= it.start && time < it.end }
+                contentDescription = "${timeFormatter.format(time)} · ${bucket?.let { formatMean(it.mean) } ?: noDataText}"
+                invalidate()
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP -> { performClick(); return true }
+            android.view.MotionEvent.ACTION_CANCEL -> return true
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean = super.performClick()
 }

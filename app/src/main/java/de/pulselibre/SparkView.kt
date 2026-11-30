@@ -12,6 +12,7 @@ import android.view.View
  */
 internal class SparkView(context: Context, private val color: Int, private val track: Int) : View(context) {
     private val d = resources.displayMetrics.density
+    private val frame = ChartFrame(context, compact = true)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -26,15 +27,18 @@ internal class SparkView(context: Context, private val color: Int, private val t
 
     override fun onDraw(canvas: Canvas) {
         val present = values.filterNotNull()
-        val w = width.toFloat(); val h = height.toFloat()
+        val plot = frame.plot(width, height)
+        if (plot.width() <= 0 || plot.height() <= 0) return
+        val w = plot.width(); val h = height.toFloat()
         grid.color = track; grid.strokeWidth = d
-        canvas.drawLine(0f, h - d, w, h - d, grid)
+        canvas.drawLine(plot.left, plot.bottom, plot.right, plot.bottom, grid)
         if (present.isEmpty() || values.size < 2) return
         val lo = present.min(); val hi = present.max()
         val span = (hi - lo).takeIf { it > 1e-9 } ?: 1.0
-        val padTop = 3 * d; val padBottom = 4 * d
-        fun x(i: Int) = i * (w / (values.size - 1))
+        val padTop = plot.top; val padBottom = h - plot.bottom
+        fun x(i: Int) = plot.left + i * (w / (values.size - 1))
         fun y(v: Double) = (h - padBottom - ((v - lo) / span).toFloat() * (h - padTop - padBottom))
+        frame.horizontal(canvas, plot, ChartFrame.ticks(lo, hi), ::y) { "" }
         // no-data hours (up to the current hour) as hatched boxes behind the line; the future stays empty
         val last = if (nowHour in values.indices) nowHour else values.lastIndex
         val first = values.indexOfFirst { it != null }
