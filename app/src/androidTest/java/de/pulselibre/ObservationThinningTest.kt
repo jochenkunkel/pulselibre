@@ -22,7 +22,8 @@ class ObservationThinningTest {
     private val sha = "%064x".format(810)
     private val zone = ZoneId.systemDefault()
     private val now = System.currentTimeMillis()
-    private val old = now - 20L * 86_400_000L
+    // noon of a day 20 days ago: the hour of test data never crosses midnight (the CI once ran at 23:30 and got two days)
+    private val old = java.time.Instant.ofEpochMilli(now - 20L * 86_400_000L).atZone(zone).toLocalDate().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
     private fun commit(db: CirqaDatabase) = db.commitFitFile(
         sourceSha256 = sha, fileBytes = 1_000, relativePath = "verified_fit/$sha.fit", validatedAtEpochMillis = old,
@@ -58,6 +59,13 @@ class ObservationThinningTest {
                 commit(db) // the same file again: thinned values stay out, no conflict
                 assertEquals(0L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
                 ObservationRollups.update(w, zone, now + 1_000) // must not wipe the thinned day's rollups
+                // #810 step 5: history/export get the finest tier for the thinned day, without overlapping buckets
+                val shown = ObservationRollups.forDisplay(w, old - 86_400_000L, now)
+                val describe = shown.joinToString { "${it.metric}/${it.tierHours}h@${it.startMs}-${it.endMs} n=${it.count}" }
+                assertTrue("empty", shown.isNotEmpty())
+                assertTrue("not finest tier: $describe", shown.all { it.tierHours == 1 })
+                assertTrue("overlap: $describe", shown.zipWithNext().all { (a, b) -> a.endMs <= b.startMs || a.metric != b.metric })
+                assertEquals(60L, shown.filter { it.metric == "heart_rate" }.sumOf { it.count })
                 assertEquals(dayMean, w.rawQuery("SELECT value_sum / value_count FROM observation_rollups WHERE tier_hours = 24", null).use { it.moveToFirst(); it.getDouble(0) }, 1e-9)
             }
             val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
