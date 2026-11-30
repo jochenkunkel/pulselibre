@@ -1,11 +1,11 @@
-# PulsLibre – Manuel d’utilisation (français)
+# PulseLibre – Manuel d’utilisation (français)
 
 > **Statut :** traduction française du manuel anglais [USER_MANUAL.en.md](USER_MANUAL.en.md), fondé sur l’original allemand [BENUTZERHANDBUCH.md](BENUTZERHANDBUCH.md) du 20 novembre 2026. Les captures d’écran restent en allemand (émulateur du 19 novembre 2026, mode sombre, 1080 × 2340, données de démonstration fictives, sans données de santé réelles ni bracelet connecté). Elles se trouvent dans `docs/user/images/`. « Pas encore disponible » signifie : fonction non implémentée ou absence de source de données vérifiée.
 
-PulsLibre est une application **locale et hors ligne** pour le bracelet Garmin CIRQA. Toutes les données restent sur votre téléphone : aucun cloud, aucun compte et aucune autorisation Internet. L’application ne fournit **aucun diagnostic** ni score de santé ou de forme physique.
+PulseLibre est une application **locale et hors ligne** pour le bracelet Garmin CIRQA. Toutes les données restent sur votre téléphone : aucun cloud, aucun compte et aucune autorisation Internet. L’application ne fournit **aucun diagnostic** ni score de santé ou de forme physique.
 
 ## 1. En-tête
-- En haut figurent le logo, « PulsLibre » et « Vos données. Votre contrôle. ». À droite, deux boutons : **état de connexion** (anneau vert = bracelet connecté et transmettant des valeurs ; toucher pour une explication) et **Paramètres** (icône représentant un bras).
+- En haut figurent le logo, « PulseLibre » et « Vos données. Votre contrôle. ». À droite, deux boutons : **état de connexion** (anneau vert = bracelet connecté et transmettant des valeurs ; toucher pour une explication) et **Paramètres** (icône représentant un bras).
 - Sur la vue d’ensemble, l’en-tête est grand et comporte une illustration de montagnes. Il se réduit au défilement vers le bas pour laisser plus de place aux mesures, puis s’agrandit en remontant. Cela s’applique aux onglets dont le contenu est suffisamment long.
 
 ## 2. Onglets de la barre inférieure
@@ -62,7 +62,7 @@ Analyses scientifiques **exploratoires** réparties en cinq groupes (Cœur et ci
 
 - La carte de connexion indique si le bracelet est connecté et quand la dernière mesure est arrivée. Dessous figurent des indicateurs (réceptions par heure, stockage, sessions du jour, début de l’enregistrement) et la **dernière réception pour chaque mesure**.
 - **Informations du bracelet :** batterie, micrologiciel, horloge, modèle. Une valeur n’apparaît **que** si elle est enregistrée avec une source et un horodatage ; sinon, « Non disponible ». La batterie est représentée par une barre et « État : il y a… » ou « Obsolète · dernier état connu… ».
-- **Champs de données inconnus :** si les fichiers du bracelet contiennent des champs que PulsLibre ne comprend pas encore, un indice discret apparaît. La liste, regroupée par message FIT, n’affiche que les identifiants de champs et leurs nombres d’occurrences : **aucune mesure, aucun diagnostic**. Vous pouvez attribuer une marque de suivi à chaque champ avec **« Modifier le statut »** (non examiné · en cours d’examen · pris en charge · ignoré) ; cela ne modifie aucune mesure.
+- **Champs de données inconnus :** si les fichiers du bracelet contiennent des champs que PulseLibre ne comprend pas encore, un indice discret apparaît. La liste, regroupée par message FIT, n’affiche que les identifiants de champs et leurs nombres d’occurrences : **aucune mesure, aucun diagnostic**. Vous pouvez attribuer une marque de suivi à chaque champ avec **« Modifier le statut »** (non examiné · en cours d’examen · pris en charge · ignoré) ; cela ne modifie aucune mesure.
 - **Enregistrement :** « Démarrer » / « Arrêter » le service d’enregistrement (Android affiche une notification permanente avec bouton d’arrêt pendant son fonctionnement).
 - *Fonction cachée :* un **appui de 3 secondes sur « Appareil · CIRQA »** ouvre le **laboratoire de test** (diagnostics en lecture seule : application, Bluetooth, compteurs de synchronisation, enregistrement de communication – démarré explicitement, 15 minutes au maximum, uniquement les notifications d’une synchronisation en cours, octets seulement après un accord séparé –, paquet de diagnostic avec aperçu avant partage volontaire ; « Laboratoire avancé » pour utilisateurs expérimentés).
 
@@ -95,4 +95,4 @@ Export et sauvegarde locaux des données (choisir une période puis exporter), a
 - **Batterie :** l’enregistrement continu consomme de l’énergie sur le téléphone et le bracelet ; des mesures sont en cours (ticket #235).
 
 ## 5. Limites
-PulsLibre ne remplace pas un avis médical. La fréquence cardiaque au repos provient de l’appareil (jamais du minimum quotidien), les valeurs SpO₂ du bracelet ne sont pas validées, les analyses du sommeil et de la VFC ne sont pas disponibles et les corrélations ne décrivent que des motifs dans vos données, pas des causes.
+PulseLibre ne remplace pas un avis médical. La fréquence cardiaque au repos provient de l’appareil (jamais du minimum quotidien), les valeurs SpO₂ du bracelet ne sont pas validées, les analyses du sommeil et de la VFC ne sont pas disponibles et les corrélations ne décrivent que des motifs dans vos données, pas des causes.

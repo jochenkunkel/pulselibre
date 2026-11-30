@@ -13,9 +13,9 @@
 #   bash tools/runner/install-runner.sh --user [--android-sdk DIR]
 #
 # Common options:
-#   --repo OWNER/NAME        default: jochenkunkel/pulslibre
-#   --labels LABELS          default: pulslibre
-#   --name NAME              default: <hostname>-pulslibre
+#   --repo OWNER/NAME        default: jochenkunkel/pulselibre
+#   --labels LABELS          default: pulselibre
+#   --name NAME              default: <hostname>-pulselibre
 #   --runner-version V       default: latest release
 #   --sha256 HEX             optional pinned checksum of the runner archive
 #   --android-sdk DIR        existing Android SDK to expose to jobs
@@ -31,9 +31,9 @@ set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/ci/lib.sh"
 
-REPO="jochenkunkel/pulslibre"
+REPO="jochenkunkel/pulselibre"
 LABELS="pulselibre"
-RUNNER_NAME="$(hostname -s 2>/dev/null || hostname)-pulslibre"
+RUNNER_NAME="$(hostname -s 2>/dev/null || hostname)-pulselibre"
 RUNNER_VERSION=""
 SHA256_ARG=""
 ANDROID_SDK=""
@@ -82,9 +82,16 @@ if [ "$MODE" = "system" ]; then
     ci_die "System-Installation benötigt root: sudo bash tools/runner/install-runner.sh --system"
   fi
   RUNNER_ROOT="/opt/pulselibre-runner"
+  if [ ! -d "$RUNNER_ROOT" ] && [ -d /opt/pulslibre-runner ]; then
+    RUNNER_ROOT="/opt/pulslibre-runner"
+  fi
   RUNNER_USER="ghrunner"
 else
   RUNNER_ROOT="${PULSELIBRE_RUNNER_ROOT:-$HOME/.local/share/pulselibre-runner}"
+  if [ -z "${PULSELIBRE_RUNNER_ROOT:-}" ] &&
+     [ ! -d "$RUNNER_ROOT" ] && [ -d "$HOME/.local/share/pulslibre-runner" ]; then
+    RUNNER_ROOT="$HOME/.local/share/pulslibre-runner"
+  fi
   RUNNER_USER="$(id -un)"
 fi
 
@@ -266,7 +273,7 @@ EOF
     systemctl --user enable --now pulselibre-runner.service
   fi
   ci_info "Autostart beim Hochfahren: sudo loginctl enable-linger $RUNNER_USER"
-  ci_info "Status: systemctl --user status pulslibre-runner"
+  ci_info "Status: systemctl --user status pulselibre-runner"
 fi
 
 ci_log "Fertig"

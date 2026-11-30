@@ -1,11 +1,11 @@
-# PulsLibre – Manual de usuario (español)
+# PulseLibre – Manual de usuario (español)
 
 > **Estado:** traducción al español de [USER_MANUAL.en.md](USER_MANUAL.en.md), basada en el original alemán [BENUTZERHANDBUCH.md](BENUTZERHANDBUCH.md) del 20 de noviembre de 2026. Las capturas siguen en alemán (emulador del 19 de noviembre de 2026, modo oscuro, 1080 × 2340, datos ficticios de demostración, sin datos de salud reales ni pulsera conectada). Se encuentran en `docs/user/images/`. «Todavía no disponible» significa que la función no está implementada o que no hay una fuente de datos verificada.
 
-PulsLibre es una aplicación **local y sin conexión** para la pulsera Garmin CIRQA. Todos los datos permanecen en el teléfono: sin nube, sin cuenta y sin permiso de Internet. La aplicación **no ofrece diagnósticos** ni puntuaciones de salud o condición física.
+PulseLibre es una aplicación **local y sin conexión** para la pulsera Garmin CIRQA. Todos los datos permanecen en el teléfono: sin nube, sin cuenta y sin permiso de Internet. La aplicación **no ofrece diagnósticos** ni puntuaciones de salud o condición física.
 
 ## 1. Encabezado
-- Arriba aparecen el logotipo, «PulsLibre» y «Tus datos. Tu control.». A la derecha hay dos botones: **estado de conexión** (anillo verde = pulsera conectada y transmitiendo valores; toca para ver una explicación) y **Ajustes** (icono de un brazo).
+- Arriba aparecen el logotipo, «PulseLibre» y «Tus datos. Tu control.». A la derecha hay dos botones: **estado de conexión** (anillo verde = pulsera conectada y transmitiendo valores; toca para ver una explicación) y **Ajustes** (icono de un brazo).
 - En la vista general, el encabezado es grande y muestra montañas. Al desplazarte hacia abajo se reduce (sin montañas) para dejar más espacio a las mediciones; al volver arriba se amplía. Esto se aplica a todas las pestañas con contenido suficiente.
 
 ## 2. Pestañas de la barra inferior
@@ -62,7 +62,7 @@ Evaluaciones científicas **exploratorias** en cinco grupos (Corazón y circulac
 
 - La tarjeta de conexión indica si la pulsera está conectada y cuándo llegó la última medición. Debajo aparecen indicadores (recepciones por hora, almacenamiento, sesiones de hoy, inicio del registro) y la **última recepción por tipo de medición**.
 - **Información de la pulsera:** batería, firmware, reloj y modelo. Un valor aparece **solo** si se ha almacenado con fuente y marca de tiempo; de lo contrario, «No disponible». La batería se representa mediante una barra y «Estado: hace…» o «Desactualizado · último estado conocido…».
-- **Campos de datos desconocidos:** si los archivos de la pulsera contienen campos que PulsLibre aún no interpreta, aparece un aviso discreto. La lista, agrupada por mensaje FIT, muestra únicamente identificadores de campos y cantidades: **ni mediciones ni diagnósticos**. Puedes asignar una marca de revisión con **«Cambiar estado»** (sin revisar · en revisión · compatible · ignorado); esto no modifica las mediciones.
+- **Campos de datos desconocidos:** si los archivos de la pulsera contienen campos que PulseLibre aún no interpreta, aparece un aviso discreto. La lista, agrupada por mensaje FIT, muestra únicamente identificadores de campos y cantidades: **ni mediciones ni diagnósticos**. Puedes asignar una marca de revisión con **«Cambiar estado»** (sin revisar · en revisión · compatible · ignorado); esto no modifica las mediciones.
 - **Registro:** «Iniciar» / «Detener» el servicio de registro (Android muestra una notificación persistente con un botón para detenerlo mientras funciona).
 - *Oculto:* una **pulsación de 3 segundos en «Dispositivo · CIRQA»** abre el **laboratorio de pruebas** (diagnósticos de solo lectura: aplicación, estado de Bluetooth, contadores de sincronización, registro de comunicación – iniciado de forma explícita, 15 minutos como máximo, solo las notificaciones de una sincronización en curso, bytes solo tras un consentimiento aparte –, paquete de diagnóstico con vista previa para compartir voluntariamente; «Laboratorio avanzado» para usuarios experimentados).
 
@@ -95,4 +95,4 @@ Exportación y copia de seguridad locales (elige un intervalo y exporta), ademá
 - **Batería:** el registro continuo consume energía del teléfono y de la pulsera; se está realizando una medición (ticket #235).
 
 ## 5. Limitaciones
-PulsLibre no sustituye el consejo médico. La frecuencia cardíaca en reposo procede del dispositivo (nunca del mínimo diario), los valores de SpO₂ de la pulsera no están validados, los análisis de sueño y VFC no están disponibles y las relaciones solo muestran patrones en tus datos, no causas.
+PulseLibre no sustituye el consejo médico. La frecuencia cardíaca en reposo procede del dispositivo (nunca del mínimo diario), los valores de SpO₂ de la pulsera no están validados, los análisis de sueño y VFC no están disponibles y las relaciones solo muestran patrones en tus datos, no causas.

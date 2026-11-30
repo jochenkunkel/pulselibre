@@ -98,7 +98,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     print(f"{a['label']} -> {b['label']}: {r['hours']} h, {r['percent_per_hour']} %/h, {r['mah_per_hour']} mAh/h")
     for w in r["warnings"]:
         print("WARNUNG:", w)
-    print("Hinweis: Handy-Gesamtverbrauch, nicht nur PulsLibre; Band separat von Hand erfassen.")
+    print("Hinweis: Handy-Gesamtverbrauch, nicht nur PulseLibre; Band separat von Hand erfassen.")
     return 1 if r["warnings"] else 0
 
 

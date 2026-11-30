@@ -20,7 +20,7 @@ INSTALLER = ROOT / "tools" / "runner" / "install-runner.sh"
 
 class RunnerInstallerTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="pulslibre-runner-test-")
+        self.temp = tempfile.TemporaryDirectory(prefix="pulselibre-runner-test-")
         self.addCleanup(self.temp.cleanup)
         self.root = pathlib.Path(self.temp.name)
         self.bin_dir = self.root / "bin"
@@ -209,7 +209,7 @@ exit 98
         self.assertNotEqual(0, result.returncode)
         self.assertIn("ÖFFENTLICH", result.stderr)
         calls = self.calls_file.read_text(encoding="utf-8")
-        self.assertIn("gh api repos/jochenkunkel/pulslibre", calls)
+        self.assertIn("gh api repos/jochenkunkel/pulselibre", calls)
         self.assertNotIn("registration-token", calls)
         self.assertNotIn("curl ", calls)
         self.assertNotIn("mkdir ", calls)

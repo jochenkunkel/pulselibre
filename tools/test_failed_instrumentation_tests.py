@@ -9,9 +9,9 @@ SPEC.loader.exec_module(MODULE)
 
 XML = """<?xml version="1.0"?>
 <testsuite name="s" tests="3" failures="1" errors="1">
-  <testcase classname="de.pulslibre.A" name="ok"/>
-  <testcase classname="de.pulslibre.B" name="broken"><failure message="expected:&lt;1&gt; but was:&lt;2&gt;">trace</failure></testcase>
-  <testcase classname="de.pulslibre.C" name="crashed"><error>java.lang.IllegalStateException: boom
+  <testcase classname="de.pulselibre.A" name="ok"/>
+  <testcase classname="de.pulselibre.B" name="broken"><failure message="expected:&lt;1&gt; but was:&lt;2&gt;">trace</failure></testcase>
+  <testcase classname="de.pulselibre.C" name="crashed"><error>java.lang.IllegalStateException: boom
 at x</error></testcase>
 </testsuite>"""
 
@@ -21,8 +21,8 @@ class FailedInstrumentationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "TEST-a.xml").write_text(XML, encoding="utf-8")
             found = MODULE.failures(list(Path(d).rglob("TEST-*.xml")))
-        self.assertEqual([("de.pulslibre.B", "broken", "expected:<1> but was:<2>"),
-                          ("de.pulslibre.C", "crashed", "java.lang.IllegalStateException: boom")], found)
+        self.assertEqual([("de.pulselibre.B", "broken", "expected:<1> but was:<2>"),
+                          ("de.pulselibre.C", "crashed", "java.lang.IllegalStateException: boom")], found)
 
     def test_green_run_reports_nothing(self):
         with tempfile.TemporaryDirectory() as d:

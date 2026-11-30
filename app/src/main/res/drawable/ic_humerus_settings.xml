@@ -3,7 +3,7 @@
     android:height="48dp"
     android:viewportWidth="512"
     android:viewportHeight="512">
-    <!-- Matched to design/pulslibre-humerus-easter-egg.svg. Settings only; launcher icon unchanged. -->
+    <!-- Matched to design/pulselibre-humerus-easter-egg.svg. Settings only; launcher icon unchanged. -->
     <path android:fillColor="#5127C9"
         android:pathData="M256,8 A248,248 0,1 1,256 504 A248,248 0,1 1,256 8 Z"/>
     <path android:fillColor="#00000000" android:strokeColor="#FFFFFF"

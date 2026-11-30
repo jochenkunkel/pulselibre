@@ -1,6 +1,6 @@
 # Projektstatus
 
-PulsLibre ist eine experimentelle Android-Anwendung für lokale Aktivitäts- und
+PulseLibre ist eine experimentelle Android-Anwendung für lokale Aktivitäts- und
 Gerätedaten. Entwicklung, Produktverhalten und unterstützte Einstellungen
 ändern sich mit dem Code; aktuelle Nutzerinformationen stehen im
 [Benutzerhandbuch](../product/user/README.md), technische Implementierungsdetails

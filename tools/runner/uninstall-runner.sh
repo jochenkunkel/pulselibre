@@ -16,7 +16,7 @@ set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/ci/lib.sh"
 
-REPO="jochenkunkel/pulslibre"
+REPO="jochenkunkel/pulselibre"
 MODE="system"
 DEREGISTER=0
 PURGE_USER=0
@@ -43,9 +43,16 @@ run() {
 if [ "$MODE" = "system" ]; then
   [ "$(id -u)" -eq 0 ] || ci_die "System-Deinstallation benötigt root." 2
   RUNNER_ROOT="/opt/pulselibre-runner"
+  if [ ! -d "$RUNNER_ROOT" ] && [ -d /opt/pulslibre-runner ]; then
+    RUNNER_ROOT="/opt/pulslibre-runner"
+  fi
   RUNNER_USER="ghrunner"
 else
   RUNNER_ROOT="${PULSELIBRE_RUNNER_ROOT:-$HOME/.local/share/pulselibre-runner}"
+  if [ -z "${PULSELIBRE_RUNNER_ROOT:-}" ] &&
+     [ ! -d "$RUNNER_ROOT" ] && [ -d "$HOME/.local/share/pulslibre-runner" ]; then
+    RUNNER_ROOT="$HOME/.local/share/pulslibre-runner"
+  fi
   RUNNER_USER="$(id -un)"
 fi
 
@@ -69,7 +76,9 @@ if [ "$MODE" = "system" ]; then
   run bash -c "cd '$RUNNER_ROOT' && ./svc.sh uninstall" || true
 else
   run systemctl --user disable --now pulselibre-runner.service || true
+  run systemctl --user disable --now pulslibre-runner.service || true
   run rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/pulselibre-runner.service"
+  run rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/pulslibre-runner.service"
   run systemctl --user daemon-reload || true
 fi
 

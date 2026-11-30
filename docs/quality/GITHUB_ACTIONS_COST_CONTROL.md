@@ -14,7 +14,7 @@ In `.github/workflows/android.yml`, at workflow top level (not inside a job):
 concurrency:
   # One active run across pushes, PRs, tags and manually launched test suites.
   # Cancels the entire superseded run, including its build, lint and emulator jobs.
-  group: pulslibre-single-active-workflow
+  group: pulselibre-single-active-workflow
   cancel-in-progress: true
 ```
 

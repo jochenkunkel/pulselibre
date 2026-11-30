@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One-pass, read-only acceptance run for the Galaxy S25 (collective test of all phone-bound open tickets).
 
-What it does: drives the PulsLibre UI over adb (taps, swipes, screenshots, UI dumps), checks visible texts and
+What it does: drives the PulseLibre UI over adb (taps, swipes, screenshots, UI dumps), checks visible texts and
 accessibility descriptions, observes the app passively in the background, and writes a Markdown report plus local
 screenshots. What it never does: install/uninstall/clear data, run instrumentation tests, start a sync or history
 download, write to the band, or change anything permanently (night mode, font scale and display density are restored,

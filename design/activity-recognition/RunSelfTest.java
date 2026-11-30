@@ -29,7 +29,7 @@ public class RunSelfTest {
             }
             System.out.println("JDK "+Runtime.version()+"; target "+target+"; class major "+expectedMajor);
             try(URLClassLoader cl=new URLClassLoader(new URL[]{output.toUri().toURL()})) {
-                cl.loadClass("de.pulslibre.activities.recognition.SportRecognitionSelfTest")
+                cl.loadClass("de.pulselibre.activities.recognition.SportRecognitionSelfTest")
                     .getMethod("main",String[].class).invoke(null,(Object)new String[0]);
             }
         } finally {

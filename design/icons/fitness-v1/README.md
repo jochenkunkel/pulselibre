@@ -1,8 +1,8 @@
-# PulsLibre Fitness-Dashboard – SVG Asset Kit v1
+# PulseLibre Fitness-Dashboard – SVG Asset Kit v1
 
 **Issue:** #41 · **Design:** Pulse Flow × Fitness Atlas · **Status:** Design assets, no app integration yet.
 
-These SVGs extend the existing PulsLibre icon language from `design/icons/v1/`: 128×128 viewBox, 6-unit rounded outlines, `#b68aff` violet, `#24e2bf` teal accent, translucent `#6334a8` surfaces. SVGs are source assets for design and Android VectorDrawable conversion, **not screenshots or medical visualizations**.
+These SVGs extend the existing PulseLibre icon language from `design/icons/v1/`: 128×128 viewBox, 6-unit rounded outlines, `#b68aff` violet, `#24e2bf` teal accent, translucent `#6334a8` surfaces. SVGs are source assets for design and Android VectorDrawable conversion, **not screenshots or medical visualizations**.
 
 | Asset | Suggested use | Existing alternative |
 |---|---|---|

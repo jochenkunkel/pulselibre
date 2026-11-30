@@ -1,1 +1,1 @@
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/pulslibre_icon_background"/><foreground android:drawable="@drawable/ic_pulslibre_foreground"/><monochrome android:drawable="@drawable/ic_pulslibre_monochrome"/></adaptive-icon>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/pulselibre_icon_background"/><foreground android:drawable="@drawable/ic_pulselibre_foreground"/><monochrome android:drawable="@drawable/ic_pulselibre_monochrome"/></adaptive-icon>

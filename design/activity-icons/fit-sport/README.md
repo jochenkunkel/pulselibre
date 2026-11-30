@@ -1,8 +1,8 @@
-# PulsLibre FIT Sport-Icons
+# PulseLibre FIT Sport-Icons
 
-83 original PulsLibre outline SVGs (24×24, tint via currentColor), based on the numeric Sport enum in [Garmin FIT SDK 21.222.0](https://github.com/garmin/fit-java-sdk/blob/main/src/main/java/com/garmin/fit/Sport.java). The SVG artwork is independent and does not ship Garmin SDK code. SubSport intentionally out of scope. 
+83 original PulseLibre outline SVGs (24×24, tint via currentColor), based on the numeric Sport enum in [Garmin FIT SDK 21.222.0](https://github.com/garmin/fit-java-sdk/blob/main/src/main/java/com/garmin/fit/Sport.java). The SVG artwork is independent and does not ship Garmin SDK code. SubSport intentionally out of scope.
 
-Codes 254 ALL and 255 INVALID have reference/fallback icons but are not selectable sports. GENERIC 0 is the general fallback; retain raw unknown or unsupported IDs and allow manual assignment. Do not claim every FIT sport is recorded by CIRQA. Use localized display names, never enum names as UI copy. Existing manual choices must survive migration. Convert SVGs to Android vector drawables as appropriate, test 24dp, dark/light, and contrast. 
+Codes 254 ALL and 255 INVALID have reference/fallback icons but are not selectable sports. GENERIC 0 is the general fallback; retain raw unknown or unsupported IDs and allow manual assignment. Do not claim every FIT sport is recorded by CIRQA. Use localized display names, never enum names as UI copy. Existing manual choices must survive migration. Convert SVGs to Android vector drawables as appropriate, test 24dp, dark/light, and contrast.
 
 [Icon overview](preview.svg)
 

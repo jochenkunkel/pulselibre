@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Converts design/icons/v1/*.svg (PulsLibre icon system) into Android VectorDrawables and rebuilds the contact sheet.
+"""Converts design/icons/v1/*.svg (PulseLibre icon system) into Android VectorDrawables and rebuilds the contact sheet.
 
 Usage: python3 -I tools/svg_icons_to_vector.py
 Only the constructs used by the icon set are supported (path, rect with rx, circle, ellipse, classes line/f/dot).
@@ -61,9 +61,9 @@ def contact_sheet(names):
     cols, cell = 8, 150
     rows = (len(names) + cols - 1) // cols
     w, h = cols * cell + 20, rows * (cell + 28) + 50
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="PulsLibre Icon System v1 – alle {len(names)} Symbole">',
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="PulseLibre Icon System v1 – alle {len(names)} Symbole">',
              f'<rect width="{w}" height="{h}" fill="#0d1124"/>',
-             f'<text x="20" y="30" fill="#e9e1f7" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="700">PulsLibre Icon System v1 · {len(names)} Symbole</text>']
+             f'<text x="20" y="30" fill="#e9e1f7" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="700">PulseLibre Icon System v1 · {len(names)} Symbole</text>']
     for i, n in enumerate(names):
         x, y = 10 + (i % cols) * cell, 50 + (i // cols) * (cell + 28)
         svg = open(os.path.join(SRC, n + '.svg')).read()
