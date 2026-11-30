@@ -41,7 +41,9 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
 
     /** A card whose content folds in and out; the state is kept across restarts. Returns the content container. */
     private fun foldCard(key: String, title: String, openByDefault: Boolean, parent: LinearLayout = details, inner: Boolean = false): LinearLayout {
-        val box = if (inner) LinearLayout(context).apply { orientation = VERTICAL } else card()
+        // #812: flat device tab – no card backgrounds, only a thin divider above each section
+        val box = LinearLayout(context).apply { orientation = VERTICAL }
+        if (!inner) box.addView(View(context).apply { setBackgroundColor(palette.track) }, LayoutParams(-1, dp(1)))
         val body = LinearLayout(context).apply { orientation = VERTICAL }
         val open = foldPrefs.getBoolean(key, openByDefault)
         val head = label((if (open) "−  " else "+  ") + title, if (inner) 13f else 14f, if (inner) palette.accent else palette.ink, true).apply {
@@ -163,12 +165,14 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         )
         // owner 29.11.: the four facts in one foldable card
         val statsBody = foldCard("dev_stats", context.getString(R.string.dev_stats_title), false)
-        chips.chunked(2).forEach { pair ->
-            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
-            pair.forEachIndexed { i, (icon, title, value) ->
-                row.addView(chip(icon, title, value), LayoutParams(0, -1, 1f).apply { if (i == 0) marginEnd = dp(8) })
-            }
-            statsBody.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // #812: the four facts as plain table rows (label left, value right)
+        chips.forEach { (icon, title, value) ->
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(34)
+                contentDescription = context.getString(R.string.dev_pair_cd, title, value); isFocusable = true }
+            row.addView(PlIcon.view(context, icon, 22), LayoutParams(dp(28), dp(22)))
+            row.addView(label(title, 13f, palette.ink), LayoutParams(0, -2, 1f))
+            row.addView(label(value, 13f, palette.ink, true).apply { gravity = Gravity.END }, LayoutParams(0, -2, 1f))
+            statsBody.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
 
         // --- reception per source ---
@@ -266,15 +270,4 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
             }
     }
 
-    private fun chip(icon: PlIcon, title: String, value: String): View = LinearLayout(context).apply {
-        orientation = VERTICAL
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-        background = GradientDrawable().apply { setColor(palette.card); cornerRadius = dp(16).toFloat(); setStroke(dp(1), palette.track) }
-        val head = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(PlIcon.view(context, icon, 20), LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(6) })
-        head.addView(label(title, 11f, palette.muted, true))
-        addView(head)
-        addView(label(value, 13f, palette.ink, true), LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        contentDescription = context.getString(R.string.dev_pair_cd, title, value)
-    }
 }

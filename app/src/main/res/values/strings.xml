@@ -201,8 +201,6 @@
     <string name="reception_old">long without new reception</string>
 
     <!-- Übersicht: Kacheln, Nacht, Schritte, Empfangsdialog -->
-    <string name="ov_today_glance">Today at a glance</string>
-    <string name="ov_more_health">More health values</string>
     <string name="ov_all_hidden">All tiles are hidden. You can show them again under “Customize home”.</string>
     <string name="ov_in_focus">In focus</string>
     <string name="ov_more_tiles">More tiles</string>
@@ -232,8 +230,6 @@
     <string name="ov_night_footer">Original points only · not a diagnosis</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_footer_cd">Stored original measurements only; not a diagnosis</string>
-    <string name="ov_step_day_state">Daily total</string>
-    <string name="ov_step_day_state_cd">Daily total. Cumulative device counter; data points are not added up.</string>
     <string name="ov_today_value">Today %1$s</string>
     <string name="ov_today_single">Today %1$s (%2$s)</string>
     <string name="ov_today_range">Today Ø %1$s · %2$s–%3$s</string>
@@ -343,10 +339,10 @@
     <string name="hv_density_title">%1$s · time window</string>
     <string name="hv_failed">The local history could not be loaded.</string>
     <string name="hv_no_norm">No validated norm for single measurements.</string>
-    <string name="hv_basis_phone_legend">Time axis: phone time · dot: median · ring: mean (for several values) · line: min–max · gaps: no data</string>
+    <string name="hv_basis_phone_legend">Time axis: phone time · dot: median · ring: mean (for several values) · vertical line: min–max · connected line: mean · gaps: no data</string>
     <string name="hv_basis_phone_info">Timestamp = reception on the phone.</string>
     <string name="hv_basis_phone_empty">No data in this period</string>
-    <string name="hv_basis_band_legend">Time axis: measurement time of the band (from FIT files) · dot: median · ring: mean (for several values) · line: min–max · gaps: no data</string>
+    <string name="hv_basis_band_legend">Time axis: measurement time of the band (from FIT files) · dot: median · ring: mean (for several values) · vertical line: min–max · connected line: mean · gaps: no data</string>
     <string name="hv_basis_band_info">Timestamp = measured by the band (FIT file), not the reception on the phone. For some values the time is reconstructed from the file’s short form.</string>
     <string name="hv_basis_band_empty">No band history data in this period</string>
     <string name="hv_title_fit">Heart rate · band history (FIT)</string>
@@ -1138,7 +1134,7 @@
     <string name="wear_src_gdi">band device status</string>
     <string name="wear_src_fit">band FIT file</string>
     <string name="wear_src_other">band</string>
-    <string name="hv_basis_combined_legend">Time axis: band values at measurement time, live values at phone reception time · Dot: median · Ring: mean (if several values) · Line: min–max · Gaps: no data</string>
+    <string name="hv_basis_combined_legend">Time axis: band values at measurement time, live values at phone reception time · Dot: median · Ring: mean (if several values) · Vertical line: min–max · Connected line: mean · Gaps: no data</string>
     <string name="hv_basis_combined_info">Live and band values of the same measure in one chart. Band values use the band’s measurement time, live values the phone’s reception time. Duplicate band values are counted once; the origin stays visible in the table.</string>
     <string name="hv_fold_count">%1$d values</string>
     <string name="hv_fold_collapse_cd">Collapse %1$s chart</string>
@@ -1272,7 +1268,7 @@
     <string name="fitstore_heading">FIT data from the band</string>
     <string name="fitstore_info">The band delivers its history as FIT files. PulsLibre takes the measurement values (pulse, SpO2, sleep …) from them; these always stay. In addition it can keep the decoded raw fields (all fields incl. unknown ones, for research) and the original files (needed to evaluate them again later with a better decoder). Keep = default. Discard = removed automatically after each import. Delete all = removed now. Both cannot be restored afterwards (only by a new download, as long as the band still holds the file).</string>
     <string name="fitstore_size_loading">Size is being determined…</string>
-    <string name="fitstore_fields_title">Decoded raw fields</string>
+    <string name="fitstore_fields_title">FIT parser raw fields</string>
     <string name="fitstore_originals_title">FIT original files</string>
     <string name="fitstore_fields_size">Currently about %1$s (%2$d fields)</string>
     <string name="fitstore_originals_size">Currently %1$s (%2$d files)</string>
@@ -1309,6 +1305,104 @@
         <item quantity="other">%d years</item>
     </plurals>
     <string name="ex_restore_choose">Continue…</string>
+    <string name="fitstore_store">Store</string>
+    <string name="fitstore_dont_store">Do not store</string>
+    <string name="fitstore_store_confirm">Store anyway</string>
+    <string name="fitstore_fields_warning">Warning: high storage use. Storing the FIT parser raw fields in detail can take several hundred megabytes or more. It is mainly used for technical analysis and troubleshooting. PulsLibre does not need it for normal operation.</string>
+    <string name="dev_data_track_info">Save single position tracks separately as GeoJSON files (also contained in the full backup).</string>
+    <string name="sport_000">General</string>
+    <string name="sport_001">Running</string>
+    <string name="sport_002">Cycling</string>
+    <string name="sport_003">Transition</string>
+    <string name="sport_004">Fitness equipment</string>
+    <string name="sport_005">Swimming</string>
+    <string name="sport_006">Basketball</string>
+    <string name="sport_007">Soccer</string>
+    <string name="sport_008">Tennis</string>
+    <string name="sport_009">American football</string>
+    <string name="sport_010">Training</string>
+    <string name="sport_011">Walking</string>
+    <string name="sport_012">Cross-country skiing</string>
+    <string name="sport_013">Alpine skiing</string>
+    <string name="sport_014">Snowboarding</string>
+    <string name="sport_015">Rowing</string>
+    <string name="sport_016">Mountaineering</string>
+    <string name="sport_017">Hiking</string>
+    <string name="sport_018">Multisport</string>
+    <string name="sport_019">Paddling</string>
+    <string name="sport_020">Flying</string>
+    <string name="sport_021">E-biking</string>
+    <string name="sport_022">Motorcycling</string>
+    <string name="sport_023">Boating</string>
+    <string name="sport_024">Driving</string>
+    <string name="sport_025">Golf</string>
+    <string name="sport_026">Hang gliding</string>
+    <string name="sport_027">Horseback riding</string>
+    <string name="sport_028">Hunting</string>
+    <string name="sport_029">Fishing</string>
+    <string name="sport_030">Inline skating</string>
+    <string name="sport_031">Rock climbing</string>
+    <string name="sport_032">Sailing</string>
+    <string name="sport_033">Ice skating</string>
+    <string name="sport_034">Skydiving</string>
+    <string name="sport_035">Snowshoeing</string>
+    <string name="sport_036">Snowmobiling</string>
+    <string name="sport_037">Stand-up paddleboarding</string>
+    <string name="sport_038">Surfing</string>
+    <string name="sport_039">Wakeboarding</string>
+    <string name="sport_040">Water skiing</string>
+    <string name="sport_041">Kayaking</string>
+    <string name="sport_042">Rafting</string>
+    <string name="sport_043">Windsurfing</string>
+    <string name="sport_044">Kitesurfing</string>
+    <string name="sport_045">Tactical</string>
+    <string name="sport_046">Jumpmaster</string>
+    <string name="sport_047">Boxing</string>
+    <string name="sport_048">Floor climbing</string>
+    <string name="sport_049">Baseball</string>
+    <string name="sport_053">Diving</string>
+    <string name="sport_056">Shooting</string>
+    <string name="sport_058">Winter sport</string>
+    <string name="sport_059">Grinding</string>
+    <string name="sport_062">HIIT</string>
+    <string name="sport_063">Video gaming</string>
+    <string name="sport_064">Racket sports</string>
+    <string name="sport_065">Wheelchair push walk</string>
+    <string name="sport_066">Wheelchair push run</string>
+    <string name="sport_067">Meditation</string>
+    <string name="sport_068">Para sport</string>
+    <string name="sport_069">Disc golf</string>
+    <string name="sport_070">Team sport</string>
+    <string name="sport_071">Cricket</string>
+    <string name="sport_072">Rugby</string>
+    <string name="sport_073">Hockey</string>
+    <string name="sport_074">Lacrosse</string>
+    <string name="sport_075">Volleyball</string>
+    <string name="sport_076">Water tubing</string>
+    <string name="sport_077">Wakesurfing</string>
+    <string name="sport_078">Water sport</string>
+    <string name="sport_079">Archery</string>
+    <string name="sport_080">Mixed martial arts</string>
+    <string name="sport_081">Motor sports</string>
+    <string name="sport_082">Snorkeling</string>
+    <string name="sport_083">Dance</string>
+    <string name="sport_084">Jump rope</string>
+    <string name="sport_085">Pool apnea</string>
+    <string name="sport_086">Mobility</string>
+    <string name="sport_087">Geocaching</string>
+    <string name="sport_088">Canoeing</string>
+    <string name="sport_254">All (special code)</string>
+    <string name="sport_255">Invalid (special code)</string>
+    <string name="sport_unknown_code">Sport code %1$d</string>
+    <string name="act_week_header">Week %1$d · %2$s–%3$s · %4$s</string>
+    <string name="act_sport_search">Search sport</string>
+    <string name="act_sport_suggested">Suggested automatically</string>
+    <string name="act_sport_frequent">Frequently used</string>
+    <string name="act_sport_all">All sports</string>
+    <plurals name="act_week_count">
+        <item quantity="one">%d activity</item>
+        <item quantity="other">%d activities</item>
+    </plurals>
     <string name="wear_battery_charging">, charging</string>
     <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
 </resources>
