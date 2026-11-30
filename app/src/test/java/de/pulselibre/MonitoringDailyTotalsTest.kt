@@ -43,4 +43,47 @@ class MonitoringDailyTotalsTest {
         assertEquals(3.0, today.total, 0.0)
         assertTrue(today.monotonic)
     }
+    @Test fun daylightSavingSpringForwardUsesLocalDayNotFixedHours() {
+        val march = LocalDate.of(2026, 3, 29)
+        val before = march.minusDays(1).atTime(23, 30).atZone(zone).toInstant().toEpochMilli()
+        val closing = march.atStartOfDay(zone).toInstant().toEpochMilli()
+        val afterJump = march.atTime(3, 30).atZone(zone).toInstant().toEpochMilli()
+        val t = MonitoringDailyTotals.totals(listOf(
+            MonitoringDailyTotals.Sample(before, 6, 12.0),
+            MonitoringDailyTotals.Sample(closing, 6, 12.0),
+            MonitoringDailyTotals.Sample(afterJump, 6, 0.0)
+        ), zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
+        assertEquals(12.0, t.getValue(march.minusDays(1)).total, 0.0)
+        assertEquals(0.0, t.getValue(march).total, 0.0)
+        assertTrue(t.getValue(march).monotonic)
+    }
+
+    @Test fun daylightSavingFallBackRetainsBothRepeatedHours() {
+        val day = LocalDate.of(2026, 10, 25)
+        val first = java.time.ZonedDateTime.of(day, java.time.LocalTime.of(2, 30), zone)
+            .withEarlierOffsetAtOverlap().toInstant().toEpochMilli()
+        val second = java.time.ZonedDateTime.of(day, java.time.LocalTime.of(2, 30), zone)
+            .withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+        assertTrue(second > first)
+        val t = MonitoringDailyTotals.totals(listOf(
+            MonitoringDailyTotals.Sample(first, 6, 5.0),
+            MonitoringDailyTotals.Sample(second, 6, 8.0)
+        ), zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
+        assertEquals(8.0, t.getValue(day).total, 0.0)
+        assertTrue(t.getValue(day).monotonic)
+    }
+
+    @Test fun decreasingCountersAreExcludedFromWeekSeries() {
+        val today = LocalDate.of(2026, 11, 30)
+        val samples = listOf(s(27, 8, 6, 30.0), s(27, 9, 6, 10.0),
+            s(28, 8, 6, 0.0), s(29, 8, 6, 7.0))
+        val values = WeekSummary.activeKcalDaily(samples, zone)
+        val series = WeekSummary.dailySeries(values, today)
+        assertEquals(7, series.size)
+        assertNull(series.first { it.first == LocalDate.of(2026, 11, 27) }.second)
+        assertEquals(0.0, series.first { it.first == LocalDate.of(2026, 11, 28) }.second!!, 0.0)
+        assertEquals(7.0, series.first { it.first == LocalDate.of(2026, 11, 29) }.second!!, 0.0)
+        assertNull(series.first { it.first == LocalDate.of(2026, 11, 26) }.second)
+    }
+
 }

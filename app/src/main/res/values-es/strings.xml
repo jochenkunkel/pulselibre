@@ -1428,4 +1428,6 @@
     <string name="diag_events_keep">Conservar el registro de conexión</string>
     <string name="band_release_toggle">Liberar en la pulsera los archivos descargados</string>
     <string name="band_release_info">Como Garmin Connect: en cuanto un archivo de la pulsera se guarda y comprueba en PulsLibre, se marca en la pulsera como transferido. La pulsera puede liberar entonces sus archivos diarios y la siguiente sincronización solo descarga archivos nuevos. Si Garmin Connect funciona a la vez, ya no recibe estos archivos diarios. Las actividades permanecen en la pulsera.</string>
+    <string name="week_daily_active_kcal">Calorías activas · valores diarios</string>
+    <string name="week_daily_stress">Estrés · valores diarios</string>
 </resources>

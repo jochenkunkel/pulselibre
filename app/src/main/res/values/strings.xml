@@ -1417,4 +1417,6 @@
     <string name="diag_events_keep">Keep connection log</string>
     <string name="band_release_toggle">Release downloaded files on the band</string>
     <string name="band_release_info">Like Garmin Connect: once a file from the band is stored and checked in PulsLibre, it is marked on the band as transferred. The band can then free its daily files, and the next sync only fetches new files. If Garmin Connect runs at the same time, it no longer receives these daily files. Activities stay on the band.</string>
+    <string name="week_daily_active_kcal">Active calories · daily values</string>
+    <string name="week_daily_stress">Stress · daily values</string>
 </resources>

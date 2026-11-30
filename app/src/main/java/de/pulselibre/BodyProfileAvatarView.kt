@@ -1,6 +1,8 @@
 package de.pulselibre
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -23,6 +25,44 @@ internal class BodyProfileAvatarView(context: Context) : View(context) {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = DesignTokens.MINT
     }
     private val oval = RectF()
+    private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private var bodyBattery: Int? = null
+    private var displayedLevel = 0f
+    private var levelAnimator: ValueAnimator? = null
+
+    /** Only update on a newly received valid measurement; no polling is performed by this view. */
+    fun setBodyBattery(value: Int?) {
+        val valid = value?.takeIf { it in 0..100 }
+        if (bodyBattery == valid) return
+        bodyBattery = valid
+        levelAnimator?.cancel()
+        if (valid == null) {
+            displayedLevel = 0f
+            invalidate()
+            return
+        }
+        if (!isAttachedToWindow || android.provider.Settings.Global.getFloat(
+                context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+            ) == 0f) {
+            displayedLevel = valid.toFloat()
+            invalidate()
+        } else {
+            levelAnimator = ValueAnimator.ofFloat(displayedLevel, valid.toFloat()).apply {
+                duration = 500L
+                addUpdateListener { displayedLevel = it.animatedValue as Float; invalidate() }
+                start()
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        levelAnimator?.cancel()
+        super.onDetachedFromWindow()
+    }
+
     private val figure = Path()   // reused scratch path, sized in 100x100 space
 
     init {
@@ -44,6 +84,25 @@ internal class BodyProfileAvatarView(context: Context) : View(context) {
             drawIllustration(Canvas(it)); cache = it
         }
         canvas.drawBitmap(bmp, 0f, 0f, null)
+        drawBodyBatteryRing(canvas)
+    }
+
+    private fun drawBodyBatteryRing(canvas: Canvas) {
+        val size = minOf(width, height).toFloat()
+        val stroke = size * 0.045f
+        val radius = size / 2f - stroke / 2f - 1f
+        val cx = width / 2f
+        val cy = height / 2f
+        progressPaint.strokeWidth = stroke
+        progressPaint.color = 0xFF686174.toInt()
+        canvas.drawCircle(cx, cy, radius, progressPaint)
+        if (bodyBattery == null || displayedLevel <= 0f) return
+        val fraction = (displayedLevel / 100f).coerceIn(0f, 1f)
+        // Continuous red -> amber -> green colour scale.
+        val hue = 120f * fraction
+        progressPaint.color = Color.HSVToColor(floatArrayOf(hue, 0.82f, 0.85f))
+        val bounds = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.drawArc(bounds, -90f, 360f * fraction, false, progressPaint)
     }
 
     private fun drawIllustration(canvas: Canvas) {

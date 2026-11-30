@@ -1417,4 +1417,6 @@
     <string name="diag_events_keep">Verbindungsprotokoll behalten</string>
     <string name="band_release_toggle">Abgeholte Dateien am Band freigeben</string>
     <string name="band_release_info">Wie bei Garmin Connect: Sobald eine Datei vom Band in PulsLibre gespeichert und geprüft ist, wird sie am Band als übertragen markiert. Das Band kann seine Tagesdateien dann freigeben, und der nächste Abruf holt nur noch neue Dateien. Läuft Garmin Connect parallel, erhält es diese Tagesdateien nicht mehr. Aktivitäten bleiben am Band.</string>
+    <string name="week_daily_active_kcal">Aktive Kalorien · Tageswerte</string>
+    <string name="week_daily_stress">Stress · Tageswerte</string>
 </resources>

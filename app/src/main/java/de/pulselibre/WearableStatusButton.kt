@@ -84,33 +84,57 @@ internal class WearableStatusButton(context: Context) : View(context) {
         val s = height / 48f
         canvas.save()
         canvas.scale(s, s)
-        val colors = (if (dark) DARK_COLORS else COLORS).getValue(state)
+        // Three independent header actions: no shared capsule, border, divider or band outline.
+        // The transparent 48 dp touch zones remain unchanged in WearableStatusControl.
         paint.style = Paint.Style.FILL
-        paint.color = colors.background
-        rect.set(0f, 0f, designWidth, 48f); canvas.drawRoundRect(rect, 24f, 24f, paint)
-        if (dark) {
-            // Thin outline in the state colour keeps the pill readable against the dark header.
-            stroke(colors.status, 1.2f); paint.alpha = 150
-            rect.set(0.6f, 0.6f, designWidth - 0.6f, 47.4f); canvas.drawRoundRect(rect, 23.4f, 23.4f, paint)
-            paint.alpha = 255
-        }
-        stroke(ink, 2.6f)
-        if (!compact) {
-            rect.set(13f, 9f, 30f, 39f); canvas.drawRoundRect(rect, 7f, 7f, paint)
-            stroke(ink, 1.5f); canvas.drawLine(18f, 13f, 25f, 13f, paint); canvas.drawLine(18f, 35f, 25f, 35f, paint)
-        }
         canvas.save(); canvas.translate(statusDx, 0f)
-        // owner 29.11.2026: the design icons (design/status-icons/*.svg) instead of a coloured circle with a glyph
-        val icon = when (state) {
-            WearState.WORN -> R.drawable.ic_wear_worn
-            WearState.NOT_WORN -> R.drawable.ic_wear_off_wrist
-            WearState.UNKNOWN -> R.drawable.ic_wear_unknown
-            WearState.OFFLINE -> R.drawable.ic_wear_bluetooth_off
+        // Material-Style C: state-coloured circular badge with a crisp white pictogram.
+        // Keep the 48 dp touch zones, battery value, accessibility labels and state semantics unchanged.
+        val badgeColor = when (state) {
+            WearState.WORN -> 0xFF168A32.toInt()
+            WearState.NOT_WORN -> 0xFF526477.toInt()
+            WearState.OFFLINE -> 0xFF344456.toInt()
+            WearState.UNKNOWN -> 0xFF685A8B.toInt()
         }
-        androidx.core.content.ContextCompat.getDrawable(context, icon)?.let { d ->
-            d.setBounds(0, 0, 32, 32)
-            canvas.save(); canvas.translate(24f, 8f); d.draw(canvas); canvas.restore()
+        paint.style = Paint.Style.FILL
+        paint.color = badgeColor
+        canvas.drawCircle(40f, 24f, 19f, paint)
+        stroke(0xFFFFFFFF.toInt(), 2.7f)
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        when (state) {
+            WearState.WORN, WearState.NOT_WORN -> {
+                // Strap + screen: unmistakable wristband silhouette at small sizes.
+                rect.set(34f, 14f, 46f, 34f)
+                canvas.drawRoundRect(rect, 3f, 3f, paint)
+                canvas.drawLine(37f, 10.5f, 43f, 10.5f, paint)
+                canvas.drawLine(37f, 37.5f, 43f, 37.5f, paint)
+                if (state == WearState.WORN) {
+                    canvas.drawLine(36.5f, 24f, 39.5f, 27f, paint)
+                    canvas.drawLine(39.5f, 27f, 44.5f, 21f, paint)
+                } else {
+                    // Upward arrow indicates the band has been taken off.
+                    canvas.drawLine(40f, 28f, 40f, 19f, paint)
+                    canvas.drawLine(36.5f, 22.5f, 40f, 19f, paint)
+                    canvas.drawLine(43.5f, 22.5f, 40f, 19f, paint)
+                }
+            }
+            WearState.OFFLINE -> {
+                // Broken connection; no misleading Wi-Fi symbol for a BLE device.
+                canvas.drawArc(32f, 16f, 48f, 32f, 210f, 120f, false, paint)
+                canvas.drawLine(31f, 33f, 49f, 15f, paint)
+            }
+            WearState.UNKNOWN -> {
+                paint.style = Paint.Style.FILL
+                paint.color = 0xFFFFFFFF.toInt()
+                paint.typeface = Typeface.DEFAULT_BOLD
+                paint.textAlign = Paint.Align.CENTER
+                paint.textSize = 23f
+                canvas.drawText("?", 40f, 32f, paint)
+            }
         }
+        paint.strokeCap = Paint.Cap.BUTT
+        paint.strokeJoin = Paint.Join.MITER
         if (activityRunning) {
             // #801: a band activity runs – small orange marker on the status, the logo carries the main signal
             paint.style = Paint.Style.FILL; paint.color = 0xFFFFFFFF.toInt(); canvas.drawCircle(50f, 14f, 6f, paint)
@@ -144,7 +168,6 @@ internal class WearableStatusButton(context: Context) : View(context) {
             percent?.let { canvas.drawText("$it%", 70f, 28.5f, innerText) } // unknown level: bolt only, no made-up number
         } else canvas.drawText(percent?.let { "$it%" } ?: "–", 75f, 28.5f, innerText)
         canvas.restore()
-        stroke(divider, 1.5f); canvas.drawLine(dividerX, 12f, dividerX, 36f, paint)
         drawGear(canvas, gearX, 24f)
         canvas.restore()
     }

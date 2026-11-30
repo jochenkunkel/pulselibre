@@ -1428,4 +1428,6 @@
     <string name="diag_events_keep">Conserver le journal de connexion</string>
     <string name="band_release_toggle">Libérer les fichiers récupérés sur le bracelet</string>
     <string name="band_release_info">Comme Garmin Connect : dès qu\'un fichier du bracelet est enregistré et vérifié dans PulsLibre, il est marqué comme transféré sur le bracelet. Le bracelet peut alors libérer ses fichiers quotidiens et la synchronisation suivante ne récupère que les nouveaux fichiers. Si Garmin Connect fonctionne en parallèle, il ne reçoit plus ces fichiers quotidiens. Les activités restent sur le bracelet.</string>
+    <string name="week_daily_active_kcal">Calories actives · valeurs quotidiennes</string>
+    <string name="week_daily_stress">Stress · valeurs quotidiennes</string>
 </resources>
