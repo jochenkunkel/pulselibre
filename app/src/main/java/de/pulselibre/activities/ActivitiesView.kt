@@ -167,16 +167,22 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             setImageResource(SportCatalog.icon(sportOf(item) ?: item.suggestion?.sportId)); setColorFilter(iconTint)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; tag = "activity_icon_${e.key}"
         }, LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) })
-        row.addView(header, LayoutParams(0, -2, 1f))
+        // S25 test 30.11.: title gets the full width; thumbnail and actions sit on a second line (no 5-line wrap)
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        column.addView(header, LayoutParams(-1, -2))
+        val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        column.addView(actions, LayoutParams(-1, -2))
+        row.addView(column, LayoutParams(0, -2, 1f))
         // #812 5.5: route miniature (no map, offline) – left out without a usable GPS track
-        TrackThumbView(context, item.points, iconTint).takeIf { it.usable }?.let { row.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
+        TrackThumbView(context, item.points, iconTint).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
+        actions.addView(android.view.View(context), LayoutParams(0, 1, 1f))
         val saved = ActivitySavedStore.isSaved(context, e.key)
-        row.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
+        actions.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
             context.getString(if (saved) R.string.act_unsave else R.string.act_save), palette.indicator) { toggleSaved(item, summary, durationS) }
             .apply { tag = "activity_save_${e.key}" })
-        row.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
+        actions.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
         // owner 29.11.: activities saved for analyses show no delete symbol at all
-        if (!saved) row.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
+        if (!saved) actions.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
         box.addView(row); box.addView(details)
         return box
     }
@@ -289,11 +295,24 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     /**
      * #812 5.4: sport picker – "Automatisch vorgeschlagen" (only with evidence, here the track suggestion), "Häufig
      * verwendet" (the five most frequent effective sports of the user's activities; ties alphabetical), then the full
-     * alphabetical list in the app language with icons and search. The learning recognizer is not active (own ticket).
+     * alphabetical list in the app language with icons and search. #815 adds up to three advisory recognizer candidates with a short reason.
      */
     private fun pickType(item: Loaded) {
+        // #815: recognition runs on a worker (DB reads, model IO); the picker opens with its advisory candidates
+        val e = item.entry
+        Thread {
+            val vector = try { SportRecognizer.vector(context, e.startMs, e.endMs ?: e.startMs, item.points) } catch (_: Exception) { null }
+            val result = SportRecognizer.match(context, e.key, null, e.band?.sport, vector)
+            val recognized = result?.candidates.orEmpty().filter { SportCatalog.of(it.sport)?.selectable == true }.take(3)
+            main.post { showPicker(item, recognized, vector) }
+        }.start()
+    }
+
+    private fun showPicker(item: Loaded, recognized: List<de.pulselibre.activities.recognition.SportRecognition.Candidate>,
+                           vector: de.pulselibre.activities.recognition.SportRecognition.Vector?) {
         val collator = java.text.Collator.getInstance(context.resources.configuration.locales[0])
-        val suggested = listOfNotNull(item.suggestion?.sportId).filter { SportCatalog.of(it)?.selectable == true }
+        val suggested = (recognized.map { it.sport } + listOfNotNull(item.suggestion?.sportId)).distinct().filter { SportCatalog.of(it)?.selectable == true }
+        val reasons = recognized.associate { it.sport to SportRecognizer.reason(context, it) }
         val frequent = lastItems.mapNotNull { sportOf(it) }.filter { SportCatalog.of(it)?.selectable == true }
             .groupingBy { it }.eachCount().entries
             .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenComparator { a, b -> collator.compare(SportCatalog.label(context, a.key), SportCatalog.label(context, b.key)) })
@@ -307,8 +326,16 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; minimumHeight = dp(48); isClickable = true; isFocusable = true
             tag = "sport_option_$id"
             addView(android.widget.ImageView(context).apply { setImageResource(SportCatalog.icon(id)); setColorFilter(iconTint) }, LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(12) })
-            addView(TextView(context).apply { text = SportCatalog.label(context, id); textSize = 15f; setTextColor(palette.ink) }, LayoutParams(0, -2, 1f))
-            setOnClickListener { ActivityTypeStore.set(context, item.entry.key, id); dialog.dismiss(); refresh() }
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(TextView(context).apply { text = SportCatalog.label(context, id); textSize = 15f; setTextColor(palette.ink) })
+                reasons[id]?.let { r -> addView(TextView(context).apply { text = r; textSize = 12f; setTextColor(palette.muted) }) }
+            }, LayoutParams(0, -2, 1f))
+            setOnClickListener {
+                ActivityTypeStore.set(context, item.entry.key, id); dialog.dismiss(); refresh()
+                // explicit manual choice = the only training signal (no-op while learning is off)
+                Thread { SportRecognizer.confirm(context, item.entry.key, id, vector) }.start()
+            }
         }
         fun section(title: Int) = TextView(context).apply { text = context.getString(title); textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(palette.muted); setPadding(0, dp(10), 0, dp(2)) }
         fun fill(query: String) {
@@ -429,6 +456,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             try { e.track?.let { t -> PositionTrackStore(context).use { it.deleteSession(t.id) } } } catch (_: Exception) {}
             ActivityTypeStore.remove(context, e.key, *listOfNotNull(e.track?.let { "gps:${it.startMs}" }).toTypedArray())
             ActivityHiddenStore.hide(context, e.key)
+            try { SportRecognizer.forget(context, e.key) } catch (_: Exception) {}
             main.post { expanded.remove(e.key); maps.remove(e.key)?.release(); refresh() }
         }.start()
     }
