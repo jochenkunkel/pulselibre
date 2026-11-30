@@ -36,6 +36,9 @@ class CirqaLiveActivityChannel(val handle: Int) {
                 writes += CirqaLegacy5043AckCandidate.mlGattValueCandidate(handle, id, offset, type)
             }
             val message = (if (type == 5044) answers else pushes).acceptMessage(frame) ?: continue
+            if (type == CirqaSmart13Acknowledgement.REQUEST_TYPE) {
+                CirqaSmart13Acknowledgement.mlValue(handle, message.requestId, message.payload)?.let(writes::add)
+            }
             if (CirqaActivityStatus.isSubscribed(message.payload)) subscribed = true
             CirqaActivityStatus.stateCode(message.payload)?.let { state = it }
         }

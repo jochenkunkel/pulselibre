@@ -279,6 +279,28 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var bootstrapAckChunks = ArrayDeque<ByteArray>()
     private var bootstrapBaselineFrames = 0
     private var mlWritePending = false
+    private var lowPowerPriorityRequested = false
+    private val lowPowerPriorityRunnable = Runnable {
+        val connection = gatt
+        if (connection != null && CirqaConnectionPriorityPolicy.mayRequestLowPower(
+                continuousRecordingMode = continuousRecordingMode && liveActivity?.subscribeSent == true,
+                realtimeRegistrationComplete = pendingService < 0,
+                writePending = mlWritePending,
+                queuedWrites = deferredAckWrites.size,
+                fileTransferActive = syncCurrentItem != null || syncPendingItems.isNotEmpty() || mlrTransferActive ||
+                    historicalSyncV1 != null || legacyHistoryDownloadMode || fileAccessListMode || syncRequestMode
+            ) && !lowPowerPriorityRequested
+        ) {
+            try {
+                lowPowerPriorityRequested = connection.requestConnectionPriority(
+                    BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER
+                )
+                if (lowPowerPriorityRequested) mark("Leerlauf: BLE-Verbindungspriorität LOW_POWER angefordert")
+            } catch (_: SecurityException) {
+                // A permission change during the active session must not end recording.
+            }
+        }
+    }
     private var historyRegistered = false
     private var historyTransport = GarminHistoryTransportInspector()
     private var fileListProbe = GarminFileListProbe()
@@ -735,6 +757,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         callbackGeneration = generation
         terminationRequested = false
         active = true
+        lowPowerPriorityRequested = false
+        serial.removeCallbacks(lowPowerPriorityRunnable)
         sessionStartedNanos = System.nanoTime()
         txTrace = CirqaGfdiWriteTrace()
         selectedRxUuid = "nicht ermittelt"
@@ -956,6 +980,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         writeConfirmed = true
                         mlWritePending = false
                         drainDeferredAcks(g)
+                        scheduleLowPowerPriorityRequest()
                         if (bootstrapAckPending) {
                             bootstrapAckPending = false
                             if (bootstrapAckChunks.isEmpty()) bootstrapAckConfirmed = true
@@ -1541,6 +1566,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         val offset = (0..3).fold(0L) { n, k -> n or ((body[2 + k].toLong() and 255L) shl (8 * k)) }
         queueAck(g, CirqaLegacy5043AckCandidate.mlGattValueCandidate(handle, id, offset, 5043))
         val message = devicePushReassembler.acceptMessage(frame) ?: return
+        CirqaSmart13Acknowledgement.mlValue(handle, message.requestId, message.payload)?.let { ack ->
+            queueAck(g, ack)
+            return
+        }
         // #737: the band sends activity-status updates (Smart 30.3) as device-initiated 5043, not as 5044 answer.
         CirqaActivityStatus.stateCode(message.payload)?.let { onActivityState(g, it); return }
         val pushed = CirqaFileAccessItemListParser.parseItemAvailable(message.payload) ?: return
@@ -1576,6 +1605,13 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         if (mlWritePending || deferredAckWrites.isEmpty()) return
         val queued = deferredAckWrites.removeFirst()
         send(g, queued.bytes, queued.syncTag)
+    }
+
+    private fun scheduleLowPowerPriorityRequest() {
+        serial.removeCallbacks(lowPowerPriorityRunnable)
+        if (active && !terminationRequested) {
+            serial.postDelayed(lowPowerPriorityRunnable, CirqaConnectionPriorityPolicy.IDLE_DELAY_MS)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -1642,6 +1678,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     legacy5002RequestWriteClaimed = false
                     legacyCurrentFileIndex?.let(legacyRequestedIndices::add)
                 }
+                scheduleLowPowerPriorityRequest()
             }
         } catch (_: SecurityException) {
             mlWritePending = false
