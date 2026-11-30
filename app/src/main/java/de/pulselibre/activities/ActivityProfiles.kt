@@ -30,7 +30,16 @@ object ActivityProfiles {
     const val STOPPED = Double.MAX_VALUE
 
     /** x = minutes since start, y = pace in seconds per km, extra = distance in km at that point. */
-    data class Pace(val samples: List<Sample>, val avgPaceSPerKm: Double, val movingS: Long, val elapsedS: Long, val bestPaceSPerKm: Double?)
+    data class Pace(val samples: List<Sample>, val avgPaceSPerKm: Double, val movingS: Long, val elapsedS: Long, val bestPaceSPerKm: Double?) {
+        val averageSpeedKmh get() = ActivityProfiles.speedKmh(avgPaceSPerKm)
+        val bestSpeedKmh get() = bestPaceSPerKm?.let(ActivityProfiles::speedKmh)
+
+        /** Preserve the stop sentinel and run boundaries for the chart; only moving values change units. */
+        fun speedSamples(): List<Sample> = samples.map { if (it.stopped) it else it.copy(y = ActivityProfiles.speedKmh(it.y)) }
+    }
+
+    /** Convert seconds per kilometre to kilometres per hour; standstill has zero speed. */
+    fun speedKmh(secondsPerKm: Double): Double = if (secondsPerKm == STOPPED) 0.0 else 3600.0 / secondsPerKm
 
     /** x = km, y = metres. */
     data class Elevation(val samples: List<Sample>, val ascentM: Int, val descentM: Int, val maxM: Int, val minM: Int)

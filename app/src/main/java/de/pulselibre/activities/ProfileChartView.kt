@@ -12,7 +12,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
- * #809: one profile curve (pace: orange, faster on top; elevation: green) with fine horizontal grid lines, axis labels and
+ * #809: one profile curve (speed: orange, faster on top; elevation: green) with fine horizontal grid lines, axis labels and
  * a touch marker. Each run of samples is drawn on its own, so gaps stay open. [marker] formats the touched sample.
  */
 @SuppressLint("ViewConstructor")
@@ -20,14 +20,14 @@ class ProfileChartView(
     context: Context,
     private val samples: List<ActivityProfiles.Sample>,
     private val curveColor: Int,
-    private val invertY: Boolean,
+    private val zeroBased: Boolean,
     private val yLabel: (Double) -> String,
     private val xLabel: (Double) -> String,
     private val marker: (ActivityProfiles.Sample) -> String,
     description: String
 ) : View(context) {
     private val d = resources.displayMetrics.density
-    private val frame = ChartFrame(context)
+    private val frame = ChartFrame(context, leftMarginDp = if (zeroBased) 66f else 44f)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d; this.color = curveColor; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; this.color = (curveColor and 0x00FFFFFF) or 0x33000000 }
     private var touched: ActivityProfiles.Sample? = null
@@ -38,12 +38,19 @@ class ProfileChartView(
     init {
         contentDescription = description
         // 2..98 % of the values so one remaining spike cannot squash the curve; nice rounded bounds
-        // pace: slower than 30 min/km is shown at the slow edge (a crawl between stops would squash the walking range)
-        val ys = samples.filterNot { it.stopped }.map { if (invertY) it.y.coerceAtMost(1800.0) else it.y }.sorted().ifEmpty { listOf(0.0) }
-        var lo = ys[(ys.size * 0.02).toInt()]; var hi = ys[(ys.size * 0.98).toInt().coerceAtMost(ys.size - 1)]
-        if (hi - lo < 1) { lo -= 5; hi += 5 }
-        val step = ChartFrame.niceStep((hi - lo) / 4)
-        yLo = floor(lo / step) * step; yHi = ceil(hi / step) * step
+        val ys = samples.filterNot { it.stopped }.map { it.y }.sorted().ifEmpty { listOf(0.0) }
+        if (zeroBased) {
+            // Speed has a true zero and increases upwards. Do not clip validated peak speeds.
+            yLo = 0.0
+            val hi = ys.last().coerceAtLeast(1.0)
+            val step = ChartFrame.niceStep(hi / 4)
+            yHi = ceil(hi / step) * step
+        } else {
+            var lo = ys[(ys.size * 0.02).toInt()]; var hi = ys[(ys.size * 0.98).toInt().coerceAtMost(ys.size - 1)]
+            if (hi - lo < 1) { lo -= 5; hi += 5 }
+            val step = ChartFrame.niceStep((hi - lo) / 4)
+            yLo = floor(lo / step) * step; yHi = ceil(hi / step) * step
+        }
     }
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (170 * d).toInt())
@@ -56,7 +63,7 @@ class ProfileChartView(
     private fun py(y: Double): Float {
         if (y == ActivityProfiles.STOPPED) return bottom - line.strokeWidth // standstill: zero line just above the axis, visible
         val f = ((y.coerceIn(yLo, yHi) - yLo) / (yHi - yLo))
-        return (if (invertY) top + f * (bottom - top) else bottom - f * (bottom - top)).toFloat()
+        return (bottom - f * (bottom - top)).toFloat()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -64,7 +71,7 @@ class ProfileChartView(
         if (plot.width() <= 0 || plot.height() <= 0) return
         frame.horizontal(canvas, plot, ChartFrame.ticks(yLo, yHi), ::py, yLabel)
         frame.xAxis(canvas, plot, ChartFrame.ticks(xMin, xMax).map { px(it) to xLabel(it) })
-        // the fill goes to the lower edge: the slow end for pace, the ground for elevation
+        // the fill goes to the lower edge: zero for speed, the ground for elevation
         samples.groupBy { it.run }.values.forEach { r ->
             if (r.size < 2) return@forEach
             val path = Path(); val area = Path()

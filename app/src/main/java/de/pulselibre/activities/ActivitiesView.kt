@@ -262,24 +262,26 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         }
     }
 
-    private fun paceText(sPerKm: Double): String { val s = sPerKm.toInt(); return "%d:%02d".format(s / 60, s % 60) }
+    private fun speedText(kmh: Double): String = java.text.NumberFormat.getNumberInstance(resources.configuration.locales[0]).apply {
+        maximumFractionDigits = 1
+    }.format(kmh) + " km/h"
 
     private fun addPaceSection(details: LinearLayout, p: ActivityProfiles.Pace) = section(details, context.getString(R.string.prof_pace)) { body ->
-        val stats = mutableListOf(context.getString(R.string.prof_avg_pace) to "${paceText(p.avgPaceSPerKm)} /km",
+        val stats = mutableListOf(context.getString(R.string.prof_avg_pace) to speedText(p.averageSpeedKmh),
             context.getString(R.string.prof_moving) to duration(p.movingS), context.getString(R.string.prof_elapsed) to duration(p.elapsedS))
         statRow(body, stats, 3)
-        p.bestPaceSPerKm?.let { statRow(body, listOf(context.getString(R.string.prof_best_pace) to "${paceText(it)} /km"), 3) }
-        body.addView(ProfileChartView(context, p.samples, paceColor, invertY = true,
-            yLabel = { paceText(it) }, xLabel = { "${it.toInt()} min" },
-            marker = { s -> if (s.stopped) context.getString(R.string.prof_pace_stopped, s.x.toInt()) else context.getString(R.string.prof_pace_marker, s.x.toInt(), paceText(s.y), s.extra) },
-            description = context.getString(R.string.prof_pace_cd, paceText(p.avgPaceSPerKm))), LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        p.bestSpeedKmh?.let { statRow(body, listOf(context.getString(R.string.prof_best_pace) to speedText(it)), 3) }
+        body.addView(ProfileChartView(context, p.speedSamples(), paceColor, zeroBased = true,
+            yLabel = ::speedText, xLabel = { "${it.toInt()} min" },
+            marker = { s -> if (s.stopped) context.getString(R.string.prof_pace_stopped, s.x.toInt()) else context.getString(R.string.prof_pace_marker, s.x.toInt(), speedText(s.y), s.extra) },
+            description = context.getString(R.string.prof_pace_cd, speedText(p.averageSpeedKmh))), LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
 
     private fun addElevationSection(details: LinearLayout, el: ActivityProfiles.Elevation) = section(details, context.getString(R.string.prof_elev)) { body ->
         statRow(body, listOf(context.getString(R.string.prof_ascent) to "+${el.ascentM} m", context.getString(R.string.prof_descent) to "−${el.descentM} m",
             context.getString(R.string.prof_highest) to "${el.maxM} m", context.getString(R.string.prof_lowest) to "${el.minM} m"), 2,
             listOf(elevUp, elevDown, null, null))
-        body.addView(ProfileChartView(context, el.samples, elevColor, invertY = false,
+        body.addView(ProfileChartView(context, el.samples, elevColor, zeroBased = false,
             yLabel = { "${it.toInt()}" }, xLabel = { if (it < 10) "%.1f".format(it) else "${it.toInt()}" },
             marker = { s -> context.getString(R.string.prof_elev_marker, s.x, s.y.toInt()) },
             description = context.getString(R.string.prof_elev_cd, el.ascentM, el.descentM)), LayoutParams(-1, -2).apply { topMargin = dp(8) })

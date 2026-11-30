@@ -1247,12 +1247,12 @@
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Karte und Ort © OpenStreetMap</string>
     <string name="prof_pace">Tempo-Profil</string>
     <string name="prof_elev">Höhenprofil</string>
-    <string name="prof_avg_pace">Ø Pace</string>
+    <string name="prof_avg_pace">Ø Geschwindigkeit</string>
     <string name="prof_moving">Bewegungszeit</string>
     <string name="prof_elapsed">Verstrichene Zeit</string>
-    <string name="prof_best_pace">Schnellste belastbare Pace</string>
-    <string name="prof_pace_marker">%1$d min · %2$s /km · %3$.2f km</string>
-    <string name="prof_pace_cd">Tempo-Profil, durchschnittliche Pace %1$s pro Kilometer</string>
+    <string name="prof_best_pace">Höchste belastbare Geschwindigkeit</string>
+    <string name="prof_pace_marker">%1$d min · %2$s · %3$.2f km</string>
+    <string name="prof_pace_cd">Tempo-Profil, durchschnittliche Geschwindigkeit %1$s</string>
     <string name="prof_ascent">Aufstieg</string>
     <string name="prof_descent">Abstieg</string>
     <string name="prof_highest">Höchster Punkt</string>
@@ -1279,7 +1279,7 @@
     <string name="fitstore_deleting">Wird gelöscht …</string>
     <string name="fitstore_fields_delete_msg">Alle decodierten Rohfelder (auch unbekannte Felder) werden gelöscht. Die Messwerte bleiben. Rohfelder lassen sich nur aus den Originaldateien neu erzeugen.</string>
     <string name="fitstore_originals_delete_msg">Alle FIT-Originaldateien werden gelöscht. Die Messwerte bleiben. Eine spätere Neuauswertung mit einem besseren Decoder ist für diese Dateien dann nicht mehr möglich; sie werden auch nicht erneut heruntergeladen.</string>
-    <string name="prof_pace_stopped">%1$d min · Stillstand</string>
+    <string name="prof_pace_stopped">%1$d min · 0 km/h · Stillstand</string>
     <string name="share_speed_legend">Tempo (km/h)</string>
     <string name="share_speed_profile">Tempo-Profil</string>
     <string name="share_slogan">Deine Bewegung. Deine Daten.</string>
