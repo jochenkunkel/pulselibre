@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private var deviceOverviewRef: DeviceOverviewView? = null
     /** Re-reads the profile into the overview card; also needed after saving via the header settings button. */
     private var refreshBodyCardRef: (() -> Unit)? = null
+    private var bodyBatteryAvatar: BodyProfileAvatarView? = null
     private var deviceStatsLoadedAt = 0L
     /** One bounded, read-only metadata query per visit to the "Geräte" tab (#142/#159). */
     private var deviceMetadataProbe: DeviceMetadataProbe? = null
@@ -592,6 +593,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, 0)
         }
         val bodyFigure = BodyProfileAvatarView(this)
+        bodyBatteryAvatar = bodyFigure
         // owner 29.11.: about 40 % lower – values in a 2 × 2 grid next to a smaller avatar
         val avatarSize = if (compactProfile) 72 else 68   // the profile is only background information: keep the card small
         bodyRow.addView(bodyFigure, LinearLayout.LayoutParams(dp(avatarSize), dp(avatarSize)).apply {
@@ -719,7 +721,10 @@ class MainActivity : AppCompatActivity() {
             openDay = { title -> showDashboardDay(this@MainActivity, title, dashboardWorker) }
         }
         fun updateCirqaDashboard() {
-            readDashboard { summary -> cirqaDashboard.render(summary.metrics, summary.activity) }
+            readDashboard { summary ->
+                cirqaDashboard.render(summary.metrics, summary.activity)
+                bodyBatteryAvatar?.setBodyBattery(summary.bodyBattery)
+            }
         }
         updateCirqaDashboard()
         dashboardRefresh = { updateCirqaDashboard() }
