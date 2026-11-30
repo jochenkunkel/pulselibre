@@ -46,6 +46,11 @@ class AnalysenTabTest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
+    private fun setGroupOpen(root: View, n: Int, open: Boolean) {
+        val body = root.findViewWithTag<View>("analysis_group_${n}_body")
+        if ((body.visibility == View.VISIBLE) != open) root.findViewWithTag<View>("analysis_group_$n").performClick()
+    }
+
     @Test fun tabShowsFiveGroupsAndHonestModuleStates() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openTab(scenario)
@@ -54,8 +59,12 @@ class AnalysenTabTest {
                 val root = activity.findViewById<View>(android.R.id.content)
                 val view = root.findViewWithTag<View>("analysen_view")
                 assertNotNull(view); assertTrue(view.isShown)
-                val texts = all(view).filterIsInstance<TextView>().map { it.text.toString() }
-                (1..5).forEach { n -> assertTrue("Gruppe $n fehlt", texts.any { it.startsWith("%02d · ".format(n)) }) }
+                (1..5).forEach { n ->
+                    val header = view.findViewWithTag<TextView>("analysis_group_$n")
+                    assertNotNull("Gruppe $n fehlt", header)
+                    assertTrue(header.text.toString().contains("%02d · ".format(n)))
+                    assertTrue(header.isClickable)
+                }
                 // unavailable modules are labelled with a reason and are not clickable
                 val sleep = root.findViewWithTag<View>("analysis_module_SLEEP_RECOVERY")
                 assertFalse(sleep.isClickable)
@@ -83,17 +92,40 @@ class AnalysenTabTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openTab(scenario)
             scenario.onActivity { activity ->
-                activity.findViewById<View>(android.R.id.content).findViewWithTag<View>("analysis_module_METHODS").performClick()
+                val root = activity.findViewById<View>(android.R.id.content)
+                setGroupOpen(root, 5, true)
+                root.findViewWithTag<View>("analysis_module_METHODS").performClick()
             }
             val dialog = DialogTestSupport.awaitDialog("Methoden und Grenzen")
             assertTrue(DialogTestSupport.containsText(dialog, "Keine Diagnose"))
             DialogTestSupport.clickText(dialog, "Schließen")
             scenario.onActivity { activity ->
-                activity.findViewById<View>(android.R.id.content).findViewWithTag<View>("analysis_module_SPO2_STABILITY").performClick()
+                val root = activity.findViewById<View>(android.R.id.content)
+                setGroupOpen(root, 1, true)
+                root.findViewWithTag<View>("analysis_module_SPO2_STABILITY").performClick()
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 assertTrue(activity.findViewById<View>(android.R.id.content).findViewWithTag<View>("navigation_item_Verlauf").isSelected)
+            }
+        }
+    }
+
+    @Test fun inlineLinkExpandsCollapsedHeartGroupAndPersistsState() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openTab(scenario)
+            scenario.onActivity { activity ->
+                val root = activity.findViewById<View>(android.R.id.content)
+                setGroupOpen(root, 1, false)
+                setGroupOpen(root, 3, true)
+                val heartBody = root.findViewWithTag<View>("analysis_group_1_body")
+                assertEquals(View.GONE, heartBody.visibility)
+                val link = root.findViewWithTag<View>("analysis_module_TREND_90")
+                assertTrue(link.isShown)
+                link.performClick()
+                assertEquals(View.VISIBLE, heartBody.visibility)
+                assertTrue(activity.getSharedPreferences("analysis_groups", android.content.Context.MODE_PRIVATE)
+                    .getBoolean("category_HEART", false))
             }
         }
     }
