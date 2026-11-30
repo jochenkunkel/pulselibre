@@ -26,7 +26,7 @@ migrated:
   text, mass-storage boolean and transfer-direction count. It excludes paths,
   filenames, XML identifiers and all opaque protobuf payloads.
   Raw observed event details remain JSON by design.
-- `pulselibre_readings.db`, schema version 2:
+- `pulslibre_readings.db`, schema version 2:
   `readings(device_id, metric, measured_at_ms, value, unit, sample_id,
   received_at_ms)` with composite primary key
   `(device_id, metric, measured_at_ms, sample_id)`, plus
@@ -45,7 +45,7 @@ implementation and migration tests.
 `CirqaLocalLog.append()/reading()` write realtime events to `events`. Dashboard,
 statistics and JSONL/CSV exports read the canonical event database. CSV export
 also includes canonical FIT history and imports rows from
-`pulselibre_readings.db` as `legacy_record`; the legacy database is retained.
+`pulslibre_readings.db` as `legacy_record`; the legacy database is retained.
 The reusable offline `CirqaFitBackfill` writes validated observations,
 whitelisted FIT `device_info` fields, source SHA/file metadata, provenance, and
 cursor atomically to the canonical database after the historical-copy check.
@@ -89,7 +89,7 @@ instrumentation APK, and API-35 emulator tests. Local verification also passed
 paginated repository contract and schema-v5 raw-metadata coverage.
 
 PR #178 (`1d057f1`) added schema v5 and backup v5 for the whitelisted raw XML
-metadata. Full CI run [44479097091](https://github.com/jochenkunkel/pulselibre/actions/runs/44479097091)
+metadata. Full CI run [44479097091](https://github.com/jochenkunkel/pulslibre/actions/runs/44479097091)
 passed, including API-35 emulator instrumentation; local build, lint, 629 JVM,
 68 emulator and 19 Python tests also passed.
 

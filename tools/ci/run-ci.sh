@@ -99,7 +99,7 @@ build() {
     :app:assembleDebug \
     :app:assembleRelease \
     :app:createDebugUnitTestCoverageReport \
-    "-PpulselibreVersionCode=$VERSION_CODE" \
+    "-PpulslibreVersionCode=$VERSION_CODE" \
     --stacktrace
   ci_group_end
 }

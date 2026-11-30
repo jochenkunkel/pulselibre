@@ -11,7 +11,7 @@ CI_LIB_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CI_REPO_ROOT="$(cd -- "$CI_LIB_DIR/../.." && pwd)"
 export CI_REPO_ROOT
 
-CI_LOG_PREFIX="${CI_LOG_PREFIX:-pulselibre-ci}"
+CI_LOG_PREFIX="${CI_LOG_PREFIX:-pulslibre-ci}"
 CI_TOOLCHAIN_DIR="${PULSELIBRE_TOOLCHAIN_DIR:-$HOME/.local/share/pulselibre-ci}"
 CI_GRADLE_VERSION="${PULSELIBRE_GRADLE_VERSION:-9.6.0}"
 CI_MIN_JAVA_MAJOR="${PULSELIBRE_MIN_JAVA_MAJOR:-21}"

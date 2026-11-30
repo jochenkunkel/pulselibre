@@ -9,7 +9,7 @@ if [[ "${1:-}" != "--i-understand-history-rewrite" ]]; then
 fi
 command -v git-filter-repo >/dev/null || { echo "Install git-filter-repo first" >&2; exit 2; }
 [[ "$(git rev-parse --is-bare-repository)" == true ]] || { echo "Use a fresh git clone --mirror, not a working tree" >&2; exit 2; }
-[[ "$(git remote get-url origin)" == *jochenkunkel/pulselibre* ]] || { echo "Unexpected origin" >&2; exit 2; }
+[[ "$(git remote get-url origin)" == *jochenkunkel/pulslibre* ]] || { echo "Unexpected origin" >&2; exit 2; }
 echo "WARNING: Removes all historical versions of the private recording and derived report."
 echo "Press Ctrl-C within 10 seconds if this is not a disposable mirror clone."
 sleep 10

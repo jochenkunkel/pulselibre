@@ -90,7 +90,7 @@ fi
 
 if [ "$environment" = "LOCAL" ]; then
   runs_on='["self-hosted","linux","x64","pulselibre"]'
-  runner_label="self-hosted, linux, x64, pulselibre"
+  runner_label="self-hosted, linux, x64, pulslibre"
 else
   # Always a JSON array: the workflow evaluates this with fromJSON(), and a bare
   # "ubuntu-latest" is not valid JSON (that would drop the job).

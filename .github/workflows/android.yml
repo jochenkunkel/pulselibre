@@ -47,7 +47,7 @@ concurrency:
   # Überholte PR-Läufe dürfen enden; ein aktiver Main-/Dispatch-/Schedule-FULL-Lauf darf
   # durch Folge-Pushes nicht gekappt werden. GitHub hält je Gruppe höchstens
   # einen Pending-Lauf und ersetzt diesen bei weiteren Pushes durch den neuesten.
-  group: pulselibre-android-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.run_environment || 'auto' }}
+  group: pulslibre-android-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.run_environment || 'auto' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -146,7 +146,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: pulselibre-jvm-jacoco
+          name: pulslibre-jvm-jacoco
           path: |
             app/build/reports/jacoco/
             app/build/outputs/unit_test_code_coverage/
@@ -156,7 +156,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: pulselibre-build-diagnostics
+          name: pulslibre-build-diagnostics
           path: |
             app/build/reports/
             app/build/test-results/
@@ -165,7 +165,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: success() && env.APK_SIGNING_READY == 'true'
         with:
-          name: pulselibre-signed-release-update-apk
+          name: pulslibre-signed-release-update-apk
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 7
 
@@ -248,7 +248,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: pulselibre-instrumentation-coverage
+          name: pulslibre-instrumentation-coverage
           path: |
             app/build/outputs/code_coverage/
             app/build/reports/coverage/
@@ -260,7 +260,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: pulselibre-combined-jacoco
+          name: pulslibre-combined-jacoco
           path: app/build/reports/jacoco/createCombinedCoverageReport/
           if-no-files-found: warn
           retention-days: 7

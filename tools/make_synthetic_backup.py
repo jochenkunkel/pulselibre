@@ -162,7 +162,7 @@ def main():
     for name, content in data.items():
         records = content.count(b"\n")
         entries[name] = {"records": records, "bytes": len(content), "sha256": hashlib.sha256(content).hexdigest()}
-    manifest = {"format": "de.pulselibre.local-database-backup", "version": 13, "app_id": "de.pulselibre",
+    manifest = {"format": "de.pulselibre.local-database-backup", "version": 13, "app_id": "de.pulslibre",
                 "created_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                 "encryption": "none", "entries": entries}
     with zipfile.ZipFile(a.out, "w", zipfile.ZIP_DEFLATED) as z:

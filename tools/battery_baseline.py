@@ -9,7 +9,7 @@ change, no BLE action, nothing is sent to the band):
   report    compare two snapshots: drain in %/h and mAh/h for the window
 
 Snapshots may contain device details. Keep them OUT of the repository
-(default output directory: ~/pulselibre-measurements, not tracked).
+(default output directory: ~/pulslibre-measurements, not tracked).
 The band's battery is NOT measured here; note it by hand from a validated
 source. Percent values are coarse indicators, not an energy balance.
 """
@@ -108,7 +108,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("snapshot")
     s.add_argument("--label", required=True, help="e.g. uebersicht-sichtbar-start")
     s.add_argument("--note", default="", help="mode, band battery %% (by hand), screen use")
-    s.add_argument("--out-dir", default="~/pulselibre-measurements")
+    s.add_argument("--out-dir", default="~/pulslibre-measurements")
     s.add_argument("--serial")
     s.set_defaults(fn=cmd_snapshot)
     r = sub.add_parser("report")

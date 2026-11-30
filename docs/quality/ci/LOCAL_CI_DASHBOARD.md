@@ -19,7 +19,7 @@ Dann im Browser `http://127.0.0.1:8765` öffnen. Beenden mit `Ctrl+C`.
 Optionen:
 
 ```bash
-python3 tools/ci_dashboard/server.py --repo jochenkunkel/pulselibre --port 8765 --runs 25
+python3 tools/ci_dashboard/server.py --repo jochenkunkel/pulslibre --port 8765 --runs 25
 ```
 
 Der Server akzeptiert ausschließlich Loopback-Adressen und kann nicht an eine

@@ -16,7 +16,7 @@ set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/ci/lib.sh"
 
-REPO="jochenkunkel/pulselibre"
+REPO="jochenkunkel/pulslibre"
 MODE="system"
 DEREGISTER=0
 PURGE_USER=0

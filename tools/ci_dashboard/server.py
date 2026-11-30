@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 
-DEFAULT_REPO = "jochenkunkel/pulselibre"
+DEFAULT_REPO = "jochenkunkel/pulslibre"
 DEFAULT_RUN_LIMIT = 25
 JOB_DETAIL_LIMIT = 8
 CACHE_SECONDS = 12

@@ -13,9 +13,9 @@
 #   bash tools/runner/install-runner.sh --user [--android-sdk DIR]
 #
 # Common options:
-#   --repo OWNER/NAME        default: jochenkunkel/pulselibre
-#   --labels LABELS          default: pulselibre
-#   --name NAME              default: <hostname>-pulselibre
+#   --repo OWNER/NAME        default: jochenkunkel/pulslibre
+#   --labels LABELS          default: pulslibre
+#   --name NAME              default: <hostname>-pulslibre
 #   --runner-version V       default: latest release
 #   --sha256 HEX             optional pinned checksum of the runner archive
 #   --android-sdk DIR        existing Android SDK to expose to jobs
@@ -31,9 +31,9 @@ set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/ci/lib.sh"
 
-REPO="jochenkunkel/pulselibre"
+REPO="jochenkunkel/pulslibre"
 LABELS="pulselibre"
-RUNNER_NAME="$(hostname -s 2>/dev/null || hostname)-pulselibre"
+RUNNER_NAME="$(hostname -s 2>/dev/null || hostname)-pulslibre"
 RUNNER_VERSION=""
 SHA256_ARG=""
 ANDROID_SDK=""
@@ -266,7 +266,7 @@ EOF
     systemctl --user enable --now pulselibre-runner.service
   fi
   ci_info "Autostart beim Hochfahren: sudo loginctl enable-linger $RUNNER_USER"
-  ci_info "Status: systemctl --user status pulselibre-runner"
+  ci_info "Status: systemctl --user status pulslibre-runner"
 fi
 
 ci_log "Fertig"

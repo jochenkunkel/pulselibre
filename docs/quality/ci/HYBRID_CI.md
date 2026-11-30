@@ -21,7 +21,7 @@ gepflegte CI-Definition.
              │                            │
           LOCAL                         CLOUD
    [self-hosted, linux, x64,       ubuntu-latest
-         pulselibre]
+         pulslibre]
              │                            │
              └──────────────┬─────────────┘
                             ▼
@@ -106,8 +106,8 @@ wartenden Job.
 Setzen per CLI:
 
 ```bash
-gh variable set PULSELIBRE_LOCAL_RUNNER_ENABLED --body true  -R jochenkunkel/pulselibre
-gh variable set PULSELIBRE_PR_ON_LOCAL_ENABLED   --body false -R jochenkunkel/pulselibre
+gh variable set PULSELIBRE_LOCAL_RUNNER_ENABLED --body true  -R jochenkunkel/pulslibre
+gh variable set PULSELIBRE_PR_ON_LOCAL_ENABLED   --body false -R jochenkunkel/pulslibre
 ```
 
 ## 4. Lokale CI ohne GitHub
@@ -116,7 +116,7 @@ gh variable set PULSELIBRE_PR_ON_LOCAL_ENABLED   --body false -R jochenkunkel/pu
 ./tools/ci-local.sh --quick     # Standard: Build, R8-Release, Unit-Tests, APK-Diagnose
 ./tools/ci-local.sh --full      # zusätzlich Lint, Test-APK, API-35-Emulator
 ./tools/ci-local.sh --full --keep-emulator
-./tools/ci-local.sh --bootstrap # JDK 21 + Gradle 9.6.0 nach ~/.local/share/pulselibre-ci
+./tools/ci-local.sh --bootstrap # JDK 21 + Gradle 9.6.0 nach ~/.local/share/pulslibre-ci
 ```
 
 Eigenschaften:
@@ -144,7 +144,7 @@ SDK-Pakete.
 | --- | --- |
 | `preflight` | JDK 21, Gradle ≥ 9.6, Android SDK, Build-Tools, freier Speicher; bei FULL: KVM |
 | `python-tests` | `python3 -m unittest discover -s tools -p 'test_*.py' -v` (Validatoren, Workflow-Struktur, Runner-Installer-Sicherheit) |
-| `build` | `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:createDebugUnitTestCoverageReport -PpulselibreVersionCode=<n>` |
+| `build` | `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:createDebugUnitTestCoverageReport -PpulslibreVersionCode=<n>` |
 | `verify` (FULL) | `:app:lintDebug :app:assembleDebugAndroidTest` |
 | `diagnostics` | `apksigner verify --print-certs`, `aapt dump badging`, R8-Mapping vorhanden, Release nicht debuggable, Debug-/Release-Zertifikat identisch (wenn signiert) |
 | `emulator` (FULL) | `:app:connectedDebugAndroidTest`, danach Coverage-Gate `.github/scripts/verify-instrumentation-coverage.sh` |
@@ -184,7 +184,7 @@ Beide Umgebungen verwenden dieselben vier Repository-Secrets:
   (wird vom Runner zwischen Jobs verworfen) und exportiert die Variablen über
   `GITHUB_ENV`.
 - **Lokale Läufe:** `tools/ci/signing.sh` liest optional
-  `~/.config/pulselibre/ci-signing.env` (Rechte `600`, außerhalb des Repos).
+  `~/.config/pulslibre/ci-signing.env` (Rechte `600`, außerhalb des Repos).
   Bereitgestellt wird der **bestehende** Keystore als Base64 sowie Store-Passwort,
   Alias und Key-Passwort. Der Keystore wird für den Lauf temporär mit Modus `600`
   nach `$TMPDIR` dekodiert und nach Abschluss entfernt; die Originaldatei bleibt
@@ -202,8 +202,8 @@ Beide Umgebungen verwenden dieselben vier Repository-Secrets:
    ersetzen):
 
    ```bash
-   install -d -m 700 "$HOME/.config/pulselibre"
-   chmod 700 "$HOME/.config/pulselibre"
+   install -d -m 700 "$HOME/.config/pulslibre"
+   chmod 700 "$HOME/.config/pulslibre"
    umask 077
    signing_env="$HOME/.config/pulselibre/ci-signing.env"
    touch "$signing_env"
@@ -289,19 +289,19 @@ sudo bash tools/runner/prepare-android-sdk.sh --target /opt/android-sdk --owner 
 # 2. Runner installieren (Systemdienst, Benutzer ghrunner)
 sudo bash tools/runner/install-runner.sh --system \
   --android-sdk /opt/android-sdk \
-  --java-home /opt/pulselibre-jdk-21
+  --java-home /opt/pulslibre-jdk-21
 
 # 2a. Trockenlauf ohne root und ohne Registrierung (zeigt alle Befehle)
 bash tools/runner/install-runner.sh --system --dry-run \
   --allow-public --android-sdk /opt/android-sdk
 
 # 3. In GitHub aktivieren
-gh variable set PULSELIBRE_LOCAL_RUNNER_ENABLED --body true -R jochenkunkel/pulselibre
+gh variable set PULSELIBRE_LOCAL_RUNNER_ENABLED --body true -R jochenkunkel/pulslibre
 ```
 
 Details:
 
-- Label: `pulselibre` (zusätzlich zu den automatischen Labels `self-hosted`,
+- Label: `pulslibre` (zusätzlich zu den automatischen Labels `self-hosted`,
   `linux`, `x64`).
 - Registrierungstoken: wird über `gh api` geholt oder per `--token-file`
   übergeben, nie protokolliert und nicht gespeichert.
@@ -402,13 +402,13 @@ The following are general operating and security rules:
 | Symptom | Ursache | Lösung |
 | --- | --- | --- |
 | Job fehlt im Lauf / `Error when evaluating 'runs-on'` | `runs-on`-Ausdruck ungültig | Direkten Ausdruck in `.github/workflows/android.yml` und JSON-Arrays `["ubuntu-latest"]`/`["self-hosted",…]` prüfen; Tests `tools/test_workflow_structure.py` |
-| LOCAL-Job bleibt „Queued“ | Runner offline oder Label falsch | `systemctl status 'actions.runner.*'`, Label `pulselibre` prüfen |
+| LOCAL-Job bleibt „Queued“ | Runner offline oder Label falsch | `systemctl status 'actions.runner.*'`, Label `pulslibre` prüfen |
 | Lauf zeigt `CLOUD` trotz LOCAL | `PULSELIBRE_LOCAL_RUNNER_ENABLED` fehlt/`false` | Variable auf `true` setzen |
 | `JDK 21 nicht gefunden` | nur JDK 17 installiert | `tools/ci/bootstrap-toolchain.sh` |
 | `Gradle 9.6+ nicht gefunden` | System-Gradle zu alt | `tools/ci/bootstrap-toolchain.sh` |
 | `KVM nicht verfügbar` | Benutzer nicht in `kvm` | `usermod -aG kvm <user>` |
 | Emulator bootet nicht | zu wenig RAM/kein KVM | QUICK nutzen; FULL nur mit KVM |
-| `APK_SIGNING_READY=false` | Secrets/Env-Datei fehlen | Secrets prüfen, `~/.config/pulselibre/ci-signing.env` |
+| `APK_SIGNING_READY=false` | Secrets/Env-Datei fehlen | Secrets prüfen, `~/.config/pulslibre/ci-signing.env` |
 | Signatur weicht ab | falscher Keystore | **nicht** neu erzeugen; Original-Keystore einspielen |
 | `sdkmanager` fehlt | cmdline-tools fehlen | `tools/runner/prepare-android-sdk.sh` |
 

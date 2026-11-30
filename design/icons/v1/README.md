@@ -36,4 +36,4 @@ Nachweis: `docs/test-evidence/icons/` (synthetische Emulator-Screenshots).
 
 ## Qualitätssicherung
 
-Vorher-/Nachher-Screenshots mit synthetischen Werten, Kontrast in Dark/Light, kleine 20-dp-Icons, visuelle Konsistenz mit `design/pulselibre-icon.svg`, Touch-Targets >=48 dp, TalkBack-Labels für interaktive Controls. Bestehendes Oberarm-Icon `ic_humerus_settings.xml` **nicht ersetzen**. Keinerlei Änderung der Sensor-/Verbindungslogik. Bei Farben, Skalierung und Konturstärke mit der Kontaktübersicht vergleichen.
+Vorher-/Nachher-Screenshots mit synthetischen Werten, Kontrast in Dark/Light, kleine 20-dp-Icons, visuelle Konsistenz mit `design/pulslibre-icon.svg`, Touch-Targets >=48 dp, TalkBack-Labels für interaktive Controls. Bestehendes Oberarm-Icon `ic_humerus_settings.xml` **nicht ersetzen**. Keinerlei Änderung der Sensor-/Verbindungslogik. Bei Farben, Skalierung und Konturstärke mit der Kontaktübersicht vergleichen.
