@@ -31,6 +31,8 @@ PRIVATE_PATHS = frozenset(
         "tools/test_att_error_response_queue.py",
         "tools/issue628fielddiff.java",
         "tools/issue628replay.java",
+        "tools/db_gap_report.py",
+        "tools/test_db_gap_report.py",
     }
 )
 RAW_CAPTURE_SUFFIXES = frozenset({".fit", ".btsnoop", ".pcap", ".pcapng"})

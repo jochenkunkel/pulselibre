@@ -21,6 +21,7 @@ class PublicBoundaryCheckTests(unittest.TestCase):
         self.assertEqual("private research tool", violation("tools/test_btsnoop_summary.py"))
         self.assertEqual("private research tool", violation("tools/garmin_hci_replay.py"))
         self.assertEqual("private research tool", violation("tools/Issue628FieldDiff.java"))
+        self.assertEqual("private research tool", violation("tools/db_gap_report.py"))
 
     def test_raw_capture_formats_are_blocked_case_insensitively(self):
         for path in ("capture.fit", "trace.BTSNOOP", "device.pcap", "capture.PCAPNG"):
