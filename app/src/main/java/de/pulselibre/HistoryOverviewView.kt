@@ -650,7 +650,7 @@ private class HistoryScatterChartView(
         if (right <= left || bottom <= top) return
         plot.set(left, top, right, bottom)
         frame.horizontal(canvas, plot, ChartFrame.ticks(axis.minimum.toDouble(), axis.maximum.toDouble(), 1.0),
-            { value -> plot.bottom - ((value - axis.minimum) / axis.span * plot.height()).toFloat() }, { it.toInt().toString() })
+            { value -> plot.bottom - ((value - axis.minimum) / axis.span * plot.height()).toFloat() }, frame::number)
         val zone = ZoneId.systemDefault()
         val span = java.time.Duration.between(start, end).toMillis().coerceAtLeast(1L)
         val bucketMillis = resolution.duration.toMillis()

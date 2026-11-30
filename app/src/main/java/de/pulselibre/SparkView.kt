@@ -4,13 +4,14 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.view.MotionEvent
 import android.view.View
 
 /**
  * 24-hour sparkline of a tile: hourly values, a "now" marker on the current hour. Hours without data up to now are drawn
- * as hatched "no data" boxes (ChartGaps; band not worn, charging, recording off). Decorative (the text carries the data).
+ * as hatched "no data" boxes (ChartGaps). Touch selects an actual hour; the surrounding tile carries the summary.
  */
-internal class SparkView(context: Context, private val color: Int, private val track: Int) : View(context) {
+internal class SparkView(context: Context, private val color: Int, private val track: Int, private val unit: String = "") : View(context) {
     private val d = resources.displayMetrics.density
     private val frame = ChartFrame(context, compact = true)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -20,10 +21,18 @@ internal class SparkView(context: Context, private val color: Int, private val t
     private val gaps = ChartGaps.Style(track, resources.displayMetrics.density)
     private var values: List<Double?> = emptyList()
     private var nowHour = -1
+    private var selectedHour: Int? = null
 
-    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
-    fun show(hourly: List<Double?>, currentHour: Int) { values = hourly; nowHour = currentHour; invalidate() }
+    fun show(hourly: List<Double?>, currentHour: Int) {
+        values = hourly; nowHour = currentHour; selectedHour = null
+        contentDescription = hourly.indices.filter { hourly[it] != null }.joinToString(" · ") { description(it) }
+        invalidate()
+    }
+
+    private fun description(hour: Int): String = "%02d:00".format(hour) + " · " +
+        (values[hour]?.let { frame.number(it) + if (unit.isBlank()) "" else " $unit" } ?: context.getString(R.string.tl_no_data))
 
     override fun onDraw(canvas: Canvas) {
         val present = values.filterNotNull()
@@ -65,5 +74,29 @@ internal class SparkView(context: Context, private val color: Int, private val t
             canvas.drawLine(x(nowHour), padTop, x(nowHour), h - padBottom, grid)
             grid.alpha = 255
         }
+        selectedHour?.let { hour ->
+            val value = values[hour]
+            if (value != null) frame.marker(canvas, plot, x(hour), y(value), description(hour), color)
+            else { frame.crosshair(canvas, plot, x(hour)); frame.markerLabel(canvas, plot, x(hour), description(hour)) }
+        }
     }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                if (values.size < 2) return false
+                val plot = frame.plot(width, height)
+                val hour = kotlin.math.round(ChartFrame.fractionAt(event.x, plot.left, plot.right) * values.lastIndex).toInt()
+                selectedHour = hour
+                contentDescription = description(hour)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP -> { performClick(); return true }
+            MotionEvent.ACTION_CANCEL -> return true
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean = super.performClick()
 }

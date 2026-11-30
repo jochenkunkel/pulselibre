@@ -8,7 +8,6 @@ import android.graphics.Path
 import android.view.View
 import android.view.MotionEvent
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * Chart of the [RestingPulseHero.Model]: daily points; a line only between consecutive valid days (never across a gap),
@@ -58,7 +57,7 @@ internal class RestingPulseChartView(context: Context) : View(context) {
         val pad = (hi - lo) * 0.12; lo -= pad; hi += pad
         fun x(i: Int) = left + (right - left) * (i + 0.5f) / m.windowDays
         fun y(v: Double) = (bottom - (bottom - top) * ((v - lo) / (hi - lo))).toFloat()
-        frame.horizontal(canvas, plot, ChartFrame.ticks(lo, hi, 1.0), ::y) { it.toInt().toString() }
+        frame.horizontal(canvas, plot, ChartFrame.ticks(lo, hi, 1.0), ::y, frame::number)
         frame.xAxis(canvas, plot, listOf(left to m.firstDay.format(dateFormat), right to m.lastDay.format(dateFormat)))
         m.baselineBpm?.let { b ->
             dash.color = palette.muted
