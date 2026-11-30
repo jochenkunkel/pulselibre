@@ -41,7 +41,9 @@ internal object DialogTestSupport {
     fun clickText(d: AlertDialog, text: String) {
         var done = false
         instrumentation.runOnMainSync {
-            texts(d.window!!.decorView).firstOrNull { it.second.contains(text) }?.first?.let { v ->
+            // exact label first, radio/check options never count as buttons (#812: "Speichern" is also a FIT-storage option)
+            val all = texts(d.window!!.decorView).filter { it.first !is android.widget.CompoundButton }
+            (all.firstOrNull { it.second == text } ?: all.firstOrNull { it.second.contains(text) })?.first?.let { v ->
                 var t: View? = v
                 while (t != null && !t.isClickable) t = t.parent as? View
                 done = t?.performClick() == true
