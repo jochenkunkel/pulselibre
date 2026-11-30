@@ -30,7 +30,6 @@ internal object MonitoringDailyTotals {
      * order, so they are matched per (generation, timestamp) by rank. A record without a matching type is skipped.
      */
     fun readActiveCalories(db: android.database.sqlite.SQLiteDatabase, startMs: Long, endMs: Long): List<Sample> {
-        data class Row(val gen: String, val time: Long, val ordinal: Int, val metric: String, val value: Double)
         val rows = ArrayList<Row>()
         db.rawQuery("""SELECT o.generation_id, o.measured_at_ms, o.record_ordinal, o.metric, o.value
             FROM fit_generation_observations o JOIN fit_active_generations a ON a.generation_id = o.generation_id
@@ -40,15 +39,27 @@ internal object MonitoringDailyTotals {
             arrayOf(startMs.toString(), endMs.toString())).use { c ->
             while (c.moveToNext()) rows.add(Row(c.getString(0), c.getLong(1), c.getInt(2), c.getString(3), c.getDouble(4)))
         }
+        return pairByRank(rows)
+    }
+
+    /** One stored observation of global message 55 (decoder output, unchanged sample identity). */
+    data class Row(val gen: String, val time: Long, val ordinal: Int, val metric: String, val value: Double)
+
+    /**
+     * #778: pairs counters with activity types per (generation, timestamp) by rank – both decoder paths keep file
+     * order, but number records differently. Groups whose counter and type counts differ are skipped entirely (never
+     * guessed); exact duplicate rows (re-import of the same observation) count once.
+     */
+    fun pairByRank(rows: List<Row>): List<Sample> {
         val out = ArrayList<Sample>()
-        rows.groupBy { it.gen to it.time }.values.forEach { group ->
+        rows.distinct().groupBy { it.gen to it.time }.values.forEach { group ->
             val calories = group.filter { it.metric == "active_calories" }.sortedBy { it.ordinal }
             // one type per monitoring record (field 5 or the type component of field 24), ordered by record
             val types = group.filter { it.metric != "active_calories" }.groupBy { it.ordinal }.toSortedMap().values.map { it.first().value.toInt() }
             if (types.size != calories.size) return@forEach // ambiguous: never guess the pairing
             calories.zip(types).forEach { (cal, type) -> out.add(Sample(cal.time, type, cal.value)) }
         }
-        return out
+        return out.sortedBy { it.timeMs }
     }
 
     data class Sample(val timeMs: Long, val activityType: Int, val value: Double)
