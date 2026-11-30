@@ -19,6 +19,8 @@ class PublicBoundaryCheckTests(unittest.TestCase):
     def test_known_research_tools_are_blocked(self):
         self.assertEqual("private research tool", violation("tools/fit_inventory.py"))
         self.assertEqual("private research tool", violation("tools/test_btsnoop_summary.py"))
+        self.assertEqual("private research tool", violation("tools/garmin_hci_replay.py"))
+        self.assertEqual("private research tool", violation("tools/Issue628FieldDiff.java"))
 
     def test_raw_capture_formats_are_blocked_case_insensitively(self):
         for path in ("capture.fit", "trace.BTSNOOP", "device.pcap", "capture.PCAPNG"):
@@ -28,8 +30,7 @@ class PublicBoundaryCheckTests(unittest.TestCase):
     def test_product_and_synthetic_source_code_paths_are_not_blocked(self):
         for path in (
             "app/src/main/java/de/pulselibre/HistorySync.kt",
-            "tools/garmin_hci_replay.py",
-            "tools/test_garmin_hci_replay.py",
+            "tools/s25_acceptance.py",
             "app/src/test/java/de/pulselibre/SyntheticFitFixtureTest.kt",
         ):
             with self.subTest(path=path):

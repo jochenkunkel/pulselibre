@@ -24,6 +24,13 @@ PRIVATE_PATHS = frozenset(
         "tools/test_fit_inventory.py",
         "tools/fit_msg233_neighbourhood.py",
         "tools/test_fit_msg233_neighbourhood.py",
+        "tools/garmin_hci_replay.py",
+        "tools/test_garmin_hci_replay.py",
+        "tools/garmin_fileaccess_replay.py",
+        "tools/test_garmin_fileaccess_replay.py",
+        "tools/test_att_error_response_queue.py",
+        "tools/issue628fielddiff.java",
+        "tools/issue628replay.java",
     }
 )
 RAW_CAPTURE_SUFFIXES = frozenset({".fit", ".btsnoop", ".pcap", ".pcapng"})
