@@ -1193,14 +1193,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             targetedPullManifest.recordCompletedImport(item, sha)
         } else null
         // #171 (owner 30.11.2026): like Connect, mark the file as transferred – only with a recorded verified copy
-        val flag = releaseFlag()
-        val flagHandle = historyHandle
-        if (flag != null && flagHandle != null && CirqaFileAccessFlags.shouldMark(true, manifestRecorded)) {
-            val flagRequestId = syncNextRequestId
-            syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
-            queueAck(g, CirqaFileAccessFlags.mlValue(flagHandle, flagRequestId, item.uid, flag))
-            syncFlagsSent++
-        }
+        markTransferred(g, item, verifiedLocalImport = manifestRecorded == true)
         syncFileResults = (syncFileResults + "file${syncCompletedFiles + syncFailedFiles}[" +
             CirqaFileAccessItemListParser.safeTypeLabel(item, syncGdxmlStrings) +
             ":${result.redactedSummary()}" +
@@ -1220,6 +1213,17 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         mlrRegisterSent = false
         syncMlrRegistrationPending = false
         if (syncPendingItems.isEmpty()) requestNextSyncItemListPage(g) else sendNextSyncFile(g)
+    }
+
+    /** #171: set PulsLibre's flag on [item] – only when its verified local import is recorded. */
+    private fun markTransferred(g: BluetoothGatt, item: CirqaFileAccessItemListParser.Item, verifiedLocalImport: Boolean) {
+        val flag = releaseFlag() ?: return
+        val handle = historyHandle ?: return
+        if (!CirqaFileAccessFlags.shouldMark(true, verifiedLocalImport)) return
+        val requestId = syncNextRequestId
+        syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+        queueAck(g, CirqaFileAccessFlags.mlValue(handle, requestId, item.uid, flag))
+        syncFlagsSent++
     }
 
     /** A local hash never proves remote freshness; always pull within the budget. */
@@ -1466,6 +1470,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 syncSkippedFiles++
                 syncPullDiag = (syncPullDiag + "|manifest-skip:verified-local-import")
                     .take(1000)
+                // #171: an earlier verified import (SHA-256 recorded, local copy checked) is marked as well – otherwise
+                // files stored before this feature would stay in the band's list forever
+                markTransferred(g, item, verifiedLocalImport = true)
                 continue
             }
             if (syncQueuedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES ||
