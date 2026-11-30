@@ -6,8 +6,8 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import android.view.MotionEvent
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * Chart of the [RestingPulseHero.Model]: daily points; a line only between consecutive valid days (never across a gap),
@@ -16,7 +16,9 @@ import java.util.Locale
 internal class RestingPulseChartView(context: Context) : View(context) {
     private val palette = AppPalette.of(context)
     private val d = resources.displayMetrics.density
+    private val frame = ChartFrame(context)
     private var model: RestingPulseHero.Model? = null
+    private var selectedDay: Int? = null
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val area = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -28,6 +30,7 @@ internal class RestingPulseChartView(context: Context) : View(context) {
 
     fun show(value: RestingPulseHero.Model) {
         model = value
+        selectedDay = null
         contentDescription = value.description()
         invalidate()
     }
@@ -39,7 +42,9 @@ internal class RestingPulseChartView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val m = model ?: return
-        val left = 34 * d; val right = width - 6 * d; val top = 8 * d; val bottom = height - 22 * d
+        val plot = frame.plot(width, height)
+        if (plot.width() <= 0 || plot.height() <= 0) return
+        val left = plot.left; val right = plot.right; val top = plot.top; val bottom = plot.bottom
         label.color = palette.muted
         if (m.points.isEmpty()) {
             label.textAlign = Paint.Align.CENTER
@@ -52,12 +57,8 @@ internal class RestingPulseChartView(context: Context) : View(context) {
         val pad = (hi - lo) * 0.12; lo -= pad; hi += pad
         fun x(i: Int) = left + (right - left) * (i + 0.5f) / m.windowDays
         fun y(v: Double) = (bottom - (bottom - top) * ((v - lo) / (hi - lo))).toFloat()
-        // axis labels: value range only (started at the shown minimum, stated in the labels)
-        label.textAlign = Paint.Align.RIGHT
-        canvas.drawText("${hi.toInt()}", left - 4 * d, top + 8 * d, label)
-        canvas.drawText("${lo.toInt()}", left - 4 * d, bottom, label)
-        label.textAlign = Paint.Align.LEFT; canvas.drawText(m.firstDay.format(dateFormat), left, height - 4 * d, label)
-        label.textAlign = Paint.Align.RIGHT; canvas.drawText(m.lastDay.format(dateFormat), right, height - 4 * d, label)
+        frame.horizontal(canvas, plot, ChartFrame.ticks(lo, hi, 1.0), ::y, frame::number)
+        frame.xAxis(canvas, plot, listOf(left to m.firstDay.format(dateFormat), right to m.lastDay.format(dateFormat)))
         m.baselineBpm?.let { b ->
             dash.color = palette.muted
             canvas.drawLine(left, y(b), right, y(b), dash)
@@ -83,5 +84,35 @@ internal class RestingPulseChartView(context: Context) : View(context) {
         }
         val r = if (m.windowDays > 30) 1.8f * d else 3f * d
         m.points.forEach { canvas.drawCircle(x(it.dayIndex), y(it.bpm), r, dot) }
+        selectedDay?.let { day ->
+            val point = m.points.firstOrNull { it.dayIndex == day }
+            if (point != null) frame.marker(canvas, plot, x(day), y(point.bpm), "${point.date.format(dateFormat)} · ${point.bpm} bpm", palette.pulse)
+            else {
+                frame.crosshair(canvas, plot, x(day))
+                frame.markerLabel(canvas, plot, x(day), context.getString(R.string.tl_no_data))
+            }
+        }
     }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val m = model ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                val plot = frame.plot(width, height)
+                if (plot.width() <= 0 || m.windowDays <= 0) return false
+                val day = (ChartFrame.fractionAt(event.x, plot.left, plot.right) * m.windowDays).toInt().coerceIn(0, m.windowDays - 1)
+                selectedDay = day
+                val point = m.points.firstOrNull { it.dayIndex == day }
+                contentDescription = m.firstDay.plusDays(day.toLong()).format(dateFormat) + " · " +
+                    (point?.let { "${it.bpm} bpm" } ?: context.getString(R.string.tl_no_data))
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP -> { performClick(); return true }
+            MotionEvent.ACTION_CANCEL -> return true
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean = super.performClick()
 }

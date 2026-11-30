@@ -454,7 +454,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             }
             if (i.count > 0 && !i.cumulative) box.addView(label(range, 11f, muted), LayoutParams(-1, -2))   // counters: the big value already says it
             // a line needs at least two hours with data; otherwise it would only be an empty axis
-            if (i.count > 0 && i.hourly.count { it != null } >= 2) box.addView(SparkView(context, accent, palette.track).apply {
+            if (i.count > 0 && i.hourly.count { it != null } >= 2) box.addView(SparkView(context, accent, palette.track, unit).apply {
                 show(i.hourly, java.time.LocalTime.now().hour)
             }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
             // #334: band history (FIT) has its own line and sparkline; its clock is the band's measurement time.
@@ -463,7 +463,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 val text = context.getString(R.string.ov_band_history, dayLabel, nf.format(fit.average, ""), nf.format(fit.min, ""), nf.format(fit.max, ""), unit, valuesText(fit.count))
                 box.addView(label(text, 11f, muted).apply { tag = "tile_fit_${metric.title}" },
                     LayoutParams(-1, -2).apply { topMargin = dp(if (i.count > 0) 8 else 0) })
-                if (fit.hourly.count { it != null } >= 2) box.addView(SparkView(context, accent, palette.track).apply {
+                if (fit.hourly.count { it != null } >= 2) box.addView(SparkView(context, accent, palette.track, unit).apply {
                     alpha = 0.7f; tag = "tile_fit_spark_${metric.title}"; show(fit.hourly, java.time.LocalTime.now().hour)
                 }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
             }

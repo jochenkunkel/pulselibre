@@ -7,11 +7,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.view.MotionEvent
 import android.view.View
-import de.pulselibre.AppPalette
+import de.pulselibre.ChartFrame
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.log10
-import kotlin.math.pow
 
 /**
  * #809: one profile curve (pace: orange, faster on top; elevation: green) with fine horizontal grid lines, axis labels and
@@ -28,13 +26,12 @@ class ProfileChartView(
     private val marker: (ActivityProfiles.Sample) -> String,
     description: String
 ) : View(context) {
-    private val palette = AppPalette.of(context)
     private val d = resources.displayMetrics.density
+    private val frame = ChartFrame(context)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d; this.color = curveColor; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; this.color = (curveColor and 0x00FFFFFF) or 0x33000000 }
-    private val grid = Paint().apply { strokeWidth = 1f; this.color = palette.track }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * d; this.color = palette.muted }
     private var touched: ActivityProfiles.Sample? = null
+    private var touchedGap: Double? = null
 
     private val xMin = samples.minOf { it.x }; private val xMax = samples.maxOf { it.x }.let { if (it - xMin < 1e-6) xMin + 1 else it }
     private val yLo: Double; private val yHi: Double
@@ -45,22 +42,16 @@ class ProfileChartView(
         val ys = samples.filterNot { it.stopped }.map { if (invertY) it.y.coerceAtMost(1800.0) else it.y }.sorted().ifEmpty { listOf(0.0) }
         var lo = ys[(ys.size * 0.02).toInt()]; var hi = ys[(ys.size * 0.98).toInt().coerceAtMost(ys.size - 1)]
         if (hi - lo < 1) { lo -= 5; hi += 5 }
-        val step = niceStep((hi - lo) / 4)
+        val step = ChartFrame.niceStep((hi - lo) / 4)
         yLo = floor(lo / step) * step; yHi = ceil(hi / step) * step
-    }
-    private val yStep = niceStep((yHi - yLo) / 4)
-
-    private fun niceStep(raw: Double): Double {
-        val e = 10.0.pow(floor(log10(raw.coerceAtLeast(1e-6))))
-        return listOf(1.0, 2.0, 2.5, 5.0, 10.0).first { it * e >= raw } * e
     }
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (170 * d).toInt())
 
-    private val left get() = 44 * d
-    private val right get() = width - 8 * d
-    private val top get() = 10 * d
-    private val bottom get() = height - 22 * d
+    private val left get() = frame.left
+    private val right get() = width - frame.rightMargin
+    private val top get() = frame.topMargin
+    private val bottom get() = height - frame.bottomMargin
     private fun px(x: Double) = (left + (x - xMin) / (xMax - xMin) * (right - left)).toFloat()
     private fun py(y: Double): Float {
         if (y == ActivityProfiles.STOPPED) return bottom - line.strokeWidth // standstill: zero line just above the axis, visible
@@ -69,16 +60,10 @@ class ProfileChartView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        var y = yLo
-        text.textAlign = Paint.Align.RIGHT
-        while (y <= yHi + 1e-9) {
-            val p = py(y); canvas.drawLine(left, p, right, p, grid)
-            canvas.drawText(yLabel(y), left - 6 * d, p + 4 * d, text); y += yStep
-        }
-        text.textAlign = Paint.Align.CENTER
-        val xs = niceStep((xMax - xMin) / 4)
-        var x = ceil(xMin / xs) * xs
-        while (x <= xMax + 1e-9) { canvas.drawText(xLabel(x), px(x), height - 6 * d, text); x += xs }
+        val plot = frame.plot(width, height)
+        if (plot.width() <= 0 || plot.height() <= 0) return
+        frame.horizontal(canvas, plot, ChartFrame.ticks(yLo, yHi), ::py, yLabel)
+        frame.xAxis(canvas, plot, ChartFrame.ticks(xMin, xMax).map { px(it) to xLabel(it) })
         // the fill goes to the lower edge: the slow end for pace, the ground for elevation
         samples.groupBy { it.run }.values.forEach { r ->
             if (r.size < 2) return@forEach
@@ -96,13 +81,11 @@ class ProfileChartView(
         }
         touched?.let { s ->
             val sx = px(s.x); val sy = py(s.y)
-            canvas.drawLine(sx, top, sx, bottom, line.apply { strokeWidth = 1f * d })
-            line.strokeWidth = 2f * d
-            canvas.drawCircle(sx, sy, 4.5f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = curveColor })
-            val label = marker(s); text.color = palette.ink; text.textSize = 12f * d
-            val w = text.measureText(label); val lx = (sx).coerceIn(left + w / 2, right - w / 2)
-            canvas.drawRect(lx - w / 2 - 4 * d, top, lx + w / 2 + 4 * d, top + 17 * d, Paint().apply { this.color = palette.card })
-            canvas.drawText(label, lx, top + 13 * d, text); text.color = palette.muted; text.textSize = 11f * d
+            frame.marker(canvas, plot, sx, sy, marker(s), curveColor)
+        }
+        touchedGap?.let { x ->
+            frame.crosshair(canvas, plot, px(x))
+            frame.markerLabel(canvas, plot, px(x), "${xLabel(x)} · ${context.getString(de.pulselibre.R.string.tl_no_data)}")
         }
     }
 
@@ -111,11 +94,23 @@ class ProfileChartView(
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                val x = xMin + ((e.x - left) / (right - left)).coerceIn(0f, 1f) * (xMax - xMin)
-                touched = samples.minByOrNull { kotlin.math.abs(it.x - x) }; invalidate(); return true
+                val x = xMin + ChartFrame.fractionAt(e.x, left, right) * (xMax - xMin)
+                val before = samples.lastOrNull { it.x <= x }
+                val after = samples.firstOrNull { it.x >= x }
+                if (before != null && after != null && before.run != after.run && x > before.x && x < after.x) {
+                    touched = null; touchedGap = x
+                    contentDescription = "${xLabel(x)} · ${context.getString(de.pulselibre.R.string.tl_no_data)}"
+                } else {
+                    touchedGap = null
+                    touched = samples.minByOrNull { kotlin.math.abs(it.x - x) }
+                    touched?.let { contentDescription = marker(it) }
+                }
+                invalidate(); return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { parent?.requestDisallowInterceptTouchEvent(false); return true }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { parent?.requestDisallowInterceptTouchEvent(false); if (e.actionMasked == MotionEvent.ACTION_UP) performClick(); return true }
         }
         return super.onTouchEvent(e)
     }
+
+    override fun performClick(): Boolean = super.performClick()
 }
