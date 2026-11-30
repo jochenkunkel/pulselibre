@@ -1245,14 +1245,14 @@
     <string name="act_place">Ort: %1$s</string>
     <string name="act_place_loading">Ort wird ermittelt…</string>
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Karte und Ort © OpenStreetMap</string>
-    <string name="prof_pace">Tempo-Profil</string>
+    <string name="prof_pace">Multi-Profil</string>
     <string name="prof_elev">Höhenprofil</string>
     <string name="prof_avg_pace">Ø Geschwindigkeit</string>
     <string name="prof_moving">Bewegungszeit</string>
     <string name="prof_elapsed">Verstrichene Zeit</string>
     <string name="prof_best_pace">Höchste belastbare Geschwindigkeit</string>
     <string name="prof_pace_marker">%1$d min · %2$s · %3$.2f km</string>
-    <string name="prof_pace_cd">Tempo-Profil, durchschnittliche Geschwindigkeit %1$s</string>
+    <string name="prof_pace_cd">Multi-Profil</string>
     <string name="prof_ascent">Aufstieg</string>
     <string name="prof_descent">Abstieg</string>
     <string name="prof_highest">Höchster Punkt</string>
@@ -1419,4 +1419,8 @@
     <string name="band_release_info">Sobald eine Datei vom Band in PulseLibre gespeichert und geprüft ist, wird sie am Band als übertragen markiert. Das Band kann seine Tagesdateien dann freigeben, und der nächste Abruf holt nur noch neue Dateien. Läuft parallel eine andere Sync-App, erhält sie diese Tagesdateien möglicherweise nicht mehr. Aktivitäten bleiben am Band.</string>
     <string name="week_daily_active_kcal">Aktive Kalorien · Tageswerte</string>
     <string name="week_daily_stress">Stress · Tageswerte</string>
+    <string name="prof_speed_label">Geschwindigkeit</string>
+    <string name="prof_heart_label">Herzfrequenz</string>
+    <string name="prof_oxygen_label">SpO₂</string>
+    <string name="prof_missing">Keine Messwerte für: %1$s</string>
 </resources>
