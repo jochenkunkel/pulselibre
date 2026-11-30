@@ -59,7 +59,9 @@ data class HistorySnapshot(
     /** Per day, origin and metric summary of everything in the window: live, imported and band data in one list. */
     val allData: List<UnifiedDaySummary> = emptyList(),
     /** #763: one series per [HistoryMetricCatalog] spec, live and band merged; null = not read (fall back to the fields above). */
-    val unified: Map<String, List<HistoryPoint>>? = null
+    val unified: Map<String, List<HistoryPoint>>? = null,
+    /** #810 step 5: before this time the window shows rollup means (single values were compacted); null = all raw. */
+    val compactedBefore: Instant? = null
 )
 
 /** Fixed display resolutions sized to keep selected ranges readable on a phone chart. */

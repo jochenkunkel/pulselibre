@@ -667,7 +667,13 @@ class ExportActivity : AppCompatActivity() {
             // Live, imported and band values all come from the one unified table (#514).
             val table = UnifiedMeasurements(db.writableDatabase)
             table.refresh()
-            Triple(legacyRows, table.records(window.startInclusiveEpochMillis, window.endExclusiveEpochMillis),
+            // #810 step 5: compacted periods are exported as means, marked in sample_id (never mistaken for single values)
+            val compacted = ObservationRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
+                .map { r -> RawExportRecord(r.deviceId, r.metric, r.startMs,
+                    if (ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) r.lastValue else r.mean, r.unit,
+                    "rollup-${r.tierHours}h n=${r.count} min=${r.min} max=${r.max}" +
+                        (if (ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) " last" else " mean"), null) }
+            Triple(legacyRows, table.records(window.startInclusiveEpochMillis, window.endExclusiveEpochMillis) + compacted,
                 table.unreadableLiveEvents())
         }
         unreadableRows.addAndGet(unreadable.toInt())
