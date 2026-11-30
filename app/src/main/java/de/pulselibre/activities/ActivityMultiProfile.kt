@@ -108,11 +108,11 @@ class MultiProfilePanel(context: Context, private val available: List<ActivityMu
     private val chartHolder = LinearLayout(context).apply { orientation = VERTICAL }
     init {
         orientation = VERTICAL
-        available.firstOrNull()?.let { enabled.add(it.label) }
+        available.firstOrNull { it.points.isNotEmpty() }?.let { enabled.add(it.label) }
         available.forEach { s ->
             buttons.addView(TextView(context).apply {
                 text = s.label; textSize = 12f; setPadding(8, 12, 8, 12)
-                isClickable = true; isFocusable = true; tag = "multi_toggle_${s.label}"
+                isClickable = s.points.isNotEmpty(); isFocusable = s.points.isNotEmpty(); tag = "multi_toggle_${s.label}"
                 setOnClickListener {
                     if (s.label in enabled) { if (enabled.size > 1) enabled.remove(s.label) }
                     else enabled.add(s.label)
@@ -127,7 +127,7 @@ class MultiProfilePanel(context: Context, private val available: List<ActivityMu
         available.forEachIndexed { i, s ->
             (buttons.getChildAt(i) as TextView).apply {
                 setTextColor(if (s.label in enabled) s.color else palette.muted)
-                alpha = if (s.label in enabled) 1f else 0.55f
+                alpha = if (s.points.isEmpty()) 0.3f else if (s.label in enabled) 1f else 0.55f
             }
         }
         val active = available.filter { it.label in enabled }
