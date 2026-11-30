@@ -1,7 +1,7 @@
 # PulsLibre – verbindliches Agenten-Regelwerk
 
 **Alle verbindlichen Regeln für Agenten und Mitwirkende stehen im privaten
-[PulsLibre-Research-Repo unter `AGENTS.md`](https://github.com/jochenkunkel/pulslibre-research/blob/main/AGENTS.md).**
+[PulsLibre-Research-Repo unter `AGENTS.md`](https://github.com/jochenkunkel/pulselibre-research/blob/main/AGENTS.md).**
 
 Vor jeder Arbeit an PulsLibre müssen alle Agenten dieses Regelwerk und die
 dort verlinkten Detailregeln lesen. Wer keinen Zugriff auf das private Repo
