@@ -102,8 +102,6 @@ object SportRecognizer {
         val fixes = points.sortedBy { it.timeMs }.filter { it.timeMs in startMs..endMs && it.accuracyMeters != null }
             .map { PhoneGpsContext.Fix((it.timeMs - startMs) / 1000.0, it.latitude, it.longitude, it.accuracyMeters!!.toDouble()) }
             .distinctBy { it.seconds() }
-        // counts only (no values, keys or positions) – shows on a device why a recognition stayed empty
-        android.util.Log.i("SportRecognizer", "windows=${windows.size} hrSamples=${hr.size} speedSamples=${speed.size} stepIncrements=${increments.size} fixes=${fixes.size}")
         return try { PhoneGpsContext.extract(duration, null, windows, fixes, PhoneGpsContext.Placement.UNKNOWN) } catch (_: Exception) { null }
     }
 
