@@ -497,7 +497,8 @@ class MainActivity : AppCompatActivity() {
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "device_group_body_$key" }
             val header = TextView(this).apply {
                 text = (if (open) "−  " else "+  ") + title
-                textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(palette.ink)
+                // owner 30.11.: one heading style on the device tab – same size and divider as the inner sections
+                textSize = 16f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(palette.ink)
                 minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
                 isFocusable = true; isClickable = true; tag = "device_group_$key"
                 contentDescription = title
@@ -511,9 +512,14 @@ class MainActivity : AppCompatActivity() {
                 groupPrefs.edit().putBoolean(key, nowOpen).apply()
             }
             body.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
-            if (host == null) deviceView(header, 0)
-            else { host.addView(header, LinearLayout.LayoutParams(-1, -2)); deviceViews.add(header); header.visibility = android.view.View.GONE }
-            (host ?: root).addView(body, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            val headBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(android.view.View(this@MainActivity).apply { setBackgroundColor(palette.track) }, LinearLayout.LayoutParams(-1, dp(1)))
+                addView(header, LinearLayout.LayoutParams(-1, -2))
+            }
+            if (host == null) deviceView(headBox, 0)
+            else { host.addView(headBox, LinearLayout.LayoutParams(-1, -2)); deviceViews.add(headBox); headBox.visibility = android.view.View.GONE }
+            (host ?: root).addView(body, LinearLayout.LayoutParams(-1, -2))
             deviceGroupBody = body
             // the body itself follows the tab; its own open/closed state is kept separately
             deviceGroupBodies.add(body)
