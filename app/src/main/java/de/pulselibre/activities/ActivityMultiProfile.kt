@@ -49,11 +49,15 @@ class MultiProfileChartView(context: Context, private val series: List<ActivityM
     private val bottom get() = height - frame.bottomMargin
     private val top get() = frame.topMargin
     private fun x(v: Double) = (left + v / endMinute.coerceAtLeast(0.01) * (right - left)).toFloat()
+    private val single = series.size == 1
+    private val only = series.firstOrNull()
     private fun y(v: Double) = (bottom - v / 100 * (bottom - top)).toFloat()
     override fun onDraw(canvas: Canvas) {
         val plot = frame.plot(width, height)
         if (plot.width() <= 0 || plot.height() <= 0) return
-        frame.horizontal(canvas, plot, listOf(0.0, 25.0, 50.0, 75.0, 100.0), ::y) { "${it.toInt()}" }
+        frame.horizontal(canvas, plot, listOf(0.0, 25.0, 50.0, 75.0, 100.0), ::y) { tick ->
+            if (single && only != null) only.format(only.low + (only.high - only.low).coerceAtLeast(if (only.unit == "%") 1.0 else 2.0) * tick / 100) else "${tick.toInt()}"
+        }
         frame.xAxis(canvas, plot, ChartFrame.ticks(0.0, endMinute.coerceAtLeast(1.0)).map { x(it) to "${it.toInt()} min" })
         for (s in series) {
             line.color = s.color
@@ -74,7 +78,7 @@ class MultiProfileChartView(context: Context, private val series: List<ActivityM
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                val minute = ((event.x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f) * endMinute
+                val minute = ((event.x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f).toDouble() * endMinute
                 selectedMinute = minute
                 val values = series.joinToString(" · ") { s ->
                     val nearest = s.points.minByOrNull { abs(it.minute - minute) }?.takeIf { abs(it.minute - minute) <= 0.5 }
