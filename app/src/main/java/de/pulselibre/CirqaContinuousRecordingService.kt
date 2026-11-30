@@ -140,7 +140,7 @@ class CirqaContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         val startAction = intent?.action
-        if (startAction == null) {
+        if (intent == null) {
             requestedActivityWatchOnly = true
             requestedVisibleRealtimeOnly = false
             getSharedPreferences(PREFS, MODE_PRIVATE).edit {
@@ -149,10 +149,11 @@ class CirqaContinuousRecordingService : Service() {
                 putBoolean(KEY_STOP_REQUESTED, false)
             }
         } else {
-            if (startAction != ACTION_START && startAction != ACTION_ACTIVITY_WATCH &&
-                startAction != ACTION_VISIBLE_REALTIME) return START_NOT_STICKY
-            requestedActivityWatchOnly = startAction == ACTION_ACTIVITY_WATCH
-            requestedVisibleRealtimeOnly = startAction == ACTION_VISIBLE_REALTIME
+            val action = startAction ?: return START_NOT_STICKY
+            if (action != ACTION_START && action != ACTION_ACTIVITY_WATCH &&
+                action != ACTION_VISIBLE_REALTIME) return START_NOT_STICKY
+            requestedActivityWatchOnly = action == ACTION_ACTIVITY_WATCH
+            requestedVisibleRealtimeOnly = action == ACTION_VISIBLE_REALTIME
             getSharedPreferences(PREFS, MODE_PRIVATE).edit {
                 putBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
                 putBoolean(KEY_VISIBLE_REALTIME, requestedVisibleRealtimeOnly)
