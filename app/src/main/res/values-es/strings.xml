@@ -1121,6 +1121,7 @@
     <string name="wear_worn">puesta (respiración medida en la muñeca)</string>
     <string name="wear_not_worn">no puesta (la pulsera indica: fuera de la muñeca)</string>
     <string name="wear_offline">desconocido, pulsera no conectada</string>
+    <string name="wear_header_offline">Sin conexión</string>
     <string name="wear_unknown">desconocido, sin señal de uso actual</string>
     <string name="wear_battery_none">sin valor actual</string>
     <string name="wear_battery_value">%1$d %% (medido hace %2$s)</string>

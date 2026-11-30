@@ -279,6 +279,7 @@ class MainActivity : AppCompatActivity() {
      */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        statusButtonRef?.compact = newConfig.screenWidthDp < 420
         if ((newConfig.screenWidthDp < 340) != builtNarrow) recreate()
     }
 
@@ -322,37 +323,37 @@ class MainActivity : AppCompatActivity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             // Extra bottom space shows the mountain ridges of the backdrop (#124).
-            setPadding(dp(20), dp(12), dp(20), dp(46))
-            minimumHeight = dp(170)
+            setPadding(dp(14), dp(6), dp(8), dp(36))
+            minimumHeight = dp(136)
             background = HeaderBackdropDrawable(palette.dark)
         }
         header.addView(android.view.View(this), LinearLayout.LayoutParams(-1, dp(48)))   // room for the pinned title row
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(8))
-            minimumHeight = dp(68)
+            setPadding(dp(14), dp(6), dp(4), dp(4))
+            minimumHeight = dp(58)
         }
         // #801: the mark pulses green while a band activity runs and then opens its controls (device tab)
         val logo = PulseLogoView(this).apply {
             setOnClickListener { if (activityRunning) openRunningActivity() }
             // setOnClickListener makes a view clickable; without a running activity it is decoration (no label, no target)
             isClickable = false; isFocusable = false
-            minimumHeight = dp(48); minimumWidth = dp(48)
+            minimumHeight = dp(36); minimumWidth = dp(36)
         }
         logoRef = logo
-        headerRow.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
-        val headerTitle = text("PulseLibre", 30f, Color.WHITE, true).apply {
-            // #248: bei 320 dp bricht der Titel sonst mitten im Wort um -> einzeilig, Schrift schrumpft bis 18 sp.
+        headerRow.addView(logo, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) })
+        val headerTitle = text("PulseLibre", 24f, Color.WHITE, true).apply {
+            // #248: keep the title on one line even on narrow phones.
             maxLines = 1
-            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 18, 30, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-            setPadding(0, 0, (8 * resources.displayMetrics.density).toInt(), 0)
+            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 14, 24, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            setPadding(0, 0, dp(4), 0)
         }
         headerRow.addView(headerTitle, LinearLayout.LayoutParams(0, -2, 1f))
         // #649: one combined control with three touch areas: band/connection, band battery, settings.
         var wearInputs: WearableStatusReader.Inputs? = null
         val statusButton = WearableStatusControl(this).apply {
-            compact = resources.configuration.screenWidthDp < 412
+            compact = resources.configuration.screenWidthDp < 420
             settingsZone.setOnClickListener {
                 PersonalSettings.show(this@MainActivity) {
                     refreshBodyCardRef?.invoke()
@@ -457,7 +458,7 @@ class MainActivity : AppCompatActivity() {
         val taglineRow = text(getString(R.string.main_tagline), 13f, Color.parseColor("#E9E1F7")).apply {
             contentDescription = getString(R.string.main_tagline)
         }
-        header.addView(taglineRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); marginStart = if (taglineWraps) 0 else dp(60) })
+        header.addView(taglineRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); marginStart = if (taglineWraps) 0 else dp(44) })
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(24))
@@ -483,6 +484,7 @@ class MainActivity : AppCompatActivity() {
             headerRow.elevation = if (t > 0.5f) dp(2).toFloat() else 0f
             val onPage = t > 0.5f && !palette.dark
             headerTitle.setTextColor(if (onPage) palette.ink else Color.WHITE)
+            statusButton.drawing.onPage = onPage
             taglineRow.alpha = (1f - y.toFloat() / dp(36)).coerceIn(0f, 1f)
         }
         scroll.setOnScrollChangeListener { _, _, y, _, _ -> updateTitleBar(y) }
