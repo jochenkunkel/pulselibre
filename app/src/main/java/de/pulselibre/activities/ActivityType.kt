@@ -4,35 +4,45 @@ import android.content.Context
 import de.pulselibre.R
 import de.pulselibre.positiontracking.PositionPoint
 
-/** Activity types the user can pick (#792). Stored by name; never derived from FIT raw values. */
-enum class ActivityType(val label: Int) {
-    UNKNOWN(R.string.act_type_unknown), WALKING(R.string.act_type_walking), RUNNING(R.string.act_type_running),
-    CYCLING(R.string.act_type_cycling), HIKING(R.string.act_type_hiking), SWIMMING(R.string.act_type_swimming),
-    OTHER(R.string.act_type_other)
+/**
+ * The track-based suggestion classes (#792) and – for migration – the former picker values. Since #812 the user picks
+ * from the full FIT sport catalog ([SportCatalog]); [sportId] maps these classes onto it (UNKNOWN has none).
+ */
+enum class ActivityType(val label: Int, val sportId: Int?) {
+    UNKNOWN(R.string.act_type_unknown, null), WALKING(R.string.act_type_walking, 11), RUNNING(R.string.act_type_running, 1),
+    CYCLING(R.string.act_type_cycling, 2), HIKING(R.string.act_type_hiking, 17), SWIMMING(R.string.act_type_swimming, 5),
+    OTHER(R.string.act_type_other, SportCatalog.GENERIC)
 }
 
-/** FIT profile `sport` codes the band writes into its session (#792); unknown or generic codes stay unknown. */
+/**
+ * FIT profile `sport` code the band writes into its session (#792, #812): the code itself is the sport (raw codes outside
+ * the catalog are kept). 0 generic, 10 training (the CIRQA stores its walks as 10/130), 254/255: no specific sport.
+ */
 object FitSportType {
-    fun of(sport: Int?): ActivityType? = when (sport) {
-        1 -> ActivityType.RUNNING
-        2 -> ActivityType.CYCLING
-        5 -> ActivityType.SWIMMING
-        11 -> ActivityType.WALKING
-        17 -> ActivityType.HIKING
-        // 0 generic, 10 training (the CIRQA stores its walks as 10/130): no specific sport – the track decides
-        null, 0, 10, 255 -> null
-        else -> ActivityType.OTHER
+    fun of(sport: Int?): Int? = when (sport) {
+        null, SportCatalog.GENERIC, 10, SportCatalog.ALL, SportCatalog.INVALID -> null
+        else -> sport
     }
 }
 
-/** The user's own classification; it wins over any suggestion and survives restarts and re-imports. */
+/**
+ * The user's own classification; it wins over any suggestion and survives restarts and re-imports. Stored as
+ * "sport:<FIT id>" (#812); values of the former 7-entry picker ("WALKING" …) are read as their sport (lossless migration).
+ */
 object ActivityTypeStore {
     private const val PREFS = "activity_types"
-    fun get(c: Context, key: String): ActivityType? =
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null)?.let { n -> ActivityType.entries.firstOrNull { it.name == n } }
-    fun set(c: Context, key: String, type: ActivityType) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, type.name).apply()
+    fun get(c: Context, key: String): Int? = parse(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null))
+    internal fun parse(v: String?): Int? = when {
+        v == null -> null
+        v.startsWith("sport:") -> v.removePrefix("sport:").toIntOrNull()
+        else -> ActivityType.entries.firstOrNull { it.name == v }?.sportId
     }
+    fun set(c: Context, key: String, sportId: Int) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, "sport:$sportId").apply()
+    }
+    /** All stored choices, for "frequently used" (#812). */
+    fun all(c: Context): Map<String, Int> =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.mapNotNull { (k, v) -> parse(v as? String)?.let { k to it } }.toMap()
     fun remove(c: Context, vararg keys: String) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply { keys.forEach { remove(it) } }.apply()
     }

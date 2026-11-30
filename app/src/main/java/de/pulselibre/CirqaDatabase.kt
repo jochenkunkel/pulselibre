@@ -1245,9 +1245,12 @@ class CirqaDatabase(private val contextRef: Context) :
                     it.timestampEpochMillis != null
             },
             deviceKey = deviceKey,
-            decodedFields = decoded.decodedFields
+            decodedFields = if (storeFitParserFields) decoded.decodedFields else emptyList()
         )
     }
+
+    /** #812: the app sets this from the owner's choice before maintenance imports (default: store, for tools/tests). */
+    var storeFitParserFields: Boolean = true
 
     /**
      * Recovers FITs from immutable `downloaded_files` originals. Stale active
