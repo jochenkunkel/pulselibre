@@ -28,4 +28,8 @@ object BackgroundActivityDetection {
         appVisible || backgroundDetection -> Mode.ACTIVITY_WATCH
         else -> Mode.STOPPED
     }
+
+    fun shouldResumeWatcher(backgroundDetection: Boolean, serviceWasRunning: Boolean,
+                            stopWasRequested: Boolean): Boolean =
+        backgroundDetection && serviceWasRunning && !stopWasRequested
 }

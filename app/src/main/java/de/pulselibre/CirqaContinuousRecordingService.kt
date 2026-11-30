@@ -106,11 +106,25 @@ class CirqaContinuousRecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            val watchAgain = BackgroundActivityDetection.shouldResumeWatcher(
+                backgroundDetection = BackgroundActivityDetection.isEnabled(this),
+                serviceWasRunning = prefs.getBoolean(KEY_RUNNING, false),
+                stopWasRequested = prefs.getBoolean(KEY_STOP_REQUESTED, false)
+            )
+            if (!watchAgain) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            requestedActivityWatchOnly = true
+            requestedVisibleRealtimeOnly = false
+        }
         if (intent?.action == ACTION_END_ACTIVITY) {
             // #791: user-confirmed end over the live channel; the answer arrives as band states (onBandActivity)
             val ok = (probe as? CirqaMlHandshakeProbe)?.requestEndActivity() == true
             write("end_activity_request", mapOf("sent" to ok))
-            return START_NOT_STICKY
+            return startPolicy()
         }
         if (intent?.action == ACTION_STOP) {
             restartAfterStop = false
@@ -125,14 +139,25 @@ class CirqaContinuousRecordingService : Service() {
             stopCollection("user_stop")
             return START_NOT_STICKY
         }
-        if (intent?.action != ACTION_START && intent?.action != ACTION_ACTIVITY_WATCH &&
-            intent?.action != ACTION_VISIBLE_REALTIME) return START_NOT_STICKY
-        requestedActivityWatchOnly = intent.action == ACTION_ACTIVITY_WATCH
-        requestedVisibleRealtimeOnly = intent.action == ACTION_VISIBLE_REALTIME
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit {
-            putBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
-            putBoolean(KEY_VISIBLE_REALTIME, requestedVisibleRealtimeOnly)
-            putBoolean(KEY_STOP_REQUESTED, false)
+        val startAction = intent?.action
+        if (startAction == null) {
+            requestedActivityWatchOnly = true
+            requestedVisibleRealtimeOnly = false
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit {
+                putBoolean(KEY_ACTIVITY_WATCH, true)
+                putBoolean(KEY_VISIBLE_REALTIME, false)
+                putBoolean(KEY_STOP_REQUESTED, false)
+            }
+        } else {
+            if (startAction != ACTION_START && startAction != ACTION_ACTIVITY_WATCH &&
+                startAction != ACTION_VISIBLE_REALTIME) return START_NOT_STICKY
+            requestedActivityWatchOnly = startAction == ACTION_ACTIVITY_WATCH
+            requestedVisibleRealtimeOnly = startAction == ACTION_VISIBLE_REALTIME
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit {
+                putBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
+                putBoolean(KEY_VISIBLE_REALTIME, requestedVisibleRealtimeOnly)
+                putBoolean(KEY_STOP_REQUESTED, false)
+            }
         }
         // Android requires startForeground() after every startForegroundService(), also when this START is a
         // duplicate or arrives while a stop is still draining (S10 28.11.2026: crash after a sync restarted the
@@ -154,15 +179,18 @@ class CirqaContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         if (running && activityWatchOnly == requestedActivityWatchOnly &&
-            visibleRealtimeOnly == requestedVisibleRealtimeOnly) return START_NOT_STICKY
+            visibleRealtimeOnly == requestedVisibleRealtimeOnly) return startPolicy()
         if (running) {
             restartAfterStop = true
             stopCollection("mode_change")
-            return START_NOT_STICKY
+            return startPolicy()
         }
-        if (stopPending) { restartAfterStop = true; return START_NOT_STICKY }
+        if (stopPending) { restartAfterStop = true; return startPolicy() }
         return startCollection()
     }
+
+    private fun startPolicy(): Int =
+        if (requestedActivityWatchOnly || requestedVisibleRealtimeOnly) START_STICKY else START_NOT_STICKY
 
     private fun startCollection(): Int {
         val bluetooth = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -186,7 +214,7 @@ class CirqaContinuousRecordingService : Service() {
         if (!activityWatchOnly && !visibleRealtimeOnly) write("session_start", mapOf("mode" to "continuous_notifications"), stopOnFailure = true)
         else updateNotification(getString(if (activityWatchOnly) R.string.svc_activity_watch else R.string.svc_realtime_visible))
         sample()
-        return START_NOT_STICKY
+        return startPolicy()
     }
 
     /** Main-thread receiver (system broadcast, never exported) so state stays confined like every other callback. */

@@ -34,6 +34,13 @@ class BackgroundActivityDetectionTest {
         )
     }
 
+    @Test fun systemRestartRestoresConfiguredWatcherWithoutResumingFullRecording() {
+        assertTrue(BackgroundActivityDetection.shouldResumeWatcher(true, true, false))
+        assertEquals(false, BackgroundActivityDetection.shouldResumeWatcher(false, true, false))
+        assertEquals(false, BackgroundActivityDetection.shouldResumeWatcher(true, false, false))
+        assertEquals(false, BackgroundActivityDetection.shouldResumeWatcher(true, true, true))
+    }
+
     @Test fun visibleRealtimeServicesMatchConnectAnalysis() {
         assertEquals(listOf(6, 7, 29, 10, 8, 21, 20, 22), GarminRealtime.CONNECT_VISIBLE_SERVICES)
     }
