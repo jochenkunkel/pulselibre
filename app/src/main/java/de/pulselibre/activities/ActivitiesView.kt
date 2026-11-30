@@ -75,16 +75,51 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             list.addView(TextView(context).apply { text = context.getString(R.string.act_empty); textSize = 14f; setTextColor(palette.muted) })
             return
         }
-        items.forEach { list.addView(card(it), LayoutParams(-1, -2).apply { bottomMargin = dp(10) }) }
+        lastItems = items
+        // #812 5.1: ISO calendar weeks (Monday–Sunday, local start time), newest first; the current week is open, older
+        // weeks are closed; each week and each activity folds on its own, and the user's choice survives a refresh
+        val zone = ZoneId.systemDefault()
+        val wf = java.time.temporal.WeekFields.ISO
+        fun weekKey(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().let { it.get(wf.weekBasedYear()) * 100 + it.get(wf.weekOfWeekBasedYear()) }
+        val currentWeek = weekKey(System.currentTimeMillis())
+        items.sortedByDescending { it.entry.startMs }.groupBy { weekKey(it.entry.startMs) }.forEach { (week, inWeek) ->
+            val monday = Instant.ofEpochMilli(inWeek.first().entry.startMs).atZone(zone).toLocalDate().with(java.time.DayOfWeek.MONDAY)
+            val open = weekOpen[week] ?: (week == currentWeek)
+            val body = LinearLayout(context).apply { orientation = VERTICAL; visibility = if (open) VISIBLE else GONE }
+            val fmt = DateTimeFormatter.ofPattern("dd.MM.")
+            val title = context.getString(R.string.act_week_header, week % 100, monday.format(fmt), monday.plusDays(6).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
+                context.resources.getQuantityString(R.plurals.act_week_count, inWeek.size, inWeek.size))
+            val head = TextView(context).apply {
+                text = (if (open) "−  " else "+  ") + title; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink)
+                minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; tag = "activity_week_$week"
+                setOnClickListener {
+                    val nowOpen = body.visibility != VISIBLE
+                    weekOpen[week] = nowOpen
+                    body.visibility = if (nowOpen) VISIBLE else GONE
+                    text = (if (nowOpen) "−  " else "+  ") + title
+                    if (nowOpen && body.childCount == 0) inWeek.forEach { body.addView(card(it), LayoutParams(-1, -2).apply { bottomMargin = dp(10) }) }
+                    if (!nowOpen) { inWeek.forEach { maps.remove(it.entry.key)?.release() }; body.removeAllViews() }
+                }
+            }
+            list.addView(head)
+            list.addView(body)
+            // closed weeks build their rows only when opened (no maps or thumbnails for hidden weeks)
+            if (open) inWeek.forEach { body.addView(card(it), LayoutParams(-1, -2).apply { bottomMargin = dp(10) }) }
+        }
     }
 
+    private var lastItems: List<Loaded> = emptyList()
+    private val weekOpen = mutableMapOf<Int, Boolean>()
+
+    /** Effective sport (#812 5.4): manual choice > explicit FIT sport of the band > none (the suggestion is shown apart). */
+    private fun sportOf(item: Loaded): Int? = manualType(item.entry) ?: FitSportType.of(item.entry.band?.sport)
+
     private fun typeText(item: Loaded): String {
-        val manual = manualType(item.entry)
-        val band = FitSportType.of(item.entry.band?.sport)
+        val sport = sportOf(item)
+        val suggested = item.suggestion?.sportId
         return when {
-            manual != null -> context.getString(manual.label)
-            band != null -> context.getString(band.label)
-            item.suggestion != null -> context.getString(R.string.act_suggested, context.getString(item.suggestion.label))
+            sport != null -> SportCatalog.label(context, sport)
+            suggested != null -> context.getString(R.string.act_suggested, SportCatalog.label(context, suggested))
             else -> context.getString(R.string.act_type_unknown)
         }
     }
@@ -127,7 +162,14 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         if (e.key in expanded) fillDetails(details, item, summary)
         // #792: share and delete sit in the row itself, visible collapsed and expanded
         val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        // #812 5.2: sport icon on the left, also when folded (tinted; mint in the dark design)
+        row.addView(android.widget.ImageView(context).apply {
+            setImageResource(SportCatalog.icon(sportOf(item) ?: item.suggestion?.sportId)); setColorFilter(iconTint)
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; tag = "activity_icon_${e.key}"
+        }, LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) })
         row.addView(header, LayoutParams(0, -2, 1f))
+        // #812 5.5: route miniature (no map, offline) – left out without a usable GPS track
+        TrackThumbView(context, item.points, iconTint).takeIf { it.usable }?.let { row.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
         val saved = ActivitySavedStore.isSaved(context, e.key)
         row.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
             context.getString(if (saved) R.string.act_unsave else R.string.act_save), palette.indicator) { toggleSaved(item, summary, durationS) }
@@ -238,21 +280,59 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         body.addView(TextView(context).apply { text = context.getString(R.string.prof_elev_note); textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(4), 0, 0) })
     }
 
+    private val iconTint get() = if (palette.dark) 0xFF65F5AC.toInt() else palette.accent
     private val paceColor get() = if (palette.dark) 0xFFFFA040.toInt() else 0xFFE67300.toInt()
     private val elevColor get() = if (palette.dark) 0xFF52DD7A.toInt() else 0xFF1E9E48.toInt()
     private val elevUp get() = if (palette.dark) 0xFFFF6B6B.toInt() else 0xFFC62828.toInt()
     private val elevDown get() = elevColor
 
+    /**
+     * #812 5.4: sport picker – "Automatisch vorgeschlagen" (only with evidence, here the track suggestion), "Häufig
+     * verwendet" (the five most frequent effective sports of the user's activities; ties alphabetical), then the full
+     * alphabetical list in the app language with icons and search. The learning recognizer is not active (own ticket).
+     */
     private fun pickType(item: Loaded) {
-        val types = ActivityType.entries
-        val current = manualType(item.entry) ?: FitSportType.of(item.entry.band?.sport) ?: item.suggestion ?: ActivityType.UNKNOWN
-        AlertDialog.Builder(context)
-            .setTitle(R.string.act_change_type)
-            .setSingleChoiceItems(types.map { context.getString(it.label) }.toTypedArray(), types.indexOf(current)) { d, which ->
-                ActivityTypeStore.set(context, item.entry.key, types[which]); d.dismiss(); refresh()
+        val collator = java.text.Collator.getInstance(context.resources.configuration.locales[0])
+        val suggested = listOfNotNull(item.suggestion?.sportId).filter { SportCatalog.of(it)?.selectable == true }
+        val frequent = lastItems.mapNotNull { sportOf(it) }.filter { SportCatalog.of(it)?.selectable == true }
+            .groupingBy { it }.eachCount().entries
+            .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenComparator { a, b -> collator.compare(SportCatalog.label(context, a.key), SportCatalog.label(context, b.key)) })
+            .take(5).map { it.key }
+        val all = SportCatalog.selectable(context)
+        lateinit var dialog: AlertDialog
+        val content = LinearLayout(context).apply { orientation = VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(4)) }
+        val search = android.widget.EditText(context).apply { hint = context.getString(R.string.act_sport_search); setSingleLine(true); minHeight = dp(48); tag = "sport_search" }
+        val listBox = LinearLayout(context).apply { orientation = VERTICAL }
+        fun option(id: Int) = LinearLayout(context).apply {
+            orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; minimumHeight = dp(48); isClickable = true; isFocusable = true
+            tag = "sport_option_$id"
+            addView(android.widget.ImageView(context).apply { setImageResource(SportCatalog.icon(id)); setColorFilter(iconTint) }, LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(12) })
+            addView(TextView(context).apply { text = SportCatalog.label(context, id); textSize = 15f; setTextColor(palette.ink) }, LayoutParams(0, -2, 1f))
+            setOnClickListener { ActivityTypeStore.set(context, item.entry.key, id); dialog.dismiss(); refresh() }
+        }
+        fun section(title: Int) = TextView(context).apply { text = context.getString(title); textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(palette.muted); setPadding(0, dp(10), 0, dp(2)) }
+        fun fill(query: String) {
+            listBox.removeAllViews()
+            val q = query.trim().lowercase(context.resources.configuration.locales[0])
+            if (q.isEmpty()) {
+                if (suggested.isNotEmpty()) { listBox.addView(section(R.string.act_sport_suggested)); suggested.forEach { listBox.addView(option(it)) } }
+                if (frequent.isNotEmpty()) { listBox.addView(section(R.string.act_sport_frequent)); frequent.forEach { listBox.addView(option(it)) } }
+                listBox.addView(section(R.string.act_sport_all))
             }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
+            all.filter { q.isEmpty() || context.getString(it.label).lowercase(context.resources.configuration.locales[0]).contains(q) }
+                .forEach { listBox.addView(option(it.id)) }
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString().orEmpty())
+        })
+        fill("")
+        content.addView(search); content.addView(listBox)
+        dialog = AlertDialog.Builder(context).setTitle(R.string.act_change_type)
+            .setView(android.widget.ScrollView(context).apply { addView(content) })
+            .setNegativeButton(R.string.action_cancel, null).create()
+        dialog.show()
     }
 
     /** Standard Material symbols (share, delete); the label is the accessibility text and the long-press tooltip. */
@@ -311,7 +391,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             android.widget.Toast.makeText(context, R.string.act_unsaved_toast, android.widget.Toast.LENGTH_SHORT).show()
         } else {
             val json = org.json.JSONObject().put("startMs", e.startMs).put("endMs", e.endMs ?: org.json.JSONObject.NULL)
-                .put("type", (manualType(e) ?: FitSportType.of(e.band?.sport) ?: item.suggestion ?: ActivityType.UNKNOWN).name)
+                .put("sport", sportOf(item) ?: item.suggestion?.sportId ?: org.json.JSONObject.NULL)
                 .put("durationS", durationS ?: org.json.JSONObject.NULL)
                 .put("distanceM", summary?.distanceMeters ?: org.json.JSONObject.NULL)
                 .put("avgSpeedMps", summary?.averageSpeedMps ?: org.json.JSONObject.NULL)
@@ -364,7 +444,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
      * #803/10: a type chosen while the entry was a phone track ("gps:<start>") stays visible after the band session is
      * imported and the entry becomes "band:<start>". A choice made on the merged entry wins; nothing is overwritten.
      */
-    private fun manualType(e: ActivityEntry): ActivityType? =
+    private fun manualType(e: ActivityEntry): Int? =
         ActivityTypeStore.get(context, e.key) ?: e.track?.let { ActivityTypeStore.get(context, "gps:${it.startMs}") }
 
     private fun duration(seconds: Long): String =

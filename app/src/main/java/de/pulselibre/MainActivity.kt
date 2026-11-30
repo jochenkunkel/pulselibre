@@ -26,6 +26,8 @@ class MainActivity : AppCompatActivity() {
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
         /** #791: one download this long after an activity ended; the band releases the file only then. */
         const val AFTER_ACTIVITY_DOWNLOAD_MS = 3 * 60_000L
+        /** #801: device-status probe interval while the band lies off the wrist (charging state). */
+        const val OFF_WRIST_PROBE_MS = 5 * 60_000L
         const val RECORDING_SETTLE_MS = 1_500L
     }
     /** One long-lived helper for the 1-second change poll instead of opening/closing the database every second (#114). */
@@ -163,11 +165,13 @@ class MainActivity : AppCompatActivity() {
             try {
                 val fitRoot = java.io.File(applicationContext.filesDir, "verified_fit")
                 CirqaDatabase(applicationContext).use { database ->
+                    val storeFields = FitStorageSettings.keepFields(applicationContext) // #812
+                    database.storeFitParserFields = storeFields
                     database.archiveExistingDownloads()
                     database.recoverArchivedFitSources(fitRoot) {
                         Thread.currentThread().isInterrupted
                     }
-                    CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase).run {
+                    CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase, storeFields = storeFields).run {
                         Thread.currentThread().isInterrupted
                     }
                     // #144: superseded decoder generations go after every backfill/redecode; compact only when the
@@ -832,8 +836,7 @@ class MainActivity : AppCompatActivity() {
         deviceView(deviceOverview, 8)
         deviceOverviewRef = deviceOverview
         // #204 phase B: discreet hint for not-yet-decoded FIT fields (only when the stored inventory has entries).
-        val unknownFieldsView = UnknownFieldsView(this)
-        deviceView(unknownFieldsView, 0)
+        val unknownFieldsView = UnknownFieldsView(this) // #812: shown inside "Historische Gerätedaten" (added below)
         fun refreshUnknownFields() {
             Thread {
                 val summary = try {
@@ -852,6 +855,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.main_hist_info),
             13f, muted
         ), 4)
+        deviceView(unknownFieldsView, 0)
         deviceView(actionButton(getString(R.string.main_hist_button), true, PlIcon.HISTORY) {
             if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) {
                 historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
@@ -1053,6 +1057,10 @@ class MainActivity : AppCompatActivity() {
         deviceView(actionButton(getString(R.string.dev_group_data_open), true, PlIcon.DATA) {
             startActivity(Intent(this, ExportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }, 12)
+        // #812: own sub-section "Positionsspur" – export a stored track on request (same GeoJSON as before, nothing new stored)
+        deviceView(text(getString(R.string.pos_heading), 15f, ink, true), 2)
+        deviceView(text(getString(R.string.dev_data_track_info), 13f, muted), 4)
+        deviceView(actionButton(getString(R.string.pos_export), false, null) { pickTrackForExport() }.apply { tag = "data_track_export" }, 12)
         endDeviceGroup()
         var shownRecorderRunning: Boolean? = null
         recorderRefresh = refresh@{
@@ -1135,6 +1143,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Opt-in from the settings: start the recording service on a fresh launch if everything is already in place. */
+    private var lastOffWristProbeAt = 0L
     private var lastClearWear: WearState? = null
     private var lastClearWearAt = 0L
 
@@ -1143,6 +1152,14 @@ class MainActivity : AppCompatActivity() {
         val pulseFresh = inputs?.lastPulseMs?.let { now - it in 0..WearableStatus.PULSE_FRESH_MS } == true
         val raw = WearableStatus.state(online, inputs?.respiration, now, noPulseNow(inputs, now), pulseFresh)
         if (raw == WearState.WORN || raw == WearState.NOT_WORN) { lastClearWear = raw; lastClearWearAt = now }
+        // #801 (owner 30.11.): an off-wrist band is often on the charger – ask for the device status (battery level and
+        // charging state) when it is laid down and every 5 min while it stays off; the probe only runs while the
+        // Bluetooth session is free, so the live recording is never disturbed.
+        if (raw == WearState.NOT_WORN && now - lastOffWristProbeAt >= OFF_WRIST_PROBE_MS) {
+            lastOffWristProbeAt = now
+            lastDeviceMetadataVisitAt = 0L
+            runOnUiThread { maybeProbeDeviceMetadata() }
+        }
         return WearableStatus.stable(raw, lastClearWear, lastClearWearAt, now)
     }
 
@@ -1349,17 +1366,8 @@ class MainActivity : AppCompatActivity() {
      * whether the recording was paused.
      */
     /** #788: position track of the activity running on the band (own location service, export as GeoJSON). */
-    private fun addPositionTrackSection(
-        deviceView: (android.view.View, Int) -> Unit,
-        label: (String, Float, Int, Boolean) -> TextView,
-        actionButton: (String, Boolean, PlIcon?, () -> Unit) -> android.view.View
-    ) {
-        val palette = AppPalette.of(this)
-        val heading = label(getString(R.string.pos_heading), 17f, palette.ink, true)
-        // #792: the group header carries the title; the label stays only for visibility bookkeeping
-        val state = label("", 13f, palette.ink, true)
-        deviceView(state, 4)
-        val export = actionButton(getString(R.string.pos_export), false, null) {
+    /** One GeoJSON per band activity: pick the activity by its start/end time (#788; #812 also from "Daten, Sicherung und Export"). */
+    private fun pickTrackForExport() {
             // one GeoJSON per band activity: pick the activity by its start/end time
             val tracks = try {
                 de.pulselibre.positiontracking.PositionTrackStore(this).use { st ->
@@ -1387,7 +1395,19 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton(R.string.action_cancel, null)
                     .show()
             }
-        }
+    }
+
+    private fun addPositionTrackSection(
+        deviceView: (android.view.View, Int) -> Unit,
+        label: (String, Float, Int, Boolean) -> TextView,
+        actionButton: (String, Boolean, PlIcon?, () -> Unit) -> android.view.View
+    ) {
+        val palette = AppPalette.of(this)
+        val heading = label(getString(R.string.pos_heading), 17f, palette.ink, true)
+        // #792: the group header carries the title; the label stays only for visibility bookkeeping
+        val state = label("", 13f, palette.ink, true)
+        deviceView(state, 4)
+        val export = actionButton(getString(R.string.pos_export), false, null) { pickTrackForExport() }
         deviceView(export, 12)
         refreshPositionTrack = {
             val enabled = de.pulselibre.positiontracking.PositionTracking.isEnabled(this)

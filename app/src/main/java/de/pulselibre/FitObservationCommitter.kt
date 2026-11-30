@@ -431,7 +431,9 @@ internal object FitObservationCommitter {
             fieldsDiscarded = fieldRows.isNotEmpty() && row.getLong(5) == 0L &&
                 row.getString(3) == FitDecoderGeneration.outputDigest(generationRows) &&
                 row.getLong(4) == generationRows.size.toLong()
-            check(fieldsDiscarded || (row.getString(3) == outputDigest && row.getLong(4) == generationRows.size.toLong() &&
+            // #812: an import without parser fields (owner setting) meets a generation that stored them earlier – keep them
+            val storedFieldsKept = fieldRows.isEmpty() && row.getLong(5) > 0 && row.getLong(4) == generationRows.size.toLong()
+            check(fieldsDiscarded || storedFieldsKept || (row.getString(3) == outputDigest && row.getLong(4) == generationRows.size.toLong() &&
                 row.getLong(5) == fieldRows.size.toLong())) {
                 "FIT decoder output conflicts with immutable generation identity"
             }
@@ -524,7 +526,7 @@ internal object FitObservationCommitter {
             "SELECT COUNT(*) FROM fit_generation_fields WHERE generation_id = ?",
             arrayOf(generationId)
         ).use { row ->
-            check(row.moveToFirst() && row.getLong(0) == (if (fieldsDiscarded) 0L else fieldRows.size.toLong())) {
+            check(row.moveToFirst() && (row.getLong(0) == (if (fieldsDiscarded) 0L else fieldRows.size.toLong()) || fieldRows.isEmpty())) {
                 "FIT raw field generation is incomplete"
             }
         }
