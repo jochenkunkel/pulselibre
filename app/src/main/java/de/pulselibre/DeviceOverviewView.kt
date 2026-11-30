@@ -46,7 +46,7 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         if (!inner) box.addView(View(context).apply { setBackgroundColor(palette.track) }, LayoutParams(-1, dp(1)))
         val body = LinearLayout(context).apply { orientation = VERTICAL }
         val open = foldPrefs.getBoolean(key, openByDefault)
-        val head = label((if (open) "−  " else "+  ") + title, if (inner) 13f else 14f, if (inner) palette.accent else palette.ink, true).apply {
+        val head = label((if (open) "−  " else "+  ") + title, if (inner) 13f else 16f, if (inner) palette.accent else palette.ink, true).apply {
             minHeight = dp(48); gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; tag = "device_fold_$key"
             contentDescription = title
             androidx.core.view.ViewCompat.setStateDescription(this, context.getString(if (open) R.string.dev_group_open else R.string.dev_group_closed))
@@ -60,7 +60,7 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
             foldPrefs.edit().putBoolean(key, nowOpen).apply()
         }
         box.addView(head); box.addView(body)
-        parent.addView(box, LayoutParams(-1, -2).apply { bottomMargin = dp(if (inner) 0 else 12); if (inner) topMargin = dp(8) })
+        parent.addView(box, LayoutParams(-1, -2).apply { if (inner) topMargin = dp(8) })
         return body
     }
 
