@@ -21,7 +21,7 @@ Alle Hinweise beschreiben das tatsächliche Verhalten der aktuellen App. Wo etwa
 - Für Trends braucht es genug Tage mit Daten (7 T mindestens 4, 28 T mindestens 14, 90 T mindestens 45). Bis dahin zeigt die App nur die Tageswerte und einen Hinweis, keinen Vergleich. Unter **Datenabdeckung** steht, wie viele Tage fehlen.
 
 ## Warum gibt es keinen Schlaf-Score, keine Schlafphasen, keine HRV?
-- Diese Werte sind aus den bisher gelesenen Gerätedaten **nicht belegt**. PulsLibre schätzt sie nicht und ahmt keine proprietären Scores nach. Die Module stehen in **Analysen** als „Noch nicht verfügbar“ mit Begründung.
+- Diese Werte sind aus den bisher gelesenen Gerätedaten **nicht belegt**. PulseLibre schätzt sie nicht und ahmt keine proprietären Scores nach. Die Module stehen in **Analysen** als „Noch nicht verfügbar“ mit Begründung.
 
 ## Kalorien, Stress, Intensitätsminuten oder Body Battery wirken seltsam
 - Diese Gerätewerte werden angezeigt, wenn das Band sie sendet; **Einheiten und Messbedingungen sind nicht geprüft**. Sie gelten nicht als gesicherte Messung.
@@ -36,7 +36,7 @@ Alle Hinweise beschreiben das tatsächliche Verhalten der aktuellen App. Wo etwa
 - Dauerhafte Aufzeichnung kostet Strom auf Telefon und Band. Eine belastbare Messung dazu steht noch aus (Ticket #235); bis dahin gibt es keine Zahlen.
 
 ## Weiter Hilfe
-- Fehler melden oder nachlesen: [GitHub-Issues des Projekts](https://github.com/jochenkunkel/pulslibre/issues). Bitte **keine** privaten Gesundheitsdaten, Screenshots mit echten Werten oder Gerätekennungen anhängen.
+- Fehler melden oder nachlesen: [GitHub-Issues des Projekts](https://github.com/jochenkunkel/pulselibre/issues). Bitte **keine** privaten Gesundheitsdaten, Screenshots mit echten Werten oder Gerätekennungen anhängen.
 
 ## Ältere App-Version über eine neuere installiert – die App startet nicht
-PulsLibre unterstützt **kein Downgrade** der lokalen Datenbank: Ein älterer Build kann ein neueres Datenbankformat nicht öffnen. Deine Daten bleiben dabei unverändert erhalten. Installiere wieder die neuere (oder die zuletzt benutzte) Version; vor jedem Versions-Wechsel nach unten solltest du eine Datenbanksicherung anlegen (Daten → Sicherung).
+PulseLibre unterstützt **kein Downgrade** der lokalen Datenbank: Ein älterer Build kann ein neueres Datenbankformat nicht öffnen. Deine Daten bleiben dabei unverändert erhalten. Installiere wieder die neuere (oder die zuletzt benutzte) Version; vor jedem Versions-Wechsel nach unten solltest du eine Datenbanksicherung anlegen (Daten → Sicherung).

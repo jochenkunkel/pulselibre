@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthetic PulsLibre backup (format v13) for testing the long-term compaction (#810).
+"""Synthetic PulseLibre backup (format v13) for testing the long-term compaction (#810).
 
 Purely synthetic: device "synthetic-test", values from simple formulas, no real person, no device ids.
 
@@ -162,7 +162,7 @@ def main():
     for name, content in data.items():
         records = content.count(b"\n")
         entries[name] = {"records": records, "bytes": len(content), "sha256": hashlib.sha256(content).hexdigest()}
-    manifest = {"format": "de.pulselibre.local-database-backup", "version": 13, "app_id": "de.pulslibre",
+    manifest = {"format": "de.pulselibre.local-database-backup", "version": 13, "app_id": "de.pulselibre",
                 "created_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                 "encryption": "none", "entries": entries}
     with zipfile.ZipFile(a.out, "w", zipfile.ZIP_DEFLATED) as z:

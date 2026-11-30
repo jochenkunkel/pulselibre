@@ -42,7 +42,7 @@
     <string name="other_note">Note (local only)</string>
     <string name="recording_heading">Recording</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="recording_info">When enabled, PulsLibre starts the recording service automatically when the app is opened and connects to the CIRQA band. This only happens if Bluetooth is already on and the permissions have already been granted; PulsLibre never turns Bluetooth on by itself. Default: off. Recordings that are already running are not started twice. You can still stop them in the app or from the notification.</string>
+    <string name="recording_info">When enabled, PulseLibre starts the recording service automatically when the app is opened and connects to the CIRQA band. This only happens if Bluetooth is already on and the permissions have already been granted; PulseLibre never turns Bluetooth on by itself. Default: off. Recordings that are already running are not started twice. You can still stop them in the app or from the notification.</string>
     <string name="recording_autostart">Start live recording when the app opens</string>
     <string name="recording_autostart_cd">Start recording automatically at app start, on or off</string>
     <string name="appearance_heading">Appearance</string>
@@ -145,7 +145,7 @@
     <string name="main_hist_button">Download history</string>
     <string name="main_hist_confirm_title">Download CIRQA history?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_hist_confirm_message">PulsLibre now connects to the paired CIRQA and requests the available file list including continuations and file pulls. The sync request may cause the device to mark data as transferred. PulsLibre sends no delete, archive or reset commands. With “Release downloaded files on the band” switched on (default), PulsLibre marks every safely stored file on the band as transferred, as other sync apps do. Files are stored privately within the displayed safety limits; FIT files are imported after a CRC check. A run can end incomplete because of safety limits or a lost connection; the status then shows this. The device’s complete history is only proven after confirmed list pagination.</string>
+    <string name="main_hist_confirm_message">PulseLibre now connects to the paired CIRQA and requests the available file list including continuations and file pulls. The sync request may cause the device to mark data as transferred. PulseLibre sends no delete, archive or reset commands. With “Release downloaded files on the band” switched on (default), PulseLibre marks every safely stored file on the band as transferred, as other sync apps do. Files are stored privately within the displayed safety limits; FIT files are imported after a CRC check. A run can end incomplete because of safety limits or a lost connection; the status then shows this. The device’s complete history is only proven after confirmed list pagination.</string>
     <string name="main_hist_confirm_ok">Download</string>
     <string name="main_hist_running">Historical download running …</string>
     <string name="main_rec_off">Recording off</string>
@@ -158,7 +158,7 @@
     <string name="main_rec_start_failed">Start failed. Check Bluetooth and Android permissions.</string>
     <string name="main_rec_confirm_title">Start CIRQA collection</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_rec_confirm_message">PulsLibre actively connects to the CIRQA band via Bluetooth and receives the available real-time measurements over an ongoing connection. If the connection drops, the app tries to reconnect. The measurements are stored locally on this device. No historical FIT data is loaded. Android meanwhile shows a permanent notification with a stop button (Android 13+: notifications must be allowed); the system can still end the service. Other apps can affect the Bluetooth connection. Start now?</string>
+    <string name="main_rec_confirm_message">PulseLibre actively connects to the CIRQA band via Bluetooth and receives the available real-time measurements over an ongoing connection. If the connection drops, the app tries to reconnect. The measurements are stored locally on this device. No historical FIT data is loaded. Android meanwhile shows a permanent notification with a stop button (Android 13+: notifications must be allowed); the system can still end the service. Other apps can affect the Bluetooth connection. Start now?</string>
     <string name="main_rec_autostart_failed">Automatic start of recording not possible – please start manually.</string>
     <string name="main_bt_permission_needed">Bluetooth connection permission required for the historical sync.</string>
     <string name="main_auto_sync_running">Automatic historical sync running …</string>
@@ -602,7 +602,7 @@
     <string name="ex_csv_failed">Export failed. Please check the storage location and try again; a created target file may be incomplete and should be deleted.</string>
     <string name="ex_back">Back</string>
     <string name="ex_title">Data</string>
-    <string name="ex_icon_cd">PulsLibre broken-arm symbol</string>
+    <string name="ex_icon_cd">PulseLibre broken-arm symbol</string>
     <string name="ex_subtitle">Export · Backup · Restore · local and offline</string>
     <string name="ex_period">Period</string>
     <string name="ex_from">From</string>
@@ -771,7 +771,7 @@
     <string name="unk_explanation">Not yet decoded by the app. These are not measurements and not a diagnosis.</string>
     <string name="unk_hint_cd">%1$s. %2$s Tap for details.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="unk_intro">Unknown means: not decoded. These entries are neither measurements nor diagnoses; they only show which fields the band’s files contain that PulsLibre does not yet understand.</string>
+    <string name="unk_intro">Unknown means: not decoded. These entries are neither measurements nor diagnoses; they only show which fields the band’s files contain that PulseLibre does not yet understand.</string>
     <string name="unk_title_std">FIT message %1$d · field %2$d</string>
     <string name="unk_title_dev">FIT message %1$d · developer field %2$d</string>
     <string name="unk_base_unknown">unknown</string>
@@ -887,7 +887,7 @@
     <string name="dd_scale">Scale · %1$s–%2$s %3$s</string>
     <!-- Dienst-Benachrichtigung (#365) -->
     <string name="svc_channel">CIRQA · Continuous recording</string>
-    <string name="svc_title">PulsLibre · Continuous recording</string>
+    <string name="svc_title">PulseLibre · Continuous recording</string>
     <string name="svc_collecting">Collecting locally · no readings yet</string>
     <string name="svc_bt_off">Bluetooth is off – please turn it on</string>
     <string name="svc_received">Local: %1$d readings · CIRQA data received</string>
@@ -916,13 +916,13 @@
     <string name="bmi_info_body">BMI = weight (kg) / height (m)². It is a screening indicator, not a diagnosis.\n\nClassification for adults aged 20 and over according to the WHO (same limits for women and men):\nbelow 18.5 underweight · 18.5–24.9 normal weight · 25–29.9 pre-obesity · 30–34.9 obesity class I · 35–39.9 class II · 40 and above class III.\n\nLimits: muscle mass, build, pregnancy and age affect how meaningful the value is. For people under 20 there is no classification here (BMI-for-age references are not implemented). No special limits are applied for older adults.</string>
     <string name="bmi_info_note">Note: %1$s</string>
     <string name="main_bt_off_title">Bluetooth is off</string>
-    <string name="main_bt_off_msg">Bluetooth is off. Please turn on Bluetooth so PulsLibre can receive CIRQA measurements.</string>
+    <string name="main_bt_off_msg">Bluetooth is off. Please turn on Bluetooth so PulseLibre can receive CIRQA measurements.</string>
     <string name="main_later">Later</string>
     <string name="main_bt_enable">Turn on Bluetooth</string>
     <string name="main_bt_enable_toast">Please turn on Bluetooth in the Android settings.</string>
     <string name="main_perm_needed">Bluetooth permission needed: allow nearby devices in the Android prompt</string>
     <string name="main_perm_granted">Bluetooth permission granted · start the scan again</string>
-    <string name="main_perm_denied">Bluetooth permission denied · Settings → Apps → PulsLibre → Permissions → Nearby devices</string>
+    <string name="main_perm_denied">Bluetooth permission denied · Settings → Apps → PulseLibre → Permissions → Nearby devices</string>
     <string name="main_sync_perm_granted">Bluetooth connection permission granted · start the sync again</string>
     <string name="main_sync_perm_denied">Bluetooth connection permission denied.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
@@ -1078,9 +1078,9 @@
     <string name="sd_unverified">Values with unverified quality (hollow circles)</string>
     <string name="sd_gaps">%1$d gaps (hatched, not filled in)</string>
     <string name="sd_na_title">Not available yet</string>
-    <string name="sd_na_sleep">Sleep: the band\'s sleep stages are listed in History (as codes); PulsLibre does not compute sleep duration or a sleep score from them yet.</string>
-    <string name="sd_na_activity">Activity: the band\'s active minutes and calories are listed in History (device counters); PulsLibre does not derive an activity curve from them yet.</string>
-    <string name="sd_na_hrv">HRV: the band\'s own HRV values are shown above (device value, not verified); PulsLibre does not compute HRV from RR intervals.</string>
+    <string name="sd_na_sleep">Sleep: the band\'s sleep stages are listed in History (as codes); PulseLibre does not compute sleep duration or a sleep score from them yet.</string>
+    <string name="sd_na_activity">Activity: the band\'s active minutes and calories are listed in History (device counters); PulseLibre does not derive an activity curve from them yet.</string>
+    <string name="sd_na_hrv">HRV: the band\'s own HRV values are shown above (device value, not verified); PulseLibre does not compute HRV from RR intervals.</string>
     <string name="sd_na_temp">Temperature: the band only reports a nightly skin-temperature deviation (°C), listed in History; no absolute temperature is available.</string>
     <string name="sd_cd">%1$s. %2$s</string>
     <string name="dev_meta_gatt_appearance">Appearance</string>
@@ -1150,19 +1150,19 @@
     <string name="sleep_next_night_cd">Next night</string>
     <string name="sleep_no_night_on_day">No band sleep stages for this day.</string>
     <string name="ov_band_active_kcal">Band today: %1$s kcal active (all activity types, as of %2$s)</string>
-    <string name="sync_sum_band_busy">The band did not release its files yet (it often needs a few minutes after an activity). PulsLibre tries once more in 5 minutes; nothing was lost.</string>
+    <string name="sync_sum_band_busy">The band did not release its files yet (it often needs a few minutes after an activity). PulseLibre tries once more in 5 minutes; nothing was lost.</string>
     <string name="sync_sum_activity_running">The band reports a running activity (observed protocol, not yet confirmed). End it on the band to make its file available.</string>
     <string name="band_activity_running">Activity running on the band – its files arrive after it ends.</string>
     <string name="band_activity_end_button">End and save activity</string>
     <string name="band_activity_end_title">End the activity on the band?</string>
-    <string name="band_activity_end_message">PulsLibre stops the running activity on the band and saves it using the observed device protocol. The activity cannot be continued afterwards. Nothing is deleted. The band may need a few minutes before its files can be downloaded.</string>
+    <string name="band_activity_end_message">PulseLibre stops the running activity on the band and saves it using the observed device protocol. The activity cannot be continued afterwards. Nothing is deleted. The band may need a few minutes before its files can be downloaded.</string>
     <string name="band_activity_end_ok">End and save</string>
     <string name="band_activity_ending">Ending the activity on the band …</string>
     <string name="ov_band_activity_running">An activity is running on the band. History arrives once it has ended (device tab).</string>
     <string name="main_hist_recording_paused">Recording paused for the history download; it resumes afterwards …</string>
     <string name="pos_heading">Position track</string>
     <string name="pos_switch">Record precise location during band activities</string>
-    <string name="pos_info">This feature is optional and disabled by default. When enabled, PulsLibre can record your phone\'s location during an activity started on your CIRQA band. About every five seconds, it saves the best available position from GPS, Wi-Fi or mobile networks, together with its accuracy. Recording begins as soon as PulsLibre detects the running band activity and ends when the activity stops. If live recording is not running, an activity may only be detected during the next history download. To start location tracking automatically while the app is closed, PulsLibre needs the Android location permission “Allow all the time”. Your location data stays on your phone and is not automatically sent to a server. You can export recorded tracks as GeoJSON files.</string>
+    <string name="pos_info">This feature is optional and disabled by default. When enabled, PulseLibre can record your phone\'s location during an activity started on your CIRQA band. About every five seconds, it saves the best available position from GPS, Wi-Fi or mobile networks, together with its accuracy. Recording begins as soon as PulseLibre detects the running band activity and ends when the activity stops. If live recording is not running, an activity may only be detected during the next history download. To start location tracking automatically while the app is closed, PulseLibre needs the Android location permission “Allow all the time”. Your location data stays on your phone and is not automatically sent to a server. You can export recorded tracks as GeoJSON files.</string>
     <string name="pos_stop">End activity</string>
     <string name="pos_state_off">No band activity with track running.</string>
     <string name="pos_state_on">Band activity running · %1$d positions stored</string>
@@ -1173,7 +1173,7 @@
     <string name="pos_permission_denied">Without location permission no track is recorded.</string>
     <string name="pos_start_failed">Position track could not be started.</string>
     <string name="pos_channel">Position track</string>
-    <string name="pos_notification_title">PulsLibre records the position track</string>
+    <string name="pos_notification_title">PulseLibre records the position track</string>
     <string name="pos_notification_text">Local only · end in the app or here</string>
     <string name="pos_track_item">%1$s–%2$s · %3$d positions</string>
     <string name="tl_strip_sleep">Sleep stages (band)</string>
@@ -1210,7 +1210,7 @@
     <string name="ht_m_act_sport">Activity · sport (code)</string>
     <string name="ht_m_act_sub_sport">Activity · sub-sport (code)</string>
     <string name="pos_bg_title">Track without opening the app</string>
-    <string name="pos_bg_message">When the band reports an activity, PulsLibre starts the position track by itself. Android allows this only with location access "Allow all the time". Positions stay on this phone and are recorded only while a band activity runs.</string>
+    <string name="pos_bg_message">When the band reports an activity, PulseLibre starts the position track by itself. Android allows this only with location access "Allow all the time". Positions stay on this phone and are recorded only while a band activity runs.</string>
     <string name="pos_bg_ok">Continue</string>
     <string name="pos_bg_hint_missing">Location access "Allow all the time" is missing – without it no track is recorded while the app is closed.</string>
     <string name="pos_bg_hint_ok">Location access "Allow all the time" is granted.</string>
@@ -1241,7 +1241,7 @@
     <string name="place_title_in">%1$s in %2$s</string>
     <string name="place_prep_area">in</string>
     <string name="place_switch">Name the place of an activity (internet)</string>
-    <string name="place_info">Optional, off by default. When you open or share an activity, PulsLibre sends five positions of the track (start to end) once to the OpenStreetMap service Nominatim and shows the place, e.g. “Walking in Forstenried Park”. The result is stored on the phone; nothing is sent in the background.</string>
+    <string name="place_info">Optional, off by default. When you open or share an activity, PulseLibre sends five positions of the track (start to end) once to the OpenStreetMap service Nominatim and shows the place, e.g. “Walking in Forstenried Park”. The result is stored on the phone; nothing is sent in the background.</string>
     <string name="act_place">Place: %1$s</string>
     <string name="act_place_loading">Place is being looked up…</string>
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Map and place © OpenStreetMap</string>
@@ -1266,7 +1266,7 @@
     <string name="hv_all_hidden">All sections are hidden. Use “Customize history” to show them again.</string>
     <string name="ex_restore_data_only">Only health data</string>
     <string name="fitstore_heading">FIT data from the band</string>
-    <string name="fitstore_info">The band delivers its history as FIT files. PulsLibre takes the measurement values (pulse, SpO2, sleep …) from them; these always stay. In addition it can keep the decoded raw fields (all fields incl. unknown ones, for research) and the original files (needed to evaluate them again later with a better decoder). Keep = default. Discard = removed automatically after each import. Delete all = removed now. Both cannot be restored afterwards (only by a new download, as long as the band still holds the file).</string>
+    <string name="fitstore_info">The band delivers its history as FIT files. PulseLibre takes the measurement values (pulse, SpO2, sleep …) from them; these always stay. In addition it can keep the decoded raw fields (all fields incl. unknown ones, for research) and the original files (needed to evaluate them again later with a better decoder). Keep = default. Discard = removed automatically after each import. Delete all = removed now. Both cannot be restored afterwards (only by a new download, as long as the band still holds the file).</string>
     <string name="fitstore_size_loading">Size is being determined…</string>
     <string name="fitstore_fields_title">FIT parser raw fields</string>
     <string name="fitstore_originals_title">FIT original files</string>
@@ -1308,7 +1308,7 @@
     <string name="fitstore_store">Store</string>
     <string name="fitstore_dont_store">Do not store</string>
     <string name="fitstore_store_confirm">Store anyway</string>
-    <string name="fitstore_fields_warning">Warning: high storage use. Storing the FIT parser raw fields in detail can take several hundred megabytes or more. It is mainly used for technical analysis and troubleshooting. PulsLibre does not need it for normal operation.</string>
+    <string name="fitstore_fields_warning">Warning: high storage use. Storing the FIT parser raw fields in detail can take several hundred megabytes or more. It is mainly used for technical analysis and troubleshooting. PulseLibre does not need it for normal operation.</string>
     <string name="dev_data_track_info">Save single position tracks separately as GeoJSON files (also contained in the full backup).</string>
     <string name="sport_000">General</string>
     <string name="sport_001">Running</string>
@@ -1416,7 +1416,7 @@
     <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
     <string name="diag_events_keep">Keep connection log</string>
     <string name="band_release_toggle">Release downloaded files on the band</string>
-    <string name="band_release_info">When a file from the band is stored and checked in PulsLibre, it is marked on the band as transferred. The band can then free its daily files, and the next sync only fetches new files. If another sync app runs at the same time, it may no longer receive these daily files. Activities stay on the band.</string>
+    <string name="band_release_info">When a file from the band is stored and checked in PulseLibre, it is marked on the band as transferred. The band can then free its daily files, and the next sync only fetches new files. If another sync app runs at the same time, it may no longer receive these daily files. Activities stay on the band.</string>
     <string name="week_daily_active_kcal">Active calories · daily values</string>
     <string name="week_daily_stress">Stress · daily values</string>
 </resources>

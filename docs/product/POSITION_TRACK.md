@@ -3,11 +3,11 @@
 Stand 28.11.2026, Build 2639 und Nachfolger.
 
 ## Zweck
-Während am CIRQA-Band eine Aktivität läuft, speichert PulsLibre die Position des Telefons. Pro Aktivität lässt sich eine GeoJSON-Datei mit Spur und Gesundheitswerten exportieren. Der Vergleich gleicher Strecken ist ein eigenes, späteres Thema.
+Während am CIRQA-Band eine Aktivität läuft, speichert PulseLibre die Position des Telefons. Pro Aktivität lässt sich eine GeoJSON-Datei mit Spur und Gesundheitswerten exportieren. Der Vergleich gleicher Strecken ist ein eigenes, späteres Thema.
 
 ## Bedienung
 - **Einstellungen → Aufzeichnung → „GPS Spur zu aktiver Tätigkeit“.** Standard: aus. Die Standortfreigabe wird erst nach dem Einschalten angefragt; „ungefähr“ wird akzeptiert.
-- **Start:** automatisch, sobald PulsLibre eine laufende Band-Aktivität kennt. Erkannt wird sie bei jedem Historien-Download; der automatische Download beim Öffnen der App genügt.
+- **Start:** automatisch, sobald PulseLibre eine laufende Band-Aktivität kennt. Erkannt wird sie bei jedem Historien-Download; der automatische Download beim Öffnen der App genügt.
 - **Ende:**
   - sofort, wenn die Aktivität per App beendet wird („Aktivität beenden und speichern“);
   - sonst beim nächsten Download bzw. Öffnen der App, sobald das Band keine laufende Aktivität mehr meldet;

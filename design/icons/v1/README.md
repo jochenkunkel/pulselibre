@@ -1,6 +1,6 @@
-# PulsLibre Icon System · v1
+# PulseLibre Icon System · v1
 
-**Status:** 44 Icons als VectorDrawables (`ic_pl_*.xml`, erzeugt mit `tools/svg_icons_to_vector.py`) integriert (#157): Navigation, Gerät, Verlauf/Trends, Info-Buttons, Aufzeichnen-Buttons. Nutzung über `PlIcon.view(...)`; Farben themefähig in `values/` und `values-night/pl_icon_colors.xml`. Nicht auf dem Echtgerät, TalkBack und Kontrast nicht gemessen. Alle Grafiken sind neu für PulsLibre gezeichnet, keine kopierten Hersteller-Icons. [Visuelle Übersicht](icon-contact-sheet.svg).
+**Status:** 44 Icons als VectorDrawables (`ic_pl_*.xml`, erzeugt mit `tools/svg_icons_to_vector.py`) integriert (#157): Navigation, Gerät, Verlauf/Trends, Info-Buttons, Aufzeichnen-Buttons. Nutzung über `PlIcon.view(...)`; Farben themefähig in `values/` und `values-night/pl_icon_colors.xml`. Nicht auf dem Echtgerät, TalkBack und Kontrast nicht gemessen. Alle Grafiken sind neu für PulseLibre gezeichnet, keine kopierten Hersteller-Icons. [Visuelle Übersicht](icon-contact-sheet.svg).
 
 ## Gestaltung
 
@@ -36,4 +36,4 @@ Nachweis: `docs/test-evidence/icons/` (synthetische Emulator-Screenshots).
 
 ## Qualitätssicherung
 
-Vorher-/Nachher-Screenshots mit synthetischen Werten, Kontrast in Dark/Light, kleine 20-dp-Icons, visuelle Konsistenz mit `design/pulslibre-icon.svg`, Touch-Targets >=48 dp, TalkBack-Labels für interaktive Controls. Bestehendes Oberarm-Icon `ic_humerus_settings.xml` **nicht ersetzen**. Keinerlei Änderung der Sensor-/Verbindungslogik. Bei Farben, Skalierung und Konturstärke mit der Kontaktübersicht vergleichen.
+Vorher-/Nachher-Screenshots mit synthetischen Werten, Kontrast in Dark/Light, kleine 20-dp-Icons, visuelle Konsistenz mit `design/pulselibre-icon.svg`, Touch-Targets >=48 dp, TalkBack-Labels für interaktive Controls. Bestehendes Oberarm-Icon `ic_humerus_settings.xml` **nicht ersetzen**. Keinerlei Änderung der Sensor-/Verbindungslogik. Bei Farben, Skalierung und Konturstärke mit der Kontaktübersicht vergleichen.

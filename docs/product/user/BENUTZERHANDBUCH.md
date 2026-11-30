@@ -1,11 +1,11 @@
-# PulsLibre – Benutzerhandbuch
+# PulseLibre – Benutzerhandbuch
 
 > **Textstand:** 20.11.2026 (neu: Tag im Überblick, Wochenkarte, Startseite anpassen; die Abbildungen zeigen den Stand vom 19.11.2026 und sind noch nicht aktualisiert) · **Bildstand:** 19.11.2026 · `main` ab Commit cd7c827 (Debug-Build, App-Version 2.0.0) · **Alle Bilder sind Aufnahmen aus dem Android-Emulator (Pixel-Auflösung 1080×2340, Dunkelmodus) mit künstlichen Demo-Daten – keine echten Gesundheitsdaten und kein echtes Armband** (daher „Nicht gekoppelt“ und leere Profilfelder). Alle Aussagen beziehen sich auf den tatsächlichen Stand von `main`; „noch nicht verfügbar“ heißt wirklich: nicht umgesetzt oder ohne belegte Datenquelle. Bilder liegen in `docs/user/images/`.
 
-PulsLibre ist eine **lokale, offline arbeitende** App für das Garmin-CIRQA-Armband. Alle Daten bleiben auf deinem Telefon; es gibt keine Cloud, kein Konto und keine Internetberechtigung. Die App stellt **keine Diagnosen** und keine Gesundheits- oder Fitness-Scores bereit.
+PulseLibre ist eine **lokale, offline arbeitende** App für das Garmin-CIRQA-Armband. Alle Daten bleiben auf deinem Telefon; es gibt keine Cloud, kein Konto und keine Internetberechtigung. Die App stellt **keine Diagnosen** und keine Gesundheits- oder Fitness-Scores bereit.
 
 ## 1. Der Kopfbereich
-- Oben stehen Logo, „PulsLibre“ und „Deine Daten. Deine Kontrolle.“. Rechts ein gemeinsamer **Statusknopf** mit Armband-Zustand, Armband-Akku und Zahnrad. Das Symbol im Kreis zeigt: ✓ getragen, ! nicht getragen, durchgestrichen = nicht verbunden, ? = unbekannt. „Getragen“ erscheint nur, wenn das Armband es selbst meldet (Atemmessung bzw. Meldung „nicht am Handgelenk“), sonst „unbekannt“. Der Akkuwert ist der des **Armbands**, nicht des Handys; ohne aktuellen Wert (älter als 12 Stunden oder nicht verbunden) steht „–“. **Tippen** öffnet die Einstellungen, **langes Drücken** zeigt die Verbindungsdetails.
+- Oben stehen Logo, „PulseLibre“ und „Deine Daten. Deine Kontrolle.“. Rechts ein gemeinsamer **Statusknopf** mit Armband-Zustand, Armband-Akku und Zahnrad. Das Symbol im Kreis zeigt: ✓ getragen, ! nicht getragen, durchgestrichen = nicht verbunden, ? = unbekannt. „Getragen“ erscheint nur, wenn das Armband es selbst meldet (Atemmessung bzw. Meldung „nicht am Handgelenk“), sonst „unbekannt“. Der Akkuwert ist der des **Armbands**, nicht des Handys; ohne aktuellen Wert (älter als 12 Stunden oder nicht verbunden) steht „–“. **Tippen** öffnet die Einstellungen, **langes Drücken** zeigt die Verbindungsdetails.
 - Auf der Übersicht ist der Kopf groß mit Bergillustration. Sobald du nach unten scrollst, wird er klein (ohne Berge), damit mehr Platz für Messwerte bleibt; am oberen Rand wird er wieder groß. Das gilt auf allen Reitern mit genug Inhalt.
 
 ## 2. Reiter in der unteren Leiste
@@ -62,7 +62,7 @@ Wissenschaftliche, **explorative** Auswertungen in fünf Gruppen (Herz & Kreisla
 
 - Die Verbindungskarte zeigt, ob das Band verbunden ist und wann die letzte Messung ankam. Darunter Kennzahlen (Empfang je Stunde, Speicher, Sitzungen heute, seit wann aufgezeichnet) und der **letzte Empfang je Messgröße**.
 - **Bandinformationen:** Akku, Firmware, Uhrzeit, Modell. Ein Wert erscheint **nur**, wenn er mit Quelle und Zeitstempel gespeichert ist; sonst „Nicht verfügbar“. Ein Akkustand zeigt Balken und „Stand: vor …“ bzw. „Veraltet · letzter bekannter Stand …“.
-- **Unbekannte Datenfelder:** Wenn die Dateien des Bands Felder enthalten, die PulsLibre noch nicht versteht, erscheint ein dezenter Hinweis; die Liste (nach FIT-Nachricht gruppiert) zeigt nur Feldkoordinaten und Häufigkeiten – **keine Messwerte, keine Diagnosen**. Pro Feld kannst du über **„Status ändern“** eine eigene Prüfmarke setzen (ungeprüft · in Prüfung · unterstützt · ignoriert); das verändert keine Messdaten.
+- **Unbekannte Datenfelder:** Wenn die Dateien des Bands Felder enthalten, die PulseLibre noch nicht versteht, erscheint ein dezenter Hinweis; die Liste (nach FIT-Nachricht gruppiert) zeigt nur Feldkoordinaten und Häufigkeiten – **keine Messwerte, keine Diagnosen**. Pro Feld kannst du über **„Status ändern“** eine eigene Prüfmarke setzen (ungeprüft · in Prüfung · unterstützt · ignoriert); das verändert keine Messdaten.
 - **Aufzeichnung:** „Starten“/„Stoppen“ des Aufzeichnungsdienstes (Android zeigt dabei eine dauerhafte Benachrichtigung mit Stopp-Taste).
 - *Versteckt:* Ein **3-Sekunden-Druck auf „Gerät · CIRQA“** öffnet das **Testlabor** (nur lesende Diagnose: App, Bluetooth-Status, Synchronisationszähler, Kommunikationsaufzeichnung – ausdrücklich gestartet, höchstens 15 Minuten, zeigt nur die Notifications eines laufenden Syncs, Bytes erst nach separater Zustimmung –, Diagnosepaket mit Vorschau zum bewussten Teilen; „Erweitertes Testlabor“ für Fortgeschrittene).
 
@@ -98,4 +98,4 @@ Lokaler Export und Sicherung deiner Daten (Zeitraum wählen, exportieren) sowie 
 - **Akku:** Dauerhafte Aufzeichnung verbraucht Strom auf Telefon und Band; eine Messung dazu läuft (Ticket #235).
 
 ## 5. Grenzen
-PulsLibre ersetzt keine ärztliche Beratung. Ruhepuls-Werte kommen vom Gerät (nie aus dem Tagesminimum), SpO₂-Werte des Bands sind nicht validiert, Schlaf- und HRV-Analysen sind nicht verfügbar, und Zusammenhänge sind nur Muster in deinen Daten, keine Ursachen.
+PulseLibre ersetzt keine ärztliche Beratung. Ruhepuls-Werte kommen vom Gerät (nie aus dem Tagesminimum), SpO₂-Werte des Bands sind nicht validiert, Schlaf- und HRV-Analysen sind nicht verfügbar, und Zusammenhänge sind nur Muster in deinen Daten, keine Ursachen.

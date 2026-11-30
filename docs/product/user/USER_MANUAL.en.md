@@ -1,11 +1,11 @@
-# PulsLibre – User Manual (English)
+# PulseLibre – User Manual (English)
 
 > **Status:** English translation of [BENUTZERHANDBUCH.md](BENUTZERHANDBUCH.md) (German original, text as of 20 Nov 2026), draft by Claude Code for ticket #365; basis for the French and Spanish versions. **The screenshots are still the German ones** (emulator recordings of 19 Nov 2026, dark mode, 1080×2340, artificial demo data – no real health data and no real band, hence "Nicht gekoppelt" and empty profile fields). They are in `docs/user/images/`. "Not available yet" really means: not implemented, or no verified data source.
 
-PulsLibre is a **local, offline** app for the Garmin CIRQA band. All data stays on your phone; there is no cloud, no account and no internet permission. The app provides **no diagnoses** and no health or fitness scores.
+PulseLibre is a **local, offline** app for the Garmin CIRQA band. All data stays on your phone; there is no cloud, no account and no internet permission. The app provides **no diagnoses** and no health or fitness scores.
 
 ## 1. The header
-- At the top you see the logo, "PulsLibre" and "Your data. Your control.". On the right is one combined **status button** with band state, band battery and a gear. The symbol in the circle shows: ✓ worn, ! not worn, crossed out = not connected, ? = unknown. "Worn" only appears when the band reports it itself (respiration measurement or "off wrist" message), otherwise "unknown". The battery value is the **band's**, not the phone's; without a current value (older than 12 hours or not connected) it shows "–". **Tap** opens the settings, **long press** shows the connection details.
+- At the top you see the logo, "PulseLibre" and "Your data. Your control.". On the right is one combined **status button** with band state, band battery and a gear. The symbol in the circle shows: ✓ worn, ! not worn, crossed out = not connected, ? = unknown. "Worn" only appears when the band reports it itself (respiration measurement or "off wrist" message), otherwise "unknown". The battery value is the **band's**, not the phone's; without a current value (older than 12 hours or not connected) it shows "–". **Tap** opens the settings, **long press** shows the connection details.
 - On the Overview the header is large with a mountain illustration. As soon as you scroll down it shrinks (without mountains) to leave more room for readings; at the top it grows again. This applies to every tab with enough content.
 
 ## 2. Tabs in the bottom bar
@@ -62,7 +62,7 @@ Scientific, **exploratory** evaluations in five groups (Heart & circulation · S
 
 - The connection card shows whether the band is connected and when the last reading arrived. Below it are key figures (reception per hour, storage, sessions today, recording since) and the **last reception per measurement**.
 - **Band information:** battery, firmware, clock, model. A value appears **only** if it is stored with a source and a timestamp; otherwise "Not available". A battery level shows a bar and "As of: … ago" or "Outdated · last known state …".
-- **Unknown data fields:** if the band's files contain fields PulsLibre does not understand yet, a subtle hint appears; the list (grouped by FIT message) shows only field coordinates and counts – **no measurements, no diagnoses**. For each field you can set your own review mark via **"Change status"** (unreviewed · under review · supported · ignored); this does not change any measurement data.
+- **Unknown data fields:** if the band's files contain fields PulseLibre does not understand yet, a subtle hint appears; the list (grouped by FIT message) shows only field coordinates and counts – **no measurements, no diagnoses**. For each field you can set your own review mark via **"Change status"** (unreviewed · under review · supported · ignored); this does not change any measurement data.
 - **Recording:** "Start"/"Stop" of the recording service (Android shows a persistent notification with a stop button while it runs).
 - *Hidden:* a **3-second press on "Device · CIRQA"** opens the **test lab** (read-only diagnostics: app, Bluetooth status, sync counters, communication trace – started explicitly, at most 15 minutes, shows only the notifications of a running sync, bytes only after separate consent –, diagnostic package with a preview for deliberate sharing; "Advanced test lab" for advanced users).
 
@@ -99,4 +99,4 @@ Local export and backup of your data (choose a range, export) as well as notes o
 - **Battery:** continuous recording uses power on phone and band; a measurement is in progress (ticket #235).
 
 ## 5. Limits
-PulsLibre does not replace medical advice. Resting heart rate values come from the device (never from the daily minimum), the band's SpO₂ values are not validated, sleep and HRV analyses are not available, and relationships are only patterns in your data, not causes.
+PulseLibre does not replace medical advice. Resting heart rate values come from the device (never from the daily minimum), the band's SpO₂ values are not validated, sleep and HRV analyses are not available, and relationships are only patterns in your data, not causes.

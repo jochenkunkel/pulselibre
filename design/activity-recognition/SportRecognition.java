@@ -1,4 +1,4 @@
-package de.pulslibre.activities.recognition;
+package de.pulselibre.activities.recognition;
 
 import java.util.*;
 import java.io.*;

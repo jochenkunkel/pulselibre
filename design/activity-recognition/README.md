@@ -1,4 +1,4 @@
-# PulsLibre · Sport Intelligence 2.3
+# PulseLibre · Sport Intelligence 2.3
 
 Status: integration candidate, isolated from the Android production code. No change to the active test build, database, BLE or GPS capture. Do not merge before the owner's ongoing test acceptance.
 

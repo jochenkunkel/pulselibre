@@ -1,6 +1,6 @@
-# PulsLibre – öffentliche Produkt- und Softwaredokumentation
+# PulseLibre – öffentliche Produkt- und Softwaredokumentation
 
-Dieser Index umfasst Produkt-/Programmdokumentation, Quellcode-/Architekturdokumentation sowie ausgewählte abgeschlossene Ergebnisgrafiken. Forschungsnotizen, Arbeitsstände, Versuchsbelege, Audits, Koordination und Rohdaten liegen im privaten PulsLibre-Research-Repo.
+Dieser Index umfasst Produkt-/Programmdokumentation, Quellcode-/Architekturdokumentation sowie ausgewählte abgeschlossene Ergebnisgrafiken. Forschungsnotizen, Arbeitsstände, Versuchsbelege, Audits, Koordination und Rohdaten liegen im privaten PulseLibre-Research-Repo.
 
 ## Einstieg
 

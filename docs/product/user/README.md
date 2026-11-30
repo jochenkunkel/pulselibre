@@ -1,6 +1,6 @@
-# PulsLibre – Hilfe für Anwenderinnen und Anwender
+# PulseLibre – Hilfe für Anwenderinnen und Anwender
 
-PulsLibre ist eine **lokale, offline arbeitende** App für das Garmin-CIRQA-Armband: keine Cloud, kein Konto, keine Internetberechtigung, keine Diagnosen.
+PulseLibre ist eine **lokale, offline arbeitende** App für das Garmin-CIRQA-Armband: keine Cloud, kein Konto, keine Internetberechtigung, keine Diagnosen.
 
 | Ich möchte … | Hier lesen |
 | --- | --- |

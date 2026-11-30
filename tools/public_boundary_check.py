@@ -67,7 +67,7 @@ def main() -> int:
     findings = find_violations(tracked_paths())
     if findings:
         for path, reason in findings:
-            print(f"::error file={path}::{reason} must not be published in pulslibre")
+            print(f"::error file={path}::{reason} must not be published in pulselibre")
         return 1
     print("Public research-boundary check passed.")
     return 0
