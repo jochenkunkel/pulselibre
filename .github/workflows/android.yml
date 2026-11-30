@@ -132,6 +132,8 @@ jobs:
             echo "PULSELIBRE_SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
             echo "PULSELIBRE_SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
           fi
+      - name: Public research-boundary check
+        run: python3 tools/public_boundary_check.py
       - name: Python regression tests (validators, workflow structure, runner safety)
         run: bash tools/ci/run-ci.sh python-tests
       - name: Build debug and R8 release variants, run unit tests
