@@ -141,7 +141,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             row.addView(header, LayoutParams(0, -2, 1f))
             // The second line uses the full available width even inside the nested tile.
             val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-            TrackThumbView(context, item.points, iconTint).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
+            TrackThumbView(context, item.points, routePreviewColor).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
             actions.addView(View(context), LayoutParams(0, 1, 1f))
             val saved = ActivitySavedStore.isSaved(context, e.key)
             actions.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
@@ -260,6 +260,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         body.addView(TextView(context).apply { text = context.getString(R.string.prof_elev_note); textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(4), 0, 0) })
     }
 
+    private val routePreviewColor get() = if (palette.dark) 0xFFBB86FC.toInt() else 0xFF7C3AED.toInt()
     private val iconTint get() = if (palette.dark) 0xFF65F5AC.toInt() else palette.accent
     private val paceColor get() = if (palette.dark) 0xFFFFA040.toInt() else 0xFFE67300.toInt()
     private val elevColor get() = if (palette.dark) 0xFF52DD7A.toInt() else 0xFF1E9E48.toInt()
