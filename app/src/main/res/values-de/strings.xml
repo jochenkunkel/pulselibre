@@ -1423,5 +1423,6 @@
     <string name="prof_speed_label">Geschwindigkeit</string>
     <string name="prof_heart_label">Herzfrequenz</string>
     <string name="prof_oxygen_label">SpO₂</string>
+    <string name="prof_oxygen_context">SpO₂: Bandmesswerte im Aktivitätszeitraum; Sensorqualität nicht validiert.</string>
     <string name="prof_missing">Keine Messwerte für: %1$s</string>
 </resources>

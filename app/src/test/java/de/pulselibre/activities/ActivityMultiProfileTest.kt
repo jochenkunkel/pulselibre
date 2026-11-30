@@ -29,4 +29,20 @@ class ActivityMultiProfileTest {
         val s = ActivityMultiProfile.Series("HR", "bpm", 0, listOf(ActivityMultiProfile.Point(0.0, 110.0, 0)))
         assertTrue(s.normalized(110.0).isFinite())
     }
+
+    @Test fun axesUseIndependentRealUnitsAndPhysicalBounds() {
+        val speed = ActivityMultiProfile.axisFor("km/h", 0.0, 11.0)
+        val heart = ActivityMultiProfile.axisFor("bpm", 99.0, 157.0)
+        val oxygen = ActivityMultiProfile.axisFor("%", 96.0, 100.0)
+        assertEquals(0.0, speed.min, 0.0)
+        assertTrue(speed.max >= 11.0)
+        assertTrue(heart.min <= 99.0 && heart.max >= 157.0 && heart.min > 0.0)
+        assertTrue(oxygen.min <= 96.0 && oxygen.max == 100.0 && oxygen.min >= 0.0)
+        assertEquals(5, speed.ticks.size)
+        assertEquals(5, heart.ticks.size)
+        assertEquals(5, oxygen.ticks.size)
+        val s = ActivityMultiProfile.Series("HR", "bpm", 0, listOf(ActivityMultiProfile.Point(0.0, 120.0, 0)))
+        assertEquals(120.0, s.denormalized(s.normalized(120.0)), 0.0001)
+        assertEquals(null, ActivityMultiProfile.Series("SpO2", "%", 0, emptyList()).axis)
+    }
 }
