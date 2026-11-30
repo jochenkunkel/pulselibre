@@ -165,6 +165,15 @@ object PersonalSettings {
             contentDescription = context.getString(R.string.recording_autostart_cd)
             layout.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
+        val backgroundActivityDetection = androidx.appcompat.widget.SwitchCompat(context).apply {
+            text = context.getString(R.string.activity_detect_background_question)
+            isChecked = BackgroundActivityDetection.isEnabled(context)
+            tag = "settings_activity_detect_background"
+            setTextColor(palette.ink)
+            minimumHeight = dp(48)
+            contentDescription = context.getString(R.string.activity_detect_background_question)
+            layout.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
         // #788: GPS track during an activity started on the band; default off.
         val gpsTrack = androidx.appcompat.widget.SwitchCompat(context).apply {
             text = context.getString(R.string.pos_switch)
@@ -526,6 +535,7 @@ object PersonalSettings {
                     return@setOnClickListener
                 }
                 AutoStartRecording.save(context, autoStart.isChecked)
+                BackgroundActivityDetection.save(context, backgroundActivityDetection.isChecked)
                 de.pulselibre.positiontracking.PositionTracking.setEnabled(context, gpsTrack.isChecked)
                 de.pulselibre.activities.PlaceNameLookup.setEnabled(context, placeNames.isChecked)
                 // #803/1: switching off ends a running track at once

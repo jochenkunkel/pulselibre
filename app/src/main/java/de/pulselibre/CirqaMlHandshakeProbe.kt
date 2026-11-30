@@ -101,6 +101,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var requestedCloseAll = false
     private var realtimeMode = false
     private var continuousRecordingMode = false
+    private var activityWatcherMode = false
     private var historyDiagnosticMode = false
     private var legacy5007TestMode = false
     private var legacy5030Only: CirqaLegacy5030OnlySession? = null
@@ -283,7 +284,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private val lowPowerPriorityRunnable = Runnable {
         val connection = gatt
         if (connection != null && CirqaConnectionPriorityPolicy.mayRequestLowPower(
-                continuousRecordingMode = continuousRecordingMode && liveActivity?.subscribeSent == true,
+                continuousRecordingMode = (continuousRecordingMode || activityWatcherMode) && liveActivity?.subscribeSent == true,
                 realtimeRegistrationComplete = pendingService < 0,
                 writePending = mlWritePending,
                 queuedWrites = deferredAckWrites.size,
@@ -695,12 +696,33 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     override fun startContinuousAllMetrics(result: (String) -> Unit) {
         if (active) { result("ML-Test läuft bereits."); return }
         continuousRecordingMode = true
+        servicePlan = GarminRealtime.SUPPORTED_SERVICES
         startAllMetrics(result)
+    }
+
+    /** Low-power GFDI + Smart 30 activity subscription; no realtime metric services are registered. */
+    override fun startActivityWatcher(result: (String) -> Unit) {
+        if (active) { result("ML-Test läuft bereits."); return }
+        realtimeMode = false
+        continuousRecordingMode = false
+        activityWatcherMode = true
+        start(false, result)
+    }
+
+    /** Connect's foreground-only realtime set plus the background activity channel. */
+    override fun startVisibleRealtime(result: (String) -> Unit) {
+        if (active) { result("ML-Test läuft bereits."); return }
+        activityWatcherMode = false
+        continuousRecordingMode = true
+        expandedMode = true
+        servicePlan = GarminRealtime.CONNECT_VISIBLE_SERVICES
+        startRealtime(result)
     }
 
     fun startAllMetrics(result: (String) -> Unit) {
         if (active) { result("ML-Test läuft bereits."); return }
         mousePodsMode = false
+        activityWatcherMode = false
         expandedMode = true
         startRealtime(result)
     }
@@ -715,21 +737,23 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             pendingService = -1
             mark("Registrierung beendet; warte auf echte Messwerte")
             // #791: one read-only Smart 30.1 subscription per recorder connection
-            if (continuousRecordingMode) liveActivity?.takeIf { !it.subscribeSent }?.let { ch ->
-                queueAck(g, ch.subscribeRequest())
-                // S10 29.11.2026: an end reported while the recorder was paused for a download was missed and the app
-                // kept showing "activity running". Ask again every 10 min so the stored state stays current.
-                val again = object : Runnable {
-                    override fun run() {
-                        if (!active || liveActivity !== ch) return
-                        liveActivityState = null
-                        queueAck(g, ch.subscribeRequest())
-                        serial.postDelayed(this, LIVE_RESUBSCRIBE_MS)
-                    }
-                }
-                serial.postDelayed(again, LIVE_RESUBSCRIBE_MS)
+            if (continuousRecordingMode || activityWatcherMode)
+                liveActivity?.takeIf { !it.subscribeSent }?.let { subscribeToActivity(g, it) }
+        }
+    }
+
+    private fun subscribeToActivity(g: BluetoothGatt, channel: CirqaLiveActivityChannel) {
+        queueAck(g, channel.subscribeRequest())
+        // Recheck periodically so an activity ending while disconnected is reconciled promptly after reconnect.
+        val again = object : Runnable {
+            override fun run() {
+                if (!active || liveActivity !== channel) return
+                liveActivityState = null
+                queueAck(g, channel.subscribeRequest())
+                serial.postDelayed(this, LIVE_RESUBSCRIBE_MS)
             }
         }
+        serial.postDelayed(again, LIVE_RESUBSCRIBE_MS)
     }
 
     fun startRealtime(result: (String) -> Unit) {
@@ -837,7 +861,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         steps = null
         realtimeFrames = 0
         registrationIndex = 0
-        if (!exploratoryMode) servicePlan = GarminRealtime.SUPPORTED_SERVICES
+        if (!exploratoryMode && !continuousRecordingMode) servicePlan = GarminRealtime.SUPPORTED_SERVICES
         exploratoryAccepted.clear()
         exploratoryFrames.clear()
         rejectedServices.clear()
@@ -1033,7 +1057,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             }, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, serial)
             if (configurationTestMode && historicalSyncV1 == null) serial.postDelayed(configurationTimeout, 20_000L)
             /* Legacy timeout for non-configuration modes. */
-            if (!configurationTestMode && !continuousRecordingMode) serial.postDelayed({ if (active) finish(if (historyDiagnosticMode) "CIRQA Historien-Diagnose: Beobachtungsfenster beendet." else if (realtimeMode) realtimeSummary("Zeitlimit (20 Sekunden)") else "ML-Handshake: Zeitlimit (20 Sekunden). Letzte Phase: $phase; Notifications: $notificationsReceived; GATT-Schreiben bestätigt: $writeConfirmed; Protokollzustand: ${session?.stage}; Antwortformen: ${notificationShapes.joinToString(" | ")}.", gatt) }, 20_000)
+            if (!configurationTestMode && !continuousRecordingMode && !activityWatcherMode) serial.postDelayed({ if (active) finish(if (historyDiagnosticMode) "CIRQA Historien-Diagnose: Beobachtungsfenster beendet." else if (realtimeMode) realtimeSummary("Zeitlimit (20 Sekunden)") else "ML-Handshake: Zeitlimit (20 Sekunden). Letzte Phase: $phase; Notifications: $notificationsReceived; GATT-Schreiben bestätigt: $writeConfirmed; Protokollzustand: ${session?.stage}; Antwortformen: ${notificationShapes.joinToString(" | ")}.", gatt) }, 20_000)
         } catch (_: SecurityException) { finish("Bluetooth-Berechtigung fehlt.", gatt) }
         catch (e: IllegalArgumentException) { finish("Verbindungsfehler: ${e.javaClass.simpleName}", gatt) }
     }
@@ -2085,7 +2109,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             notificationShapes.add("L=${bytes.size}, control=$control, type=${if (control) second else "-"}, reg=${if (parsed == null) "nein" else "service:${parsed.serviceId}/status:${parsed.status}/handle:${parsed.handle}"}")
         }
         mark("ML-Notification empfangen; Protokollantwort wird geprüft")
-        if (continuousRecordingMode) {
+        if (continuousRecordingMode || activityWatcherMode) {
             // #791: remember the GFDI handle of the recorder session; its data carries the activity status
             GarminMlOffline.inspectRegisterResponse(bytes)?.let { reg ->
                 if (reg.serviceId == GarminMlHandshake.GFDI_SERVICE && reg.accepted && liveActivity == null)
@@ -2210,6 +2234,12 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         } else if (bootstrapAckMode) {
                             "GFDI registriert; warte auf DeviceInformation für einmaliges ACK"
                         } else "GFDI registriert; beobachte Metadaten bis zum Zeitlimit")
+                    }
+                } else if (activityWatcherMode) {
+                    pendingService = -1
+                    liveActivity?.takeIf { !it.subscribeSent }?.let { channel ->
+                        mark("Aktivitätswache: Smart-30-Abonnement")
+                        subscribeToActivity(g, channel)
                     }
                 } else if (!historyDiagnosticMode) finish("Garmin ML: GFDI-Service erfolgreich registriert! ${if (requestedCloseAll) "CLOSE_ALL wurde zuvor bestätigt." else "Ohne CLOSE_ALL."} Verbindung beendet; keine Gesundheitsdaten gelesen.", g)
             }
@@ -4023,6 +4053,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             session = null
             realtimeMode = false
             continuousRecordingMode = false
+            activityWatcherMode = false
             historyDiagnosticMode = false
             legacy5007TestMode = false
             legacy5031TestMode = false
@@ -4183,6 +4214,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         session = null
         realtimeMode = false
         continuousRecordingMode = false
+        activityWatcherMode = false
         historyDiagnosticMode = false
         syncNextTransactionProbeMode = false
         syncNextTransactionFollowupSent = false
