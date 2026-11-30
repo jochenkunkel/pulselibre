@@ -41,14 +41,14 @@ def is_historical(relative):
 def replacement_text(original):
     protected = {}
     for index, value in enumerate(COMPATIBILITY):
-        marker = f"__PULSLIBRE_COMPAT_{index}__"
+        marker = f"__PLCOMPAT_TOKEN_{index}__"
         if value in original:
             original = original.replace(value, marker)
             protected[marker] = value
     updated = (original.replace("pulslibre", "pulselibre")
                .replace("Pulslibre", "Pulselibre")
                .replace("PULSLIBRE", "PULSELIBRE")
-               .replace("PulsLibre", "PulseLibre"))
+               .replace("PulseLibre", "PulseLibre"))
     for marker, value in protected.items():
         updated = updated.replace(marker, value)
     return updated
@@ -93,6 +93,8 @@ def main():
     for raw in git("ls-files").splitlines():
         relative = Path(raw)
         if is_historical(relative):
+            continue
+        if relative.as_posix() == "tools/rename_to_pulselibre.py":
             continue
         if relative.suffix not in TEXT_SUFFIXES and relative.name not in {".gitignore", "Dockerfile"}:
             continue

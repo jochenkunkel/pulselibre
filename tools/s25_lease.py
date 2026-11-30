@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exclusive per-device leases for physical PulsLibre test devices.
+"""Exclusive per-device leases for physical PulseLibre test devices.
 
 Legacy usage remains valid and defaults to S25:
   python3 tools/s25_lease.py status

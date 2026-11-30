@@ -1,6 +1,6 @@
-# PulsLibre
+# PulseLibre
 
-PulsLibre ist eine experimentelle Android-App für lokale Aktivitäts- und
+PulseLibre ist eine experimentelle Android-App für lokale Aktivitäts- und
 Gerätedaten. Sie ist kein Medizinprodukt; Messwerte und Berechnungen sind nicht
 als Diagnose oder Behandlungsempfehlung gedacht.
 

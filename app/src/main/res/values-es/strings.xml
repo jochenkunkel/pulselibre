@@ -42,7 +42,7 @@
     <string name="other_note">Nota (almacenada solo en el dispositivo)</string>
     <string name="recording_heading">Grabación</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="recording_info">Si está activado, PulsLibre inicia automáticamente el servicio de grabación al abrir la app y se conecta a la pulsera CIRQA. Esto solo ocurre si el Bluetooth ya está encendido y los permisos ya se han concedido; PulsLibre nunca enciende el Bluetooth por sí misma. Por defecto: desactivado. Las grabaciones en curso no se inician dos veces. Sigues pudiendo detenerlas en la app o desde la notificación.</string>
+    <string name="recording_info">Si está activado, PulseLibre inicia automáticamente el servicio de grabación al abrir la app y se conecta a la pulsera CIRQA. Esto solo ocurre si el Bluetooth ya está encendido y los permisos ya se han concedido; PulseLibre nunca enciende el Bluetooth por sí misma. Por defecto: desactivado. Las grabaciones en curso no se inician dos veces. Sigues pudiendo detenerlas en la app o desde la notificación.</string>
     <string name="recording_autostart">Iniciar la grabación en directo al abrir la app</string>
     <string name="recording_autostart_cd">Iniciar la grabación automáticamente al abrir la app, activado o desactivado</string>
     <string name="appearance_heading">Apariencia</string>
@@ -145,7 +145,7 @@
     <string name="main_hist_button">Descargar historial</string>
     <string name="main_hist_confirm_title">¿Descargar el historial de CIRQA?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_hist_confirm_message">PulsLibre se conecta ahora a la CIRQA emparejada y solicita la lista de archivos disponible, incluidas las continuaciones y las descargas de archivos. La solicitud de sincronización puede hacer que el dispositivo marque datos como transferidos. PulsLibre no envía comandos de borrado, archivo ni restablecimiento. Si «Liberar en la pulsera los archivos descargados» está activado (por defecto), PulsLibre marca en la pulsera como transferido cada archivo guardado de forma segura, como otras apps de sincronización. Los archivos se guardan de forma privada dentro de los límites de seguridad indicados; los archivos FIT se importan tras la comprobación CRC. Una ejecución puede terminar incompleta por los límites de seguridad o por una pérdida de conexión; el estado lo indicará. El historial completo del dispositivo solo está demostrado tras una paginación de lista confirmada.</string>
+    <string name="main_hist_confirm_message">PulseLibre se conecta ahora a la CIRQA emparejada y solicita la lista de archivos disponible, incluidas las continuaciones y las descargas de archivos. La solicitud de sincronización puede hacer que el dispositivo marque datos como transferidos. PulseLibre no envía comandos de borrado, archivo ni restablecimiento. Si «Liberar en la pulsera los archivos descargados» está activado (por defecto), PulseLibre marca en la pulsera como transferido cada archivo guardado de forma segura, como otras apps de sincronización. Los archivos se guardan de forma privada dentro de los límites de seguridad indicados; los archivos FIT se importan tras la comprobación CRC. Una ejecución puede terminar incompleta por los límites de seguridad o por una pérdida de conexión; el estado lo indicará. El historial completo del dispositivo solo está demostrado tras una paginación de lista confirmada.</string>
     <string name="main_hist_confirm_ok">Descargar</string>
     <string name="main_hist_running">Descarga del historial en curso …</string>
     <string name="main_rec_off">Grabación desactivada</string>
@@ -158,7 +158,7 @@
     <string name="main_rec_start_failed">Error al iniciar. Revisa el Bluetooth y los permisos de Android.</string>
     <string name="main_rec_confirm_title">Iniciar la recopilación de CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_rec_confirm_message">PulsLibre se conecta activamente a la pulsera CIRQA por Bluetooth y recibe las mediciones en tiempo real disponibles a través de una conexión continua. Si la conexión se interrumpe, la app intenta reconectar. Las mediciones se guardan localmente en este dispositivo. No se cargan datos históricos FIT. Mientras tanto, Android muestra una notificación permanente con un botón de detención (Android 13+: las notificaciones deben estar permitidas); el sistema aún puede finalizar el servicio. Otras apps pueden afectar a la conexión Bluetooth. ¿Iniciar ahora?</string>
+    <string name="main_rec_confirm_message">PulseLibre se conecta activamente a la pulsera CIRQA por Bluetooth y recibe las mediciones en tiempo real disponibles a través de una conexión continua. Si la conexión se interrumpe, la app intenta reconectar. Las mediciones se guardan localmente en este dispositivo. No se cargan datos históricos FIT. Mientras tanto, Android muestra una notificación permanente con un botón de detención (Android 13+: las notificaciones deben estar permitidas); el sistema aún puede finalizar el servicio. Otras apps pueden afectar a la conexión Bluetooth. ¿Iniciar ahora?</string>
     <string name="main_rec_autostart_failed">No es posible iniciar la grabación automáticamente – iníciala manualmente.</string>
     <string name="main_bt_permission_needed">Se necesita el permiso de conexión Bluetooth para la sincronización del historial.</string>
     <string name="main_auto_sync_running">Sincronización automática del historial en curso …</string>
@@ -602,7 +602,7 @@
     <string name="ex_csv_failed">Error en la exportación. Comprueba la ubicación e inténtalo de nuevo; un archivo de destino creado puede estar incompleto y debería borrarse.</string>
     <string name="ex_back">Atrás</string>
     <string name="ex_title">Datos</string>
-    <string name="ex_icon_cd">Símbolo del brazo roto de PulsLibre</string>
+    <string name="ex_icon_cd">Símbolo del brazo roto de PulseLibre</string>
     <string name="ex_subtitle">Exportación · Copia de seguridad · Restauración · local y sin conexión</string>
     <string name="ex_period">Período</string>
     <string name="ex_from">Desde</string>
@@ -771,7 +771,7 @@
     <string name="unk_explanation">Aún no descifrado por la app. No son mediciones ni un diagnóstico.</string>
     <string name="unk_hint_cd">%1$s. %2$s Toca para ver los detalles.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="unk_intro">Desconocido significa: no descifrado. Estas entradas no son ni mediciones ni diagnósticos; solo muestran qué campos contienen los archivos de la pulsera que PulsLibre aún no entiende.</string>
+    <string name="unk_intro">Desconocido significa: no descifrado. Estas entradas no son ni mediciones ni diagnósticos; solo muestran qué campos contienen los archivos de la pulsera que PulseLibre aún no entiende.</string>
     <string name="unk_title_std">Mensaje FIT %1$d · campo %2$d</string>
     <string name="unk_title_dev">Mensaje FIT %1$d · campo de desarrollador %2$d</string>
     <string name="unk_base_unknown">desconocido</string>
@@ -887,7 +887,7 @@
     <string name="dd_scale">Escala · %1$s–%2$s %3$s</string>
     <!-- Dienst-Benachrichtigung (#365) -->
     <string name="svc_channel">CIRQA · Grabación continua</string>
-    <string name="svc_title">PulsLibre · Grabación continua</string>
+    <string name="svc_title">PulseLibre · Grabación continua</string>
     <string name="svc_collecting">Recopilando localmente · aún sin mediciones</string>
     <string name="svc_bt_off">Bluetooth desactivado – actívalo, por favor</string>
     <string name="svc_received">Local: %1$d mediciones · datos CIRQA recibidos</string>
@@ -916,13 +916,13 @@
     <string name="bmi_info_body">IMC = peso (kg) / estatura (m)². Es un indicador de cribado, no un diagnóstico.\n\nClasificación para adultos de 20 años o más según la OMS (mismos límites para mujeres y hombres):\nmenos de 18,5 bajo peso · 18,5–24,9 peso normal · 25–29,9 sobrepeso · 30–34,9 obesidad de clase I · 35–39,9 clase II · a partir de 40 clase III.\n\nLímites: la masa muscular, la constitución, el embarazo y la edad influyen en la validez del valor. Para menores de 20 años no hay clasificación aquí (referencias de IMC por edad no implementadas). No se aplican límites especiales a los adultos mayores.</string>
     <string name="bmi_info_note">Nota: %1$s</string>
     <string name="main_bt_off_title">Bluetooth desactivado</string>
-    <string name="main_bt_off_msg">Bluetooth está desactivado. Actívalo para que PulsLibre pueda recibir las mediciones de CIRQA.</string>
+    <string name="main_bt_off_msg">Bluetooth está desactivado. Actívalo para que PulseLibre pueda recibir las mediciones de CIRQA.</string>
     <string name="main_later">Más tarde</string>
     <string name="main_bt_enable">Activar Bluetooth</string>
     <string name="main_bt_enable_toast">Activa Bluetooth en los ajustes de Android.</string>
     <string name="main_perm_needed">Se necesita el permiso de Bluetooth: permite los dispositivos cercanos en el aviso de Android</string>
     <string name="main_perm_granted">Permiso de Bluetooth concedido · inicia de nuevo la búsqueda</string>
-    <string name="main_perm_denied">Permiso de Bluetooth denegado · Ajustes → Aplicaciones → PulsLibre → Permisos → Dispositivos cercanos</string>
+    <string name="main_perm_denied">Permiso de Bluetooth denegado · Ajustes → Aplicaciones → PulseLibre → Permisos → Dispositivos cercanos</string>
     <string name="main_sync_perm_granted">Permiso de conexión Bluetooth concedido · inicia de nuevo la sincronización</string>
     <string name="main_sync_perm_denied">Permiso de conexión Bluetooth denegado.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
@@ -1085,9 +1085,9 @@
     <string name="sd_unverified">Valores de calidad sin verificar (círculos huecos)</string>
     <string name="sd_gaps">%1$d huecos (rayados, no rellenados)</string>
     <string name="sd_na_title">Aún no disponible</string>
-    <string name="sd_na_sleep">Sueño: las fases de sueño de la pulsera aparecen en el historial (como códigos); PulsLibre aún no calcula duración ni puntuación.</string>
-    <string name="sd_na_activity">Actividad: los minutos y calorías activos de la pulsera aparecen en el historial (contadores); PulsLibre aún no deriva una curva de actividad.</string>
-    <string name="sd_na_hrv">VFC: los valores VFC de la pulsera se muestran arriba (valor del dispositivo, no verificado); PulsLibre no calcula la VFC a partir de intervalos RR.</string>
+    <string name="sd_na_sleep">Sueño: las fases de sueño de la pulsera aparecen en el historial (como códigos); PulseLibre aún no calcula duración ni puntuación.</string>
+    <string name="sd_na_activity">Actividad: los minutos y calorías activos de la pulsera aparecen en el historial (contadores); PulseLibre aún no deriva una curva de actividad.</string>
+    <string name="sd_na_hrv">VFC: los valores VFC de la pulsera se muestran arriba (valor del dispositivo, no verificado); PulseLibre no calcula la VFC a partir de intervalos RR.</string>
     <string name="sd_na_temp">Temperatura: la pulsera solo informa una desviación nocturna de la temperatura de la piel (°C), en el historial; no hay temperatura absoluta.</string>
     <string name="sd_cd">%1$s. %2$s</string>
     <!-- REVIEW: Übersetzung (ChatGPT/Projektinhaber prüfen) -->
@@ -1158,19 +1158,19 @@
     <string name="sleep_next_night_cd">Noche siguiente</string>
     <string name="sleep_no_night_on_day">No hay fases de sueño de la pulsera para este día.</string>
     <string name="ov_band_active_kcal">Pulsera hoy: %1$s kcal activas (todos los tipos de actividad, a las %2$s)</string>
-    <string name="sync_sum_band_busy">La pulsera aún no libera sus archivos (tras una actividad suele necesitar unos minutos). PulsLibre lo intenta de nuevo en 5 minutos; no se ha perdido nada.</string>
+    <string name="sync_sum_band_busy">La pulsera aún no libera sus archivos (tras una actividad suele necesitar unos minutos). PulseLibre lo intenta de nuevo en 5 minutos; no se ha perdido nada.</string>
     <string name="sync_sum_activity_running">La pulsera informa de una actividad en curso (protocolo observado, aún sin confirmar). Termínala en la pulsera para que su archivo esté disponible.</string>
     <string name="band_activity_running">Hay una actividad en curso en la pulsera: sus archivos llegan cuando termine.</string>
     <string name="band_activity_end_button">Finalizar y guardar actividad</string>
     <string name="band_activity_end_title">¿Finalizar la actividad en la pulsera?</string>
-    <string name="band_activity_end_message">PulsLibre detiene la actividad en curso en la pulsera y la guarda mediante el protocolo observado del dispositivo. Después no se puede continuar. No se borra nada. La pulsera suele necesitar unos minutos antes de que los archivos se puedan descargar.</string>
+    <string name="band_activity_end_message">PulseLibre detiene la actividad en curso en la pulsera y la guarda mediante el protocolo observado del dispositivo. Después no se puede continuar. No se borra nada. La pulsera suele necesitar unos minutos antes de que los archivos se puedan descargar.</string>
     <string name="band_activity_end_ok">Finalizar y guardar</string>
     <string name="band_activity_ending">Finalizando la actividad en la pulsera …</string>
     <string name="ov_band_activity_running">Hay una actividad en curso en la pulsera. El historial llega cuando termine (pestaña Dispositivo).</string>
     <string name="main_hist_recording_paused">Grabación en pausa para la descarga del historial; se reanuda después …</string>
     <string name="pos_heading">Traza de posición</string>
     <string name="pos_switch">Grabar la ubicación precisa durante las actividades de la pulsera</string>
-    <string name="pos_info">Esta función es opcional y está desactivada de forma predeterminada. Si la activas, PulsLibre puede registrar la ubicación de tu teléfono durante una actividad iniciada en tu pulsera CIRQA. Aproximadamente cada cinco segundos guarda la mejor posición disponible mediante GPS, Wi-Fi o redes móviles, junto con su precisión. El registro comienza cuando PulsLibre detecta la actividad en curso en la pulsera y termina cuando finaliza. Si la grabación en directo no está activa, es posible que la actividad no se detecte hasta la siguiente descarga del historial. Para iniciar automáticamente el seguimiento de ubicación con la aplicación cerrada, PulsLibre necesita el permiso de ubicación de Android «Permitir siempre». Tus datos de ubicación permanecen en tu teléfono y no se envían automáticamente a ningún servidor. Puedes exportar los recorridos registrados como archivos GeoJSON.</string>
+    <string name="pos_info">Esta función es opcional y está desactivada de forma predeterminada. Si la activas, PulseLibre puede registrar la ubicación de tu teléfono durante una actividad iniciada en tu pulsera CIRQA. Aproximadamente cada cinco segundos guarda la mejor posición disponible mediante GPS, Wi-Fi o redes móviles, junto con su precisión. El registro comienza cuando PulseLibre detecta la actividad en curso en la pulsera y termina cuando finaliza. Si la grabación en directo no está activa, es posible que la actividad no se detecte hasta la siguiente descarga del historial. Para iniciar automáticamente el seguimiento de ubicación con la aplicación cerrada, PulseLibre necesita el permiso de ubicación de Android «Permitir siempre». Tus datos de ubicación permanecen en tu teléfono y no se envían automáticamente a ningún servidor. Puedes exportar los recorridos registrados como archivos GeoJSON.</string>
     <string name="pos_stop">Finalizar actividad</string>
     <string name="pos_state_off">No hay actividad de la pulsera con traza en curso.</string>
     <string name="pos_state_on">Actividad de la pulsera en curso · %1$d posiciones guardadas</string>
@@ -1181,7 +1181,7 @@
     <string name="pos_permission_denied">Sin permiso de ubicación no se graba ninguna traza.</string>
     <string name="pos_start_failed">No se pudo iniciar la traza.</string>
     <string name="pos_channel">Traza de posición</string>
-    <string name="pos_notification_title">PulsLibre graba la traza de posición</string>
+    <string name="pos_notification_title">PulseLibre graba la traza de posición</string>
     <string name="pos_notification_text">Solo local · finalizar en la app o aquí</string>
     <string name="pos_track_item">%1$s–%2$s · %3$d posiciones</string>
     <string name="tl_strip_sleep">Fases del sueño (pulsera)</string>
@@ -1218,7 +1218,7 @@
     <string name="ht_m_act_sport">Actividad · deporte (código)</string>
     <string name="ht_m_act_sub_sport">Actividad · subdeporte (código)</string>
     <string name="pos_bg_title">Ruta sin abrir la app</string>
-    <string name="pos_bg_message">Cuando la pulsera indica una actividad, PulsLibre inicia la ruta por sí misma. Android solo lo permite con el acceso a la ubicación «Permitir siempre». Las posiciones se quedan en este móvil y solo se registran mientras dura una actividad de la pulsera.</string>
+    <string name="pos_bg_message">Cuando la pulsera indica una actividad, PulseLibre inicia la ruta por sí misma. Android solo lo permite con el acceso a la ubicación «Permitir siempre». Las posiciones se quedan en este móvil y solo se registran mientras dura una actividad de la pulsera.</string>
     <string name="pos_bg_ok">Continuar</string>
     <string name="pos_bg_hint_missing">Falta el acceso a la ubicación «Permitir siempre»: sin él no se graba ninguna ruta con la app cerrada.</string>
     <string name="pos_bg_hint_ok">El acceso a la ubicación «Permitir siempre» está concedido.</string>
@@ -1249,7 +1249,7 @@
     <string name="place_title_in">%1$s en %2$s</string>
     <string name="place_prep_area">en</string>
     <string name="place_switch">Nombrar el lugar de una actividad (internet)</string>
-    <string name="place_info">Opcional, desactivado por defecto. Al abrir o compartir una actividad, PulsLibre envía una vez cinco posiciones de la ruta (del inicio al final) al servicio Nominatim de OpenStreetMap y muestra el lugar. El resultado se guarda en el teléfono; no se envía nada en segundo plano.</string>
+    <string name="place_info">Opcional, desactivado por defecto. Al abrir o compartir una actividad, PulseLibre envía una vez cinco posiciones de la ruta (del inicio al final) al servicio Nominatim de OpenStreetMap y muestra el lugar. El resultado se guarda en el teléfono; no se envía nada en segundo plano.</string>
     <string name="act_place">Lugar: %1$s</string>
     <string name="act_place_loading">Buscando el lugar…</string>
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Mapa y lugar © OpenStreetMap</string>
@@ -1274,7 +1274,7 @@
     <string name="hv_all_hidden">Todas las secciones están ocultas. En «Personalizar historial» se pueden mostrar de nuevo.</string>
     <string name="ex_restore_data_only">Solo datos de salud</string>
     <string name="fitstore_heading">Datos FIT de la pulsera</string>
-    <string name="fitstore_info">La pulsera entrega su historial como archivos FIT. PulsLibre toma de ellos los valores medidos (pulso, SpO2, sueño …), que siempre se conservan. Además puede guardar los campos brutos decodificados y los archivos originales. Guardar = predeterminado. Descartar = se eliminan automáticamente tras cada importación. Borrar todo = se eliminan ahora. No se pueden recuperar después.</string>
+    <string name="fitstore_info">La pulsera entrega su historial como archivos FIT. PulseLibre toma de ellos los valores medidos (pulso, SpO2, sueño …), que siempre se conservan. Además puede guardar los campos brutos decodificados y los archivos originales. Guardar = predeterminado. Descartar = se eliminan automáticamente tras cada importación. Borrar todo = se eliminan ahora. No se pueden recuperar después.</string>
     <string name="fitstore_size_loading">Calculando tamaño…</string>
     <string name="fitstore_fields_title">Campos brutos del analizador FIT</string>
     <string name="fitstore_originals_title">Archivos FIT originales</string>
@@ -1318,7 +1318,7 @@
     <string name="fitstore_store">Guardar</string>
     <string name="fitstore_dont_store">No guardar</string>
     <string name="fitstore_store_confirm">Guardar de todos modos</string>
-    <string name="fitstore_fields_warning">Atención: alto uso de almacenamiento. Guardar en detalle los campos brutos del analizador FIT puede ocupar varios cientos de megabytes o más. Sirve sobre todo para análisis técnico y depuración. PulsLibre no lo necesita para el uso normal.</string>
+    <string name="fitstore_fields_warning">Atención: alto uso de almacenamiento. Guardar en detalle los campos brutos del analizador FIT puede ocupar varios cientos de megabytes o más. Sirve sobre todo para análisis técnico y depuración. PulseLibre no lo necesita para el uso normal.</string>
     <string name="dev_data_track_info">Guardar rutas de posición por separado como archivos GeoJSON (también están en la copia completa).</string>
     <string name="sport_000">General</string>
     <string name="sport_001">Correr</string>
@@ -1427,7 +1427,7 @@
     <string name="hv_compacted_note">Antes del %1$s el gráfico muestra medias (hora, 3 horas o día): los valores individuales se compactaron.</string>
     <string name="diag_events_keep">Conservar el registro de conexión</string>
     <string name="band_release_toggle">Liberar en la pulsera los archivos descargados</string>
-    <string name="band_release_info">En cuanto un archivo de la pulsera se guarda y comprueba en PulsLibre, se marca en la pulsera como transferido. La pulsera puede liberar entonces sus archivos diarios y la siguiente sincronización solo descarga archivos nuevos. Si otra app de sincronización funciona a la vez, puede dejar de recibir estos archivos diarios. Las actividades permanecen en la pulsera.</string>
+    <string name="band_release_info">En cuanto un archivo de la pulsera se guarda y comprueba en PulseLibre, se marca en la pulsera como transferido. La pulsera puede liberar entonces sus archivos diarios y la siguiente sincronización solo descarga archivos nuevos. Si otra app de sincronización funciona a la vez, puede dejar de recibir estos archivos diarios. Las actividades permanecen en la pulsera.</string>
     <string name="week_daily_active_kcal">Calorías activas · valores diarios</string>
     <string name="week_daily_stress">Estrés · valores diarios</string>
 </resources>

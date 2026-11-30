@@ -1,0 +1,43 @@
+package de.pulselibre
+
+import java.util.UUID
+
+/**
+ * Classic-Bluetooth file-transfer path (prepared, NOT active).
+ *
+ * The service UUID below is used with the "Garmin SPP" service name. GFDI
+ * framing is prepared for this socket transport; no socket is opened here.
+ *
+ * No socket is opened and no request is sent unless a separately released gate
+ * and explicit user confirmation are present.
+ */
+object CirqaRfcommSpec {
+    const val SERVICE_NAME = "Garmin SPP"
+    val SERVICE_UUID: UUID = UUID.fromString("DEAB91E4-670F-11E1-9ACE-30BC4824019B")
+
+    /** Bounded acceptance window for an inbound device-initiated connection. */
+    const val ACCEPT_TIMEOUT_MS = 20_000L
+    /** Bounded overall directory-transfer budget over the socket. */
+    const val TRANSFER_TIMEOUT_MS = 60_000L
+    /** Upper bound for one decoded GFDI frame on this transport. */
+    const val MAX_FRAME_BYTES = 64 * 1024
+}
+
+object CirqaRfcommGate {
+    /** Activation explicitly released by the user; the one-shot gate still applies. */
+    const val RELEASED_FOR_DEVICE_TEST = true
+}
+
+/** Fresh persistent one-shot gate for the RFCOMM device attempt. */
+object CirqaRfcommAttemptGate {
+    const val PREFERENCE_KEY = "cirqaRfcommAttemptedV2"
+    const val SUMMARY_KEY = "cirqaRfcommSummary"
+
+    fun available(preferences: android.content.SharedPreferences): Boolean =
+        !preferences.getBoolean(PREFERENCE_KEY, false)
+
+    /** Consume before any socket is opened. Never reset an already used gate. */
+    fun consume(preferences: android.content.SharedPreferences) {
+        preferences.edit().putBoolean(PREFERENCE_KEY, true).apply()
+    }
+}

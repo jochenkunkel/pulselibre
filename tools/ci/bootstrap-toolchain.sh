@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the exact CI toolchain (Temurin JDK 21 + Gradle 9.6.0) into a
 # user-owned directory. No sudo, no system packages, no changes outside
-# ~/.local/share/pulslibre-ci (or PULSELIBRE_TOOLCHAIN_DIR).
+# ~/.local/share/pulselibre-ci (or PULSELIBRE_TOOLCHAIN_DIR).
 #
 # Usage:
 #   bash tools/ci/bootstrap-toolchain.sh            # install missing parts

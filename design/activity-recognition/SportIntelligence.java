@@ -1,10 +1,10 @@
-package de.pulslibre.activities.recognition;
+package de.pulselibre.activities.recognition;
 
 import java.util.*;
-import de.pulslibre.activities.recognition.SportRecognition.Vector;
+import de.pulselibre.activities.recognition.SportRecognition.Vector;
 import static java.lang.Math.*;
-import static de.pulslibre.activities.recognition.SportRecognition.*;
-import static de.pulslibre.activities.recognition.SportRecognition.Feature.*;
+import static de.pulselibre.activities.recognition.SportRecognition.*;
+import static de.pulselibre.activities.recognition.SportRecognition.Feature.*;
 
 /** V2: masked adaptive nearest neighbours, bounded temporal DTW and small randomized tree ensemble.
  * All outputs advisory; the ensemble cannot introduce a candidate without neighbourhood evidence.

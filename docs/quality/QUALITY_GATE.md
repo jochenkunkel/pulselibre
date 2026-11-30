@@ -1,4 +1,4 @@
-# PulsLibre: getrennte Entwicklungs- und Release-Gates
+# PulseLibre: getrennte Entwicklungs- und Release-Gates
 
 ## Soll-Zustand und derzeitige CI-Abdeckung
 

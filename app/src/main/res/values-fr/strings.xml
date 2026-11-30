@@ -42,7 +42,7 @@
     <string name="other_note">Note (stockée localement)</string>
     <string name="recording_heading">Enregistrement</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="recording_info">Si cette option est active, PulsLibre démarre automatiquement le service d’enregistrement à l’ouverture de l’app et se connecte au bracelet CIRQA. Cela n’a lieu que si le Bluetooth est déjà activé et que les autorisations ont déjà été accordées ; PulsLibre n’active jamais le Bluetooth de lui-même. Par défaut : désactivé. Les enregistrements déjà en cours ne sont pas démarrés deux fois. Vous pouvez toujours les arrêter dans l’app ou depuis la notification.</string>
+    <string name="recording_info">Si cette option est active, PulseLibre démarre automatiquement le service d’enregistrement à l’ouverture de l’app et se connecte au bracelet CIRQA. Cela n’a lieu que si le Bluetooth est déjà activé et que les autorisations ont déjà été accordées ; PulseLibre n’active jamais le Bluetooth de lui-même. Par défaut : désactivé. Les enregistrements déjà en cours ne sont pas démarrés deux fois. Vous pouvez toujours les arrêter dans l’app ou depuis la notification.</string>
     <string name="recording_autostart">Démarrer l’enregistrement en direct à l’ouverture de l’app</string>
     <string name="recording_autostart_cd">Démarrer l’enregistrement automatiquement au lancement de l’app, activé ou désactivé</string>
     <string name="appearance_heading">Affichage</string>
@@ -145,7 +145,7 @@
     <string name="main_hist_button">Télécharger l’historique</string>
     <string name="main_hist_confirm_title">Télécharger l’historique CIRQA ?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_hist_confirm_message">PulsLibre se connecte maintenant au CIRQA associé et demande la liste de fichiers disponible, y compris les suites et les transferts de fichiers. La requête de synchronisation peut amener l’appareil à marquer des données comme transférées. PulsLibre n’envoie aucune commande de suppression, d’archivage ou de réinitialisation. Si « Libérer les fichiers récupérés sur le bracelet » est activé (par défaut), PulsLibre marque chaque fichier enregistré en toute sécurité comme transféré sur le bracelet, comme d’autres applications de synchronisation. Les fichiers sont enregistrés en privé dans les limites de sécurité affichées ; les fichiers FIT sont importés après vérification CRC. Une exécution peut se terminer de façon incomplète à cause des limites de sécurité ou d’une perte de connexion ; l’état l’indique alors. L’historique complet de l’appareil n’est prouvé qu’après une pagination de liste confirmée.</string>
+    <string name="main_hist_confirm_message">PulseLibre se connecte maintenant au CIRQA associé et demande la liste de fichiers disponible, y compris les suites et les transferts de fichiers. La requête de synchronisation peut amener l’appareil à marquer des données comme transférées. PulseLibre n’envoie aucune commande de suppression, d’archivage ou de réinitialisation. Si « Libérer les fichiers récupérés sur le bracelet » est activé (par défaut), PulseLibre marque chaque fichier enregistré en toute sécurité comme transféré sur le bracelet, comme d’autres applications de synchronisation. Les fichiers sont enregistrés en privé dans les limites de sécurité affichées ; les fichiers FIT sont importés après vérification CRC. Une exécution peut se terminer de façon incomplète à cause des limites de sécurité ou d’une perte de connexion ; l’état l’indique alors. L’historique complet de l’appareil n’est prouvé qu’après une pagination de liste confirmée.</string>
     <string name="main_hist_confirm_ok">Télécharger</string>
     <string name="main_hist_running">Téléchargement de l’historique en cours …</string>
     <string name="main_rec_off">Enregistrement désactivé</string>
@@ -158,7 +158,7 @@
     <string name="main_rec_start_failed">Échec du démarrage. Vérifiez le Bluetooth et les autorisations Android.</string>
     <string name="main_rec_confirm_title">Démarrer la collecte CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_rec_confirm_message">PulsLibre se connecte activement au bracelet CIRQA par Bluetooth et reçoit les mesures en temps réel disponibles via une connexion continue. En cas de coupure, l’app tente de se reconnecter. Les mesures sont enregistrées localement sur cet appareil. Aucune donnée FIT historique n’est chargée. Android affiche pendant ce temps une notification permanente avec un bouton d’arrêt (Android 13+ : les notifications doivent être autorisées) ; le système peut malgré tout arrêter le service. D’autres applications peuvent influencer la connexion Bluetooth. Démarrer maintenant ?</string>
+    <string name="main_rec_confirm_message">PulseLibre se connecte activement au bracelet CIRQA par Bluetooth et reçoit les mesures en temps réel disponibles via une connexion continue. En cas de coupure, l’app tente de se reconnecter. Les mesures sont enregistrées localement sur cet appareil. Aucune donnée FIT historique n’est chargée. Android affiche pendant ce temps une notification permanente avec un bouton d’arrêt (Android 13+ : les notifications doivent être autorisées) ; le système peut malgré tout arrêter le service. D’autres applications peuvent influencer la connexion Bluetooth. Démarrer maintenant ?</string>
     <string name="main_rec_autostart_failed">Impossible de démarrer automatiquement l’enregistrement – veuillez le démarrer manuellement.</string>
     <string name="main_bt_permission_needed">Autorisation de connexion Bluetooth requise pour la synchronisation de l’historique.</string>
     <string name="main_auto_sync_running">Synchronisation automatique de l’historique en cours …</string>
@@ -602,7 +602,7 @@
     <string name="ex_csv_failed">Échec de l’export. Vérifiez l’emplacement et réessayez ; un fichier cible créé peut être incomplet et devrait être supprimé.</string>
     <string name="ex_back">Retour</string>
     <string name="ex_title">Données</string>
-    <string name="ex_icon_cd">Symbole du bras cassé PulsLibre</string>
+    <string name="ex_icon_cd">Symbole du bras cassé PulseLibre</string>
     <string name="ex_subtitle">Export · Sauvegarde · Restauration · local et hors ligne</string>
     <string name="ex_period">Période</string>
     <string name="ex_from">Du</string>
@@ -771,7 +771,7 @@
     <string name="unk_explanation">Pas encore décodé par l’application. Ce ne sont ni des mesures ni un diagnostic.</string>
     <string name="unk_hint_cd">%1$s. %2$s Appuyez pour afficher les détails.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="unk_intro">Inconnu signifie : non décodé. Ces entrées ne constituent ni des mesures ni des diagnostics ; elles indiquent seulement quels champs des fichiers du bracelet PulsLibre ne comprend pas encore.</string>
+    <string name="unk_intro">Inconnu signifie : non décodé. Ces entrées ne constituent ni des mesures ni des diagnostics ; elles indiquent seulement quels champs des fichiers du bracelet PulseLibre ne comprend pas encore.</string>
     <string name="unk_title_std">Message FIT %1$d · champ %2$d</string>
     <string name="unk_title_dev">Message FIT %1$d · champ développeur %2$d</string>
     <string name="unk_base_unknown">inconnu</string>
@@ -887,7 +887,7 @@
     <string name="dd_scale">Échelle · %1$s–%2$s %3$s</string>
     <!-- Dienst-Benachrichtigung (#365) -->
     <string name="svc_channel">CIRQA · Enregistrement continu</string>
-    <string name="svc_title">PulsLibre · Enregistrement continu</string>
+    <string name="svc_title">PulseLibre · Enregistrement continu</string>
     <string name="svc_collecting">Collecte locale · aucune mesure pour l’instant</string>
     <string name="svc_bt_off">Bluetooth désactivé – veuillez l’activer</string>
     <string name="svc_received">En local : %1$d mesures · données CIRQA reçues</string>
@@ -916,13 +916,13 @@
     <string name="bmi_info_body">IMC = poids (kg) / taille (m)². C’est un indicateur de dépistage, pas un diagnostic.\n\nClassification pour les adultes de 20 ans et plus selon l’OMS (mêmes seuils pour les femmes et les hommes) :\nmoins de 18,5 insuffisance pondérale · 18,5–24,9 poids normal · 25–29,9 surpoids · 30–34,9 obésité de classe I · 35–39,9 classe II · à partir de 40 classe III.\n\nLimites : la masse musculaire, la morphologie, la grossesse et l’âge influencent la pertinence de la valeur. Pour les personnes de moins de 20 ans, il n’y a pas de classification ici (références IMC selon l’âge non implémentées). Aucun seuil particulier n’est appliqué aux adultes plus âgés.</string>
     <string name="bmi_info_note">Remarque : %1$s</string>
     <string name="main_bt_off_title">Bluetooth désactivé</string>
-    <string name="main_bt_off_msg">Le Bluetooth est désactivé. Veuillez l’activer pour que PulsLibre puisse recevoir les mesures CIRQA.</string>
+    <string name="main_bt_off_msg">Le Bluetooth est désactivé. Veuillez l’activer pour que PulseLibre puisse recevoir les mesures CIRQA.</string>
     <string name="main_later">Plus tard</string>
     <string name="main_bt_enable">Activer le Bluetooth</string>
     <string name="main_bt_enable_toast">Veuillez activer le Bluetooth dans les paramètres Android.</string>
     <string name="main_perm_needed">Autorisation Bluetooth requise : autorisez les appareils à proximité dans la fenêtre Android</string>
     <string name="main_perm_granted">Autorisation Bluetooth accordée · relancez la recherche</string>
-    <string name="main_perm_denied">Autorisation Bluetooth refusée · Paramètres → Applications → PulsLibre → Autorisations → Appareils à proximité</string>
+    <string name="main_perm_denied">Autorisation Bluetooth refusée · Paramètres → Applications → PulseLibre → Autorisations → Appareils à proximité</string>
     <string name="main_sync_perm_granted">Autorisation de connexion Bluetooth accordée · relancez la synchronisation</string>
     <string name="main_sync_perm_denied">Autorisation de connexion Bluetooth refusée.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
@@ -1085,9 +1085,9 @@
     <string name="sd_unverified">Valeurs de qualité non vérifiée (cercles creux)</string>
     <string name="sd_gaps">%1$d lacunes (hachurées, non comblées)</string>
     <string name="sd_na_title">Pas encore disponible</string>
-    <string name="sd_na_sleep">Sommeil : les phases de sommeil du bracelet figurent dans l’historique (codes) ; PulsLibre n’en calcule pas encore la durée ni un score.</string>
-    <string name="sd_na_activity">Activité : les minutes et calories actives du bracelet figurent dans l’historique (compteurs) ; PulsLibre n’en déduit pas encore de courbe d’activité.</string>
-    <string name="sd_na_hrv">VFC : les valeurs VFC du bracelet sont affichées ci-dessus (valeur de l’appareil, non vérifiée) ; PulsLibre ne calcule pas de VFC à partir des intervalles RR.</string>
+    <string name="sd_na_sleep">Sommeil : les phases de sommeil du bracelet figurent dans l’historique (codes) ; PulseLibre n’en calcule pas encore la durée ni un score.</string>
+    <string name="sd_na_activity">Activité : les minutes et calories actives du bracelet figurent dans l’historique (compteurs) ; PulseLibre n’en déduit pas encore de courbe d’activité.</string>
+    <string name="sd_na_hrv">VFC : les valeurs VFC du bracelet sont affichées ci-dessus (valeur de l’appareil, non vérifiée) ; PulseLibre ne calcule pas de VFC à partir des intervalles RR.</string>
     <string name="sd_na_temp">Température : le bracelet ne fournit qu’un écart nocturne de température cutanée (°C), affiché dans l’historique ; pas de température absolue.</string>
     <string name="sd_cd">%1$s. %2$s</string>
     <!-- REVIEW: Übersetzung (ChatGPT/Projektinhaber prüfen) -->
@@ -1158,19 +1158,19 @@
     <string name="sleep_next_night_cd">Nuit suivante</string>
     <string name="sleep_no_night_on_day">Aucune phase de sommeil du bracelet pour ce jour.</string>
     <string name="ov_band_active_kcal">Bracelet aujourd’hui : %1$s kcal actives (tous types d’activité, état %2$s)</string>
-    <string name="sync_sum_band_busy">Le bracelet ne libère pas encore ses fichiers (après une activité, il lui faut souvent quelques minutes). PulsLibre réessaie dans 5 minutes ; rien n’a été perdu.</string>
+    <string name="sync_sum_band_busy">Le bracelet ne libère pas encore ses fichiers (après une activité, il lui faut souvent quelques minutes). PulseLibre réessaie dans 5 minutes ; rien n’a été perdu.</string>
     <string name="sync_sum_activity_running">Le bracelet signale une activité en cours (protocole observé, pas encore confirmé). Termine-la sur le bracelet pour rendre son fichier disponible.</string>
     <string name="band_activity_running">Une activité est en cours sur le bracelet – ses fichiers arrivent après sa fin.</string>
     <string name="band_activity_end_button">Terminer et enregistrer l’activité</string>
     <string name="band_activity_end_title">Terminer l’activité sur le bracelet ?</string>
-    <string name="band_activity_end_message">PulsLibre arrête l’activité en cours sur le bracelet et l’enregistre selon le protocole observé de l’appareil. Elle ne pourra plus être reprise. Rien n’est supprimé. Le bracelet a souvent besoin de quelques minutes avant que les fichiers soient téléchargeables.</string>
+    <string name="band_activity_end_message">PulseLibre arrête l’activité en cours sur le bracelet et l’enregistre selon le protocole observé de l’appareil. Elle ne pourra plus être reprise. Rien n’est supprimé. Le bracelet a souvent besoin de quelques minutes avant que les fichiers soient téléchargeables.</string>
     <string name="band_activity_end_ok">Terminer et enregistrer</string>
     <string name="band_activity_ending">Fin de l’activité sur le bracelet …</string>
     <string name="ov_band_activity_running">Une activité est en cours sur le bracelet. L’historique arrive une fois terminée (onglet Appareil).</string>
     <string name="main_hist_recording_paused">Enregistrement en pause pour le téléchargement de l\'historique ; il reprend ensuite …</string>
     <string name="pos_heading">Trace de position</string>
     <string name="pos_switch">Enregistrer la position précise pendant les activités du bracelet</string>
-    <string name="pos_info">Cette fonction est facultative et désactivée par défaut. Si vous l’activez, PulsLibre peut enregistrer la position de votre téléphone pendant une activité démarrée sur votre bracelet CIRQA. Environ toutes les cinq secondes, l’application enregistre la meilleure position disponible via le GPS, le Wi-Fi ou le réseau mobile, ainsi que sa précision. L’enregistrement commence dès que PulsLibre détecte l’activité en cours sur le bracelet et s’arrête à la fin de celle-ci. Sans enregistrement en direct, l’activité peut n’être détectée qu’au prochain téléchargement de l’historique. Pour démarrer automatiquement le suivi de position lorsque l’application est fermée, PulsLibre a besoin de l’autorisation Android « Toujours autoriser » pour la localisation. Vos données de localisation restent sur votre téléphone et ne sont pas envoyées automatiquement à un serveur. Vous pouvez exporter les trajets enregistrés au format GeoJSON.</string>
+    <string name="pos_info">Cette fonction est facultative et désactivée par défaut. Si vous l’activez, PulseLibre peut enregistrer la position de votre téléphone pendant une activité démarrée sur votre bracelet CIRQA. Environ toutes les cinq secondes, l’application enregistre la meilleure position disponible via le GPS, le Wi-Fi ou le réseau mobile, ainsi que sa précision. L’enregistrement commence dès que PulseLibre détecte l’activité en cours sur le bracelet et s’arrête à la fin de celle-ci. Sans enregistrement en direct, l’activité peut n’être détectée qu’au prochain téléchargement de l’historique. Pour démarrer automatiquement le suivi de position lorsque l’application est fermée, PulseLibre a besoin de l’autorisation Android « Toujours autoriser » pour la localisation. Vos données de localisation restent sur votre téléphone et ne sont pas envoyées automatiquement à un serveur. Vous pouvez exporter les trajets enregistrés au format GeoJSON.</string>
     <string name="pos_stop">Terminer l\'activité</string>
     <string name="pos_state_off">Aucune activité du bracelet avec trace en cours.</string>
     <string name="pos_state_on">Activité du bracelet en cours · %1$d positions enregistrées</string>
@@ -1181,7 +1181,7 @@
     <string name="pos_permission_denied">Sans autorisation de localisation, aucune trace n\'est enregistrée.</string>
     <string name="pos_start_failed">Impossible de démarrer la trace.</string>
     <string name="pos_channel">Trace de position</string>
-    <string name="pos_notification_title">PulsLibre enregistre la trace de position</string>
+    <string name="pos_notification_title">PulseLibre enregistre la trace de position</string>
     <string name="pos_notification_text">Local uniquement · terminer dans l\'app ou ici</string>
     <string name="pos_track_item">%1$s–%2$s · %3$d positions</string>
     <string name="tl_strip_sleep">Phases de sommeil (bracelet)</string>
@@ -1218,7 +1218,7 @@
     <string name="ht_m_act_sport">Activité · sport (code)</string>
     <string name="ht_m_act_sub_sport">Activité · sous-sport (code)</string>
     <string name="pos_bg_title">Trace sans ouvrir l’app</string>
-    <string name="pos_bg_message">Quand le bracelet signale une activité, PulsLibre démarre la trace de position tout seul. Android ne le permet qu’avec l’accès à la position « Toujours autoriser ». Les positions restent sur ce téléphone et ne sont enregistrées que pendant une activité du bracelet.</string>
+    <string name="pos_bg_message">Quand le bracelet signale une activité, PulseLibre démarre la trace de position tout seul. Android ne le permet qu’avec l’accès à la position « Toujours autoriser ». Les positions restent sur ce téléphone et ne sont enregistrées que pendant une activité du bracelet.</string>
     <string name="pos_bg_ok">Continuer</string>
     <string name="pos_bg_hint_missing">L’accès à la position « Toujours autoriser » manque – sans lui, aucune trace n’est enregistrée app fermée.</string>
     <string name="pos_bg_hint_ok">L’accès à la position « Toujours autoriser » est accordé.</string>
@@ -1249,7 +1249,7 @@
     <string name="place_title_in">%1$s à %2$s</string>
     <string name="place_prep_area">à</string>
     <string name="place_switch">Nommer le lieu d\'une activité (internet)</string>
-    <string name="place_info">Facultatif, désactivé par défaut. À l\'ouverture ou au partage d\'une activité, PulsLibre envoie une fois cinq positions de la trace (du début à la fin) au service Nominatim d\'OpenStreetMap et affiche le lieu. Le résultat est enregistré sur le téléphone ; rien n\'est envoyé en arrière-plan.</string>
+    <string name="place_info">Facultatif, désactivé par défaut. À l\'ouverture ou au partage d\'une activité, PulseLibre envoie une fois cinq positions de la trace (du début à la fin) au service Nominatim d\'OpenStreetMap et affiche le lieu. Le résultat est enregistré sur le téléphone ; rien n\'est envoyé en arrière-plan.</string>
     <string name="act_place">Lieu : %1$s</string>
     <string name="act_place_loading">Recherche du lieu…</string>
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Carte et lieu © OpenStreetMap</string>
@@ -1274,7 +1274,7 @@
     <string name="hv_all_hidden">Toutes les sections sont masquées. « Personnaliser l\'historique » permet de les réafficher.</string>
     <string name="ex_restore_data_only">Uniquement les données de santé</string>
     <string name="fitstore_heading">Données FIT du bracelet</string>
-    <string name="fitstore_info">Le bracelet fournit son historique sous forme de fichiers FIT. PulsLibre en reprend les valeurs mesurées (pouls, SpO2, sommeil …), qui sont toujours conservées. Il peut en plus garder les champs bruts décodés et les fichiers originaux. Conserver = par défaut. Abandonner = supprimés automatiquement après chaque import. Tout supprimer = supprimés maintenant. Ils ne peuvent pas être restaurés ensuite.</string>
+    <string name="fitstore_info">Le bracelet fournit son historique sous forme de fichiers FIT. PulseLibre en reprend les valeurs mesurées (pouls, SpO2, sommeil …), qui sont toujours conservées. Il peut en plus garder les champs bruts décodés et les fichiers originaux. Conserver = par défaut. Abandonner = supprimés automatiquement après chaque import. Tout supprimer = supprimés maintenant. Ils ne peuvent pas être restaurés ensuite.</string>
     <string name="fitstore_size_loading">Calcul de la taille…</string>
     <string name="fitstore_fields_title">Champs bruts de l\'analyseur FIT</string>
     <string name="fitstore_originals_title">Fichiers FIT originaux</string>
@@ -1318,7 +1318,7 @@
     <string name="fitstore_store">Enregistrer</string>
     <string name="fitstore_dont_store">Ne pas enregistrer</string>
     <string name="fitstore_store_confirm">Enregistrer quand même</string>
-    <string name="fitstore_fields_warning">Attention : forte consommation de stockage. L\'enregistrement détaillé des champs bruts de l\'analyseur FIT peut occuper plusieurs centaines de mégaoctets ou plus. Il sert surtout à l\'analyse technique et au dépannage. PulsLibre n\'en a pas besoin pour un fonctionnement normal.</string>
+    <string name="fitstore_fields_warning">Attention : forte consommation de stockage. L\'enregistrement détaillé des champs bruts de l\'analyseur FIT peut occuper plusieurs centaines de mégaoctets ou plus. Il sert surtout à l\'analyse technique et au dépannage. PulseLibre n\'en a pas besoin pour un fonctionnement normal.</string>
     <string name="dev_data_track_info">Enregistrer des traces de position séparément en GeoJSON (elles sont aussi dans la sauvegarde complète).</string>
     <string name="sport_000">Général</string>
     <string name="sport_001">Course à pied</string>
@@ -1427,7 +1427,7 @@
     <string name="hv_compacted_note">Avant le %1$s, le graphique affiche des moyennes (heure, 3 heures ou jour) : les valeurs individuelles ont été compactées.</string>
     <string name="diag_events_keep">Conserver le journal de connexion</string>
     <string name="band_release_toggle">Libérer les fichiers récupérés sur le bracelet</string>
-    <string name="band_release_info">Dès qu\'un fichier du bracelet est enregistré et vérifié dans PulsLibre, il est marqué comme transféré sur le bracelet. Le bracelet peut alors libérer ses fichiers quotidiens et la synchronisation suivante ne récupère que les nouveaux fichiers. Si une autre application de synchronisation fonctionne en parallèle, elle peut ne plus recevoir ces fichiers quotidiens. Les activités restent sur le bracelet.</string>
+    <string name="band_release_info">Dès qu\'un fichier du bracelet est enregistré et vérifié dans PulseLibre, il est marqué comme transféré sur le bracelet. Le bracelet peut alors libérer ses fichiers quotidiens et la synchronisation suivante ne récupère que les nouveaux fichiers. Si une autre application de synchronisation fonctionne en parallèle, elle peut ne plus recevoir ces fichiers quotidiens. Les activités restent sur le bracelet.</string>
     <string name="week_daily_active_kcal">Calories actives · valeurs quotidiennes</string>
     <string name="week_daily_stress">Stress · valeurs quotidiennes</string>
 </resources>
