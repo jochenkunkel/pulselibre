@@ -45,6 +45,7 @@
     <string name="recording_info">Si está activado, PulseLibre inicia automáticamente el servicio de grabación al abrir la app y se conecta a la pulsera CIRQA. Esto solo ocurre si el Bluetooth ya está encendido y los permisos ya se han concedido; PulseLibre nunca enciende el Bluetooth por sí misma. Por defecto: desactivado. Las grabaciones en curso no se inician dos veces. Sigues pudiendo detenerlas en la app o desde la notificación.</string>
     <string name="recording_autostart">Iniciar la grabación en directo al abrir la app</string>
     <string name="recording_autostart_cd">Iniciar la grabación automáticamente al abrir la app, activado o desactivado</string>
+    <string name="activity_detect_background_question">¿Detectar una actividad de la pulsera aunque la aplicación no esté en primer plano?</string>
     <string name="appearance_heading">Apariencia</string>
     <string name="appearance_theme_cd">Elegir el tema de la app</string>
     <string name="theme_system">Ajuste del sistema</string>
@@ -889,6 +890,8 @@
     <string name="svc_channel">CIRQA · Grabación continua</string>
     <string name="svc_title">PulseLibre · Grabación continua</string>
     <string name="svc_collecting">Recopilando localmente · aún sin mediciones</string>
+    <string name="svc_activity_watch">Buscando actividades de la pulsera</string>
+    <string name="svc_realtime_visible">Datos en directo de la vista general</string>
     <string name="svc_bt_off">Bluetooth desactivado – actívalo, por favor</string>
     <string name="svc_received">Local: %1$d mediciones · datos CIRQA recibidos</string>
     <string name="svc_connecting">Conectando con CIRQA …</string>
@@ -1171,7 +1174,7 @@
     <string name="main_hist_recording_paused">Grabación en pausa para la descarga del historial; se reanuda después …</string>
     <string name="pos_heading">Traza de posición</string>
     <string name="pos_switch">Grabar la ubicación precisa durante las actividades de la pulsera</string>
-    <string name="pos_info">Esta función es opcional y está desactivada de forma predeterminada. Si la activas, PulseLibre puede registrar la ubicación de tu teléfono durante una actividad iniciada en tu pulsera CIRQA. Aproximadamente cada cinco segundos guarda la mejor posición disponible mediante GPS, Wi-Fi o redes móviles, junto con su precisión. El registro comienza cuando PulseLibre detecta la actividad en curso en la pulsera y termina cuando finaliza. Si la grabación en directo no está activa, es posible que la actividad no se detecte hasta la siguiente descarga del historial. Para iniciar automáticamente el seguimiento de ubicación con la aplicación cerrada, PulseLibre necesita el permiso de ubicación de Android «Permitir siempre». Tus datos de ubicación permanecen en tu teléfono y no se envían automáticamente a ningún servidor. Puedes exportar los recorridos registrados como archivos GeoJSON.</string>
+    <string name="pos_info">Esta función es opcional y está desactivada de forma predeterminada. Si la activas, PulseLibre puede registrar la ubicación de tu teléfono durante una actividad iniciada en tu pulsera CIRQA. Aproximadamente cada cinco segundos guarda la mejor posición disponible mediante GPS, Wi-Fi o redes móviles, junto con su precisión. El registro comienza cuando PulseLibre detecta la actividad en curso en la pulsera y termina cuando finaliza. La opción independiente «¿Detectar una actividad de la pulsera aunque la aplicación no esté en primer plano?» está activada de forma predeterminada y mantiene la detección en segundo plano sin grabación en directo. Si la desactivas, es posible que las actividades que comiencen mientras PulseLibre no está visible no se detecten hasta la siguiente descarga del historial. Para iniciar automáticamente el seguimiento de ubicación con la aplicación cerrada, PulseLibre necesita el permiso de ubicación de Android «Permitir siempre». Tus datos de ubicación permanecen en tu teléfono y no se envían automáticamente a ningún servidor. Puedes exportar los recorridos registrados como archivos GeoJSON.</string>
     <string name="pos_stop">Finalizar actividad</string>
     <string name="pos_state_off">No hay actividad de la pulsera con traza en curso.</string>
     <string name="pos_state_on">Actividad de la pulsera en curso · %1$d posiciones guardadas</string>

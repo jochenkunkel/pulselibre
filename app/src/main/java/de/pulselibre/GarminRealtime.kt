@@ -21,6 +21,8 @@ object GarminRealtime {
     val SUPPORTED_SERVICES = listOf(HEART_RATE_SERVICE, STEPS_SERVICE, CALORIES_SERVICE,
         INTENSITY_SERVICE, HRV_SERVICE, STRESS_SERVICE, SPO2_SERVICE,
         BODY_BATTERY_SERVICE, RESPIRATION_SERVICE)
+    /** Garmin Connect's services while the overview is visible (#171). */
+    val CONNECT_VISIBLE_SERVICES = listOf(6, 7, 29, 10, 8, 21, 20, 22)
 
     sealed class Reading {
         data class HeartRate(val bpm: Int, val restingBpm: Int?) : Reading()

@@ -45,6 +45,7 @@
     <string name="recording_info">Wenn aktiv, startet PulseLibre beim Öffnen der App den Aufzeichnungsdienst automatisch und verbindet sich mit dem CIRQA-Armband. Das passiert nur, wenn Bluetooth bereits eingeschaltet ist und die Berechtigungen schon erteilt wurden; PulseLibre schaltet Bluetooth nie selbst ein. Standard: aus. Laufende Aufzeichnungen werden nicht doppelt gestartet. Stoppen geht weiterhin in der App oder über die Benachrichtigung.</string>
     <string name="recording_autostart">Live-Aufzeichnung beim Öffnen der App starten</string>
     <string name="recording_autostart_cd">Aufzeichnung beim App-Start automatisch starten, ein oder aus</string>
+    <string name="activity_detect_background_question">Aktion am Handy erkennen, auch wenn die App nicht im Fokus ist?</string>
     <string name="appearance_heading">Darstellung</string>
     <string name="appearance_theme_cd">App-Design auswählen</string>
     <string name="theme_system">Systemeinstellung</string>
@@ -889,6 +890,8 @@
     <string name="svc_channel">CIRQA · Kontinuierliche Aufzeichnung</string>
     <string name="svc_title">PulseLibre · Kontinuierliche Aufzeichnung</string>
     <string name="svc_collecting">Lokal sammeln · noch keine Messwerte</string>
+    <string name="svc_activity_watch">Suche nach Band-Aktivitäten</string>
+    <string name="svc_realtime_visible">Echtzeitdaten für die Übersicht</string>
     <string name="svc_bt_off">Bluetooth ausgeschaltet – bitte einschalten</string>
     <string name="svc_received">Lokal: %1$d Messwerte · CIRQA-Daten empfangen</string>
     <string name="svc_connecting">CIRQA-Verbindung wird aufgebaut</string>
@@ -1163,7 +1166,7 @@
     <string name="main_hist_recording_paused">Aufzeichnung für den Historien-Download pausiert; sie startet danach wieder …</string>
     <string name="pos_heading">Positionsspur</string>
     <string name="pos_switch">Genauen Standort bei Band-Aktivitäten aufzeichnen</string>
-    <string name="pos_info">Diese Funktion ist optional und standardmäßig deaktiviert. Wenn du sie aktivierst, kann PulseLibre den Standort deines Smartphones während einer Aktivität aufzeichnen, die du mit deinem CIRQA-Armband startest. Etwa alle fünf Sekunden wird die bestmögliche verfügbare Position über GPS, WLAN oder Mobilfunk einschließlich ihrer Genauigkeit gespeichert. Die Aufzeichnung beginnt, sobald PulseLibre die laufende Bandaktivität erkennt, und endet, wenn die Aktivität beendet wird. Ohne laufende Live-Aufzeichnung wird die Aktivität möglicherweise erst beim nächsten Historien-Download erkannt. Damit die Standortaufzeichnung auch bei geschlossener App automatisch starten kann, benötigt PulseLibre die Android-Standortberechtigung „Immer erlauben“. Deine Standortdaten bleiben auf deinem Smartphone und werden nicht automatisch an einen Server übertragen. Du kannst aufgezeichnete Strecken bei Bedarf als GeoJSON-Datei exportieren.</string>
+    <string name="pos_info">Diese Funktion ist optional und standardmäßig deaktiviert. Wenn du sie aktivierst, kann PulseLibre den Standort deines Smartphones während einer Aktivität aufzeichnen, die du mit deinem CIRQA-Armband startest. Etwa alle fünf Sekunden wird die bestmögliche verfügbare Position über GPS, WLAN oder Mobilfunk einschließlich ihrer Genauigkeit gespeichert. Die Aufzeichnung beginnt, sobald PulseLibre die laufende Bandaktivität erkennt, und endet, wenn die Aktivität beendet wird. Die separate Einstellung „Aktion am Handy erkennen, auch wenn die App nicht im Fokus ist?“ ist standardmäßig Ja und hält die Aktivitätserkennung im Hintergrund auch ohne Live-Aufzeichnung aktiv. Wenn du sie ausschaltest, werden Aktivitäten, die starten, während PulseLibre nicht sichtbar ist, möglicherweise erst beim nächsten Historien-Download erkannt. Damit die Standortaufzeichnung auch bei geschlossener App automatisch starten kann, benötigt PulseLibre die Android-Standortberechtigung „Immer erlauben“. Deine Standortdaten bleiben auf deinem Smartphone und werden nicht automatisch an einen Server übertragen. Du kannst aufgezeichnete Strecken bei Bedarf als GeoJSON-Datei exportieren.</string>
     <string name="pos_stop">Tätigkeit beenden</string>
     <string name="pos_state_off">Keine Band-Aktivität mit Spur aktiv.</string>
     <string name="pos_state_on">Band-Aktivität läuft · %1$d Positionen gespeichert</string>

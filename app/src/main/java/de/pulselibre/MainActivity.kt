@@ -18,6 +18,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.content.edit
 
 class MainActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(AppLanguageSettings.wrap(newBase))
@@ -230,6 +231,7 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onResume() {
         super.onResume()
+        activityInForeground = true
         startDashboardPolling()
         connectionIndicatorRefresh?.invoke()
         syncPositionTrackWithBand(); refreshPositionTrack?.invoke(); maybeAskBackgroundLocation()
@@ -239,10 +241,51 @@ class MainActivity : AppCompatActivity() {
         if (HistoricalSyncPolicy.AUTOMATIC_SYNC_ENABLED) {
             maybeStartAutomaticHistoricalSync()
         }
+        applyConnectionMode(true)
     }
     override fun onPause() {
         stopDashboardPolling()
+        activityInForeground = false
+        applyConnectionMode(false)
         super.onPause()
+    }
+
+    private fun applyConnectionMode(appVisible: Boolean) {
+        if (!::adapter.isInitialized || destroyed) return
+        val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)) return
+        val fullRecording = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) &&
+            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false) &&
+            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) &&
+            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
+        if (fullRecording) return
+        val action = when (BackgroundActivityDetection.mode(
+            appVisible, selectedMainTab == 0, BackgroundActivityDetection.isEnabled(this), fullRecording
+        )) {
+            BackgroundActivityDetection.Mode.FULL_RECORDING -> return
+            BackgroundActivityDetection.Mode.VISIBLE_REALTIME -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
+            BackgroundActivityDetection.Mode.ACTIVITY_WATCH -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
+            BackgroundActivityDetection.Mode.STOPPED -> CirqaContinuousRecordingService.ACTION_STOP
+        }
+        if (action == CirqaContinuousRecordingService.ACTION_STOP) {
+            if (AutoStartRecording.isServiceAlive(this)) {
+                try { startService(Intent(this, CirqaContinuousRecordingService::class.java).setAction(action)) }
+                catch (_: Exception) { }
+            }
+            return
+        }
+        if (ActivityCompat.checkSelfPermission(this, permissions().last()) != PackageManager.PERMISSION_GRANTED ||
+            !adapter.isEnabled) return
+        try {
+            val serviceIntent = Intent(this, CirqaContinuousRecordingService::class.java).setAction(action)
+            if (AutoStartRecording.isServiceAlive(this)) {
+                startService(serviceIntent)
+            } else if (appVisible) {
+                androidx.core.content.ContextCompat.startForegroundService(this, serviceIntent)
+            }
+        } catch (_: Exception) {
+            // Permission and Bluetooth remain user-controlled; a later resume retries.
+        }
     }
 
     private lateinit var adapter: BluetoothAdapter
@@ -356,6 +399,7 @@ class MainActivity : AppCompatActivity() {
             compact = resources.configuration.screenWidthDp < 420
             settingsZone.setOnClickListener {
                 PersonalSettings.show(this@MainActivity) {
+                    applyConnectionMode(activityInForeground)
                     refreshBodyCardRef?.invoke()
                     dashboardLastEventId = -1L
                     dashboardLastRefreshAt = 0L
@@ -701,6 +745,7 @@ class MainActivity : AppCompatActivity() {
         bodyCard.isFocusable = true
         bodyCard.setOnClickListener {
             PersonalSettings.show(this) {
+                applyConnectionMode(activityInForeground)
                 refreshBodyCard()
                 dashboardLastEventId = -1L
                 dashboardLastRefreshAt = 0L
@@ -1139,6 +1184,7 @@ class MainActivity : AppCompatActivity() {
             if (index == 2) refreshUnknownFields()
             if (index == 2) maybeProbeDeviceMetadata()
             connectionIndicatorRefresh?.invoke()
+            if (activityInForeground) applyConnectionMode(true)
             scroll.scrollTo(0, 0)
             updateTitleBar(0)
         }
@@ -1195,8 +1241,12 @@ class MainActivity : AppCompatActivity() {
         // Owner 29.11.2026 (SpO2 gap after updates): a recording that was running when the process was killed (app update,
         // crash, system) resumes on the next app open even with auto-start off; a user stop clears the flag and stays off.
         val recorderPrefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
-        val interrupted = (recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) ||
-            recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)) && !AutoStartRecording.isServiceAlive(this)
+        val wasFullRecording = !recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) &&
+            !recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
+        val interrupted = wasFullRecording && (recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) ||
+            recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)) &&
+            !recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false) &&
+            !AutoStartRecording.isServiceAlive(this)
         if (!AutoStartRecording.shouldStart(AutoStartRecording.isEnabled(this) || interrupted, true, granted, btOn, running)) return
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,
@@ -1232,6 +1282,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var selectedMainTab = 0
+    private var activityInForeground = false
     private lateinit var selectMainTab: (Int) -> Unit
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1588,9 +1639,23 @@ class MainActivity : AppCompatActivity() {
         val alive = AutoStartRecording.isServiceAlive(this)
         syncLog("restart recording: alreadyRunning=$alive")
         if (alive) return
+        val state = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        val wasWatcher = state.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false)
+        val wasVisibleRealtime = state.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
+        val action = when {
+            !wasWatcher && !wasVisibleRealtime -> CirqaContinuousRecordingService.ACTION_START
+            activityInForeground && selectedMainTab == 0 -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
+            activityInForeground -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
+            BackgroundActivityDetection.isEnabled(this) -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
+            else -> CirqaContinuousRecordingService.ACTION_STOP
+        }
+        if (action == CirqaContinuousRecordingService.ACTION_STOP) {
+            state.edit { putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false) }
+            return
+        }
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,
-                Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
+                Intent(this, CirqaContinuousRecordingService::class.java).setAction(action))
         } catch (_: Exception) {
             android.widget.Toast.makeText(this, getString(R.string.main_rec_autostart_failed), android.widget.Toast.LENGTH_LONG).show()
         }

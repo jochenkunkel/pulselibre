@@ -15,6 +15,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -22,18 +23,22 @@ import android.os.IBinder
 import android.os.Looper
 
 /**
- * Explicitly user-started, foreground BLE sampling experiment.
- * An established GATT notification session stays open until stop/disconnect.
- * No historical FIT downloads yet; Android may still stop the service.
+ * Foreground BLE lifecycle for Connect-style overview metrics, the activity watcher, and the explicitly user-started
+ * full recorder. Historical FIT downloads use their separate bounded sync flow.
  */
 class CirqaContinuousRecordingService : Service() {
     companion object {
         const val ACTION_START = "de.pulslibre.START_OVERNIGHT"
+        const val ACTION_ACTIVITY_WATCH = "de.pulslibre.ACTIVITY_WATCH"
+        const val ACTION_VISIBLE_REALTIME = "de.pulslibre.VISIBLE_REALTIME"
         /** #791: end the running band activity over the recorder's channel (user-confirmed in the app). */
         const val ACTION_END_ACTIVITY = "de.pulslibre.END_BAND_ACTIVITY"
         const val ACTION_STOP = "de.pulslibre.STOP_OVERNIGHT"
         const val PREFS = "cirqa_recorder_state"
         const val KEY_RUNNING = "running"
+        const val KEY_ACTIVITY_WATCH = "activity_watch"
+        const val KEY_VISIBLE_REALTIME = "visible_realtime"
+        const val KEY_STOP_REQUESTED = "stop_requested"
         /** Set while a history download has paused the recording; cleared as soon as the recording runs again. */
         const val KEY_RESUME_AFTER_SYNC = "resume_after_sync"
         const val KEY_LAST_READING_MS = "last_reading_ms"
@@ -57,6 +62,7 @@ class CirqaContinuousRecordingService : Service() {
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun write(type: String, fields: Map<String, Any?> = emptyMap(), stopOnFailure: Boolean = false) {
+        if (activityWatchOnly && type != "band_activity") return
         val l = log
         writer.execute {
             if (!l.append(type, fields) && stopOnFailure) handler.post { if (running) stopCollection("storage_limit") }
@@ -69,6 +75,10 @@ class CirqaContinuousRecordingService : Service() {
     }
     private var probe: RecorderLink? = null
     private var running = false
+    private var activityWatchOnly = false
+    private var visibleRealtimeOnly = false
+    private var requestedActivityWatchOnly = false
+    private var requestedVisibleRealtimeOnly = false
     private var stopPending = false
     /** A START that arrived while the previous session was still closing; honoured once the stop completed. */
     private var restartAfterStop = false
@@ -96,54 +106,116 @@ class CirqaContinuousRecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            val watchAgain = BackgroundActivityDetection.shouldResumeWatcher(
+                backgroundDetection = BackgroundActivityDetection.isEnabled(this),
+                serviceWasRunning = prefs.getBoolean(KEY_RUNNING, false),
+                stopWasRequested = prefs.getBoolean(KEY_STOP_REQUESTED, false)
+            )
+            if (!watchAgain) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            requestedActivityWatchOnly = true
+            requestedVisibleRealtimeOnly = false
+        }
         if (intent?.action == ACTION_END_ACTIVITY) {
             // #791: user-confirmed end over the live channel; the answer arrives as band states (onBandActivity)
             val ok = (probe as? CirqaMlHandshakeProbe)?.requestEndActivity() == true
             write("end_activity_request", mapOf("sent" to ok))
-            return START_NOT_STICKY
+            return startPolicy()
         }
         if (intent?.action == ACTION_STOP) {
+            restartAfterStop = false
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            if (!prefs.getBoolean(KEY_RESUME_AFTER_SYNC, false)) {
+                prefs.edit {
+                    putBoolean(KEY_ACTIVITY_WATCH, false)
+                    putBoolean(KEY_VISIBLE_REALTIME, false)
+                    putBoolean(KEY_STOP_REQUESTED, true)
+                }
+            }
             stopCollection("user_stop")
             return START_NOT_STICKY
         }
-        if (intent?.action != ACTION_START) return START_NOT_STICKY
+        val startAction = intent?.action
+        if (intent == null) {
+            requestedActivityWatchOnly = true
+            requestedVisibleRealtimeOnly = false
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit {
+                putBoolean(KEY_ACTIVITY_WATCH, true)
+                putBoolean(KEY_VISIBLE_REALTIME, false)
+                putBoolean(KEY_STOP_REQUESTED, false)
+            }
+        } else {
+            val action = startAction ?: return START_NOT_STICKY
+            if (action != ACTION_START && action != ACTION_ACTIVITY_WATCH &&
+                action != ACTION_VISIBLE_REALTIME) return START_NOT_STICKY
+            requestedActivityWatchOnly = action == ACTION_ACTIVITY_WATCH
+            requestedVisibleRealtimeOnly = action == ACTION_VISIBLE_REALTIME
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit {
+                putBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
+                putBoolean(KEY_VISIBLE_REALTIME, requestedVisibleRealtimeOnly)
+                putBoolean(KEY_STOP_REQUESTED, false)
+            }
+        }
         // Android requires startForeground() after every startForegroundService(), also when this START is a
         // duplicate or arrives while a stop is still draining (S10 28.11.2026: crash after a sync restarted the
         // recording during the pause stop -> ForegroundServiceDidNotStartInTimeException).
-        val notification = notification(getString(R.string.svc_collecting))
+        val notification = notification(getString(when {
+            requestedActivityWatchOnly -> R.string.svc_activity_watch
+            requestedVisibleRealtimeOnly -> R.string.svc_realtime_visible
+            else -> R.string.svc_collecting
+        }))
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             } else startForeground(ID, notification)
         } catch (_: Exception) {
             if (!running && !stopPending) {
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit { putBoolean(KEY_RUNNING, false) }
                 stopSelf()
             }
             return START_NOT_STICKY
         }
-        if (running) return START_NOT_STICKY
-        if (stopPending) { restartAfterStop = true; return START_NOT_STICKY }
+        if (running && activityWatchOnly == requestedActivityWatchOnly &&
+            visibleRealtimeOnly == requestedVisibleRealtimeOnly) return startPolicy()
+        if (running) {
+            restartAfterStop = true
+            stopCollection("mode_change")
+            return startPolicy()
+        }
+        if (stopPending) { restartAfterStop = true; return startPolicy() }
         return startCollection()
     }
+
+    private fun startPolicy(): Int =
+        if (requestedActivityWatchOnly || requestedVisibleRealtimeOnly) START_STICKY else START_NOT_STICKY
 
     private fun startCollection(): Int {
         val bluetooth = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
         if (linkFactory == null && (bluetooth == null || !bluetooth.isEnabled)) {
             updateNotification(getString(R.string.svc_bt_off))
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit { putBoolean(KEY_RUNNING, false) }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
         running = true
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).putBoolean(KEY_RESUME_AFTER_SYNC, false)
-            .putLong(KEY_HEARTBEAT_MS, System.currentTimeMillis()).apply()
+        activityWatchOnly = requestedActivityWatchOnly
+        visibleRealtimeOnly = requestedVisibleRealtimeOnly
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit {
+            putBoolean(KEY_RUNNING, true)
+            putBoolean(KEY_RESUME_AFTER_SYNC, false)
+            putLong(KEY_HEARTBEAT_MS, System.currentTimeMillis())
+        }
         heartbeat()
         registerBluetoothStateReceiver()
-        write("session_start", mapOf("mode" to "continuous_notifications"), stopOnFailure = true)
+        if (!activityWatchOnly && !visibleRealtimeOnly) write("session_start", mapOf("mode" to "continuous_notifications"), stopOnFailure = true)
+        else updateNotification(getString(if (activityWatchOnly) R.string.svc_activity_watch else R.string.svc_realtime_visible))
         sample()
-        return START_NOT_STICKY
+        return startPolicy()
     }
 
     /** Main-thread receiver (system broadcast, never exported) so state stays confined like every other callback. */
@@ -263,7 +335,12 @@ class CirqaContinuousRecordingService : Service() {
         }
         // Only the first terminal callback for this exact probe may end an attempt.
         // Nonterminal "Verbinde" notifications do not consume the attempt.
-        current.startContinuousAllMetrics { result ->
+        val start: ((String) -> Unit) -> Unit = when {
+            activityWatchOnly -> current::startActivityWatcher
+            visibleRealtimeOnly -> current::startVisibleRealtime
+            else -> current::startContinuousAllMetrics
+        }
+        start { result ->
             handler.post {
                 if (attemptGate.accepts(token, current)) {
                     if (result.startsWith("ML-Test: Verbinde")) {
@@ -294,7 +371,7 @@ class CirqaContinuousRecordingService : Service() {
 
     private fun stopCollection(reason: String) {
         if (stopPending) return
-        if (running) write("session_end", mapOf("reason" to reason, "attempts" to attempts, "readings" to readings))
+        if (running && !activityWatchOnly) write("session_end", mapOf("reason" to reason, "attempts" to attempts, "readings" to readings))
         stopPending = true
         running = false
         attemptGate.stop()
@@ -314,9 +391,15 @@ class CirqaContinuousRecordingService : Service() {
         if (restartAfterStop) {
             restartAfterStop = false
             stopPending = false
+            requestedActivityWatchOnly = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
+            requestedVisibleRealtimeOnly = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(KEY_VISIBLE_REALTIME, requestedVisibleRealtimeOnly)
             startCollection()
             return
         }
+        activityWatchOnly = false
+        visibleRealtimeOnly = false
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

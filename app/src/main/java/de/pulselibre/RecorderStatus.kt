@@ -15,7 +15,7 @@ internal object RecorderStatus {
     }
 
     fun isRunning(prefs: android.content.SharedPreferences, nowMs: Long = System.currentTimeMillis()): Boolean =
-        isRunning(
+        !prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) && isRunning(
             prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false),
             prefs.getLong(CirqaContinuousRecordingService.KEY_HEARTBEAT_MS, -1L).takeIf { it >= 0 }, nowMs
         )
