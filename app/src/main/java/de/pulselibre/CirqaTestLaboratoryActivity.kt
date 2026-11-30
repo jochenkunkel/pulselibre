@@ -827,7 +827,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
             .setMessage(
                 "Frischer Bootstrap, danach genau die freigegebenen Schritte bis Phase $maxPhase. " +
                     "Stopp unmittelbar nach der Phase, kein Retry, kein FIT-Download. " +
-                    "Recorder und Garmin Connect müssen beendet sein. Das separate Einmal-Gate " +
+                    "Recorder und andere synchronisierende Apps müssen beendet sein. Das separate Einmal-Gate " +
                     "für Phase $maxPhase wird vor dem Verbinden dauerhaft verbraucht."
             )
             .setNegativeButton("Abbrechen", null)
@@ -872,7 +872,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
                     "Der dynamische ML-Handle und TX-Characteristic werden zur Laufzeit ermittelt. Die 5050-Hostmaske enthält 15 Nullbytes. " +
                     "Nach dem 5007-Write höchstens fünf Sekunden auf eine einzelne CRC-geprüfte GFDI-5000-Antwort warten. " +
                     "Der Filter kann geräteseitige Pending-Sync-Aktivität auslösen; Trennen verhindert unbekannte Bandwirkungen nicht. " +
-                    "Bei unvollständigem/negativem Bootstrap wird ohne 5007 passiv abgebrochen. Garmin Connect und Recorder müssen beendet sein. " +
+                    "Bei unvollständigem/negativem Bootstrap wird ohne 5007 passiv abgebrochen. Andere synchronisierende Apps und Recorder müssen beendet sein. " +
                     "Kein Retry und keine Datei-/Folgekommandos."
             )
             .setNegativeButton("Abbrechen", null)
@@ -987,7 +987,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Einmaliger 5030-only-Test?")
             .setMessage(
-                "Recorder und Garmin Connect müssen beendet sein. Genau ein frischer " +
+                "Recorder und andere synchronisierende Apps müssen beendet sein. Genau ein frischer " +
                     "5024/5050-Bootstrap mit unveränderter Nullmaske, danach höchstens ein " +
                     "5030 HANDSHAKE_COMPLETE. Stopp nach einer Antwort, Fehler, Trennung oder " +
                     "5 Sekunden ohne vollständige Antwort/Write; insgesamt maximal 30 Sekunden. " +
@@ -1027,7 +1027,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
                     "Zuerst bestätigter 5024/5050-Bootstrap, dann höchstens ein 5007. Nur nach CRC-validem Status 0 folgt genau ein leerer 5031-Request. " +
                     "Auf höchstens eine CRC-geprüfte Antwort wird maximal fünf Sekunden gewartet. Bei negativer, fehlender, unerwarteter oder ungültiger Antwort wird abgebrochen. " +
                     "Nach 5031 wird immer vor 5002 gestoppt; kein Retry oder weiteres Kommando. " +
-                    "Garmin Connect und Recorder müssen beendet sein. Gerätereaktionen nach Trennung sind unbekannt."
+                    "Andere synchronisierende Apps und Recorder müssen beendet sein. Gerätereaktionen nach Trennung sind unbekannt."
             )
             .setNegativeButton("Abbrechen", null)
             .setPositiveButton("Einmaligen Test ausführen") { _, _ ->
@@ -1524,7 +1524,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
             .setMessage(
                 "Es wird eine temporäre Verbindung zum gekoppelten Gerät mit CIRQA-Bezeichnung aufgebaut. " +
                     "Die vorhandene CirqaGattProbe sucht nur Dienst-/Characteristic-Metadaten, führt keine GATT-Lese-/Schreibbefehle aus, " +
-                    "abonniert keine Notifications und trennt nach Abschluss oder spätestens 15 Sekunden. Garmin Connect kann die Verbindung verlieren. Fortfahren?"
+                    "abonniert keine Notifications und trennt nach Abschluss oder spätestens 15 Sekunden. Andere Apps können die Bluetooth-Verbindung verlieren. Fortfahren?"
             )
             .setNegativeButton("Abbrechen", null)
             .setPositiveButton("Dienstsuche starten") { _, _ -> runGattDiscovery() }
@@ -1567,7 +1567,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
             .setMessage(
                 "Startet ausschließlich die bereits implementierte Puls-/Schritte-Echtzeitprobe. " +
                     "Sie verbindet sich, aktiviert Notifications und sendet die dafür vorhandenen Garmin-Service-Registrierungen. " +
-                    "Das kann Garmin Connect unterbrechen. Empfangene echte Werte werden wie bisher lokal gespeichert. " +
+                    "Das kann andere Apps mit Bluetooth-Verbindung unterbrechen. Empfangene echte Werte werden wie bisher lokal gespeichert. " +
                     "Kein historischer Download, keine Dateiliste, kein Archivieren/Löschen/Flagändern und kein 0x8A39. " +
                     "Nur starten, wenn du diesen bestehenden Live-Test jetzt bewusst ausführen willst."
             )

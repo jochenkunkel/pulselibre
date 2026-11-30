@@ -132,20 +132,20 @@
     <string name="sync_sum_followup_empty">%1$d of %2$d offered files transferred; afterwards the band reported no more. Whether the history is complete is not proven.</string>
     <string name="sync_sum_waiting_for_activity">%1$d new files are waiting – the band releases them only after the activity has ended.</string>
     <string name="sync_sum_partial">%1$d of %2$d offered files transferred.</string>
-    <string name="sync_sum_no_daily_history">The band only offered activity recordings, no daily history (stress, SpO₂, breathing, all-day pulse, sleep). A common reason: Garmin Connect has already collected these files from the band.</string>
+    <string name="sync_sum_no_daily_history">The band only offered activity recordings, no daily history (stress, SpO₂, breathing, all-day pulse, sleep). A common reason: another sync app has already collected these files from the band.</string>
     <string name="sync_sum_skipped">%1$d files already stored were not transferred again.</string>
     <string name="sync_sum_flush_unanswered">The band did not confirm the request to close its current daily data; daily values since the last download may be missing.</string>
     <string name="sync_sum_details">Technical details (tap to expand):</string>
     <string name="daily_fresh_none">No daily history from the band stored yet (stress, SpO₂, breathing).</string>
     <string name="daily_fresh_latest">Newest daily values from the band: %1$s (%2$d h ago)</string>
-    <string name="daily_fresh_gap">Possible gap: connect the band and download the history; Garmin Connect may have taken the daily files.</string>
+    <string name="daily_fresh_gap">Possible gap: connect the band and download the history; another sync app may have taken the daily files.</string>
     <string name="main_hist_heading">Historical device data</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_hist_info">Files are stored locally and privately. FIT measurements are also imported into SQLite; unknown file types are kept as originals.</string>
     <string name="main_hist_button">Download history</string>
     <string name="main_hist_confirm_title">Download CIRQA history?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_hist_confirm_message">PulsLibre now connects to the paired CIRQA and requests the available file list including continuations and file pulls. The sync request may cause the device to mark data as transferred. PulsLibre sends no delete, archive or reset commands. With “Release downloaded files on the band” switched on (default), PulsLibre marks every safely stored file on the band as transferred, as Garmin Connect does. Files are stored privately within the displayed safety limits; FIT files are imported after a CRC check. A run can end incomplete because of safety limits or a lost connection; the status then shows this. The device’s complete history is only proven after confirmed list pagination.</string>
+    <string name="main_hist_confirm_message">PulsLibre now connects to the paired CIRQA and requests the available file list including continuations and file pulls. The sync request may cause the device to mark data as transferred. PulsLibre sends no delete, archive or reset commands. With “Release downloaded files on the band” switched on (default), PulsLibre marks every safely stored file on the band as transferred, as other sync apps do. Files are stored privately within the displayed safety limits; FIT files are imported after a CRC check. A run can end incomplete because of safety limits or a lost connection; the status then shows this. The device’s complete history is only proven after confirmed list pagination.</string>
     <string name="main_hist_confirm_ok">Download</string>
     <string name="main_hist_running">Historical download running …</string>
     <string name="main_rec_off">Recording off</string>
@@ -158,7 +158,7 @@
     <string name="main_rec_start_failed">Start failed. Check Bluetooth and Android permissions.</string>
     <string name="main_rec_confirm_title">Start CIRQA collection</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_rec_confirm_message">PulsLibre actively connects to the CIRQA band via Bluetooth and receives the available real-time measurements over an ongoing connection. If the connection drops, the app tries to reconnect. The measurements are stored locally on this device. No historical FIT data is loaded. Android meanwhile shows a permanent notification with a stop button (Android 13+: notifications must be allowed); the system can still end the service. Garmin Connect can affect the Bluetooth connection. Start now?</string>
+    <string name="main_rec_confirm_message">PulsLibre actively connects to the CIRQA band via Bluetooth and receives the available real-time measurements over an ongoing connection. If the connection drops, the app tries to reconnect. The measurements are stored locally on this device. No historical FIT data is loaded. Android meanwhile shows a permanent notification with a stop button (Android 13+: notifications must be allowed); the system can still end the service. Other apps can affect the Bluetooth connection. Start now?</string>
     <string name="main_rec_autostart_failed">Automatic start of recording not possible – please start manually.</string>
     <string name="main_bt_permission_needed">Bluetooth connection permission required for the historical sync.</string>
     <string name="main_auto_sync_running">Automatic historical sync running …</string>
@@ -1155,7 +1155,7 @@
     <string name="band_activity_running">Activity running on the band – its files arrive after it ends.</string>
     <string name="band_activity_end_button">End and save activity</string>
     <string name="band_activity_end_title">End the activity on the band?</string>
-    <string name="band_activity_end_message">PulsLibre stops the running activity on the band and saves it, like Garmin Connect does (observed protocol). The activity cannot be continued afterwards. Nothing is deleted. The band may need a few minutes before its files can be downloaded.</string>
+    <string name="band_activity_end_message">PulsLibre stops the running activity on the band and saves it using the observed device protocol. The activity cannot be continued afterwards. Nothing is deleted. The band may need a few minutes before its files can be downloaded.</string>
     <string name="band_activity_end_ok">End and save</string>
     <string name="band_activity_ending">Ending the activity on the band …</string>
     <string name="ov_band_activity_running">An activity is running on the band. History arrives once it has ended (device tab).</string>
@@ -1416,7 +1416,7 @@
     <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
     <string name="diag_events_keep">Keep connection log</string>
     <string name="band_release_toggle">Release downloaded files on the band</string>
-    <string name="band_release_info">Like Garmin Connect: once a file from the band is stored and checked in PulsLibre, it is marked on the band as transferred. The band can then free its daily files, and the next sync only fetches new files. If Garmin Connect runs at the same time, it no longer receives these daily files. Activities stay on the band.</string>
+    <string name="band_release_info">When a file from the band is stored and checked in PulsLibre, it is marked on the band as transferred. The band can then free its daily files, and the next sync only fetches new files. If another sync app runs at the same time, it may no longer receive these daily files. Activities stay on the band.</string>
     <string name="week_daily_active_kcal">Active calories · daily values</string>
     <string name="week_daily_stress">Stress · daily values</string>
 </resources>

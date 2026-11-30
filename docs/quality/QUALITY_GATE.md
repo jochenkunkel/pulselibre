@@ -24,7 +24,7 @@
 - Android lifecycle and background transitions
 - Notification bytes malformed/empty/large, device protocol framing
 - Data minimization, local persistence failures, schema migrations
-- No unintended pairing/unpairing and no Garmin Connect data loss
+- No unintended pairing/unpairing and no loss of data in other apps
 
 ## Limitations
 An emulator does not emulate a Garmin CIRQA radio or proprietary protocol. Passing CI does not prove CIRQA compatibility. Do not describe the prototype as release-ready until actual CI results have been inspected and required simulated failure tests are implemented.

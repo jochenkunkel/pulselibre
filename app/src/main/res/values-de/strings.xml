@@ -132,20 +132,20 @@
     <string name="sync_sum_followup_empty">%1$d von %2$d angebotenen Dateien übertragen; danach meldete das Band keine weiteren. Ob die Historie vollständig ist, ist nicht nachgewiesen.</string>
     <string name="sync_sum_waiting_for_activity">%1$d neue Dateien warten – das Band gibt sie erst nach dem Ende der Aktivität frei.</string>
     <string name="sync_sum_partial">%1$d von %2$d angebotenen Dateien übertragen.</string>
-    <string name="sync_sum_no_daily_history">Das Band hat nur Aktivitätsaufzeichnungen angeboten, keine Tageshistorie (Stress, SpO₂, Atmung, Ganztagespuls, Schlaf). Häufiger Grund: Garmin Connect hat diese Dateien bereits vom Band abgeholt.</string>
+    <string name="sync_sum_no_daily_history">Das Band hat nur Aktivitätsaufzeichnungen angeboten, keine Tageshistorie (Stress, SpO₂, Atmung, Ganztagespuls, Schlaf). Häufiger Grund: Eine andere Sync-App hat diese Dateien bereits vom Band abgeholt.</string>
     <string name="sync_sum_skipped">%1$d bereits gespeicherte Dateien wurden nicht erneut übertragen.</string>
     <string name="sync_sum_flush_unanswered">Das Band hat die Anfrage, die aktuellen Tagesdaten abzuschließen, nicht bestätigt; Tageswerte seit dem letzten Abruf können fehlen.</string>
     <string name="sync_sum_details">Technische Details (antippen zum Aufklappen):</string>
     <string name="daily_fresh_none">Noch keine Tageshistorie vom Band gespeichert (Stress, SpO₂, Atmung).</string>
     <string name="daily_fresh_latest">Neueste Tageswerte vom Band: %1$s (vor %2$d h)</string>
-    <string name="daily_fresh_gap">Mögliche Lücke: Band verbinden und Historie abrufen; ggf. hat Garmin Connect die Tagesdateien abgeholt.</string>
+    <string name="daily_fresh_gap">Mögliche Lücke: Band verbinden und Historie abrufen; ggf. hat eine andere Sync-App die Tagesdateien abgeholt.</string>
     <string name="main_hist_heading">Historische Gerätedaten</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_hist_info">Dateien werden lokal und privat gespeichert. FIT-Messwerte werden zusätzlich in SQLite importiert; unbekannte Dateitypen bleiben als Original erhalten.</string>
     <string name="main_hist_button">Historie herunterladen</string>
     <string name="main_hist_confirm_title">CIRQA-Historie herunterladen?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_hist_confirm_message">PulsLibre verbindet sich jetzt mit dem gekoppelten CIRQA und fordert die verfügbare Dateiliste samt Fortsetzungen und Datei-Pulls an. Der Sync-Request kann das Gerät dazu veranlassen, Daten als übertragen zu markieren. PulsLibre sendet keine Lösch-, Archiv- oder Reset-Befehle. Ist „Abgeholte Dateien am Band freigeben“ eingeschaltet (Standard), markiert PulsLibre jede sicher gespeicherte Datei am Band als übertragen, wie Garmin Connect. Dateien werden innerhalb der angezeigten Sicherheitslimits privat gespeichert; FIT-Dateien werden nach CRC-Prüfung importiert. Ein Lauf kann durch Sicherheitslimits oder Verbindungsabbruch unvollständig enden; dann zeigt der Status dies an. Die vollständige Historie des Geräts ist erst nach bestätigter Listen-Paginierung belegt.</string>
+    <string name="main_hist_confirm_message">PulsLibre verbindet sich jetzt mit dem gekoppelten CIRQA und fordert die verfügbare Dateiliste samt Fortsetzungen und Datei-Pulls an. Der Sync-Request kann das Gerät dazu veranlassen, Daten als übertragen zu markieren. PulsLibre sendet keine Lösch-, Archiv- oder Reset-Befehle. Ist „Abgeholte Dateien am Band freigeben“ eingeschaltet (Standard), markiert PulsLibre jede sicher gespeicherte Datei am Band als übertragen, wie andere Sync-Apps. Dateien werden innerhalb der angezeigten Sicherheitslimits privat gespeichert; FIT-Dateien werden nach CRC-Prüfung importiert. Ein Lauf kann durch Sicherheitslimits oder Verbindungsabbruch unvollständig enden; dann zeigt der Status dies an. Die vollständige Historie des Geräts ist erst nach bestätigter Listen-Paginierung belegt.</string>
     <string name="main_hist_confirm_ok">Herunterladen</string>
     <string name="main_hist_running">Historischer Download läuft …</string>
     <string name="main_rec_off">Aufzeichnung aus</string>
@@ -158,7 +158,7 @@
     <string name="main_rec_start_failed">Start fehlgeschlagen. Bluetooth- und Android-Berechtigungen prüfen.</string>
     <string name="main_rec_confirm_title">CIRQA-Sammlung starten</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_rec_confirm_message">PulsLibre verbindet sich aktiv per Bluetooth mit dem CIRQA-Armband und empfängt verfügbare Echtzeitmesswerte über eine laufende Verbindung. Bei Verbindungsabbrüchen versucht die App die Verbindung erneut. Die Messwerte werden lokal auf diesem Gerät gespeichert. Es werden keine historischen FIT-Daten geladen. Android zeigt währenddessen eine dauerhafte Benachrichtigung mit Stopp-Taste (Android 13+: Benachrichtigungen müssen erlaubt sein); das System kann den Dienst dennoch beenden. Garmin Connect kann die Bluetooth-Verbindung beeinflussen. Jetzt starten?</string>
+    <string name="main_rec_confirm_message">PulsLibre verbindet sich aktiv per Bluetooth mit dem CIRQA-Armband und empfängt verfügbare Echtzeitmesswerte über eine laufende Verbindung. Bei Verbindungsabbrüchen versucht die App die Verbindung erneut. Die Messwerte werden lokal auf diesem Gerät gespeichert. Es werden keine historischen FIT-Daten geladen. Android zeigt währenddessen eine dauerhafte Benachrichtigung mit Stopp-Taste (Android 13+: Benachrichtigungen müssen erlaubt sein); das System kann den Dienst dennoch beenden. Andere Apps können die Bluetooth-Verbindung beeinflussen. Jetzt starten?</string>
     <string name="main_rec_autostart_failed">Automatischer Start der Aufzeichnung nicht möglich – bitte manuell starten.</string>
     <string name="main_bt_permission_needed">Bluetooth-Verbindungsberechtigung für den historischen Sync erforderlich.</string>
     <string name="main_auto_sync_running">Automatischer historischer Sync läuft …</string>
@@ -1155,7 +1155,7 @@
     <string name="band_activity_running">Am Band läuft eine Aktivität – ihre Dateien kommen erst nach dem Beenden.</string>
     <string name="band_activity_end_button">Aktivität beenden und speichern</string>
     <string name="band_activity_end_title">Aktivität am Band beenden?</string>
-    <string name="band_activity_end_message">PulsLibre hält die laufende Aktivität am Band an und speichert sie, so wie Garmin Connect (beobachtetes Protokoll). Danach kann sie nicht fortgesetzt werden. Es wird nichts gelöscht. Das Band braucht danach oft einige Minuten, bis die Dateien abrufbar sind.</string>
+    <string name="band_activity_end_message">PulsLibre hält die laufende Aktivität am Band an und speichert sie über das beobachtete Geräteprotokoll. Danach kann sie nicht fortgesetzt werden. Es wird nichts gelöscht. Das Band braucht danach oft einige Minuten, bis die Dateien abrufbar sind.</string>
     <string name="band_activity_end_ok">Beenden und speichern</string>
     <string name="band_activity_ending">Aktivität am Band wird beendet …</string>
     <string name="ov_band_activity_running">Am Band läuft eine Aktivität. Die Historie kommt, sobald sie beendet ist (Reiter Gerät).</string>
@@ -1416,7 +1416,7 @@
     <string name="hv_compacted_note">Vor dem %1$s zeigt das Diagramm Mittelwerte (Stunde, 3 Stunden oder Tag) – die Einzelwerte dort wurden verdichtet.</string>
     <string name="diag_events_keep">Verbindungsprotokoll behalten</string>
     <string name="band_release_toggle">Abgeholte Dateien am Band freigeben</string>
-    <string name="band_release_info">Wie bei Garmin Connect: Sobald eine Datei vom Band in PulsLibre gespeichert und geprüft ist, wird sie am Band als übertragen markiert. Das Band kann seine Tagesdateien dann freigeben, und der nächste Abruf holt nur noch neue Dateien. Läuft Garmin Connect parallel, erhält es diese Tagesdateien nicht mehr. Aktivitäten bleiben am Band.</string>
+    <string name="band_release_info">Sobald eine Datei vom Band in PulsLibre gespeichert und geprüft ist, wird sie am Band als übertragen markiert. Das Band kann seine Tagesdateien dann freigeben, und der nächste Abruf holt nur noch neue Dateien. Läuft parallel eine andere Sync-App, erhält sie diese Tagesdateien möglicherweise nicht mehr. Aktivitäten bleiben am Band.</string>
     <string name="week_daily_active_kcal">Aktive Kalorien · Tageswerte</string>
     <string name="week_daily_stress">Stress · Tageswerte</string>
 </resources>

@@ -14,8 +14,7 @@ class CirqaStateMappingTest {
 
     @Test fun connectedDoesNotClaimGarminOwnership() {
         val label = CirqaStateMapping.label(GermanStrings, CirqaConnectionHistory.State.CONNECTED)
-        assertTrue(label.contains("App unbekannt"))
-        assertFalse(label.contains("Garmin Connect"))
+        assertEquals("Android GATT: verbunden (App unbekannt)", label)
     }
 
     @Test fun deniedPermissionCannotBeReportedAsConnected() {

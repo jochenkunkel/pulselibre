@@ -49,7 +49,7 @@ class SyncReportSummaryTest {
     @Test fun onlyActivityFilesShowTheDailyHistoryHint() {
         assertTrue(SyncReportSummary.lacksDailyHistory(onlyActivity))
         val shown = SyncReportSummary.display(GermanStrings, onlyActivity)
-        assertTrue(shown, shown.contains("keine Tageshistorie") && shown.contains("Garmin Connect"))
+        assertTrue(shown, shown.contains("keine Tageshistorie") && shown.contains("Sync-App"))
         assertTrue(shown.endsWith(onlyActivity))
     }
 
