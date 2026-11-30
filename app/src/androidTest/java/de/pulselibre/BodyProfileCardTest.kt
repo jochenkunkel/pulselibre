@@ -49,6 +49,26 @@ class BodyProfileCardTest {
         }
     }
 
+    @Test fun bodyBatteryReadoutShowsOnlyValidMeasurements() {
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val view = BodyProfileBatteryView(context, 68, android.graphics.Color.WHITE, android.graphics.Color.WHITE)
+            val label = view.findViewWithTag<TextView>("body_battery_percent")
+            val format = java.text.NumberFormat.getPercentInstance(context.resources.configuration.locales[0])
+            assertEquals("–", label.text.toString())
+            for (level in listOf(0, 43, 100)) {
+                view.setBodyBattery(level)
+                assertEquals(format.format(level / 100.0), label.text.toString())
+                assertTrue(label.contentDescription.toString().contains(format.format(level / 100.0)))
+            }
+            view.setBodyBattery(101)
+            assertEquals("–", label.text.toString())
+            view.setBodyBattery(42)
+            view.setBodyBattery(null)
+            assertEquals("–", label.text.toString())
+        }
+    }
+
     @Test fun showsDerivedAgeAndBmiWithCategoryText() = withProfile {
         val birth = LocalDate.now().minusYears(40).minusDays(1)
         prefs.edit().putString("height_cm", "180").putString("weight_kg", "80").putString("birth_date", birth.toString())
