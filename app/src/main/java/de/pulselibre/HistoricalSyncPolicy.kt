@@ -3,10 +3,10 @@ package de.pulselibre
 /** App-entry policy for the bounded historical sync; no timer or background worker. */
 object HistoricalSyncPolicy {
     /**
-     * Owner decision 26.11.2026 (#637): the band keeps daily-history files (FIT 32/44/49: stress, SpO2, breathing,
-     * all-day pulse, sleep) only until Garmin Connect has pulled and flagged them. PulsLibre therefore fetches the
+     * Daily-history files (FIT 32/44/49: stress, SpO2, breathing, all-day pulse,
+     * sleep) may become unavailable after another sync process retrieves and flags them. PulsLibre fetches the
      * history automatically when the app comes to the foreground (bounded by the intervals below; no timer, no
-     * background worker). Read-only: PulsLibre never sets flags, so Connect still receives every file.
+     * background worker). Read-only: PulsLibre never sets flags.
      */
     const val AUTOMATIC_SYNC_ENABLED = true
     const val MIN_ATTEMPT_INTERVAL_MS = 5 * 60_000L

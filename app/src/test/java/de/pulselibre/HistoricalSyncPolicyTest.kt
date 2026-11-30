@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HistoricalSyncPolicyTest {
-    // Owner 26.11.2026 (#637): daily-history files vanish from the band once Garmin Connect has pulled them.
+    // Daily-history files may become unavailable after another sync process retrieves them.
     @Test fun appEntryFetchesHistoryAutomatically() {
         assertTrue(HistoricalSyncPolicy.AUTOMATIC_SYNC_ENABLED)
     }

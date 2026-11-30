@@ -3,7 +3,7 @@ package de.pulselibre
 /**
  * Minimal, dependency-free protobuf codec for the Garmin `GDIDeviceStatus` Smart extension (#142/#159).
  *
- * Wire facts verified against the local Garmin Connect 5.31 APK (decompiled descriptor):
+ * Wire layout:
  *  - Smart extension field 8 = `deviceStatusService` (length-delimited)
  *  - DeviceStatusService field 2 = `remote_device_battery_status_request` (empty message)
  *  - DeviceStatusService field 3 = `remote_device_battery_status_response`

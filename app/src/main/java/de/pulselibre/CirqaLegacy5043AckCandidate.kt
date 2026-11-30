@@ -3,10 +3,9 @@ package de.pulselibre
 /**
  * OFFLINE CANDIDATE — not wired to any transport, never sent automatically.
  *
- * Connect 5.31 `ProtobufHandler.onMessageReceived` (t3z.java) answers every
- * incoming 5043/5044 chunk with a GFDI 5000 ACK (ly00.ACK=0) whose body is:
+ * Incoming 5043/5044 chunks use a GFDI 5000 ACK (ACK=0) with this body:
  *   requestId u16LE | receivedOffset u32LE | successFlag u8 | c4z status u8
- * `c4z.NO_ERROR = 0`; successFlag 0 means OK. The responseTo field is 5043.
+ * Status 0 and successFlag 0 indicate success. The responseTo field is 5043.
  * Requires explicit user approval before any device transmission.
  */
 object CirqaLegacy5043AckCandidate {

@@ -18,7 +18,7 @@ object CirqaHistoricalSyncV1Wire {
     }
 
     fun systemEventComplete(handle: Int): ByteArray = mlValue(handle, 5030, byteArrayOf(8, 0))
-    // Connect 5.31 filter enum zgd: NO_FILTER=0, DEFAULT=1, PENDING_UPLOADS_ONLY=3.
+    // Filter enum: NO_FILTER=0, DEFAULT=1, PENDING_UPLOADS_ONLY=3.
     const val NO_FILTER = 0
     const val DEFAULT_FILTER = 1
     const val PENDING_UPLOADS_ONLY = 3

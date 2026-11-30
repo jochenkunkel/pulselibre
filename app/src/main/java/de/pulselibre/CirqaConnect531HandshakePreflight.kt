@@ -2,7 +2,7 @@ package de.pulselibre
 
 /**
  * Fail-closed offline preflight for a future explicitly enabled 5024 experiment.
- * Does not enable BLE transmission or infer Garmin Connect's dynamic host values.
+ * Does not enable BLE transmission or infer dynamic host values.
  */
 object CirqaConnect531HandshakePreflight {
     enum class Blocker {

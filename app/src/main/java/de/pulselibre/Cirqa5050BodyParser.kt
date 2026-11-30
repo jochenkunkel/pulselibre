@@ -1,7 +1,7 @@
 package de.pulselibre
 
 /**
- * Offline characterization of the Garmin Connect 5.31 5050 length-prefixed
+ * Offline characterization of the 5050 length-prefixed
  * capability bitmap. No transport or device interaction.
  */
 object Cirqa5050BodyParser {

@@ -1,13 +1,13 @@
 package de.pulselibre
 
 /**
- * #637: Garmin Connect sends `Smart{47:{3:{1:0}}}` in every sync. In both decoded Connect captures (22.11. and
- * 24.11.2026) the band answered with `Smart{47:{4:{1:0}}}` and immediately afterwards pushed a NEW monitoring_b file
- * (FileAccess 12). PulsLibre never sent it, and on 27.11. the band offered no new daily file for hours of wear.
+ * The bounded sync may send `Smart{47:{3:{1:0}}}`. The band response is
+ * `Smart{47:{4:{1:0}}}`; a resulting monitoring file is announced through
+ * FileAccess 12 and pulled read-only.
  *
- * Exact bytes as captured, no identifiers. Expected effect: the band closes its current monitoring data into a file
- * and announces it; PulsLibre pulls it read-only (#732). Semantics beyond this observation are not documented;
- * no flags, archive or delete are involved. Sent at most once per sync session.
+ * The expected effect is for the band to close current monitoring data into a
+ * file and announce it. Semantics beyond this remain undocumented; no flags,
+ * archive or delete are involved. Sent at most once per sync session.
  */
 object CirqaMonitoringFlushRequest {
     const val SMART_FIELD = 47

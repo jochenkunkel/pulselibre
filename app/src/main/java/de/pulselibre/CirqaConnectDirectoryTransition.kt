@@ -5,7 +5,7 @@ package de.pulselibre
  * It never writes preferences, rearms existing gates, sends bytes or opens a DB.
  * A caller must atomically persist its NEW one-shot gate before starting.
  *
- * Unlike Connect's completion/finally path, errors never release the next step.
+ * Errors never release the next step; completion requires explicit validation.
  * No live caller is attached until response semantics and transport are reviewed.
  */
 class CirqaConnectDirectoryTransition(

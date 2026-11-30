@@ -1,8 +1,8 @@
 package de.pulselibre
 
 /**
- * Offline Connect 5.31 GFDI 5030 system-event body characterization.
- * From the examined SystemEventSender: [eventCode, 0].
+ * Offline GFDI 5030 system-event body characterization.
+ * Body layout: [eventCode, 0].
  * No BLE transmission, session counters or CIRQA capability assumptions.
  */
 object CirqaConnect531SystemEvent {
