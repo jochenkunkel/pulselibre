@@ -4,7 +4,7 @@ package de.pulselibre
  * Offline-only directory session for a continuous Classic-RFCOMM GFDI stream.
  *
  * Reuses the proven per-chunk validation in [CirqaDirectoryReadV2Session] and
- * the Connect-shaped ACK builders. Returns GFDI ACK frames to the caller; it
+ * the shared GFDI ACK builders. Returns ACK frames to the caller; it
  * never opens a socket or writes bytes itself. Prepared for a separately
  * released/gated device test only.
  */

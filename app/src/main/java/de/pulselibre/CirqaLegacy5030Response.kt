@@ -3,7 +3,7 @@ package de.pulselibre
 /** Structural metadata only. No inner value is classified as HANDSHAKE_COMPLETE success. */
 object CirqaLegacy5030Response {
     data class Metadata(val outerStatus: Int, val payloadLength: Int, val firstResultUnsigned: Int?) {
-        /** Connect yb60 sign-extends the first byte; empty response becomes -1. */
+        /** The first byte is interpreted as signed; an empty response becomes -1. */
         val connectResult: Int get() = firstResultUnsigned?.toByte()?.toInt() ?: -1
     }
 

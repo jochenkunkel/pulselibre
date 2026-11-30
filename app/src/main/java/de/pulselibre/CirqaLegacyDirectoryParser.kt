@@ -2,9 +2,9 @@ package de.pulselibre
 
 /**
  * Offline parser for the legacy GFDI directory file (file index 0).
- * Based on Connect 5.31 FileManager observations, not verified on CIRQA.
+ * CIRQA support for this layout is unverified.
  * The first 16 bytes are opaque; trailing incomplete entries are rejected
- * instead of silently discarded as in Connect.
+ * rather than silently discarding partial data.
  */
 object CirqaLegacyDirectoryParser {
     data class Entry(
@@ -16,7 +16,7 @@ object CirqaLegacyDirectoryParser {
         val fieldA: Long,
         val fieldB: Long
     ) {
-        /** Identified by Connect's k7h model; still not validated on CIRQA. */
+        /** Candidate size field; still not validated on CIRQA. */
         val size: Long get() = fieldA
         val timestamp: Long get() = fieldB
         val subtype: Int get() = subtypeBytes[0]

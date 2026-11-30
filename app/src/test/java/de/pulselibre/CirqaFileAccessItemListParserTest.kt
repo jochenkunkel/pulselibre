@@ -29,7 +29,7 @@ class CirqaFileAccessItemListParserTest {
             CirqaTargetedPullPolicy.CompletedImport(identity, "a".repeat(64), true, evidence))))
     }
 
-    // #637: shape from the Garmin Connect capture – Smart 43 → 12 {1: ItemReference{uid, data_type{1=0,2="FIT_TYPE_32",3=0},
+    // Smart 43 → 12 {1: ItemReference{uid, data_type{1=0,2="FIT_TYPE_32",3=0},
     // size, transaction(5), 6=1}}. Synthetic values only.
     @Test fun parsesDeviceItemAvailablePushWithLabel() {
         val uid = byteArrayOf(9, 8, 7, 6, 5, 4, 3, 2)

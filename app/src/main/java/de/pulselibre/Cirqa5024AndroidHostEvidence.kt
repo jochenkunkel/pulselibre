@@ -4,10 +4,10 @@ import android.content.Context
 import android.os.Build
 
 /**
- * Read-only Android integration for the reconstructed Connect 5.31 host reply.
+ * Read-only Android integration for the reconstructed 5024 host reply.
  *
- * Build.MANUFACTURER and Build.MODEL can be observed directly. The Garmin
- * hostConfig appVersion, friendlyName and feature flag are NOT equivalent to
+ * Build.MANUFACTURER and Build.MODEL can be observed directly. The hostConfig
+ * appVersion, friendlyName and feature flag are NOT equivalent to
  * the PulsLibre package version or Android Bluetooth device name.
  *
  * Never returns a sendable 5024 response; does not use Bluetooth.

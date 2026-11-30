@@ -1,9 +1,8 @@
 package de.pulselibre
 
 /**
- * Offline-only reconstruction of Garmin Connect 5.31's Legacy GFDI 5007
- * PENDING_UPLOADS_ONLY request. Construction performs no Bluetooth I/O; the
- * dedicated device test is separately one-shot gated.
+ * Offline-only candidate for the legacy GFDI 5007 PENDING_UPLOADS_ONLY request.
+ * Construction performs no Bluetooth I/O; any device test is separately gated.
  */
 object CirqaLegacy5007RequestCandidate {
     const val MESSAGE_TYPE = 5007
@@ -52,7 +51,7 @@ object CirqaLegacy5007RequestCandidate {
         return byteArrayOf(dynamicHandle.toByte()) + cobsDelimitedFrame()
     }
 
-    /** Connect 5.31's returned response payload uses its first byte as status. */
+    /** The response payload uses its first byte as status. */
     fun connectResponseStatus(responsePayload: ByteArray): Int? =
         responsePayload.firstOrNull()?.toInt()?.and(0xff)
 

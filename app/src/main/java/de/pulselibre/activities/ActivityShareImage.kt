@@ -300,10 +300,10 @@ object ActivityShareImage {
         lab.textAlign = Paint.Align.RIGHT; canvas.drawText(xLabel, plot.right, plot.bottom + 20f, lab)
     }
 
-    /** Share variant in km/h (owner #811), from the same validated profile as the app's pace view; standstill = 0. */
+    /** Same validated speed in km/h as the activity view; standstill = 0. */
     private fun speedProfile(context: Context, canvas: Canvas, p: ActivityProfiles.Pace, r: RectF) {
         val plot = frame(canvas, r, context.getString(R.string.share_speed_profile), "km/h")
-        curve(canvas, plot, p.samples, { if (it.stopped) 0.0 else 3600.0 / it.y }, ORANGE, { "%.0f".format(it) },
+        curve(canvas, plot, p.samples, { ActivityProfiles.speedKmh(it.y) }, ORANGE, { "%.0f".format(it) },
             "${p.samples.maxOf { it.x }.toInt()} min")
     }
 

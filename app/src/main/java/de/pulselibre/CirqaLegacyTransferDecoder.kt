@@ -1,11 +1,11 @@
 package de.pulselibre
 
 /**
- * Offline-only decoders for Connect 5.31 legacy GFDI transfer bodies.
+ * Offline-only decoders for legacy GFDI transfer bodies.
  *
  * No BLE transport, CRC acceptance or ACK sender. The independently
- * reconstructed 5002 request codec and CRC-16/ARC helper live in separate
- * offline-only classes; DEX confirms yw40 compares the updated CRC accumulator.
+ * 5002 request codec and CRC-16/ARC helper live in separate offline-only
+ * classes.
  */
 object CirqaLegacyTransferDecoder {
     enum class ReadStatus {

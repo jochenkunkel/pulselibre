@@ -189,6 +189,21 @@ class MainActivity : AppCompatActivity() {
                             System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
                         if (thinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (_: Exception) {}
+                    // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
+                    try {
+                        UnifiedMeasurements(database.writableDatabase).refresh()
+                        LiveRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis()) {
+                            Thread.currentThread().isInterrupted
+                        }
+                        // #810 L3: old live readings only with a configured retention (default: keep everything)
+                        val liveThinned = LiveRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
+                            System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
+                        if (liveThinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                    } catch (_: Exception) {}
+                    // #810 (owner 30.11.): connection diagnostics only for the configured time (default 7 days)
+                    try {
+                        DiagnosticEventRetention.apply(database.writableDatabase, DiagnosticEventRetention.days(applicationContext), System.currentTimeMillis())
+                    } catch (_: Exception) {}
                     val removed = database.pruneSupersededFitGenerations() +
                         (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice
                     if (removed > 0) {
@@ -492,37 +507,24 @@ class MainActivity : AppCompatActivity() {
         val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
         /** [host]: where the group goes (default the tab root); owner 29.11.: the recording sits under the connection hero. */
         fun beginDeviceGroup(key: String, title: String, openByDefault: Boolean, host: LinearLayout? = null) {
+            // owner 30.11.: one tile per group (sub-group tile when hosted inside another section) – styling in FoldTiles
             deviceGroupBody = null
-            val open = groupPrefs.getBoolean(key, openByDefault)
-            val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "device_group_body_$key" }
-            val header = TextView(this).apply {
-                text = (if (open) "−  " else "+  ") + title
-                // owner 30.11.: one heading style on the device tab – same size and divider as the inner sections
-                textSize = 16f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(palette.ink)
-                minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
-                isFocusable = true; isClickable = true; tag = "device_group_$key"
-                contentDescription = title
-                androidx.core.view.ViewCompat.setStateDescription(this, getString(if (open) R.string.dev_group_open else R.string.dev_group_closed))
-            }
-            header.setOnClickListener {
-                val nowOpen = body.visibility != android.view.View.VISIBLE
-                body.visibility = if (nowOpen) android.view.View.VISIBLE else android.view.View.GONE
-                header.text = (if (nowOpen) "−  " else "+  ") + title
-                androidx.core.view.ViewCompat.setStateDescription(header, getString(if (nowOpen) R.string.dev_group_open else R.string.dev_group_closed))
-                groupPrefs.edit().putBoolean(key, nowOpen).apply()
-            }
-            body.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
-            val headBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(android.view.View(this@MainActivity).apply { setBackgroundColor(palette.track) }, LinearLayout.LayoutParams(-1, dp(1)))
-                addView(header, LinearLayout.LayoutParams(-1, -2))
-            }
-            if (host == null) deviceView(headBox, 0)
-            else { host.addView(headBox, LinearLayout.LayoutParams(-1, -2)); deviceViews.add(headBox); headBox.visibility = android.view.View.GONE }
-            (host ?: root).addView(body, LinearLayout.LayoutParams(-1, -2))
-            deviceGroupBody = body
+            val level = if (host == null) FoldTiles.Level.GROUP else FoldTiles.Level.SUB
+            val tile = FoldTiles.create(this, key, title, openByDefault, level, "device_group_$key", groupPrefs)
+            tile.body.tag = "device_group_body_$key"
+            if (host == null) deviceView(tile.root, 12)
+            else { host.addView(tile.root, FoldTiles.params(this, level)); deviceViews.add(tile.root); tile.root.visibility = android.view.View.GONE }
+            deviceGroupBody = tile.body
             // the body itself follows the tab; its own open/closed state is kept separately
-            deviceGroupBodies.add(body)
+            deviceGroupBodies.add(tile.body)
+        }
+        /** Nested sub-group tile inside the current group; following [deviceView]s go into it until the next group. */
+        fun beginDeviceSubgroup(key: String, title: String, openByDefault: Boolean) {
+            val parent = deviceGroupBody ?: return
+            val tile = FoldTiles.create(this, key, title, openByDefault, FoldTiles.Level.SUB, "device_group_$key", groupPrefs)
+            parent.addView(tile.root, FoldTiles.params(this, FoldTiles.Level.SUB))
+            deviceViews.add(tile.root); tile.root.visibility = android.view.View.GONE
+            deviceGroupBody = tile.body
         }
         fun endDeviceGroup() { deviceGroupBody = null }
         fun analysisView(view: android.view.View, margin: Int = 12) {
@@ -812,8 +814,9 @@ class MainActivity : AppCompatActivity() {
                 ?.let { SyncReportSummary.display(Strings.of(this), it) }
                 ?: getString(R.string.main_hist_status_none), 13f, muted
         ).apply {
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = rounded(palette.card)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            // inner box inside the history tile: sub-group look (FoldTiles.Level.SUB)
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(palette.tinted); cornerRadius = dp(14).toFloat(); setStroke(dp(1), palette.track) }
             contentDescription = text.toString()
         }
         historicalSyncStatusView = historicalSyncStatus
@@ -914,7 +917,7 @@ class MainActivity : AppCompatActivity() {
         deviceView(syncProgress, 4)
         // #637: how current is the band's daily history (stress/SpO2/breathing), independent of the last report.
         val dailyFreshness = text(getString(R.string.daily_fresh_none), 13f, muted).apply {
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setPadding(0, dp(8), 0, dp(8)) // the group tile provides the side padding
         }
         deviceView(dailyFreshness, 4)
         refreshDailyFreshness = {
@@ -928,9 +931,9 @@ class MainActivity : AppCompatActivity() {
         }
         refreshDailyFreshness?.invoke()
         deviceView(historicalSyncStatus, 4)
-        // #737: activity state from the last download, with Connect's "end and save" behind a confirmation.
+        // Activity state from the last download; ending and saving requires confirmation.
         val bandActivityText = text(getString(R.string.band_activity_running), 14f, ink, true).apply {
-            setPadding(dp(16), dp(12), dp(16), dp(4))
+            setPadding(0, dp(12), 0, dp(4)) // the group tile provides the side padding
             tag = "band_activity_state"
         }
         val endActivityButton = actionButton(getString(R.string.band_activity_end_button), true, PlIcon.HISTORY) {
@@ -1064,7 +1067,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, ExportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }, 12)
         // #812: own sub-section "Positionsspur" – export a stored track on request (same GeoJSON as before, nothing new stored)
-        deviceView(text(getString(R.string.pos_heading), 15f, ink, true), 2)
+        beginDeviceSubgroup("data_track", getString(R.string.pos_heading), true)
         deviceView(text(getString(R.string.dev_data_track_info), 13f, muted), 4)
         deviceView(actionButton(getString(R.string.pos_export), false, null) { pickTrackForExport() }.apply { tag = "data_track_export" }, 12)
         endDeviceGroup()
