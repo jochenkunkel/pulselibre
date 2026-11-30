@@ -1319,4 +1319,6 @@
         <item quantity="other">%d ans</item>
     </plurals>
     <string name="ex_restore_choose">Continuer…</string>
+    <string name="wear_battery_charging">, en charge</string>
+    <string name="hv_compacted_note">Avant le %1$s, le graphique affiche des moyennes (heure, 3 heures ou jour) : les valeurs individuelles ont été compactées.</string>
 </resources>

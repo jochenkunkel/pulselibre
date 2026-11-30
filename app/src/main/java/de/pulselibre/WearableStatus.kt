@@ -55,7 +55,8 @@ internal object WearableStatus {
             nowMs - lastClearAtMs in 0..STICKY_MS) lastClear else current
 
     /** What the battery part of the button shows: the newest known value, marked [current] only when it is fresh. */
-    data class BatteryShown(val percent: Int, val current: Boolean, val ageMs: Long?)
+    /** [charging]: the band itself reported "charging" with a current value (#801 E); never inferred from a rising percentage. */
+    data class BatteryShown(val percent: Int, val current: Boolean, val ageMs: Long?, val charging: Boolean = false)
 
     /**
      * The newest stored band battery value, or null when none exists. It is always shown (the device page shows it too);
@@ -66,7 +67,10 @@ internal object WearableStatus {
         val percent = reading?.percent?.takeIf { it in 0..100 } ?: return null
         val observed = reading.observedAtMs?.takeIf { it <= nowMs + 60_000L }
         val age = observed?.let { (nowMs - it).coerceAtLeast(0) }
-        return BatteryShown(percent, online && age != null && age <= BATTERY_MAX_AGE_MS, age)
+        val current = online && age != null && age <= BATTERY_MAX_AGE_MS
+        val charging = current && (reading.statusLabel.equals(GarminDeviceStatusProtobuf.STATUS_CHARGING, ignoreCase = true) ||
+            DeviceMetadataFormat.chargingFromFitCode(reading.statusCode))
+        return BatteryShown(percent, current, age, charging)
     }
 
     fun isLow(percent: Int?): Boolean = percent != null && percent <= LOW_BATTERY_PERCENT
@@ -85,7 +89,8 @@ internal object WearableStatus {
     fun batteryText(strings: Strings, shown: BatteryShown?): String = when {
         shown == null -> strings.get(R.string.wear_battery_none)
         shown.current -> strings.get(R.string.wear_battery_value, shown.percent, CirqaLinkStatus.ageText(strings, shown.ageMs ?: 0)) +
-            (if (isLow(shown.percent)) strings.get(R.string.wear_battery_low) else "")
+            (if (isLow(shown.percent)) strings.get(R.string.wear_battery_low) else "") +
+            (if (shown.charging) strings.get(R.string.wear_battery_charging) else "")
         shown.ageMs != null -> strings.get(R.string.wear_battery_last, shown.percent, CirqaLinkStatus.ageText(strings, shown.ageMs))
         else -> strings.get(R.string.wear_battery_last_untimed, shown.percent)
     }

@@ -181,6 +181,12 @@ class HistoryOverviewView(
         }
         addView(rangeRow, LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         addWindowNavigation(snapshot)
+        // #810 step 5: say honestly where the chart shows means instead of single values
+        snapshot.compactedBefore?.let { before ->
+            val day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.").withZone(java.time.ZoneId.systemDefault()).format(before)
+            addView(label(context.getString(R.string.hv_compacted_note, day), 12f, palette.muted).apply { tag = "history_compacted_note" },
+                LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
         val resolution = HistoryResolution.forRange(snapshot.range)
         // #763: one chart per measure; live and band values share it (origin stays in the table above and in the DB).
         // #764: each chart folds in and out; the choice is kept across restarts.
