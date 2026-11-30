@@ -1,4 +1,8 @@
-# Technische Ablaufgrafik
+# Technische Ablaufgrafiken
+
+## BLE-Verbindungsstack
+
+- [Delta-Synchronisierung, Hintergrund-Aktivitätswache und sichtbare Echtzeitdienste](ble-connection-stack.md)
 
 ## Historische Gerätedaten
 
