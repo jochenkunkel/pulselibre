@@ -1,6 +1,6 @@
 package de.pulselibre
 
-/** Connect 5.31 legacy directory/file read request candidate. */
+/** Legacy directory/file read request candidate. */
 object CirqaLegacy5002RequestCandidate {
     const val MESSAGE_TYPE = 5002
 

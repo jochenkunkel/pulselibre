@@ -189,6 +189,21 @@ class MainActivity : AppCompatActivity() {
                             System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
                         if (thinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (_: Exception) {}
+                    // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
+                    try {
+                        UnifiedMeasurements(database.writableDatabase).refresh()
+                        LiveRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis()) {
+                            Thread.currentThread().isInterrupted
+                        }
+                        // #810 L3: old live readings only with a configured retention (default: keep everything)
+                        val liveThinned = LiveRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
+                            System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
+                        if (liveThinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                    } catch (_: Exception) {}
+                    // #810 (owner 30.11.): connection diagnostics only for the configured time (default 7 days)
+                    try {
+                        DiagnosticEventRetention.apply(database.writableDatabase, DiagnosticEventRetention.days(applicationContext), System.currentTimeMillis())
+                    } catch (_: Exception) {}
                     val removed = database.pruneSupersededFitGenerations() +
                         (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice
                     if (removed > 0) {
@@ -916,7 +931,7 @@ class MainActivity : AppCompatActivity() {
         }
         refreshDailyFreshness?.invoke()
         deviceView(historicalSyncStatus, 4)
-        // #737: activity state from the last download, with Connect's "end and save" behind a confirmation.
+        // Activity state from the last download; ending and saving requires confirmation.
         val bandActivityText = text(getString(R.string.band_activity_running), 14f, ink, true).apply {
             setPadding(0, dp(12), 0, dp(4)) // the group tile provides the side padding
             tag = "band_activity_state"

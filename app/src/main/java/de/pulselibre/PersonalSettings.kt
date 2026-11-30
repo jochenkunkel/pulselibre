@@ -347,6 +347,13 @@ object PersonalSettings {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
         hourChoice.onItemSelectedListener = simpleListener; threeChoice.onItemSelectedListener = simpleListener
+        // #810 (owner 30.11.): how long connection diagnostics (attempts, reconnects, sessions) are kept
+        val diagChoice = retentionChoice(R.string.diag_events_keep, DiagnosticEventRetention.CHOICES, DiagnosticEventRetention.days(context), "diag_events_keep")
+        diagChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) =
+                DiagnosticEventRetention.save(context, DiagnosticEventRetention.CHOICES[position])
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
 
         heading(PlIcon.OVERVIEW, context.getString(R.string.appearance_heading))
         val themeChoice = Spinner(context).apply {

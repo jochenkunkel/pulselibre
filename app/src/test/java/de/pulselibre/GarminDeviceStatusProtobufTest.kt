@@ -74,7 +74,7 @@ class GarminDeviceStatusProtobufTest {
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 255) }
 
-    // #532: answer exactly as in the Garmin Connect capture of 24.11.2026 – Smart{8:{3:{1:1, 2:23, 3:1}}}.
+    // Smart{8:{3:{1:1, 2:23, 3:1}}} battery-status response payload.
     @Test fun capturedConnectAnswerBecomesStoredBatteryValues() {
         val smart = lenField(8, response(intField(1, 1), intField(2, 23), intField(3, 1)))
         val parsed = GarminDeviceStatusProtobuf.parseBatteryResponse(smart)!!

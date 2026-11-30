@@ -2,6 +2,8 @@
 
 Beide Profile werden bei Bedarf aus den gespeicherten Positionen berechnet (`activities/ActivityProfiles.kt`), nichts wird zusätzlich gespeichert. Jedes Profil hat eine eigene Qualitätsprüfung; fällt sie durch, wird der Abschnitt komplett ausgeblendet (auch die Höhenmeter in der Kopfzeile und im Teilen-Bild).
 
+Das Tempo-Profil zeigt Geschwindigkeit in km/h (Y-Achse ab 0, höhere Geschwindigkeiten oben), ebenso Durchschnitt, höchste belastbare Geschwindigkeit, Touch-Marker und Teilen-Bild. Der Durchschnitt bezieht sich auf die Bewegungszeit.
+
 ## Schwellenwerte
 | Prüfung | Wert |
 |---|---|

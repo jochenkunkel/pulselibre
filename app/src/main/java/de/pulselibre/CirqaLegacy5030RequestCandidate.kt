@@ -1,7 +1,7 @@
 package de.pulselibre
 
 /**
- * Offline-only HANDSHAKE_COMPLETE candidate from Connect 5.31 yb60.
+ * Offline-only HANDSHAKE_COMPLETE candidate.
  * No host identity, capability change, Bluetooth I/O or automatic activation.
  */
 object CirqaLegacy5030RequestCandidate {

@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Byte vectors from the Connect reference run of 28.11.2026 (#737); no identifiers. */
+/** Byte vectors for the activity subscription and end commands; no identifiers. */
 class CirqaActivityStatusTest {
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     // Smart{30:{3: <update>}}: tag F2 01, len, then 1A len <update>
@@ -41,7 +41,7 @@ class CirqaActivityStatusTest {
     }
 
     @Test fun endCommandsAreTheConnectBytes() {
-        // host 5043 payloads from the Connect reference run, 11:48:14 and 11:48:15
+        // Host 5043 payloads for the stop and save commands.
         assertEquals("c203058a01021002", CirqaActivityStatus.command(CirqaActivityStatus.STOP).joinToString("") { "%02x".format(it) })
         assertEquals("c203058a01021003", CirqaActivityStatus.command(CirqaActivityStatus.SAVE).joinToString("") { "%02x".format(it) })
     }

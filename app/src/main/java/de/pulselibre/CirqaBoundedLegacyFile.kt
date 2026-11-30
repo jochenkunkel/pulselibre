@@ -5,7 +5,7 @@ import java.io.ByteArrayOutputStream
 /**
  * Offline, strict single-file leg after a separately authorized directory claim.
  * Request/response parsing accepts decoded frames only. No BLE, ACK sender, DB
- * or automatic retries. Uses cumulative Connect CRC only after offset acceptance.
+ * or automatic retries. Uses cumulative CRC only after offset acceptance.
  * A future caller must enforce the shared four-file/16-MiB session budget.
  */
 class CirqaBoundedLegacyFile(

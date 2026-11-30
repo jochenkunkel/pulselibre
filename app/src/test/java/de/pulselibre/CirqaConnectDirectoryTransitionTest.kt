@@ -14,7 +14,7 @@ class CirqaConnectDirectoryTransitionTest {
     }
 
     private fun ready(): CirqaConnectDirectoryTransition = CirqaConnectDirectoryTransition(
-        // Synthetic evidence, not a claim about the CIRQA or Connect values.
+        // Synthetic values, not a claim about CIRQA support.
         mapOf(5030 to setOf(0), 5007 to setOf(0))
     ).apply {
         assertTrue(begin(true, true, 0))

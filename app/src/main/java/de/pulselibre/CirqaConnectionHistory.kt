@@ -2,7 +2,7 @@ package de.pulselibre
 
 /**
  * Bounded, metadata-only history of Android's observed GATT state.
- * This is NOT a PulseLibre GATT connection or proof of Garmin Connect ownership.
+ * This is NOT a PulseLibre GATT connection or proof of which app owns a connection.
  */
 class CirqaConnectionHistory(private val capacity: Int = 32) {
     init { require(capacity > 0) }

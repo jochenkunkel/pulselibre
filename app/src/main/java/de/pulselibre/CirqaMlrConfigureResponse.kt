@@ -1,6 +1,6 @@
 package de.pulselibre
 
-/** The first data callback Connect consumes as an MLR configure response. */
+/** The first data callback is treated as an MLR configure response. */
 object CirqaMlrConfigureResponse {
     fun isSuccessful(response: ByteArray): Boolean =
         response.size >= 3 &&

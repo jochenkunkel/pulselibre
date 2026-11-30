@@ -1247,12 +1247,12 @@
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Karte und Ort © OpenStreetMap</string>
     <string name="prof_pace">Tempo-Profil</string>
     <string name="prof_elev">Höhenprofil</string>
-    <string name="prof_avg_pace">Ø Pace</string>
+    <string name="prof_avg_pace">Ø Geschwindigkeit</string>
     <string name="prof_moving">Bewegungszeit</string>
     <string name="prof_elapsed">Verstrichene Zeit</string>
-    <string name="prof_best_pace">Schnellste belastbare Pace</string>
-    <string name="prof_pace_marker">%1$d min · %2$s /km · %3$.2f km</string>
-    <string name="prof_pace_cd">Tempo-Profil, durchschnittliche Pace %1$s pro Kilometer</string>
+    <string name="prof_best_pace">Höchste belastbare Geschwindigkeit</string>
+    <string name="prof_pace_marker">%1$d min · %2$s · %3$.2f km</string>
+    <string name="prof_pace_cd">Tempo-Profil, durchschnittliche Geschwindigkeit %1$s</string>
     <string name="prof_ascent">Aufstieg</string>
     <string name="prof_descent">Abstieg</string>
     <string name="prof_highest">Höchster Punkt</string>
@@ -1279,7 +1279,7 @@
     <string name="fitstore_deleting">Wird gelöscht …</string>
     <string name="fitstore_fields_delete_msg">Alle decodierten Rohfelder (auch unbekannte Felder) werden gelöscht. Die Messwerte bleiben. Rohfelder lassen sich nur aus den Originaldateien neu erzeugen.</string>
     <string name="fitstore_originals_delete_msg">Alle FIT-Originaldateien werden gelöscht. Die Messwerte bleiben. Eine spätere Neuauswertung mit einem besseren Decoder ist für diese Dateien dann nicht mehr möglich; sie werden auch nicht erneut heruntergeladen.</string>
-    <string name="prof_pace_stopped">%1$d min · Stillstand</string>
+    <string name="prof_pace_stopped">%1$d min · 0 km/h · Stillstand</string>
     <string name="share_speed_legend">Tempo (km/h)</string>
     <string name="share_speed_profile">Tempo-Profil</string>
     <string name="share_slogan">Deine Bewegung. Deine Daten.</string>
@@ -1287,7 +1287,7 @@
     <string name="dev_stats_title">Empfang und Speicher</string>
     <string name="dev_meta_more">Weitere Bandwerte (%1$d)</string>
     <string name="rollup_heading">Langzeit-Verdichtung</string>
-    <string name="rollup_info">Ältere Werte werden als Zusammenfassung aufgehoben (pro Stunde, pro 3 Stunden, pro Tag: Minimum, Maximum, Mittelwert, Anzahl) statt jedes Einzelwerts. Aktivitäten (Spur, Tempo, Höhe) und Schlafphasen bleiben immer vollständig. Tageswerte werden nie entfernt. Entfernte Einzelwerte lassen sich nicht wiederherstellen (nur aus den FIT-Originalen, solange sie aufgehoben werden).</string>
+    <string name="rollup_info">Ältere Werte werden als Zusammenfassung aufgehoben (pro Stunde, pro 3 Stunden, pro Tag: Minimum, Maximum, Mittelwert, Anzahl) statt jedes Einzelwerts. Aktivitäten (Spur, Tempo, Höhe) und Schlafphasen bleiben immer vollständig. Tageswerte werden nie entfernt. Entfernte Einzelwerte lassen sich nicht wiederherstellen (nur aus den FIT-Originalen, solange sie aufgehoben werden). Das gilt auch für die live per Bluetooth empfangenen Werte; aus den Schlag-zu-Schlag-Intervallen bleibt die HRV erhalten (RMSSD/SDNN alle 5 Minuten). Entfernte Live-Werte lassen sich nicht wiederherstellen.</string>
     <string name="rollup_unlimited">Unbegrenzt</string>
     <string name="rollup_raw">Einzelwerte behalten</string>
     <string name="rollup_hour">Stundenwerte behalten</string>
@@ -1414,4 +1414,5 @@
     </plurals>
     <string name="wear_battery_charging">, wird geladen</string>
     <string name="hv_compacted_note">Vor dem %1$s zeigt das Diagramm Mittelwerte (Stunde, 3 Stunden oder Tag) – die Einzelwerte dort wurden verdichtet.</string>
+    <string name="diag_events_keep">Verbindungsprotokoll behalten</string>
 </resources>

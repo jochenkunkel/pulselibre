@@ -1245,14 +1245,14 @@
     <string name="act_place">Place: %1$s</string>
     <string name="act_place_loading">Place is being looked up…</string>
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Map and place © OpenStreetMap</string>
-    <string name="prof_pace">Pace profile</string>
+    <string name="prof_pace">Speed profile</string>
     <string name="prof_elev">Elevation profile</string>
-    <string name="prof_avg_pace">Average pace</string>
+    <string name="prof_avg_pace">Average speed</string>
     <string name="prof_moving">Moving time</string>
     <string name="prof_elapsed">Elapsed time</string>
-    <string name="prof_best_pace">Fastest reliable pace</string>
-    <string name="prof_pace_marker">%1$d min · %2$s /km · %3$.2f km</string>
-    <string name="prof_pace_cd">Pace profile, average pace %1$s per kilometre</string>
+    <string name="prof_best_pace">Highest reliable speed</string>
+    <string name="prof_pace_marker">%1$d min · %2$s · %3$.2f km</string>
+    <string name="prof_pace_cd">Speed profile, average speed %1$s</string>
     <string name="prof_ascent">Ascent</string>
     <string name="prof_descent">Descent</string>
     <string name="prof_highest">Highest point</string>
@@ -1279,7 +1279,7 @@
     <string name="fitstore_deleting">Deleting…</string>
     <string name="fitstore_fields_delete_msg">All decoded raw fields (including unknown fields) are deleted. Measurement values stay. Raw fields can only be created again from the original files.</string>
     <string name="fitstore_originals_delete_msg">All FIT original files are deleted. Measurement values stay. A later re-evaluation with a better decoder is then no longer possible for these files; they are not downloaded again.</string>
-    <string name="prof_pace_stopped">%1$d min · standing still</string>
+    <string name="prof_pace_stopped">%1$d min · 0 km/h · standing still</string>
     <string name="share_speed_legend">Speed (km/h)</string>
     <string name="share_speed_profile">Speed profile</string>
     <string name="share_slogan">Your movement. Your data.</string>
@@ -1287,7 +1287,7 @@
     <string name="dev_stats_title">Reception and storage</string>
     <string name="dev_meta_more">More band values (%1$d)</string>
     <string name="rollup_heading">Long-term compaction</string>
-    <string name="rollup_info">Older values are kept as summaries (per hour, per 3 hours, per day: minimum, maximum, mean, count) instead of every single value. Activities (track, pace, height) and sleep stages always stay complete. Day summaries are never removed. Removed single values cannot be restored (only from the FIT originals while they are kept).</string>
+    <string name="rollup_info">Older values are kept as summaries (per hour, per 3 hours, per day: minimum, maximum, mean, count) instead of every single value. Activities (track, pace, height) and sleep stages always stay complete. Day summaries are never removed. Removed single values cannot be restored (only from the FIT originals while they are kept). This also applies to live values received over Bluetooth; beat-to-beat intervals are kept as HRV (RMSSD/SDNN every 5 minutes). Removed live values cannot be restored.</string>
     <string name="rollup_unlimited">Without limit</string>
     <string name="rollup_raw">Keep single values</string>
     <string name="rollup_hour">Keep hourly values</string>
@@ -1414,4 +1414,5 @@
     </plurals>
     <string name="wear_battery_charging">, charging</string>
     <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
+    <string name="diag_events_keep">Keep connection log</string>
 </resources>
