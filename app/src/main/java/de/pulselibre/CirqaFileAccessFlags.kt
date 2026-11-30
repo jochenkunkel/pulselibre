@@ -5,7 +5,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * #171 (owner decision 30.11.2026): mark pulled files on the band as transferred, like Garmin Connect.
+ * #171 (owner decision 30.11.2026): mark pulled files on the band as transferred.
  *
  * Observed in a Connect HCI capture (30.11.2026, S10): after every pull Connect sends
  * `FileAccess.set_flags_request` (Service field 15) = { item_uid (1), flag_uuid (2) } and the band answers

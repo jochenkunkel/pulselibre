@@ -132,20 +132,20 @@
     <string name="sync_sum_followup_empty">%1$d fichiers sur %2$d proposés transférés ; ensuite le bracelet n’en a plus signalé. L’exhaustivité de l’historique n’est pas prouvée.</string>
     <string name="sync_sum_waiting_for_activity">%1$d nouveaux fichiers en attente – le bracelet ne les libère qu’après la fin de l’activité.</string>
     <string name="sync_sum_partial">%1$d fichiers sur %2$d proposés transférés.</string>
-    <string name="sync_sum_no_daily_history">Le bracelet n’a proposé que des enregistrements d’activité, sans historique journalier (stress, SpO₂, respiration, pouls continu, sommeil). Raison fréquente : Garmin Connect a déjà récupéré ces fichiers.</string>
+    <string name="sync_sum_no_daily_history">Le bracelet n’a proposé que des enregistrements d’activité, sans historique journalier (stress, SpO₂, respiration, pouls continu, sommeil). Raison fréquente : une autre application de synchronisation a déjà récupéré ces fichiers.</string>
     <string name="sync_sum_skipped">%1$d fichiers déjà enregistrés n’ont pas été transférés à nouveau.</string>
     <string name="sync_sum_flush_unanswered">Le bracelet n’a pas confirmé la demande de clôturer ses données du jour ; des valeurs depuis le dernier téléchargement peuvent manquer.</string>
     <string name="sync_sum_details">Détails techniques (toucher pour déplier) :</string>
     <string name="daily_fresh_none">Aucun historique journalier du bracelet enregistré (stress, SpO₂, respiration).</string>
     <string name="daily_fresh_latest">Dernières valeurs journalières du bracelet : %1$s (il y a %2$d h)</string>
-    <string name="daily_fresh_gap">Lacune possible : connectez le bracelet et téléchargez l’historique ; Garmin Connect a peut-être récupéré les fichiers.</string>
+    <string name="daily_fresh_gap">Lacune possible : connectez le bracelet et téléchargez l’historique ; une autre application de synchronisation a peut-être récupéré les fichiers.</string>
     <string name="main_hist_heading">Données historiques de l’appareil</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_hist_info">Les fichiers sont enregistrés localement et en privé. Les mesures FIT sont en outre importées dans SQLite ; les types de fichiers inconnus sont conservés en l’état.</string>
     <string name="main_hist_button">Télécharger l’historique</string>
     <string name="main_hist_confirm_title">Télécharger l’historique CIRQA ?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_hist_confirm_message">PulsLibre se connecte maintenant au CIRQA associé et demande la liste de fichiers disponible, y compris les suites et les transferts de fichiers. La requête de synchronisation peut amener l’appareil à marquer des données comme transférées. PulsLibre n’envoie aucune commande de suppression, d’archivage ou de réinitialisation. Si « Libérer les fichiers récupérés sur le bracelet » est activé (par défaut), PulsLibre marque chaque fichier enregistré en toute sécurité comme transféré sur le bracelet, comme Garmin Connect. Les fichiers sont enregistrés en privé dans les limites de sécurité affichées ; les fichiers FIT sont importés après vérification CRC. Une exécution peut se terminer de façon incomplète à cause des limites de sécurité ou d’une perte de connexion ; l’état l’indique alors. L’historique complet de l’appareil n’est prouvé qu’après une pagination de liste confirmée.</string>
+    <string name="main_hist_confirm_message">PulsLibre se connecte maintenant au CIRQA associé et demande la liste de fichiers disponible, y compris les suites et les transferts de fichiers. La requête de synchronisation peut amener l’appareil à marquer des données comme transférées. PulsLibre n’envoie aucune commande de suppression, d’archivage ou de réinitialisation. Si « Libérer les fichiers récupérés sur le bracelet » est activé (par défaut), PulsLibre marque chaque fichier enregistré en toute sécurité comme transféré sur le bracelet, comme d’autres applications de synchronisation. Les fichiers sont enregistrés en privé dans les limites de sécurité affichées ; les fichiers FIT sont importés après vérification CRC. Une exécution peut se terminer de façon incomplète à cause des limites de sécurité ou d’une perte de connexion ; l’état l’indique alors. L’historique complet de l’appareil n’est prouvé qu’après une pagination de liste confirmée.</string>
     <string name="main_hist_confirm_ok">Télécharger</string>
     <string name="main_hist_running">Téléchargement de l’historique en cours …</string>
     <string name="main_rec_off">Enregistrement désactivé</string>
@@ -158,7 +158,7 @@
     <string name="main_rec_start_failed">Échec du démarrage. Vérifiez le Bluetooth et les autorisations Android.</string>
     <string name="main_rec_confirm_title">Démarrer la collecte CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_rec_confirm_message">PulsLibre se connecte activement au bracelet CIRQA par Bluetooth et reçoit les mesures en temps réel disponibles via une connexion continue. En cas de coupure, l’app tente de se reconnecter. Les mesures sont enregistrées localement sur cet appareil. Aucune donnée FIT historique n’est chargée. Android affiche pendant ce temps une notification permanente avec un bouton d’arrêt (Android 13+ : les notifications doivent être autorisées) ; le système peut malgré tout arrêter le service. Garmin Connect peut influencer la connexion Bluetooth. Démarrer maintenant ?</string>
+    <string name="main_rec_confirm_message">PulsLibre se connecte activement au bracelet CIRQA par Bluetooth et reçoit les mesures en temps réel disponibles via une connexion continue. En cas de coupure, l’app tente de se reconnecter. Les mesures sont enregistrées localement sur cet appareil. Aucune donnée FIT historique n’est chargée. Android affiche pendant ce temps une notification permanente avec un bouton d’arrêt (Android 13+ : les notifications doivent être autorisées) ; le système peut malgré tout arrêter le service. D’autres applications peuvent influencer la connexion Bluetooth. Démarrer maintenant ?</string>
     <string name="main_rec_autostart_failed">Impossible de démarrer automatiquement l’enregistrement – veuillez le démarrer manuellement.</string>
     <string name="main_bt_permission_needed">Autorisation de connexion Bluetooth requise pour la synchronisation de l’historique.</string>
     <string name="main_auto_sync_running">Synchronisation automatique de l’historique en cours …</string>
@@ -1163,7 +1163,7 @@
     <string name="band_activity_running">Une activité est en cours sur le bracelet – ses fichiers arrivent après sa fin.</string>
     <string name="band_activity_end_button">Terminer et enregistrer l’activité</string>
     <string name="band_activity_end_title">Terminer l’activité sur le bracelet ?</string>
-    <string name="band_activity_end_message">PulsLibre arrête l’activité en cours sur le bracelet et l’enregistre, comme Garmin Connect (protocole observé). Elle ne pourra plus être reprise. Rien n’est supprimé. Le bracelet a souvent besoin de quelques minutes avant que les fichiers soient téléchargeables.</string>
+    <string name="band_activity_end_message">PulsLibre arrête l’activité en cours sur le bracelet et l’enregistre selon le protocole observé de l’appareil. Elle ne pourra plus être reprise. Rien n’est supprimé. Le bracelet a souvent besoin de quelques minutes avant que les fichiers soient téléchargeables.</string>
     <string name="band_activity_end_ok">Terminer et enregistrer</string>
     <string name="band_activity_ending">Fin de l’activité sur le bracelet …</string>
     <string name="ov_band_activity_running">Une activité est en cours sur le bracelet. L’historique arrive une fois terminée (onglet Appareil).</string>
@@ -1427,7 +1427,7 @@
     <string name="hv_compacted_note">Avant le %1$s, le graphique affiche des moyennes (heure, 3 heures ou jour) : les valeurs individuelles ont été compactées.</string>
     <string name="diag_events_keep">Conserver le journal de connexion</string>
     <string name="band_release_toggle">Libérer les fichiers récupérés sur le bracelet</string>
-    <string name="band_release_info">Comme Garmin Connect : dès qu\'un fichier du bracelet est enregistré et vérifié dans PulsLibre, il est marqué comme transféré sur le bracelet. Le bracelet peut alors libérer ses fichiers quotidiens et la synchronisation suivante ne récupère que les nouveaux fichiers. Si Garmin Connect fonctionne en parallèle, il ne reçoit plus ces fichiers quotidiens. Les activités restent sur le bracelet.</string>
+    <string name="band_release_info">Dès qu\'un fichier du bracelet est enregistré et vérifié dans PulsLibre, il est marqué comme transféré sur le bracelet. Le bracelet peut alors libérer ses fichiers quotidiens et la synchronisation suivante ne récupère que les nouveaux fichiers. Si une autre application de synchronisation fonctionne en parallèle, elle peut ne plus recevoir ces fichiers quotidiens. Les activités restent sur le bracelet.</string>
     <string name="week_daily_active_kcal">Calories actives · valeurs quotidiennes</string>
     <string name="week_daily_stress">Stress · valeurs quotidiennes</string>
 </resources>

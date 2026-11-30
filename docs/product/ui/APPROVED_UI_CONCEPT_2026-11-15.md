@@ -20,7 +20,7 @@ Der Nutzer hat den **zweiten, erweiterten Vier-Screens-Entwurf** ausdrücklich p
 - Bei fehlenden Daten: „Keine Messdaten“ oder „Noch nicht verfügbar“, mit letzter verlässlicher Messzeit, wenn bekannt.
 - Aktivkalorien nur bei fachlich begründeter und transparenter Datenquelle/Berechnung, sonst ausblenden.
 - SpO₂- und Schlafphasen-Anzeigen setzen entsprechende bestätigte Geräteinformationen voraus. Garmin-CIRQA-Protokoll ist nicht verifiziert; keine erfundene Gerätekompatibilität.
-- Offline-first, kein INTERNET-Permission, keine Cloud, kein Eingriff in Garmin Connect und keine Neu-Kopplung.
+- Offline-first, kein INTERNET-Permission, keine Cloud, kein Eingriff in andere gekoppelte Apps und keine Neu-Kopplung.
 - CSV exportiert nur lokal gespeicherte Originalmessungen; sensible Gesundheitsdaten beim Teilen schützen.
 
 ## Implementierungsstand und nächste Schritte

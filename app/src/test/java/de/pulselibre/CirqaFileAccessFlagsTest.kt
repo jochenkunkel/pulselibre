@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 
-/** #171: message shapes as observed from Garmin Connect (HCI capture 30.11.2026, field numbers and wire types only). */
+/** #171: observed message shapes (HCI capture 30.11.2026, field numbers and wire types only). */
 class CirqaFileAccessFlagsTest {
     private val flag = CirqaFileAccessFlags.uuidMessage(UUID.fromString("00112233-4455-6677-8899-aabbccddeeff"))
     private val uid = CirqaFileAccessFlags.uuidMessage(UUID.fromString("0f0e0d0c-0b0a-0908-0706-050403020100"))
