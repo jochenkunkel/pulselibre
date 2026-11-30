@@ -13,7 +13,7 @@ class CirqaLegacyDirectoryObserver {
         if (GarminFrameValidator.inspectVerified(frame) == null || frame.size < 6) return
         val wireType = (frame[2].toInt() and 255) or
             ((frame[3].toInt() and 255) shl 8)
-        // The Connect analysis establishes the ordinary GFDI message IDs.
+        // Only the listed ordinary GFDI message IDs are counted.
         // Compact variants are deliberately not guessed or normalized here.
         if (wireType !in relevant) return
         counts[wireType] = (counts[wireType] ?: 0) + 1

@@ -25,7 +25,7 @@ class CirqaFileAccessListRequestTest {
     }
 
     @Test fun transactionFollowupSerializesOnlyObservedTokenUntilFilterContextIsProven() {
-        // Synthetic token only. Do not infer Connect's agent-specific filter UUIDs.
+        // Synthetic token only. Do not infer any agent-specific filter UUIDs.
         assertArrayEquals(
             byteArrayOf(0xda.toByte(), 0x02, 0x04, 0x4a, 0x02, 0x10, 0x2a),
             CirqaFileAccessListRequest.smartRequest(transactionId = 42)

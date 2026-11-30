@@ -928,7 +928,7 @@ class MainActivity : AppCompatActivity() {
         }
         refreshDailyFreshness?.invoke()
         deviceView(historicalSyncStatus, 4)
-        // #737: activity state from the last download, with Connect's "end and save" behind a confirmation.
+        // Activity state from the last download; ending and saving requires confirmation.
         val bandActivityText = text(getString(R.string.band_activity_running), 14f, ink, true).apply {
             setPadding(dp(16), dp(12), dp(16), dp(4))
             tag = "band_activity_state"

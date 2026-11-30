@@ -3,14 +3,10 @@ package de.pulselibre
 import java.util.UUID
 
 /**
- * Connect 5.31 Classic-Bluetooth file-transfer path (prepared, NOT active).
+ * Classic-Bluetooth file-transfer path (prepared, NOT active).
  *
- * Evidence: Garmin Connect `ph4.h` = UUID below, `a5.a()` opens
- * `listenUsingRfcommWithServiceRecord("Garmin SPP", uuid)` and
- * `GfdiDeviceCompat.open(inputStream, outputStream, ...)` runs the same GFDI
- * framing over the socket. An independent public report (Gadgetbridge #6879)
- * shows the identical 8192/32 placeholder behaviour over BLE and a real
- * directory over this RFCOMM service.
+ * The service UUID below is used with the "Garmin SPP" service name. GFDI
+ * framing is prepared for this socket transport; no socket is opened here.
  *
  * No socket is opened and no request is sent unless a separately released gate
  * and explicit user confirmation are present.
