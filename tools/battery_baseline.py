@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-PACKAGE = "de.pulslibre"
+PACKAGE = "de.pulselibre"
 MIN_WINDOW_MIN = 60
 KEEP = re.compile(r"(bluetooth|wake ?lock|foreground|scan|Estimated power use)", re.I)
 

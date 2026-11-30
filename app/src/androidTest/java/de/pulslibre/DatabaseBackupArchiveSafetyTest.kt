@@ -89,9 +89,9 @@ class DatabaseBackupArchiveSafetyTest {
                     .put("sha256", emptySha256))
             }
             val manifest = org.json.JSONObject()
-                .put("format", "de.pulslibre.local-database-backup")
+                .put("format", "de.pulselibre.local-database-backup")
                 .put("version", 7)
-                .put("app_id", "de.pulslibre")
+                .put("app_id", "de.pulselibre")
                 .put("created_at", "2026-11-22T00:00:00Z")
                 .put("encryption", "none")
                 .put("entries", entries)

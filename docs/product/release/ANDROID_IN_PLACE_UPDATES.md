@@ -21,8 +21,8 @@
 Create and securely back up a dedicated Android test keystore *outside the repository*. On a trusted Linux/macOS machine, use `bash scripts/create-android-signing-key.sh` (the script refuses to overwrite an existing key). Alternatively:
 
 ```bash
-keytool -genkeypair -v -keystore pulslibre-ci.keystore -alias pulslibre-ci -keyalg RSA -keysize 3072 -validity 10000
-base64 -w 0 pulslibre-ci.keystore
+keytool -genkeypair -v -keystore pulselibre-ci.keystore -alias pulslibre-ci -keyalg RSA -keysize 3072 -validity 10000
+base64 -w 0 pulselibre-ci.keystore
 ```
 
 In GitHub repository Settings → Secrets and variables → Actions, add:

@@ -205,7 +205,7 @@ Beide Umgebungen verwenden dieselben vier Repository-Secrets:
    install -d -m 700 "$HOME/.config/pulslibre"
    chmod 700 "$HOME/.config/pulslibre"
    umask 077
-   signing_env="$HOME/.config/pulslibre/ci-signing.env"
+   signing_env="$HOME/.config/pulselibre/ci-signing.env"
    touch "$signing_env"
    chmod 600 "$signing_env"
    {
@@ -218,7 +218,7 @@ Beide Umgebungen verwenden dieselben vier Repository-Secrets:
 3. Die Datei mit einem lokalen Editor ergänzen:
 
    ```bash
-   "${EDITOR:-nano}" "$HOME/.config/pulslibre/ci-signing.env"
+   "${EDITOR:-nano}" "$HOME/.config/pulselibre/ci-signing.env"
    ```
 
    ```bash
@@ -234,7 +234,7 @@ Beide Umgebungen verwenden dieselben vier Repository-Secrets:
 4. Rechte setzen und die lokale CI starten:
 
    ```bash
-   chmod 600 "$HOME/.config/pulslibre/ci-signing.env"
+   chmod 600 "$HOME/.config/pulselibre/ci-signing.env"
    ./tools/ci-local.sh --quick
    ```
 

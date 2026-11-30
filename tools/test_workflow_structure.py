@@ -27,7 +27,7 @@ WORKFLOW_DIR = REPO_ROOT / ".github" / "workflows"
 ANDROID_WORKFLOW = WORKFLOW_DIR / "android.yml"
 
 SHA_PINNED_ACTION = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
-LOCAL_RUNNER_JSON = '["self-hosted","linux","x64","pulslibre"]'
+LOCAL_RUNNER_JSON = '["self-hosted","linux","x64","pulselibre"]'
 CLOUD_RUNNER_JSON = '["ubuntu-latest"]'
 
 

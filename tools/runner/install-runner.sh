@@ -32,7 +32,7 @@ set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/ci/lib.sh"
 
 REPO="jochenkunkel/pulslibre"
-LABELS="pulslibre"
+LABELS="pulselibre"
 RUNNER_NAME="$(hostname -s 2>/dev/null || hostname)-pulslibre"
 RUNNER_VERSION=""
 SHA256_ARG=""
@@ -81,10 +81,10 @@ if [ "$MODE" = "system" ]; then
   if [ "$(id -u)" -ne 0 ] && [ "$DRY_RUN" -ne 1 ]; then
     ci_die "System-Installation benötigt root: sudo bash tools/runner/install-runner.sh --system"
   fi
-  RUNNER_ROOT="/opt/pulslibre-runner"
+  RUNNER_ROOT="/opt/pulselibre-runner"
   RUNNER_USER="ghrunner"
 else
-  RUNNER_ROOT="${PULSELIBRE_RUNNER_ROOT:-$HOME/.local/share/pulslibre-runner}"
+  RUNNER_ROOT="${PULSELIBRE_RUNNER_ROOT:-$HOME/.local/share/pulselibre-runner}"
   RUNNER_USER="$(id -un)"
 fi
 
@@ -239,7 +239,7 @@ if [ "$MODE" = "system" ]; then
   ci_info "Status: systemctl status 'actions.runner.*'"
 else
   unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-  unit_file="$unit_dir/pulslibre-runner.service"
+  unit_file="$unit_dir/pulselibre-runner.service"
   ci_info "Installiere systemd-Benutzerdienst: $unit_file"
   if [ "$DRY_RUN" -eq 0 ]; then
     mkdir -p "$unit_dir"
@@ -263,7 +263,7 @@ TimeoutStopSec=300
 WantedBy=default.target
 EOF
     systemctl --user daemon-reload
-    systemctl --user enable --now pulslibre-runner.service
+    systemctl --user enable --now pulselibre-runner.service
   fi
   ci_info "Autostart beim Hochfahren: sudo loginctl enable-linger $RUNNER_USER"
   ci_info "Status: systemctl --user status pulslibre-runner"

@@ -18,7 +18,7 @@
 # Never prints secrets, passwords or key material.
 # shellcheck shell=bash
 
-CI_SIGNING_ENV_FILE="${PULSELIBRE_CI_SIGNING_ENV:-$HOME/.config/pulslibre/ci-signing.env}"
+CI_SIGNING_ENV_FILE="${PULSELIBRE_CI_SIGNING_ENV:-$HOME/.config/pulselibre/ci-signing.env}"
 CI_SIGNING_TMP_DIR=""
 
 ci_signing_ready() {
@@ -61,7 +61,7 @@ ci_signing_restore() {
 
   CI_SIGNING_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pulslibre-signing.XXXXXX")"
   chmod 700 "$CI_SIGNING_TMP_DIR"
-  local store="$CI_SIGNING_TMP_DIR/pulslibre-ci.keystore"
+  local store="$CI_SIGNING_TMP_DIR/pulselibre-ci.keystore"
   printf '%s' "$PULSELIBRE_SIGNING_KEY_B64" | base64 --decode >"$store"
   chmod 600 "$store"
   export PULSELIBRE_SIGNING_STORE="$store"

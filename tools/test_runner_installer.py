@@ -148,7 +148,7 @@ exit 98
         # installation. In that case the installer must preserve the existing
         # registration instead of printing a fresh config command. Hosted CI
         # exercises the fresh-install dry-run branch.
-        configured_runner = pathlib.Path("/opt/pulslibre-runner/.runner").exists()
+        configured_runner = pathlib.Path("/opt/pulselibre-runner/.runner").exists()
         if configured_runner:
             self.assertNotIn("sudo -u ghrunner ./config.sh", result.stdout)
         else:

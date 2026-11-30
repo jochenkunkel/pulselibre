@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
-PACKAGE = "de.pulslibre"
+PACKAGE = "de.pulselibre"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
 
 # Only these shell commands may ever reach the phone.

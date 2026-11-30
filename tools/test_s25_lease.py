@@ -81,7 +81,7 @@ class DeviceLeaseTests(unittest.TestCase):
             text=True,
         )
         try:
-            base = Path(self.env["HOME"]) / ".cache/pulslibre"
+            base = Path(self.env["HOME"]) / ".cache/pulselibre"
             s10_status = base / "s10-lease/status.json"
             for _ in range(100):
                 if s10_status.exists():
@@ -111,7 +111,7 @@ class DeviceLeaseTests(unittest.TestCase):
             text=True,
         )
         try:
-            base = Path(self.env["HOME"]) / ".cache/pulslibre/s10-lease"
+            base = Path(self.env["HOME"]) / ".cache/pulselibre/s10-lease"
             for _ in range(100):
                 if (base / "status.json").exists():
                     break
@@ -127,7 +127,7 @@ class DeviceLeaseTests(unittest.TestCase):
             holder.communicate(timeout=5)
 
     def test_eta_is_not_a_timeout_and_stale_json_does_not_claim_lock(self):
-        base = Path(self.env["HOME"]) / ".cache/pulslibre/s10-lease"
+        base = Path(self.env["HOME"]) / ".cache/pulselibre/s10-lease"
         base.mkdir(parents=True)
         status_path = base / "status.json"
         status_path.write_text(json.dumps({"agent": "stale", "expected_free_utc": "2000-01-01"}))
@@ -167,7 +167,7 @@ class DeviceLeaseTests(unittest.TestCase):
             proc.communicate(timeout=5)
 
     def test_sigterm_cleans_up_child_process_group_and_status(self):
-        base = Path(self.env["HOME"]) / ".cache/pulslibre/s10-lease"
+        base = Path(self.env["HOME"]) / ".cache/pulselibre/s10-lease"
         pid_file = self.root / "child.pid"
         child_code = (
             "import subprocess,sys,time; "
@@ -219,7 +219,7 @@ class DeviceLeaseTests(unittest.TestCase):
         try:
             for _ in range(100):
                 try:
-                    record = json.loads((Path(self.env["HOME"]) / ".cache/pulslibre/s10-lease/status.json").read_text())
+                    record = json.loads((Path(self.env["HOME"]) / ".cache/pulselibre/s10-lease/status.json").read_text())
                 except (OSError, ValueError):
                     record = {}
                 if record.get("agent") == "worktree-a":

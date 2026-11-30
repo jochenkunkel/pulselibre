@@ -6,7 +6,7 @@ set -euo pipefail
 OUT="${1:-$HOME/pulslibre-private-signing}"
 mkdir -p "$OUT"
 chmod 700 "$OUT"
-KEYSTORE="$OUT/pulslibre-ci.keystore"
+KEYSTORE="$OUT/pulselibre-ci.keystore"
 if [[ -e "$KEYSTORE" ]]; then
   echo "Refusing to overwrite existing signing key: $KEYSTORE" >&2
   exit 1
@@ -17,11 +17,11 @@ keytool -genkeypair -v -keystore "$KEYSTORE" -alias pulslibre-ci \
   -keyalg RSA -keysize 3072 -validity 10000 \
   -dname "CN=PulseLibre Offline Android Updates"
 chmod 600 "$KEYSTORE"
-base64 "$KEYSTORE" | tr -d '\n' > "$OUT/pulslibre-ci.keystore.base64"
-chmod 600 "$OUT/pulslibre-ci.keystore.base64"
+base64 "$KEYSTORE" | tr -d '\n' > "$OUT/pulselibre-ci.keystore.base64"
+chmod 600 "$OUT/pulselibre-ci.keystore.base64"
 echo
 echo "Created: $KEYSTORE"
-echo "Created: $OUT/pulslibre-ci.keystore.base64"
+echo "Created: $OUT/pulselibre-ci.keystore.base64"
 echo "Set GitHub Actions secrets:"
 echo "  PULSELIBRE_SIGNING_KEY_B64: contents of .base64 file"
 echo "  PULSELIBRE_SIGNING_STORE_PASSWORD: password entered above"

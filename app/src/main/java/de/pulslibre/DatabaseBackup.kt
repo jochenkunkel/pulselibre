@@ -26,7 +26,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-private const val BACKUP_FORMAT = "de.pulslibre.local-database-backup"
+private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
 private const val BACKUP_VERSION = 14
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
@@ -1047,7 +1047,7 @@ object DatabaseBackup {
             val manifest = JSONObject()
                 .put("format", BACKUP_FORMAT)
                 .put("version", BACKUP_VERSION)
-                .put("app_id", "de.pulslibre")
+                .put("app_id", "de.pulselibre")
                 .put("created_at", now)
                 .put("encryption", "none")
                 .put("entries", metadata)

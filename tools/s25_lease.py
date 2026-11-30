@@ -28,10 +28,10 @@ import time
 def _state_for(device):
     # Keep the original S25 path so old clients and worktrees share its lock.
     if device == "s25":
-        default = Path.home() / ".cache" / "pulslibre" / "s25-lease"
+        default = Path.home() / ".cache" / "pulselibre" / "s25-lease"
         value = os.environ.get("PULSELIBRE_S25_LOCK_DIR", str(default))
     else:
-        default = Path.home() / ".cache" / "pulslibre" / "s10-lease"
+        default = Path.home() / ".cache" / "pulselibre" / "s10-lease"
         value = os.environ.get("PULSELIBRE_S10_LOCK_DIR", str(default))
     return Path(value).expanduser()
 

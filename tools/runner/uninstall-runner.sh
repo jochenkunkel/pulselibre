@@ -42,10 +42,10 @@ run() {
 
 if [ "$MODE" = "system" ]; then
   [ "$(id -u)" -eq 0 ] || ci_die "System-Deinstallation benötigt root." 2
-  RUNNER_ROOT="/opt/pulslibre-runner"
+  RUNNER_ROOT="/opt/pulselibre-runner"
   RUNNER_USER="ghrunner"
 else
-  RUNNER_ROOT="${PULSELIBRE_RUNNER_ROOT:-$HOME/.local/share/pulslibre-runner}"
+  RUNNER_ROOT="${PULSELIBRE_RUNNER_ROOT:-$HOME/.local/share/pulselibre-runner}"
   RUNNER_USER="$(id -un)"
 fi
 
@@ -68,8 +68,8 @@ if [ "$MODE" = "system" ]; then
   run bash -c "cd '$RUNNER_ROOT' && ./svc.sh stop" || true
   run bash -c "cd '$RUNNER_ROOT' && ./svc.sh uninstall" || true
 else
-  run systemctl --user disable --now pulslibre-runner.service || true
-  run rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/pulslibre-runner.service"
+  run systemctl --user disable --now pulselibre-runner.service || true
+  run rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/pulselibre-runner.service"
   run systemctl --user daemon-reload || true
 fi
 
