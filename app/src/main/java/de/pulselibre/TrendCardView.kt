@@ -248,6 +248,17 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
         box.addView(TextView(context).apply {
             text = context.getString(R.string.tr_last7); textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink)
         })
+        // #329: validated band calories and stress are plotted separately; no synthetic sleep intervals.
+        listOf(
+            context.getString(R.string.week_daily_active_kcal) to d.activeKcalDaily,
+            context.getString(R.string.week_daily_stress) to d.stressDaily
+        ).forEach { (title, values) ->
+            box.addView(TextView(context).apply {
+                text = title; textSize = 12f; setTextColor(palette.muted)
+            }, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            box.addView(WeekDailyChartView(context).apply { show(values, d.today) },
+                LayoutParams(-1, dp(126)))
+        }
         week.rows.forEach { row ->
             box.addView(LinearLayout(context).apply {
                 orientation = VERTICAL; setPadding(0, dp(6), 0, 0); isFocusable = true
