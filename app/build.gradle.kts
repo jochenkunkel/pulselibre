@@ -13,7 +13,6 @@ android {
         minSdk = 26
         targetSdk = 35
         val buildVersionCode = providers.gradleProperty("pulselibreVersionCode")
-            .orElse(providers.gradleProperty("pulslibreVersionCode"))
         versionCode = (buildVersionCode.orNull?.toIntOrNull() ?: 2)
         versionName = "2.0.0_build${buildVersionCode.orNull ?: "2"}"
         testInstrumentationRunner = "de.pulselibre.GermanTestRunner"
