@@ -39,6 +39,14 @@ internal class WeekDailyChartView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val plot = frame.plot(width, height)
         if (plot.width() <= 0 || plot.height() <= 0 || points.isEmpty()) return
+        if (points.all { it.second == null }) {
+            ChartGaps.draw(canvas, plot.left, plot.top, plot.right, plot.bottom, gapStyle,
+                context.getString(R.string.tl_no_data))
+            frame.xAxis(canvas, plot, listOf(
+                plot.left to points.first().first.format(dateFormat),
+                plot.right to points.last().first.format(dateFormat)))
+            return
+        }
         val max = (points.mapNotNull { it.second }.maxOrNull() ?: 0.0).coerceAtLeast(1.0) * 1.1
         fun y(value: Double) = (plot.bottom - plot.height() * value / max).toFloat()
         frame.horizontal(canvas, plot, ChartFrame.ticks(0.0, max), ::y, frame::number)
