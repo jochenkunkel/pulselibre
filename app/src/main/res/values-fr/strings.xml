@@ -1121,6 +1121,7 @@
     <string name="wear_worn">porté (respiration mesurée au poignet)</string>
     <string name="wear_not_worn">non porté (le bracelet signale : pas au poignet)</string>
     <string name="wear_offline">inconnu, bracelet non connecté</string>
+    <string name="wear_header_offline">Hors ligne</string>
     <string name="wear_unknown">inconnu, aucun signal de port actuel</string>
     <string name="wear_battery_none">aucune valeur actuelle</string>
     <string name="wear_battery_value">%1$d %% (mesuré il y a %2$s)</string>

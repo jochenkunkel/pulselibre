@@ -1113,6 +1113,7 @@
     <string name="wear_worn">getragen (Atemmessung am Handgelenk)</string>
     <string name="wear_not_worn">nicht getragen (Armband meldet: nicht am Handgelenk)</string>
     <string name="wear_offline">unbekannt, Armband nicht verbunden</string>
+    <string name="wear_header_offline">Offline</string>
     <string name="wear_unknown">unbekannt, kein aktuelles Tragesignal</string>
     <string name="wear_battery_none">keine aktuelle Angabe</string>
     <string name="wear_battery_value">%1$d %% (gemessen vor %2$s)</string>

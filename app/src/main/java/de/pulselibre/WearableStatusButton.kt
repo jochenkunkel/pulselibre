@@ -8,10 +8,8 @@ import android.graphics.Typeface
 import android.view.View
 
 /**
- * Combined band status, band battery and settings button of the header (#649), drawn after the approved designs
- * `design/assets/wearable-settings-battery-{worn,not-worn,offline,unknown}.svg` (viewBox 186 × 48). Example numbers of
- * the SVGs are not used: the percentage comes from stored device data or reads "–".
- * State is never shown by colour alone: every state has its own glyph (check, "!", crossed band, "?").
+ * Compact header actions: band status, actual band battery and settings. The wearable outline stays visible in every
+ * state; a distinct screen glyph and status dot describe the state. No decorative badge or background.
  */
 internal class WearableStatusButton(context: Context) : View(context) {
     var state: WearState = WearState.UNKNOWN
@@ -26,21 +24,18 @@ internal class WearableStatusButton(context: Context) : View(context) {
     var batteryCharging: Boolean = false
         private set
     /**
-     * Phones narrower than 412 dp (e.g. S10, 360 dp): no band outline and tighter spacing (147 instead of 186 units),
-     * otherwise the header title was cut ("PulsLib"). Status, battery, value and gear stay.
+     * Narrow phones place the offline label under the wearable instead of beside it. All three targets remain 48 dp.
      */
     var compact: Boolean = false
         set(value) { field = value; requestLayout(); invalidate() }
 
     private val density = resources.displayMetrics.density
-    /**
-     * The SVG colours are made for the light theme (light pill on the violet header). In the dark theme a light pill
-     * was a glaring grey patch on the dark header: there the pill uses the app's tinted surface, ink and accent.
-     */
+    // The expanded backdrop is dark in both themes; the pinned row changes contrast when it reaches the light page.
     private val dark = AppPalette.of(context).dark
-    private val ink = if (dark) AppPalette(true).ink else INK
-    private val muted = if (dark) AppPalette(true).muted else MUTED
-    private val divider = if (dark) DARK_DIVIDER else DIVIDER
+    var onPage = false
+        set(value) { if (field != value) { field = value; invalidate() } }
+    private val ink get() = if (onPage && !dark) INK else 0xFFF4EFFA.toInt()
+    private val muted get() = if (onPage && !dark) MUTED else 0xFFC4BCD5.toInt()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     /** Sized in design units: the canvas is scaled to the view height (48 units). */
     private val innerText = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = 11f; textAlign = Paint.Align.CENTER }
@@ -67,14 +62,13 @@ internal class WearableStatusButton(context: Context) : View(context) {
 
     /** Touch-area widths in design units (status | battery | settings) for the current variant. */
     internal fun zoneUnits(): Triple<Float, Float, Float> =
-        if (compact) Triple(48f, 48f, 48f) else Triple(56f, 50f, 46f) // owner 29.11.: less gap between battery and gear
+        if (compact) Triple(48f, 48f, 48f) else Triple(72f, 48f, 48f)
 
-    // Horizontal layout in design units; the full variant follows the SVG exactly.
-    private val statusDx get() = if (compact) -20f else 0f
-    private val batteryDx get() = if (compact) -12f else 0f // owner 29.11.: even spacing, no hole before the divider
-    private val dividerX get() = if (compact) 101f else 106f
-    private val gearX get() = if (compact) 124f else 127f
-    private val designWidth get() = if (compact) 144f else 152f // 3 × 48 dp touch zones
+    // Horizontal layout in design units, with the visuals centered over their touch zones.
+    private val statusDx get() = if (compact) -16f else -24f
+    private val batteryDx get() = zoneUnits().first - 52f
+    private val gearX get() = zoneUnits().first + 72f
+    private val designWidth get() = zoneUnits().let { it.first + it.second + it.third }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension((designWidth * density).toInt(), (48 * density).toInt())
@@ -84,31 +78,28 @@ internal class WearableStatusButton(context: Context) : View(context) {
         val s = height / 48f
         canvas.save()
         canvas.scale(s, s)
-        // Three independent header actions: no shared capsule, border, divider or band outline.
+        // Three independent header actions: no shared capsule, border or divider.
         // The transparent 48 dp touch zones remain unchanged in WearableStatusControl.
         paint.style = Paint.Style.FILL
-        canvas.save(); canvas.translate(statusDx, 0f)
-        // Material-Style C: state-coloured circular badge with a crisp white pictogram.
-        // Keep the 48 dp touch zones, battery value, accessibility labels and state semantics unchanged.
+        canvas.save(); canvas.translate(statusDx, if (compact && state == WearState.OFFLINE) -5f else 0f)
         val badgeColor = when (state) {
             WearState.WORN -> 0xFF168A32.toInt()
             WearState.NOT_WORN -> 0xFF526477.toInt()
-            WearState.OFFLINE -> 0xFF344456.toInt()
+            WearState.OFFLINE -> 0xFFEF4444.toInt()
             WearState.UNKNOWN -> 0xFF685A8B.toInt()
         }
-        paint.style = Paint.Style.FILL
-        paint.color = badgeColor
-        canvas.drawCircle(40f, 24f, 19f, paint)
-        stroke(0xFFFFFFFF.toInt(), 2.7f)
+        stroke(ink, 1.8f)
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeJoin = Paint.Join.ROUND
+        // A recognizable wearable silhouette remains present in every state.
+        rect.set(33f, 15f, 47f, 33f)
+        canvas.drawRoundRect(rect, 4f, 4f, paint)
+        rect.set(36f, 10.5f, 44f, 15f)
+        canvas.drawRoundRect(rect, 2f, 2f, paint)
+        rect.set(36f, 33f, 44f, 37.5f)
+        canvas.drawRoundRect(rect, 2f, 2f, paint)
         when (state) {
             WearState.WORN, WearState.NOT_WORN -> {
-                // Strap + screen: unmistakable wristband silhouette at small sizes.
-                rect.set(34f, 14f, 46f, 34f)
-                canvas.drawRoundRect(rect, 3f, 3f, paint)
-                canvas.drawLine(37f, 10.5f, 43f, 10.5f, paint)
-                canvas.drawLine(37f, 37.5f, 43f, 37.5f, paint)
                 if (state == WearState.WORN) {
                     canvas.drawLine(36.5f, 24f, 39.5f, 27f, paint)
                     canvas.drawLine(39.5f, 27f, 44.5f, 21f, paint)
@@ -120,18 +111,28 @@ internal class WearableStatusButton(context: Context) : View(context) {
                 }
             }
             WearState.OFFLINE -> {
-                // Broken connection; no misleading Wi-Fi symbol for a BLE device.
-                canvas.drawArc(32f, 16f, 48f, 32f, 210f, 120f, false, paint)
-                canvas.drawLine(31f, 33f, 49f, 15f, paint)
+                canvas.drawLine(36f, 24f, 44f, 24f, paint)
             }
             WearState.UNKNOWN -> {
                 paint.style = Paint.Style.FILL
-                paint.color = 0xFFFFFFFF.toInt()
+                paint.color = ink
                 paint.typeface = Typeface.DEFAULT_BOLD
                 paint.textAlign = Paint.Align.CENTER
-                paint.textSize = 23f
-                canvas.drawText("?", 40f, 32f, paint)
+                paint.textSize = 12f
+                canvas.drawText("?", 40f, 28f, paint)
             }
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = badgeColor
+        canvas.drawCircle(47f, 34f, 3.5f, paint)
+        if (state == WearState.OFFLINE) {
+            paint.color = muted; paint.typeface = Typeface.DEFAULT
+            paint.textAlign = if (compact) Paint.Align.CENTER else Paint.Align.LEFT
+            paint.textSize = if (compact) 9f else 11f
+            val label = context.getString(R.string.wear_header_offline)
+            val maxWidth = if (compact) 44f else 38f
+            if (paint.measureText(label) > maxWidth) paint.textSize *= maxWidth / paint.measureText(label)
+            canvas.drawText(label, if (compact) 40f else 54f, if (compact) 47f else 28f, paint)
         }
         paint.strokeCap = Paint.Cap.BUTT
         paint.strokeJoin = Paint.Join.MITER
@@ -151,7 +152,7 @@ internal class WearableStatusButton(context: Context) : View(context) {
             percent < 50 -> MID
             else -> HIGH
         }
-        stroke(level, 2.2f)
+        stroke(if (percent == null || batteryStale) muted else level, 1.7f)
         rect.set(58f, 14f, 92f, 34f); canvas.drawRoundRect(rect, 4f, 4f, paint)
         paint.style = Paint.Style.FILL; rect.set(93f, 20f, 96f, 28f); canvas.drawRoundRect(rect, 1f, 1f, paint)
         if (percent != null) {
@@ -173,7 +174,7 @@ internal class WearableStatusButton(context: Context) : View(context) {
     }
 
     private fun drawGear(canvas: Canvas, cx: Float, cy: Float) {
-        stroke(ink, 2.2f)
+        stroke(ink, 1.8f)
         canvas.drawCircle(cx, cy, 6.5f, paint)
         canvas.drawCircle(cx, cy, 3f, paint)
         for (i in 0 until 8) {
@@ -198,14 +199,12 @@ internal class WearableStatusButton(context: Context) : View(context) {
         private val ACTIVITY = 0xFFEA580C.toInt()
         private val LOW = 0xFFD33D46.toInt()
         private val MUTED = 0xFF8990A0.toInt()
-        private val DIVIDER = 0xFFA899C1.toInt()
         private val COLORS = mapOf(
             WearState.WORN to Colors(0xFFE3F7E8.toInt(), 0xFF259A37.toInt()),
             WearState.NOT_WORN to Colors(0xFFFFF2D4.toInt(), 0xFFE69B00.toInt()),
             WearState.OFFLINE to Colors(0xFFECEBF2.toInt(), 0xFF8990A0.toInt()),
             WearState.UNKNOWN to Colors(0xFFEEE3FF.toInt(), 0xFF7450A8.toInt())
         )
-        private val DARK_DIVIDER = 0xFF4A3F6B.toInt()
         /** Dark theme: the app's tinted surface (AppPalette.tinted) for every state, brighter status colours. */
         internal val DARK_COLORS = mapOf(
             WearState.WORN to Colors(0xFF2B2443.toInt(), 0xFF34A84A.toInt()),

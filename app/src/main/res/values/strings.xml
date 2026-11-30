@@ -1113,6 +1113,7 @@
     <string name="wear_worn">worn (respiration measured on the wrist)</string>
     <string name="wear_not_worn">not worn (band reports: off wrist)</string>
     <string name="wear_offline">unknown, band not connected</string>
+    <string name="wear_header_offline">Offline</string>
     <string name="wear_unknown">unknown, no current wear signal</string>
     <string name="wear_battery_none">no current value</string>
     <string name="wear_battery_value">%1$d %% (measured %2$s ago)</string>

@@ -33,8 +33,8 @@ class WearableStatusButtonTest {
                 button.show(state, if (state == WearState.OFFLINE) null else WearableStatus.BatteryShown(62, true, 0))
                 val bitmap = render(button)
                 assertEquals((48 * density).toInt(), bitmap.height)
-                // Inside the status circle (centre 40/24, r 11) but clear of every glyph: its colour identifies the state.
-                bitmap.getPixel((44 * density).toInt(), (30 * density).toInt())
+                // Every state has a colored dot on the wearable outline (47 - 24, 34).
+                bitmap.getPixel((23 * density).toInt(), (34 * density).toInt())
             }
             assertEquals("each state needs its own status colour", colors.size, colors.toSet().size)
         }
@@ -49,7 +49,7 @@ class WearableStatusButtonTest {
                 val button = WearableStatusButton(context)
                 button.show(state, null)
                 val bmp = render(button)
-                buildList { for (x in ((24 * d).toInt())..((56 * d).toInt()) step 2) for (y in ((8 * d).toInt())..((40 * d).toInt()) step 2) add(bmp.getPixel(x, y)) }
+                buildList { for (x in ((5 * d).toInt())..((30 * d).toInt()) step 2) for (y in ((8 * d).toInt())..((40 * d).toInt()) step 2) add(bmp.getPixel(x, y)) }
             }
             assertEquals("icons must differ", pictures.size, pictures.toSet().size)
         }
@@ -61,7 +61,7 @@ class WearableStatusButtonTest {
             val d = context.resources.displayMetrics.density
             val button = WearableStatusButton(context)
             button.show(WearState.WORN, WearableStatus.BatteryShown(100, true, 0))
-            assertEquals((152 * d).toInt(), render(button).width)
+            assertEquals((168 * d).toInt(), render(button).width)
             button.compact = true
             assertEquals((144 * d).toInt(), render(button).width)
         }
@@ -73,12 +73,12 @@ class WearableStatusButtonTest {
             val d = context.resources.displayMetrics.density
             val button = WearableStatusButton(context)
             button.show(WearState.WORN, WearableStatus.BatteryShown(10, true, 0))
-            val low = render(button).getPixel((65 * d).toInt(), (24 * d).toInt())
+            val low = render(button).getPixel((82 * d).toInt(), (24 * d).toInt())
             button.show(WearState.WORN, WearableStatus.BatteryShown(80, true, 0))
-            val normal = render(button).getPixel((65 * d).toInt(), (24 * d).toInt())
+            val normal = render(button).getPixel((82 * d).toInt(), (24 * d).toInt())
             assertNotEquals(low, normal)
             button.show(WearState.WORN, null)
-            val none = render(button).getPixel((76 * d).toInt(), (22 * d).toInt()) // inside the box, above the dash
+            val none = render(button).getPixel((96 * d).toInt(), (22 * d).toInt()) // inside the box, above the dash
             assertEquals(render(button).getPixel((4 * d).toInt(), (24 * d).toInt()), none) // empty box shows background
         }
     }
@@ -89,9 +89,9 @@ class WearableStatusButtonTest {
             val d = context.resources.displayMetrics.density
             val button = WearableStatusButton(context)
             button.show(WearState.WORN, WearableStatus.BatteryShown(80, true, 0))
-            val fresh = render(button).getPixel((65 * d).toInt(), (24 * d).toInt())
+            val fresh = render(button).getPixel((82 * d).toInt(), (24 * d).toInt())
             button.show(WearState.WORN, WearableStatus.BatteryShown(80, false, 0))
-            val stale = render(button).getPixel((65 * d).toInt(), (24 * d).toInt())
+            val stale = render(button).getPixel((82 * d).toInt(), (24 * d).toInt())
             assertNotEquals(fresh, stale)
         }
     }
