@@ -22,6 +22,7 @@ object ActivityMultiProfile {
         val high = points.maxOfOrNull { it.value } ?: 1.0
         private val span = max(high - low, if (unit == "%") 1.0 else 2.0)
         fun normalized(v: Double) = ((v - (low + high - span) / 2) / span * 90 + 5).coerceIn(0.0, 100.0)
+        fun denormalized(v: Double) = (v - 5) / 90 * span + (low + high - span) / 2
         fun format(v: Double) = if (unit == "bpm") v.toInt().toString() else String.format(java.util.Locale.getDefault(), "%.1f", v)
         fun range() = "${format(low)}–${format(high)} $unit"
     }
@@ -56,7 +57,7 @@ class MultiProfileChartView(context: Context, private val series: List<ActivityM
         val plot = frame.plot(width, height)
         if (plot.width() <= 0 || plot.height() <= 0) return
         frame.horizontal(canvas, plot, listOf(0.0, 25.0, 50.0, 75.0, 100.0), ::y) { tick ->
-            if (single && only != null) only.format(only.low + (only.high - only.low).coerceAtLeast(if (only.unit == "%") 1.0 else 2.0) * tick / 100) else "${tick.toInt()}"
+            if (single && only != null) only.format(only.denormalized(tick)) else "${tick.toInt()}"
         }
         frame.xAxis(canvas, plot, ChartFrame.ticks(0.0, endMinute.coerceAtLeast(1.0)).map { x(it) to "${it.toInt()} min" })
         for (s in series) {
