@@ -33,7 +33,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     /** #809: both profiles are computed here, on the loading thread; null = quality too low, section hidden. */
     private data class Loaded(val entry: ActivityEntry, val points: List<PositionPoint>, val suggestion: ActivityType?,
-        val pace: ActivityProfiles.Pace? = null, val elevation: ActivityProfiles.Elevation? = null)
+        val pace: ActivityProfiles.Pace? = null, val elevation: ActivityProfiles.Elevation? = null,
+        val heart: List<ActivityMultiProfile.Point> = emptyList(), val oxygen: List<ActivityMultiProfile.Point> = emptyList())
 
     init {
         orientation = VERTICAL; tag = "activities_view"
@@ -63,9 +64,33 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             return ActivityCatalog.merge(sessions, tracks, System.currentTimeMillis())
                 .filterNot { ActivityHiddenStore.isHidden(context, it.key) }.map { e ->
                 val pts = e.track?.let { store.points(it.id) }.orEmpty()
-                Loaded(e, pts, ActivityTypeSuggestion.suggest(pts), ActivityProfiles.pace(pts), ActivityProfiles.elevation(pts))
+                Loaded(e, pts, ActivityTypeSuggestion.suggest(pts), ActivityProfiles.pace(pts), ActivityProfiles.elevation(pts),
+                    readMetric(e, "bpm", "heart_rate", 30.0, 240.0), readMetric(e, "spo2_percent", "spo2", 50.0, 100.0))
             }
         }
+    }
+
+    /** Read actual time-stamped activity FIT records, not all-day monitoring or session averages. */
+    private fun readMetric(e: ActivityEntry, primary: String, alternate: String, min: Double, max: Double): List<ActivityMultiProfile.Point> {
+        // A phone-only track must not claim coincident band samples from an unrelated session.
+        if (e.band == null) return emptyList()
+        val end = e.band.endMs
+        if (end <= e.startMs) return emptyList()
+        return try {
+            CirqaDatabase(context).use { helper ->
+                val rows = mutableListOf<Pair<Long, Double>>()
+                helper.readableDatabase.rawQuery(
+                    """SELECT measured_at_ms, value FROM unified_measurements
+                       WHERE origin = 'band' AND fit_message = 20 AND display_duplicate = 0
+                       AND metric IN (?, ?) AND measured_at_ms >= ? AND measured_at_ms <= ?
+                       ORDER BY measured_at_ms""",
+                    arrayOf(primary, alternate, e.startMs.toString(), end.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) rows += cursor.getLong(0) to cursor.getDouble(1)
+                }
+                ActivityMultiProfile.measurements(rows, e.startMs, end, min, max)
+            }
+        } catch (_: android.database.sqlite.SQLiteException) { emptyList() }
     }
 
     private fun render(items: List<Loaded>) {
@@ -141,7 +166,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             row.addView(header, LayoutParams(0, -2, 1f))
             // The second line uses the full available width even inside the nested tile.
             val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-            TrackThumbView(context, item.points, iconTint).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
+            TrackThumbView(context, item.points, routePreviewColor).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
             actions.addView(View(context), LayoutParams(0, 1, 1f))
             val saved = ActivitySavedStore.isSaved(context, e.key)
             actions.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
@@ -186,7 +211,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 details.addView(SpeedLegendView(context, scale), LayoutParams(-1, -2))
             } else line(context.getString(R.string.act_single_colour))
         } else line(context.getString(R.string.act_no_gps))
-        item.pace?.let { addPaceSection(details, e.key, it) }
+        if (item.pace != null || item.heart.isNotEmpty() || item.oxygen.isNotEmpty()) addMultiSection(details, item)
         item.elevation?.let { addElevationSection(details, e.key, it) }
         if (item.points.size >= 2 && PlaceNameLookup.isEnabled(context)) {
             val placeLine = TextView(context).apply { textSize = 14f; setTextColor(palette.ink); setPadding(0, dp(4), 0, 0); tag = "activity_place_${e.key}" }
@@ -238,15 +263,37 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         maximumFractionDigits = 1
     }.format(kmh) + " km/h"
 
-    private fun addPaceSection(details: LinearLayout, key: String, p: ActivityProfiles.Pace) = section(details, "activity_pace_$key", context.getString(R.string.prof_pace)) { body ->
-        val stats = mutableListOf(context.getString(R.string.prof_avg_pace) to speedText(p.averageSpeedKmh),
-            context.getString(R.string.prof_moving) to duration(p.movingS), context.getString(R.string.prof_elapsed) to duration(p.elapsedS))
-        statRow(body, stats, 3)
-        p.bestSpeedKmh?.let { statRow(body, listOf(context.getString(R.string.prof_best_pace) to speedText(it)), 3) }
-        body.addView(ProfileChartView(context, p.speedSamples(), paceColor, zeroBased = true,
-            yLabel = ::speedText, xLabel = { "${it.toInt()} min" },
-            marker = { s -> if (s.stopped) context.getString(R.string.prof_pace_stopped, s.x.toInt()) else context.getString(R.string.prof_pace_marker, s.x.toInt(), speedText(s.y), s.extra) },
-            description = context.getString(R.string.prof_pace_cd, speedText(p.averageSpeedKmh))), LayoutParams(-1, -2).apply { topMargin = dp(8) })
+    private fun addMultiSection(details: LinearLayout, item: Loaded) = section(details,
+        "activity_pace_${item.entry.key}", context.getString(R.string.prof_pace)) { body ->
+        val series = mutableListOf<ActivityMultiProfile.Series>()
+        item.pace?.let { p ->
+            val samples = p.speedSamples().map { s ->
+                ActivityMultiProfile.Point(s.x + ((TrackSpeeds.precise(item.points).firstOrNull()?.timeMs ?: item.entry.startMs) - item.entry.startMs) / 60_000.0,
+                    if (s.stopped) 0.0 else s.y, s.run)
+            }
+            series += ActivityMultiProfile.Series(context.getString(R.string.prof_speed_label), "km/h", routePreviewColor, samples)
+            statRow(body, listOf(context.getString(R.string.prof_avg_pace) to speedText(p.averageSpeedKmh),
+                context.getString(R.string.prof_moving) to duration(p.movingS),
+                context.getString(R.string.prof_elapsed) to duration(p.elapsedS)), 3)
+        }
+        series += ActivityMultiProfile.Series(
+            context.getString(R.string.prof_heart_label), "bpm", 0xFFE45A68.toInt(), item.heart)
+        series += ActivityMultiProfile.Series(
+            context.getString(R.string.prof_oxygen_label), "%", 0xFF15A8B5.toInt(), item.oxygen)
+        if (item.pace == null) series.add(0, ActivityMultiProfile.Series(
+            context.getString(R.string.prof_speed_label), "km/h", routePreviewColor, emptyList()))
+        val endMinute = ((item.entry.endMs ?: System.currentTimeMillis()) - item.entry.startMs) / 60_000.0
+        val chartEnd = maxOf(endMinute, series.flatMap { it.points }.maxOfOrNull { it.minute } ?: 0.0)
+        body.addView(MultiProfilePanel(context, series, chartEnd.coerceAtLeast(0.01), item.entry.key),
+            LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val missing = listOfNotNull(
+            if (item.pace == null) context.getString(R.string.prof_speed_label) else null,
+            if (item.heart.isEmpty()) context.getString(R.string.prof_heart_label) else null,
+            if (item.oxygen.isEmpty()) context.getString(R.string.prof_oxygen_label) else null)
+        if (missing.isNotEmpty()) body.addView(TextView(context).apply {
+            text = context.getString(R.string.prof_missing, missing.joinToString(", "))
+            textSize = 12f; setTextColor(palette.muted)
+        })
     }
 
     private fun addElevationSection(details: LinearLayout, key: String, el: ActivityProfiles.Elevation) = section(details, "activity_elevation_$key", context.getString(R.string.prof_elev)) { body ->
@@ -260,8 +307,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         body.addView(TextView(context).apply { text = context.getString(R.string.prof_elev_note); textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(4), 0, 0) })
     }
 
+    private val routePreviewColor get() = if (palette.dark) 0xFFBB86FC.toInt() else 0xFF7C3AED.toInt()
     private val iconTint get() = if (palette.dark) 0xFF65F5AC.toInt() else palette.accent
-    private val paceColor get() = if (palette.dark) 0xFFFFA040.toInt() else 0xFFE67300.toInt()
     private val elevColor get() = if (palette.dark) 0xFF52DD7A.toInt() else 0xFF1E9E48.toInt()
     private val elevUp get() = if (palette.dark) 0xFFFF6B6B.toInt() else 0xFFC62828.toInt()
     private val elevDown get() = elevColor

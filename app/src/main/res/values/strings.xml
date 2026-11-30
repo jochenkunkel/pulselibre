@@ -1245,14 +1245,14 @@
     <string name="act_place">Place: %1$s</string>
     <string name="act_place_loading">Place is being looked up…</string>
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Map and place © OpenStreetMap</string>
-    <string name="prof_pace">Speed profile</string>
+    <string name="prof_pace">Multi-profile</string>
     <string name="prof_elev">Elevation profile</string>
     <string name="prof_avg_pace">Average speed</string>
     <string name="prof_moving">Moving time</string>
     <string name="prof_elapsed">Elapsed time</string>
     <string name="prof_best_pace">Highest reliable speed</string>
     <string name="prof_pace_marker">%1$d min · %2$s · %3$.2f km</string>
-    <string name="prof_pace_cd">Speed profile, average speed %1$s</string>
+    <string name="prof_pace_cd">Multi-profile</string>
     <string name="prof_ascent">Ascent</string>
     <string name="prof_descent">Descent</string>
     <string name="prof_highest">Highest point</string>
@@ -1419,4 +1419,8 @@
     <string name="band_release_info">When a file from the band is stored and checked in PulseLibre, it is marked on the band as transferred. The band can then free its daily files, and the next sync only fetches new files. If another sync app runs at the same time, it may no longer receive these daily files. Activities stay on the band.</string>
     <string name="week_daily_active_kcal">Active calories · daily values</string>
     <string name="week_daily_stress">Stress · daily values</string>
+    <string name="prof_speed_label">Speed</string>
+    <string name="prof_heart_label">Heart rate</string>
+    <string name="prof_oxygen_label">SpO₂</string>
+    <string name="prof_missing">No readings for: %1$s</string>
 </resources>

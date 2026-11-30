@@ -3,6 +3,7 @@ package de.pulselibre.activities
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
@@ -26,6 +27,11 @@ class TrackThumbView(context: Context, points: List<PositionPoint>, private val 
         strokeWidth = 2.2f * resources.displayMetrics.density; this.color = this@TrackThumbView.color
     }
     private val path = Path()
+    private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = resources.displayMetrics.density
+        this.color = Color.argb(110, Color.red(this@TrackThumbView.color), Color.green(this@TrackThumbView.color), Color.blue(this@TrackThumbView.color))
+    }
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
@@ -36,7 +42,9 @@ class TrackThumbView(context: Context, points: List<PositionPoint>, private val 
 
     override fun onDraw(canvas: Canvas) {
         if (!usable) return
-        val pad = line.strokeWidth * 1.5f
+        val d = resources.displayMetrics.density
+        canvas.drawRoundRect(d, d, width - d, height - d, 7f * d, 7f * d, frame)
+        val pad = 7f * d
         val lat0 = pts.map { it.latitude }.average()
         val xs = pts.map { it.longitude * cos(Math.toRadians(lat0)) }; val ys = pts.map { it.latitude }
         val minX = xs.min(); val maxX = xs.max(); val minY = ys.min(); val maxY = ys.max()
