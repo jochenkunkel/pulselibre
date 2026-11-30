@@ -18,6 +18,8 @@ import kotlin.math.max
 object ActivityMultiProfile {
     data class Point(val minute: Double, val value: Double, val run: Int)
     data class Series(val label: String, val unit: String, val color: Int, val points: List<Point>) {
+        /** Locale-independent selection key; labels may change when the app language changes. */
+        val key: String get() = unit
         val low = points.minOfOrNull { it.value } ?: 0.0
         val high = points.maxOfOrNull { it.value } ?: 1.0
         private val span = max(high - low, if (unit == "%") 1.0 else 2.0)
@@ -111,15 +113,15 @@ class MultiProfilePanel(context: Context, private val available: List<ActivityMu
     init {
         orientation = VERTICAL
         val saved = prefs.getStringSet(activityKey, null)
-        available.filter { it.points.isNotEmpty() && saved?.contains(it.label) == true }.forEach { enabled.add(it.label) }
-        if (enabled.isEmpty()) available.firstOrNull { it.points.isNotEmpty() }?.let { enabled.add(it.label) }
+        available.filter { it.points.isNotEmpty() && saved?.contains(it.key) == true }.forEach { enabled.add(it.key) }
+        if (enabled.isEmpty()) available.firstOrNull { it.points.isNotEmpty() }?.let { enabled.add(it.key) }
         available.forEach { s ->
             buttons.addView(TextView(context).apply {
                 text = s.label; textSize = 12f; setPadding(8, 12, 8, 12)
-                isClickable = s.points.isNotEmpty(); isFocusable = s.points.isNotEmpty(); tag = "multi_toggle_${s.label}"
+                isClickable = s.points.isNotEmpty(); isFocusable = s.points.isNotEmpty(); tag = "multi_toggle_${s.key}"
                 setOnClickListener {
-                    if (s.label in enabled) { if (enabled.size > 1) enabled.remove(s.label) }
-                    else enabled.add(s.label)
+                    if (s.key in enabled) { if (enabled.size > 1) enabled.remove(s.key) }
+                    else enabled.add(s.key)
                     prefs.edit().putStringSet(activityKey, enabled.toSet()).apply()
                     refresh()
                 }
@@ -131,11 +133,11 @@ class MultiProfilePanel(context: Context, private val available: List<ActivityMu
     private fun refresh() {
         available.forEachIndexed { i, s ->
             (buttons.getChildAt(i) as TextView).apply {
-                setTextColor(if (s.label in enabled) s.color else palette.muted)
-                alpha = if (s.points.isEmpty()) 0.3f else if (s.label in enabled) 1f else 0.55f
+                setTextColor(if (s.key in enabled) s.color else palette.muted)
+                alpha = if (s.points.isEmpty()) 0.3f else if (s.key in enabled) 1f else 0.55f
             }
         }
-        val active = available.filter { it.label in enabled }
+        val active = available.filter { it.key in enabled }
         legend.text = active.joinToString(" · ") { "${it.label}: ${it.range()}" }
         chartHolder.removeAllViews()
         chartHolder.addView(MultiProfileChartView(context, active, endMinute) { readout.text = it }, LayoutParams(-1, -2))
