@@ -99,16 +99,20 @@ class MultiProfileChartView(context: Context, private val series: List<ActivityM
     override fun performClick(): Boolean = super.performClick()
 }
 
-class MultiProfilePanel(context: Context, private val available: List<ActivityMultiProfile.Series>, private val endMinute: Double) : LinearLayout(context) {
+class MultiProfilePanel(context: Context, private val available: List<ActivityMultiProfile.Series>, private val endMinute: Double,
+    private val activityKey: String) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val enabled = mutableSetOf<String>()
+    private val prefs = context.getSharedPreferences("activity_multi_profile", Context.MODE_PRIVATE)
     private val buttons = LinearLayout(context).apply { orientation = HORIZONTAL }
     private val legend = TextView(context).apply { textSize = 12f; setTextColor(palette.muted) }
     private val readout = TextView(context).apply { textSize = 12f; setTextColor(palette.ink) }
     private val chartHolder = LinearLayout(context).apply { orientation = VERTICAL }
     init {
         orientation = VERTICAL
-        available.firstOrNull { it.points.isNotEmpty() }?.let { enabled.add(it.label) }
+        val saved = prefs.getStringSet(activityKey, null)
+        available.filter { it.points.isNotEmpty() && saved?.contains(it.label) == true }.forEach { enabled.add(it.label) }
+        if (enabled.isEmpty()) available.firstOrNull { it.points.isNotEmpty() }?.let { enabled.add(it.label) }
         available.forEach { s ->
             buttons.addView(TextView(context).apply {
                 text = s.label; textSize = 12f; setPadding(8, 12, 8, 12)
@@ -116,6 +120,7 @@ class MultiProfilePanel(context: Context, private val available: List<ActivityMu
                 setOnClickListener {
                     if (s.label in enabled) { if (enabled.size > 1) enabled.remove(s.label) }
                     else enabled.add(s.label)
+                    prefs.edit().putStringSet(activityKey, enabled.toSet()).apply()
                     refresh()
                 }
             }, LayoutParams(0, -2, 1f))
