@@ -1253,14 +1253,14 @@
     <string name="act_place">Lugar: %1$s</string>
     <string name="act_place_loading">Buscando el lugar…</string>
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Mapa y lugar © OpenStreetMap</string>
-    <string name="prof_pace">Perfil de velocidad</string>
+    <string name="prof_pace">Perfil múltiple</string>
     <string name="prof_elev">Perfil de altitud</string>
     <string name="prof_avg_pace">Velocidad media</string>
     <string name="prof_moving">Tiempo en movimiento</string>
     <string name="prof_elapsed">Tiempo transcurrido</string>
     <string name="prof_best_pace">Velocidad máxima fiable</string>
     <string name="prof_pace_marker">%1$d min · %2$s · %3$.2f km</string>
-    <string name="prof_pace_cd">Perfil de velocidad, velocidad media %1$s</string>
+    <string name="prof_pace_cd">Perfil múltiple</string>
     <string name="prof_ascent">Ascenso</string>
     <string name="prof_descent">Descenso</string>
     <string name="prof_highest">Punto más alto</string>
@@ -1430,4 +1430,8 @@
     <string name="band_release_info">En cuanto un archivo de la pulsera se guarda y comprueba en PulseLibre, se marca en la pulsera como transferido. La pulsera puede liberar entonces sus archivos diarios y la siguiente sincronización solo descarga archivos nuevos. Si otra app de sincronización funciona a la vez, puede dejar de recibir estos archivos diarios. Las actividades permanecen en la pulsera.</string>
     <string name="week_daily_active_kcal">Calorías activas · valores diarios</string>
     <string name="week_daily_stress">Estrés · valores diarios</string>
+    <string name="prof_speed_label">Velocidad</string>
+    <string name="prof_heart_label">Frecuencia cardíaca</string>
+    <string name="prof_oxygen_label">SpO₂</string>
+    <string name="prof_missing">Sin mediciones para: %1$s</string>
 </resources>
