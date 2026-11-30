@@ -72,7 +72,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     /** Read actual time-stamped activity FIT records, not all-day monitoring or session averages. */
     private fun readMetric(e: ActivityEntry, primary: String, alternate: String, min: Double, max: Double): List<ActivityMultiProfile.Point> {
-        val end = e.endMs ?: System.currentTimeMillis()
+        // A phone-only track must not claim coincident band samples from an unrelated session.
+        if (e.band == null) return emptyList()
+        val end = e.band.endMs
         if (end <= e.startMs) return emptyList()
         return try {
             CirqaDatabase(context).use { helper ->
