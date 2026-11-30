@@ -35,6 +35,18 @@ internal object FoldTiles {
         if (level == Level.GROUP) bottomMargin = gap else topMargin = gap
     }
 
+    /** Shared tile surface for a direct action or status row that must not turn into a fold. */
+    fun style(context: Context, view: View, level: Level) {
+        val palette = AppPalette.of(context)
+        val pad = dp(context, level.padDp)
+        view.setPadding(pad, dp(context, 2), pad, pad / 2)
+        view.background = GradientDrawable().apply {
+            setColor(if (level == Level.GROUP) palette.card else palette.tinted)
+            cornerRadius = dp(context, level.cornerDp).toFloat()
+            setStroke(dp(context, 1), palette.track)
+        }
+    }
+
     /**
      * Creates a tile; the caller adds [Tile.root] to its parent (with [params]) and its content to [Tile.body].
      * [tag] names the header ("<tag>") and the body ("<tag>_body") for tests and accessibility tools.
@@ -69,12 +81,7 @@ internal object FoldTiles {
         val pad = dp(context, level.padDp)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(context, 2), pad, pad / 2)
-            background = GradientDrawable().apply {
-                setColor(if (level == Level.GROUP) palette.card else palette.tinted)
-                cornerRadius = dp(context, level.cornerDp).toFloat()
-                setStroke(dp(context, 1), palette.track)
-            }
+            style(context, this, level)
             addView(headerLayout(header), LinearLayout.LayoutParams(-1, -2))
             addView(body, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = pad / 2 })
         }

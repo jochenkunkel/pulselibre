@@ -18,13 +18,14 @@ import java.util.concurrent.Executors
  * basis, quality marks and gaps; measurements without a verified data basis appear as explained empty states. No value is
  * derived from unestablished fields, nothing is interpolated.
  */
-internal class ScienceDashboardView(context: Context) : LinearLayout(context) {
+internal class ScienceDashboardView(context: Context, showTitle: Boolean = true) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val main = Handler(Looper.getMainLooper())
     private val density = resources.displayMetrics.density
     private fun dp(v: Int) = (v * density + 0.5f).toInt()
     private val cards = LinearLayout(context).apply { orientation = VERTICAL }
     private val rangeRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+    private val foldPrefs = context.getSharedPreferences("analysis_groups", Context.MODE_PRIVATE)
     private var selected = 1 // 7 days: the band history usually lies days back
     @Volatile private var generation = 0
     private var inventory: CaptureInventory = CaptureInventory.EMPTY
@@ -53,7 +54,7 @@ internal class ScienceDashboardView(context: Context) : LinearLayout(context) {
 
     init {
         orientation = VERTICAL; tag = "science_dashboard"
-        addView(label(context.getString(R.string.sd_title), 18f, palette.ink, true).apply { setPadding(0, dp(4), 0, 0); isFocusable = true })
+        if (showTitle) addView(label(context.getString(R.string.sd_title), 18f, palette.ink, true).apply { setPadding(0, dp(4), 0, 0); isFocusable = true })
         addView(label(context.getString(R.string.sd_intro), 12f, palette.muted), LayoutParams(-1, -2).apply { topMargin = dp(2); bottomMargin = dp(8) })
         ranges.forEachIndexed { i, (res, _) ->
             rangeRow.addView(label(context.getString(res), 12f, palette.accent, true).apply {
@@ -71,11 +72,17 @@ internal class ScienceDashboardView(context: Context) : LinearLayout(context) {
         this.text = text; textSize = size; setTextColor(color); if (bold) setTypeface(null, Typeface.BOLD)
     }
 
-    private fun card(title: String, vararg views: View) = LinearLayout(context).apply {
-        orientation = VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
-        background = GradientDrawable().apply { setColor(palette.card); cornerRadius = dp(18).toFloat() }
+    private fun statusCard(title: String, vararg views: View) = LinearLayout(context).apply {
+        orientation = VERTICAL
+        FoldTiles.style(context, this, FoldTiles.Level.SUB)
         addView(label(title, 15f, palette.ink, true).apply { isFocusable = true })
         views.forEach { addView(it, LayoutParams(-1, -2).apply { topMargin = dp(6) }) }
+    }
+
+    private fun card(title: String, key: String, openByDefault: Boolean, vararg views: View): View {
+        val tile = FoldTiles.create(context, key, title, openByDefault, FoldTiles.Level.SUB, "${key}_header", foldPrefs)
+        views.forEach { tile.body.addView(it, LayoutParams(-1, -2).apply { topMargin = dp(6) }) }
+        return tile.root.apply { tag = key }
     }
 
     /** Reloads every card on a worker thread; a stale result (range changed meanwhile) is dropped. */
@@ -91,7 +98,7 @@ internal class ScienceDashboardView(context: Context) : LinearLayout(context) {
             }
         }
         cards.removeAllViews()
-        cards.addView(card(context.getString(R.string.sd_title), label(context.getString(R.string.sd_loading), 13f, palette.muted)).apply { tag = "science_loading" })
+        cards.addView(statusCard(context.getString(R.string.sd_title), label(context.getString(R.string.sd_loading), 13f, palette.muted)).apply { tag = "science_loading" })
         EXECUTOR.execute {
             // A6-63: taps on the range buttons queue one heavy load each; a load whose result would be dropped is not started.
             if (ticket != generation) return@execute
@@ -135,7 +142,7 @@ internal class ScienceDashboardView(context: Context) : LinearLayout(context) {
         // Capture status first (P0: data completeness before charts); it is independent of the selected range and of any series.
         cards.addView(captureCard(inventory), spacing())
         if (results == null) {
-            cards.addView(card(context.getString(R.string.sd_title), label(context.getString(R.string.sd_error), 13f, palette.muted)).apply { tag = "science_error" }, spacing())
+            cards.addView(statusCard(context.getString(R.string.sd_title), label(context.getString(R.string.sd_error), 13f, palette.muted)).apply { tag = "science_error" }, spacing())
         } else results.forEach { (titleRes, spec, data) ->
             val title = context.getString(titleRes)
             val a = SeriesAnalysis.assess(data)
@@ -153,11 +160,11 @@ internal class ScienceDashboardView(context: Context) : LinearLayout(context) {
                     sparseDaysHint(data)?.let { add(label(it, 12f, palette.muted).apply { tag = "science_days_hint" }) }
                 }
             }
-            cards.addView(card(title, *views.toTypedArray()).apply { tag = "science_card_${spec.key}" }, spacing())
+            cards.addView(card(title, "science_card_${spec.key}", false, *views.toTypedArray()), spacing())
         }
         val na = listOf(R.string.sd_na_sleep, R.string.sd_na_activity, R.string.sd_na_hrv, R.string.sd_na_temp)
-        cards.addView(card(context.getString(R.string.sd_na_title), *na.map { label(context.getString(it), 13f, palette.muted) as View }.toTypedArray())
-            .apply { tag = "science_not_available" }, spacing())
+        cards.addView(card(context.getString(R.string.sd_na_title), "science_not_available", true,
+            *na.map { label(context.getString(it), 13f, palette.muted) as View }.toTypedArray()), spacing())
     }
 
     /** Known candidate metrics get a localized name; an unknown key stays visible as stored, never dropped. */
@@ -187,7 +194,7 @@ internal class ScienceDashboardView(context: Context) : LinearLayout(context) {
             if (inv.hasUnreadable) lines += label(context.getString(R.string.sd_cap_partial), 12f, palette.muted)
             lines += label(context.getString(R.string.hsp_coverage_note), 12f, palette.muted)
         }
-        return card(context.getString(R.string.sd_cap_title), *lines.toTypedArray()).apply { tag = "science_capture" }
+        return card(context.getString(R.string.sd_cap_title), "science_capture", true, *lines.toTypedArray())
     }
 
     /** Over 7/30 days a mostly empty chart is hard to read: say honestly on how many days values exist at all. */
@@ -199,7 +206,7 @@ internal class ScienceDashboardView(context: Context) : LinearLayout(context) {
         return if (days * 2 < rangeDays) context.getString(R.string.sd_days_hint, days, rangeDays) else null
     }
 
-    private fun spacing() = LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+    private fun spacing() = FoldTiles.params(context, FoldTiles.Level.SUB)
 
     private fun summary(a: SeriesAssessment, spec: ScienceSeriesSpec): String {
         val number = java.text.NumberFormat.getInstance(resources.configuration.locales[0]).apply { maximumFractionDigits = 1 }
