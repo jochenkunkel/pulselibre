@@ -26,6 +26,8 @@ class MainActivity : AppCompatActivity() {
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
         /** #791: one download this long after an activity ended; the band releases the file only then. */
         const val AFTER_ACTIVITY_DOWNLOAD_MS = 3 * 60_000L
+        /** #801: device-status probe interval while the band lies off the wrist (charging state). */
+        const val OFF_WRIST_PROBE_MS = 5 * 60_000L
         const val RECORDING_SETTLE_MS = 1_500L
     }
     /** One long-lived helper for the 1-second change poll instead of opening/closing the database every second (#114). */
@@ -1141,6 +1143,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Opt-in from the settings: start the recording service on a fresh launch if everything is already in place. */
+    private var lastOffWristProbeAt = 0L
     private var lastClearWear: WearState? = null
     private var lastClearWearAt = 0L
 
@@ -1149,6 +1152,14 @@ class MainActivity : AppCompatActivity() {
         val pulseFresh = inputs?.lastPulseMs?.let { now - it in 0..WearableStatus.PULSE_FRESH_MS } == true
         val raw = WearableStatus.state(online, inputs?.respiration, now, noPulseNow(inputs, now), pulseFresh)
         if (raw == WearState.WORN || raw == WearState.NOT_WORN) { lastClearWear = raw; lastClearWearAt = now }
+        // #801 (owner 30.11.): an off-wrist band is often on the charger – ask for the device status (battery level and
+        // charging state) when it is laid down and every 5 min while it stays off; the probe only runs while the
+        // Bluetooth session is free, so the live recording is never disturbed.
+        if (raw == WearState.NOT_WORN && now - lastOffWristProbeAt >= OFF_WRIST_PROBE_MS) {
+            lastOffWristProbeAt = now
+            lastDeviceMetadataVisitAt = 0L
+            runOnUiThread { maybeProbeDeviceMetadata() }
+        }
         return WearableStatus.stable(raw, lastClearWear, lastClearWearAt, now)
     }
 

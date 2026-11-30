@@ -1412,4 +1412,6 @@
         <item quantity="one">%d activity</item>
         <item quantity="other">%d activities</item>
     </plurals>
+    <string name="wear_battery_charging">, charging</string>
+    <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
 </resources>
