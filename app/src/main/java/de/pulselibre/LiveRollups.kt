@@ -108,6 +108,7 @@ object LiveRollups {
             val computed = dayComputed[day]
             val stale = day == today || computed == null || computed.first < received || computed.second != AGGREGATION_VERSION
             if (!stale) continue
+            if (day < liveCutoff(db)) continue // thinned: only the rollups hold this day now
             recomputeDay(db, day, zone, nowMs); done++
         }
         return done
@@ -174,5 +175,110 @@ object LiveRollups {
             day = end
         }
         return bad
+    }
+
+    // ---- #810 L2/L3 (owner 30.11.2026): display from rollups, thinning of old live readings ----
+
+    private const val CUTOFF_KEY = "live_cutoff_ms"
+
+    /** Start of the oldest live reading still kept raw (0 = nothing thinned). Stored with the FIT rollup state. */
+    fun liveCutoff(db: SQLiteDatabase): Long = try {
+        ObservationRollups.ensureSchema(db)
+        db.rawQuery("SELECT value FROM ${ObservationRollups.STATE_TABLE} WHERE key = ?", arrayOf(CUTOFF_KEY)).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+    } catch (_: Exception) { 0L }
+
+    internal fun setCutoff(db: SQLiteDatabase, ms: Long) {
+        ObservationRollups.ensureSchema(db)
+        if (ms > 0) db.execSQL("INSERT OR REPLACE INTO ${ObservationRollups.STATE_TABLE}(key, value) VALUES(?, ?)", arrayOf<Any>(CUTOFF_KEY, ms))
+        else db.execSQL("DELETE FROM ${ObservationRollups.STATE_TABLE} WHERE key = ?", arrayOf<Any>(CUTOFF_KEY))
+    }
+
+    /** Reset/restore without live rollups: the derived table and the cutoff go (recomputed from the events). */
+    fun clearAll(db: SQLiteDatabase) {
+        ensureSchema(db); db.execSQL("DELETE FROM $TABLE"); setCutoff(db, 0)
+    }
+
+    /**
+     * L2: what history shows for the thinned live period [startMs, endMs) – per series the finest stored tier without
+     * overlap. Only before the live cutoff; newer live data comes raw.
+     */
+    fun forDisplay(db: SQLiteDatabase, startMs: Long, endMs: Long): List<ObservationRollups.Rollup> {
+        val until = minOf(endMs, liveCutoff(db))
+        if (until <= startMs) return emptyList()
+        ensureSchema(db)
+        val rows = db.rawQuery("""SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms, value_count, value_sum,
+                value_min, value_max, first_ms, last_ms, last_value FROM $TABLE WHERE bucket_end_ms > ? AND bucket_start_ms < ?
+                ORDER BY tier_hours, bucket_start_ms""", arrayOf(startMs.toString(), until.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(ObservationRollups.Rollup(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4),
+                c.getLong(5), c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) } }
+        val out = ArrayList<ObservationRollups.Rollup>()
+        rows.groupBy { it.metric to it.unit }.values.forEach { series ->
+            val taken = ArrayList<LongRange>()
+            for (r in series.sortedBy { it.tierHours }) {
+                if (r.startMs >= until || taken.any { r.startMs < it.last && it.first < r.endMs }) continue
+                taken += r.startMs..r.endMs; out += r
+            }
+        }
+        return out.sortedBy { it.startMs }
+    }
+
+    /**
+     * L3: with a configured retention ([ObservationRollups.Retention.rawDays] > 0; default 0 = keep all) removes live
+     * readings older than the start of that local day from `events` and their projection in `unified_measurements` –
+     * only when every affected day has rollups, [verify] finds no difference and the projection has passed the cutoff.
+     * Fine rollups older than their retention go too. Returns the number of removed reading events.
+     */
+    fun thin(db: SQLiteDatabase, zone: ZoneId, nowMs: Long, retention: ObservationRollups.Retention): Int {
+        ensureSchema(db)
+        var removed = 0
+        val previous = liveCutoff(db)
+        if (retention.rawDays > 0) {
+            val cutoff = ObservationRollups.bucketStart(nowMs - retention.rawDays * 86_400_000L, 24, zone)
+            if (cutoff > previous) {
+                UnifiedMeasurements(db).refresh()
+                update(db, zone, nowMs)
+                val cutoffIso = java.time.Instant.ofEpochMilli(cutoff).toString()
+                // every reading before the cutoff must already be projected (cursor beyond its id)
+                val newestOld = db.rawQuery("SELECT COALESCE(MAX(id), 0) FROM events WHERE kind = 'reading' AND received_at_utc < ?",
+                    arrayOf(cutoffIso)).use { it.moveToFirst(); it.getLong(0) }
+                val cursor = db.rawQuery("SELECT value FROM unified_state WHERE key = 'live_event_id'", null)
+                    .use { if (it.moveToFirst()) it.getString(0).toLongOrNull() ?: 0L else 0L }
+                val from = if (previous > 0) previous else firstLiveDay(db, zone) ?: cutoff
+                val missingDays = daysWithoutRollups(db, zone, from, cutoff)
+                val bad = verify(db, zone, from, cutoff, nowMs)
+                if (cursor >= newestOld && bad.isEmpty() && missingDays == 0) {
+                    db.beginTransaction()
+                    try {
+                        removed = db.delete("events", "kind = 'reading' AND received_at_utc < ?", arrayOf(cutoffIso))
+                        db.delete("unified_measurements", "origin = '$ORIGIN' AND measured_at_ms < ?", arrayOf(cutoff.toString()))
+                        setCutoff(db, cutoff)
+                        db.setTransactionSuccessful()
+                    } finally { db.endTransaction() }
+                }
+            }
+        }
+        val cut = liveCutoff(db)
+        if (cut > 0 && retention.hourDays > 0) db.execSQL("DELETE FROM $TABLE WHERE tier_hours = 1 AND bucket_end_ms <= ? AND bucket_end_ms <= ?",
+            arrayOf<Any>(nowMs - retention.hourDays * 86_400_000L, cut))
+        if (cut > 0 && retention.threeHourDays > 0) db.execSQL("DELETE FROM $TABLE WHERE tier_hours = 3 AND bucket_end_ms <= ? AND bucket_end_ms <= ?",
+            arrayOf<Any>(nowMs - retention.threeHourDays * 86_400_000L, cut))
+        return removed
+    }
+
+    private fun firstLiveDay(db: SQLiteDatabase, zone: ZoneId): Long? =
+        db.rawQuery("SELECT MIN(measured_at_ms) FROM unified_measurements WHERE origin = '$ORIGIN' AND metric IN ($sourceMetrics)", null)
+            .use { if (it.moveToFirst() && !it.isNull(0)) ObservationRollups.bucketStart(it.getLong(0), 24, zone) else null }
+
+    /** Days in [from, to) that have live values of a rolled-up metric but no day rollup. */
+    private fun daysWithoutRollups(db: SQLiteDatabase, zone: ZoneId, from: Long, to: Long): Int {
+        val days = HashSet<Long>()
+        db.rawQuery("""SELECT measured_at_ms FROM unified_measurements WHERE origin = '$ORIGIN' AND metric IN (${KINDS.keys.joinToString(",") { "'$it'" }})
+                       AND measured_at_ms >= ? AND measured_at_ms < ?""", arrayOf(from.toString(), to.toString())).use { c ->
+            while (c.moveToNext()) days += ObservationRollups.bucketStart(c.getLong(0), 24, zone)
+        }
+        val have = HashSet<Long>()
+        db.rawQuery("SELECT DISTINCT bucket_start_ms FROM $TABLE WHERE tier_hours = 24 AND bucket_start_ms >= ? AND bucket_start_ms < ?",
+            arrayOf(from.toString(), to.toString())).use { c -> while (c.moveToNext()) have += c.getLong(0) }
+        return (days - have).size
     }
 }

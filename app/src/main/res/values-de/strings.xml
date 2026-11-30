@@ -1287,7 +1287,7 @@
     <string name="dev_stats_title">Empfang und Speicher</string>
     <string name="dev_meta_more">Weitere Bandwerte (%1$d)</string>
     <string name="rollup_heading">Langzeit-Verdichtung</string>
-    <string name="rollup_info">Ältere Werte werden als Zusammenfassung aufgehoben (pro Stunde, pro 3 Stunden, pro Tag: Minimum, Maximum, Mittelwert, Anzahl) statt jedes Einzelwerts. Aktivitäten (Spur, Tempo, Höhe) und Schlafphasen bleiben immer vollständig. Tageswerte werden nie entfernt. Entfernte Einzelwerte lassen sich nicht wiederherstellen (nur aus den FIT-Originalen, solange sie aufgehoben werden).</string>
+    <string name="rollup_info">Ältere Werte werden als Zusammenfassung aufgehoben (pro Stunde, pro 3 Stunden, pro Tag: Minimum, Maximum, Mittelwert, Anzahl) statt jedes Einzelwerts. Aktivitäten (Spur, Tempo, Höhe) und Schlafphasen bleiben immer vollständig. Tageswerte werden nie entfernt. Entfernte Einzelwerte lassen sich nicht wiederherstellen (nur aus den FIT-Originalen, solange sie aufgehoben werden). Das gilt auch für die live per Bluetooth empfangenen Werte; aus den Schlag-zu-Schlag-Intervallen bleibt die HRV erhalten (RMSSD/SDNN alle 5 Minuten). Entfernte Live-Werte lassen sich nicht wiederherstellen.</string>
     <string name="rollup_unlimited">Unbegrenzt</string>
     <string name="rollup_raw">Einzelwerte behalten</string>
     <string name="rollup_hour">Stundenwerte behalten</string>
