@@ -2,7 +2,7 @@
 
 ## Findings (2026-11-16)
 
-- App package ID is stable: `de.pulselibre`.
+- App package ID is stable: `de.pulslibre`.
 - Previously `versionCode = 2` was fixed for every CI build.
 - Workflow used `assembleDebug` on fresh GitHub runners. The default generated debug signing certificate may change between runners; Android rejects mismatched signatures.
 - No device-side install failure log has been supplied; signature mismatch is a **strong hypothesis**, not a confirmed diagnosis.
@@ -11,7 +11,7 @@
 
 ## Implemented
 
-- `app/build.gradle.kts` accepts `-PpulselibreVersionCode=N`; CI sets it to `github.run_number`. Never lower the code relative to installed APK. If another distribution channel has higher codes, adjust strategy.
+- `app/build.gradle.kts` accepts `-PpulslibreVersionCode=N`; CI sets it to `github.run_number`. Never lower the code relative to installed APK. If another distribution channel has higher codes, adjust strategy.
 - CI restores one persistent private signing keystore from four GitHub Actions secrets. If absent, tests can run but **the APK artifact is not published**, preventing accidental distribution of an incompatible debug APK.
 - CI prints non-secret package/version/certificate SHA-256 digest, for comparisons across runs.
 - Do **not** commit signing keys, passwords, or exported private key material.
@@ -21,14 +21,14 @@
 Create and securely back up a dedicated Android test keystore *outside the repository*. On a trusted Linux/macOS machine, use `bash scripts/create-android-signing-key.sh` (the script refuses to overwrite an existing key). Alternatively:
 
 ```bash
-keytool -genkeypair -v -keystore pulselibre-ci.keystore -alias pulselibre-ci -keyalg RSA -keysize 3072 -validity 10000
-base64 -w 0 pulselibre-ci.keystore
+keytool -genkeypair -v -keystore pulslibre-ci.keystore -alias pulslibre-ci -keyalg RSA -keysize 3072 -validity 10000
+base64 -w 0 pulslibre-ci.keystore
 ```
 
 In GitHub repository Settings → Secrets and variables → Actions, add:
 - `PULSELIBRE_SIGNING_KEY_B64`: output of base64 command (private; never publish)
 - `PULSELIBRE_SIGNING_STORE_PASSWORD`: keystore password
-- `PULSELIBRE_SIGNING_KEY_ALIAS`: `pulselibre-ci`
+- `PULSELIBRE_SIGNING_KEY_ALIAS`: `pulslibre-ci`
 - `PULSELIBRE_SIGNING_KEY_PASSWORD`: key password
 
 Keep a safe offline backup of the keystore and passwords. Losing or changing the signing key breaks upgrades from prior installs. GitHub PRs from forks generally do not receive these secrets, so their APKs may use a different signature. The same key should not be reused for a future public production release.
@@ -49,7 +49,7 @@ Typical failures:
 - `INSTALL_FAILED_INVALID_APK`: packaging or APK issue
 - `INSTALL_FAILED_INSUFFICIENT_STORAGE`: not enough free space
 
-Use `apksigner verify --print-certs app-debug.apk` on both old/new APKs and compare signer SHA-256 fingerprints. `adb shell dumpsys package de.pulselibre` can show installed version metadata.
+Use `apksigner verify --print-certs app-debug.apk` on both old/new APKs and compare signer SHA-256 fingerprints. `adb shell dumpsys package de.pulslibre` can show installed version metadata.
 
 ## Acceptance test
 
@@ -63,4 +63,4 @@ Never commit personal health data to CI artifacts.
 
 ## Artifact distribution safeguard
 
-The workflow publishes `pulselibre-signed-update-apk` only when the stable signing secrets are present and the build succeeds, and never for pull requests. When secrets are missing, no APK artifact is offered as an update. A signing-key change still requires a migration decision: Android does not automatically trust a different certificate. The signing fingerprint printed in CI should remain identical between two consecutive update APKs. A true device upgrade test remains mandatory.
+The workflow publishes `pulslibre-signed-update-apk` only when the stable signing secrets are present and the build succeeds, and never for pull requests. When secrets are missing, no APK artifact is offered as an update. A signing-key change still requires a migration decision: Android does not automatically trust a different certificate. The signing fingerprint printed in CI should remain identical between two consecutive update APKs. A true device upgrade test remains mandatory.

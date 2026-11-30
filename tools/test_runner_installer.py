@@ -20,7 +20,7 @@ INSTALLER = ROOT / "tools" / "runner" / "install-runner.sh"
 
 class RunnerInstallerTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="pulselibre-runner-test-")
+        self.temp = tempfile.TemporaryDirectory(prefix="pulslibre-runner-test-")
         self.addCleanup(self.temp.cleanup)
         self.root = pathlib.Path(self.temp.name)
         self.bin_dir = self.root / "bin"
@@ -148,7 +148,7 @@ exit 98
         # installation. In that case the installer must preserve the existing
         # registration instead of printing a fresh config command. Hosted CI
         # exercises the fresh-install dry-run branch.
-        configured_runner = pathlib.Path("/opt/pulselibre-runner/.runner").exists()
+        configured_runner = pathlib.Path("/opt/pulslibre-runner/.runner").exists()
         if configured_runner:
             self.assertNotIn("sudo -u ghrunner ./config.sh", result.stdout)
         else:
@@ -209,7 +209,7 @@ exit 98
         self.assertNotEqual(0, result.returncode)
         self.assertIn("ÖFFENTLICH", result.stderr)
         calls = self.calls_file.read_text(encoding="utf-8")
-        self.assertIn("gh api repos/jochenkunkel/pulselibre", calls)
+        self.assertIn("gh api repos/jochenkunkel/pulslibre", calls)
         self.assertNotIn("registration-token", calls)
         self.assertNotIn("curl ", calls)
         self.assertNotIn("mkdir ", calls)

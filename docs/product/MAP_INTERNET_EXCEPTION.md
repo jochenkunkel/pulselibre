@@ -16,7 +16,7 @@
 Ohne Internet oder wenn der Anbieter nicht erreichbar ist, zeigt die App die Spur auf neutralem Hintergrund (`TrackView`), weiterhin nach Geschwindigkeit eingefärbt.
 
 ## Technische Absicherung
-- `app/src/test/java/de/pulselibre/NetworkUseGuardTest.kt`: Build schlägt fehl, wenn Netzwerk-APIs irgendwo im App-Code auftauchen oder MapLibre/Kachel-URLs außerhalb von `activities/MapTrackView.kt` verwendet werden.
+- `app/src/test/java/de/pulslibre/NetworkUseGuardTest.kt`: Build schlägt fehl, wenn Netzwerk-APIs irgendwo im App-Code auftauchen oder MapLibre/Kachel-URLs außerhalb von `activities/MapTrackView.kt` verwendet werden.
 - `LaunchTest.internetPermissionOnlyForTheMapException` (Instrumentation) ersetzt den früheren Test „keine INTERNET-Berechtigung“.
 - Anbieterwechsel: nur die Stil-URLs in `MapTrackView` ändern und diese Datei aktualisieren. Eine weitere Netzwerknutzung braucht eine neue Owner-Entscheidung.
 

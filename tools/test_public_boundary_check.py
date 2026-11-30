@@ -30,9 +30,9 @@ class PublicBoundaryCheckTests(unittest.TestCase):
 
     def test_product_and_synthetic_source_code_paths_are_not_blocked(self):
         for path in (
-            "app/src/main/java/de/pulselibre/HistorySync.kt",
+            "app/src/main/java/de/pulslibre/HistorySync.kt",
             "tools/s25_acceptance.py",
-            "app/src/test/java/de/pulselibre/SyntheticFitFixtureTest.kt",
+            "app/src/test/java/de/pulslibre/SyntheticFitFixtureTest.kt",
         ):
             with self.subTest(path=path):
                 self.assertIsNone(violation(path))

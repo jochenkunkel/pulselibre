@@ -5,15 +5,16 @@ plugins {
     jacoco
 }
 android {
-    namespace = "de.pulselibre"
+    namespace = "de.pulslibre"
     compileSdk = 37
     defaultConfig {
+        // Keep the installed package ID so updates retain the existing app sandbox.
         applicationId = "de.pulselibre"
         minSdk = 26
         targetSdk = 35
-        versionCode = (providers.gradleProperty("pulselibreVersionCode").orNull?.toIntOrNull() ?: 2)
-        versionName = "2.0.0_build${providers.gradleProperty("pulselibreVersionCode").orNull ?: "2"}"
-        testInstrumentationRunner = "de.pulselibre.GermanTestRunner"
+        versionCode = (providers.gradleProperty("pulslibreVersionCode").orNull?.toIntOrNull() ?: 2)
+        versionName = "2.0.0_build${providers.gradleProperty("pulslibreVersionCode").orNull ?: "2"}"
+        testInstrumentationRunner = "de.pulslibre.GermanTestRunner"
     }
     // CI uses one persistent private signing key supplied by GitHub Actions secrets.
     // Without these variables, assembleDebug remains an ordinary non-updatable CI debug APK.

@@ -12,13 +12,13 @@
 #   1. GitHub Actions: the workflow already decodes the secret into
 #      $RUNNER_TEMP and exports PULSELIBRE_SIGNING_STORE (+ passwords).
 #   2. Local runs: an env file outside the repository, default
-#      ~/.config/pulselibre/ci-signing.env, mode 0600, containing the values above.
+#      ~/.config/pulslibre/ci-signing.env, mode 0600, containing the values above.
 #
 # Usage (sourced): ci_signing_restore ; trap ci_signing_cleanup EXIT
 # Never prints secrets, passwords or key material.
 # shellcheck shell=bash
 
-CI_SIGNING_ENV_FILE="${PULSELIBRE_CI_SIGNING_ENV:-$HOME/.config/pulselibre/ci-signing.env}"
+CI_SIGNING_ENV_FILE="${PULSELIBRE_CI_SIGNING_ENV:-$HOME/.config/pulslibre/ci-signing.env}"
 CI_SIGNING_TMP_DIR=""
 
 ci_signing_ready() {
@@ -59,9 +59,9 @@ ci_signing_restore() {
     return 0
   fi
 
-  CI_SIGNING_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pulselibre-signing.XXXXXX")"
+  CI_SIGNING_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pulslibre-signing.XXXXXX")"
   chmod 700 "$CI_SIGNING_TMP_DIR"
-  local store="$CI_SIGNING_TMP_DIR/pulselibre-ci.keystore"
+  local store="$CI_SIGNING_TMP_DIR/pulslibre-ci.keystore"
   printf '%s' "$PULSELIBRE_SIGNING_KEY_B64" | base64 --decode >"$store"
   chmod 600 "$store"
   export PULSELIBRE_SIGNING_STORE="$store"

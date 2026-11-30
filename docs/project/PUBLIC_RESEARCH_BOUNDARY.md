@@ -1,6 +1,6 @@
 # Public repository boundary
 
-`pulselibre` is the public product repository. Detailed research notes, offline
+`pulslibre` is the public product repository. Detailed research notes, offline
 protocol/FIT analysis tools and raw capture data belong in the private
 `pulslibre-research` repository. The `Public research-boundary check` in Android
 CI rejects known private paths, listed research-only tools (including offline

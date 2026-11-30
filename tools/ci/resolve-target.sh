@@ -71,7 +71,7 @@ esac
 
 # 3. Decide the effective environment.
 environment="$requested"
-reason="LOCAL ausgeführt auf dem Self-hosted Runner (Label pulselibre)"
+reason="LOCAL ausgeführt auf dem Self-hosted Runner (Label pulslibre)"
 if [ "$requested" = "LOCAL" ]; then
   if [ "$local_enabled" != "TRUE" ]; then
     environment="CLOUD"
@@ -89,8 +89,8 @@ if [ -n "${reason_invalid_env:-}" ]; then
 fi
 
 if [ "$environment" = "LOCAL" ]; then
-  runs_on='["self-hosted","linux","x64","pulselibre"]'
-  runner_label="self-hosted, linux, x64, pulselibre"
+  runs_on='["self-hosted","linux","x64","pulslibre"]'
+  runner_label="self-hosted, linux, x64, pulslibre"
 else
   # Always a JSON array: the workflow evaluates this with fromJSON(), and a bare
   # "ubuntu-latest" is not valid JSON (that would drop the job).

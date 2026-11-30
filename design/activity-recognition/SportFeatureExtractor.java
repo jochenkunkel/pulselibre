@@ -1,7 +1,7 @@
-package de.pulselibre.activities.recognition;
+package de.pulslibre.activities.recognition;
 
 import java.util.*;
-import static de.pulselibre.activities.recognition.SportRecognition.Feature.*;
+import static de.pulslibre.activities.recognition.SportRecognition.Feature.*;
 
 /**
  * Adapts already quality-filtered, non-overlapping activity windows to the matcher.

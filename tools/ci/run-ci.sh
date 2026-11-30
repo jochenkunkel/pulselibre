@@ -99,7 +99,7 @@ build() {
     :app:assembleDebug \
     :app:assembleRelease \
     :app:createDebugUnitTestCoverageReport \
-    "-PpulselibreVersionCode=$VERSION_CODE" \
+    "-PpulslibreVersionCode=$VERSION_CODE" \
     --stacktrace
   ci_group_end
 }
@@ -128,7 +128,7 @@ diagnostics() {
   release_apk="$(find "$CI_REPO_ROOT/app/build/outputs/apk/release" -maxdepth 1 -type f -name 'app-release*.apk' -print -quit 2>/dev/null || true)"
   [ -n "$release_apk" ] || ci_die "Release-APK fehlt (R8-Build nicht erzeugt)."
 
-  echo "Package: de.pulselibre"
+  echo "Package: de.pulslibre"
   echo "Version code: $VERSION_CODE"
   echo "Signierung konfiguriert: $(ci_signing_status)"
 

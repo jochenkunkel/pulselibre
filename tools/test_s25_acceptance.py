@@ -32,10 +32,10 @@ class FakeAdb(s.Adb):
 class AllowListTest(unittest.TestCase):
     def test_dangerous_commands_are_refused(self):
         adb = FakeAdb(["x"])
-        for bad in ("pm clear de.pulselibre", "pm uninstall de.pulselibre", "settings put secure enabled_accessibility_services x",
-                    "am instrument -w de.pulselibre.test/x", "am start -n de.pulselibre/.CirqaTestLaboratoryActivity",
+        for bad in ("pm clear de.pulslibre", "pm uninstall de.pulslibre", "settings put secure enabled_accessibility_services x",
+                    "am instrument -w de.pulslibre.test/x", "am start -n de.pulslibre/.CirqaTestLaboratoryActivity",
                     "svc bluetooth disable", "rm -rf /sdcard", "input text hello", "wm size 100x100",
-                    "settings put system font_scale 1.0; pm clear de.pulselibre"):
+                    "settings put system font_scale 1.0; pm clear de.pulslibre"):
             with self.assertRaises(s.AdbError, msg=bad):
                 adb.shell(bad)
         self.assertEqual([], adb.commands)
@@ -43,8 +43,8 @@ class AllowListTest(unittest.TestCase):
     def test_needed_commands_pass(self):
         adb = FakeAdb(["x"])
         for good in ("input tap 10 20", "input swipe 1 2 3 4 300", "input keyevent 4", "cmd uimode night no", "wm density 540",
-                     "wm density reset", "settings put system font_scale 1.3", "dumpsys package de.pulselibre",
-                     "am start -n de.pulselibre/.MainActivity", "logcat -d -b crash"):
+                     "wm density reset", "settings put system font_scale 1.3", "dumpsys package de.pulslibre",
+                     "am start -n de.pulslibre/.MainActivity", "logcat -d -b crash"):
             adb.shell(good)
 
     def test_serial_is_mandatory(self):
@@ -115,7 +115,7 @@ class RunnerTest(unittest.TestCase):
 
     def test_navigation_prefers_resource_id_in_any_language(self):
         screen = ('<?xml version="1.0"?><hierarchy><node text="" content-desc="Device" clickable="true" '
-                  'resource-id="de.pulselibre:id/navigation_item_Gerät" bounds="[0,2150][200,2250]"/></hierarchy>')
+                  'resource-id="de.pulslibre:id/navigation_item_Gerät" bounds="[0,2150][200,2250]"/></hierarchy>')
         adb = FakeAdb([screen])
         self.assertTrue(self.run_with(adb).tab("Gerät"))
         self.assertIn("input tap 100 2200", adb.commands)
@@ -202,7 +202,7 @@ class FullRunTest(unittest.TestCase):
         ("Noch nicht verfügbar", "", (0, 1300, 400, 1400), False), ("Analysen", "", (0, 100, 400, 200), False),
     )
     SHELLS = {
-        "dumpsys package de.pulselibre": "versionName=2.0.0_build1502\n    flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]\n"
+        "dumpsys package de.pulslibre": "versionName=2.0.0_build1502\n    flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]\n"
             "    requested permissions:\n      android.permission.POST_NOTIFICATIONS\n    install permissions:\n",
         "dumpsys power": "mWakefulness=Awake", "dumpsys window": "", "dumpsys battery": "level: 80\n USB powered: true",
         "wm size": "Physical size: 1080x2340", "cmd uimode night": "Night mode: yes",

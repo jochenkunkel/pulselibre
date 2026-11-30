@@ -1,8 +1,8 @@
-package de.pulselibre.activities.recognition;
+package de.pulslibre.activities.recognition;
 
 import java.util.*;
 import static java.lang.Math.*;
-import static de.pulselibre.activities.recognition.SportRecognition.Feature.*;
+import static de.pulslibre.activities.recognition.SportRecognition.Feature.*;
 
 /**
  * Band step dynamics independent of phone GPS. These are interval-rate patterns, not

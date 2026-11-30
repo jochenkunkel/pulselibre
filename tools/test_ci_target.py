@@ -12,7 +12,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RESOLVER = ROOT / "tools" / "ci" / "resolve-target.sh"
 
-LOCAL_LABELS = '["self-hosted","linux","x64","pulselibre"]'
+LOCAL_LABELS = '["self-hosted","linux","x64","pulslibre"]'
 CLOUD_LABEL = '["ubuntu-latest"]'
 
 

@@ -43,7 +43,7 @@ class FakeGitHub:
                 "name": "test-runner",
                 "status": "online",
                 "busy": True,
-                "labels": [{"name": "pulselibre"}],
+                "labels": [{"name": "pulslibre"}],
             }
         ]
 

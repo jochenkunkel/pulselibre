@@ -1,6 +1,6 @@
 # Android-Gerätekompatibilität, Updates und Store-Vorbereitung
 
-**Historischer Prüfstand:** 2026-11-15. Die spätere Navigationsentscheidung [#227](https://github.com/jochenkunkel/pulselibre/issues/227) plant einen eigenen Hauptreiter „Analysen“; die folgenden Angaben zu drei Navigationseinträgen sind der damalige Bestand, keine aktuelle Freigabe. **Primäres Zielgerät: Samsung Galaxy S25.** Weitere Android-Geräte sind unterstützte Testziele, keine bereits bestätigten Hardwaretests.
+**Historischer Prüfstand:** 2026-11-15. Die spätere Navigationsentscheidung [#227](https://github.com/jochenkunkel/pulslibre/issues/227) plant einen eigenen Hauptreiter „Analysen“; die folgenden Angaben zu drei Navigationseinträgen sind der damalige Bestand, keine aktuelle Freigabe. **Primäres Zielgerät: Samsung Galaxy S25.** Weitere Android-Geräte sind unterstützte Testziele, keine bereits bestätigten Hardwaretests.
 
 ## Geräte und Darstellung
 
@@ -12,8 +12,8 @@
 
 ## Installieren, Aktualisieren, Deinstallieren
 
-- `applicationId = de.pulselibre` muss für Updates konstant bleiben.
-- Aktuell definiert `app/build.gradle.kts` `versionCode=2` als lokalen Standard und `versionName=2.0.0_build2`. In CI wird `versionCode` aus `github.run_number` über `-PpulselibreVersionCode` gesetzt; der Versionsname folgt demselben Wert. Ein Update erfordert einen **höheren** versionCode als die installierte App. **Ein höherer versionCode allein garantiert kein Update.**
+- `applicationId = de.pulslibre` muss für Updates konstant bleiben.
+- Aktuell definiert `app/build.gradle.kts` `versionCode=2` als lokalen Standard und `versionName=2.0.0_build2`. In CI wird `versionCode` aus `github.run_number` über `-PpulslibreVersionCode` gesetzt; der Versionsname folgt demselben Wert. Ein Update erfordert einen **höheren** versionCode als die installierte App. **Ein höherer versionCode allein garantiert kein Update.**
 - Android erlaubt ein In-Place-Update nur bei kompatibler App-Signatur. GitHub Actions kann Debug-APKs mit **stabiler Signatur** erzeugen, wenn alle vier Secrets `PULSELIBRE_SIGNING_KEY_B64`, `PULSELIBRE_SIGNING_STORE_PASSWORD`, `PULSELIBRE_SIGNING_KEY_ALIAS` und `PULSELIBRE_SIGNING_KEY_PASSWORD` gesetzt sind. Ohne diese Secrets wird keine Update-APK als Artifact veröffentlicht. Die Existenz der Secrets und ein erfolgreicher Upgrade-Test sind hier nicht nachgewiesen.
 - Für einen verlässlichen Update-Pfad: dedizierten Release-Keystore sicher verwahren, Signierzugriff nur über geschützte CI-Secrets, niemals Schlüssel ins Git einchecken; zuerst signierte interne Testreleases mit stabiler Signatur testen.
 - **Deinstallation löscht standardmäßig die privaten SQLite-Daten und Berechtigungen.** `allowBackup=false`; eine automatische Wiederherstellung wird nicht zugesagt. Vor Deinstallation manuell exportieren, wenn lokale Messdaten vorhanden sind.

@@ -1,12 +1,12 @@
-package de.pulselibre.activities.recognition;
+package de.pulslibre.activities.recognition;
 
 import java.nio.file.*;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Comparator;
-import static de.pulselibre.activities.recognition.SportRecognition.*;
-import static de.pulselibre.activities.recognition.SportRecognition.Feature.*;
+import static de.pulslibre.activities.recognition.SportRecognition.*;
+import static de.pulslibre.activities.recognition.SportRecognition.Feature.*;
 
 public final class SportRecognitionSelfTest {
     static int checks;
@@ -47,7 +47,7 @@ public final class SportRecognitionSelfTest {
         l.confirm("b",2,indoor(52));
         l.confirm("sensitive",45,indoor(50));
         check(l.snapshot().size()==3,"explicit-only policy");
-        Path tmp=Files.createTempDirectory("pulselibre-recognition-test");
+        Path tmp=Files.createTempDirectory("pulslibre-recognition-test");
         try {
             Path file=tmp.resolve("model.bin"); save(file,l); Learner loaded=new Learner(); load(file,loaded);
             check(loaded.match("x",null,null,indoor(51)).candidates.get(0).sport==2,"round-trip");

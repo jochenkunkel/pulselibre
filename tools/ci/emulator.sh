@@ -20,7 +20,7 @@ done
 ci_resolve_android_sdk
 ci_resolve_java_home
 
-AVD_NAME="${PULSELIBRE_AVD_NAME:-pulselibre-ci-api35}"
+AVD_NAME="${PULSELIBRE_AVD_NAME:-pulslibre-ci-api35}"
 EMULATOR_PORT="${PULSELIBRE_EMULATOR_PORT:-5560}"
 SERIAL="emulator-$EMULATOR_PORT"
 SYSTEM_IMAGE="system-images;android-35;google_apis;x86_64"
