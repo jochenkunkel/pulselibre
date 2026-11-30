@@ -169,6 +169,12 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var pendingSyncWriteTag: SyncWriteTag? = null
     private var syncCompletedFiles = 0
     private var syncFailedFiles = 0
+    // #171: files marked as transferred on the band (own flag, only after a verified local copy)
+    private var syncFlagsSent = 0
+    private var syncFlagsOk = 0
+    private var syncFlagsFailed = 0
+    private fun releaseFlag(): ByteArray? = if (CirqaFileAccessFlags.enabled(context)) CirqaFileAccessFlags.flag(context) else null
+    private fun deltaFlag(): ByteArray? = if (CirqaFileAccessFlags.deltaListAllowed(context)) CirqaFileAccessFlags.flag(context) else null
     /** Rejected pull responses in a row (#637); reset by every accepted pull. */
     private var syncConsecutivePullRejections = 0
     private val syncFileStageCounts = CirqaSyncFileCompletion.StageCounts()
@@ -1186,6 +1192,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 .lowerHex()
             targetedPullManifest.recordCompletedImport(item, sha)
         } else null
+        // #171 (owner 30.11.2026): like Connect, mark the file as transferred – only with a recorded verified copy
+        markTransferred(g, item, verifiedLocalImport = manifestRecorded == true)
         syncFileResults = (syncFileResults + "file${syncCompletedFiles + syncFailedFiles}[" +
             CirqaFileAccessItemListParser.safeTypeLabel(item, syncGdxmlStrings) +
             ":${result.redactedSummary()}" +
@@ -1205,6 +1213,17 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         mlrRegisterSent = false
         syncMlrRegistrationPending = false
         if (syncPendingItems.isEmpty()) requestNextSyncItemListPage(g) else sendNextSyncFile(g)
+    }
+
+    /** #171: set PulsLibre's flag on [item] – only when its verified local import is recorded. */
+    private fun markTransferred(g: BluetoothGatt, item: CirqaFileAccessItemListParser.Item, verifiedLocalImport: Boolean) {
+        val flag = releaseFlag() ?: return
+        val handle = historyHandle ?: return
+        if (!CirqaFileAccessFlags.shouldMark(true, verifiedLocalImport)) return
+        val requestId = syncNextRequestId
+        syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+        queueAck(g, CirqaFileAccessFlags.mlValue(handle, requestId, item.uid, flag))
+        syncFlagsSent++
     }
 
     /** A local hash never proves remote freshness; always pull within the budget. */
@@ -1305,7 +1324,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 syncPullDiag = (syncPullDiag + "|list#$requestId:continuation=transaction")
                     .take(1000)
                 queueAck(g, CirqaFileAccessListRequest.mlValue(
-                    handle, requestId, transactionId = continuation.transactionId
+                    handle, requestId, transactionId = continuation.transactionId, excludeFlag = deltaFlag()
                 ), SyncWriteTag.ItemList(
                     requestId,
                     CirqaSyncContinuationRequest.Kind.TRANSACTION_FOLLOWUP
@@ -1451,6 +1470,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 syncSkippedFiles++
                 syncPullDiag = (syncPullDiag + "|manifest-skip:verified-local-import")
                     .take(1000)
+                // #171: an earlier verified import (SHA-256 recorded, local copy checked) is marked as well – otherwise
+                // files stored before this feature would stay in the band's list forever
+                markTransferred(g, item, verifiedLocalImport = true)
                 continue
             }
             if (syncQueuedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES ||
@@ -2758,6 +2780,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     }
                     // An item_list_response carries real, readable items. Parse it and
                     // request the first one; UIDs stay in memory and are never reported.
+                    CirqaFileAccessFlags.parseSetFlagsResult(msg)?.let { result ->
+                        if (result == CirqaFileAccessFlags.RESULT_OK) syncFlagsOk++ else syncFlagsFailed++
+                        syncPullDiag = (syncPullDiag + "|flag:${if (result == CirqaFileAccessFlags.RESULT_OK) "ok" else "r$result"}").take(1000)
+                    }
                     CirqaFileAccessItemListParser.parsePullResult(msg)?.let { pull ->
                         syncPullRequestItems[completedMessage.requestId]?.let { localId ->
                             syncPipelineLedger.record(
@@ -2877,11 +2903,13 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         }
                         syncItemListSent = true
                         syncListRequestKinds[2] = null
+                        val delta = deltaFlag()
                         queueAck(
                             g,
-                            CirqaFileAccessListRequest.mlValue(handle, 2),
+                            CirqaFileAccessListRequest.mlValue(handle, 2, excludeFlag = delta),
                             SyncWriteTag.ItemList(2)
                         )
+                        syncPullDiag = (syncPullDiag + "|list#2:delta=${delta != null}").take(1000)
                         serial.post { mark("Sync akzeptiert; FileAccess-Item-List nachgesendet") }
                     } else {
                         serial.post { mark("Sync akzeptiert ($report); beobachte weitere Frames") }
@@ -3821,6 +3849,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 }
             val fileSummary =
                 "successful=$syncCompletedFiles,notSuccessful=$syncFailedFiles," +
+                    "released=[sent=$syncFlagsSent,ok=$syncFlagsOk,failed=$syncFlagsFailed]," +
                     "stages=[${syncFileStageCounts.redactedSummary()}],queued=${syncPendingItems.size}," +
                     "transactionFollowups=${syncListContinuation.transactionFollowups}," +
                     "transactionFollowupResponseItems=${syncTransactionFollowupResponseItems ?: "none"}," +

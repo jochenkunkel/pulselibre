@@ -247,6 +247,13 @@ object PersonalSettings {
 
         // Owner 29.11.2026: what is kept of the FIT files – raw fields and originals separately, with their current size
         heading(PlIcon.CIRQA_BAND, context.getString(R.string.fitstore_heading), context.getString(R.string.fitstore_info))
+        // #171 (owner 30.11.2026): mark downloaded files on the band as transferred, like Garmin Connect
+        layout.addView(androidx.appcompat.widget.SwitchCompat(context).apply {
+            text = context.getString(R.string.band_release_toggle); isChecked = CirqaFileAccessFlags.enabled(context)
+            tag = "settings_band_release"; setTextColor(palette.ink); minHeight = dp(48)
+            setOnCheckedChangeListener { _, on -> CirqaFileAccessFlags.setEnabled(context, on) }
+        }, LinearLayout.LayoutParams(-1, -2))
+        layout.addView(TextView(context).apply { text = context.getString(R.string.band_release_info); setTextColor(palette.muted); textSize = 13f })
         val fieldSize = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
         val originalSize = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
         fun refreshSizes() = Thread {

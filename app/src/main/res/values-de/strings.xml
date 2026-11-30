@@ -145,7 +145,7 @@
     <string name="main_hist_button">Historie herunterladen</string>
     <string name="main_hist_confirm_title">CIRQA-Historie herunterladen?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_hist_confirm_message">PulsLibre verbindet sich jetzt mit dem gekoppelten CIRQA und fordert die verfügbare Dateiliste samt Fortsetzungen und Datei-Pulls an. Der Sync-Request kann das Gerät dazu veranlassen, Daten als übertragen zu markieren. PulsLibre sendet keine Lösch-, Archiv-, SetFlags- oder Reset-Befehle. Dateien werden innerhalb der angezeigten Sicherheitslimits privat gespeichert; FIT-Dateien werden nach CRC-Prüfung importiert. Ein Lauf kann durch Sicherheitslimits oder Verbindungsabbruch unvollständig enden; dann zeigt der Status dies an. Die vollständige Historie des Geräts ist erst nach bestätigter Listen-Paginierung belegt.</string>
+    <string name="main_hist_confirm_message">PulsLibre verbindet sich jetzt mit dem gekoppelten CIRQA und fordert die verfügbare Dateiliste samt Fortsetzungen und Datei-Pulls an. Der Sync-Request kann das Gerät dazu veranlassen, Daten als übertragen zu markieren. PulsLibre sendet keine Lösch-, Archiv- oder Reset-Befehle. Ist „Abgeholte Dateien am Band freigeben“ eingeschaltet (Standard), markiert PulsLibre jede sicher gespeicherte Datei am Band als übertragen, wie Garmin Connect. Dateien werden innerhalb der angezeigten Sicherheitslimits privat gespeichert; FIT-Dateien werden nach CRC-Prüfung importiert. Ein Lauf kann durch Sicherheitslimits oder Verbindungsabbruch unvollständig enden; dann zeigt der Status dies an. Die vollständige Historie des Geräts ist erst nach bestätigter Listen-Paginierung belegt.</string>
     <string name="main_hist_confirm_ok">Herunterladen</string>
     <string name="main_hist_running">Historischer Download läuft …</string>
     <string name="main_rec_off">Aufzeichnung aus</string>
@@ -1415,6 +1415,8 @@
     <string name="wear_battery_charging">, wird geladen</string>
     <string name="hv_compacted_note">Vor dem %1$s zeigt das Diagramm Mittelwerte (Stunde, 3 Stunden oder Tag) – die Einzelwerte dort wurden verdichtet.</string>
     <string name="diag_events_keep">Verbindungsprotokoll behalten</string>
+    <string name="band_release_toggle">Abgeholte Dateien am Band freigeben</string>
+    <string name="band_release_info">Wie bei Garmin Connect: Sobald eine Datei vom Band in PulsLibre gespeichert und geprüft ist, wird sie am Band als übertragen markiert. Das Band kann seine Tagesdateien dann freigeben, und der nächste Abruf holt nur noch neue Dateien. Läuft Garmin Connect parallel, erhält es diese Tagesdateien nicht mehr. Aktivitäten bleiben am Band.</string>
     <string name="week_daily_active_kcal">Aktive Kalorien · Tageswerte</string>
     <string name="week_daily_stress">Stress · Tageswerte</string>
 </resources>

@@ -145,7 +145,7 @@
     <string name="main_hist_button">Descargar historial</string>
     <string name="main_hist_confirm_title">¿Descargar el historial de CIRQA?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_hist_confirm_message">PulsLibre se conecta ahora a la CIRQA emparejada y solicita la lista de archivos disponible, incluidas las continuaciones y las descargas de archivos. La solicitud de sincronización puede hacer que el dispositivo marque datos como transferidos. PulsLibre no envía comandos de borrado, archivo, SetFlags ni restablecimiento. Los archivos se guardan de forma privada dentro de los límites de seguridad indicados; los archivos FIT se importan tras la comprobación CRC. Una ejecución puede terminar incompleta por los límites de seguridad o por una pérdida de conexión; el estado lo indicará. El historial completo del dispositivo solo está demostrado tras una paginación de lista confirmada.</string>
+    <string name="main_hist_confirm_message">PulsLibre se conecta ahora a la CIRQA emparejada y solicita la lista de archivos disponible, incluidas las continuaciones y las descargas de archivos. La solicitud de sincronización puede hacer que el dispositivo marque datos como transferidos. PulsLibre no envía comandos de borrado, archivo ni restablecimiento. Si «Liberar en la pulsera los archivos descargados» está activado (por defecto), PulsLibre marca en la pulsera como transferido cada archivo guardado de forma segura, como Garmin Connect. Los archivos se guardan de forma privada dentro de los límites de seguridad indicados; los archivos FIT se importan tras la comprobación CRC. Una ejecución puede terminar incompleta por los límites de seguridad o por una pérdida de conexión; el estado lo indicará. El historial completo del dispositivo solo está demostrado tras una paginación de lista confirmada.</string>
     <string name="main_hist_confirm_ok">Descargar</string>
     <string name="main_hist_running">Descarga del historial en curso …</string>
     <string name="main_rec_off">Grabación desactivada</string>
@@ -1426,6 +1426,8 @@
     <string name="wear_battery_charging">, cargando</string>
     <string name="hv_compacted_note">Antes del %1$s el gráfico muestra medias (hora, 3 horas o día): los valores individuales se compactaron.</string>
     <string name="diag_events_keep">Conservar el registro de conexión</string>
+    <string name="band_release_toggle">Liberar en la pulsera los archivos descargados</string>
+    <string name="band_release_info">Como Garmin Connect: en cuanto un archivo de la pulsera se guarda y comprueba en PulsLibre, se marca en la pulsera como transferido. La pulsera puede liberar entonces sus archivos diarios y la siguiente sincronización solo descarga archivos nuevos. Si Garmin Connect funciona a la vez, ya no recibe estos archivos diarios. Las actividades permanecen en la pulsera.</string>
     <string name="week_daily_active_kcal">Calorías activas · valores diarios</string>
     <string name="week_daily_stress">Estrés · valores diarios</string>
 </resources>

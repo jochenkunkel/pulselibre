@@ -145,7 +145,7 @@
     <string name="main_hist_button">Download history</string>
     <string name="main_hist_confirm_title">Download CIRQA history?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_hist_confirm_message">PulsLibre now connects to the paired CIRQA and requests the available file list including continuations and file pulls. The sync request may cause the device to mark data as transferred. PulsLibre sends no delete, archive, SetFlags or reset commands. Files are stored privately within the displayed safety limits; FIT files are imported after a CRC check. A run can end incomplete because of safety limits or a lost connection; the status then shows this. The device’s complete history is only proven after confirmed list pagination.</string>
+    <string name="main_hist_confirm_message">PulsLibre now connects to the paired CIRQA and requests the available file list including continuations and file pulls. The sync request may cause the device to mark data as transferred. PulsLibre sends no delete, archive or reset commands. With “Release downloaded files on the band” switched on (default), PulsLibre marks every safely stored file on the band as transferred, as Garmin Connect does. Files are stored privately within the displayed safety limits; FIT files are imported after a CRC check. A run can end incomplete because of safety limits or a lost connection; the status then shows this. The device’s complete history is only proven after confirmed list pagination.</string>
     <string name="main_hist_confirm_ok">Download</string>
     <string name="main_hist_running">Historical download running …</string>
     <string name="main_rec_off">Recording off</string>
@@ -1415,6 +1415,8 @@
     <string name="wear_battery_charging">, charging</string>
     <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
     <string name="diag_events_keep">Keep connection log</string>
+    <string name="band_release_toggle">Release downloaded files on the band</string>
+    <string name="band_release_info">Like Garmin Connect: once a file from the band is stored and checked in PulsLibre, it is marked on the band as transferred. The band can then free its daily files, and the next sync only fetches new files. If Garmin Connect runs at the same time, it no longer receives these daily files. Activities stay on the band.</string>
     <string name="week_daily_active_kcal">Active calories · daily values</string>
     <string name="week_daily_stress">Stress · daily values</string>
 </resources>
