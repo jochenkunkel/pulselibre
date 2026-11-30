@@ -292,7 +292,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         if (item.pace == null) series.add(0, ActivityMultiProfile.Series(
             context.getString(R.string.prof_speed_label), "km/h", routePreviewColor, emptyList()))
         val endMinute = ((item.entry.endMs ?: System.currentTimeMillis()) - item.entry.startMs) / 60_000.0
-        body.addView(MultiProfilePanel(context, series, endMinute.coerceAtLeast(0.01)),
+        body.addView(MultiProfilePanel(context, series, endMinute.coerceAtLeast(0.01), item.entry.key),
             LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val missing = listOfNotNull(
             if (item.pace == null) context.getString(R.string.prof_speed_label) else null,
