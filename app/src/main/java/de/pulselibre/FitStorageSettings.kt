@@ -64,3 +64,24 @@ object RollupRetentionSettings {
     fun save(context: Context, r: ObservationRollups.Retention) =
         prefs(context).edit().putInt(KEY_RAW, r.rawDays).putInt(KEY_HOUR, r.hourDays).putInt(KEY_THREE, r.threeHourDays).apply()
 }
+
+/**
+ * #810 (owner 30.11.2026): connection diagnostics in `events` (attempts, reconnects, sessions, sync steps) are kept for a
+ * configurable time, default 7 days. Only these kinds are removed – readings, band activities and legacy records never.
+ */
+object DiagnosticEventRetention {
+    private const val KEY_DAYS = "diagnostic_event_days"
+    val CHOICES = listOf(7, 14, 30, 0)
+    val KINDS = listOf("attempt_start", "attempt", "reconnect_scheduled", "session_start", "session_end", "sync_step")
+    private fun prefs(context: Context) = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
+    fun days(context: Context) = prefs(context).getInt(KEY_DAYS, 7)
+    fun save(context: Context, days: Int) = prefs(context).edit().putInt(KEY_DAYS, days).apply()
+
+    /** Deletes diagnostic events received before now − [days] (0 = keep all). Returns the number of removed rows. */
+    fun apply(db: android.database.sqlite.SQLiteDatabase, days: Int, nowMs: Long): Int {
+        if (days <= 0) return 0
+        // received_at_utc is stored as ISO-8601 UTC (Instant.toString form); a lexical compare is exact to the second
+        val cutoff = java.time.Instant.ofEpochMilli(nowMs - days * 86_400_000L).toString()
+        return db.delete("events", "kind IN (${KINDS.joinToString(",") { "?" }}) AND received_at_utc < ?", (KINDS + cutoff).toTypedArray())
+    }
+}
