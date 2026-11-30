@@ -81,4 +81,16 @@ class WeekSummaryTest {
         assertEquals(1, row.validDays)
         assertFalse(WeekSummary.UNAVAILABLE.contains("Kalorien"))
     }
+    @Test fun dailySeriesRetainsSevenCalendarDaysAndExplicitZero() {
+        val series = WeekSummary.dailySeries(
+            mapOf(d(7) to 0.0, d(5) to 15.0, d(3) to Double.NaN, today to 900.0, d(8) to 900.0), today)
+        assertEquals(7, series.size)
+        assertEquals(d(7), series.first().first)
+        assertEquals(0.0, series.first().second!!, 0.0)
+        assertNull(series[1].second)
+        assertEquals(15.0, series[2].second!!, 0.0)
+        assertNull(series[4].second)
+        assertEquals(d(1), series.last().first)
+    }
+
 }

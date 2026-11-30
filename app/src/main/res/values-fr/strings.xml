@@ -1426,4 +1426,6 @@
     <string name="wear_battery_charging">, en charge</string>
     <string name="hv_compacted_note">Avant le %1$s, le graphique affiche des moyennes (heure, 3 heures ou jour) : les valeurs individuelles ont été compactées.</string>
     <string name="diag_events_keep">Conserver le journal de connexion</string>
+    <string name="week_daily_active_kcal">Calories actives · valeurs quotidiennes</string>
+    <string name="week_daily_stress">Stress · valeurs quotidiennes</string>
 </resources>

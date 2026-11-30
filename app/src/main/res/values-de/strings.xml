@@ -1415,4 +1415,6 @@
     <string name="wear_battery_charging">, wird geladen</string>
     <string name="hv_compacted_note">Vor dem %1$s zeigt das Diagramm Mittelwerte (Stunde, 3 Stunden oder Tag) – die Einzelwerte dort wurden verdichtet.</string>
     <string name="diag_events_keep">Verbindungsprotokoll behalten</string>
+    <string name="week_daily_active_kcal">Aktive Kalorien · Tageswerte</string>
+    <string name="week_daily_stress">Stress · Tageswerte</string>
 </resources>

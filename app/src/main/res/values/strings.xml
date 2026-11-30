@@ -1415,4 +1415,6 @@
     <string name="wear_battery_charging">, charging</string>
     <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
     <string name="diag_events_keep">Keep connection log</string>
+    <string name="week_daily_active_kcal">Active calories · daily values</string>
+    <string name="week_daily_stress">Stress · daily values</string>
 </resources>

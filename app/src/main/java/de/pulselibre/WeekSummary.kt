@@ -65,6 +65,18 @@ internal object WeekSummary {
         MonitoringDailyTotals.totals(samples, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
             .filterValues { it.monotonic }.mapValues { it.value.total }
 
+    /**
+     * Seven complete local days in chronological order. A null value means missing data;
+     * a recorded zero is valid and must never be treated as a gap.
+     * The caller may render these points with the shared ChartFrame (#816).
+     */
+    fun dailySeries(values: Map<LocalDate, Double>, today: LocalDate): List<Pair<LocalDate, Double?>> =
+        (DAYS downTo 1).map { offset ->
+            val day = today.minusDays(offset.toLong())
+            val value = values[day]?.takeIf { it.isFinite() && it >= 0.0 }
+            day to value
+        }
+
     /** Per local day mean of band stress points (time ms, value); only 1–100. */
     fun dailyMean(points: List<Pair<Long, Double>>, zone: java.time.ZoneId): Map<LocalDate, Double> =
         points.filter { it.second in 1.0..100.0 }
