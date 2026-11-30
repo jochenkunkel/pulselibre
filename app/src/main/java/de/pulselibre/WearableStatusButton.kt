@@ -84,21 +84,9 @@ internal class WearableStatusButton(context: Context) : View(context) {
         val s = height / 48f
         canvas.save()
         canvas.scale(s, s)
-        val colors = (if (dark) DARK_COLORS else COLORS).getValue(state)
+        // Three independent header actions: no shared capsule, border, divider or band outline.
+        // The transparent 48 dp touch zones remain unchanged in WearableStatusControl.
         paint.style = Paint.Style.FILL
-        paint.color = colors.background
-        rect.set(0f, 0f, designWidth, 48f); canvas.drawRoundRect(rect, 24f, 24f, paint)
-        if (dark) {
-            // Thin outline in the state colour keeps the pill readable against the dark header.
-            stroke(colors.status, 1.2f); paint.alpha = 150
-            rect.set(0.6f, 0.6f, designWidth - 0.6f, 47.4f); canvas.drawRoundRect(rect, 23.4f, 23.4f, paint)
-            paint.alpha = 255
-        }
-        stroke(ink, 2.6f)
-        if (!compact) {
-            rect.set(13f, 9f, 30f, 39f); canvas.drawRoundRect(rect, 7f, 7f, paint)
-            stroke(ink, 1.5f); canvas.drawLine(18f, 13f, 25f, 13f, paint); canvas.drawLine(18f, 35f, 25f, 35f, paint)
-        }
         canvas.save(); canvas.translate(statusDx, 0f)
         // Material-Style C: state-coloured circular badge with a crisp white pictogram.
         // Keep the 48 dp touch zones, battery value, accessibility labels and state semantics unchanged.
@@ -180,7 +168,6 @@ internal class WearableStatusButton(context: Context) : View(context) {
             percent?.let { canvas.drawText("$it%", 70f, 28.5f, innerText) } // unknown level: bolt only, no made-up number
         } else canvas.drawText(percent?.let { "$it%" } ?: "–", 75f, 28.5f, innerText)
         canvas.restore()
-        stroke(divider, 1.5f); canvas.drawLine(dividerX, 12f, dividerX, 36f, paint)
         drawGear(canvas, gearX, 24f)
         canvas.restore()
     }

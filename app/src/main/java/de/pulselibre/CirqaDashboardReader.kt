@@ -15,7 +15,8 @@ class CirqaDashboardReader(private val context: Context) {
         val metrics: List<DashboardMetric>,
         val samples: Int,
         val bytes: Long,
-        val activity: StepActivityEstimate
+        val activity: StepActivityEstimate,
+        val bodyBattery: Int? = null
     )
 
     fun read(now: Instant = Instant.now(), includeTotals: Boolean = true): Summary {
@@ -81,6 +82,8 @@ class CirqaDashboardReader(private val context: Context) {
             DashboardMetric("Ground Rules", "Quellen & Grenzen", "Keine Diagnosen; keine geschätzten Werte; kein RR→RMSSD ohne Zeitreihe")
         )
         val activity = estimateStepActivity(stepObservations, now, zone, settings)
-        return Summary(result, totals.first, totals.second, activity)
+        val bodyBattery = latest[DashboardMeasurement.BODY_BATTERY.service]?.second
+            ?.let(DashboardMeasurement.BODY_BATTERY::value)?.toInt()
+        return Summary(result, totals.first, totals.second, activity, bodyBattery)
     }
 }
