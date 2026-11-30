@@ -27,7 +27,7 @@ internal object WeekSummary {
         val days: Int get() = DAYS
     }
 
-    /** Sources that are not backed by validated daily values yet (see GARMIN_CONNECT_BENCHMARK_261). */
+    /** Sources that are not backed by validated daily values yet. */
     const val UNAVAILABLE = "Ohne Tageswerte (noch keine geprüften Tagesreihen; Gerätewerte erscheinen nur live): Schlafdauer, Intensitätsminuten."
     const val STRESS_LABEL = "Ø Stress (Band, Geräteskala)"
     const val ACTIVE_KCAL_LABEL = "Ø aktive Kalorien pro Tag (Band)"

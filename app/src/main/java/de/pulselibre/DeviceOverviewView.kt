@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -39,29 +38,11 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         render()
     }
 
-    /** A card whose content folds in and out; the state is kept across restarts. Returns the content container. */
-    private fun foldCard(key: String, title: String, openByDefault: Boolean, parent: LinearLayout = details, inner: Boolean = false): LinearLayout {
-        // #812: flat device tab – no card backgrounds, only a thin divider above each section
-        val box = LinearLayout(context).apply { orientation = VERTICAL }
-        if (!inner) box.addView(View(context).apply { setBackgroundColor(palette.track) }, LayoutParams(-1, dp(1)))
-        val body = LinearLayout(context).apply { orientation = VERTICAL }
-        val open = foldPrefs.getBoolean(key, openByDefault)
-        val head = label((if (open) "−  " else "+  ") + title, if (inner) 13f else 16f, if (inner) palette.accent else palette.ink, true).apply {
-            minHeight = dp(48); gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; tag = "device_fold_$key"
-            contentDescription = title
-            androidx.core.view.ViewCompat.setStateDescription(this, context.getString(if (open) R.string.dev_group_open else R.string.dev_group_closed))
-        }
-        body.visibility = if (open) VISIBLE else GONE
-        head.setOnClickListener {
-            val nowOpen = body.visibility != VISIBLE
-            body.visibility = if (nowOpen) VISIBLE else GONE
-            head.text = (if (nowOpen) "−  " else "+  ") + title
-            androidx.core.view.ViewCompat.setStateDescription(head, context.getString(if (nowOpen) R.string.dev_group_open else R.string.dev_group_closed))
-            foldPrefs.edit().putBoolean(key, nowOpen).apply()
-        }
-        box.addView(head); box.addView(body)
-        parent.addView(box, LayoutParams(-1, -2).apply { if (inner) topMargin = dp(8) })
-        return body
+    /** A sub-group tile (owner 30.11.: styling in [FoldTiles]); state kept across restarts. Returns the content container. */
+    private fun foldCard(key: String, title: String, openByDefault: Boolean, parent: LinearLayout = details): LinearLayout {
+        val tile = FoldTiles.create(context, key, title, openByDefault, FoldTiles.Level.SUB, "device_fold_$key", foldPrefs)
+        parent.addView(tile.root, FoldTiles.params(context, FoldTiles.Level.SUB))
+        return tile.body
     }
 
     /** Stored band battery (#159); null keeps the honest "not available" state. */
@@ -244,7 +225,7 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         val covered = DeviceInfoRows.coveredByFixedRows(metadata, strings)
         val extras = metadata.filterNot { it.fieldKey in DeviceMetadataFields.PROMINENT || it.fieldKey == DeviceMetadataFields.BATTERY_LEVEL || covered(it) }
         // owner 29.11.: everything after name/serial is additional data – its own fold inside the band information
-        val more = if (extras.isEmpty()) meta else foldCard("dev_meta_more", context.getString(R.string.dev_meta_more, extras.size), false, meta, inner = true)
+        val more = if (extras.isEmpty()) meta else foldCard("dev_meta_more", context.getString(R.string.dev_meta_more, extras.size), false, meta)
         if (metadata.any { DeviceInfoRows.gdiTextNumber(it.fieldKey) != null })
             more.addView(label(context.getString(R.string.dev_meta_gdi_note), 11f, palette.muted).apply { tag = "device_gdi_note" },
                 LayoutParams(-1, -2).apply { topMargin = dp(10) })

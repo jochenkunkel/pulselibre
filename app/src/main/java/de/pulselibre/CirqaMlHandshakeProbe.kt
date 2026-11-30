@@ -70,7 +70,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
 
     /**
      * User-confirmed end of the running band activity while recording: re-subscribe for a fresh state, then the same
-     * stop/save commands as Connect (CirqaActivityStatus.nextEndCommand). False if the channel is not ready.
+     * stop/save sequence (CirqaActivityStatus.nextEndCommand). False if the channel is not ready.
      */
     fun requestEndActivity(): Boolean {
         val g = gatt ?: return false
@@ -1062,7 +1062,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         mlrConfigureResponseSeen = false
         mlrTransferActive = false
         val transfer = syncTransferHandle
-        // Connect's MLRTransportPipe configure frame:
+        // MLR configure frame:
         // [routing=handle, response-kind=0, general-status=0, transferHandle=u32LE].
         queueAck(g, byteArrayOf(
             handle.toByte(), 0, 0,
@@ -1109,8 +1109,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncPullRequestsQueued++
         syncPullDiag = (syncPullDiag + "|pull#$requestId:size=${item.dataSize}")
             .take(1000)
-        // Connect capture #637 includes PullItem field 5=15. The assembler
-        // accepts both raw and zlib data; this only requests the observed window.
+        // The optional compression-window field is included only when requested.
+        // The assembler accepts both raw and zlib data.
         queueAck(
             g,
             CirqaFileAccessPullRequest.mlValue(
@@ -1492,11 +1492,11 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
 
     /**
      * #637: the band announces new daily-history files (FIT 32/44/49, …) itself with a device 5043 FileAccess 12 while a
-     * session is open. Garmin Connect ACKs every device 5043 chunk at GFDI level and pulls such an item at once; files it
-     * has pulled and flagged disappear from the band. PulsLibre ACKs the chunk the same way and queues the announced
-     * item for the same read-only pull. It never sets flags, archives or deletes anything.
+     * session is open. PulsLibre ACKs each device 5043 chunk at GFDI level and
+     * queues the announced item for a read-only pull. It never sets flags,
+     * archives or deletes anything.
      */
-    /** #737: record the band's activity state; with the user's confirmation end the activity like Connect (stop, then save). */
+    /** Record the band's activity state; with user confirmation end it by stopping, then saving. */
     private fun onActivityState(g: BluetoothGatt, code: Int) {
         syncActivityState = code
         // owner test 29.11.: report each state at once – the UI no longer waits up to 2 min for the end of the download
@@ -1544,7 +1544,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             CirqaFileAccessItemListParser.redactedSummary(listOf(item), syncGdxmlStrings)).take(1800)
         serial.post { mark("Band meldet neue Datei; read-only Abruf eingeplant") }
         // Only start a pull when nothing is in flight; otherwise the queue continues after the current transfer.
-        // Before the FIRST item-list page arrived the push is only queued: in Connect's order the band pushes right after
+        // Before the FIRST item-list page arrives, the push is only queued: the band can push right after
         // Smart 47.4, while the list request is still outstanding. Pulling now would let an empty queue ask for the next
         // list page before the first one was processed; appendSyncItemListPage starts the queue instead.
         if (idle && syncListPageCount > 0 && !syncContinuationRequest.isOutstanding()) sendNextSyncFile(g)
@@ -1734,7 +1734,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 // comparison silently drops flagged MLR transfers.
                 val mlrDataHandle = GarminMlOffline.inspectDataHandle(bytes)
                 if (mlrDataHandle != null && mlrDataHandle == mlrHandle && syncRequestMode) {
-                    // Connect's MLRTransportPipe consumes the first MLR callback
+                    // The first MLR callback is a configure response
                     // as [response-kind, general-status, configure-status], not
                     // as file data. Never append this control response to the file.
                     val payload = payloadAfterHandle(bytes)
@@ -1819,7 +1819,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         val pbAcks = d.drainProtobufAcks()
                         val handle = historyHandle
                         if (handle == null) { finish("Directory-Body: Handle fehlt.", g); return }
-                        // Connect acknowledges every 5043 transport chunk with a 5000 ACK
+                        // A 5000 ACK acknowledges each 5043 transport chunk
                         // (responseTo=5043). This is a transport ACK only, not a 5044 answer
                         // and not a device mutation. Explicitly released for this bounded run.
                         for ((requestId, offset) in pbAcks) {
@@ -2282,7 +2282,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         return true
     }
 
-    /** One Connect-style 5043 sync_request after a fresh bootstrap. */
+    /** One 5043 sync_request after a fresh bootstrap. */
     @SuppressLint("MissingPermission")
     fun startSyncRequestTest(
         userConfirmed: Boolean,
@@ -2680,8 +2680,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 continue
             }
             if (syncRequestMode) {
-                // Connect's ProtobufHandler ACKs incoming 5044 chunks exactly like
-                // 5043 chunks. Without this the device retries three times and stops.
+                // ACK incoming 5044 chunks like 5043 chunks to avoid device retries.
                 val handle = historyHandle
                 val body = frame.copyOfRange(4, frame.size - 2)
                 if (handle != null && body.size >= 14) {
@@ -2741,7 +2740,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     }
                     if (syncResponse && !syncAccepted) {
                         syncTiming.stop("bootstrap", CirqaSyncTiming.Stage.BOOTSTRAP)
-                        // Connect keeps the connection open after sync_response: the device
+                        // Keep the connection open after sync_response: the device
                         // begins delivering buffered files only afterwards.
                         syncAccepted = true
                         serial.post { mark("sync_response verifiziert; warte auf Item-Liste") }
@@ -2811,8 +2810,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         } else if (!mlrRegisterSent) {
                             mlrRegisterSent = true
                             syncMlrRegistrationPending = true
-                            // Connect registers one of its MLR services (0x2018) to
-                            // receive the raw transfer bytes for each transfer pipe.
+                            // Register MLR service 0x2018 to receive raw transfer
+                            // bytes for each transfer pipe.
                             queueAck(g, GarminMlHandshake.registerRequest(MLR_SERVICE_ID))
                             serial.post { mark("MLR-Service 0x2018 angefordert") }
                         } else {
@@ -2854,24 +2853,24 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         }
                         if (syncStopBeforePullMode) return
                     }
-                    // Connect requests the pending file list only AFTER sync_response.
+                    // Request the pending file list only AFTER sync_response.
                     val handle = historyHandle
                     if (handle != null && !syncItemListSent) {
                         if (!syncMonitoringFlushSent) {
-                            // #637: like Connect, ask the band to close its current monitoring data into a file
-                            // first; a resulting FileAccess 12 push is pulled by handleDeviceFileAccessPush.
+                            // Ask the band to close current monitoring data into a file
+                            // first; pull any resulting FileAccess 12 announcement.
                             syncMonitoringFlushSent = true
                             val flushId = syncNextRequestId
                             syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
                             queueAck(g, CirqaMonitoringFlushRequest.mlValue(handle, flushId))
                             serial.post { mark("Monitoring-Abschluss (Smart 47.3) wie Connect angefragt") }
-                            // #532: Connect asks for the battery inside the established session (Smart 8.2); outside
-                            // of it the band never answered the metadata probe.
+                            // Request battery status inside the established session
+                            // (Smart 8.2); the out-of-session probe did not answer.
                             val batteryId = syncNextRequestId
                             syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
                             queueAck(g, byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(
                                 CirqaFileAccessListRequest.gfdiFrame(batteryId, GarminDeviceStatusProtobuf.batteryStatusRequest())))
-                            // #737: subscribe to the activity status exactly like Connect (read-only, no stop/save).
+                            // Subscribe to activity status (read-only; no stop/save).
                             val activityId = syncNextRequestId
                             syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
                             queueAck(g, CirqaActivityStatus.mlValue(handle, activityId))

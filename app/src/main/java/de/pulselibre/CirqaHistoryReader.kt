@@ -69,8 +69,13 @@ internal object HistoryDataCache {
                 val compacted = ObservationRollups.forDisplay(db.readableDatabase, start.toEpochMilli(), windowEnd.toEpochMilli())
                     .filter { it.metric in HistoryMetricCatalog.ALL_METRICS && ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
                     .map { Triple(it.metric, (it.startMs + it.endMs) / 2, it.mean) }
-                compactedBefore = ObservationRollups.rawCutoff(db.readableDatabase).takeIf { it > start.toEpochMilli() }?.let { Instant.ofEpochMilli(it) }
-                series = HistoryMetricCatalog.group((compacted + unified.seriesRows(HistoryMetricCatalog.ALL_METRICS, start.toEpochMilli(), windowEnd.toEpochMilli()))
+                // #810 L2: thinned live readings (pulse, SpO₂ …) likewise from the live rollups
+                val compactedLive = LiveRollups.forDisplay(db.readableDatabase, start.toEpochMilli(), windowEnd.toEpochMilli())
+                    .filter { it.metric in HistoryMetricCatalog.ALL_METRICS && LiveRollups.KINDS[it.metric] == LiveRollups.Kind.GAUGE }
+                    .map { Triple(it.metric, (it.startMs + it.endMs) / 2, it.mean) }
+                compactedBefore = maxOf(ObservationRollups.rawCutoff(db.readableDatabase), LiveRollups.liveCutoff(db.readableDatabase))
+                    .takeIf { it > start.toEpochMilli() }?.let { Instant.ofEpochMilli(it) }
+                series = HistoryMetricCatalog.group((compacted + compactedLive + unified.seriesRows(HistoryMetricCatalog.ALL_METRICS, start.toEpochMilli(), windowEnd.toEpochMilli()))
                     .sortedBy { it.second })
                 val offset = java.time.ZoneId.systemDefault().rules.getOffset(windowEnd).totalSeconds * 1000L
                 unified.dailySummary(start.toEpochMilli(), windowEnd.toEpochMilli(), offset)

@@ -1287,7 +1287,7 @@
     <string name="dev_stats_title">Reception and storage</string>
     <string name="dev_meta_more">More band values (%1$d)</string>
     <string name="rollup_heading">Long-term compaction</string>
-    <string name="rollup_info">Older values are kept as summaries (per hour, per 3 hours, per day: minimum, maximum, mean, count) instead of every single value. Activities (track, pace, height) and sleep stages always stay complete. Day summaries are never removed. Removed single values cannot be restored (only from the FIT originals while they are kept).</string>
+    <string name="rollup_info">Older values are kept as summaries (per hour, per 3 hours, per day: minimum, maximum, mean, count) instead of every single value. Activities (track, pace, height) and sleep stages always stay complete. Day summaries are never removed. Removed single values cannot be restored (only from the FIT originals while they are kept). This also applies to live values received over Bluetooth; beat-to-beat intervals are kept as HRV (RMSSD/SDNN every 5 minutes). Removed live values cannot be restored.</string>
     <string name="rollup_unlimited">Without limit</string>
     <string name="rollup_raw">Keep single values</string>
     <string name="rollup_hour">Keep hourly values</string>
@@ -1414,6 +1414,7 @@
     </plurals>
     <string name="wear_battery_charging">, charging</string>
     <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
-    <string name="week_daily_active_kcal">Aktive Kalorien · Tageswerte</string>
-    <string name="week_daily_stress">Stress · Tageswerte</string>
+    <string name="diag_events_keep">Keep connection log</string>
+    <string name="week_daily_active_kcal">Active calories · daily values</string>
+    <string name="week_daily_stress">Stress · daily values</string>
 </resources>

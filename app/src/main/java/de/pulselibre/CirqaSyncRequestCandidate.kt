@@ -3,12 +3,10 @@ package de.pulselibre
 /**
  * OFFLINE candidate — not sent automatically, requires explicit approval.
  *
- * Connect 5.31 `SyncMessageManager.syncNow()` sends
- * `Smart{ core_service{ sync_request{ use_this_connection=false } } }` through
- * the GFDI protobuf messenger (5043) and waits for `sync_response` before file
- * transfer starts. Binary evidence: GDICoreExtension `core_service` = field 13,
- * CoreService `sync_request` = field 1; proto3 omits the default-false bool,
- * so the nested SyncRequest message is empty on the wire.
+ * Candidate payload: `Smart{ core_service{ sync_request{ use_this_connection=false } } }`
+ * through the GFDI protobuf messenger (5043). File transfer is gated on
+ * `sync_response`; proto3 omits the default-false bool, so the nested request
+ * message is empty on the wire.
  *
  * CAUTION: a sync request may make the device start uploading buffered data and
  * may trigger device-side disposition (e.g. archiving after a successful

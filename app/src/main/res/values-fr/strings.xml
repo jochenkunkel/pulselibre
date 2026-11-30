@@ -1295,7 +1295,7 @@
     <string name="dev_stats_title">Réception et stockage</string>
     <string name="dev_meta_more">Autres valeurs du bracelet (%1$d)</string>
     <string name="rollup_heading">Compactage à long terme</string>
-    <string name="rollup_info">Les valeurs anciennes sont conservées sous forme de résumés (par heure, par 3 heures, par jour) au lieu de chaque valeur. Les activités et phases de sommeil restent complètes. Les valeurs journalières ne sont jamais supprimées. Les valeurs supprimées ne peuvent pas être restaurées.</string>
+    <string name="rollup_info">Les valeurs anciennes sont conservées sous forme de résumés (par heure, par 3 heures, par jour) au lieu de chaque valeur. Les activités et phases de sommeil restent complètes. Les valeurs journalières ne sont jamais supprimées. Les valeurs supprimées ne peuvent pas être restaurées. Cela s\'applique aussi aux valeurs reçues en direct par Bluetooth ; des intervalles battement à battement, la VFC est conservée (RMSSD/SDNN toutes les 5 minutes). Les valeurs en direct supprimées ne peuvent pas être restaurées.</string>
     <string name="rollup_unlimited">Sans limite</string>
     <string name="rollup_raw">Conserver les valeurs individuelles</string>
     <string name="rollup_hour">Conserver les valeurs horaires</string>
@@ -1425,6 +1425,7 @@
     </plurals>
     <string name="wear_battery_charging">, en charge</string>
     <string name="hv_compacted_note">Avant le %1$s, le graphique affiche des moyennes (heure, 3 heures ou jour) : les valeurs individuelles ont été compactées.</string>
+    <string name="diag_events_keep">Conserver le journal de connexion</string>
     <string name="week_daily_active_kcal">Calories actives · valeurs quotidiennes</string>
     <string name="week_daily_stress">Stress · valeurs quotidiennes</string>
 </resources>

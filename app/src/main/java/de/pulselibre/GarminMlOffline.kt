@@ -14,11 +14,10 @@ object GarminMlOffline {
     data class CharacteristicPair(val rx: String, val tx: String)
 
     /**
-     * Garmin Connect 5.31 scans ML data characteristics 0x2810..0x2819.
-     * Its GATT transport uses the corresponding 0x2820..0x2829 characteristic
-     * for writes when present, and falls back to the same characteristic when
-     * that counterpart is absent. This is APK-derived behavior, not a CIRQA
-     * capture or proof that every device exposes every candidate.
+     * ML data characteristics use the 0x2810..0x2819 range. A corresponding
+     * 0x2820..0x2829 characteristic may be used for writes when present, with
+     * fallback to the same characteristic when absent. Device support is not
+     * implied by these candidates.
      */
     fun characteristicPairCandidates(uuids: Collection<String>): List<CharacteristicPair> {
         val normalized = uuids.map { it.lowercase() }.toSet()
@@ -30,7 +29,7 @@ object GarminMlOffline {
         }
     }
 
-    /** Returns the first Connect-compatible candidate, if any was discovered. */
+    /** Returns the first matching candidate, if any was discovered. */
     fun findCharacteristicPair(uuids: Collection<String>): CharacteristicPair? =
         characteristicPairCandidates(uuids).firstOrNull()
 

@@ -3,10 +3,9 @@ package de.pulselibre
 /**
  * OFFLINE candidate — not sent automatically, requires explicit approval.
  *
- * Connect 5.31 (`com.garmin.device.filetransfer.b.i`) wraps
- * `GDIFileAccess.Service.item_list_request` (field 9) into
- * `GDISmartProto.Smart.file_access_service` (field 43) and sends it through the
- * protobuf messenger (GFDI 5043), NOT through the compact transport.
+ * The item-list request uses `GDIFileAccess.Service.item_list_request`
+ * (field 9), wrapped in `GDISmartProto.Smart.file_access_service` (field 43)
+ * and carried by the protobuf messenger (GFDI 5043), not compact transport.
  *
  * This is a read-only item list request: no archive, flags, delete or reset.
  */
@@ -15,14 +14,14 @@ object CirqaFileAccessListRequest {
     const val ITEM_LIST_SUCCESS_STATUS = 0L
 
     /**
-     * Connect's listing loop continues only while a response has session_id.
-     * next_transaction_id is returned as transaction context for a later
+     * Listing continues only while a response has session_id.
+     * next_transaction_id is returned as context for a later
      * listing/sync; it is not the cursor for the current item-list session.
      */
     fun nextPageSessionId(page: CirqaFileAccessItemListParser.ItemListPage): Long? =
         page.sessionId
 
-    /** Connect FileAccess ItemListRequest fields: session_id=1, transaction_id=2. */
+    /** FileAccess ItemListRequest fields: session_id=1, transaction_id=2. */
     fun smartRequest(sessionId: Long? = null, transactionId: Long? = null): ByteArray {
         require(sessionId == null || transactionId == null) {
             "Use the active session ID or the next transaction ID, never both"

@@ -3,7 +3,7 @@ package de.pulselibre
 import java.security.MessageDigest
 
 /**
- * Offline-only reader for the Connect/FileAccess item list protobuf.
+ * Offline-only reader for the FileAccess item-list protobuf.
  *
  * Wire path: Smart.file_access_service(43) -> Service.item_list_response(10)
  * -> ItemListResponse.items(4) -> ItemReference{uid(1), data_type(2),
@@ -156,9 +156,9 @@ object CirqaFileAccessItemListParser {
     data class ItemAvailable(val item: Item, val gdxmlStrings: Map<Long, String>)
 
     /**
-     * Device-initiated Smart.file_access_service(43) -> field 12 {1: ItemReference}. In the Garmin Connect capture
-     * (#637) the band sends this for every new monitoring (FIT 32/44), sleep (49) or other file while connected,
-     * and Connect pulls the item right away. Read-only: parsing never triggers flags or deletion.
+     * Device-initiated Smart.file_access_service(43) -> field 12 {1: ItemReference}.
+     * The band may announce a new monitoring (FIT 32/44), sleep (49) or other file
+     * while connected. Read-only: parsing never triggers flags or deletion.
      */
     fun parseItemAvailable(smart: ByteArray): ItemAvailable? {
         val service = fields(smart)?.firstOrNull { it.number == 43 && it.wire == 2 }?.bytes ?: return null
