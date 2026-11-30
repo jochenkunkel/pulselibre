@@ -11,7 +11,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 
 /**
- * Owner 30.11.2026: the device tab is built from foldable tiles – one tile per group, a nested tile per sub-group.
+ * Shared foldable tiles – one tile per group, a nested tile per sub-group.
  * All look and behaviour lives here (no per-call formatting): background, corner radius, padding, heading size,
  * "+"/"−" marker, 48 dp touch target, TalkBack state and the persisted open/closed state.
  */
@@ -39,8 +39,10 @@ internal object FoldTiles {
      * Creates a tile; the caller adds [Tile.root] to its parent (with [params]) and its content to [Tile.body].
      * [tag] names the header ("<tag>") and the body ("<tag>_body") for tests and accessibility tools.
      */
-    fun create(context: Context, key: String, title: String, openByDefault: Boolean, level: Level, tag: String,
-               prefs: SharedPreferences = prefs(context)): Tile {
+    fun create(context: Context, key: String, title: CharSequence, openByDefault: Boolean, level: Level, tag: String,
+               prefs: SharedPreferences = prefs(context),
+               headerLayout: (TextView) -> View = { it },
+               onToggle: (LinearLayout, Boolean) -> Unit = { _, _ -> }): Tile {
         val palette = AppPalette.of(context)
         val open = prefs.getBoolean(key, openByDefault)
         val body = LinearLayout(context).apply {
@@ -53,7 +55,7 @@ internal object FoldTiles {
             isClickable = true; isFocusable = true; this.tag = tag; contentDescription = title
         }
         fun show(nowOpen: Boolean) {
-            header.text = (if (nowOpen) "−  " else "+  ") + title
+            header.text = android.text.TextUtils.concat(if (nowOpen) "−  " else "+  ", title)
             ViewCompat.setStateDescription(header, context.getString(if (nowOpen) R.string.dev_group_open else R.string.dev_group_closed))
         }
         show(open)
@@ -62,6 +64,7 @@ internal object FoldTiles {
             body.visibility = if (nowOpen) View.VISIBLE else View.GONE
             show(nowOpen)
             prefs.edit().putBoolean(key, nowOpen).apply()
+            onToggle(body, nowOpen)
         }
         val pad = dp(context, level.padDp)
         val root = LinearLayout(context).apply {
@@ -72,7 +75,7 @@ internal object FoldTiles {
                 cornerRadius = dp(context, level.cornerDp).toFloat()
                 setStroke(dp(context, 1), palette.track)
             }
-            addView(header, LinearLayout.LayoutParams(-1, -2))
+            addView(headerLayout(header), LinearLayout.LayoutParams(-1, -2))
             addView(body, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = pad / 2 })
         }
         return Tile(root, header, body)
