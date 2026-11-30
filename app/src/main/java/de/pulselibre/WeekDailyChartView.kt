@@ -19,14 +19,16 @@ internal class WeekDailyChartView(context: Context) : View(context) {
         android.text.format.DateFormat.getBestDateTimePattern(context.displayLocale(), "dM"), context.displayLocale())
     private var points: List<Pair<LocalDate, Double?>> = emptyList()
     private var selected = -1
+    private var unit = ""
 
     init { tag = "week_daily_chart"; isFocusable = true }
 
-    fun show(values: Map<LocalDate, Double>, today: LocalDate) {
+    fun show(values: Map<LocalDate, Double>, today: LocalDate, valueUnit: String = "") {
+        unit = valueUnit
         points = WeekSummary.dailySeries(values, today)
         selected = -1
         contentDescription = points.joinToString(", ") { (day, value) ->
-            "${day.format(dateFormat)}: ${value?.let { frame.number(it) } ?: context.getString(R.string.tl_no_data)}"
+            "${day.format(dateFormat)}: ${value?.let { frame.number(it) + if (unit.isEmpty()) "" else " $unit" } ?: context.getString(R.string.tl_no_data)}"
         }
         invalidate()
     }
@@ -63,7 +65,7 @@ internal class WeekDailyChartView(context: Context) : View(context) {
             val value = points[selected].second
             frame.crosshair(canvas, plot, x)
             frame.markerLabel(canvas, plot, x, points[selected].first.format(dateFormat) + " · " +
-                (value?.let { frame.number(it) } ?: context.getString(R.string.tl_no_data)))
+                (value?.let { frame.number(it) + if (unit.isEmpty()) "" else " $unit" } ?: context.getString(R.string.tl_no_data)))
         }
     }
 
