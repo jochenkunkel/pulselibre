@@ -12,6 +12,7 @@ import de.pulselibre.AppPalette
 import de.pulselibre.CirqaDatabase
 import de.pulselibre.FoldTiles
 import de.pulselibre.R
+import de.pulselibre.UnifiedMeasurements
 import de.pulselibre.positiontracking.PositionPoint
 import de.pulselibre.positiontracking.PositionTrackStore
 import de.pulselibre.positiontracking.PositionTrackSummary
@@ -58,37 +59,30 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     }
 
     private fun load(): List<Loaded> {
-        val sessions = CirqaDatabase(context).use { db -> readBandSessions(db.readableDatabase) }
+        val sessions = CirqaDatabase(context).use { db ->
+            UnifiedMeasurements(db.writableDatabase).refresh()
+            readBandSessions(db.readableDatabase)
+        }
         PositionTrackStore(context).use { store ->
             val tracks = store.sessions()
             return ActivityCatalog.merge(sessions, tracks, System.currentTimeMillis())
                 .filterNot { ActivityHiddenStore.isHidden(context, it.key) }.map { e ->
                 val pts = e.track?.let { store.points(it.id) }.orEmpty()
                 Loaded(e, pts, ActivityTypeSuggestion.suggest(pts), ActivityProfiles.pace(pts), ActivityProfiles.elevation(pts),
-                    readMetric(e, "bpm", "heart_rate", 30.0, 240.0), readMetric(e, "spo2_percent", "spo2", 50.0, 100.0))
+                    readMetric(e, "bpm", "heart_rate", 30.0, 240.0), readMetric(e, "spo2_percent", "spo2", 1.0, 100.0, oxygen = true))
             }
         }
     }
 
-    /** Read actual time-stamped activity FIT records, not all-day monitoring or session averages. */
-    private fun readMetric(e: ActivityEntry, primary: String, alternate: String, min: Double, max: Double): List<ActivityMultiProfile.Point> {
+    /** Read activity records and, for oxygen only, actual time-stamped SpO₂ samples during the same device's session. */
+    private fun readMetric(e: ActivityEntry, primary: String, alternate: String, min: Double, max: Double, oxygen: Boolean = false): List<ActivityMultiProfile.Point> {
         // A phone-only track must not claim coincident band samples from an unrelated session.
         if (e.band == null) return emptyList()
         val end = e.band.endMs
         if (end <= e.startMs) return emptyList()
         return try {
             CirqaDatabase(context).use { helper ->
-                val rows = mutableListOf<Pair<Long, Double>>()
-                helper.readableDatabase.rawQuery(
-                    """SELECT measured_at_ms, value FROM unified_measurements
-                       WHERE origin = 'band' AND fit_message = 20 AND display_duplicate = 0
-                       AND metric IN (?, ?) AND measured_at_ms >= ? AND measured_at_ms <= ?
-                       ORDER BY measured_at_ms""",
-                    arrayOf(primary, alternate, e.startMs.toString(), end.toString())
-                ).use { cursor ->
-                    while (cursor.moveToNext()) rows += cursor.getLong(0) to cursor.getDouble(1)
-                }
-                ActivityMultiProfile.measurements(rows, e.startMs, end, min, max)
+                readProfileMetric(helper.readableDatabase, e.startMs, end, primary, alternate, min, max, oxygen)
             }
         } catch (_: android.database.sqlite.SQLiteException) { emptyList() }
     }
@@ -292,6 +286,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             if (item.oxygen.isEmpty()) context.getString(R.string.prof_oxygen_label) else null)
         if (missing.isNotEmpty()) body.addView(TextView(context).apply {
             text = context.getString(R.string.prof_missing, missing.joinToString(", "))
+            textSize = 12f; setTextColor(palette.muted)
+        })
+        if (item.oxygen.isNotEmpty()) body.addView(TextView(context).apply {
+            text = context.getString(R.string.prof_oxygen_context)
             textSize = 12f; setTextColor(palette.muted)
         })
     }
@@ -500,6 +498,20 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         if (seconds >= 3600) "%d:%02d h".format(seconds / 3600, seconds % 3600 / 60) else "%d:%02d min".format(seconds / 60, seconds % 60)
 
     companion object {
+        internal fun readProfileMetric(db: android.database.sqlite.SQLiteDatabase, start: Long, end: Long,
+            primary: String, alternate: String, min: Double, max: Double, oxygen: Boolean): List<ActivityMultiProfile.Point> {
+            val rows = mutableListOf<Pair<Long, Double>>()
+            db.rawQuery(
+                """SELECT measured_at_ms, value FROM unified_measurements
+                   WHERE origin = 'band' AND fit_message IN (20, ?) AND display_duplicate = 0
+                   AND metric IN (?, ?) AND measured_at_ms >= ? AND measured_at_ms <= ?
+                   AND device_id = (SELECT CASE WHEN COUNT(DISTINCT device_id) = 1 THEN MIN(device_id) END
+                       FROM observations WHERE metric = 'activity_duration' AND measured_at_ms = ?)
+                   ORDER BY measured_at_ms""",
+                arrayOf(if (oxygen) "269" else "20", primary, alternate, start.toString(), end.toString(), start.toString())
+            ).use { cursor -> while (cursor.moveToNext()) rows += cursor.getLong(0) to cursor.getDouble(1) }
+            return ActivityMultiProfile.measurements(rows, start, end, min, max)
+        }
         /** FIT session values are stored with the session start as measured_at; one row per start time. */
         fun readBandSessions(db: android.database.sqlite.SQLiteDatabase): List<BandSession> {
             val byStart = LinkedHashMap<Long, MutableMap<String, Double>>()

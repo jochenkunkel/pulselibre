@@ -1426,5 +1426,6 @@
     <string name="prof_speed_label">Speed</string>
     <string name="prof_heart_label">Heart rate</string>
     <string name="prof_oxygen_label">SpO₂</string>
+    <string name="prof_oxygen_context">SpO₂: band measurements within the activity period; sensor quality unverified.</string>
     <string name="prof_missing">No readings for: %1$s</string>
 </resources>

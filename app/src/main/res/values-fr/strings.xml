@@ -1437,5 +1437,6 @@
     <string name="prof_speed_label">Vitesse</string>
     <string name="prof_heart_label">Fréquence cardiaque</string>
     <string name="prof_oxygen_label">SpO₂</string>
+    <string name="prof_oxygen_context">SpO₂ : mesures du bracelet pendant l’activité ; qualité du capteur non validée.</string>
     <string name="prof_missing">Aucune mesure pour : %1$s</string>
 </resources>
