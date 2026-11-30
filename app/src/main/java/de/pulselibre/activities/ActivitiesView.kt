@@ -261,17 +261,6 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         maximumFractionDigits = 1
     }.format(kmh) + " km/h"
 
-    private fun addPaceSection(details: LinearLayout, key: String, p: ActivityProfiles.Pace) = section(details, "activity_pace_$key", context.getString(R.string.prof_pace)) { body ->
-        val stats = mutableListOf(context.getString(R.string.prof_avg_pace) to speedText(p.averageSpeedKmh),
-            context.getString(R.string.prof_moving) to duration(p.movingS), context.getString(R.string.prof_elapsed) to duration(p.elapsedS))
-        statRow(body, stats, 3)
-        p.bestSpeedKmh?.let { statRow(body, listOf(context.getString(R.string.prof_best_pace) to speedText(it)), 3) }
-        body.addView(ProfileChartView(context, p.speedSamples(), paceColor, zeroBased = true,
-            yLabel = ::speedText, xLabel = { "${it.toInt()} min" },
-            marker = { s -> if (s.stopped) context.getString(R.string.prof_pace_stopped, s.x.toInt()) else context.getString(R.string.prof_pace_marker, s.x.toInt(), speedText(s.y), s.extra) },
-            description = context.getString(R.string.prof_pace_cd, speedText(p.averageSpeedKmh))), LayoutParams(-1, -2).apply { topMargin = dp(8) })
-    }
-
     private fun addMultiSection(details: LinearLayout, item: Loaded) = section(details,
         "activity_pace_${item.entry.key}", context.getString(R.string.prof_pace)) { body ->
         val series = mutableListOf<ActivityMultiProfile.Series>()
@@ -317,7 +306,6 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     private val routePreviewColor get() = if (palette.dark) 0xFFBB86FC.toInt() else 0xFF7C3AED.toInt()
     private val iconTint get() = if (palette.dark) 0xFF65F5AC.toInt() else palette.accent
-    private val paceColor get() = if (palette.dark) 0xFFFFA040.toInt() else 0xFFE67300.toInt()
     private val elevColor get() = if (palette.dark) 0xFF52DD7A.toInt() else 0xFF1E9E48.toInt()
     private val elevUp get() = if (palette.dark) 0xFFFF6B6B.toInt() else 0xFFC62828.toInt()
     private val elevDown get() = elevColor
