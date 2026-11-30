@@ -14,6 +14,10 @@ import kotlin.math.pow
 internal class ChartFrame(context: Context, private val compact: Boolean = false) {
     private val d = context.resources.displayMetrics.density
     private val palette = AppPalette.of(context)
+    private val axisNumber = java.text.NumberFormat.getNumberInstance(context.displayLocale()).apply {
+        maximumFractionDigits = 6
+        isGroupingUsed = false
+    }
     private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.track; strokeWidth = d }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = palette.muted
@@ -25,6 +29,7 @@ internal class ChartFrame(context: Context, private val compact: Boolean = false
     val bottomMargin = if (compact) 4 * d else label.textSize + 12 * d
 
     fun plot(width: Int, height: Int) = RectF(left, topMargin, width - rightMargin, height - bottomMargin)
+    fun number(value: Double): String = axisNumber.format(value)
 
     fun horizontal(canvas: Canvas, plot: RectF, ticks: List<Double>, y: (Double) -> Float, format: (Double) -> String) {
         if (plot.width() <= 0 || plot.height() <= 0) return
@@ -59,10 +64,10 @@ internal class ChartFrame(context: Context, private val compact: Boolean = false
         grid.color = old
     }
 
-    fun marker(canvas: Canvas, plot: RectF, x: Float, y: Float, value: String, color: Int) {
+    fun marker(canvas: Canvas, plot: RectF, x: Float, y: Float, value: String, markerColor: Int) {
         if (plot.width() <= 0 || plot.height() <= 0 || x !in plot.left..plot.right) return
         crosshair(canvas, plot, x)
-        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = markerColor }
         canvas.drawCircle(x, y, 4 * d, dot)
         markerLabel(canvas, plot, x, value)
     }

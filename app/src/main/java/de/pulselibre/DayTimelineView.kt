@@ -58,7 +58,7 @@ internal class DayTimelineView(
         private set
     var onSelect: (Instant, String) -> Unit = { _, _ -> }
 
-    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription = lanes.joinToString(" · ") { it.title } }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val h = (stripsHeight + topPad + lanes.size * (laneHeight + laneGap) + margin).toInt()
@@ -135,7 +135,7 @@ internal class DayTimelineView(
                 val lo = if (lane.cumulative) 0L else lane.min!!
                 val hi = maxOf(if (lane.cumulative) maxOf(goal ?: 0L, lane.max!!) else lane.max!!, lo + 1)
                 frame.horizontal(canvas, RectF(left, top, width - margin, bottom), ChartFrame.ticks(lo.toDouble(), hi.toDouble(), 1.0),
-                    { value -> bottom - ((value - lo) / (hi - lo) * laneHeight).toFloat() }, { it.toLong().toString() })
+                    { value -> bottom - ((value - lo) / (hi - lo) * laneHeight).toFloat() }, frame::number)
             }
             // Gaps: a light box with 45-degree hatching, clipped to the gap, plus the label "keine Daten"
             // (a gap is readable without colour).
@@ -245,7 +245,9 @@ internal class DayTimelineView(
         val t = day.start.plusMillis((java.time.Duration.between(day.start, day.end).toMillis() * f).toLong())
         selected = t
         invalidate()
-        onSelect(t, valuesAt(t))
+        val description = valuesAt(t)
+        contentDescription = description
+        onSelect(t, description)
     }
 
     private fun fractionAt(px: Float) = viewport.start + fractionAtScreen(px) * viewport.span

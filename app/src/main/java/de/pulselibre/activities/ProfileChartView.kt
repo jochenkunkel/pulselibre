@@ -31,6 +31,7 @@ class ProfileChartView(
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d; this.color = curveColor; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; this.color = (curveColor and 0x00FFFFFF) or 0x33000000 }
     private var touched: ActivityProfiles.Sample? = null
+    private var touchedGap: Double? = null
 
     private val xMin = samples.minOf { it.x }; private val xMax = samples.maxOf { it.x }.let { if (it - xMin < 1e-6) xMin + 1 else it }
     private val yLo: Double; private val yHi: Double
@@ -82,6 +83,10 @@ class ProfileChartView(
             val sx = px(s.x); val sy = py(s.y)
             frame.marker(canvas, plot, sx, sy, marker(s), curveColor)
         }
+        touchedGap?.let { x ->
+            frame.crosshair(canvas, plot, px(x))
+            frame.markerLabel(canvas, plot, px(x), "${xLabel(x)} · ${context.getString(de.pulselibre.R.string.tl_no_data)}")
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -90,7 +95,17 @@ class ProfileChartView(
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 val x = xMin + ChartFrame.fractionAt(e.x, left, right) * (xMax - xMin)
-                touched = samples.minByOrNull { kotlin.math.abs(it.x - x) }; touched?.let { contentDescription = marker(it) }; invalidate(); return true
+                val before = samples.lastOrNull { it.x <= x }
+                val after = samples.firstOrNull { it.x >= x }
+                if (before != null && after != null && before.run != after.run && x > before.x && x < after.x) {
+                    touched = null; touchedGap = x
+                    contentDescription = "${xLabel(x)} · ${context.getString(de.pulselibre.R.string.tl_no_data)}"
+                } else {
+                    touchedGap = null
+                    touched = samples.minByOrNull { kotlin.math.abs(it.x - x) }
+                    touched?.let { contentDescription = marker(it) }
+                }
+                invalidate(); return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { parent?.requestDisallowInterceptTouchEvent(false); if (e.actionMasked == MotionEvent.ACTION_UP) performClick(); return true }
         }
