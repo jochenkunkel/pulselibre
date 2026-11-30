@@ -1426,4 +1426,6 @@
     <string name="wear_battery_charging">, en charge</string>
     <string name="hv_compacted_note">Avant le %1$s, le graphique affiche des moyennes (heure, 3 heures ou jour) : les valeurs individuelles ont été compactées.</string>
     <string name="diag_events_keep">Conserver le journal de connexion</string>
+    <string name="band_release_toggle">Libérer les fichiers récupérés sur le bracelet</string>
+    <string name="band_release_info">Comme Garmin Connect : dès qu\'un fichier du bracelet est enregistré et vérifié dans PulsLibre, il est marqué comme transféré sur le bracelet. Le bracelet peut alors libérer ses fichiers quotidiens et la synchronisation suivante ne récupère que les nouveaux fichiers. Si Garmin Connect fonctionne en parallèle, il ne reçoit plus ces fichiers quotidiens. Les activités restent sur le bracelet.</string>
 </resources>

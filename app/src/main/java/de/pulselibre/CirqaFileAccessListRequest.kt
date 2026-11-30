@@ -7,7 +7,7 @@ package de.pulselibre
  * (field 9), wrapped in `GDISmartProto.Smart.file_access_service` (field 43)
  * and carried by the protobuf messenger (GFDI 5043), not compact transport.
  *
- * This is a read-only item list request: no archive, flags, delete or reset.
+ * The list request itself is read-only; marking files is a separate request ([CirqaFileAccessFlags], #171).
  */
 object CirqaFileAccessListRequest {
     const val MESSAGE_TYPE = 5043
@@ -21,8 +21,11 @@ object CirqaFileAccessListRequest {
     fun nextPageSessionId(page: CirqaFileAccessItemListParser.ItemListPage): Long? =
         page.sessionId
 
-    /** FileAccess ItemListRequest fields: session_id=1, transaction_id=2. */
-    fun smartRequest(sessionId: Long? = null, transactionId: Long? = null): ByteArray {
+    /**
+     * FileAccess ItemListRequest fields: session_id=1, transaction_id=2; #171: exclude_all_flags=4 and get_flags=5 with
+     * PulsLibre's own flag ([CirqaFileAccessFlags]) give the delta (as Connect does). Session pages carry no filter.
+     */
+    fun smartRequest(sessionId: Long? = null, transactionId: Long? = null, excludeFlag: ByteArray? = null): ByteArray {
         require(sessionId == null || transactionId == null) {
             "Use the active session ID or the next transaction ID, never both"
         }
@@ -32,7 +35,7 @@ object CirqaFileAccessListRequest {
             sessionId != null -> varintField(1, sessionId)
             transactionId != null -> varintField(2, transactionId)
             else -> byteArrayOf()
-        }
+        } + (if (excludeFlag != null && sessionId == null) bytesField(4, excludeFlag) + bytesField(5, excludeFlag) else byteArrayOf())
         return bytesField(43, bytesField(9, request))
     }
 
@@ -61,11 +64,12 @@ object CirqaFileAccessListRequest {
         handle: Int,
         requestId: Int,
         sessionId: Long? = null,
-        transactionId: Long? = null
+        transactionId: Long? = null,
+        excludeFlag: ByteArray? = null
     ): ByteArray {
         require(handle in 1..127)
         return byteArrayOf(handle.toByte()) +
-            GarminFileListRequest.cobs(gfdiFrame(requestId, smartRequest(sessionId, transactionId)))
+            GarminFileListRequest.cobs(gfdiFrame(requestId, smartRequest(sessionId, transactionId, excludeFlag)))
     }
 
     /** Build exactly one separate transaction-context request from a prior response. */

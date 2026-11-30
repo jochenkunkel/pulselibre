@@ -1415,4 +1415,6 @@
     <string name="wear_battery_charging">, charging</string>
     <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
     <string name="diag_events_keep">Keep connection log</string>
+    <string name="band_release_toggle">Release downloaded files on the band</string>
+    <string name="band_release_info">Like Garmin Connect: once a file from the band is stored and checked in PulsLibre, it is marked on the band as transferred. The band can then free its daily files, and the next sync only fetches new files. If Garmin Connect runs at the same time, it no longer receives these daily files. Activities stay on the band.</string>
 </resources>
