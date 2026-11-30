@@ -3,7 +3,7 @@ package de.pulselibre
 import org.junit.Assert.*
 import org.junit.Test
 
-/** #637: Smart{47:{3:{1:0}}} exactly as in the Garmin Connect captures; the answer is Smart{47:{4:{…}}}. */
+/** Smart{47:{3:{1:0}}} request payload and Smart{47:{4:{…}}} response shape. */
 class CirqaMonitoringFlushRequestTest {
     @Test fun smartPayloadIsTheCapturedRequest() {
         val outer = CirqaFileAccessItemListParser.fields(CirqaMonitoringFlushRequest.smart())!!

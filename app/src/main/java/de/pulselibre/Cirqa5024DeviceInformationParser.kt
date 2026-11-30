@@ -1,7 +1,7 @@
 package de.pulselibre
 
 /**
- * Offline-only parser for the fixed Garmin Connect 5.31 DeviceInformation
+ * Offline-only parser for the fixed 5024 DeviceInformation
  * layout and three length-prefixed UTF-8 strings. Optional product-specific
  * trailing bytes are not interpreted or accepted as host capabilities.
  */

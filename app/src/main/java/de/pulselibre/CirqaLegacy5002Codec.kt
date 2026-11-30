@@ -1,9 +1,9 @@
 package de.pulselibre
 
 /**
- * Offline-only Garmin Connect 5.31 legacy GFDI 5002 body codec.
- * Evidence: lbb.T=u16LE, lbb.U=u32LE, a60.F=unsigned u32LE.
- * Not proof of CIRQA support. No transport, BLE or send operation.
+ * Offline-only candidate codec for the legacy GFDI 5002 body.
+ * Integer fields use little-endian encoding. CIRQA support is unverified.
+ * No transport, BLE or send operation.
  */
 object CirqaLegacy5002Codec {
     fun request(fileIndex: Int, compressed: Boolean): ByteArray {

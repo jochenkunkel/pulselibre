@@ -9,7 +9,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * Prepared Classic-RFCOMM acceptor for the Connect/SPP file-transfer service.
+ * Prepared Classic-RFCOMM acceptor for the SPP file-transfer service.
  *
  * NOT active: [CirqaRfcommGate.RELEASED_FOR_DEVICE_TEST] is false and no method
  * opens a socket until it is changed together with an explicit user release.

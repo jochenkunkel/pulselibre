@@ -39,7 +39,7 @@ class CirqaLegacy5031ResponseObserver {
             header.responseStatus == null) return Result.UNEXPECTED
         responseStatus = header.responseStatus
         if (header.responseStatus != 0) return Result.NOT_SUPPORTED
-        // GFDI response body: original type (2), status (1), then Connect's
+        // GFDI response body: original type (2), status (1), then the
         // SupportedFileTypes payload (count and entries), followed by CRC (2).
         if (frame.size < 10) return Result.MALFORMED
         val body = frame.copyOfRange(7, frame.size - 2)

@@ -5,12 +5,9 @@ package de.pulselibre
  * follow a repeated separate transaction token only a small, fixed number of
  * times per user sync.
  *
- * The limit is derived from the redacted S10 Garmin Connect HCI (2026-11-22):
- * after one populated page the reference client issued three further
- * `item_list_request`s carrying the unchanged `next_transaction_id`, all of
- * which returned `status=0` with zero items, and then stopped. Reproducing
- * that bounded traversal closes the gap where PulsLibre stopped after a
- * single empty follow-up and could miss items on a later transaction page.
+ * Repeated transaction follow-ups are capped at a small, fixed count per sync.
+ * This bounds empty-page traversal and avoids unbounded requests while still
+ * allowing a later transaction page to contain items.
  *
  * This policy does not imply complete device-history coverage. A pending
  * transaction after the bounded follow-ups remains explicitly incomplete.
@@ -52,7 +49,7 @@ internal class CirqaItemListContinuationPolicy(
     }
 
     companion object {
-        /** Observed reference-client follow-up count on the S10 HCI, not a guess. */
+        /** Maximum transaction follow-ups allowed per sync. */
         const val CONNECT_OBSERVED_TRANSACTION_FOLLOWUPS = 3
     }
 }

@@ -106,10 +106,9 @@ class CirqaItemListContinuationPolicyTest {
     }
 
     /**
-     * Offline replay of the structure observed in the redacted S10 Garmin
-     * Connect HCI (2026-11-22): one populated page followed by three empty
-     * pages that repeat the same next_transaction token. All values below are
-     * synthetic placeholders — the public fixture reproduces only the wire
+     * Offline replay of one populated page followed by three empty pages that
+     * repeat the same next_transaction token. All values below are synthetic
+     * placeholders — the public fixture reproduces only the wire
      * shape, never real tokens, UIDs, sizes, device IDs or health values.
      */
     @Test fun replayObservedConnectPatternStopsIncompleteAtBoundedFollowupLimit() {
@@ -180,7 +179,7 @@ class CirqaItemListContinuationPolicyTest {
                 varintField(3, 4096)
             items += bytesField(4, ref)
         }
-        // Garmin Connect sends status=0 explicitly on the wire (verified in HCI);
+        // status=0 is represented explicitly on the wire;
         // proto3 would otherwise omit the default and the parser fails closed.
         val response = varintField(1, 0) +
             (sessionId?.let { varintField(2, it) } ?: byteArrayOf()) +

@@ -38,7 +38,7 @@ class SyncReportSummaryTest {
         assertTrue(shown.contains("Technische Details (antippen zum Aufklappen):"))
     }
 
-    // #637, S10 26.11.: after a Garmin Connect sync the band only listed activity/workout/device files.
+    // The band offered activity/workout/device files but no daily-history items.
     private val onlyActivity = followupEmpty + "; items=[page=1,status=0,items=29;items=29; " +
         "types=FIT_TYPE_4:20,FIT_TYPE_5:4,FIT_TYPE_1:1,format_3:1,FIT_TYPE_72:1,format_0:1,FIT_TYPE_74:1; sizes=1|page=2,status=0,items=0; types=; sizes=]"
 

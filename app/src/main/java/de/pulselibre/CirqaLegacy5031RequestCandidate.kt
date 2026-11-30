@@ -1,6 +1,6 @@
 package de.pulselibre
 
-/** Offline-only Connect 5.31 request candidate; an empty 5031 body. */
+/** Offline-only request candidate with an empty 5031 body. */
 object CirqaLegacy5031RequestCandidate {
     const val MESSAGE_TYPE = 5031
 

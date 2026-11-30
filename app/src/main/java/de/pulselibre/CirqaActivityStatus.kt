@@ -10,7 +10,7 @@ object CirqaActivityStatus {
 
     enum class State(val code: Int?) { RUNNING(3), STOPPED(1), SAVING(5), READY(4), UNKNOWN(null) }
 
-    /** Smart{30:{1:{1:{1:19}}}} – exact bytes of the Connect subscription. */
+    /** Smart{30:{1:{1:{1:19}}}} – activity-state subscription payload. */
     fun subscribe(): ByteArray = byteArrayOf(0xF2.toByte(), 0x01, 0x06, 0x0A, 0x04, 0x0A, 0x02, 0x08, 0x13)
 
     fun mlValue(handle: Int, requestId: Int): ByteArray {
@@ -36,7 +36,7 @@ object CirqaActivityStatus {
         return CirqaFileAccessItemListParser.fields(service)?.any { it.number == 2 && it.wire == 2 } == true
     }
 
-    /** Smart{56:{17:{2:[command]}}} – Connect's "end activity" command: 2 = stop, 3 = save (reference run 28.11.2026). */
+    /** Smart{56:{17:{2:[command]}}} – end-activity command: 2 = stop, 3 = save. */
     fun command(command: Int): ByteArray {
         require(command == STOP || command == SAVE)
         return byteArrayOf(0xC2.toByte(), 0x03, 0x05, 0x8A.toByte(), 0x01, 0x02, 0x10, command.toByte())

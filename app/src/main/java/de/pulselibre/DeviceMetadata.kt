@@ -53,7 +53,7 @@ internal object DeviceMetadataSources {
 
 /** Pure mapping/validation helpers; no Android or Bluetooth dependencies. */
 internal object DeviceMetadataFormat {
-    /** Garmin GDI RemoteDeviceBatteryStatusBatteryStatus enum names from Connect 5.31s. */
+    /** GDI RemoteDeviceBatteryStatusBatteryStatus enum names. */
     private val GDI_CHARGING = setOf("CHARGING")
     private val GDI_FULL = setOf("FULLY_CHARGED")
 

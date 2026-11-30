@@ -2,8 +2,8 @@ package de.pulselibre
 
 /**
  * #791: activity status inside the continuous recording. The recorder already registers the GFDI service; this channel
- * subscribes once to Smart 30.1 (read-only, the exact Connect bytes) and reads 30.2 (subscribed) and 30.3 (state, sent by
- * the band as 5043) from that service. It ACKs every 5043/5044 chunk like Connect so the band does not retry, and it
+ * subscribes once to Smart 30.1 (read-only) and reads 30.2 (subscribed) and 30.3 (state, sent by
+ * the band as 5043) from that service. It ACKs every 5043/5044 chunk so the band does not retry, and it
  * never sends stop/save or any file command. Pure: no Bluetooth, returns the bytes to write.
  */
 class CirqaLiveActivityChannel(val handle: Int) {
