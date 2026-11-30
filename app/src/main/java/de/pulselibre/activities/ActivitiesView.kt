@@ -268,7 +268,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val series = mutableListOf<ActivityMultiProfile.Series>()
         item.pace?.let { p ->
             val samples = p.speedSamples().map { s ->
-                ActivityMultiProfile.Point(s.x + ((item.points.minOfOrNull { it.timeMs } ?: item.entry.startMs) - item.entry.startMs) / 60_000.0,
+                ActivityMultiProfile.Point(s.x + ((TrackSpeeds.precise(item.points).firstOrNull()?.timeMs ?: item.entry.startMs) - item.entry.startMs) / 60_000.0,
                     if (s.stopped) 0.0 else s.y, s.run)
             }
             series += ActivityMultiProfile.Series(context.getString(R.string.prof_speed_label), "km/h", routePreviewColor, samples)
@@ -283,7 +283,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         if (item.pace == null) series.add(0, ActivityMultiProfile.Series(
             context.getString(R.string.prof_speed_label), "km/h", routePreviewColor, emptyList()))
         val endMinute = ((item.entry.endMs ?: System.currentTimeMillis()) - item.entry.startMs) / 60_000.0
-        body.addView(MultiProfilePanel(context, series, endMinute.coerceAtLeast(0.01), item.entry.key),
+        val chartEnd = maxOf(endMinute, series.flatMap { it.points }.maxOfOrNull { it.minute } ?: 0.0)
+        body.addView(MultiProfilePanel(context, series, chartEnd.coerceAtLeast(0.01), item.entry.key),
             LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val missing = listOfNotNull(
             if (item.pace == null) context.getString(R.string.prof_speed_label) else null,
