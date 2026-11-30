@@ -22,7 +22,9 @@ internal class HistorySyncProgressView(context: Context) : LinearLayout(context)
         orientation = VERTICAL
         val pad = (14 * resources.displayMetrics.density).toInt()
         setPadding(pad, pad, pad, pad)
-        background = GradientDrawable().apply { setColor(palette.card); cornerRadius = 16 * resources.displayMetrics.density }
+        // inner box inside a device tile: same look as a sub-group tile (FoldTiles.Level.SUB)
+        background = GradientDrawable().apply { setColor(palette.tinted); cornerRadius = 14 * resources.displayMetrics.density
+            setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), palette.track) }
         addView(titleView)
         addView(detailView, LayoutParams(-1, -2).apply { topMargin = (4 * resources.displayMetrics.density).toInt() })
         addView(barHolder, LayoutParams(-1, (8 * resources.displayMetrics.density).toInt()).apply { topMargin = (8 * resources.displayMetrics.density).toInt() })

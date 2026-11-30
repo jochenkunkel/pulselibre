@@ -799,8 +799,9 @@ class MainActivity : AppCompatActivity() {
                 ?.let { SyncReportSummary.display(Strings.of(this), it) }
                 ?: getString(R.string.main_hist_status_none), 13f, muted
         ).apply {
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = rounded(palette.card)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            // inner box inside the history tile: sub-group look (FoldTiles.Level.SUB)
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(palette.tinted); cornerRadius = dp(14).toFloat(); setStroke(dp(1), palette.track) }
             contentDescription = text.toString()
         }
         historicalSyncStatusView = historicalSyncStatus
