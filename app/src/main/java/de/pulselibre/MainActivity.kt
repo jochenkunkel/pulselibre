@@ -901,7 +901,7 @@ class MainActivity : AppCompatActivity() {
         deviceView(syncProgress, 4)
         // #637: how current is the band's daily history (stress/SpO2/breathing), independent of the last report.
         val dailyFreshness = text(getString(R.string.daily_fresh_none), 13f, muted).apply {
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setPadding(0, dp(8), 0, dp(8)) // the group tile provides the side padding
         }
         deviceView(dailyFreshness, 4)
         refreshDailyFreshness = {
@@ -917,7 +917,7 @@ class MainActivity : AppCompatActivity() {
         deviceView(historicalSyncStatus, 4)
         // #737: activity state from the last download, with Connect's "end and save" behind a confirmation.
         val bandActivityText = text(getString(R.string.band_activity_running), 14f, ink, true).apply {
-            setPadding(dp(16), dp(12), dp(16), dp(4))
+            setPadding(0, dp(12), 0, dp(4)) // the group tile provides the side padding
             tag = "band_activity_state"
         }
         val endActivityButton = actionButton(getString(R.string.band_activity_end_button), true, PlIcon.HISTORY) {
