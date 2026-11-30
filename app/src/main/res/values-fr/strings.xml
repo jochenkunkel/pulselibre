@@ -1253,14 +1253,14 @@
     <string name="act_place">Lieu : %1$s</string>
     <string name="act_place_loading">Recherche du lieu…</string>
     <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Carte et lieu © OpenStreetMap</string>
-    <string name="prof_pace">Profil de vitesse</string>
+    <string name="prof_pace">Multi-profil</string>
     <string name="prof_elev">Profil d\'altitude</string>
     <string name="prof_avg_pace">Vitesse moyenne</string>
     <string name="prof_moving">Temps en mouvement</string>
     <string name="prof_elapsed">Temps écoulé</string>
     <string name="prof_best_pace">Vitesse maximale fiable</string>
     <string name="prof_pace_marker">%1$d min · %2$s · %3$.2f km</string>
-    <string name="prof_pace_cd">Profil de vitesse, vitesse moyenne %1$s</string>
+    <string name="prof_pace_cd">Multi-profil</string>
     <string name="prof_ascent">Montée</string>
     <string name="prof_descent">Descente</string>
     <string name="prof_highest">Point le plus haut</string>
@@ -1430,4 +1430,8 @@
     <string name="band_release_info">Dès qu\'un fichier du bracelet est enregistré et vérifié dans PulseLibre, il est marqué comme transféré sur le bracelet. Le bracelet peut alors libérer ses fichiers quotidiens et la synchronisation suivante ne récupère que les nouveaux fichiers. Si une autre application de synchronisation fonctionne en parallèle, elle peut ne plus recevoir ces fichiers quotidiens. Les activités restent sur le bracelet.</string>
     <string name="week_daily_active_kcal">Calories actives · valeurs quotidiennes</string>
     <string name="week_daily_stress">Stress · valeurs quotidiennes</string>
+    <string name="prof_speed_label">Vitesse</string>
+    <string name="prof_heart_label">Fréquence cardiaque</string>
+    <string name="prof_oxygen_label">SpO₂</string>
+    <string name="prof_missing">Aucune mesure pour : %1$s</string>
 </resources>
