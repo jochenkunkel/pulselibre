@@ -209,6 +209,89 @@ class ExportActivity : AppCompatActivity() {
         }
     }
 
+    // Stored position tracks are exported only on explicit user request (#788/#812).
+    private var selectedTrackId: Long? = null
+    private val createPositionTrack = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/geo+json")
+    ) { uri -> uri?.let { writePositionTrack(it) } }
+
+    private fun pickPositionTrack() {
+        val tracks = try {
+            de.pulslibre.positiontracking.PositionTrackStore(this).use { store ->
+                store.sessions().filter { it.endMs != null }.map { it to store.pointCount(it.id) }
+            }
+        } catch (_: Exception) { emptyList() }
+        if (tracks.isEmpty()) {
+            android.widget.Toast.makeText(this, R.string.pos_export_none, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val zone = ZoneId.systemDefault()
+        val day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
+        val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
+        val labels = tracks.map { (session, count) ->
+            getString(R.string.pos_track_item, day.format(Instant.ofEpochMilli(session.startMs)),
+                time.format(Instant.ofEpochMilli(session.endMs ?: session.startMs)), count)
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle(R.string.pos_export)
+            .setItems(labels) { _, which ->
+                val session = tracks[which].first
+                selectedTrackId = session.id
+                val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm")
+                    .withZone(zone).format(Instant.ofEpochMilli(session.startMs))
+                createPositionTrack.launch("pulslibre_spur_$" + "{stamp}.geojson")
+            }
+            .setNegativeButton(R.string.action_cancel, null).show()
+    }
+
+    private fun positionTrackHealth(session: de.pulslibre.positiontracking.PositionSession): Map<String, List<Pair<Long, Double>>> = try {
+        CirqaDatabase(this).use { db ->
+            val unified = UnifiedMeasurements(db.writableDatabase)
+            unified.refresh()
+            val from = session.startMs - 60_000L
+            val to = (session.endMs ?: System.currentTimeMillis()) + 60_000L
+            val metrics = setOf("bpm", "heart_rate", "spo2_percent", "spo2")
+            val rows = (unified.seriesRows(metrics, from, to) + try {
+                val out = ArrayList<Triple<String, Long, Double>>()
+                db.readableDatabase.rawQuery(
+                    "SELECT metric, measured_at_ms, value FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms >= ? AND measured_at_ms < ?",
+                    arrayOf(from.toString(), to.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) out.add(Triple(cursor.getString(0), cursor.getLong(1), cursor.getDouble(2)))
+                }
+                out
+            } catch (_: Exception) { emptyList() })
+                .distinctBy { Triple(if (it.first.startsWith("spo2")) "s" else "h", it.second, it.third) }
+            mapOf(
+                "heartRateBpm" to rows.filter { it.first == "bpm" || it.first == "heart_rate" }
+                    .filter { it.third in 1.0..240.0 }.map { it.second to it.third },
+                "spo2Percent" to rows.filter { it.first == "spo2_percent" || it.first == "spo2" }
+                    .filter { it.third in 50.0..100.0 }.map { it.second to it.third }
+            ).mapValues { (_, values) -> values.sortedBy { it.first } }.filterValues { it.isNotEmpty() }
+        }
+    } catch (_: Exception) { emptyMap() }
+
+    private fun writePositionTrack(uri: android.net.Uri) {
+        val id = selectedTrackId ?: return
+        executor.execute {
+            val ok = try {
+                val (session, points) = de.pulslibre.positiontracking.PositionTrackStore(this).use { store ->
+                    store.sessions().first { it.id == id } to store.points(id)
+                }
+                val json = de.pulslibre.positiontracking.PositionGeoJson.export(session, points, positionTrackHealth(session))
+                contentResolver.openOutputStream(uri, "wt")?.use {
+                    it.write(json.toByteArray(Charsets.UTF_8))
+                } != null
+            } catch (_: Exception) { false }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    android.widget.Toast.makeText(this,
+                        if (ok) R.string.pos_export_done else R.string.pos_export_failed,
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         restoreSelection(savedInstanceState)
@@ -349,6 +432,27 @@ class ExportActivity : AppCompatActivity() {
             compoundDrawablePadding = (8 * resources.displayMetrics.density).toInt()
         },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+
+        // Position track export: same card/table styling as period and local database.
+        val trackPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = rounded(palette.card)
+            tag = "position_track_export_panel"
+        }
+        root.addView(trackPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        trackPanel.addView(label(getString(R.string.pos_heading), 17f, ink, true))
+        trackPanel.addView(label(getString(R.string.dev_data_track_info), 12f, muted),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(12) })
+        trackPanel.addView(label(getString(R.string.pos_export), 15f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(52)
+            background = rounded(palette.primary, 14)
+            isClickable = true
+            isFocusable = true
+            tag = "data_track_export"
+            setOnClickListener { pickPositionTrack() }
+        })
 
         val dataPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
