@@ -105,6 +105,9 @@
     <string name="main_profile_title">Mon profil corporel</string>
     <string name="main_profile_tap_edit">Appuyer pour modifier</string>
     <string name="main_data_info_cd">Informations sur les mesures reçues et le stockage local</string>
+    <string name="main_measurement_missing">aucune mesure</string>
+    <string name="main_stress_scale_accessibility">Stress : %1$d sur 100, échelle de l’appareil</string>
+    <string name="main_stress_missing_accessibility">Stress : aucune mesure, échelle de l’appareil de 0 à 100</string>
     <string name="main_data_dialog_title">Vos données de mesure</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_data_dialog_message">%1$d mesures reçues\nProtocole d’origine : %2$d KiB\n\nVos valeurs restent sur cet appareil. Pas de cloud.\nHeure de mesure = heure de réception. Aucun diagnostic médical.</string>

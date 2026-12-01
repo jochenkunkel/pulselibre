@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     /** Re-reads the profile into the overview card; also needed after saving via the header settings button. */
     private var refreshBodyCardRef: (() -> Unit)? = null
     private var bodyBatteryAvatar: BodyProfileBatteryView? = null
+    private var bodyStressLevelBar: StressLevelBarView? = null
     private var deviceStatsLoadedAt = 0L
     /** One bounded, read-only metadata query per visit to the "Geräte" tab (#142/#159). */
     private var deviceMetadataProbe: DeviceMetadataProbe? = null
@@ -639,6 +640,7 @@ class MainActivity : AppCompatActivity() {
         // Narrow screens or large system fonts: avatar centred above the values (never cut off, never wrapped per character).
         val compactProfile = resources.configuration.screenWidthDp < 340 || resources.configuration.fontScale >= 1.3f
         val bodyRow = LinearLayout(this).apply {
+            tag = "body_profile_values_row"
             orientation = if (compactProfile) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = if (compactProfile) android.view.Gravity.CENTER_HORIZONTAL else android.view.Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)
@@ -653,6 +655,11 @@ class MainActivity : AppCompatActivity() {
         val bodyValues = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         bodyRow.addView(bodyValues, if (compactProfile) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
         bodyCard.addView(bodyRow)
+        val bodyStress = StressLevelBarView(this, heroText, heroSecondary, heroAccent)
+        bodyStressLevelBar = bodyStress
+        bodyCard.addView(bodyStress, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(8)
+        })
         fun refreshBodyCard() {
             val p = getSharedPreferences(SpO2DisplaySettings.STORE, MODE_PRIVATE)
             bodyValues.removeAllViews()
@@ -781,7 +788,7 @@ class MainActivity : AppCompatActivity() {
             readDashboard { summary ->
                 cirqaDashboard.render(summary.metrics, summary.activity)
                 bodyBatteryAvatar?.setBodyBattery(summary.bodyBattery)
-                bodyBatteryAvatar?.setStress(summary.stress)
+                bodyStressLevelBar?.setStress(summary.stress)
             }
         }
         updateCirqaDashboard()

@@ -105,6 +105,9 @@
     <string name="main_profile_title">My body profile</string>
     <string name="main_profile_tap_edit">Tap to edit</string>
     <string name="main_data_info_cd">Information about received measurements and local storage</string>
+    <string name="main_measurement_missing">no measurement</string>
+    <string name="main_stress_scale_accessibility">Stress: %1$d of 100, device scale</string>
+    <string name="main_stress_missing_accessibility">Stress: no measurement, device scale 0 to 100</string>
     <string name="main_data_dialog_title">Your measurement data</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_data_dialog_message">%1$d measurements received\nOriginal protocol: %2$d KiB\n\nYour values stay on this device. No cloud.\nMeasurement time = reception time. No medical diagnosis.</string>
