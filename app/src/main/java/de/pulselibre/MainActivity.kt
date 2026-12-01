@@ -182,6 +182,8 @@ class MainActivity : AppCompatActivity() {
                     // holds a restore-quiescence lease; each day commits separately.
                     try {
                         val zone = java.time.ZoneId.systemDefault()
+                        FineObservationRollups.refreshRecent(database.writableDatabase, zone, System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext))
                         AggregationMaintenance.runHistoricalPass(applicationContext, database.writableDatabase, zone) {
                             Thread.currentThread().isInterrupted
                         }

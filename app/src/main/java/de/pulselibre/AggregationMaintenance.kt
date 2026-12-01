@@ -236,4 +236,25 @@ object AggregationMaintenance {
         }
         return written
     }
+
+    /** Coalesce terminal sync work with the existing restore-aware maintenance worker. */
+    internal fun scheduleAfterSync(context: Context) {
+        val app = context.applicationContext
+        DashboardWorkerWatch.runMaintenanceOnce {
+            try {
+                CirqaDatabase(app).use { database ->
+                    val zone = ZoneId.systemDefault()
+                    val now = System.currentTimeMillis()
+                    val settings = AggregationPreferences.read(app)
+                    val db = database.writableDatabase
+                    FineObservationRollups.refreshRecent(db, zone, now, settings)
+                    runHistoricalPass(app, db, zone, now) { Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive() }
+                    if (!RestoreQuiescenceGate.isExclusive())
+                        ObservationRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
+                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                        }
+                }
+            } catch (_: Exception) { /* raw commit already succeeded; next maintenance resumes */ }
+        }
+    }
 }

@@ -1203,18 +1203,9 @@ class CirqaDatabase(private val contextRef: Context) :
             validatedAtEpochMillis, decoderVersion, profileVersion, kept, deviceMetadata,
             unmappedFields, deviceKey, reviewCandidates, decodedFields
         )
-        // #859: after the FIT transaction commits, refresh the configured
-        // non-destructive fine rollups. A failed derived-cache refresh must
-        // not falsely report that an already committed FIT import failed.
-        if (committed > 0) {
-            try {
-                AggregationMaintenance.runAfterImport(
-                    contextRef, writableDatabase, java.time.ZoneId.systemDefault())
-            } catch (_: Exception) {
-                // A derived-cache failure cannot invalidate the committed FIT import.
-                // Never expose observation details through platform logging.
-            }
-        }
+        // #859: derived replay is scheduled after the sync/import batch on the
+        // maintenance worker. Do not extend every FIT commit by a replay of
+        // two recent days; the database dirty checkpoint tracks late arrivals.
         return committed
     }
 
