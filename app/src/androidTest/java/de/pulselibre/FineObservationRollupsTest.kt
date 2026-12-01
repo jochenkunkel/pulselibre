@@ -63,6 +63,31 @@ class FineObservationRollupsTest {
         }
     }
 
+    @Test fun partialSourceReplayCannotDowngradeRicherPersistedBucket() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            FineObservationRollups.ensureSchema(db)
+            db.execSQL("""CREATE TABLE observations (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+            db.execSQL("""INSERT INTO observation_fine_rollups
+                (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
+                 value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
+                VALUES ('band','heart_rate','bpm',5,0,300000,2,145,70,75,240000,75,1)""")
+            db.execSQL("""INSERT INTO observations
+                (device_id,metric,unit,measured_at_ms,value)
+                VALUES ('band','heart_rate','bpm',240000,75)""")
+            FineObservationRollups.recompute(db, ZoneId.of("UTC"),
+                0, 600000, 600000, setOf(Resolution.FIVE_MINUTES))
+            val preserved = FineObservationRollups.read(db, 0, 300001,
+                Resolution.FIVE_MINUTES).single()
+            assertEquals(2L, preserved.count)
+            assertEquals(145.0, preserved.sum, 0.00001)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun repeatedReplayReplacesChangedBucketWithoutDuplicates() {
         val db = SQLiteDatabase.create(null)
         try {
