@@ -199,6 +199,7 @@ class MainActivity : AppCompatActivity() {
                         val aggregationSettings = AggregationPreferences.read(applicationContext)
                         val sleepRowsRemoved = SleepPhaseRetention.apply(database.writableDatabase, retentionZone,
                             retentionNow, aggregationSettings.sleepDays)
+                        if (sleepRowsRemoved > 0) SleepStages.invalidate()
                         ObservationRollups.update(database.writableDatabase, retentionZone, retentionNow,
                             aggregationSettings.enabledCoarseHours(), aggregationSettings.coarseKeepMs()) {
                             Thread.currentThread().isInterrupted
