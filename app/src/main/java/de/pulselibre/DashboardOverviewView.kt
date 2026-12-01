@@ -393,7 +393,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     }
 
     private fun addCardPair(metrics: List<DashboardMetric>, create: (DashboardMetric) -> View) {
-        val stacked = resources.configuration.fontScale >= 1.3f || resources.configuration.screenWidthDp < 340
+        val stacked = resources.configuration.fontScale >= 1.3f
         val row = LinearLayout(context).apply { orientation = if (stacked) VERTICAL else HORIZONTAL }
         metrics.forEachIndexed { index, metric ->
             val view = create(metric)
