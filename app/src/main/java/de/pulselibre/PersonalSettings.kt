@@ -97,27 +97,6 @@ object PersonalSettings {
         heading(PlIcon.IDENTITY, context.getString(R.string.profile_heading), context.getString(R.string.profile_info))
         val name = field(context.getString(R.string.profile_display_name), "display_name")
         // Stored values stay the German originals (older versions and the avatar logic rely on them); only the labels are localized.
-        val genderOptions = listOf("Keine Ang         row.addView(box, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i < specs.lastIndex) marginEnd = dp(8) })
-            }
-            layout.addView(row)
-            return edits
-        }
-        fun field(label: String, key: String, numeric: Boolean = false, decimal: Boolean = false): EditText =
-            fieldRow(Triple(label, key, null), numeric = numeric, decimal = decimal)[0]
-        /** [options]: stored value (language independent, unchanged from earlier versions) to displayed label. */
-        fun choice(label: String, key: String, options: List<Pair<String, String>>): Spinner {
-            layout.addView(TextView(context).apply { text = label; textSize = 12f; setTextColor(palette.muted) })
-            return Spinner(context).apply {
-                adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, options.map { it.second })
-                setSelection(options.indexOfFirst { it.first == p.getString(key, options[0].first) }.coerceAtLeast(0))
-                contentDescription = label
-                layout.addView(this)
-            }
-        }
-
-        heading(PlIcon.IDENTITY, context.getString(R.string.profile_heading), context.getString(R.string.profile_info))
-        val name = field(context.getString(R.string.profile_display_name), "display_name")
-        // Stored values stay the German originals (older versions and the avatar logic rely on them); only the labels are localized.
         val genderOptions = listOf("Keine Angabe" to context.getString(R.string.gender_none), "Männlich" to context.getString(R.string.gender_male),
             "Weiblich" to context.getString(R.string.gender_female), "Divers / andere" to context.getString(R.string.gender_other))
         val gender = choice(context.getString(R.string.profile_gender), "gender", genderOptions)
@@ -163,22 +142,6 @@ object PersonalSettings {
 
         heading(PlIcon.FITNESS, context.getString(R.string.body_heading))
         val (height, weight) = fieldRow(
-            Triple(context.getString(R.string.body_height), "height_cm", null), Triple(context.getString(R.string.body_weight), "weight_kg", null), decimal = true)
-        val (stepGoal, sleepGoal) = fieldRow(
-            Triple(context.getString(R.string.body_step_goal), "step_goal", null), Triple(context.getString(R.string.body_sleep_goal), "sleep_goal_hours", null), decimal = true)
-        val resting = field(context.getString(R.string.body_resting_hr), "resting_hr", true)
-
-        heading(PlIcon.CIRQA_BAND, context.getString(R.string.other_heading))
-        val wristOptions = listOf("Nicht angegeben" to context.getString(R.string.wear_none),
-            "Links" to context.getString(R.string.wear_left), "Rechts" to context.getString(R.string.wear_right))
-        val handedness = choice(context.getString(R.string.other_wear_side), "wrist", wristOptions)
-        val unitOptions = listOf("Metrisch (kg, cm)" to context.getString(R.string.units_metric),
-            "Imperial (Anzeige später)" to context.getString(R.string.units_imperial))
-        val units = choice(context.getString(R.string.other_units), "units", unitOptions)
-        val notes = field(context.getString(R.string.other_note), "profile_note")
-        heading(PlIcon.RECORD_START, context.getString(R.string.recording_heading), context.getString(R.string.recording_info))
-        val autoStart = androidx.appcompat.widget.SwitchCompat(context).apply {
-            text = context.getString(R.string.recording_autostar(
             Triple(context.getString(R.string.body_height), "height_cm", null), Triple(context.getString(R.string.body_weight), "weight_kg", null), decimal = true)
         val (stepGoal, sleepGoal) = fieldRow(
             Triple(context.getString(R.string.body_step_goal), "step_goal", null), Triple(context.getString(R.string.body_sleep_goal), "sleep_goal_hours", null), decimal = true)
@@ -268,29 +231,6 @@ object PersonalSettings {
         fun refreshRefs() = Thread {
             val n = try { recognizer.referenceCount(context) } catch (_: Exception) { 0 }
             main.post { refCount.text = context.getString(R.string.sport_learn_count, n) }
-        }.staim, default off (second internet exception)
-        val placeNames = androidx.appcompat.widget.SwitchCompat(context).apply {
-            text = context.getString(R.string.place_switch)
-            isChecked = de.pulselibre.activities.PlaceNameLookup.isEnabled(context)
-            tag = "settings_place_names"
-            setTextColor(palette.ink)
-            minimumHeight = dp(48)
-            layout.addView(this, LinearLayout.LayoutParams(-1, -2))
-        }
-        layout.addView(TextView(context).apply {
-            text = context.getString(R.string.place_info)
-            setTextColor(palette.muted); textSize = 13f
-        })
-
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
-        // #815: personal sport recognition – learning off by default, local model only, resettable
-        val recognizer = de.pulselibre.activities.SportRecognizer
-        layout.addView(TextView(context).apply { text = context.getString(R.string.sport_learn_title); textSize = 15f; setTextColor(palette.ink)
-            setTypeface(null, android.graphics.Typeface.BOLD); setPadding(0, dp(12), 0, 0) })
-        val refCount = TextView(context).apply { setTextColor(palette.muted); textSize = 13f; text = context.getString(R.string.fitstore_size_loading) }
-        fun refreshRefs() = Thread {
-            val n = try { recognizer.referenceCount(context) } catch (_: Exception) { 0 }
-            main.post { refCount.text = context.getString(R.string.sport_learn_count, n) }
         }.start()
         layout.addView(androidx.appcompat.widget.SwitchCompat(context).apply {
             text = context.getString(R.string.sport_learn_toggle); isChecked = recognizer.isEnabled(context)
@@ -330,21 +270,6 @@ object PersonalSettings {
             main.post {
                 fieldSize.text = if (s == null) "–" else context.getString(R.string.fitstore_fields_size, FitStorageSettings.formatBytes(s.fieldBytes), s.fieldRows)
                 originalSize.text = if (s == null) "–" else context.getString(R.string.fitstore_originals_size, FitStorageSettings.formatBytes(s.originalBytes), s.originalFiles)
-            }
-        }.start()
-        fun storeBlock(title: Int, size: TextView, keep: Boolean, tagName: String, onKeep: (Boolean) -> Unit, deleteMsg: Int,
-                       keepLabel: Int = R.string.fitstore_keep, dropLabel: Int = R.string.fitstore_discard, keepWarning: Int? = null,
-                       delete: (CirqaDatabase) -> Unit) {
-            layout.addView(TextView(context).apply { text = context.getString(title); textSize = 15f; setTextColor(palette.ink)
-                setTypeface(null, android.graphics.Typeface.BOLD); setPadding(0, dp(8), 0, 0) })
-            layout.addView(size)
-            val group = RadioGroup(context).apply { orientation = RadioGroup.HORIZONTAL }
-            val keepBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(keepLabel); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_keep" }
-            val dropBtn = RadioButton(context).apply { id = android.view.View.generateViewId(); text = context.getString(dropLabel); setTextColor(palette.ink); minHeight = dp(48); tag = "${tagName}_discard" }
-            group.addView(keepBtn); group.addView(dropBtn)
-            group.check(if (keep) keepBtn.id else dropBtn.id)
-            group.setOnCheckedChangeListener { g, checked ->
-                val on = che             originalSize.text = if (s == null) "–" else context.getString(R.string.fitstore_originals_size, FitStorageSettings.formatBytes(s.originalBytes), s.originalFiles)
             }
         }.start()
         fun storeBlock(title: Int, size: TextView, keep: Boolean, tagName: String, onKeep: (Boolean) -> Unit, deleteMsg: Int,
@@ -401,23 +326,6 @@ object PersonalSettings {
             context.getString(R.string.aggregation_859_status_never)
         } else {
             val stateLabel = context.getString(when (maintenanceSnapshot.status) {
-                "running" -> R.string.aggregation_859_status_running
-                "partial" -> R.string.aggregation_859_status_partial
-                "interrupted" -> R.string.aggregation_859_status_interrupted
-                else -> R.string.aggregation_859_status_complete
-            })
-            val timestamp = if (maintenanceSnapshot.finishedAtMs > 0) {
-                android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(maintenanceSnapshot.finishedAtMs)) + " " +
-                    android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(maintenanceSnapshot.finishedAtMs))
-            } else "—"
-            val lastSuccessful = if (maintenanceSnapshot.lastSuccessfulAtMs > 0) {
-                android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(maintenanceSnapshot.lastSuccessfulAtMs)) + " " +
-                    android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(maintenanceSnapshot.lastSuccessfulAtMs))
-            } else context.getString(R.string.aggregation_859_status_no_success)
-            context.getString(R.string.aggregation_859_status_summary, timestamp, stateLabel,
-                maintenanceSnapshot.fitDeleted, maintenanceSnapshot.examinedDays,
-                maintenanceSnapshot.skippedDays, maintenanceSnapshot.failures) + buildString {
-                append("\n").append(context.getString(R.string.aggregation_859_status_last_suwhen (maintenanceSnapshot.status) {
                 "running" -> R.string.aggregation_859_status_running
                 "partial" -> R.string.aggregation_859_status_partial
                 "interrupted" -> R.string.aggregation_859_status_interrupted
@@ -498,31 +406,6 @@ object PersonalSettings {
             layout.addView(title)
             val toggle = android.widget.CheckBox(context).apply {
                 text = context.getString(R.string.aggregation_859_enabled)
-ok) { _, _ -> rawShown = days; saveRetention() }
-                        .setCancelable(false).show()
-                } else { rawShown = days; saveRetention() }
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-        // #859: independent controls for all five tiers. Changes are non-destructive;
-        // already stored aggregates are not erased when a tier is disabled.
-        val fineChoices = listOf(0, 3, 7, 10, 15, 30, 90, 180, 365, 730)
-        for ((tier, label) in listOf(
-            de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES to R.string.aggregation_859_five,
-            de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES to R.string.aggregation_859_fifteen,
-            de.pulselibre.datenaggregation.Resolution.HOUR to R.string.rollup_hour,
-            de.pulselibre.datenaggregation.Resolution.THREE_HOURS to R.string.rollup_three,
-            de.pulselibre.datenaggregation.Resolution.DAY to R.string.aggregation_859_day)) {
-            val current = AggregationPreferences.read(context).tiers.getValue(tier)
-            val title = TextView(context).apply {
-                text = context.getString(label)
-                textSize = 14f
-                setTextColor(palette.muted)
-                setPadding(0, dp(12), 0, 0)
-            }
-            layout.addView(title)
-            val toggle = android.widget.CheckBox(context).apply {
-                text = context.getString(R.string.aggregation_859_enabled)
                 isChecked = current.enabled
                 layout.addView(this)
             }
@@ -569,27 +452,6 @@ ok) { _, _ -> rawShown = days; saveRetention() }
             setSelection(AppLanguageSettings.preference(context).ordinal)
             contentDescription = context.getString(R.string.settings_language_content_description)
             tag = "settings_language"
-            layout.addView(this)
-        }
-
-        heading(PlIcon.STEPS, context.getString(R.string.activity_heading), context.getString(R.string.activity_info))
-        val activitySettings = ActivityDetectionPreference.read(context)
-        val (restSteps, sportSteps, activityWindow) = fieldRow(
-            Triple(context.getString(R.string.activity_rest), "activity_rest_below", null),
-            Triple(context.getString(R.string.activity_sport), "activity_sport_above", null),
-            Triple(context.getString(R.string.activity_window), "activity_window_minutes", null))
-        restSteps.setText(activitySettings.restBelowStepsPerMinute.toString())
-        sportSteps.setText(activitySettings.sportAboveStepsPerMinute.toString())
-        activityWindow.setText(activitySettings.windowMinutes.toString())
-
-        val spo2Settings = SpO2DisplaySettings.read(context)
-        heading(PlIcon.OXYGEN, context.getString(R.string.spo2_heading), context.getString(R.string.spo2_info, spo2Settings.bandLabel(),
-            context.getString(if (spo2Settings.colorBandsEnabled) R.string.spo2_colors_on else R.string.spo2_colors_off)))
-        val (spo2Green, spo2Orange) = fieldRow(
-            Triple(context.getString(R.string.spo2_green_from), "spo2_display_green_from", null),
-            Triple(context.getString(R.string.spo2_orange_from), "spo2_display_red_below", null))
-        spo2Green.setText(spo2Settings.greenFrom.toString())
-        spo2Orange.setTex    tag = "settings_language"
             layout.addView(this)
         }
 
@@ -688,4 +550,94 @@ ok) { _, _ -> rawShown = days; saveRetention() }
             addView(saveButton, LinearLayout.LayoutParams(0, -2, 1f))
         }
         val container = LinearLayout(context).apply {
-  
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(bar, LinearLayout.LayoutParams(-1, -2))
+            layoutParams = ViewGroup.LayoutParams(-1, (context.resources.displayMetrics.heightPixels * 0.78f).toInt())
+        }
+        val dialog = AlertDialog.Builder(context)
+            .setTitle(R.string.settings_title)
+            .setView(container)
+            .create()
+        closeButton.setOnClickListener { dialog.dismiss() }
+        dialog.setOnShowListener {
+            deleteButton.setOnClickListener {
+                // Two separate confirmations: scope first, then the irreversible final step.
+                DialogProbe.track(AlertDialog.Builder(context)
+                    .setTitle(R.string.delete_confirm_title)
+                    .setMessage(R.string.delete_confirm_message)
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .setPositiveButton(R.string.action_continue) { _, _ ->
+                        DialogProbe.track(AlertDialog.Builder(context)
+                            .setTitle(R.string.delete_final_title)
+                            .setMessage(R.string.delete_final_message)
+                            .setNegativeButton(R.string.action_cancel, null)
+                            .setPositiveButton(R.string.delete_final_button) { _, _ ->
+                                // Only profile data goes; SpO2 thresholds and the validation gate share this store and stay.
+                                val edit = p.edit()
+                                p.all.keys.filter { it !in SpO2DisplaySettings.PRESERVED_KEYS }.forEach { edit.remove(it) }
+                                edit.apply()
+                                onSaved()
+                                dialog.dismiss()
+                            }.create()).show()
+                    }.create()).show()
+            }
+            saveButton.setOnClickListener {
+                fun intValue(v: EditText, min: Int, max: Int): Boolean =
+                    v.text.isBlank() || v.text.toString().toIntOrNull()?.let { it in min..max } == true
+                fun decimalValue(v: EditText, min: Double, max: Double): Boolean =
+                    v.text.isBlank() || v.text.toString().replace(',', '.').toDoubleOrNull()?.let { it in min..max } == true
+                if (!intValue(height, 50, 250) || !decimalValue(weight, 15.0, 400.0) ||
+                    !intValue(stepGoal, 100, 100000) || !decimalValue(sleepGoal, 1.0, 16.0) ||
+                    !intValue(resting, 25, 220) ||
+                    restSteps.text.toString().toIntOrNull()?.let { it !in 0..99 } != false ||
+                    sportSteps.text.toString().toIntOrNull()?.let { it !in 1..300 } != false ||
+                    activityWindow.text.toString().toIntOrNull()?.let { it !in 2..15 } != false ||
+                    (restSteps.text.toString().toIntOrNull() ?: 100) >= (sportSteps.text.toString().toIntOrNull() ?: 0) ||
+                    spo2Green.text.toString().toIntOrNull()?.let { it !in 2..100 } != false ||
+                    spo2Orange.text.toString().toIntOrNull()?.let { it !in 1 until (spo2Green.text.toString().toIntOrNull() ?: 0) } != false) {
+                    Toast.makeText(context, R.string.settings_validation_toast, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                AutoStartRecording.save(context, autoStart.isChecked)
+                BackgroundActivityDetection.save(context, backgroundActivityDetection.isChecked)
+                de.pulselibre.positiontracking.PositionTracking.setEnabled(context, gpsTrack.isChecked)
+                de.pulselibre.activities.PlaceNameLookup.setEnabled(context, placeNames.isChecked)
+                // #803/1: switching off ends a running track at once
+                if (!gpsTrack.isChecked) PositionTrackFollow.follow(context, false)
+                ActivityDetectionPreference.save(context, ActivityDetectionSettings(
+                    restBelowStepsPerMinute = restSteps.text.toString().toInt(),
+                    sportAboveStepsPerMinute = sportSteps.text.toString().toInt(),
+                    windowMinutes = activityWindow.text.toString().toInt()
+                ))
+                SpO2DisplaySettings.save(context, SpO2DisplaySettings(
+                    greenFrom = spo2Green.text.toString().toInt(),
+                    redBelow = spo2Orange.text.toString().toInt()
+                ))
+                val edit = p.edit()
+                fun save(key: String, value: String) { edit.putString(key, value) }
+                save("display_name", name.text.toString().trim().take(60))
+                save("gender", genderOptions[gender.selectedItemPosition].first)
+                // age_years / birth_year of older versions stay untouched; only a chosen birth date is written.
+                birthDate?.let { save("birth_date", it.toString()) }
+                save("height_cm", height.text.toString().trim())
+                save("weight_kg", weight.text.toString().trim().replace(',', '.'))
+                save("step_goal", stepGoal.text.toString().trim())
+                save("wrist", wristOptions[handedness.selectedItemPosition].first)
+                save("units", unitOptions[units.selectedItemPosition].first)
+                save("sleep_goal_hours", sleepGoal.text.toString().trim().replace(',', '.'))
+                save("resting_hr", resting.text.toString().trim())
+                save("profile_note", notes.text.toString().trim().take(300))
+                edit.apply()
+                onSaved()
+                Toast.makeText(context, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                AppAppearance.save(context, ThemePreference.entries[themeChoice.selectedItemPosition])
+                AppLanguage.entries[languageChoice.selectedItemPosition].let { chosen ->
+                    if (chosen != AppLanguageSettings.preference(context)) AppLanguageSettings.save(context, chosen)
+                }
+            }
+        }
+        DialogProbe.track(dialog).show()
+    }
+}

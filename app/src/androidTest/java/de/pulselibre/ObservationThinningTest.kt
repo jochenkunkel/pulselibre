@@ -93,29 +93,6 @@ class ObservationThinningTest {
                     de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
                 val device=w.rawQuery("SELECT device_id FROM observations LIMIT 1",null).use { it.moveToFirst();it.getString(0) }
                 val series=FitSelectiveRetention.Series(device,"resting_heart_rate","bpm")
-                val settings=Aggrega))
-            AggregationMaintenanceDiagnostics.start(context, 3_000L)
-            AggregationMaintenanceDiagnostics.finish(context, 4_000L)
-            assertEquals(4_000L, AggregationMaintenanceDiagnostics.read(context, 4_000L).lastSuccessfulAtMs)
-        } finally { prefs.edit().clear().commit() }
-    }
-
-    @Test fun selectiveMonitoringCompactionKeepsProvenanceAndReplayProtection() {
-        val base = ApplicationProvider.getApplicationContext<Context>()
-        val root = Files.createTempDirectory(base.cacheDir.toPath(), "selective-fit-").toFile()
-        val context = isolated(base, root)
-        try {
-            CirqaDatabase(context).use { db ->
-                db.ensureHistoricalStoreCopied();commit(db,FitHistoricalObservations.Metric.RESTING_HEART_RATE)
-                val w=db.writableDatabase
-                ObservationRollups.update(w,zone,now)
-                val start=ObservationRollups.bucketStart(old,24,zone)
-                val end=ObservationRollups.bucketEnd(start,24,zone)
-                FineObservationRollups.recompute(w,zone,start,end,end,setOf(
-                    de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
-                    de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
-                val device=w.rawQuery("SELECT device_id FROM observations LIMIT 1",null).use { it.moveToFirst();it.getString(0) }
-                val series=FitSelectiveRetention.Series(device,"resting_heart_rate","bpm")
                 val settings=AggregationPreferences.Settings(3,de.pulselibre.datenaggregation.AggregationPolicy.defaults())
                 assertEquals(0,FitSelectiveRetention.compactDay(w,series,start,end,now,zone,settings,false).deleted)
                 val retentionReport = AggregationMaintenance.applySelectiveRetentionWithReport(w,zone,now,settings)
@@ -162,28 +139,6 @@ class ObservationThinningTest {
                     de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
                 val settings = AggregationPreferences.Settings(3, de.pulselibre.datenaggregation.AggregationPolicy.defaults())
                 val report = AggregationMaintenance.applySelectiveRetentionWithReport(w, zone, now, settings)
-                assertEquals(60, report.deleted)
-                assertEquals(60, FitRetentionLedger.entries(w).size)
-                assertTrue(FitRetentionLedger.entries(w).all { it.message == 55 })
-                commit(db, FitHistoricalObservations.Metric.HEART_RATE, "fixture_decoder_v2", "fixture_profile_v2")
-                assertEquals(0L, w.count("SELECT COUNT(*) FROM observations"))
-                val lines = mutableListOf<String>()
-                RollupBackup.export(w, lines::add)
-                RollupBackup.restore(w, RollupBackup.validateAll(lines.asSequence()))
-                assertTrue(FitRetentionLedger.entries(w).all { it.message == 55 })
-            }
-            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
-            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { DatabaseBackup.restore(context, it) }
-            CirqaDatabase(context).use { restored ->
-                assertEquals(0L, restored.readableDatabase.count("SELECT COUNT(*) FROM observations"))
-                assertTrue(FitRetentionLedger.entries(restored.readableDatabase).all { it.message == 55 })
-            }
-        } finally { root.deleteRecursively() }
-    }
-
-    @Test fun activityFileHeartRateBlocksMixedSeriesRetention() {
-        val base = ApplicationProvider.getApplicationContext<Context>()
-        val root = Files.createTempDirectory(base.cacheance.applySelectiveRetentionWithReport(w, zone, now, settings)
                 assertEquals(60, report.deleted)
                 assertEquals(60, FitRetentionLedger.entries(w).size)
                 assertTrue(FitRetentionLedger.entries(w).all { it.message == 55 })
@@ -273,4 +228,29 @@ class ObservationThinningTest {
                 assertTrue(w.count("SELECT COUNT(*) FROM observation_rollups WHERE tier_hours = 24") == 1L)
                 commit(db) // the same file again: no duplicate raw values
                 assertEquals(60L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
-                ObservationRollups.up
+                ObservationRollups.update(w, zone, now + 1_000)
+                // Raw rows remain the authoritative display source; no duplicate rollups.
+                assertTrue(ObservationRollups.forDisplay(w, old - 86_400_000L, now).isEmpty())
+                assertEquals(dayMean, w.rawQuery("SELECT value_sum / value_count FROM observation_rollups WHERE tier_hours = 24", null).use { it.moveToFirst(); it.getDouble(0) }, 1e-9)
+            }
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { DatabaseBackup.restore(context, it) }
+            CirqaDatabase(context).use { db ->
+                assertEquals(1L, db.readableDatabase.count("SELECT COUNT(*) FROM observation_rollups WHERE tier_hours = 24"))
+                assertEquals(0L, ObservationRollups.rawCutoff(db.readableDatabase))
+                assertEquals(60L, db.readableDatabase.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    private fun isolated(base: Context, root: File): Context = object : ContextWrapper(base) {
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = root
+        override fun getDatabasePath(name: String): File = File(root, name)
+        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
+            openOrCreateDatabase(name, mode, factory, null)
+        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?,
+                                          errorHandler: DatabaseErrorHandler?): SQLiteDatabase =
+            SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+    }
+}

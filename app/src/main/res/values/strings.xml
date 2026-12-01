@@ -77,28 +77,6 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_continue">Continue</string>
     <string name="delete_confirm_title">Delete profile?</string>
-    <!-- REVIEWys unknown.</string>
-    <string name="activity_rest">Rest (/min)</string>
-    <string name="activity_sport">Sport (/min)</string>
-    <string name="activity_window">Window (min)</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="spo2_heading">SpO₂ scale · not validated</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="spo2_info">Preview %1$s\n\n%2$s The CIRQA wrist sensor is not validated for this specific device. No diagnosis or alarm function; signal quality is not transmitted.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="spo2_colors_on">Colour scale active (accepted by the user); the violet card border marks the missing validation.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="spo2_colors_off">Colour scale stays neutral.</string>
-    <string name="spo2_green_from">Green from (%)</string>
-    <string name="spo2_orange_from">Orange from (%)</string>
-    <string name="delete_heading">Delete profile</string>
-    <string name="delete_button">Delete profile …</string>
-    <string name="delete_button_cd">Delete profile, requires two confirmations</string>
-    <string name="action_close">Close</string>
-    <string name="action_save">Save</string>
-    <string name="action_cancel">Cancel</string>
-    <string name="action_continue">Continue</string>
-    <string name="delete_confirm_title">Delete profile?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="delete_confirm_message">All profile details (name, body data, goals) will be removed. SpO₂ limits are kept. Measurement data is kept.</string>
     <string name="delete_final_title">Really delete permanently?</string>
@@ -156,21 +134,6 @@
     <string name="sync_sum_followup_empty">%1$d of %2$d offered files transferred; afterwards the band reported no more. Whether the history is complete is not proven.</string>
     <string name="sync_sum_waiting_for_activity">%1$d new files are waiting – the band releases them only after the activity has ended.</string>
     <string name="sync_sum_partial">%1$d of %2$d offered files transferred.</string>
-    <string name="sync_sum_no_daily_history">The band only offered activityens the Analyses tab.</string>
-    <string name="main_trend_link_title">View resting heart rate trend</string>
-    <string name="main_trend_link_text">Trends, activity atlas and correlations under “Analyses”</string>
-    <string name="main_day_link_cd">Open day overview. Heart rate and steps of one day on a shared time axis.</string>
-    <string name="main_day_link_title">Day overview</string>
-    <string name="main_day_link_text">Heart rate and steps on one time axis, gaps visible</string>
-    <string name="main_device_heading">Device · CIRQA</string>
-    <string name="main_open_testlab">Open test lab</string>
-    <string name="main_status_ready">Offline · ready</string>
-    <string name="main_hist_status_none">No historical download started yet.</string>
-    <string name="sync_sum_complete">Download complete: %1$d files transferred.</string>
-    <string name="sync_sum_pull_rejected">The band rejected file downloads (code %1$s). It had offered %2$d files; %3$d more were not requested.</string>
-    <string name="sync_sum_followup_empty">%1$d of %2$d offered files transferred; afterwards the band reported no more. Whether the history is complete is not proven.</string>
-    <string name="sync_sum_waiting_for_activity">%1$d new files are waiting – the band releases them only after the activity has ended.</string>
-    <string name="sync_sum_partial">%1$d of %2$d offered files transferred.</string>
     <string name="sync_sum_no_daily_history">The band only offered activity recordings, no daily history (stress, SpO₂, breathing, all-day pulse, sleep). A common reason: another sync app has already collected these files from the band.</string>
     <string name="sync_sum_skipped">%1$d files already stored were not transferred again.</string>
     <string name="sync_sum_flush_unanswered">The band did not confirm the request to close its current daily data; daily values since the last download may be missing.</string>
@@ -198,21 +161,6 @@
     <string name="main_rec_confirm_title">Start CIRQA collection</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_rec_confirm_message">PulseLibre actively connects to the CIRQA band via Bluetooth and receives the available real-time measurements over an ongoing connection. If the connection drops, the app tries to reconnect. The measurements are stored locally on this device. No historical FIT data is loaded. Android meanwhile shows a permanent notification with a stop button (Android 13+: notifications must be allowed); the system can still end the service. Other apps can affect the Bluetooth connection. Start now?</string>
-    <string name="main_rec_autostart_failed">Automatic start of recording not possible – please start manually.</string>
-    <string name="main_bt_permission_needed">Bluetooth connection permission required for the historical sync.</string>
-    <string name="main_auto_sync_running">Automatic historical sync running …</string>
-
-    <!-- Messgrößen-Namen (Anzeige; Kennungen bleiben deutsch) -->
-    <string name="metric_pulse">Heart rate</string>
-    <string name="metric_resting_pulse">Resting heart rate</string>
-    <string name="metric_steps_counter">Steps (daily counter)</string>
-    <string name="metric_step_goal">Step goal</string>
-    <string name="metric_spo2">Oxygen saturation · SpO₂</string>
-    <string name="metric_spo2_short">SpO₂</string>
-    <string name="metric_rr">RR interval (not RMSSD)</string>
-    <string name="metric_stress">Stress (device scale)</string>
-    <string name="metric_body_battery">Body Battery (device scale)</string>
-    <string name="metric_respirPulseLibre actively connects to the CIRQA band via Bluetooth and receives the available real-time measurements over an ongoing connection. If the connection drops, the app tries to reconnect. The measurements are stored locally on this device. No historical FIT data is loaded. Android meanwhile shows a permanent notification with a stop button (Android 13+: notifications must be allowed); the system can still end the service. Other apps can affect the Bluetooth connection. Start now?</string>
     <string name="main_rec_autostart_failed">Automatic start of recording not possible – please start manually.</string>
     <string name="main_bt_permission_needed">Bluetooth connection permission required for the historical sync.</string>
     <string name="main_auto_sync_running">Automatic historical sync running …</string>
@@ -269,28 +217,6 @@
     <string name="ov_step_target">Goal (%1$s): %2$s steps</string>
     <string name="ov_step_target_none">No valid step goal available (device or settings)</string>
     <string name="ov_step_percent_cd">%1$s %2$s %% of the daily goal.</string>
-    <string name="ov_night_title">Night insights</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ov_night_cd">Night insights. SpO₂ analysis cannot be calculated yet: sampling and signal quality for CIRQA are not validated. Not a diagnosis.</string>
-    <string name="ov_night_loading_cd">Reading night series</string>
-    <string name="ov_night_loading">Reading night series …</string>
-    <string name="ov_night_hours">10 pm–6 am</string>
-    <string name="ov_night_samples_cd">Night 10 pm to 6 am: %1$s readings</string>
-    <string name="ov_night_coverage">Coverage</string>
-    <string name="ov_not_computable">not computable</string>
-    <string name="ov_night_minutes">%1$s min</string>
-    <string name="ov_night_odi_value">%1$s / %2$s per h</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ov_night_footer">Original points only · not a diagnosis</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ov_night_footer_cd">Stored original measurements only; not a diagnosis</string>
-    <string name="ov_today_value">Today %1$s</string>
-    <string name="ov_today_single">Today %1$s (%2$s)</string>
-    <string name="ov_today_range">Today Ø %1$s · %2$s–%3$s</string>
-    <string name="ov_values_one">%1$d value</string>
-    <string name="ov_values_many">%1$d values</string>
-    <string name="ov_today_word">today</string>
-_percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="ov_night_title">Night insights</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_cd">Night insights. SpO₂ analysis cannot be calculated yet: sampling and signal quality for CIRQA are not validated. Not a diagnosis.</string>
@@ -369,24 +295,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="dom_cav_spo2">Finger pulse oximeter guidance; not validated for CIRQA on the wrist.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string namxpl_few">Too few fresh step values</string>
-    <string name="dom_expl_heuristic">Step-based classification · heuristic</string>
-    <string name="dom_caption_cadence">Step-based · Ø %1$d steps/min · %2$d min</string>
-    <string name="dom_caption_unknown">Activity unknown · %1$s</string>
-    <string name="dom_gauge_below">Below the display scale</string>
-    <string name="dom_gauge_above">Above the display scale</string>
-    <string name="dom_gauge_plain">Value display · no target zone</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="dom_gauge_cd">Heart rate: %1$s. %2$s. %3$s. Mode derived heuristically from the step counter, no proof of sitting or sport. Display scale 40 to 180 bpm, no medical zones. %4$s</string>
-    <string name="dom_ref_adults_rest">Adults at rest</string>
-    <string name="dom_ref_avg_adults_rest">Average adults, at rest</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="dom_cav_pulse">The current pulse depends on activity; the resting reference is only context here.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="dom_cav_resting">General guidance, not a personal target or diagnostic value.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="dom_cav_spo2">Finger pulse oximeter guidance; not validated for CIRQA on the wrist.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="dom_cav_resp">Applies to adults at rest; the momentary value may differ with activity.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="dom_cav_device_scale">Proprietary device scale; no clinical normal range.</string>
@@ -428,23 +336,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="hv_card_summary">%1$d values · %2$d occupied windows · %3$s\nScale %4$s–%5$s %6$s</string>
     <string name="hv_mode_points">Points</string>
     <string name="hv_mode_density">Distribution</string>
-    <string name="hv_mode_safe">Color-safe</string>
-    <string name="hv_mode_cd">View %1$s</string>
-    <string name="hv_density_title">%1$s · time window</string>
-    <string name="hv_failed">The local history could not be loaded.</string>
-    <string name="hv_no_norm">No validated norm for single measurements.</string>
-    <string name="hv_basis_phone_legend">Time axis: phone time · dot: median · ring: mean (for several values) · vertical line: min–max · connected line: mean · gaps: no data</string>
-    <string name="hv_basis_phone_info">Timestamp = reception on the phone.</string>
-    <string name="hv_basis_phone_empty">No data in this period</string>
-    <string name="hv_basis_band_legend">Time axis: measurement time of the band (from FIT files) · dot: median · ring: mean (for several values) · vertical line: min–max · connected line: mean · gaps: no data</string>
-    <string name="hv_basis_band_info">Timestamp = measured by the band (FIT file), not the reception on the phone. For some values the time is reconstructed from the file’s short form.</string>
-    <string name="hv_basis_band_empty">No band history data in this period</string>
-    <string name="hv_title_fit">Heart rate · band history (FIT)</string>
-    <string name="hv_range_day">24 hours</string>
-    <string name="hv_range_week">7 days</string>
-    <string name="hv_range_month">30 days</string>
-    <string name="hv_res_15m">15 min</string>
-   ring name="hv_mode_density">Distribution</string>
     <string name="hv_mode_safe">Color-safe</string>
     <string name="hv_mode_cd">View %1$s</string>
     <string name="hv_density_title">%1$s · time window</string>
@@ -508,25 +399,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="an_m_hrr">Heart rate recovery</string>
     <string name="an_m_hrr_n">Needs comparable exertion sessions with exertion metadata; steps and pulse alone are not enough.</string>
     <string name="an_m_spo2">Oxygen stability (SpO₂)</string>
-    <string name="an_m_spo2e="an_cat_heart_sub">Resting pulse, fitness development, oxygen</string>
-    <string name="an_cat_sleep">Sleep &amp; recovery</string>
-    <string name="an_cat_sleep_sub">Night, next day, delayed recovery</string>
-    <string name="an_cat_move">Movement &amp; development</string>
-    <string name="an_cat_move_sub">Activity, progress, 90-day trends</string>
-    <string name="an_cat_pattern">Relationships &amp; patterns</string>
-    <string name="an_cat_pattern_sub">Correlations, daily patterns, breaks</string>
-    <string name="an_cat_quality">Data quality &amp; methods</string>
-    <string name="an_cat_quality_sub">Coverage, origin, limits</string>
-    <string name="an_avail_yes">Available</string>
-    <string name="an_avail_partial">Partly</string>
-    <string name="an_avail_no">Not available yet</string>
-    <string name="an_m_rest">Resting pulse · fitness development</string>
-    <string name="an_m_rest_n">Device resting pulse, median, comparison with the previous period (7/28/90 days). Depends on the history.</string>
-    <string name="an_m_hrv">Heart rate variability</string>
-    <string name="an_m_hrv_n">There is no verified daily RR series; HRV is not estimated from pulse values.</string>
-    <string name="an_m_hrr">Heart rate recovery</string>
-    <string name="an_m_hrr_n">Needs comparable exertion sessions with exertion metadata; steps and pulse alone are not enough.</string>
-    <string name="an_m_spo2">Oxygen stability (SpO₂)</string>
     <string name="an_m_spo2_n">The SpO₂ history is visible in the History tab; a nightly analysis is non-diagnostic and still limited.</string>
     <string name="an_m_sleep">Sleep and recovery</string>
     <string name="an_m_sleep_n">There is no verified sleep source; sleep stages are not estimated.</string>
@@ -555,30 +427,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="an_methods_text">• Sources: only locally stored values supplied by the device (resting pulse calculated by the device, step counter cumulative per day; last valid daily total).\n• Time reference: reception time on the phone, local calendar days; today is incomplete.\n• Gaps stay gaps: missing days are not estimated, not connected and not counted as 0.\n• Comparisons: non-overlapping previous period of equal length; minimum days 4 / 14 / 45 (7 / 28 / 90 days) – a reasoned product heuristic, not a scientific threshold.\n• Relationships are exploratory and describe only this data; they say nothing about cause and effect.\n• No diagnosis, no fitness or health score, no medical assessment.</string>
     <string name="tr_cd">Trends. Contains the unverified device resting pulse.</string>
-    <string name="tr_computing">Calculating trends …</string>
-    <string name="tr_failed">Trends could not be calculated.</string>
-    <string name="tr_title">Trends</string>
-    <string name="tr_method_cd">Method and limitations of the trends</string>
-    <string name="tr_dim_cd">%1$s: %2$s. %3$s</string>
-    <string name="tr_col_7">7 d</string>
-    <string name="tr_col_28">28 d</string>
-    <string name="tr_col_90">90 d</string>
-    <string name="tr_rest">Resting pulse</string>
-    <string name="tr_steps">Steps</string>
-    <string name="tr_rest_daily">Device resting pulse (bpm)</string>
-    <string name="tr_steps_daily">Steps per day</string>
-    <string name="tr_pairs_days">%1$s/%2$s days</string>
-    <string name="tr_corr_cd">Relationship between steps and resting pulse the next day: %1$s, %2$s. Tap for the scatter plot.</string>
-    <string name="tr_next_day">  next day</string>
-    <string name="tr_window_cd">Period %1$s days</string>
-    <string name="tr_last7">Last 7 days</string>
-    <string name="tr_no_data">no data</string>
-    <string name="tr_rest_dev">Resting pulse · development</string>
-    <string name="tr_tap_daily"> Tap for the daily values.</string>
-    <string name="tr_coverage">Data coverage</string>
-    <string name="tr_atlas">Activity atlas · steps</string>
-    <string name="tr_day_detail">Day detail</string>
-    <string name="tr_atlas_legend">Shading = relative step count ome="tr_cd">Trends. Contains the unverified device resting pulse.</string>
     <string name="tr_computing">Calculating trends …</string>
     <string name="tr_failed">Trends could not be calculated.</string>
     <string name="tr_title">Trends</string>
@@ -654,28 +502,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="md_dim_fitness">Fitness development</string>
     <string name="md_dim_recovery">Recovery</string>
     <string name="md_cons_few">Too few days with step data for a comparison over %1$s days.</string>
-    <string name="md_cons_up">Steps per day have increased cscatter_cd">Scatter plot %1$s versus %2$s with %3$s value pairs. Value range %4$s %5$s to %6$s, %7$s %8$s to %9$s.</string>
-    <string name="tr_bars_cd">Daily values of the last %1$s days: %2$s days with data</string>
-    <string name="tr_bars_range">, lowest %1$s, highest %2$s</string>
-    <string name="tr_bars_none">No daily values</string>
-    <string name="tr_bars_ago">%1$s d ago</string>
-    <string name="tr_bars_ago_axis">%1$s d ago · axis from %2$s</string>
-    <string name="tr_bars_yesterday">yesterday</string>
-    <string name="tr_rest_chart_none">No verified resting pulse values</string>
-    <string name="md_dir_up">higher</string>
-    <string name="md_dir_down">lower</string>
-    <string name="md_dir_stable">unchanged</string>
-    <string name="md_dir_unknown">not assessable</string>
-    <string name="md_state_pos">positive</string>
-    <string name="md_state_neutral">neutral</string>
-    <string name="md_state_mixed">mixed</string>
-    <string name="md_verdict_nc">not computable</string>
-    <string name="md_verdict_none">no reliable relationship</string>
-    <string name="md_verdict_expl">exploratory relationship</string>
-    <string name="md_dim_consistency">Activity consistency</string>
-    <string name="md_dim_fitness">Fitness development</string>
-    <string name="md_dim_recovery">Recovery</string>
-    <string name="md_cons_few">Too few days with step data for a comparison over %1$s days.</string>
     <string name="md_cons_up">Steps per day have increased compared with the previous period.</string>
     <string name="md_cons_down">Steps per day have decreased compared with the previous period.</string>
     <string name="md_cons_same">Steps per day are unchanged compared with the previous period.</string>
@@ -709,23 +535,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="md_hero_few">Too few days with resting pulse (%1$s of at least %2$s): daily values are shown, but no trend or comparison statement.</string>
     <string name="md_hero_delta">%1$s bpm compared with the previous %2$s days</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="md_hero_msg_ok">Resting pulse calculated by the device; compared with the %1$s days before. Not a fitness diagnosis.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="md_hero_msg_nobase">Resting pulse calculated by the device. The comparison period has too little data (%1$s of at least %2$s); no comparison.</string>
-    <string name="md_hero_cd">Resting pulse, development over %1$s days. </string>
-    <string name="md_hero_cd_median">Median %1$s. </string>
-    <string name="md_cov_text">%1$s: %2$s of %3$s days</string>
-    <string name="md_cov_hint">days are missing for a trend statement (at least %1$s needed)</string>
-    <string name="tr_week_value">%1$s: %2$s</string>
-    <string name="md_week_cov">%1$s of 7 days</string>
-    <string name="md_week_unavail">Without daily values (no verified daily series yet; device values appear only live): sleep duration, intensity minutes.</string>
-    <string name="md_week_goal">Goal (%1$s) reached on %2$s of %3$s days with data.</string>
-    <string name="md_week_avg_steps">Ø steps per day</string>
-    <string name="md_week_total_steps">Total steps</string>
-    <string name="md_week_total_val">%1$s (days with data only)</string>
-    <string name="md_week_avg_rest">Ø device resting pulse</string>
-    <string name="md_week_avg_active_kcal">Ø active calories per day (band)</string>
-    <string name="md_week_avg_stress">Ø stress (bandREVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="md_hero_msg_ok">Resting pulse calculated by the device; compared with the %1$s days before. Not a fitness diagnosis.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="md_hero_msg_nobase">Resting pulse calculated by the device. The comparison period has too little data (%1$s of at least %2$s); no comparison.</string>
@@ -797,24 +606,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="ex_csv_unreadable"> %1$d stored rows were not readable and were not exported.</string>
     <string name="ex_csv_failed">Export failed. Please check the storage location and try again; a created target file may be incomplete and should be deleted.</string>
     <string name="ex_back">Back</string>
-    <string na>
-    <string name="ex_fit_cancelled">FIT originals export cancelled.</string>
-    <string name="ex_fit_running">Exporting FIT originals …</string>
-    <string name="ex_fit_done">FIT originals saved: %1$d files</string>
-    <string name="ex_fit_skipped">, %1$d skipped because of the size limit</string>
-    <string name="ex_zip_unencrypted">. The ZIP file is not encrypted.</string>
-    <string name="ex_export_failed">Export failed. Please check the storage location; a created target file may be incomplete and should be deleted.</string>
-    <string name="ex_raw_cancelled">Raw files export cancelled.</string>
-    <string name="ex_raw_running">Exporting raw files …</string>
-    <string name="ex_raw_done">Raw files saved: %1$d files, %2$d bytes</string>
-    <string name="ex_raw_skipped">, %1$d skipped</string>
-    <string name="ex_raw_tail">. The ZIP file is not encrypted; the contents are not decoded automatically.</string>
-    <string name="ex_csv_cancelled">Export cancelled.</string>
-    <string name="ex_csv_running">Saving export …</string>
-    <string name="ex_csv_done">CSV saved: %1$d measurements. Contains only locally available data.</string>
-    <string name="ex_csv_unreadable"> %1$d stored rows were not readable and were not exported.</string>
-    <string name="ex_csv_failed">Export failed. Please check the storage location and try again; a created target file may be incomplete and should be deleted.</string>
-    <string name="ex_back">Back</string>
     <string name="ex_title">Data</string>
     <string name="ex_icon_cd">PulseLibre broken-arm symbol</string>
     <string name="ex_subtitle">Export · Backup · Restore · local and offline</string>
@@ -862,20 +653,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="ex_progress_extract">Unpacking the backup …</string>
     <string name="ex_progress_validate">Checking entry %1$d of %2$d …</string>
     <string name="ex_progress_references">Checking references …</string>
-    <string name="ex_progress_restore">Restoring the data (may take a minutxt, Freigabe Projektinhaber -->
-    <string name="ex_restore_title">Replace database?</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_restore_msg">The backup from %1$s contains %2$d events, %3$d historical readings, %4$d synchronization states, %5$d FIT sources and %6$d FIT provenance rows. %7$d canonical readings and %8$d canonical FIT sources/%9$d provenance rows as well as %10$d FIT metadata rows and %11$d derived raw XML metadata rows. The database backup contains metadata and identifiers, not the downloaded original file bytes.\n\nAll currently stored database entries will be replaced. %12$s Only continue with a backup from a trusted source.</string>
-    <string name="ex_replace">Replace</string>
-    <string name="ex_restore_cancelled">Restore cancelled.</string>
-    <string name="ex_restore_running">Restoring database …</string>
-    <string name="ex_restore_done">Database restored from backup.</string>
-    <string name="ex_progress_snapshot">Creating a snapshot of the database …</string>
-    <string name="ex_progress_write">Writing table %1$d of %2$d …</string>
-    <string name="ex_progress_copy">Saving the file …</string>
-    <string name="ex_progress_extract">Unpacking the backup …</string>
-    <string name="ex_progress_validate">Checking entry %1$d of %2$d …</string>
-    <string name="ex_progress_references">Checking references …</string>
     <string name="ex_progress_restore">Restoring the data (may take a minute) …</string>
     <string name="ex_progress_settings">Restoring the settings …</string>
     <string name="ex_progress_keep_open">Do not close the app meanwhile.</string>
@@ -906,30 +683,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="ex_rec_stop">Stop and continue</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_rec_stop_failed">Recording could not be stopped; database remained unchanged.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_still">Recording is still running; database remained unchanged.</string>
-    <!-- Gerät: Verbindungsstatus, Akku, Empfang (#365) -->
-    <string name="dur_s">%1$d s</string>
-    <string name="dur_min">%1$d min</string>
-    <string name="dur_h">%1$d h</string>
-    <string name="dur_h_min">%1$d h %2$d min</string>
-    <string name="dur_ago">%1$s ago</string>
-    <string name="dur_ago_day">1 day ago</string>
-    <string name="dur_ago_days">%1$d days ago</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_connected">Android GATT: connected (app unknown)</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_connecting">Android GATT: connecting</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_disconnecting">Android GATT: disconnecting</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_disconnected">Android GATT: not connected</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_permission">Android GATT: permission missing</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_not_paired">No paired CIRQA</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-   ng name="ex_rec_stop_failed">Recording could not be stopped; database remained unchanged.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_rec_still">Recording is still running; database remained unchanged.</string>
     <!-- Gerät: Verbindungsstatus, Akku, Empfang (#365) -->
@@ -1021,28 +774,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="unk_headline_one">Unknown data field discovered (1 type)</string>
     <string name="unk_headline_many">Unknown data fields discovered (%1$d types)</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ame="dev_chip_entries">%1$s entries\n%2$s</string>
-    <string name="dev_chip_sessions">Sessions today</string>
-    <string name="dev_chip_sessions_value">%1$d starts\n%2$d reconnections</string>
-    <string name="dev_chip_since">Recording since</string>
-    <string name="dev_pair_cd">%1$s: %2$s</string>
-    <string name="dev_reception_title">Last reception per measurement</string>
-    <string name="dev_being_read">being read</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="dev_meta_title">Band information</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="dev_meta_note">Device values are shown only with a confirmed source and a current timestamp.</string>
-    <string name="dev_meta_battery">Battery</string>
-    <string name="dev_meta_firmware">Firmware</string>
-    <string name="dev_meta_clock">Band clock</string>
-    <string name="dev_meta_identity">Device name / serial number (presumed)</string>
-    <string name="dev_unavailable">Not available</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="dev_unavailable_cd">%1$s: not available; no confirmed device value yet</string>
-    <!-- Gerät: unbekannte FIT-Felder (#365) -->
-    <string name="unk_headline_one">Unknown data field discovered (1 type)</string>
-    <string name="unk_headline_many">Unknown data fields discovered (%1$d types)</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="unk_explanation">Not yet decoded by the app. These are not measurements and not a diagnosis.</string>
     <string name="unk_hint_cd">%1$s. %2$s Tap for details.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
@@ -1082,25 +813,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="unk_bytes_title">View sample bytes?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="unk_bytes_warning">Shows a few raw bytes of this field from your locally stored files. They may contain sensitive health and device information and are neither interpreted nor stored nor sent. Do not share them in tickets, logs or screenshots.</string>
-    <string name="unk_bytes_confirm">Show</string>
-    <string name="unk_bytes_more_files">… and %1$d more files</string>
-    <string name="unk_file">File %1$d</string>
-    <string name="unk_sample_unreadable">%1$s: original not readable or not valid.</string>
-    <string name="unk_sample_absent">%1$s: field not present in this file.</string>
-    <string name="unk_sample_head_one">%1$s: 1 occurrence, first value</string>
-    <string name="unk_sample_head">%1$s: %2$d occurrences, first %3$d values</string>
-    <string name="unk_sample_more">  … and %1$d more</string>
-    <string name="unk_sample_cut">  (each value truncated to %1$d bytes)</string>
-    <!-- Dialoge: Anpassen, Tagesansicht, Tageszeitleiste (#365) -->
-    <string name="cust_title">Customize home screen</string>
-    <string name="cust_note">Hidden tiles keep being recorded, they are just not shown. Favorites appear first under “%1$s”.</string>
-    <string name="cust_show_cd">Show %1$s</string>
-    <string name="cust_fav_on">★ Favorite</string>
-    <string name="cust_fav_off">☆ Favorite</string>
-    <string name="cust_fav_remove_cd">Remove %1$s from “%2$s”</string>
-    <string name="cust_fav_add_cd">Add %1$s to “%2$s”</string>
-    <string name="cust_up">▲ Up</string>
-    <string name="cust_do field from your locally stored files. They may contain sensitive health and device information and are neither interpreted nor stored nor sent. Do not share them in tickets, logs or screenshots.</string>
     <string name="unk_bytes_confirm">Show</string>
     <string name="unk_bytes_more_files">… and %1$d more files</string>
     <string name="unk_file">File %1$d</string>
@@ -1187,27 +899,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="svc_realtime_visible">Live overview data</string>
     <string name="svc_bt_off">Bluetooth is off – please turn it on</string>
     <string name="svc_received">Local: %1$d readings · CIRQA data received</string>
-    <string name="svc_connecting">Connecting to CIRQx_oxygen">CIRQA sensor not validated</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="dd_ctx_resting">device field, measurement conditions not verified</string>
-    <string name="dd_basis">Reception time · %1$s</string>
-    <string name="dd_valid">%1$d valid readings</string>
-    <string name="dd_invalid">%1$d without valid value</string>
-    <string name="dd_duplicates">%1$d duplicates</string>
-    <string name="dd_minutes">Minutes with valid reception: %1$d of %2$d</string>
-    <string name="dd_status">Data status: %1$s</string>
-    <string name="dd_chart_note">Chart: minimum, maximum and last value per reception minute.</string>
-    <string name="dd_last_today">Last reception today %1$s</string>
-    <string name="dd_goal">Last device step goal: %1$s</string>
-    <string name="dd_scale">Scale · %1$s–%2$s %3$s</string>
-    <!-- Dienst-Benachrichtigung (#365) -->
-    <string name="svc_channel">CIRQA · Continuous recording</string>
-    <string name="svc_title">PulseLibre · Continuous recording</string>
-    <string name="svc_collecting">Collecting locally · no readings yet</string>
-    <string name="svc_activity_watch">Watching for band activities</string>
-    <string name="svc_realtime_visible">Live overview data</string>
-    <string name="svc_bt_off">Bluetooth is off – please turn it on</string>
-    <string name="svc_received">Local: %1$d readings · CIRQA data received</string>
     <string name="svc_connecting">Connecting to CIRQA …</string>
     <string name="svc_reconnect">CIRQA disconnected · new attempt in %1$d s</string>
     <string name="svc_stop">Stop collecting</string>
@@ -1243,23 +934,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="main_sync_perm_granted">Bluetooth connection permission granted · start the sync again</string>
     <string name="main_sync_perm_denied">Bluetooth connection permission denied.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="main_notif_off">Notifications are off: the recording is running, but the notification with the stop button is invisible. Stop it with “Stop” in the app, or allow notifications in the Android settings.</string>
-    <string name="main_weight_title">Weight (kg)</string>
-    <string name="main_weight_input_cd">Current weight in kilograms</string>
-    <string name="main_weight_minus_cd">Decrease weight by 0.1 kilogram</string>
-    <string name="main_weight_plus_cd">Increase weight by 0.1 kilogram</string>
-    <string name="main_weight_step">Step: 0.1 kg · press and hold to change faster</string>
-    <string name="main_weight_invalid">Please enter a weight between 15 and 400 kg.</string>
-    <string name="main_scan_running">Scanning (60 seconds) · passive detection …</string>
-    <string name="main_scan_finished">Scan finished · %1$d devices</string>
-    <string name="main_scan_failed">Scan error: %1$d</string>
-    <string name="main_card_bonded">Paired with Android</string>
-    <string name="main_card_scan_match">Same BLE address seen in the scan</string>
-    <string name="main_row_match">✓ CIRQA: BLE address matches the Android pairing</string>
-    <string name="main_row_service">Service data: %1$s</string>
-    <string name="hv_fit_read_failed">Band history could not be read.</string>
-    <string name="hv_fit_newest">Newest band measurement: %1$s (outside the selected window).</string>
-    <string name="hvEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_notif_off">Notifications are off: the recording is running, but the notification with the stop button is invisible. Stop it with “Stop” in the app, or allow notifications in the Android settings.</string>
     <string name="main_weight_title">Weight (kg)</string>
     <string name="main_weight_input_cd">Current weight in kilograms</string>
@@ -1318,31 +992,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="dev_meta_hardware">Hardware</string>
     <string name="dev_meta_model">Model</string>
     <string name="dev_meta_manufacturer">Manufacturer</string>
-    <string name="dev_meta_device_name">Device name</string>
-    <string name="dev_meta_protocol">Protocol</string>
-    <string name="dev_meta_product">Product</string>
-    <string name="dev_meta_packet">Max packet</string>
-    <string name="dev_meta_runtime">Runtime</string>
-    <string name="dev_meta_value_cd">%1$s: %2$s. Source: %3$s. %4$s</string>
-    <string name="bat_cd_status">Status: %1$s</string>
-    <string name="bat_cd_source">Source: %1$s</string>
-    <string name="src_gatt_battery">standard GATT battery service</string>
-    <string name="src_garmin_status">Garmin device status</string>
-    <string name="src_fit">stored FIT history</string>
-    <string name="ht_m_resting">Resting pulse</string>
-    <string name="ht_m_steps">Steps</string>
-    <string name="ht_m_goal">Step goal</string>
-    <string name="ht_m_kcal_total">Calories total (kcal)</string>
-    <string name="ht_m_kcal_active">Calories active (kcal)</string>
-    <string name="ht_m_min_moderate">Moderate minutes</string>
-    <string name="ht_m_min_vigorous">Vigorous minutes</string>
-    <string name="ht_m_rr">RR interval (ms)</string>
-    <string name="ht_m_stress">Stress</string>
-    <string name="ht_m_battery">Body Battery</string>
-    <string name="ht_m_breath">Respiration rate</string>
-    <string name="ht_m_spo2_confidence">SpO₂ confidence (raw code)</string>
-    <string name="ht_m_spo2_mode">SpO₂ measurement mode (code)</string>
-    <string nang name="dev_meta_manufacturer">Manufacturer</string>
     <string name="dev_meta_device_name">Device name</string>
     <string name="dev_meta_protocol">Protocol</string>
     <string name="dev_meta_product">Product</string>
@@ -1428,24 +1077,6 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="sd_cap_fields">Raw FIT fields stored: %1$d</string>
     <string name="sd_cap_undecoded">Field types the app does not decode: %1$d (stored as raw bytes, not evaluated)</string>
     <string name="sd_cap_none">Nothing stored yet.</string>
-    <string name="sd_cap_unknown">Capture statuSource: phone (live) · Time basis: reception time</string>
-    <string name="sd_loading">Reading data …</string>
-    <string name="sd_error">The data could not be read. Nothing is shown in its place.</string>
-    <string name="sd_empty">No measurements in the selected period.</string>
-    <string name="sd_days_hint">Values exist on only %1$d of %2$d days in this period.</string>
-    <string name="sd_cap_title">Local capture</string>
-    <string name="sd_cap_intro">Counters of what is stored on this phone. No health values and no statement about completeness.</string>
-    <string name="sd_cap_files">Original files archived: %1$d (%2$s)</string>
-    <string name="sd_cap_fit">FIT files imported: %1$d</string>
-    <string name="sd_cap_obs">Regular FIT measurements: %1$d</string>
-    <string name="sd_cap_cand">Stored, unverified candidates (not counted as measurements): %1$s</string>
-    <string name="sd_cap_m_spo2">SpO₂</string>
-    <string name="sd_cap_m_stress">Stress</string>
-    <string name="sd_cap_m_respiration">Respiration rate</string>
-    <string name="sd_cap_raw">Distinct raw BLE notification payloads archived (identical ones count once, limited per run): %1$d</string>
-    <string name="sd_cap_fields">Raw FIT fields stored: %1$d</string>
-    <string name="sd_cap_undecoded">Field types the app does not decode: %1$d (stored as raw bytes, not evaluated)</string>
-    <string name="sd_cap_none">Nothing stored yet.</string>
     <string name="sd_cap_unknown">Capture status unavailable.</string>
     <string name="sd_cap_partial">Some counters could not be read and are missing from this list. A missing line does not mean 0.</string>
     <string name="sd_only_invalid">The period only contains values outside the display range or device status. They are stored, but not drawn.</string>
@@ -1498,4 +1129,323 @@ _percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="wear_battery_last">last known %1$d %% (%2$s ago)</string>
     <string name="wear_battery_last_untimed">last known %1$d %% (time unknown)</string>
     <string name="wear_zone_status_cd">CIRQA band: %1$s. Wear status: %2$s. Tap for details.</string>
-    <string name="wear_zone_battery_cd">Band battery (not phone): %1$s. Tap for detail
+    <string name="wear_zone_battery_cd">Band battery (not phone): %1$s. Tap for details.</string>
+    <string name="wear_zone_settings_cd">Open settings</string>
+    <string name="wear_status_title">CIRQA band</string>
+    <string name="wear_status_detail">Connection: %1$s\n\nWear status: %2$s\n\nThe connection counts as active when the recording is receiving values or Android reports the band as connected. “Worn” only appears when the band reports it itself (respiration measurement or “off wrist” message, at most 2 minutes old).</string>
+    <string name="wear_battery_title">Band battery</string>
+    <string name="wear_battery_detail">%1$d %% · measured %2$s ago · source: %3$s</string>
+    <string name="wear_battery_detail_old">The value is older than 12 hours or the band is not connected right now; it is therefore shown grey as “last known”.</string>
+    <string name="wear_battery_detail_none">No battery value for the band yet. A value appears as soon as the device page or a FIT file from the band provides one.</string>
+    <string name="wear_battery_detail_low">Battery low.</string>
+    <string name="wear_battery_detail_note">This is the band\'s battery, not the phone\'s.</string>
+    <string name="wear_src_gatt">Bluetooth battery service</string>
+    <string name="wear_src_gdi">band device status</string>
+    <string name="wear_src_fit">band FIT file</string>
+    <string name="wear_src_other">band</string>
+    <string name="hv_basis_combined_legend">Time axis: band values at measurement time, live values at phone reception time · Dot: median · Ring: mean (if several values) · Vertical line: min–max · Connected line: mean · Gaps: no data</string>
+    <string name="hv_basis_combined_info">Live and band values of the same measure in one chart. Band values use the band’s measurement time, live values the phone’s reception time. Duplicate band values are counted once; the origin stays visible in the table.</string>
+    <string name="hv_fold_count">%1$d values</string>
+    <string name="hv_fold_collapse_cd">Collapse %1$s chart</string>
+    <string name="hv_fold_expand_cd">Expand %1$s chart</string>
+    <string name="sleep_band_night">Night of %1$s to %2$s</string>
+    <string name="sleep_band_day">Sleep on %1$s</string>
+    <string name="sleep_stage_awake">Awake</string>
+    <string name="sleep_stage_rem">REM</string>
+    <string name="sleep_stage_light">Light</string>
+    <string name="sleep_stage_deep">Deep</string>
+    <string name="sleep_band_value">Sleep stages recorded</string>
+    <string name="sleep_prev_night_cd">Previous night</string>
+    <string name="sleep_next_night_cd">Next night</string>
+    <string name="sleep_no_night_on_day">No band sleep stages for this day.</string>
+    <string name="ov_band_active_kcal">Band today: %1$s kcal active (all activity types, as of %2$s)</string>
+    <string name="sync_sum_band_busy">The band did not release its files yet (it often needs a few minutes after an activity). PulseLibre tries once more in 5 minutes; nothing was lost.</string>
+    <string name="sync_sum_activity_running">The band reports a running activity (observed protocol, not yet confirmed). End it on the band to make its file available.</string>
+    <string name="band_activity_running">Activity running on the band – its files arrive after it ends.</string>
+    <string name="band_activity_end_button">End and save activity</string>
+    <string name="band_activity_end_title">End the activity on the band?</string>
+    <string name="band_activity_end_message">PulseLibre stops the running activity on the band and saves it using the observed device protocol. The activity cannot be continued afterwards. Nothing is deleted. The band may need a few minutes before its files can be downloaded.</string>
+    <string name="band_activity_end_ok">End and save</string>
+    <string name="band_activity_ending">Ending the activity on the band …</string>
+    <string name="ov_band_activity_running">An activity is running on the band. History arrives once it has ended (device tab).</string>
+    <string name="main_hist_recording_paused">Recording paused for the history download; it resumes afterwards …</string>
+    <string name="pos_heading">Position track</string>
+    <string name="pos_switch">Record precise location during band activities</string>
+    <string name="pos_info">This feature is optional and disabled by default. When enabled, PulseLibre can record your phone\'s location during an activity started on your CIRQA band. About every five seconds, it saves the best available position from GPS, Wi-Fi or mobile networks, together with its accuracy. Recording begins as soon as PulseLibre detects the running band activity and ends when the activity stops. The separate setting “Detect an activity on the band even when the app is not in focus?” is on by default and keeps activity detection available in the background without live recording. If you turn it off, activities that start while PulseLibre is not visible may only be detected during the next history download. To start location tracking automatically while the app is closed, PulseLibre needs the Android location permission “Allow all the time”. Your location data stays on your phone and is not automatically sent to a server. You can export recorded tracks as GeoJSON files.</string>
+    <string name="pos_stop">End activity</string>
+    <string name="pos_state_off">No band activity with track running.</string>
+    <string name="pos_state_on">Band activity running · %1$d positions stored</string>
+    <string name="pos_export">Export track (GeoJSON)</string>
+    <string name="pos_export_none">No finished track yet.</string>
+    <string name="pos_export_done">Track exported.</string>
+    <string name="pos_export_failed">Export failed.</string>
+    <string name="pos_permission_denied">Without location permission no track is recorded.</string>
+    <string name="pos_start_failed">Position track could not be started.</string>
+    <string name="pos_channel">Position track</string>
+    <string name="pos_notification_title">PulseLibre records the position track</string>
+    <string name="pos_notification_text">Local only · end in the app or here</string>
+    <string name="pos_track_item">%1$s–%2$s · %3$d positions</string>
+    <string name="tl_strip_sleep">Sleep stages (band)</string>
+    <string name="tl_strip_activity">Activities (band)</string>
+    <string name="nav_activities">Activities</string>
+    <string name="act_title">Activities</string>
+    <string name="act_intro">Band activities and phone tracks, newest first. Tap one to open it.</string>
+    <string name="act_empty">No activities yet. They appear after a history download or a recorded track.</string>
+    <string name="act_type_unknown">Unknown</string>
+    <string name="act_type_walking">Walking</string>
+    <string name="act_type_running">Running</string>
+    <string name="act_type_cycling">Cycling</string>
+    <string name="act_type_hiking">Hiking</string>
+    <string name="act_type_swimming">Swimming</string>
+    <string name="act_type_other">Other</string>
+    <string name="act_suggested">%1$s (suggestion)</string>
+    <string name="act_sources">Source: %1$s</string>
+    <string name="act_source_band">band</string>
+    <string name="act_source_phone">phone GPS</string>
+    <string name="act_hr">Heart rate avg %1$d · max %2$d bpm</string>
+    <string name="act_kcal">%1$d kcal</string>
+    <string name="act_speed">Avg speed %1$.1f km/h</string>
+    <string name="act_legend">Speed (km/h)</string>
+    <string name="act_single_colour">Single colour: too few precise positions for speed colours.</string>
+    <string name="act_no_gps">No GPS track for this activity.</string>
+    <string name="act_change_type">Change activity type</string>
+    <string name="dev_group_open">open</string>
+    <string name="dev_group_closed">closed</string>
+    <string name="dev_group_band">Band</string>
+    <string name="dev_group_recording">Live recording</string>
+    <string name="dev_group_data">Data, backup and export</string>
+    <string name="dev_group_data_info">Export data, create or restore a backup, reset the database. Everything stays on this phone.</string>
+    <string name="dev_group_data_open">Open data and backup</string>
+    <string name="ht_m_act_sport">Activity · sport (code)</string>
+    <string name="ht_m_act_sub_sport">Activity · sub-sport (code)</string>
+    <string name="pos_bg_title">Track without opening the app</string>
+    <string name="pos_bg_message">When the band reports an activity, PulseLibre starts the position track by itself. Android allows this only with location access "Allow all the time". Positions stay on this phone and are recorded only while a band activity runs.</string>
+    <string name="pos_bg_ok">Continue</string>
+    <string name="pos_bg_hint_missing">Location access "Allow all the time" is missing – without it no track is recorded while the app is closed.</string>
+    <string name="pos_bg_hint_ok">Location access "Allow all the time" is granted.</string>
+    <string name="pos_bg_setup">Set up location "Allow all the time"</string>
+    <string name="pos_bg_settings_toast">Permissions → Location → "Allow all the time"</string>
+    <string name="wear_no_pulse_hint">Band probably not worn – last pulse %1$s</string>
+    <string name="logo_open_activity">Open running activity</string>
+    <string name="act_share">Share</string>
+    <string name="act_delete">Delete</string>
+    <string name="act_share_failed">Image could not be created.</string>
+    <string name="act_delete_title">Delete activity?</string>
+    <string name="act_delete_message_band">The phone GPS track and your chosen type are deleted and the activity is removed from this list. The band\'s health values (pulse, calories, FIT file) stay stored.</string>
+    <string name="act_delete_message_track">The phone GPS track and your chosen type are deleted. This cannot be undone.</string>
+    <string name="act_delete_running">This track is still being recorded. End the activity first.</string>
+    <string name="band_activity_ending_live">Ending the activity on the band … the live recording continues; the activity file follows with the next download.</string>
+    <string name="act_tile_duration">Duration</string>
+    <string name="act_tile_speed">Avg speed</string>
+    <string name="act_tile_hr_avg">Avg pulse</string>
+    <string name="act_tile_hr_max">Max pulse</string>
+    <string name="act_tile_kcal">Calories</string>
+    <string name="act_save">Save for analyses</string>
+    <string name="act_unsave">Remove from saved</string>
+    <string name="act_saved_toast">Saved for analyses and training progress.</string>
+    <string name="act_unsaved_toast">Removed from saved activities.</string>
+    <string name="act_delete_saved">This activity is saved for analyses. Remove the mark first to delete it.</string>
+    <string name="place_title_area">%1$s %2$s %3$s</string>
+    <string name="place_title_between">%1$s between %2$s and %3$s</string>
+    <string name="place_title_in">%1$s in %2$s</string>
+    <string name="place_prep_area">in</string>
+    <string name="place_switch">Name the place of an activity (internet)</string>
+    <string name="place_info">Optional, off by default. When you open or share an activity, PulseLibre sends five positions of the track (start to end) once to the OpenStreetMap service Nominatim and shows the place, e.g. “Walking in Forstenried Park”. The result is stored on the phone; nothing is sent in the background.</string>
+    <string name="act_place">Place: %1$s</string>
+    <string name="act_place_loading">Place is being looked up…</string>
+    <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Map and place © OpenStreetMap</string>
+    <string name="prof_pace">Multi-profile</string>
+    <string name="prof_elev">Elevation profile</string>
+    <string name="prof_avg_pace">Average speed</string>
+    <string name="prof_moving">Moving time</string>
+    <string name="prof_elapsed">Elapsed time</string>
+    <string name="prof_best_pace">Highest reliable speed</string>
+    <string name="prof_pace_marker">%1$d min · %2$s · %3$.2f km</string>
+    <string name="prof_pace_cd">Multi-profile</string>
+    <string name="prof_ascent">Ascent</string>
+    <string name="prof_descent">Descent</string>
+    <string name="prof_highest">Highest point</string>
+    <string name="prof_lowest">Lowest point</string>
+    <string name="prof_elev_marker">%1$.2f km · %2$d m</string>
+    <string name="prof_elev_cd">Ascent %1$d metres, descent %2$d metres</string>
+    <string name="prof_elev_note">Height from GPS, filtered. Android 14 and newer: above sea level; older Android: GPS height, absolute values can be some tens of metres higher.</string>
+    <string name="hv_customize">Customize history</string>
+    <string name="hv_customize_cd">Customize history. Show or hide sections and change their order.</string>
+    <string name="hv_customize_note">Hidden sections keep being recorded, they are just not shown.</string>
+    <string name="hv_all_hidden">All sections are hidden. Use “Customize history” to show them again.</string>
+    <string name="ex_restore_data_only">Only health data</string>
+    <string name="fitstore_heading">FIT data from the band</string>
+    <string name="fitstore_info">The band delivers its history as FIT files. PulseLibre takes the measurement values (pulse, SpO2, sleep …) from them; these always stay. In addition it can keep the decoded raw fields (all fields incl. unknown ones, for research) and the original files (needed to evaluate them again later with a better decoder). Keep = default. Discard = removed automatically after each import. Delete all = removed now. Both cannot be restored afterwards (only by a new download, as long as the band still holds the file).</string>
+    <string name="fitstore_size_loading">Size is being determined…</string>
+    <string name="fitstore_fields_title">FIT parser raw fields</string>
+    <string name="fitstore_originals_title">FIT original files</string>
+    <string name="fitstore_fields_size">Currently about %1$s (%2$d fields)</string>
+    <string name="fitstore_originals_size">Currently %1$s (%2$d files)</string>
+    <string name="fitstore_keep">Keep automatically</string>
+    <string name="fitstore_discard">Discard</string>
+    <string name="fitstore_delete_all">Delete all</string>
+    <string name="fitstore_delete_confirm">Delete</string>
+    <string name="fitstore_deleting">Deleting…</string>
+    <string name="fitstore_fields_delete_msg">All decoded raw fields (including unknown fields) are deleted. Measurement values stay. Raw fields can only be created again from the original files.</string>
+    <string name="fitstore_originals_delete_msg">All FIT original files are deleted. Measurement values stay. A later re-evaluation with a better decoder is then no longer possible for these files; they are not downloaded again.</string>
+    <string name="prof_pace_stopped">%1$d min · 0 km/h · standing still</string>
+    <string name="share_speed_legend">Speed (km/h)</string>
+    <string name="share_speed_profile">Speed profile</string>
+    <string name="share_slogan">Your movement. Your data.</string>
+    <string name="share_privacy">Local. Private. No cloud.</string>
+    <string name="dev_stats_title">Reception and storage</string>
+    <string name="dev_meta_more">More band values (%1$d)</string>
+    <string name="rollup_heading">Long-term compaction</string>
+    <string name="rollup_info">Choose which summaries of FIT and live measurements to keep and for how long. Existing summaries are retained when a tier is disabled. Expired summaries are removed only with complete replacement coverage. Automatic raw retention covers only proven FIT all-day heart-rate and resting-pulse values; activity files, live, sleep, GPS and unclassified FIT data remain protected.</string>
+    <string name="rollup_unlimited">Without limit</string>
+    <string name="rollup_raw">Keep single values</string>
+    <string name="rollup_hour">Keep hourly values</string>
+    <string name="rollup_three">Keep 3-hour values</string>
+    <string name="rollup_day_note">Daily values are always kept.</string>
+    <string name="rollup_confirm_title">Change raw retention?</string>
+    <string name="rollup_confirm_msg">Set the target retention to %1$s? Raw measurements will be preserved until secure deletion is available.</string>
+    <string name="rollup_confirm_ok">Save setting</string>
+    <plurals name="rollup_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="rollup_years">
+        <item quantity="one">%d year</item>
+        <item quantity="other">%d years</item>
+    </plurals>
+    <string name="ex_restore_choose">Continue…</string>
+    <string name="fitstore_store">Store</string>
+    <string name="fitstore_dont_store">Do not store</string>
+    <string name="fitstore_store_confirm">Store anyway</string>
+    <string name="fitstore_fields_warning">Warning: high storage use. Storing the FIT parser raw fields in detail can take several hundred megabytes or more. It is mainly used for technical analysis and troubleshooting. PulseLibre does not need it for normal operation.</string>
+    <string name="dev_data_track_info">Save single position tracks separately as GeoJSON files (also contained in the full backup).</string>
+    <string name="sport_000">General</string>
+    <string name="sport_001">Running</string>
+    <string name="sport_002">Cycling</string>
+    <string name="sport_003">Transition</string>
+    <string name="sport_004">Fitness equipment</string>
+    <string name="sport_005">Swimming</string>
+    <string name="sport_006">Basketball</string>
+    <string name="sport_007">Soccer</string>
+    <string name="sport_008">Tennis</string>
+    <string name="sport_009">American football</string>
+    <string name="sport_010">Training</string>
+    <string name="sport_011">Walking</string>
+    <string name="sport_012">Cross-country skiing</string>
+    <string name="sport_013">Alpine skiing</string>
+    <string name="sport_014">Snowboarding</string>
+    <string name="sport_015">Rowing</string>
+    <string name="sport_016">Mountaineering</string>
+    <string name="sport_017">Hiking</string>
+    <string name="sport_018">Multisport</string>
+    <string name="sport_019">Paddling</string>
+    <string name="sport_020">Flying</string>
+    <string name="sport_021">E-biking</string>
+    <string name="sport_022">Motorcycling</string>
+    <string name="sport_023">Boating</string>
+    <string name="sport_024">Driving</string>
+    <string name="sport_025">Golf</string>
+    <string name="sport_026">Hang gliding</string>
+    <string name="sport_027">Horseback riding</string>
+    <string name="sport_028">Hunting</string>
+    <string name="sport_029">Fishing</string>
+    <string name="sport_030">Inline skating</string>
+    <string name="sport_031">Rock climbing</string>
+    <string name="sport_032">Sailing</string>
+    <string name="sport_033">Ice skating</string>
+    <string name="sport_034">Skydiving</string>
+    <string name="sport_035">Snowshoeing</string>
+    <string name="sport_036">Snowmobiling</string>
+    <string name="sport_037">Stand-up paddleboarding</string>
+    <string name="sport_038">Surfing</string>
+    <string name="sport_039">Wakeboarding</string>
+    <string name="sport_040">Water skiing</string>
+    <string name="sport_041">Kayaking</string>
+    <string name="sport_042">Rafting</string>
+    <string name="sport_043">Windsurfing</string>
+    <string name="sport_044">Kitesurfing</string>
+    <string name="sport_045">Tactical</string>
+    <string name="sport_046">Jumpmaster</string>
+    <string name="sport_047">Boxing</string>
+    <string name="sport_048">Floor climbing</string>
+    <string name="sport_049">Baseball</string>
+    <string name="sport_053">Diving</string>
+    <string name="sport_056">Shooting</string>
+    <string name="sport_058">Winter sport</string>
+    <string name="sport_059">Grinding</string>
+    <string name="sport_062">HIIT</string>
+    <string name="sport_063">Video gaming</string>
+    <string name="sport_064">Racket sports</string>
+    <string name="sport_065">Wheelchair push walk</string>
+    <string name="sport_066">Wheelchair push run</string>
+    <string name="sport_067">Meditation</string>
+    <string name="sport_068">Para sport</string>
+    <string name="sport_069">Disc golf</string>
+    <string name="sport_070">Team sport</string>
+    <string name="sport_071">Cricket</string>
+    <string name="sport_072">Rugby</string>
+    <string name="sport_073">Hockey</string>
+    <string name="sport_074">Lacrosse</string>
+    <string name="sport_075">Volleyball</string>
+    <string name="sport_076">Water tubing</string>
+    <string name="sport_077">Wakesurfing</string>
+    <string name="sport_078">Water sport</string>
+    <string name="sport_079">Archery</string>
+    <string name="sport_080">Mixed martial arts</string>
+    <string name="sport_081">Motor sports</string>
+    <string name="sport_082">Snorkeling</string>
+    <string name="sport_083">Dance</string>
+    <string name="sport_084">Jump rope</string>
+    <string name="sport_085">Pool apnea</string>
+    <string name="sport_086">Mobility</string>
+    <string name="sport_087">Geocaching</string>
+    <string name="sport_088">Canoeing</string>
+    <string name="sport_254">All (special code)</string>
+    <string name="sport_255">Invalid (special code)</string>
+    <string name="sport_unknown_code">Sport code %1$d</string>
+    <string name="sport_reason_personal">Similar to your confirmed activities</string>
+    <string name="sport_reason_ascent">Speed and ascent fit</string>
+    <string name="sport_reason_cycling">Speed fits cycling</string>
+    <string name="sport_reason_rule">Speed and steps fit</string>
+    <string name="sport_learn_title">Sport recognition</string>
+    <string name="sport_learn_toggle">Learn from my confirmed sports</string>
+    <string name="sport_learn_count">Learned references: %1$d</string>
+    <string name="sport_learn_reset">Reset learned model</string>
+    <string name="sport_learn_reset_done">Learned model reset</string>
+    <string name="act_week_header">Week %1$d · %2$s–%3$s · %4$s</string>
+    <string name="act_sport_search">Search sport</string>
+    <string name="act_sport_suggested">Suggested automatically</string>
+    <string name="act_sport_frequent">Frequently used</string>
+    <string name="act_sport_all">All sports</string>
+    <plurals name="act_week_count">
+        <item quantity="one">%d activity</item>
+        <item quantity="other">%d activities</item>
+    </plurals>
+    <string name="wear_battery_charging">, charging</string>
+    <string name="hv_compacted_note">Before %1$s the chart shows means (hour, 3 hours or day) – single values there were compacted.</string>
+    <string name="diag_events_keep">Keep connection log</string>
+    <string name="band_release_toggle">Release downloaded files on the band</string>
+    <string name="band_release_info">When a file from the band is stored and checked in PulseLibre, it is marked on the band as transferred. The band can then free its daily files, and the next sync only fetches new files. If another sync app runs at the same time, it may no longer receive these daily files. Activities stay on the band.</string>
+    <string name="week_daily_active_kcal">Active calories · daily values</string>
+    <string name="week_daily_stress">Stress · daily values</string>
+    <string name="prof_speed_label">Speed</string>
+    <string name="prof_heart_label">Heart rate</string>
+    <string name="prof_oxygen_label">SpO₂</string>
+    <string name="prof_oxygen_context">SpO₂: band measurements within the activity period; sensor quality unverified.</string>
+    <string name="prof_missing">No readings for: %1$s</string>
+    <string name="aggregation_859_five">5-minute aggregates</string>
+    <string name="aggregation_859_fifteen">15-minute aggregates</string>
+    <string name="aggregation_859_day">Daily aggregates</string>
+    <string name="aggregation_859_keep">Keep aggregates for</string>
+    <string name="aggregation_859_enabled">Enable aggregation</string>
+    <string name="aggregation_859_status_never">Maintenance has not run yet.</string>
+    <string name="aggregation_859_status_no_success">No successful run yet</string>
+    <string name="aggregation_859_status_running">running</string>
+    <string name="aggregation_859_status_partial">completed with skipped work</string>
+    <string name="aggregation_859_status_interrupted">interrupted (no completion for over 24 hours)</string>
+    <string name="aggregation_859_status_complete">completed</string>
+    <string name="aggregation_859_status_summary">Last run %1$s: %2$s. FIT raw rows deleted: %3$d; series-days checked: %4$d, skipped: %5$d; errors: %6$d.</string>
+    <string name="aggregation_859_status_last_success">Last error-free run: %1$s</string>
+    <string name="aggregation_859_status_last_error">Last error: %1$s</string>
+    <string name="aggregation_859_status_blockers">Retention blockers: %1$s</string>
+</resources>

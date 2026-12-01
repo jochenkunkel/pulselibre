@@ -94,34 +94,6 @@ internal object FitRetentionLedger {
     fun entries(db: SQLiteDatabase): List<Entry> {
         ensureSchema(db)
         return db.rawQuery("SELECT payload FROM $TABLE ORDER BY generation_id,sample_id", null).use { c ->
-            
-
-    fun digestIdentities(identities: Collection<Pair<String,String>>): String {
-        val payload = JSONArray()
-        identities.sortedBy { it.first }.forEach { payload.put(JSONArray().put(it.first).put(it.second)) }
-        return MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(StandardCharsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    }
-
-    fun ensureSchema(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
-            generation_id TEXT NOT NULL, sample_id TEXT NOT NULL, device_id TEXT NOT NULL,
-            metric TEXT NOT NULL, unit TEXT NOT NULL, day_start_ms INTEGER NOT NULL, day_end_ms INTEGER NOT NULL,
-            payload TEXT NOT NULL, PRIMARY KEY(generation_id,sample_id))""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_series ON $TABLE(device_id,metric,unit,day_start_ms,day_end_ms)")
-    }
-
-    fun insert(db: SQLiteDatabase, entry: Entry) {
-        ensureSchema(db)
-        db.execSQL("INSERT INTO $TABLE VALUES(?,?,?,?,?,?,?,?)", arrayOf<Any>(entry.generation,entry.sample,
-            entry.device,entry.metric,entry.unit,entry.start,entry.end,entry.json().toString()))
-    }
-
-    fun clear(db: SQLiteDatabase) { ensureSchema(db); db.execSQL("DELETE FROM $TABLE") }
-
-    fun entries(db: SQLiteDatabase): List<Entry> {
-        ensureSchema(db)
-        return db.rawQuery("SELECT payload FROM $TABLE ORDER BY generation_id,sample_id", null).use { c ->
             buildList { while (c.moveToNext()) add(parse(JSONObject(c.getString(0)))) }
         }
     }
