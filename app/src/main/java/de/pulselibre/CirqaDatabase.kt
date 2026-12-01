@@ -1181,11 +1181,24 @@ class CirqaDatabase(private val contextRef: Context) :
         val cutoff = maxOf(ObservationRollups.sourceCutoff(writableDatabase, sourceSha256), ObservationRollups.rawCutoff(writableDatabase))
         val kept = if (cutoff <= 0) observations else observations.filterNot {
             it.metric.name.lowercase() in ObservationRollups.KINDS && (it.timestampEpochMillis ?: Long.MAX_VALUE) < cutoff }
-        return FitObservationCommitter.commit(
+        val committed = FitObservationCommitter.commit(
             writableDatabase, "observations", sourceSha256, fileBytes, relativePath,
             validatedAtEpochMillis, decoderVersion, profileVersion, kept, deviceMetadata,
             unmappedFields, deviceKey, reviewCandidates, decodedFields
         )
+        // #859: after the FIT transaction commits, refresh the configured
+        // non-destructive fine rollups. A failed derived-cache refresh must
+        // not falsely report that an already committed FIT import failed.
+        if (committed > 0) {
+            try {
+                AggregationMaintenance.runAfterImport(
+                    contextRef, writableDatabase, java.time.ZoneId.systemDefault())
+            } catch (e: Exception) {
+                android.util.Log.e("PulseLibreAggregation",
+                    "Fine rollup refresh failed after FIT commit; raw observations retained", e)
+            }
+        }
+        return committed
     }
 
     /** Returns raw FIT-derived values separately from trusted historical observations. */
