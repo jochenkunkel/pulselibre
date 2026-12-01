@@ -31,6 +31,7 @@ object AggregationMaintenance {
     }
 
     fun resetCheckpoint(db: SQLiteDatabase) {
+        db.execSQL("DROP TABLE IF EXISTS aggregation_retention_scan")
         for (event in listOf("insert", "delete", "update")) {
             db.execSQL("DROP TRIGGER IF EXISTS aggregation_backfill_${event}_dirty")
             db.execSQL("DROP TRIGGER IF EXISTS aggregation_backfill_live_${event}_dirty")
@@ -250,32 +251,44 @@ object AggregationMaintenance {
         val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
             .minusDays(settings.rawDays.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
         val metricSql = FitSelectiveRetention.METRICS.joinToString(",") { "'${it.replace("'", "''")}'" }
-        val series = db.rawQuery("SELECT DISTINCT device_id,metric,unit FROM observations WHERE metric IN ($metricSql)", null).use { c ->
+        val series = db.rawQuery("SELECT DISTINCT device_id,metric,unit FROM observations WHERE metric IN ($metricSql) ORDER BY device_id,metric,unit", null).use { c ->
             buildList { while (c.moveToNext()) add(FitSelectiveRetention.Series(c.getString(0),c.getString(1),c.getString(2))) }
+        }
+        // Rotate through series and days, so a permanently protected activity day cannot starve later days.
+        db.execSQL("CREATE TABLE IF NOT EXISTS aggregation_retention_scan (id INTEGER PRIMARY KEY CHECK(id=1), series_index INTEGER NOT NULL, next_ms INTEGER NOT NULL)")
+        val checkpoint = db.rawQuery("SELECT series_index,next_ms FROM aggregation_retention_scan WHERE id=1", null).use {
+            if (it.moveToFirst()) it.getInt(0) to it.getLong(1) else 0 to 0L
         }
         var removed = 0
         var examined = 0
         var skipped = 0
         val blockers = linkedMapOf<String, Int>()
-        for (item in series) {
+        var index = checkpoint.first.coerceAtLeast(0)
+        var next = checkpoint.second.coerceAtLeast(0L)
+        if (index >= series.size) { index = 0; next = 0L }
+        while (index < series.size && examined < maxDays) {
+            val item = series[index]
             while (examined < maxDays) {
-                val earliest = db.rawQuery("SELECT MIN(measured_at_ms) FROM observations WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms<?",
-                    arrayOf(item.device,item.metric,item.unit,cutoff.toString())).use { c -> if(c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null } ?: break
+                val earliest = db.rawQuery("SELECT MIN(measured_at_ms) FROM observations WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms>=? AND measured_at_ms<?",
+                    arrayOf(item.device,item.metric,item.unit,next.toString(),cutoff.toString())).use { c -> if(c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null } ?: break
                 val (dayStart,dayEnd) = de.pulselibre.datenaggregation.AggregationEngine.bounds(
                     java.time.Instant.ofEpochMilli(earliest),de.pulselibre.datenaggregation.Resolution.DAY,zone)
                 val start=dayStart.toEpochMilli(); val end=dayEnd.toEpochMilli()
                 if (end > cutoff) break
                 val result=FitSelectiveRetention.compactDay(db,item,start,end,nowMs,zone,settings,authorized=true)
+                next = end
                 if (result.deleted <= 0) {
                     result.blocker?.let { blockers[it] = (blockers[it] ?: 0) + 1 }
                     examined++; skipped++
-                    break
+                    continue
                 }
                 removed += result.deleted
                 examined++
             }
-            if (examined >= maxDays) break
+            if (examined < maxDays) { index++; next = 0L }
         }
+        if (index >= series.size) { index = 0; next = 0L }
+        db.execSQL("INSERT OR REPLACE INTO aggregation_retention_scan(id,series_index,next_ms) VALUES(1,?,?)", arrayOf<Any>(index,next))
         return SelectiveRetentionReport(removed, examined, skipped, blockers)
     }
 
