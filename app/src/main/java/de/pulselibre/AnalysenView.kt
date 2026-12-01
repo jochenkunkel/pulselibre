@@ -28,10 +28,10 @@ internal class AnalysenView(
 
     init {
         orientation = VERTICAL; tag = "analysen_view"
-        addView(TextView(context).apply { text = context.getString(R.string.an_title); textSize = 22f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink) })
+        addView(TextView(context).apply { text = context.getString(R.string.an_title); DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, palette.ink) })
         addView(TextView(context).apply {
             text = context.getString(R.string.an_intro)
-            textSize = 13f; setTextColor(palette.muted); setPadding(0, dp(4), 0, dp(8))
+            textSize = DesignTokens.DESCRIPTION_SP; setTextColor(palette.muted); setPadding(0, dp(4), 0, dp(8))
         })
         val science = FoldTiles.create(context, "science", context.getString(R.string.sd_title), true,
             FoldTiles.Level.GROUP, "analysis_science_group", foldPrefs)
@@ -79,10 +79,10 @@ internal class AnalysenView(
         contentDescription = context.getString(R.string.an_module_cd, DomainText.tr(context, m.title), DomainText.tr(context, m.availability.label), DomainText.tr(context, m.note)) + if (clickable) context.getString(R.string.an_tap_open) else ""
         addView(PlIcon.view(context, m.icon, 24, if (clickable) palette.accent else palette.muted), LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(10) })
         val texts = LinearLayout(context).apply { orientation = VERTICAL }
-        texts.addView(TextView(context).apply { text = DomainText.tr(context, m.title); textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(if (clickable) palette.ink else palette.muted)
+        texts.addView(TextView(context).apply { text = DomainText.tr(context, m.title); DesignTokens.heading(this, DesignTokens.SUB_TITLE_SP, if (clickable) palette.ink else palette.muted)
             hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_FULL
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO })
-        texts.addView(TextView(context).apply { text = DomainText.tr(context, m.note); textSize = 11f; setTextColor(palette.muted)
+        texts.addView(TextView(context).apply { text = DomainText.tr(context, m.note); textSize = DesignTokens.DESCRIPTION_SP; setTextColor(palette.muted)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO })
         addView(texts, LayoutParams(0, -2, 1f))
         addView(TextView(context).apply {

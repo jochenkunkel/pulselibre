@@ -54,7 +54,7 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
 
     init {
         orientation = VERTICAL; tag = "science_dashboard"
-        if (showTitle) addView(label(context.getString(R.string.sd_title), 18f, palette.ink, true).apply { setPadding(0, dp(4), 0, 0); isFocusable = true })
+        if (showTitle) addView(label(context.getString(R.string.sd_title), DesignTokens.GROUP_TITLE_SP, palette.ink, true).apply { DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, palette.ink); setPadding(0, dp(4), 0, 0); isFocusable = true })
         addView(label(context.getString(R.string.sd_intro), 12f, palette.muted), LayoutParams(-1, -2).apply { topMargin = dp(2); bottomMargin = dp(8) })
         ranges.forEachIndexed { i, (res, _) ->
             rangeRow.addView(label(context.getString(res), 12f, palette.accent, true).apply {
@@ -75,7 +75,7 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
     private fun statusCard(title: String, vararg views: View) = LinearLayout(context).apply {
         orientation = VERTICAL
         FoldTiles.style(context, this, FoldTiles.Level.SUB)
-        addView(label(title, 15f, palette.ink, true).apply { isFocusable = true })
+        addView(label(title, DesignTokens.SUB_TITLE_SP, palette.ink, true).apply { DesignTokens.heading(this, DesignTokens.SUB_TITLE_SP, palette.ink); isFocusable = true })
         views.forEach { addView(it, LayoutParams(-1, -2).apply { topMargin = dp(6) }) }
     }
 

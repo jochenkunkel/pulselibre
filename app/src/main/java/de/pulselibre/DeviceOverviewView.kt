@@ -40,8 +40,9 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
 
     /** A sub-group tile (owner 30.11.: styling in [FoldTiles]); state kept across restarts. Returns the content container. */
     private fun foldCard(key: String, title: String, openByDefault: Boolean, parent: LinearLayout = details): LinearLayout {
-        val tile = FoldTiles.create(context, key, title, openByDefault, FoldTiles.Level.SUB, "device_fold_$key", foldPrefs)
-        parent.addView(tile.root, FoldTiles.params(context, FoldTiles.Level.SUB))
+        val level = if (parent === details) FoldTiles.Level.SUB else FoldTiles.Level.DETAIL
+        val tile = FoldTiles.create(context, key, title, openByDefault, level, "device_fold_$key", foldPrefs)
+        parent.addView(tile.root, FoldTiles.params(context, level))
         return tile.body
     }
 
@@ -116,14 +117,14 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         }, LayoutParams(dp(62), dp(62)).apply { marginEnd = dp(14) })
         val texts = LinearLayout(context).apply { orientation = VERTICAL }
         val heroText = DesignTokens.heroText(palette.dark)
-        texts.addView(label("CIRQA", 12f, DesignTokens.heroSecondary(palette.dark), true))
+        texts.addView(label("CIRQA", DesignTokens.DETAIL_TITLE_SP, DesignTokens.heroSecondary(palette.dark), true))
         texts.addView(label(when {
             l == null -> context.getString(R.string.dev_hero_reading)
             online -> context.getString(R.string.dev_hero_connected)
             recorderRunning -> context.getString(R.string.dev_hero_reconnecting)
             l.kind == CirqaLinkStatus.Kind.UNAVAILABLE -> context.getString(R.string.dev_hero_not_paired)
             else -> context.getString(R.string.dev_hero_not_connected)
-        }, 22f, heroText, true))
+        }, DesignTokens.SUB_TITLE_SP, heroText, true))
         heroSubtitle = label(l?.label ?: "", 12f, DesignTokens.heroSecondary(palette.dark)).apply { setPadding(0, dp(2), 0, 0) }
         texts.addView(heroSubtitle)
         top.addView(texts, LayoutParams(0, -2, 1f))

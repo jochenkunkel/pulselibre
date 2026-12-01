@@ -148,6 +148,9 @@ class HistoryOverviewView(
 
     private fun render(snapshot: HistorySnapshot) {
         removeAllViews()
+        addView(label(context.getString(R.string.nav_history), DesignTokens.TAB_TITLE_SP, palette.ink, true).apply {
+            DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, palette.ink)
+        })
         addView(label(context.getString(R.string.hv_header), 12f, palette.muted),
             LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         val rangeRow = LinearLayout(context).apply {
@@ -230,11 +233,12 @@ class HistoryOverviewView(
         val number = java.text.NumberFormat.getInstance(locale).apply { maximumFractionDigits = 1 }
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(12))
-            background = GradientDrawable().apply { setColor(palette.card); cornerRadius = dp(18).toFloat() }
+            FoldTiles.style(context, this, FoldTiles.Level.GROUP)
             tag = "history_all_data"
         }
-        card.addView(label(context.getString(R.string.ht_title), 15f, palette.ink, true))
+        card.addView(label(context.getString(R.string.ht_title), DesignTokens.GROUP_TITLE_SP, palette.ink, true).apply {
+            DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, palette.ink)
+        })
         fun cell(text: String, weight: Float, bold: Boolean = false, color: Int = palette.ink, align: Int = Gravity.START) =
             label(text, 11f, color, bold).apply { gravity = align }.also { it.layoutParams = LinearLayout.LayoutParams(0, -2, weight) }
         fun line(cells: List<TextView>, description: String? = null) = LinearLayout(context).apply {
@@ -374,21 +378,20 @@ class HistoryOverviewView(
                 if (hardMaximum <= 100) 10 else 40)
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(12))
-            background = GradientDrawable().apply {
-                setColor(palette.card)
-                cornerRadius = dp(18).toFloat()
-            }
+            FoldTiles.style(context, this, FoldTiles.Level.GROUP)
             tag = "history_series_$title"
         }
         val heading = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        onCollapse?.let { heading.addView(foldButton(title, true, it), LayoutParams(dp(48), dp(48))) }
         heading.addView(PlIcon.view(context, DashboardMetricIconView.iconFor(title), 20, accent), LayoutParams(dp(20), dp(20)).apply {
             marginEnd = dp(7)
         })
-        heading.addView(label(DomainText.tr(context, title), 15f, palette.ink, true).apply { maxLines = 2 }, LayoutParams(0, -2, 1f))
+        heading.addView(label(DomainText.tr(context, title), DesignTokens.GROUP_TITLE_SP, palette.ink, true).apply {
+            DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, palette.ink)
+        }, LayoutParams(0, -2, 1f))
         val infoButton = android.widget.FrameLayout(context).apply {
             minimumWidth = dp(48)
             minimumHeight = dp(48)
@@ -401,7 +404,6 @@ class HistoryOverviewView(
                 android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
         }
         heading.addView(infoButton, LayoutParams(dp(48), dp(48)))
-        onCollapse?.let { heading.addView(foldButton(title, true, it), LayoutParams(dp(48), dp(48))) }
         card.addView(heading)
         card.addView(label(context.getString(R.string.hv_card_summary, points.size, buckets.size, DomainText.tr(context, resolution.label), scale.minimum.toString(), scale.maximum.toString(), unit),
             12f, palette.muted), LayoutParams(-1, -2).apply { topMargin = dp(4) })
@@ -529,18 +531,19 @@ class HistoryOverviewView(
         LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(4), dp(4), dp(4))
-            background = GradientDrawable().apply { setColor(palette.card); cornerRadius = dp(18).toFloat() }
+            FoldTiles.style(context, this, FoldTiles.Level.GROUP)
             tag = "history_series_${spec.title}"
+            addView(foldButton(spec.title, false, toggle), LayoutParams(dp(48), dp(48)))
             addView(PlIcon.view(context, DashboardMetricIconView.iconFor(spec.title), 20, accentFor(spec)),
                 LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(7) })
-            addView(label(DomainText.tr(context, spec.title), 15f, palette.ink, true).apply { maxLines = 2 }, LayoutParams(0, -2, 1f))
+            addView(label(DomainText.tr(context, spec.title), DesignTokens.GROUP_TITLE_SP, palette.ink, true).apply {
+                DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, palette.ink)
+            }, LayoutParams(0, -2, 1f))
             addView(label(context.getString(R.string.hv_fold_count, count), 12f, palette.muted), LayoutParams(-2, -2))
-            addView(foldButton(spec.title, false, toggle), LayoutParams(dp(48), dp(48)))
         }
 
     private fun foldButton(title: String, expanded: Boolean, toggle: () -> Unit): TextView =
-        label(if (expanded) "−" else "+", 20f, palette.accent, true).apply {
+        label(FoldTiles.marker(expanded), DesignTokens.GROUP_TITLE_SP, palette.ink, true).apply {
             gravity = Gravity.CENTER
             minWidth = dp(48); minHeight = dp(48)
             isClickable = true; isFocusable = true
