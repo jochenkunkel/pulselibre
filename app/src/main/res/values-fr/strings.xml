@@ -1440,4 +1440,8 @@
     <string name="prof_oxygen_label">SpO₂</string>
     <string name="prof_oxygen_context">SpO₂ : mesures du bracelet pendant l’activité ; qualité du capteur non validée.</string>
     <string name="prof_missing">Aucune mesure pour : %1$s</string>
+    <string name="aggregation_859_five">5 minutes</string>
+    <string name="aggregation_859_fifteen">15 minutes</string>
+    <string name="aggregation_859_keep">Conserver les agrégats</string>
+    <string name="aggregation_859_enabled">Activé</string>
 </resources>
