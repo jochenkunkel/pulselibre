@@ -104,7 +104,8 @@ object FineObservationRollups {
             AggregationEngine.bounds(Instant.ofEpochMilli(fromMs), tier, zone).first.toEpochMilli()
         }
         val data = HashMap<Triple<String, String, String>, MutableList<Sample>>()
-        // Cumulative counters use their last reading, not the gauge mean.
+        // Cumulative counters retain raw statistics for auditability; consumers
+        // must use last_value rather than value_sum/value_count for counters.
         val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
         db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value
             FROM observations WHERE metric IN ($metrics)
@@ -135,7 +136,6 @@ object FineObservationRollups {
                     value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""")
                 for ((key, samples) in data) {
-                    val isCounter = ObservationRollups.KINDS[key.second] == ObservationRollups.Kind.COUNTER
                     for (bucket in AggregationEngine.aggregate(samples, tier, zone,
                             Instant.ofEpochMilli(minOf(toMs, completeBeforeMs)))) {
                         if (bucket.start.toEpochMilli() < earliestBucketStart ||
@@ -148,9 +148,9 @@ object FineObservationRollups {
                         stmt.bindLong(5, bucket.start.toEpochMilli())
                         stmt.bindLong(6, bucket.end.toEpochMilli())
                         stmt.bindLong(7, bucket.count)
-                        stmt.bindDouble(8, if (isCounter) bucket.lastValue else bucket.sum)
-                        stmt.bindDouble(9, if (isCounter) bucket.lastValue else bucket.minimum)
-                        stmt.bindDouble(10, if (isCounter) bucket.lastValue else bucket.maximum)
+                        stmt.bindDouble(8, bucket.sum)
+                        stmt.bindDouble(9, bucket.minimum)
+                        stmt.bindDouble(10, bucket.maximum)
                         stmt.bindLong(11, bucket.lastTime.toEpochMilli())
                         stmt.bindDouble(12, bucket.lastValue)
                         stmt.bindLong(13, VERSION.toLong())
