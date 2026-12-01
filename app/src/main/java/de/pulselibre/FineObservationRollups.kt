@@ -199,6 +199,20 @@ object FineObservationRollups {
                             Instant.ofEpochMilli(minOf(toMs, completeBeforeMs)))) {
                         if (bucket.start.toEpochMilli() < firstCompleteStart ||
                             bucket.end.toEpochMilli() > completeEnd) continue
+                        // A replay can see only a subset of original raw
+                        // observations after legacy thinning or a partial
+                        // restore. Never replace a richer persisted bucket
+                        // with fewer source samples. Equal-count corrections
+                        // and late arrivals with more samples remain valid.
+                        val existingCount = db.rawQuery("""SELECT value_count FROM $TABLE
+                            WHERE device_id = ? AND metric = ? AND unit = ?
+                              AND tier_minutes = ? AND bucket_start_ms = ?""",
+                            arrayOf(key.first, key.second, key.third,
+                                minutes.toString(), bucket.start.toEpochMilli().toString()))
+                            .use { cursor ->
+                                if (cursor.moveToFirst()) cursor.getLong(0) else null
+                            }
+                        if (existingCount != null && bucket.count < existingCount) continue
                         stmt.clearBindings()
                         stmt.bindString(1, key.first)
                         stmt.bindString(2, key.second)
