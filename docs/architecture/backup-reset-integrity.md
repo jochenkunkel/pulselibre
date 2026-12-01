@@ -56,10 +56,20 @@ kept and the next application startup retries it before services start.
 The requested modes remain bounded: settings-only writes only SharedPreferences,
 and data-only keeps this phone's SharedPreferences. GPS is part of data restore;
 older archives without a GPS entry preserve the existing GPS store. Any partial
-phase failure restores the before-image across all stores. Reset/restore writer
-quiescence is tracked separately in #844 A3; the caller currently stops the
-continuous recorder and acquires the BLE session gate, while GPS and other
-background writers still need the A3 coordination gate.
+phase failure restores the before-image across all stores.
+
+Before a data restore or reset, the UI reserves `RestoreQuiescenceGate`, which
+rejects new recorder, GPS, and maintenance writer leases. The recorder is
+stopped and waited through its GATT callback fence and ordered log-writer queue.
+The GPS service flushes its best pending point, ends the session, and closes its
+database on its handler thread before releasing its lease. FIT maintenance holds
+a lease for its complete task; the operation waits for both maintenance idle
+and all writer leases to drain. It then acquires `CirqaBleSessionGate` before
+changing data. If a service drain or maintenance times out, restore/reset
+aborts before the first database write. A prior recorder mode is restarted
+after the barrier is released. GPS sessions are closed and never resumed by
+reusing their old session id; a fresh band activity report can start a new
+session.
 
 ## Backup format history
 

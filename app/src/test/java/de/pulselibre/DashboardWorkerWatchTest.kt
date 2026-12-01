@@ -70,4 +70,23 @@ class DashboardWorkerWatchTest {
         assertTrue(accepted); assertTrue(second.await(2, TimeUnit.SECONDS))
         assertEquals(2, ran.get())
     }
+
+    @Test fun restoreBarrierWaitsForMaintenanceAndPreventsAnotherRun() {
+        val release = CountDownLatch(1)
+        val started = CountDownLatch(1)
+        assertTrue(DashboardWorkerWatch.runMaintenanceOnce { started.countDown(); release.await(5, TimeUnit.SECONDS) })
+        val token = Any()
+        try {
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            assertTrue(RestoreQuiescenceGate.acquire(token))
+            assertFalse(DashboardWorkerWatch.awaitMaintenanceIdle(30L))
+            assertFalse(DashboardWorkerWatch.runMaintenanceOnce { error("maintenance must stay blocked during restore") })
+            release.countDown()
+            assertTrue(DashboardWorkerWatch.awaitMaintenanceIdle(2_000L))
+            assertTrue(RestoreQuiescenceGate.awaitWritersIdle(2_000L))
+        } finally {
+            release.countDown()
+            RestoreQuiescenceGate.release(token)
+        }
+    }
 }

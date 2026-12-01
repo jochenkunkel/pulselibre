@@ -67,6 +67,8 @@ class ExportActivity : AppCompatActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val operationHandler = Handler(Looper.getMainLooper())
     private var pendingWindow: ExportWindow? = null
+    private var pendingQuiescenceToken: Any? = null
+    private var recorderActionToRestart = CirqaContinuousRecordingService.ACTION_START
 
     private val createDatabaseBackup = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -547,17 +549,17 @@ class ExportActivity : AppCompatActivity() {
             // owner 29.11.2026: a third dialog button fell below the screen edge (long message) – the choice is a list now
             .setPositiveButton(getString(if (plan.containsSettings) R.string.ex_restore_choose else R.string.ex_replace)) { _, _ ->
                 if (!plan.containsSettings) {
-                    stopRecorderThen(onCancel = { plan.close() }) { stopped -> runRestore(plan, includeData = true, restartRecorder = stopped) }
+                    stopRecorderThen(onCancel = { plan.close() }) { stopped, token -> runRestore(plan, includeData = true, restartRecorder = stopped, quiescenceToken = token) }
                     return@setPositiveButton
                 }
                 AlertDialog.Builder(this@ExportActivity)
                     .setTitle(R.string.ex_restore_choose)
                     .setItems(arrayOf(getString(R.string.ex_restore_all), getString(R.string.ex_restore_settings_only), getString(R.string.ex_restore_data_only))) { _, which ->
                         when (which) {
-                            0 -> stopRecorderThen(onCancel = { plan.close() }) { stopped -> runRestore(plan, includeData = true, restartRecorder = stopped) }
+                            0 -> stopRecorderThen(onCancel = { plan.close() }) { stopped, token -> runRestore(plan, includeData = true, restartRecorder = stopped, quiescenceToken = token) }
                             1 -> runRestore(plan, includeData = false) // databases untouched: the recorder may keep running
-                            else -> stopRecorderThen(onCancel = { plan.close() }) { stopped ->
-                                runRestore(plan, includeData = true, restartRecorder = stopped, includeSettings = false) }
+                            else -> stopRecorderThen(onCancel = { plan.close() }) { stopped, token ->
+                                runRestore(plan, includeData = true, restartRecorder = stopped, includeSettings = false, quiescenceToken = token) }
                         }
                     }
                     .setNegativeButton(R.string.action_cancel) { _, _ -> plan.close(); databaseFeedback.text = getString(R.string.ex_restore_cancelled) }
@@ -571,11 +573,18 @@ class ExportActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun runRestore(plan: PreparedDatabaseRestore, includeData: Boolean, restartRecorder: Boolean = false, includeSettings: Boolean = true) {
+    private fun runRestore(
+        plan: PreparedDatabaseRestore,
+        includeData: Boolean,
+        restartRecorder: Boolean = false,
+        includeSettings: Boolean = true,
+        quiescenceToken: Any? = null
+    ) {
         // Replacing the databases while a BLE session (e.g. a history download) still writes would mix both states.
         val gate = Any()
         if (includeData && !CirqaBleSessionGate.acquire(gate)) {
             databaseFeedback.text = getString(R.string.ex_ble_busy)
+            if (quiescenceToken != null) RestoreQuiescenceGate.release(quiescenceToken)
             plan.close()
             if (restartRecorder) restartRecorder()
             return
@@ -583,6 +592,15 @@ class ExportActivity : AppCompatActivity() {
         databaseFeedback.text = getString(if (includeData) R.string.ex_restore_running else R.string.ex_progress_settings)
         executor.execute {
             try {
+                if (includeData) {
+                    check(stopGpsAndAwaitDrain()) { "GPS-Dienst hat Schreibvorgänge nicht rechtzeitig beendet" }
+                    check(DashboardWorkerWatch.awaitMaintenanceIdle(60_000L)) {
+                        "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet"
+                    }
+                    check(RestoreQuiescenceGate.awaitWritersIdle(10_000L)) {
+                        "Hintergrundschreiber haben Schreibvorgänge nicht rechtzeitig beendet"
+                    }
+                }
                 val settingsRestored = plan.containsSettings && includeSettings
                 DatabaseBackup.restore(this, plan, progressSink(), includeData, includeSettings)
                 if (includeData) HistoryDataCache.invalidate()
@@ -600,6 +618,7 @@ class ExportActivity : AppCompatActivity() {
             } finally {
                 plan.close()
                 CirqaBleSessionGate.release(gate)
+                if (quiescenceToken != null) RestoreQuiescenceGate.release(quiescenceToken)
                 // FIT 26.11.: the previous recording state comes back after the restore, also when it failed.
                 if (restartRecorder) runOnUiThread { restartRecorder() }
             }
@@ -610,7 +629,7 @@ class ExportActivity : AppCompatActivity() {
     private fun restartRecorder() {
         val ok = try {
             androidx.core.content.ContextCompat.startForegroundService(this,
-                Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
+                Intent(this, CirqaContinuousRecordingService::class.java).setAction(recorderActionToRestart))
             true
         } catch (_: Exception) { false }
         if (!isFinishing && !isDestroyed) databaseFeedback.append("\n" + getString(if (ok) R.string.ex_rec_restarted else R.string.ex_rec_restart_failed))
@@ -624,23 +643,32 @@ class ExportActivity : AppCompatActivity() {
             )
             .setNegativeButton(getString(R.string.action_cancel), null)
             .setPositiveButton(getString(R.string.ex_reset_delete)) { _, _ ->
-                stopRecorderThen { stopped ->
+                stopRecorderThen { stopped, token ->
                     // FIT 26.11.: a running history download writes originals; deleting them under it would lose bytes.
                     val gate = Any()
                     if (!CirqaBleSessionGate.acquire(gate)) {
                         databaseFeedback.text = getString(R.string.ex_ble_busy)
+                        RestoreQuiescenceGate.release(token)
                         if (stopped) restartRecorder()
                         return@stopRecorderThen
                     }
                     databaseFeedback.text = getString(R.string.ex_reset_running)
                     executor.execute {
                         try {
+                            check(stopGpsAndAwaitDrain()) { "GPS-Dienst hat Schreibvorgänge nicht rechtzeitig beendet" }
+                            check(DashboardWorkerWatch.awaitMaintenanceIdle(60_000L)) {
+                                "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet"
+                            }
+                            check(RestoreQuiescenceGate.awaitWritersIdle(10_000L)) {
+                                "Hintergrundschreiber haben Schreibvorgänge nicht rechtzeitig beendet"
+                            }
                             val deleted = DatabaseBackup.reset(this); HistoryDataCache.invalidate(); TrendCache.invalidate()
                             runOnUiThread { databaseFeedback.text = getString(R.string.ex_reset_done, deleted) }
                         } catch (_: Exception) {
                             runOnUiThread { databaseFeedback.text = getString(R.string.ex_reset_failed) }
                         } finally {
                             CirqaBleSessionGate.release(gate)
+                            RestoreQuiescenceGate.release(token)
                             if (stopped) runOnUiThread { restartRecorder() }
                         }
                     }
@@ -655,38 +683,80 @@ class ExportActivity : AppCompatActivity() {
      * cleared AND the service is gone (its last write finished). [action] learns whether it was stopped here, so the
      * caller can start it again afterwards (FIT 26.11.2026: restore the previous recording state, also on errors).
      */
-    private fun stopRecorderThen(onCancel: () -> Unit = {}, action: (stopped: Boolean) -> Unit) {
+    private fun stopRecorderThen(onCancel: () -> Unit = {}, action: (stopped: Boolean, token: Any) -> Unit) {
+        val quiescenceToken = Any()
+        if (!RestoreQuiescenceGate.acquire(quiescenceToken)) {
+            databaseFeedback.text = getString(R.string.ex_restore_failed)
+            onCancel()
+            return
+        }
+        pendingQuiescenceToken = quiescenceToken
+        val cancel = {
+            RestoreQuiescenceGate.release(quiescenceToken)
+            if (pendingQuiescenceToken === quiescenceToken) pendingQuiescenceToken = null
+            onCancel()
+        }
         val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
         if (!RecorderStatus.isRunning(prefs) && !AutoStartRecording.isServiceAlive(this)) {
-            action(false)
+            pendingQuiescenceToken = null
+            action(false, quiescenceToken)
             return
+        }
+        recorderActionToRestart = when {
+            prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
+            prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false) -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
+            else -> CirqaContinuousRecordingService.ACTION_START
         }
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.ex_rec_title))
             .setMessage(getString(R.string.ex_rec_msg))
-            .setNegativeButton(getString(R.string.action_cancel)) { _, _ -> onCancel() }
+            .setNegativeButton(getString(R.string.action_cancel)) { _, _ -> cancel() }
             .setPositiveButton(getString(R.string.ex_rec_stop)) { _, _ ->
                 try {
                     startService(Intent(this, CirqaContinuousRecordingService::class.java)
                         .setAction(CirqaContinuousRecordingService.ACTION_STOP))
                 } catch (_: Exception) {
                     databaseFeedback.text = getString(R.string.ex_rec_stop_failed)
-                    onCancel()
+                    cancel()
                     return@setPositiveButton
                 }
                 val deadline = SystemClock.elapsedRealtime() + 10_000L
                 val wait = object : Runnable {
                     override fun run() {
-                        if (!RecorderStatus.isRunning(prefs) && !AutoStartRecording.isServiceAlive(this@ExportActivity)) action(true)
+                        if (!RecorderStatus.isRunning(prefs) && !AutoStartRecording.isServiceAlive(this@ExportActivity)) {
+                            pendingQuiescenceToken = null
+                            action(true, quiescenceToken)
+                        }
                         else if (SystemClock.elapsedRealtime() >= deadline) {
                             databaseFeedback.text = getString(R.string.ex_rec_still)
-                            onCancel()
+                            cancel()
                         } else operationHandler.postDelayed(this, 100L)
                     }
                 }
                 operationHandler.post(wait)
             }
+            .setOnCancelListener { cancel() }
             .show()
+    }
+
+    /** Stops GPS and waits until its final point, session end, and database close have completed. */
+    private fun stopGpsAndAwaitDrain(): Boolean {
+        val serviceWasActive = !de.pulselibre.positiontracking.PositionTrackingService.quiescent
+        if (serviceWasActive) {
+            try {
+                startService(Intent(this, de.pulselibre.positiontracking.PositionTrackingService::class.java)
+                    .setAction(de.pulselibre.positiontracking.PositionTrackingService.ACTION_STOP))
+            } catch (_: Exception) { return false }
+        }
+        val deadline = SystemClock.elapsedRealtime() + 10_000L
+        while (!de.pulselibre.positiontracking.PositionTrackingService.quiescent) {
+            if (SystemClock.elapsedRealtime() >= deadline) return false
+            try { Thread.sleep(50L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+        return true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -703,6 +773,8 @@ class ExportActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         operationHandler.removeCallbacksAndMessages(null)
+        pendingQuiescenceToken?.let { RestoreQuiescenceGate.release(it) }
+        pendingQuiescenceToken = null
         executor.shutdown()
         super.onDestroy()
     }
