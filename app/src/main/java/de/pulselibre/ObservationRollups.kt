@@ -315,6 +315,10 @@ object RollupBackup {
 
     sealed interface Line
     data class Bucket(val r: ObservationRollups.Rollup, val computedAtMs: Long, val version: Int) : Line
+    data class FineBucket(val device: String, val metric: String, val unit: String,
+        val tier: Int, val start: Long, val end: Long, val count: Long,
+        val sum: Double, val min: Double, val max: Double, val last: Long,
+        val lastValue: Double, val version: Int) : Line
     data class Source(val sha: String, val beforeMs: Long) : Line
     data class Cutoff(val ms: Long) : Line
     /** #810 L3: live rollups and the live cutoff – exported only once live readings were thinned. */
@@ -331,6 +335,19 @@ object RollupBackup {
                 .put("unit", c.getString(2)).put("tier", c.getInt(3)).put("start", c.getLong(4)).put("end", c.getLong(5)).put("n", c.getLong(6))
                 .put("sum", c.getDouble(7)).put("min", c.getDouble(8)).put("max", c.getDouble(9)).put("first", c.getLong(10))
                 .put("last", c.getLong(11)).put("lastValue", c.getDouble(12)).put("v", c.getInt(13)).put("at", c.getLong(14)).toString())
+        }
+        FineObservationRollups.ensureSchema(db)
+        db.rawQuery("""SELECT device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
+            value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version
+            FROM ${FineObservationRollups.TABLE} ORDER BY tier_minutes,bucket_start_ms,device_id,metric,unit""", null).use { c ->
+            while (c.moveToNext()) emit(org.json.JSONObject()
+                .put("k", "f").put("device", c.getString(0)).put("metric", c.getString(1))
+                .put("unit", c.getString(2)).put("tier", c.getInt(3))
+                .put("start", c.getLong(4)).put("end", c.getLong(5))
+                .put("n", c.getLong(6)).put("sum", c.getDouble(7))
+                .put("min", c.getDouble(8)).put("max", c.getDouble(9))
+                .put("last", c.getLong(10)).put("lastValue", c.getDouble(11))
+                .put("v", c.getInt(12)).toString())
         }
         db.rawQuery("SELECT source_sha256, before_ms FROM ${ObservationRollups.THINNING_TABLE} ORDER BY source_sha256", null).use { c ->
             while (c.moveToNext()) emit(org.json.JSONObject().put("k", "s").put("sha", c.getString(0)).put("before", c.getLong(1)).toString())
@@ -363,6 +380,17 @@ object RollupBackup {
                     r.firstMs in r.startMs until r.endMs && r.lastMs in r.firstMs until r.endMs) { "Ungültige Zusammenfassung im Backup" }
                 if (k == "r") Bucket(r, o.getLong("at"), o.getInt("v")) else LiveBucket(r, o.getLong("at"), o.getInt("v"))
             }
+            "f" -> FineBucket(o.getString("device"), o.getString("metric"), o.getString("unit"),
+                o.getInt("tier"), o.getLong("start"), o.getLong("end"), o.getLong("n"),
+                o.getDouble("sum"), o.getDouble("min"), o.getDouble("max"),
+                o.getLong("last"), o.getDouble("lastValue"), o.getInt("v")).also { r ->
+                require(NAME.matches(r.device) && NAME.matches(r.metric) && NAME.matches(r.unit) &&
+                    r.tier in listOf(5, 15) && r.start >= 0 && r.end > r.start && r.count > 0 &&
+                    r.min <= r.max && r.last in r.start until r.end &&
+                    r.version > 0 && listOf(r.sum, r.min, r.max, r.lastValue).all { it.isFinite() }) {
+                    "Ungültiges Feinaggregat im Backup"
+                }
+            }
             "s" -> Source(o.getString("sha").also { require(SHA.matches(it)) { "Ungültige Verdichtungsquelle im Backup" } },
                 o.getLong("before").also { require(it >= 0) { "Ungültige Verdichtungszeit im Backup" } })
             "c" -> Cutoff(o.getLong("ms").also { require(it >= 0) { "Ungültige Verdichtungsgrenze im Backup" } })
@@ -374,6 +402,9 @@ object RollupBackup {
     fun validateAll(lines: Sequence<String>): List<Line> = lines.map(::parse).toList().also { all ->
         require(all.filterIsInstance<Bucket>().map { Triple(it.r.deviceId + "|" + it.r.metric + "|" + it.r.unit, it.r.tierHours, it.r.startMs) }.toSet().size ==
             all.count { it is Bucket }) { "Doppelte Zusammenfassung im Backup" }
+        require(all.filterIsInstance<FineBucket>().map {
+            listOf(it.device, it.metric, it.unit, it.tier.toString(), it.start.toString())
+        }.toSet().size == all.count { it is FineBucket }) { "Doppelte Feinaggregate im Backup" }
         require(all.count { it is Cutoff } <= 1 && all.count { it is LiveCutoff } <= 1) { "Mehrere Verdichtungsgrenzen im Backup" }
         require(all.filterIsInstance<LiveBucket>().map { Triple(it.r.metric + "|" + it.r.unit, it.r.tierHours, it.r.startMs) }.toSet().size ==
             all.count { it is LiveBucket }) { "Doppelte Zusammenfassung im Backup" }
@@ -391,6 +422,8 @@ object RollupBackup {
     /** Replaces derived rows inside the caller's data replacement transaction. */
     internal fun replaceWithinTransaction(db: SQLiteDatabase, lines: Sequence<Line>) {
         ObservationRollups.ensureSchema(db)
+        FineObservationRollups.ensureSchema(db)
+        db.execSQL("DELETE FROM ${FineObservationRollups.TABLE}")
         db.execSQL("DELETE FROM ${ObservationRollups.TABLE}"); db.execSQL("DELETE FROM ${ObservationRollups.THINNING_TABLE}")
         db.execSQL("DELETE FROM ${ObservationRollups.STATE_TABLE} WHERE key = 'raw_cutoff_ms'")
         LiveRollups.clearAll(db) // a backup without live lines: live rollups are recomputed from its events
@@ -399,6 +432,12 @@ object RollupBackup {
                     value_count, value_sum, value_min, value_max, first_ms, last_ms, last_value, aggregation_version, computed_at_ms)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", arrayOf<Any>(l.r.deviceId, l.r.metric, l.r.unit, l.r.tierHours, l.r.startMs,
                     l.r.endMs, l.r.count, l.r.sum, l.r.min, l.r.max, l.r.firstMs, l.r.lastMs, l.r.lastValue, l.version, l.computedAtMs))
+                is FineBucket -> db.execSQL("""INSERT INTO ${FineObservationRollups.TABLE}
+                    (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,value_count,
+                     value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""", arrayOf<Any>(
+                    l.device,l.metric,l.unit,l.tier,l.start,l.end,l.count,l.sum,l.min,l.max,
+                    l.last,l.lastValue,l.version))
                 is Source -> db.execSQL("INSERT OR REPLACE INTO ${ObservationRollups.THINNING_TABLE}(source_sha256, before_ms) VALUES(?, ?)", arrayOf<Any>(l.sha, l.beforeMs))
                 is Cutoff -> db.execSQL("INSERT OR REPLACE INTO ${ObservationRollups.STATE_TABLE}(key, value) VALUES('raw_cutoff_ms', ?)", arrayOf<Any>(l.ms))
                 is LiveBucket -> db.execSQL("""INSERT OR REPLACE INTO ${LiveRollups.TABLE} (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
