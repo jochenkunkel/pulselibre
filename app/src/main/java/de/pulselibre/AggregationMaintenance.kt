@@ -37,33 +37,37 @@ object AggregationMaintenance {
         if (rawDays == 0) return RawRetentionPreflight(0L, 0L, 0L)
         val cutoff = ObservationRollups.bucketStart(
             nowMs - rawDays.toLong() * 86_400_000L, 24, zone)
+        val currentCutoff = ObservationRollups.rawCutoff(db)
+        if (cutoff <= currentCutoff) {
+            return RawRetentionPreflight(cutoff, 0L, 0L)
+        }
+        val rangeArgs = arrayOf(currentCutoff.toString(), cutoff.toString())
         val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
         val candidates = db.rawQuery(
-            "SELECT COUNT(*) FROM observations WHERE metric IN ($metrics) AND measured_at_ms < ?",
-            arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
+            "SELECT COUNT(*) FROM observations WHERE metric IN ($metrics) AND measured_at_ms >= ? AND measured_at_ms < ?",
+            rangeArgs).use { it.moveToFirst(); it.getLong(0) }
         val missing = db.rawQuery("""SELECT COUNT(*) FROM observations o
-            WHERE o.metric IN ($metrics) AND o.measured_at_ms < ?
+            WHERE o.metric IN ($metrics) AND o.measured_at_ms >= ? AND o.measured_at_ms < ?
             AND NOT EXISTS (SELECT 1 FROM ${ObservationRollups.TABLE} r
                 WHERE r.tier_hours = 24 AND r.device_id = o.device_id
                 AND r.metric = o.metric AND r.unit = o.unit
                 AND o.measured_at_ms >= r.bucket_start_ms
                 AND o.measured_at_ms < r.bucket_end_ms)""",
-            arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
+            rangeArgs).use { it.moveToFirst(); it.getLong(0) }
         // FIT provenance and decoder generations are not disposable caches:
         // these counts expose how many source records need protection.
         val provenance = db.rawQuery("""SELECT COUNT(*) FROM fit_observation_provenance
-            WHERE metric IN ($metrics) AND measured_at_ms < ?""",
-            arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
+            WHERE metric IN ($metrics) AND measured_at_ms >= ? AND measured_at_ms < ?""",
+            rangeArgs).use { it.moveToFirst(); it.getLong(0) }
         val generations = db.rawQuery("""SELECT COUNT(*) FROM fit_generation_observations
-            WHERE metric IN ($metrics) AND measured_at_ms < ?""",
-            arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
+            WHERE metric IN ($metrics) AND measured_at_ms >= ? AND measured_at_ms < ?""",
+            rangeArgs).use { it.moveToFirst(); it.getLong(0) }
         // Fail closed until activity/sleep ownership and FIT provenance can
         // be verified for every candidate, not merely aggregate coverage.
         // Verify all relevant completed daily buckets, including aggregates
         // before the proposed cutoff. Existing partial/legacy thinned periods
         // are excluded by the current raw cutoff.
-        val currentCutoff = ObservationRollups.rawCutoff(db)
-        val verified = cutoff > currentCutoff && missing == 0L &&
+        val verified = missing == 0L &&
             ObservationRollups.verify(
                 db, zone, fromMs = currentCutoff, toMs = cutoff
             ).isEmpty()
