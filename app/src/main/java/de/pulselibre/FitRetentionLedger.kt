@@ -2,6 +2,9 @@ package de.pulselibre
 
 import android.database.sqlite.SQLiteDatabase
 import org.json.JSONObject
+import org.json.JSONArray
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 /** Durable, independent provenance for selectively compacted FIT rows. It deliberately
  * has no foreign key to the disposable raw observation or generation observation. */
@@ -9,18 +12,28 @@ internal object FitRetentionLedger {
     const val TABLE = "fit_retention_ledger"
     private val hash = Regex("[0-9a-f]{64}")
 
+    data class Coverage(val count: Long, val sum: Double, val minimum: Double, val maximum: Double,
+                        val lastMs: Long, val lastValue: Double, val identityDigest: String) {
+        init {
+            require(count > 0 && sum.isFinite() && minimum.isFinite() && maximum.isFinite() &&
+                minimum <= maximum && lastMs >= 0 && lastValue.isFinite() && hash.matches(identityDigest))
+        }
+    }
+
     data class Entry(val generation: String, val source: String, val sample: String,
         val device: String, val metric: String, val unit: String, val measured: Long,
         val start: Long, val end: Long, val digest: String, val record: Int, val message: Int,
         val field: Int, val decoder: String, val profile: String, val timestampOrigin: String,
-        val quality: String, val qualityMetadata: String) {
+        val quality: String, val qualityMetadata: String, val coverage: Coverage) {
         init {
             require(hash.matches(generation) && hash.matches(source) && hash.matches(digest))
             require(sample.isNotBlank() && sample.length <= 512 && device.isNotBlank() && metric.isNotBlank() && unit.isNotBlank())
             require(start >= 0 && end > start && measured in start until end && record >= 0 && field >= 0)
-            require(message == 55 && quality == "PROFILE_VALID")
+            require(message == 211 && quality == "PROFILE_VALID" &&
+                (metric == "resting_heart_rate" && field == 0 || metric == "current_day_resting_heart_rate" && field == 1))
             require(timestampOrigin in setOf("DIRECT", "RECONSTRUCTED_TS16", "RECONSTRUCTED_COMPRESSED", "UNKNOWN"))
             require(decoder.isNotBlank() && profile.isNotBlank() && qualityMetadata.length <= 16384)
+            require(coverage.lastMs in start until end && coverage.lastValue in coverage.minimum..coverage.maximum)
             JSONObject(qualityMetadata)
         }
         fun json() = JSONObject().put("k", "t").put("generation", generation).put("source", source)
@@ -29,13 +42,36 @@ internal object FitRetentionLedger {
             .put("record", record).put("message", message).put("field", field).put("decoder", decoder)
             .put("profile", profile).put("timestampOrigin", timestampOrigin).put("quality", quality)
             .put("qualityMetadata", JSONObject(qualityMetadata))
+            .put("coverageCount", coverage.count).put("coverageSum", coverage.sum)
+            .put("coverageMin", coverage.minimum).put("coverageMax", coverage.maximum)
+            .put("coverageLastMs", coverage.lastMs).put("coverageLastValue", coverage.lastValue)
+            .put("coverageIdentityDigest", coverage.identityDigest)
     }
 
-    fun parse(o: JSONObject) = Entry(o.getString("generation"), o.getString("source"), o.getString("sample"),
-        o.getString("device"), o.getString("metric"), o.getString("unit"), o.getLong("measured"),
-        o.getLong("start"), o.getLong("end"), o.getString("digest"), o.getInt("record"), o.getInt("message"),
-        o.getInt("field"), o.getString("decoder"), o.getString("profile"), o.getString("timestampOrigin"),
-        o.getString("quality"), o.getJSONObject("qualityMetadata").toString())
+    fun parse(o: JSONObject): Entry {
+        require(o.has("coverageCount") && o.has("coverageIdentityDigest")) {
+            "Compacted FIT backup is missing its coverage certificate"
+        }
+        return Entry(o.getString("generation"), o.getString("source"), o.getString("sample"),
+            o.getString("device"), o.getString("metric"), o.getString("unit"), o.getLong("measured"),
+            o.getLong("start"), o.getLong("end"), o.getString("digest"), o.getInt("record"), o.getInt("message"),
+            o.getInt("field"), o.getString("decoder"), o.getString("profile"), o.getString("timestampOrigin"),
+            o.getString("quality"), o.getJSONObject("qualityMetadata").toString(),
+            Coverage(o.getLong("coverageCount"),o.getDouble("coverageSum"),o.getDouble("coverageMin"),
+                o.getDouble("coverageMax"),o.getLong("coverageLastMs"),o.getDouble("coverageLastValue"),
+                o.getString("coverageIdentityDigest")))
+    }
+
+    fun identityDigest(entries: Collection<Entry>): String {
+        return digestIdentities(entries.map { it.sample to it.digest })
+    }
+
+    fun digestIdentities(identities: Collection<Pair<String,String>>): String {
+        val payload = JSONArray()
+        identities.sortedBy { it.first }.forEach { payload.put(JSONArray().put(it.first).put(it.second)) }
+        return MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
 
     fun ensureSchema(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
@@ -70,10 +106,16 @@ internal object FitRetentionLedger {
             arrayOf(device,metric,unit,start.toString(),end.toString())).use { it.moveToFirst() }
     }
 
-    /** Same immutable generation and exact digest only. Changed content is an error, not a silent skip. */
-    fun replayEntries(db: SQLiteDatabase, generation: String): Map<String,Entry> =
-        db.rawQuery("SELECT payload FROM $TABLE WHERE generation_id=?",arrayOf(generation)).use { c ->
-            buildMap { while (c.moveToNext()) { val e=parse(JSONObject(c.getString(0))); put(e.sample,e) } }
+    /** Same source and exact decoded sample digest only; this also covers a newer decoder generation. */
+    fun replayEntries(db: SQLiteDatabase, generation: String, source: String): Map<String,Entry> =
+        db.rawQuery("SELECT payload FROM $TABLE WHERE generation_id=? OR source_sha256=?",arrayOf(generation,source)).use { c ->
+            buildMap {
+                while (c.moveToNext()) {
+                    val e=parse(JSONObject(c.getString(0)))
+                    val previous=put(e.sample,e)
+                    check(previous==null || previous.digest==e.digest) { "Compacted FIT identity conflicts across decoder generations" }
+                }
+            }
         }
 
     fun suppressReplay(entries: Map<String,Entry>, row: StoredFitGenerationObservation): Boolean {
@@ -95,9 +137,15 @@ internal object FitRetentionLedger {
         }
         for((_, group) in records.groupBy { listOf(it.device,it.metric,it.unit,it.start.toString(),it.end.toString()) }) {
             val e=group.first()
-            val count=db.rawQuery("SELECT value_count FROM ${ObservationRollups.TABLE} WHERE device_id=? AND metric=? AND unit=? AND tier_hours=24 AND bucket_start_ms=? AND bucket_end_ms=?",
-                arrayOf(e.device,e.metric,e.unit,e.start.toString(),e.end.toString())).use { c -> if(c.moveToFirst()) c.getLong(0) else -1L }
-            check(count==group.size.toLong()) { "Compacted FIT coverage missing" }
+            check(group.map { it.sample }.toSet().size==group.size && group.all { it.coverage == e.coverage } &&
+                group.size.toLong()==e.coverage.count && identityDigest(group)==e.coverage.identityDigest) {
+                "Compacted FIT certificate inconsistent"
+            }
+            val bucket=db.rawQuery("SELECT value_count,value_sum,value_min,value_max,last_ms,last_value FROM ${ObservationRollups.TABLE} WHERE device_id=? AND metric=? AND unit=? AND tier_hours=24 AND bucket_start_ms=? AND bucket_end_ms=?",
+                arrayOf(e.device,e.metric,e.unit,e.start.toString(),e.end.toString())).use { c ->
+                if(c.moveToFirst()) Coverage(c.getLong(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getLong(4),c.getDouble(5),e.coverage.identityDigest) else null
+            }
+            check(bucket==e.coverage) { "Compacted FIT coverage missing or changed" }
         }
     }
 }

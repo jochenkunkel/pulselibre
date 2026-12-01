@@ -222,6 +222,42 @@ object AggregationMaintenance {
         return Result(fineBucketsWritten = written + (historical?.bucketsWritten ?: 0))
     }
 
+    /**
+     * Bounded, fail-closed raw retention for verified ordinary FIT monitoring
+     * series. The coarse/fine rollups must already have been refreshed by the
+     * caller, which holds the restore-aware writer lease. A blocked oldest
+     * day is retried after the next backfill; it never advances a global cutoff.
+     */
+    fun applySelectiveRetention(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
+                                settings: AggregationPreferences.Settings, maxDays: Int = 4): Int {
+        require(maxDays in 1..16)
+        if (settings.rawDays == 0) return 0
+        val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            .minusDays(settings.rawDays.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+        val metricSql = FitSelectiveRetention.METRICS.joinToString(",") { "'${it.replace("'", "''")}'" }
+        val series = db.rawQuery("SELECT DISTINCT device_id,metric,unit FROM observations WHERE metric IN ($metricSql)", null).use { c ->
+            buildList { while (c.moveToNext()) add(FitSelectiveRetention.Series(c.getString(0),c.getString(1),c.getString(2))) }
+        }
+        var removed = 0
+        var days = 0
+        for (item in series) {
+            while (days < maxDays) {
+                val earliest = db.rawQuery("SELECT MIN(measured_at_ms) FROM observations WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms<?",
+                    arrayOf(item.device,item.metric,item.unit,cutoff.toString())).use { c -> if(c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null } ?: break
+                val (dayStart,dayEnd) = de.pulselibre.datenaggregation.AggregationEngine.bounds(
+                    java.time.Instant.ofEpochMilli(earliest),de.pulselibre.datenaggregation.Resolution.DAY,zone)
+                val start=dayStart.toEpochMilli(); val end=dayEnd.toEpochMilli()
+                if (end > cutoff) break
+                val result=FitSelectiveRetention.compactDay(db,item,start,end,nowMs,zone,settings,authorized=true)
+                if (result.deleted <= 0) break
+                removed += result.deleted
+                days++
+            }
+            if (days >= maxDays) break
+        }
+        return removed
+    }
+
     /** Bounded startup pass; release the transaction between days so another writer can proceed. */
     fun runHistoricalPass(context: Context, db: SQLiteDatabase, zone: ZoneId,
                           nowMs: Long = System.currentTimeMillis(), live: Boolean = false,
@@ -253,6 +289,8 @@ object AggregationMaintenance {
                         ObservationRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
                             Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
+                    if (!RestoreQuiescenceGate.isExclusive())
+                        applySelectiveRetention(db,zone,now,settings)
                 }
             } catch (_: Exception) { /* raw commit already succeeded; next maintenance resumes */ }
         }

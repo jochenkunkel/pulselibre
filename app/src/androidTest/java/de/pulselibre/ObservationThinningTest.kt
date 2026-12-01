@@ -25,14 +25,22 @@ class ObservationThinningTest {
     // noon of a day 20 days ago: the hour of test data never crosses midnight (the CI once ran at 23:30 and got two days)
     private val old = java.time.Instant.ofEpochMilli(now - 20L * 86_400_000L).atZone(zone).toLocalDate().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
-    private fun commit(db: CirqaDatabase, metric: FitHistoricalObservations.Metric = FitHistoricalObservations.Metric.HEART_RATE) = db.commitFitFile(
+    private fun commit(db: CirqaDatabase, metric: FitHistoricalObservations.Metric = FitHistoricalObservations.Metric.HEART_RATE,
+                       decoder: String = FitHistoricalObservations.DECODER_VERSION,
+                       profile: String = FitHistoricalObservations.PROFILE_VERSION) = db.commitFitFile(
         sourceSha256 = sha, fileBytes = 1_000, relativePath = "verified_fit/$sha.fit", validatedAtEpochMillis = old,
-        decoderVersion = FitHistoricalObservations.DECODER_VERSION, profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+        decoderVersion = decoder, profileVersion = profile,
         observations = (0 until 60).map { i ->
             FitHistoricalObservations.Observation(
                 metric = metric, timestampEpochMillis = old + i * 60_000L,
-                value = 60.0 + i % 20, unit = metric.unit, sourceFileSha256 = sha, recordOrdinal = i + 1, globalMessageNumber = 55,
-                fieldNumber = 27, quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+                value = 60.0 + i % 20, unit = metric.unit, sourceFileSha256 = sha, recordOrdinal = i + 1,
+                globalMessageNumber = if (metric == FitHistoricalObservations.Metric.RESTING_HEART_RATE ||
+                    metric == FitHistoricalObservations.Metric.CURRENT_DAY_RESTING_HEART_RATE) 211 else 55,
+                fieldNumber = when (metric) {
+                    FitHistoricalObservations.Metric.RESTING_HEART_RATE -> 0
+                    FitHistoricalObservations.Metric.CURRENT_DAY_RESTING_HEART_RATE -> 1
+                    else -> 27
+                }, quality = FitHistoricalObservations.Quality.PROFILE_VALID,
                 timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT, idempotencyKey = "thin-$i", duplicateFingerprint = "thin-fp-$i")
         }, deviceMetadata = emptyList(), reviewCandidates = emptyList())
 
@@ -44,24 +52,36 @@ class ObservationThinningTest {
         val context = isolated(base, root)
         try {
             CirqaDatabase(context).use { db ->
-                db.ensureHistoricalStoreCopied();commit(db,FitHistoricalObservations.Metric.MONITORING_CYCLES)
+                db.ensureHistoricalStoreCopied();commit(db,FitHistoricalObservations.Metric.RESTING_HEART_RATE)
                 val w=db.writableDatabase
                 ObservationRollups.update(w,zone,now)
                 val start=ObservationRollups.bucketStart(old,24,zone)
                 val end=ObservationRollups.bucketEnd(start,24,zone)
+                FineObservationRollups.recompute(w,zone,start,end,end,setOf(
+                    de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
+                    de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
                 val device=w.rawQuery("SELECT device_id FROM observations LIMIT 1",null).use { it.moveToFirst();it.getString(0) }
-                val series=FitSelectiveRetention.Series(device,"monitoring_cycles","cycles")
+                val series=FitSelectiveRetention.Series(device,"resting_heart_rate","bpm")
                 val settings=AggregationPreferences.Settings(3,de.pulselibre.datenaggregation.AggregationPolicy.defaults())
                 assertEquals(0,FitSelectiveRetention.compactDay(w,series,start,end,now,zone,settings,false).deleted)
-                assertEquals(60,FitSelectiveRetention.compactDay(w,series,start,end,now,zone,settings,true).deleted)
+                assertEquals(60,AggregationMaintenance.applySelectiveRetention(w,zone,now,settings))
                 assertEquals(0L,w.count("SELECT COUNT(*) FROM observations"))
                 assertEquals(60,FitRetentionLedger.entries(w).size)
                 assertEquals(0L,ObservationRollups.rawCutoff(w))
-                commit(db,FitHistoricalObservations.Metric.MONITORING_CYCLES)
+                commit(db,FitHistoricalObservations.Metric.RESTING_HEART_RATE,"fixture_decoder_v2","fixture_profile_v2")
                 assertEquals(0L,w.count("SELECT COUNT(*) FROM observations"))
                 assertEquals(60L,ObservationRollups.forDisplay(w,start,end).sumOf { it.count })
                 val lines=mutableListOf<String>()
                 RollupBackup.export(w,lines::add)
+                val changedDaily = lines.map { line ->
+                    val json = org.json.JSONObject(line)
+                    if (json.optString("k") == "r" && json.optString("metric") == "resting_heart_rate" && json.optInt("tier") == 24)
+                        json.put("sum",json.getDouble("sum") + 1.0).toString()
+                    else line
+                }
+                assertThrows(IllegalArgumentException::class.java) {
+                    RollupBackup.validateAll(changedDaily.asSequence())
+                }
                 RollupBackup.restore(w,RollupBackup.validateAll(lines.asSequence()))
                 assertEquals(60,FitRetentionLedger.entries(w).size)
             }

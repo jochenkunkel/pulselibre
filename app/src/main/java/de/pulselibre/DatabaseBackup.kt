@@ -26,7 +26,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
-private const val BACKUP_VERSION = 16 // independent FIT compaction provenance; v14/v15 remain readable
+private const val BACKUP_VERSION = 17 // FIT compaction certificates; legacy certificate-less tombstones fail closed
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
  * lines; real data (all FIT field generations, original files) passed it, every backup failed and left a 0-byte file.
@@ -225,7 +225,7 @@ object DatabaseBackup {
                 11 -> BACKUP_V11_ENTRIES
                 12 -> BACKUP_V12_ENTRIES
                 13 -> BACKUP_V13_ENTRIES
-                14, 15, BACKUP_VERSION -> BACKUP_V14_ENTRIES
+                14, 15, 16, BACKUP_VERSION -> BACKUP_V14_ENTRIES
                 else -> throw IllegalArgumentException("Backup-Version wird nicht unterstützt")
             }
             require(extracted.keys == dataEntries + MANIFEST_ENTRY) {

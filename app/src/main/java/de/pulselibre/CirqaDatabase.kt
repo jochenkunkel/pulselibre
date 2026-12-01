@@ -1189,7 +1189,10 @@ class CirqaDatabase(private val contextRef: Context) :
             "SELECT sample_id FROM fit_generation_observations WHERE generation_id=?", arrayOf(generation)).use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(0)) }
         } else emptySet()
-        val replayEntries = FitRetentionLedger.replayEntries(writableDatabase,generation)
+        // A tombstone is bound to the exact source and sample digest, not only
+        // to a decoder generation; upgrading the decoder must not resurrect
+        // previously compacted readings from the same immutable FIT file.
+        val replayEntries = FitRetentionLedger.replayEntries(writableDatabase,generation,sourceSha256)
         val unthinned = if (replayEntries.isEmpty()) observations else observations.filterNot { o ->
             val measured = o.timestampEpochMillis ?: return@filterNot false
             FitRetentionLedger.suppressReplay(replayEntries,StoredFitGenerationObservation(generation,

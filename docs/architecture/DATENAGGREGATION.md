@@ -1,0 +1,37 @@
+# Datenaggregation
+
+`datenaggregation` is the Android-free calculation module for FIT and live
+measurement rollups. It owns typed resolutions and retention policies,
+local-calendar bucket boundaries (including daylight-saving transitions),
+weighted gauge statistics, cumulative-counter snapshots, exact replacement
+coverage checks, and the core retention proof. SQLite and app lifecycle work
+remain in `app` adapters.
+
+## Maintenance flow
+
+1. FIT import schedules the restore-aware maintenance worker after the import
+   batch commits. The worker refreshes recent fine buckets, advances one
+   resumable historical day at a time, and recomputes enabled coarse tiers.
+2. Selective raw retention examines a bounded number of completed local days.
+   It currently accepts only FIT monitoring-series with complete immutable
+   source/generation/provenance joins. Activity-exclusive, sleep, unknown,
+   unproven, live, and unsupported metrics are retained.
+3. Before deleting, the adapter proves that all source rows are uniquely
+   accounted for and that every enabled, still-retained tier matches the
+   exact source statistics. A permanent daily bucket and an independent
+   coverage certificate are required. The certificate is stored with
+   tombstones and checked against backup data and again during restore.
+4. Tombstones are committed in the same SQLite transaction as raw-row removal.
+   They keep source/sample identities and output digests so an exact FIT
+   re-import, including a newer decoder generation, cannot silently restore
+   compacted rows. Selective retention never advances the legacy global raw
+   cutoff.
+
+## Current limit
+
+The legacy broad FIT and live raw-deletion paths remain fail-closed. Live
+measurements do not yet have an equivalent ownership, backup, and replay
+certificate contract, so their raw rows are not removed by this module. The
+FIT adapter also intentionally skips any source/day that cannot be proven from
+the available database state; a later maintenance pass can retry after
+backfill or restore repair.

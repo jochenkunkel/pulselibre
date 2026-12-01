@@ -31,6 +31,14 @@ class RetentionProofTest {
         assertEquals(RetentionProof.Blocker.NO_PERMANENT_TIER,prove(policy=policies+(Resolution.DAY to Retention(false,null))).blocker)
     }
 
+    @Test fun unexpectedStaleTierBucketBlocksDeletion() {
+        val extra = Bucket(start,start.plusSeconds(300),1,65.0,65.0,65.0,start.plusSeconds(1),65.0)
+        val changed = stored + (Resolution.FIVE_MINUTES to (stored.getValue(Resolution.FIVE_MINUTES) + extra))
+        assertEquals(RetentionProof.Blocker.MISSING_REPLACEMENT,prove(buckets=changed).blocker)
+        val disabled = policies + (Resolution.FIVE_MINUTES to Retention(false,policies.getValue(Resolution.FIVE_MINUTES).keepFor))
+        assertEquals(RetentionProof.Blocker.MISSING_REPLACEMENT,prove(policy=disabled).blocker)
+    }
+
     @Test fun protectedUnknownDuplicateAndIncompleteRowsFailClosed() {
         assertEquals(RetentionProof.Blocker.PROTECTED,prove(rows=listOf(samples[0].copy(ownership=RetentionSample.Ownership.ACTIVITY),samples[1])).blocker)
         assertEquals(RetentionProof.Blocker.UNPROVEN_ORIGIN,prove(rows=listOf(samples[0].copy(provenanceVerified=false),samples[1])).blocker)

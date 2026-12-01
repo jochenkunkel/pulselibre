@@ -513,7 +513,15 @@ object RollupBackup {
         for ((key, entries) in tombstones.groupBy { listOf(it.device,it.metric,it.unit,it.start.toString(),it.end.toString()) }) {
             val bucket = all.filterIsInstance<Bucket>().singleOrNull { it.r.tierHours==24 &&
                 listOf(it.r.deviceId,it.r.metric,it.r.unit,it.r.startMs.toString(),it.r.endMs.toString())==key }
-            require(bucket != null && bucket.r.count == entries.size.toLong()) { "Missing permanent compacted FIT coverage" }
+            val certificate = entries.first().coverage
+            require(entries.map { it.sample }.toSet().size==entries.size && entries.all { it.coverage == certificate } &&
+                entries.size.toLong()==certificate.count &&
+                FitRetentionLedger.identityDigest(entries)==certificate.identityDigest) { "Invalid compacted FIT coverage certificate" }
+            require(bucket != null && bucket.r.count==certificate.count && bucket.r.sum==certificate.sum &&
+                bucket.r.min==certificate.minimum && bucket.r.max==certificate.maximum &&
+                bucket.r.lastMs==certificate.lastMs && bucket.r.lastValue==certificate.lastValue) {
+                "Missing or changed permanent compacted FIT coverage"
+            }
         }
         require(all.filterIsInstance<Bucket>().map { Triple(it.r.deviceId + "|" + it.r.metric + "|" + it.r.unit, it.r.tierHours, it.r.startMs) }.toSet().size ==
             all.count { it is Bucket }) { "Doppelte Zusammenfassung im Backup" }

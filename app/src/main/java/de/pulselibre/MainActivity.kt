@@ -190,19 +190,26 @@ class MainActivity : AppCompatActivity() {
                         FineObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext).tiers)
                     } catch (_: Exception) {}
-                    // #810 step 3: rollups (1 h / 3 h / day) of the measurement values – additive, nothing deleted
+                    // #810/#859: maintain coarse rollups before the selective FIT retention pass.
                     try {
-                        ObservationRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(),
-                            AggregationPreferences.read(applicationContext).enabledCoarseHours(),
-                            AggregationPreferences.read(applicationContext).coarseKeepMs()) {
+                        val retentionZone = java.time.ZoneId.systemDefault()
+                        val retentionNow = System.currentTimeMillis()
+                        val aggregationSettings = AggregationPreferences.read(applicationContext)
+                        ObservationRollups.update(database.writableDatabase, retentionZone, retentionNow,
+                            aggregationSettings.enabledCoarseHours(), aggregationSettings.coarseKeepMs()) {
                             Thread.currentThread().isInterrupted
                         }
-                        // #810 step 4: thinning only with a configured retention (default: keep everything)
+                        // #859: one bounded, whole-day FIT compaction pass. It
+                        // only removes monitoring rows after proof and retains
+                        // their generation/source identity and daily certificate.
+                        val selectivelyThinned = AggregationMaintenance.applySelectiveRetention(
+                            database.writableDatabase,retentionZone,retentionNow,aggregationSettings)
+                        // #810 legacy path remains fail-closed for unclassified raw rows.
                         val thinned = ObservationRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
                             System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
                         ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext))
-                        if (thinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                        if (thinned > 0 || selectivelyThinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (_: Exception) {}
                     // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
                     try {

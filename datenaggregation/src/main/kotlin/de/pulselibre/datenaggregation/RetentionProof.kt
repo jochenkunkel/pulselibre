@@ -46,15 +46,23 @@ object RetentionProof {
             return blocked(Blocker.NO_PERMANENT_TIER)
         val values = samples.map { Sample(it.time, it.value) }
         for ((tier, rule) in policy) {
-            if (!rule.enabled) continue
+            val available = stored[tier].orEmpty()
+            // Disabled tiers may have legacy rows that are deliberately kept
+            // until an explicit cleanup decision. Their presence blocks raw
+            // deletion so stale disabled buckets cannot surface as extra data.
+            if (!rule.enabled) {
+                if (available.isNotEmpty()) return blocked(Blocker.MISSING_REPLACEMENT)
+                continue
+            }
             val expected = AggregationEngine.aggregate(values, tier, zone, dayEnd).filter { bucket ->
                 rule.keepFor?.let { bucket.end > now.minus(it) } ?: true
             }
-            val available = stored[tier].orEmpty()
-            // Reject overlapping or duplicate stored buckets and missing exact boundaries.
+            // A deletion needs a complete, unambiguous representation at every
+            // enabled retained tier. Extra stale buckets are just as dangerous
+            // as missing ones because chart selection could show both versions.
             if (available.sortedBy { it.start }.zipWithNext().any { (a,b) -> a.end > b.start })
                 return blocked(Blocker.MISSING_REPLACEMENT)
-            if (expected.any { e -> available.none { a -> a.start == e.start && a.end == e.end &&
+            if (available.size != expected.size || expected.any { e -> available.none { a -> a.start == e.start && a.end == e.end &&
                     AggregationEngine.coversExactly(a, listOf(e)) } }) return blocked(Blocker.MISSING_REPLACEMENT)
         }
         return Result(identities, null)
