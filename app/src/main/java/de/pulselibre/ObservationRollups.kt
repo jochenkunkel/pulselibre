@@ -135,7 +135,9 @@ object ObservationRollups {
         // Fine and coarse aggregate expiry remains independent below.
         val allowLegacyRawDeletion = false
         if (allowLegacyRawDeletion && retention.rawDays > 0) {
-            val cutoff = bucketStart(nowMs - retention.rawDays * 86_400_000L, 24, zone)
+            val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
+                .toLocalDate().minusDays(retention.rawDays.toLong())
+                .atStartOfDay(zone).toInstant().toEpochMilli()
             val previous = rawCutoff(db)
             if (cutoff > previous) {
                 update(db, zone, nowMs)
