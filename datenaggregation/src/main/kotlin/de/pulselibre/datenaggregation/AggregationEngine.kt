@@ -65,8 +65,17 @@ object AggregationEngine {
         // Local wall-clock buckets; resolve overlap using the actual instant's offset,
         // so repeated DST hours remain separate rather than silently mixing measurements.
         val minute = resolution.minutes
-        val floored = local.truncatedTo(ChronoUnit.MINUTES)
+        // Floor wall-clock fields rather than subtracting elapsed minutes.
+        // ZonedDateTime.minusMinutes crosses DST overlaps on the instant
+        // timeline, which can move a 3-hour bucket into the wrong local hour.
+        val flooredLocal = local.toLocalDateTime().truncatedTo(ChronoUnit.MINUTES)
             .minusMinutes((local.hour * 60L + local.minute) % minute)
+        val startOffsets = zone.rules.getValidOffsets(flooredLocal)
+        val floored = if (startOffsets.contains(local.offset)) {
+            java.time.ZonedDateTime.ofLocal(flooredLocal, zone, local.offset)
+        } else {
+            flooredLocal.atZone(zone)
+        }
         val start = floored.toInstant()
         // Resolve the end by local wall-clock time. A fixed elapsed duration
         // incorrectly makes the 00:00–03:00 bucket four hours on fall-back
