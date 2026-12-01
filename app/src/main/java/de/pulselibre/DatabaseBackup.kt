@@ -627,12 +627,18 @@ object DatabaseBackup {
 
     /** Empties both databases and deletes the downloaded originals; returns how many original files were deleted. */
     fun reset(context: Context): Int {
-        CirqaDatabase(context).use {
-            it.replaceAllStoredRows(emptySequence(), emptySequence(), emptySequence(), replacementRollups = emptySequence())
-        } // #810: a stale cutoff would drop re-imported values
-        // GPS tracks are health/activity data too; a full data reset must not leave them behind.
-        de.pulselibre.positiontracking.PositionTrackBackup.restore(context, emptyList())
-        return deleteOriginals(context.filesDir)
+        try {
+            CirqaDatabase(context).use {
+                it.replaceAllStoredRows(emptySequence(), emptySequence(), emptySequence(), replacementRollups = emptySequence())
+            } // #810: a stale cutoff would drop re-imported values
+            // GPS tracks are health/activity data too; a full data reset must not leave them behind.
+            de.pulselibre.positiontracking.PositionTrackBackup.restore(context, emptyList())
+            return deleteOriginals(context.filesDir)
+        } finally {
+            // A failed/partial reset must not leave in-memory views pointed at rows that were already replaced.
+            HistoryDataCache.invalidate()
+            TrendCache.invalidate()
+        }
     }
 
     internal fun deleteOriginals(filesDir: File): Int {

@@ -55,6 +55,9 @@ class DatabaseResetTest {
                 assertTrue(db.insertLine(reading(71, "2026-11-25T10:01:00Z")))
             }
             assertEquals(listOf(70.0, 71.0), livePoints())
+            HistoryDataCache.invalidate()
+            val beforeReset = CirqaHistoryReader(context).read(HistoryRange.MONTH, java.time.Instant.parse("2026-11-26T10:00:00Z"))
+            assertEquals(listOf(70, 71), beforeReset.heartRate.map { it.value })
             File(root, "verified_fit").apply { mkdirs() }.resolve("a".repeat(64) + ".fit").writeBytes(byteArrayOf(1, 2, 3))
             File(root, "cirqa_fit_history/session_1").apply { mkdirs() }.resolve("fit_index_1.fit").writeBytes(byteArrayOf(4))
             File(root, "verified_raw").apply { mkdirs() }.resolve("b".repeat(64) + ".bin").writeBytes(byteArrayOf(5))
@@ -66,6 +69,8 @@ class DatabaseResetTest {
             PositionTracking.setActive(context, trackId)
 
             assertEquals(3, DatabaseBackup.reset(context))
+            val afterReset = CirqaHistoryReader(context).read(HistoryRange.MONTH, java.time.Instant.parse("2026-11-26T10:00:00Z"))
+            assertTrue("reset invalidates the process cache", afterReset.heartRate.isEmpty())
             PositionTrackStore(context).use { assertTrue(it.sessions().isEmpty()) }
             assertNull(PositionTracking.activeSession(context))
             // The recorder restarts at once and writes a new event before the Verlauf refreshes.

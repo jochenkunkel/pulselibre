@@ -603,7 +603,6 @@ class ExportActivity : AppCompatActivity() {
                 }
                 val settingsRestored = plan.containsSettings && includeSettings
                 DatabaseBackup.restore(this, plan, progressSink(), includeData, includeSettings)
-                if (includeData) HistoryDataCache.invalidate()
                 runOnUiThread {
                     hideProgress()
                     databaseFeedback.text = getString(if (includeData) R.string.ex_restore_done else R.string.ex_restore_settings_done)
@@ -616,6 +615,7 @@ class ExportActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 runOnUiThread { hideProgress(); databaseFeedback.text = getString(R.string.ex_restore_failed) }
             } finally {
+                if (includeData) HistoryDataCache.invalidate()
                 plan.close()
                 CirqaBleSessionGate.release(gate)
                 if (quiescenceToken != null) RestoreQuiescenceGate.release(quiescenceToken)
@@ -662,7 +662,7 @@ class ExportActivity : AppCompatActivity() {
                             check(RestoreQuiescenceGate.awaitWritersIdle(10_000L)) {
                                 "Hintergrundschreiber haben Schreibvorgänge nicht rechtzeitig beendet"
                             }
-                            val deleted = DatabaseBackup.reset(this); HistoryDataCache.invalidate(); TrendCache.invalidate()
+                            val deleted = DatabaseBackup.reset(this)
                             runOnUiThread { databaseFeedback.text = getString(R.string.ex_reset_done, deleted) }
                         } catch (_: Exception) {
                             runOnUiThread { databaseFeedback.text = getString(R.string.ex_reset_failed) }
