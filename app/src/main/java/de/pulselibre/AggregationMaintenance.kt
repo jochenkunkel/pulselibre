@@ -24,6 +24,8 @@ object AggregationMaintenance {
         val cutoffMs: Long,
         val candidateRows: Long,
         val missingDayCoverage: Long,
+        val fitProvenanceRows: Long = 0,
+        val generationRows: Long = 0,
         val canDelete: Boolean = false
     )
 
@@ -46,9 +48,17 @@ object AggregationMaintenance {
                 AND o.measured_at_ms >= r.bucket_start_ms
                 AND o.measured_at_ms < r.bucket_end_ms)""",
             arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
+        // FIT provenance and decoder generations are not disposable caches:
+        // these counts expose how many source records need protection.
+        val provenance = db.rawQuery("""SELECT COUNT(*) FROM fit_observation_provenance
+            WHERE metric IN ($metrics) AND measured_at_ms < ?""",
+            arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
+        val generations = db.rawQuery("""SELECT COUNT(*) FROM fit_generation_observations
+            WHERE metric IN ($metrics) AND measured_at_ms < ?""",
+            arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
         // Fail closed until activity/sleep ownership and FIT provenance can
         // be verified for every candidate, not merely aggregate coverage.
-        return RawRetentionPreflight(cutoff, candidates, missing)
+        return RawRetentionPreflight(cutoff, candidates, missing, provenance, generations)
     }
 
     fun runAfterImport(
