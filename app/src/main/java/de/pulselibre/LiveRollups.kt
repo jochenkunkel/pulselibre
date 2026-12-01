@@ -232,7 +232,11 @@ object LiveRollups {
         ensureSchema(db)
         var removed = 0
         val previous = liveCutoff(db)
-        if (retention.rawDays > 0) {
+        // #859: event readings can belong to ongoing/historical activities.
+        // Do not destructively thin until protected intervals are excluded
+        // and independently verified. Existing aggregate expiry still runs.
+        val allowUnprotectedLiveDeletion = false
+        if (allowUnprotectedLiveDeletion && retention.rawDays > 0) {
             val cutoff = ObservationRollups.bucketStart(nowMs - retention.rawDays * 86_400_000L, 24, zone)
             if (cutoff > previous) {
                 UnifiedMeasurements(db).refresh()
