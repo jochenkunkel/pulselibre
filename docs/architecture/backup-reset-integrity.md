@@ -10,9 +10,9 @@ format version is added. Schema definitions live in `CirqaDatabase`,
 
 | Store | Tables / files | Role and replacement behavior |
 | --- | --- | --- |
-| `cirqa_measurements.db` (main) | `events`, `observations`, `observation_quality`, `sync_cursors`, `fit_sources`, `fit_observation_provenance`, `fit_device_metadata`, `raw_device_metadata`, `fit_unmapped_fields`, `fit_decoder_generations`, `fit_generation_observations`, `fit_generation_fields`, `fit_active_generations`, `fit_review_candidates`, `live_device_metadata`, `quality_status_catalog`, `measurement_modes`, `import_runs`, `import_errors`, `observation_status_events`, `downloaded_files`, `downloaded_file_references`, `unified_measurements`, `unified_state`, `observation_rollups`, `observation_thinning`, `observation_rollup_state`, `live_rollups`, `storage_migrations` | Primary observations, source/audit metadata, downloaded-file inventory and derived views/rollups. A1 replaces snapshot-owned SQL rows transactionally; catalog rows remain schema-owned. Cross-store rollback is tracked by #844 A2. Derived views are restored or invalidated/rebuilt according to their backup version. |
+| `cirqa_measurements.db` (main) | `events`, `observations`, `observation_quality`, `sync_cursors`, `fit_sources`, `fit_observation_provenance`, `fit_device_metadata`, `raw_device_metadata`, `fit_unmapped_fields`, `fit_decoder_generations`, `fit_generation_observations`, `fit_generation_fields`, `fit_active_generations`, `fit_review_candidates`, `live_device_metadata`, `quality_status_catalog`, `measurement_modes`, `import_runs`, `import_errors`, `observation_status_events`, `downloaded_files`, `downloaded_file_references`, `unified_measurements`, `unified_state`, `observation_rollups`, `observation_thinning`, `observation_rollup_state`, `live_rollups`, `storage_migrations` | Primary observations, source/audit metadata, downloaded-file inventory and derived views/rollups. A1 replaces snapshot-owned SQL rows and rollups transactionally; catalog rows remain schema-owned. A2 wraps multi-store restore in a durable before-image and recovery marker. Derived views are restored or invalidated/rebuilt according to their backup version. |
 | `cirqa_measurements.db` (attached legacy store) | `readings`, `sync_cursors`, `fit_sources`, `fit_observation_provenance`, `fit_review_candidates` | Older observation/source projection retained for compatibility. Replaced with the main snapshot. |
-| `position_tracks.db` | `sessions`, `points` | Separate GPS/activity database. Full data restore replaces it when a v13+ backup contains the entry; settings-only leaves it untouched. The Owner decided a complete reset will also clear it; implementation is tracked by #844 A5. |
+| `position_tracks.db` | `sessions`, `points` | Separate GPS/activity database. Full data restore replaces it when a v13+ backup contains the entry; settings-only leaves it untouched. A complete data reset also clears it, per Owner decision and #844 A5. |
 | App-private original directories | `verified_fit`, `verified_raw`, `downloaded_originals_pending`, `cirqa_fit_history` | Physical downloaded originals and transfer inventory. Reset removes their contents without following symlinks. Restore does not synthesize physical originals from the database backup. |
 | SharedPreferences | Profile, appearance, language, activity detection, auto-start, layout and other user settings | Exported/restored separately from SQL data. Settings-only changes this area only; data-only leaves it unchanged. |
 
@@ -42,6 +42,25 @@ direction after source rows are present.
 Rollup and unified-measurement tables are derived read models, not independent
 source observations.
 
+## Restore commit and recovery boundaries
+
+Before a restore changes app data, `DatabaseRestoreJournal` writes a complete,
+validated v14 before-image under the app-private files directory and publishes
+an atomic pending marker. Main and legacy SQL rows, audit rows, and rollups are
+replaced together in one attached-database transaction. GPS tracks are then
+replaced in their own database transaction, followed by personal settings.
+Only after all requested phases succeed is the marker removed. A caught error
+replays the before-image immediately; if that replay also fails, the marker is
+kept and the next application startup retries it before services start.
+
+The requested modes remain bounded: settings-only writes only SharedPreferences,
+and data-only keeps this phone's SharedPreferences. GPS is part of data restore;
+older archives without a GPS entry preserve the existing GPS store. Any partial
+phase failure restores the before-image across all stores. Reset/restore writer
+quiescence is tracked separately in #844 A3; the caller currently stops the
+continuous recorder and acquires the BLE session gate, while GPS and other
+background writers still need the A3 coordination gate.
+
 ## Backup format history
 
 The manifest's exact entry set is versioned in `DatabaseBackup`:
@@ -67,6 +86,5 @@ For versions below 11, audit entries are absent by format. A data restore treats
 that absence as an empty audit snapshot and clears current audit rows. For
 versions below 13, the GPS entry is absent; the documented compatibility policy
 is that restore preserves the current GPS store, while a complete reset removes
-it. Settings-only never changes either SQL data or GPS tracks. A complete reset
-will remove GPS tracks after the A5 implementation. These boundaries must
+it. Settings-only never changes either SQL data or GPS tracks. These boundaries must
 remain explicit in restore UI copy and tests.
