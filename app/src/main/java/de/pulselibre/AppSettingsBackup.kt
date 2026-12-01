@@ -21,20 +21,33 @@ internal object AppSettingsBackup {
     private val STORE_NAME = Regex("[a-z0-9_]{1,64}")
     private val KEY = Regex("[A-Za-z0-9_.:-]{1,64}")
     private const val MAX_STRING = 16 * 1024
-    private const val MAX_VALUES = 500
+    // Activity type/place histories grow with use. Keep a generous finite bound and a byte bound on both paths.
+    internal const val MAX_VALUES = 100_000
+    internal const val MAX_TOTAL_BYTES = 64L * 1024L * 1024L
 
     data class Value(val store: String, val key: String, val value: Any)
 
+    enum class ExportFailure { UNSUPPORTED_VALUE, INVALID_VALUE, LIMIT_EXCEEDED }
+    class ExportException(val failure: ExportFailure) : IllegalStateException()
+
     fun export(context: Context, emit: (String) -> Unit) {
+        var records = 0
+        var bytes = 0L
         for (store in STORES) {
             context.getSharedPreferences(store, Context.MODE_PRIVATE).all.toSortedMap().forEach { (key, value) ->
                 val type = when (value) {
                     is String -> "string"; is Int -> "int"; is Long -> "long"; is Float -> "float"; is Boolean -> "boolean"
-                    else -> return@forEach // string sets are not used by these stores
+                    else -> throw ExportException(ExportFailure.UNSUPPORTED_VALUE)
                 }
-                if (!KEY.matches(key) || (value is String && value.length > MAX_STRING)) return@forEach
-                emit(JSONObject().put("store", store).put("key", key).put("type", type)
-                    .put("value", if (value is Float) value.toDouble() else value).toString())
+                if (!KEY.matches(key) || (value is String && value.length > MAX_STRING)) {
+                    throw ExportException(ExportFailure.INVALID_VALUE)
+                }
+                val line = JSONObject().put("store", store).put("key", key).put("type", type)
+                    .put("value", if (value is Float) value.toDouble() else value).toString()
+                records++
+                bytes += line.toByteArray(Charsets.UTF_8).size + 1L
+                if (records > MAX_VALUES || bytes > MAX_TOTAL_BYTES) throw ExportException(ExportFailure.LIMIT_EXCEEDED)
+                emit(line)
             }
         }
     }
@@ -64,9 +77,17 @@ internal object AppSettingsBackup {
     }
 
     fun validateAll(lines: Sequence<String>): List<Value> {
-        val values = lines.map(::parse).toList()
-        require(values.size <= MAX_VALUES) { "Zu viele Einstellungen im Backup" }
-        require(values.map { it.store to it.key }.toSet().size == values.size) { "Doppelte Einstellung im Backup" }
+        var bytes = 0L
+        val values = ArrayList<Value>()
+        val identities = HashSet<Pair<String, String>>()
+        lines.forEach { line ->
+            bytes += line.toByteArray(Charsets.UTF_8).size + 1L
+            require(bytes <= MAX_TOTAL_BYTES) { "Einstellungssicherung überschreitet das Größenlimit" }
+            require(values.size < MAX_VALUES) { "Zu viele Einstellungen im Backup" }
+            val value = parse(line)
+            require(identities.add(value.store to value.key)) { "Doppelte Einstellung im Backup" }
+            values += value
+        }
         return values
     }
 

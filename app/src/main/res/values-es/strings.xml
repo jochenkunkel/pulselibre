@@ -583,6 +583,9 @@
     <string name="ex_backup_done">Copia de seguridad guardada: %1$d eventos, %2$d mediciones históricas, %3$d fuentes FIT históricas/%4$d filas de procedencia; %5$d mediciones canónicas, %6$d fuentes FIT canónicas/%7$d filas de procedencia y %8$d filas de metadatos FIT, %9$d filas de metadatos XML sin procesar derivadas. Se incluyen los contenidos originales archivados disponibles, que pueden contener identificadores sensibles.</string>
     <string name="ex_backup_failed_removed">La copia de seguridad falló. Se eliminó el archivo de destino vacío.</string>
     <string name="ex_backup_reason">Causa: %1$s</string>
+    <string name="ex_settings_backup_unsupported">Un ajuste no se puede guardar de forma segura. Revisa los ajustes guardados e inténtalo de nuevo.</string>
+    <string name="ex_settings_backup_invalid">Un ajuste guardado no cumple el formato de copia de seguridad y no se puede incluir.</string>
+    <string name="ex_settings_backup_limit">La copia de ajustes alcanzó su límite (100 000 valores o 64 MiB). No se omitió ningún ajuste en silencio.</string>
     <string name="ex_backup_failed">Error en la copia de seguridad. Comprueba la ubicación; un archivo de destino creado puede estar incompleto y debería borrarse.</string>
     <string name="ex_backup_checking">Comprobando la copia de seguridad …</string>
     <string name="ex_backup_invalid">Copia de seguridad no válida o ilegible. Base de datos sin cambios.</string>
@@ -639,7 +642,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_restore_title">¿Reemplazar la base de datos?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_restore_msg">La copia de seguridad del %1$s contiene %2$d eventos, %3$d mediciones históricas, %4$d estados de sincronización, %5$d fuentes FIT y %6$d filas de procedencia FIT. %7$d mediciones canónicas y %8$d fuentes FIT canónicas/%9$d filas de procedencia, así como %10$d filas de metadatos FIT y %11$d filas de metadatos XML sin procesar derivadas. Los archivos originales no están incluidos; las rutas y los identificadores XML no se guardan.\n\nSe reemplazarán todas las entradas de la base de datos almacenadas actualmente. %12$s Continúa solo con una copia de seguridad de una fuente de confianza.</string>
+    <string name="ex_restore_msg">La copia de seguridad del %1$s contiene %2$d eventos, %3$d mediciones históricas, %4$d estados de sincronización, %5$d fuentes FIT y %6$d filas de procedencia FIT. %7$d mediciones canónicas y %8$d fuentes FIT canónicas/%9$d filas de procedencia, así como %10$d filas de metadatos FIT y %11$d filas de metadatos XML sin procesar derivadas. La copia de seguridad de la base de datos contiene metadatos e identificadores, no los archivos originales descargados.\n\nSe reemplazarán todas las entradas de la base de datos almacenadas actualmente. %12$s Continúa solo con una copia de seguridad de una fuente de confianza.</string>
     <string name="ex_replace">Reemplazar</string>
     <string name="ex_restore_cancelled">Restauración cancelada.</string>
     <string name="ex_restore_running">Restaurando la base de datos …</string>
@@ -659,7 +662,7 @@
     <string name="ex_restore_settings_only">Solo ajustes</string>
     <string name="ex_restore_settings_done">Ajustes restaurados desde la copia; datos de salud sin cambios.</string>
     <string name="ex_ble_busy">Hay una operación Bluetooth en curso (p. ej. una descarga del historial). Espera a que termine e inténtalo de nuevo. No se ha cambiado nada.</string>
-    <string name="ex_restore_originals_note">Los archivos originales de la pulsera guardados localmente se conservan al restaurar; lo que falte en la copia se vuelve a añadir en el siguiente inicio.</string>
+    <string name="ex_restore_originals_note">La restauración conserva los archivos originales que ya están guardados en este teléfono. Sus bytes no forman parte de la copia de seguridad de la base de datos; pueden volver a importarse en el siguiente inicio.</string>
     <string name="ex_rec_restarted">Grabación reiniciada.</string>
     <string name="ex_rec_restart_failed">No se pudo reiniciar la grabación; iníciala desde la vista general.</string>
     <string name="ex_restore_failed">Error en la restauración. Comprueba la base de datos.</string>
@@ -671,6 +674,7 @@
     <string name="ex_reset_delete">Borrar datos</string>
     <string name="ex_reset_running">Restableciendo la base de datos …</string>
     <string name="ex_reset_done">Base de datos local vaciada, %1$d archivos originales eliminados.</string>
+    <string name="ex_reset_partial">Restablecimiento parcial: se eliminaron %1$d archivos originales; falló la eliminación de %2$d archivos y %3$d directorios no se pudieron leer o eliminar. Los originales restantes pueden importarse de nuevo.</string>
     <string name="ex_reset_failed">Error al restablecer. Comprueba la base de datos.</string>
     <string name="ex_rec_title">Grabación en curso</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->

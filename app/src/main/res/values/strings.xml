@@ -583,6 +583,9 @@
     <string name="ex_backup_done">Backup saved: %1$d events, %2$d historical readings, %3$d historical FIT sources/%4$d provenance rows; %5$d canonical readings, %6$d canonical FIT sources/%7$d provenance rows and %8$d FIT metadata rows, %9$d derived raw XML metadata rows. Available archived original contents are included and may contain sensitive identifiers.</string>
     <string name="ex_backup_failed_removed">Backup failed. The empty target file was deleted again.</string>
     <string name="ex_backup_reason">Cause: %1$s</string>
+    <string name="ex_settings_backup_unsupported">A setting cannot be included safely. Review the saved settings and try again.</string>
+    <string name="ex_settings_backup_invalid">A saved setting is outside the backup format and cannot be included.</string>
+    <string name="ex_settings_backup_limit">The settings backup reached its limit (100,000 values or 64 MiB). No settings were omitted silently.</string>
     <string name="ex_backup_failed">Backup failed. Please check the storage location; a created target file may be incomplete and should be deleted.</string>
     <string name="ex_backup_checking">Checking backup …</string>
     <string name="ex_backup_invalid">Backup invalid or not readable. Database unchanged.</string>
@@ -639,7 +642,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_restore_title">Replace database?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_restore_msg">The backup from %1$s contains %2$d events, %3$d historical readings, %4$d synchronization states, %5$d FIT sources and %6$d FIT provenance rows. %7$d canonical readings and %8$d canonical FIT sources/%9$d provenance rows as well as %10$d FIT metadata rows and %11$d derived raw XML metadata rows. New backups may also include archived original contents and sensitive identifiers.\n\nAll currently stored database entries will be replaced. %12$s Only continue with a backup from a trusted source.</string>
+    <string name="ex_restore_msg">The backup from %1$s contains %2$d events, %3$d historical readings, %4$d synchronization states, %5$d FIT sources and %6$d FIT provenance rows. %7$d canonical readings and %8$d canonical FIT sources/%9$d provenance rows as well as %10$d FIT metadata rows and %11$d derived raw XML metadata rows. The database backup contains metadata and identifiers, not the downloaded original file bytes.\n\nAll currently stored database entries will be replaced. %12$s Only continue with a backup from a trusted source.</string>
     <string name="ex_replace">Replace</string>
     <string name="ex_restore_cancelled">Restore cancelled.</string>
     <string name="ex_restore_running">Restoring database …</string>
@@ -659,7 +662,7 @@
     <string name="ex_restore_settings_only">Settings only</string>
     <string name="ex_restore_settings_done">Settings restored from the backup; health data unchanged.</string>
     <string name="ex_ble_busy">A Bluetooth operation is running (e.g. a history download). Please wait until it has finished and try again. Nothing was changed.</string>
-    <string name="ex_restore_originals_note">The band\'s locally stored original files are kept by a restore; whatever of them is missing in the backup is added again on the next start.</string>
+    <string name="ex_restore_originals_note">A restore keeps original files already stored on this phone. Their file bytes are not in the database backup, so kept files may be imported again at the next start.</string>
     <string name="ex_rec_restarted">Recording started again.</string>
     <string name="ex_rec_restart_failed">Recording could not be started again – please start it on the overview.</string>
     <string name="ex_restore_failed">Restore failed. Please check the database.</string>
@@ -671,6 +674,7 @@
     <string name="ex_reset_delete">Delete data</string>
     <string name="ex_reset_running">Resetting database …</string>
     <string name="ex_reset_done">Local database emptied, %1$d original files deleted.</string>
+    <string name="ex_reset_partial">Data reset was partial. %1$d original files were deleted, %2$d file deletions failed, and %3$d directories could not be read or removed. Remaining originals may be imported again.</string>
     <string name="ex_reset_failed">Reset failed. Please check the database.</string>
     <string name="ex_rec_title">Recording in progress</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->

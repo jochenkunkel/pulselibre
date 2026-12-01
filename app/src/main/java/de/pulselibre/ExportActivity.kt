@@ -89,7 +89,14 @@ class ExportActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     // The picker already created the target file: never leave a 0-byte "backup" behind.
                     val removed = runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }.getOrDefault(false)
-                    val reason = BackupFailure.reason(e)
+                    val reason = when (e) {
+                        is AppSettingsBackup.ExportException -> getString(when (e.failure) {
+                            AppSettingsBackup.ExportFailure.UNSUPPORTED_VALUE -> R.string.ex_settings_backup_unsupported
+                            AppSettingsBackup.ExportFailure.INVALID_VALUE -> R.string.ex_settings_backup_invalid
+                            AppSettingsBackup.ExportFailure.LIMIT_EXCEEDED -> R.string.ex_settings_backup_limit
+                        })
+                        else -> BackupFailure.reason(e)
+                    }
                     runOnUiThread {
                         hideProgress()
                         databaseFeedback.text = getString(if (removed) R.string.ex_backup_failed_removed else R.string.ex_backup_failed) +
@@ -664,6 +671,13 @@ class ExportActivity : AppCompatActivity() {
                             }
                             val deleted = DatabaseBackup.reset(this)
                             runOnUiThread { databaseFeedback.text = getString(R.string.ex_reset_done, deleted) }
+                        } catch (failure: OriginalFileDeletionException) {
+                            val report = failure.report
+                            runOnUiThread {
+                                databaseFeedback.text = getString(
+                                    R.string.ex_reset_partial, report.deletedFiles, report.failedFiles, report.failedDirectories
+                                )
+                            }
                         } catch (_: Exception) {
                             runOnUiThread { databaseFeedback.text = getString(R.string.ex_reset_failed) }
                         } finally {

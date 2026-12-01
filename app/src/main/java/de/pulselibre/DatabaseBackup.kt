@@ -626,37 +626,23 @@ object DatabaseBackup {
     internal val ORIGINAL_DIRECTORIES = listOf("verified_fit", "verified_raw", "downloaded_originals_pending", "cirqa_fit_history")
 
     /** Empties both databases and deletes the downloaded originals; returns how many original files were deleted. */
-    fun reset(context: Context): Int {
+    fun reset(context: Context): Int = reset(context, SystemOriginalFileOperations)
+
+    internal fun reset(context: Context, fileOperations: OriginalFileOperations): Int {
         try {
             CirqaDatabase(context).use {
                 it.replaceAllStoredRows(emptySequence(), emptySequence(), emptySequence(), replacementRollups = emptySequence())
             } // #810: a stale cutoff would drop re-imported values
             // GPS tracks are health/activity data too; a full data reset must not leave them behind.
             de.pulselibre.positiontracking.PositionTrackBackup.restore(context, emptyList())
-            return deleteOriginals(context.filesDir)
+            val deletion = OriginalFileDeletion.delete(context.filesDir, ORIGINAL_DIRECTORIES, fileOperations)
+            if (!deletion.complete) throw OriginalFileDeletionException(deletion)
+            return deletion.deletedFiles
         } finally {
             // A failed/partial reset must not leave in-memory views pointed at rows that were already replaced.
             HistoryDataCache.invalidate()
             TrendCache.invalidate()
         }
-    }
-
-    internal fun deleteOriginals(filesDir: File): Int {
-        var deleted = 0
-        fun clear(dir: File) {
-            for (child in dir.listFiles().orEmpty()) {
-                // Never follow a symbolic link out of the app's private storage.
-                if (java.nio.file.Files.isSymbolicLink(child.toPath())) { child.delete(); continue }
-                if (child.isDirectory) { clear(child); child.delete() }
-                else if (child.delete()) deleted++
-            }
-        }
-        for (name in ORIGINAL_DIRECTORIES) {
-            val dir = File(filesDir, name)
-            if (java.nio.file.Files.isSymbolicLink(dir.toPath())) { dir.delete(); continue }
-            if (dir.isDirectory) clear(dir)
-        }
-        return deleted
     }
 
     private fun writeArchive(context: Context, target: File, progress: BackupProgress): DatabaseBackupReport {
@@ -1122,7 +1108,7 @@ object DatabaseBackup {
                             generations.bytes + generationObservations.bytes + activeGenerations.bytes +
                             generationFields.bytes + reviewCandidates.bytes + legacyReviewCandidates.bytes +
                             liveMetadata.bytes + originalFiles.bytes + importRuns.bytes +
-                            importErrors.bytes + statusEvents.bytes + settings.bytes + tracks.bytes <= MAX_UNCOMPRESSED_BYTES
+                            importErrors.bytes + statusEvents.bytes + settings.bytes + tracks.bytes + rollups.bytes <= MAX_UNCOMPRESSED_BYTES
                     ) {
                         "Lokale Datenbank ist zu groß für ein Backup"
                     }

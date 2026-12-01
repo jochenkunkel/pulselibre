@@ -1192,6 +1192,27 @@ class DatabaseBackupTest {
         }
     }
 
+    @Test fun restoreKeepsLocalOriginalFilesThatAreNotInTheDatabaseBackup() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "restore-originals-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val fit = File(context.filesDir, "verified_fit").apply { mkdirs() }
+            val raw = File(context.filesDir, "verified_raw").apply { mkdirs() }
+            val existingFit = File(fit, "local-fit-original.fit").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val existingRaw = File(raw, "local-raw-original.bin").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { plan ->
+                DatabaseBackup.restore(context, plan)
+            }
+
+            assertArrayEquals(byteArrayOf(1, 2, 3), existingFit.readBytes())
+            assertArrayEquals(byteArrayOf(4, 5, 6), existingRaw.readBytes())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun explicitlyEmptyGpsEntryClearsExistingActivitiesOnRestore() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "gps-empty-backup-").toFile()

@@ -583,6 +583,9 @@
     <string name="ex_backup_done">Backup gespeichert: %1$d Ereignisse, %2$d historische Messwerte, %3$d historische FIT-Quellen/%4$d Herkunftszeilen; %5$d kanonische Messwerte, %6$d kanonische FIT-Quellen/%7$d Herkunftszeilen und %8$d FIT-Metadatenzeilen, %9$d abgeleitete Raw-XML-Metadatenzeilen. Vorhandene archivierte Originalinhalte sind enthalten und können sensible Kennungen enthalten.</string>
     <string name="ex_backup_failed_removed">Backup fehlgeschlagen. Die leere Zieldatei wurde wieder gelöscht.</string>
     <string name="ex_backup_reason">Ursache: %1$s</string>
+    <string name="ex_settings_backup_unsupported">Eine Einstellung kann nicht sicher gesichert werden. Prüfe die gespeicherten Einstellungen und versuche es erneut.</string>
+    <string name="ex_settings_backup_invalid">Eine gespeicherte Einstellung liegt außerhalb des Backup-Formats und kann nicht übernommen werden.</string>
+    <string name="ex_settings_backup_limit">Das Einstellungsbackup erreicht sein Limit (100.000 Werte oder 64 MiB). Es wurden keine Einstellungen stillschweigend ausgelassen.</string>
     <string name="ex_backup_failed">Backup fehlgeschlagen. Bitte Speicherort prüfen; eine angelegte Zieldatei kann unvollständig sein und sollte gelöscht werden.</string>
     <string name="ex_backup_checking">Backup wird geprüft …</string>
     <string name="ex_backup_invalid">Backup ungültig oder nicht lesbar. Datenbank unverändert.</string>
@@ -639,7 +642,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_restore_title">Datenbank ersetzen?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_restore_msg">Das Backup vom %1$s enthält %2$d Ereignisse, %3$d historische Messwerte, %4$d Synchronisationsstände, %5$d FIT-Quellen und %6$d FIT-Herkunftszeilen. %7$d kanonische Messwerte und %8$d kanonische FIT-Quellen/%9$d Herkunftszeilen sowie %10$d FIT-Metadatenzeilen und %11$d abgeleitete Raw-XML-Metadatenzeilen. Neue Backups können auch archivierte Originalinhalte und sensible Kennungen enthalten.\n\nAlle aktuell gespeicherten Datenbankeinträge werden ersetzt. %12$s Nur mit einem Backup aus vertrauenswürdiger Quelle fortfahren.</string>
+    <string name="ex_restore_msg">Das Backup vom %1$s enthält %2$d Ereignisse, %3$d historische Messwerte, %4$d Synchronisationsstände, %5$d FIT-Quellen und %6$d FIT-Herkunftszeilen. %7$d kanonische Messwerte und %8$d kanonische FIT-Quellen/%9$d Herkunftszeilen sowie %10$d FIT-Metadatenzeilen und %11$d abgeleitete Raw-XML-Metadatenzeilen. Das Datenbank-Backup enthält Metadaten und Kennungen, nicht die heruntergeladenen Originaldateien selbst.\n\nAlle aktuell gespeicherten Datenbankeinträge werden ersetzt. %12$s Nur mit einem Backup aus vertrauenswürdiger Quelle fortfahren.</string>
     <string name="ex_replace">Ersetzen</string>
     <string name="ex_restore_cancelled">Wiederherstellung abgebrochen.</string>
     <string name="ex_restore_running">Datenbank wird wiederhergestellt …</string>
@@ -659,7 +662,7 @@
     <string name="ex_restore_settings_only">Nur Einstellungen</string>
     <string name="ex_restore_settings_done">Einstellungen aus dem Backup übernommen; Gesundheitsdaten unverändert.</string>
     <string name="ex_ble_busy">Gerade läuft ein Bluetooth-Vorgang (z. B. ein Historien-Download). Bitte warten, bis er beendet ist, und es dann erneut versuchen. Es wurde nichts verändert.</string>
-    <string name="ex_restore_originals_note">Lokal gespeicherte Originaldateien des Bands bleiben beim Wiederherstellen erhalten; was davon im Backup fehlt, wird beim nächsten Start wieder ergänzt.</string>
+    <string name="ex_restore_originals_note">Beim Wiederherstellen bleiben die auf diesem Telefon gespeicherten Originaldateien erhalten. Ihre Dateiinhalte sind nicht im Datenbank-Backup enthalten; vorhandene Dateien können beim nächsten Start erneut importiert werden.</string>
     <string name="ex_rec_restarted">Aufzeichnung wieder gestartet.</string>
     <string name="ex_rec_restart_failed">Aufzeichnung konnte nicht wieder gestartet werden – bitte in der Übersicht starten.</string>
     <string name="ex_restore_failed">Wiederherstellung fehlgeschlagen. Bitte Datenbank prüfen.</string>
@@ -671,6 +674,7 @@
     <string name="ex_reset_delete">Daten löschen</string>
     <string name="ex_reset_running">Datenbank wird zurückgesetzt …</string>
     <string name="ex_reset_done">Lokale Datenbank geleert, %1$d Originaldateien gelöscht.</string>
+    <string name="ex_reset_partial">Daten teilweise zurückgesetzt: %1$d Originaldateien gelöscht, %2$d Dateilöschungen fehlgeschlagen und %3$d Verzeichnisse nicht lesbar oder nicht entfernbar. Verbliebene Originale können erneut importiert werden.</string>
     <string name="ex_reset_failed">Reset fehlgeschlagen. Datenbank bitte prüfen.</string>
     <string name="ex_rec_title">Aufzeichnung läuft</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
