@@ -68,7 +68,23 @@ object AggregationEngine {
         val floored = local.truncatedTo(ChronoUnit.MINUTES)
             .minusMinutes((local.hour * 60L + local.minute) % minute)
         val start = floored.toInstant()
-        val end = start.plusSeconds(minute * 60L)
-        return start to end
+        // Resolve the end by local wall-clock time. A fixed elapsed duration
+        // incorrectly makes the 00:00–03:00 bucket four hours on fall-back
+        // days and misaligns the following bucket on spring-forward days.
+        // For repeated local hours, retain the original offset whenever valid.
+        val nextLocal = floored.toLocalDateTime().plusMinutes(minute.toLong())
+        val validOffsets = zone.rules.getValidOffsets(nextLocal)
+        val preferred = if (validOffsets.contains(floored.offset)) floored.offset else validOffsets.firstOrNull()
+        val end = if (preferred != null) {
+            nextLocal.atOffset(preferred).toInstant()
+        } else {
+            nextLocal.atZone(zone).toInstant()
+        }
+        // A transition can make an end instant non-increasing. In that case
+        // use the first later valid boundary rather than creating an invalid bucket.
+        val safeEnd = if (end.isAfter(start)) end else
+            validOffsets.map { nextLocal.atOffset(it).toInstant() }
+                .filter { it.isAfter(start) }.minOrNull() ?: start.plusSeconds(minute * 60L)
+        return start to safeEnd
     }
 }
