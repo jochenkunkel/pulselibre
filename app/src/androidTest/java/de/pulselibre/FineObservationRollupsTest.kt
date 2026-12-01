@@ -173,6 +173,31 @@ class FineObservationRollupsTest {
         }
     }
 
+    @Test fun rawRetentionCutoffUsesLocalDaysAcrossAutumnDst() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            ObservationRollups.ensureSchema(db)
+            db.execSQL("""CREATE TABLE observations (
+                device_id TEXT, metric TEXT, unit TEXT, measured_at_ms INTEGER,
+                value REAL, sample_id TEXT NOT NULL DEFAULT '')""")
+            db.execSQL("""CREATE TABLE fit_observation_provenance (
+                device_id TEXT, metric TEXT, measured_at_ms INTEGER, sample_id TEXT)""")
+            db.execSQL("""CREATE TABLE fit_generation_observations (
+                device_id TEXT, metric TEXT, measured_at_ms INTEGER, sample_id TEXT)""")
+            val zone = ZoneId.of("Europe/Berlin")
+            // The local day of 2026-10-25 is 25 hours long.
+            val now = java.time.LocalDate.of(2026, 10, 26)
+                .atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val expected = java.time.LocalDate.of(2026, 10, 25)
+                .atStartOfDay(zone).toInstant().toEpochMilli()
+            val report = AggregationMaintenance.inspectRawRetention(db, zone, now, 1)
+            assertEquals(expected, report.cutoffMs)
+            assertFalse(report.canDelete)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun malformedFineBucketIsRejectedBeforeRestore() {
         val invalid = """{"k":"f","device":"band","metric":"heart_rate","unit":"bpm",
             "tier":5,"start":0,"end":300000,"n":0,"sum":0,"min":0,"max":0,
