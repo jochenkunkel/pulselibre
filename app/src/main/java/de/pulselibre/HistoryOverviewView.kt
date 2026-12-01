@@ -730,12 +730,12 @@ private class HistoryScatterChartView(
             canvas.drawLine(x - 1.5f * density, maxY, x + 1.5f * density, maxY, paint)
             canvas.drawLine(x - 1.5f * density, minY, x + 1.5f * density, minY, paint)
             paint.style = Paint.Style.FILL
-            canvas.drawCircle(x, medianY, 2f * density, paint)
+            canvas.drawCircle(x, medianY, ChartPointStyle.overviewRadius(2f * density), paint)
             // arithmetic mean as a small ring: where it differs from the median the distribution is skewed (#79)
             if (bucket.count > 1) {
                 val meanY = plot.bottom - ((bucket.mean.toFloat() - axis.minimum) / axis.span).coerceIn(0f, 1f) * plot.height()
                 paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f * density
-                canvas.drawCircle(x, meanY, 3.4f * density, paint)
+                canvas.drawCircle(x, meanY, ChartPointStyle.overviewRadius(3.4f * density), paint)
                 paint.style = Paint.Style.FILL
             }
         }
