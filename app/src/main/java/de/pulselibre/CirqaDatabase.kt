@@ -1193,9 +1193,9 @@ class CirqaDatabase(private val contextRef: Context) :
             try {
                 AggregationMaintenance.runAfterImport(
                     contextRef, writableDatabase, java.time.ZoneId.systemDefault())
-            } catch (e: Exception) {
-                android.util.Log.e("PulseLibreAggregation",
-                    "Fine rollup refresh failed after FIT commit; raw observations retained", e)
+            } catch (_: Exception) {
+                // A derived-cache failure cannot invalidate the committed FIT import.
+                // Never expose observation details through platform logging.
             }
         }
         return committed
