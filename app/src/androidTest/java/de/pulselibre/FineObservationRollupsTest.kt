@@ -94,6 +94,7 @@ class FineObservationRollupsTest {
             assertEquals(1L, result.generationRows)
             // One raw row is referenced twice; count protected candidates once.
             assertEquals(1L, result.protectedCandidateRows)
+            assertEquals(0L, result.unprotectedCandidateRows)
             // A second device with the same metric/time must not be protected
             // merely because another band's FIT record matches the timestamp.
             db.execSQL("""INSERT INTO observations
@@ -103,6 +104,7 @@ class FineObservationRollupsTest {
                 db, ZoneId.of("UTC"), 10L * 86_400_000L, 3)
             assertEquals(2L, crossDevice.candidateRows)
             assertEquals(1L, crossDevice.protectedCandidateRows)
+            assertEquals(1L, crossDevice.unprotectedCandidateRows)
             assertFalse(result.canDelete)
             val remaining = db.rawQuery("SELECT COUNT(*) FROM observations", null)
                 .use { it.moveToFirst(); it.getLong(0) }
