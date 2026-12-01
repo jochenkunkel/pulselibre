@@ -207,7 +207,8 @@ class MainActivity : AppCompatActivity() {
                         // #859: only FIT all-day monitoring rows and dedicated
                         // resting-pulse fields pass exact proof and tombstoning.
                         val retentionReport = AggregationMaintenance.applySelectiveRetentionWithReport(
-                            database.writableDatabase,retentionZone,retentionNow,aggregationSettings)
+                            database.writableDatabase,retentionZone,retentionNow,aggregationSettings,
+                            protectedIntervals = AggregationMaintenance.protectedGpsIntervals(applicationContext))
                         AggregationMaintenanceDiagnostics.recordSelectiveRetention(applicationContext, retentionReport)
                         // #810 legacy path remains fail-closed for unclassified raw rows.
                         val thinned = ObservationRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),

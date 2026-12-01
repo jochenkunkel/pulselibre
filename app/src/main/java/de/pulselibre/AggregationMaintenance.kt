@@ -12,6 +12,10 @@ import java.time.ZoneId
  * raw deletion; it is safe to use while #844 revises restore orchestration.
  */
 object AggregationMaintenance {
+    internal fun protectedGpsIntervals(context: Context): List<Pair<Long, Long>> =
+        de.pulselibre.positiontracking.PositionTrackStore(context).use { store ->
+            store.sessions().map { it.startMs to (it.endMs ?: Long.MAX_VALUE) }
+        }
     private const val CHECKPOINT = "aggregation_backfill_state"
 
     // Keep progress with the database, not with the installation's preferences.
@@ -245,7 +249,8 @@ object AggregationMaintenance {
 
     /** Same bounded deletion path with non-sensitive counters for the maintenance status UI. */
     fun applySelectiveRetentionWithReport(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
-                                          settings: AggregationPreferences.Settings, maxDays: Int = 4): SelectiveRetentionReport {
+                                          settings: AggregationPreferences.Settings, maxDays: Int = 4,
+                                          protectedIntervals: List<Pair<Long, Long>> = emptyList()): SelectiveRetentionReport {
         require(maxDays in 1..16)
         if (settings.rawDays == 0) return SelectiveRetentionReport(0, 0, 0, emptyMap())
         val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
@@ -275,7 +280,9 @@ object AggregationMaintenance {
                     java.time.Instant.ofEpochMilli(earliest),de.pulselibre.datenaggregation.Resolution.DAY,zone)
                 val start=dayStart.toEpochMilli(); val end=dayEnd.toEpochMilli()
                 if (end > cutoff) break
-                val result=FitSelectiveRetention.compactDay(db,item,start,end,nowMs,zone,settings,authorized=true)
+                val result = if (protectedIntervals.any { (a,b) -> a < end && b >= start })
+                    FitSelectiveRetention.Outcome(0,"protected GPS activity window")
+                else FitSelectiveRetention.compactDay(db,item,start,end,nowMs,zone,settings,authorized=true)
                 next = end
                 if (result.deleted <= 0) {
                     result.blocker?.let { blockers[it] = (blockers[it] ?: 0) + 1 }
@@ -325,7 +332,10 @@ object AggregationMaintenance {
                             Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
                     if (!RestoreQuiescenceGate.isExclusive()) {
-                        val report = applySelectiveRetentionWithReport(db, zone, now, settings)
+                        val sleepRowsRemoved = SleepPhaseRetention.apply(db, zone, now, settings.sleepDays)
+                        if (sleepRowsRemoved > 0) SleepStages.invalidate()
+                        val report = applySelectiveRetentionWithReport(db, zone, now, settings,
+                            protectedIntervals = protectedGpsIntervals(app))
                         AggregationMaintenanceDiagnostics.recordSelectiveRetention(app, report)
                     }
                 }
