@@ -169,7 +169,7 @@ internal class DayTimelineView(
             canvas.drawPath(path, paint)
             paint.style = Paint.Style.FILL
             if (!lane.cumulative) lane.points.forEach {
-                canvas.drawCircle(x(day.fraction(it.time)), y(lane, index, it.value), ChartPointStyle.overviewRadius(1.6f * density), paint)
+                canvas.drawCircle(x(day.fraction(it.time)), y(lane, index, it.value), ChartPointStyle.timelineRadius(density), paint)
             }
             canvas.restore()
         }
