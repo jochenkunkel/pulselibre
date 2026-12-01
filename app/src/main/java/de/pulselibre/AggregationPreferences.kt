@@ -93,6 +93,14 @@ object AggregationPreferences {
             editor.putBoolean(key(tier) + "_enabled", retention.enabled)
                 .putInt(key(tier) + "_days", days)
         }
+        // Preserve the established settings keys for callers that have not
+        // migrated to the independent tier policy yet. Write all values in
+        // the same SharedPreferences transaction to avoid divergent UI state.
+        editor.putInt(RAW_DAYS, settings.rawDays)
+            .putInt(HOUR_DAYS, settings.tiers.getValue(Resolution.HOUR)
+                .keepFor?.toDays()?.toInt() ?: 0)
+            .putInt(THREE_HOUR_DAYS, settings.tiers.getValue(Resolution.THREE_HOURS)
+                .keepFor?.toDays()?.toInt() ?: 0)
         editor.apply()
     }
 
