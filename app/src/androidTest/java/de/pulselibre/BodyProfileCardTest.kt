@@ -2,6 +2,7 @@ package de.pulselibre
 
 import android.view.View
 import android.view.ViewGroup
+import android.view.View.MeasureSpec
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
@@ -54,8 +55,18 @@ class BodyProfileCardTest {
             val context = instrumentation.targetContext
             val view = BodyProfileBatteryView(context, 68, android.graphics.Color.WHITE, android.graphics.Color.WHITE)
             val label = view.findViewWithTag<TextView>("body_battery_percent")
+            val badge = view.findViewWithTag<View>("body_battery_overlay")
+            val icon = view.findViewWithTag<View>("body_battery_icon")
             val format = java.text.NumberFormat.getPercentInstance(context.resources.configuration.locales[0])
+            val size = (68 * context.resources.displayMetrics.density + 0.5f).toInt()
+            view.measure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY))
+            view.layout(0, 0, size, size)
             assertEquals("–", label.text.toString())
+            assertNotNull("Body Battery overlay is inside the avatar", badge)
+            assertNotNull("existing Body Battery icon is reused", icon)
+            assertTrue("overlay fits inside the avatar width", badge.left >= 0 && badge.right <= size)
+            assertTrue("overlay stays inside avatar and below the outer ring", badge.bottom <= size - (7 * context.resources.displayMetrics.density).toInt())
+            assertNull("stress is no longer squeezed into the avatar column", view.findViewWithTag<View>("stress_level"))
             for (level in listOf(0, 43, 100)) {
                 view.setBodyBattery(level)
                 assertEquals(format.format(level / 100.0), label.text.toString())
@@ -66,6 +77,51 @@ class BodyProfileCardTest {
             view.setBodyBattery(42)
             view.setBodyBattery(null)
             assertEquals("–", label.text.toString())
+        }
+    }
+
+    @Test fun stressBarUsesOnlyRealValuesAndFitsNarrowLayouts() {
+        instrumentation.runOnMainSync {
+            val base = instrumentation.targetContext
+            for (fontScale in listOf(1.0f, 1.3f, 1.5f)) {
+                val config = android.content.res.Configuration(base.resources.configuration).apply { this.fontScale = fontScale }
+                val context = base.createConfigurationContext(config)
+                val row = StressLevelBarView(context, android.graphics.Color.WHITE, android.graphics.Color.LTGRAY, android.graphics.Color.WHITE)
+                val value = row.findViewWithTag<TextView>("stress_level")
+                val bar = row.findViewWithTag<View>("stress_level_bar")
+                for (screenWidthDp in listOf(320, 360, 412)) {
+                    // The profile card itself has 14 dp + 16 dp horizontal padding.
+                    val width = ((screenWidthDp - 30) * context.resources.displayMetrics.density + 0.5f).toInt()
+                    row.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(240, MeasureSpec.AT_MOST))
+                    row.layout(0, 0, width, row.measuredHeight)
+                    assertTrue("stress track remains visible at $screenWidthDp dp / fontScale $fontScale", bar.measuredWidth > 0)
+                    assertTrue("stress text stays inside the card", value.right <= width)
+                    assertTrue("stress bar stays inside the card", bar.right <= width)
+                }
+                for (level in listOf(0, 1, 24, 50, 75, 99, 100)) {
+                    row.setStress(level)
+                    assertEquals(level.toString(), value.text.toString())
+                    assertTrue(row.contentDescription.contains(level.toString()))
+                }
+                for (missing in listOf<Int?>(null, -1, 101)) {
+                    row.setStress(missing)
+                    assertEquals("–", value.text.toString())
+                    assertTrue(row.contentDescription.contains("100"))
+                }
+            }
+        }
+    }
+
+    @Test fun stressBarIsBelowTheEntireBodyProfileRow() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val root = activity.findViewById<View>(android.R.id.content)
+                val bodyRow = all(root).single { it.tag == "body_profile_values_row" }
+                val stressRow = all(root).single { it.tag == "stress_level_row" }
+                assertSame("stress bar and all profile values share the profile card", bodyRow.parent, stressRow.parent)
+                val parent = bodyRow.parent as ViewGroup
+                assertTrue("stress row follows the complete avatar + profile-values row", parent.indexOfChild(stressRow) > parent.indexOfChild(bodyRow))
+            }
         }
     }
 

@@ -1,63 +1,58 @@
 package de.pulselibre
 
 import android.content.Context
-import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.NumberFormat
 
-/** Avatar and numeric Body Battery readout share the very same validated device measurement. */
+/** Profile avatar with a compact Body Battery overlay; the status ring remains owned by the avatar. */
 internal class BodyProfileBatteryView(
     context: Context,
     avatarSizeDp: Int,
     textColor: Int,
     iconColor: Int
-) : LinearLayout(context) {
+) : FrameLayout(context) {
     val avatar = BodyProfileAvatarView(context)
     private val value = TextView(context).apply {
         tag = "body_battery_percent"
-        textSize = 12f
-        setTypeface(null, Typeface.BOLD)
-        setTextColor(textColor)
-        includeFontPadding = false
-        maxLines = 1
-    }
-    private val stressValue = TextView(context).apply {
-        tag = "stress_level"
-        textSize = 12f
-        setTypeface(null, Typeface.BOLD)
+        textSize = 10f
+        setTypeface(null, android.graphics.Typeface.BOLD)
         setTextColor(textColor)
         includeFontPadding = false
         maxLines = 1
     }
     private val percentFormat = NumberFormat.getPercentInstance(resources.configuration.locales[0])
     private var current: Int? = null
-    private var currentStress: Int? = null
 
     init {
-        orientation = VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
         fun dp(n: Int) = (n * resources.displayMetrics.density + 0.5f).toInt()
         addView(avatar, LayoutParams(dp(avatarSizeDp), dp(avatarSizeDp)))
-        val readout = LinearLayout(context).apply {
-            orientation = HORIZONTAL
+
+        val overlay = LinearLayout(context).apply {
+            tag = "body_battery_overlay"
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            addView(PlIcon.view(context, PlIcon.BODY_BATTERY, 16, iconColor), LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(2) })
+            setPadding(dp(3), dp(1), dp(3), dp(1))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(0xD91B1230.toInt())
+            }
+            elevation = dp(2).toFloat()
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            addView(PlIcon.view(context, PlIcon.BODY_BATTERY, 11, iconColor).apply {
+                tag = "body_battery_icon"
+            }, LayoutParams(dp(11), dp(11)).apply { marginEnd = dp(2) })
             addView(value, LayoutParams(-2, -2))
-            addView(TextView(context).apply {
-                text = " – "
-                textSize = 12f
-                setTextColor(textColor)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LayoutParams(-2, -2))
-            addView(PlIcon.view(context, PlIcon.STRESS, 16, iconColor), LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(2) })
-            addView(stressValue, LayoutParams(-2, -2))
         }
-        addView(readout, LayoutParams(-2, -2).apply { topMargin = dp(3) })
+        addView(overlay, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            // Inset the badge from the circular rim; it sits over the avatar image, not the animated ring.
+            bottomMargin = dp(7)
+        })
         renderValue(null)
-        renderStress(null)
     }
 
     fun setBodyBattery(measurement: Int?) {
@@ -68,24 +63,14 @@ internal class BodyProfileBatteryView(
         renderValue(valid)
     }
 
-    fun setStress(measurement: Int?) {
-        val valid = measurement?.takeIf { it in 0..100 }
-        if (valid == currentStress) return
-        currentStress = valid
-        renderStress(valid)
-    }
-
-    private fun renderStress(level: Int?) {
-        val label = level?.toString() ?: "–"
-        stressValue.text = label
-        stressValue.contentDescription = "${PlIcon.STRESS.label}: $label"
-        stressValue.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-    }
-
     private fun renderValue(level: Int?) {
         val label = level?.let { percentFormat.format(it / 100.0) } ?: "–"
         value.text = label
-        value.contentDescription = "${context.getString(R.string.metric_body_battery)}: $label"
-        value.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        value.contentDescription = if (level == null) {
+            "${context.getString(R.string.metric_body_battery)}: ${context.getString(R.string.main_measurement_missing)}"
+        } else {
+            "${context.getString(R.string.metric_body_battery)}: $label"
+        }
+        value.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 }
