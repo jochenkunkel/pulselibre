@@ -823,6 +823,7 @@ class MainActivity : AppCompatActivity() {
             readDashboard { summary ->
                 cirqaDashboard.render(summary.metrics, summary.activity)
                 bodyBatteryAvatar?.setBodyBattery(summary.bodyBattery)
+                bodyBatteryAvatar?.setStress(summary.stress)
             }
         }
         updateCirqaDashboard()
