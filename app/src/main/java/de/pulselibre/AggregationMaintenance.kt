@@ -36,8 +36,12 @@ object AggregationMaintenance {
         require(rawDays >= 0)
         ObservationRollups.ensureSchema(db)
         if (rawDays == 0) return RawRetentionPreflight(0L, 0L, 0L)
-        val cutoff = ObservationRollups.bucketStart(
-            nowMs - rawDays.toLong() * 86_400_000L, 24, zone)
+        // Retention is measured in local calendar days. Subtracting fixed
+        // 24-hour durations moves the boundary by one hour across DST and
+        // can incorrectly include a day that is not yet due for retention.
+        val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
+            .toLocalDate().minusDays(rawDays.toLong())
+            .atStartOfDay(zone).toInstant().toEpochMilli()
         val currentCutoff = ObservationRollups.rawCutoff(db)
         if (cutoff <= currentCutoff) {
             return RawRetentionPreflight(cutoff, 0L, 0L)
