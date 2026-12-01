@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 30611)
+Total output lines: 1451
+
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_language_heading">Sprache</string>
@@ -669,35 +672,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_reset_title">Lokale Datenbank zurücksetzen?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_msg">Alle lokal gespeicherten CIRQA-Ereignisse, historischen Messwerte, GPS-Aktivitätsspuren, Synchronisationsstände und die heruntergeladenen Originaldateien des Bands (FIT-Dateien) werden dauerhaft gelöscht. Sie kommen nur über ein Backup oder einen neuen Download vom Band zurück. Persönliche Einstellungen bleiben erhalten. Diese Aktion kann nicht rückgängig gemacht werden.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_delete">Daten löschen</string>
-    <string name="ex_reset_running">Datenbank wird zurückgesetzt …</string>
-    <string name="ex_reset_done">Lokale Datenbank geleert, %1$d Originaldateien gelöscht.</string>
-    <string name="ex_reset_partial">Daten teilweise zurückgesetzt: %1$d Originaldateien gelöscht, %2$d Dateilöschungen fehlgeschlagen und %3$d Verzeichnisse nicht lesbar oder nicht entfernbar. Verbliebene Originale können erneut importiert werden.</string>
-    <string name="ex_reset_failed">Reset fehlgeschlagen. Datenbank bitte prüfen.</string>
-    <string name="ex_rec_title">Aufzeichnung läuft</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_msg">Die laufende lokale CIRQA-Aufzeichnung wird vor dem Datenbankvorgang beendet und danach automatisch wieder gestartet.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_stop">Beenden und fortfahren</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_stop_failed">Aufzeichnung konnte nicht beendet werden; Datenbank blieb unverändert.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_still">Aufzeichnung läuft noch; Datenbank blieb unverändert.</string>
-    <!-- Gerät: Verbindungsstatus, Akku, Empfang (#365) -->
-    <string name="dur_s">%1$d s</string>
-    <string name="dur_min">%1$d min</string>
-    <string name="dur_h">%1$d h</string>
-    <string name="dur_h_min">%1$d h %2$d min</string>
-    <string name="dur_ago">vor %1$s</string>
-    <string name="dur_ago_day">vor 1 Tag</string>
-    <string name="dur_ago_days">vor %1$d Tagen</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_connected">Android GATT: verbunden (App unbekannt)</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_connecting">Android GATT: verbindet</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_reset_msg">Alle lokal gespeic…611 tokens truncated…Text, Freigabe Projektinhaber -->
     <string name="gatt_disconnecting">Android GATT: trennt</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="gatt_disconnected">Android GATT: nicht verbunden</string>

@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 31697)
+Total output lines: 1462
+
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_language_heading">Idioma</string>
@@ -645,85 +648,7 @@
     <string name="ex_restore_msg">La copia de seguridad del %1$s contiene %2$d eventos, %3$d mediciones históricas, %4$d estados de sincronización, %5$d fuentes FIT y %6$d filas de procedencia FIT. %7$d mediciones canónicas y %8$d fuentes FIT canónicas/%9$d filas de procedencia, así como %10$d filas de metadatos FIT y %11$d filas de metadatos XML sin procesar derivadas. La copia de seguridad de la base de datos contiene metadatos e identificadores, no los archivos originales descargados.\n\nSe reemplazarán todas las entradas de la base de datos almacenadas actualmente. %12$s Continúa solo con una copia de seguridad de una fuente de confianza.</string>
     <string name="ex_replace">Reemplazar</string>
     <string name="ex_restore_cancelled">Restauración cancelada.</string>
-    <string name="ex_restore_running">Restaurando la base de datos …</string>
-    <string name="ex_restore_done">Base de datos restaurada desde la copia de seguridad.</string>
-    <string name="ex_progress_snapshot">Creando una instantánea de la base de datos …</string>
-    <string name="ex_progress_write">Escribiendo la tabla %1$d de %2$d …</string>
-    <string name="ex_progress_copy">Guardando el archivo …</string>
-    <string name="ex_progress_extract">Descomprimiendo la copia …</string>
-    <string name="ex_progress_validate">Comprobando la entrada %1$d de %2$d …</string>
-    <string name="ex_progress_references">Comprobando referencias …</string>
-    <string name="ex_progress_restore">Restaurando los datos (puede tardar un minuto) …</string>
-    <string name="ex_progress_settings">Restaurando los ajustes …</string>
-    <string name="ex_progress_keep_open">No cierres la app mientras tanto.</string>
-    <string name="ex_restore_settings_replaced">La copia también contiene tus ajustes personales (%1$d valores: perfil, tema, idioma y más). Puedes restaurar solo los ajustes o los ajustes junto con los datos de salud.</string>
-    <string name="ex_restore_settings_kept">Esta copia antigua no contiene ajustes; se conservan tus ajustes actuales.</string>
-    <string name="ex_restore_all">Ajustes y datos de salud</string>
-    <string name="ex_restore_settings_only">Solo ajustes</string>
-    <string name="ex_restore_settings_done">Ajustes restaurados desde la copia; datos de salud sin cambios.</string>
-    <string name="ex_ble_busy">Hay una operación Bluetooth en curso (p. ej. una descarga del historial). Espera a que termine e inténtalo de nuevo. No se ha cambiado nada.</string>
-    <string name="ex_restore_originals_note">La restauración conserva los archivos originales que ya están guardados en este teléfono. Sus bytes no forman parte de la copia de seguridad de la base de datos; pueden volver a importarse en el siguiente inicio.</string>
-    <string name="ex_rec_restarted">Grabación reiniciada.</string>
-    <string name="ex_rec_restart_failed">No se pudo reiniciar la grabación; iníciala desde la vista general.</string>
-    <string name="ex_restore_failed">Error en la restauración. Comprueba la base de datos.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_title">¿Restablecer la base de datos local?</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_msg">Se eliminan definitivamente todos los eventos CIRQA, mediciones históricas, rutas GPS de actividad, estados de sincronización y los archivos originales descargados de la pulsera (archivos FIT) guardados localmente. Solo vuelven mediante una copia de seguridad o una nueva descarga desde la pulsera. Los ajustes personales se conservan. Esta acción no se puede deshacer.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_delete">Borrar datos</string>
-    <string name="ex_reset_running">Restableciendo la base de datos …</string>
-    <string name="ex_reset_done">Base de datos local vaciada, %1$d archivos originales eliminados.</string>
-    <string name="ex_reset_partial">Restablecimiento parcial: se eliminaron %1$d archivos originales; falló la eliminación de %2$d archivos y %3$d directorios no se pudieron leer o eliminar. Los originales restantes pueden importarse de nuevo.</string>
-    <string name="ex_reset_failed">Error al restablecer. Comprueba la base de datos.</string>
-    <string name="ex_rec_title">Grabación en curso</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_msg">La grabación local de CIRQA en curso se detiene antes de la operación de base de datos y se reinicia automáticamente después.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_stop">Detener y continuar</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_stop_failed">No se pudo detener la grabación; la base de datos permaneció sin cambios.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_still">La grabación sigue en curso; la base de datos permaneció sin cambios.</string>
-    <!-- Gerät: Verbindungsstatus, Akku, Empfang (#365) -->
-    <string name="dur_s">%1$d s</string>
-    <string name="dur_min">%1$d min</string>
-    <string name="dur_h">%1$d h</string>
-    <string name="dur_h_min">%1$d h %2$d min</string>
-    <string name="dur_ago">hace %1$s</string>
-    <string name="dur_ago_day">hace 1 día</string>
-    <string name="dur_ago_days">hace %1$d días</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_connected">Android GATT: conectado (app desconocida)</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_connecting">Android GATT: conectando</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_disconnecting">Android GATT: desconectando</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_disconnected">Android GATT: no conectado</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_permission">Android GATT: falta el permiso</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_not_paired">Ningún CIRQA emparejado</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_unknown">Android GATT: desconocido</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_bt_permission">Falta el permiso de Bluetooth</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_receiving">Conectado · última medición hace %1$s</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_waiting">Conectado · esperando mediciones</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_gatt_recorder_off">GATT conectado (grabación desactivada)</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_reconnecting">Grabación en curso · conexión interrumpida, reconectando</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_reconnecting_last">Grabación en curso · conexión interrumpida, reconectando · última medición hace %1$s</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_none">Sin conexión · grabación desactivada</string>
-    <string name="link_outline_green">borde verde</string>
-    <string name="link_outline_black">borde negro</string>
-    <string name="link_status_cd">Estado de la conexión CIRQA: %1$s. %2$s. Abrir los ajustes.</string>
+    <string name="ex_restore_running">Resta…1697 tokens truncated…ring name="link_status_cd">Estado de la conexión CIRQA: %1$s. %2$s. Abrir los ajustes.</string>
     <string name="bat_value">%1$d %%</string>
     <string name="bat_value_charging">%1$d %% · cargando</string>
     <string name="bat_fresh">Estado: %1$s</string>

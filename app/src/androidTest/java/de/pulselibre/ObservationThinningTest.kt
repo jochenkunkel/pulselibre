@@ -30,13 +30,13 @@ class ObservationThinningTest {
     private fun commit(db: CirqaDatabase, metric: FitHistoricalObservations.Metric = FitHistoricalObservations.Metric.HEART_RATE,
                        decoder: String = FitHistoricalObservations.DECODER_VERSION,
                        profile: String = FitHistoricalObservations.PROFILE_VERSION,
-                       messageOverride: Int? = null) = db.commitFitFile(
-        sourceSha256 = sha, fileBytes = 1_000, relativePath = "verified_fit/$sha.fit", validatedAtEpochMillis = old,
+                       messageOverride: Int? = null, sourceOverride: String = sha) = db.commitFitFile(
+        sourceSha256 = sourceOverride, fileBytes = 1_000, relativePath = "verified_fit/$sourceOverride.fit", validatedAtEpochMillis = old,
         decoderVersion = decoder, profileVersion = profile,
         observations = (0 until 60).map { i ->
             FitHistoricalObservations.Observation(
                 metric = metric, timestampEpochMillis = old + i * 60_000L,
-                value = 60.0 + i % 20, unit = metric.unit, sourceFileSha256 = sha, recordOrdinal = i + 1,
+                value = 60.0 + i % 20, unit = metric.unit, sourceFileSha256 = sourceOverride, recordOrdinal = i + 1,
                 globalMessageNumber = messageOverride ?: if (metric == FitHistoricalObservations.Metric.RESTING_HEART_RATE ||
                     metric == FitHistoricalObservations.Metric.CURRENT_DAY_RESTING_HEART_RATE) 211 else 55,
                 fieldNumber = when (metric) {
@@ -44,7 +44,8 @@ class ObservationThinningTest {
                     FitHistoricalObservations.Metric.CURRENT_DAY_RESTING_HEART_RATE -> 1
                     else -> 27
                 }, quality = FitHistoricalObservations.Quality.PROFILE_VALID,
-                timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT, idempotencyKey = "thin-$i", duplicateFingerprint = "thin-fp-$i")
+                timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+                idempotencyKey = "$sourceOverride-thin-$i", duplicateFingerprint = "$sourceOverride-thin-fp-$i")
         }, deviceMetadata = emptyList(), reviewCandidates = emptyList())
 
     private fun SQLiteDatabase.count(sql: String) = rawQuery(sql, null).use { it.moveToFirst(); it.getLong(0) }
@@ -157,14 +158,16 @@ class ObservationThinningTest {
         } finally { root.deleteRecursively() }
     }
 
-    @Test fun activityFileHeartRateIsNeverEligibleForRawRetention() {
+    @Test fun activityFileHeartRateBlocksMixedSeriesRetention() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "activity-retention-").toFile()
         val context = isolated(base, root)
         try {
             CirqaDatabase(context).use { db ->
                 db.ensureHistoricalStoreCopied()
-                commit(db, FitHistoricalObservations.Metric.HEART_RATE, messageOverride = 20)
+                commit(db, FitHistoricalObservations.Metric.HEART_RATE)
+                commit(db, FitHistoricalObservations.Metric.HEART_RATE,
+                    messageOverride = 20, sourceOverride = "%064x".format(811))
                 val w = db.writableDatabase
                 ObservationRollups.update(w, zone, now)
                 val start = ObservationRollups.bucketStart(old, 24, zone)
@@ -177,7 +180,7 @@ class ObservationThinningTest {
                 assertEquals(0, report.deleted)
                 assertEquals(1, report.skippedDays)
                 assertTrue(report.blockers.containsKey("unproven or protected source rows"))
-                assertEquals(60L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
+                assertEquals(120L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
                 assertTrue(FitRetentionLedger.entries(w).isEmpty())
             }
         } finally { root.deleteRecursively() }

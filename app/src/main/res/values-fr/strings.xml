@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 32616)
+Total output lines: 1462
+
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_language_heading">Langue</string>
@@ -633,122 +636,7 @@
     <string name="ex_raw_confirm_title">Exporter les fichiers bruts ?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_raw_confirm_msg">Le ZIP contient des fichiers bruts vérifiés et non modifiés du bracelet. Il n’est pas chiffré et peut contenir des informations sensibles sur la santé et l’appareil. Les fichiers ne sont pas décodés automatiquement par PulseLibre. Rien n’est modifié, supprimé ou envoyé. Choisissez un emplacement de confiance.</string>
-    <string name="ex_btn_restore">Restaurer une sauvegarde</string>
-    <string name="ex_btn_restore_cd">Restaurer la base de données à partir d’une sauvegarde</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_btn_reset">Réinitialiser la base de données</string>
-    <string name="ex_btn_reset_cd">Supprimer toutes les entrées locales de la base de données</string>
-    <string name="ex_prefs_kept">Les paramètres personnels (profil, thème, langue, détection d’activité, enregistrement, disposition du tableau de bord) font partie des nouvelles sauvegardes ; une restauration les remplace, une réinitialisation les conserve.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_restore_title">Remplacer la base de données ?</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_restore_msg">La sauvegarde du %1$s contient %2$d événements, %3$d mesures historiques, %4$d états de synchronisation, %5$d sources FIT et %6$d lignes de provenance FIT. %7$d mesures canoniques et %8$d sources FIT canoniques/%9$d lignes de provenance ainsi que %10$d lignes de métadonnées FIT et %11$d lignes de métadonnées XML brutes dérivées. La sauvegarde de la base de données contient des métadonnées et des identifiants, pas les fichiers originaux téléchargés.\n\nToutes les entrées actuellement enregistrées dans la base de données seront remplacées. %12$s Ne continuez qu’avec une sauvegarde provenant d’une source de confiance.</string>
-    <string name="ex_replace">Remplacer</string>
-    <string name="ex_restore_cancelled">Restauration annulée.</string>
-    <string name="ex_restore_running">Restauration de la base de données …</string>
-    <string name="ex_restore_done">Base de données restaurée à partir de la sauvegarde.</string>
-    <string name="ex_progress_snapshot">Création d’un instantané de la base de données …</string>
-    <string name="ex_progress_write">Écriture de la table %1$d sur %2$d …</string>
-    <string name="ex_progress_copy">Enregistrement du fichier …</string>
-    <string name="ex_progress_extract">Décompression de la sauvegarde …</string>
-    <string name="ex_progress_validate">Vérification de l’entrée %1$d sur %2$d …</string>
-    <string name="ex_progress_references">Vérification des références …</string>
-    <string name="ex_progress_restore">Restauration des données (peut prendre une minute) …</string>
-    <string name="ex_progress_settings">Restauration des paramètres …</string>
-    <string name="ex_progress_keep_open">Ne fermez pas l’application pendant ce temps.</string>
-    <string name="ex_restore_settings_replaced">La sauvegarde contient aussi vos paramètres personnels (%1$d valeurs : profil, thème, langue, etc.). Vous pouvez restaurer uniquement les paramètres ou les paramètres avec les données de santé.</string>
-    <string name="ex_restore_settings_kept">Cette ancienne sauvegarde ne contient aucun paramètre ; vos paramètres actuels sont conservés.</string>
-    <string name="ex_restore_all">Paramètres et données de santé</string>
-    <string name="ex_restore_settings_only">Paramètres uniquement</string>
-    <string name="ex_restore_settings_done">Paramètres restaurés depuis la sauvegarde ; données de santé inchangées.</string>
-    <string name="ex_ble_busy">Une opération Bluetooth est en cours (p. ex. un téléchargement de l’historique). Attendez qu’elle soit terminée, puis réessayez. Rien n’a été modifié.</string>
-    <string name="ex_restore_originals_note">La restauration conserve les fichiers originaux déjà stockés sur ce téléphone. Leurs octets ne sont pas dans la sauvegarde de la base de données ; ces fichiers peuvent être importés de nouveau au prochain démarrage.</string>
-    <string name="ex_rec_restarted">Enregistrement relancé.</string>
-    <string name="ex_rec_restart_failed">Impossible de relancer l’enregistrement – veuillez le démarrer depuis l’aperçu.</string>
-    <string name="ex_restore_failed">Échec de la restauration. Veuillez vérifier la base de données.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_title">Réinitialiser la base de données locale ?</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_msg">Tous les événements CIRQA, mesures historiques, traces GPS des activités, états de synchronisation et fichiers originaux téléchargés du bracelet (fichiers FIT) stockés localement sont définitivement supprimés. Ils ne reviennent que par une sauvegarde ou un nouveau téléchargement depuis le bracelet. Les paramètres personnels sont conservés. Cette action est irréversible.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_delete">Supprimer les données</string>
-    <string name="ex_reset_running">Réinitialisation de la base de données …</string>
-    <string name="ex_reset_done">Base de données locale vidée, %1$d fichiers originaux supprimés.</string>
-    <string name="ex_reset_partial">Réinitialisation partielle : %1$d fichiers originaux supprimés, échec de suppression pour %2$d fichiers et %3$d dossiers illisibles ou impossibles à supprimer. Les originaux restants peuvent être importés de nouveau.</string>
-    <string name="ex_reset_failed">Échec de la réinitialisation. Veuillez vérifier la base de données.</string>
-    <string name="ex_rec_title">Enregistrement en cours</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_msg">L’enregistrement CIRQA local en cours est arrêté avant l’opération sur la base de données, puis relancé automatiquement.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_stop">Arrêter et continuer</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_stop_failed">L’enregistrement n’a pas pu être arrêté ; la base de données est restée inchangée.</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_rec_still">L’enregistrement est toujours en cours ; la base de données est restée inchangée.</string>
-    <!-- Gerät: Verbindungsstatus, Akku, Empfang (#365) -->
-    <string name="dur_s">%1$d s</string>
-    <string name="dur_min">%1$d min</string>
-    <string name="dur_h">%1$d h</string>
-    <string name="dur_h_min">%1$d h %2$d min</string>
-    <string name="dur_ago">il y a %1$s</string>
-    <string name="dur_ago_day">il y a 1 jour</string>
-    <string name="dur_ago_days">il y a %1$d jours</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_connected">Android GATT : connecté (application inconnue)</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_connecting">Android GATT : connexion en cours</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_disconnecting">Android GATT : déconnexion en cours</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_disconnected">Android GATT : non connecté</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_permission">Android GATT : autorisation manquante</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_not_paired">Aucun CIRQA appairé</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="gatt_unknown">Android GATT : inconnu</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_bt_permission">Autorisation Bluetooth manquante</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_receiving">Connecté · dernière mesure il y a %1$s</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_waiting">Connecté · en attente de mesures</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_gatt_recorder_off">GATT connecté (enregistrement désactivé)</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_reconnecting">Enregistrement en cours · connexion interrompue, reconnexion</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_reconnecting_last">Enregistrement en cours · connexion interrompue, reconnexion · dernière mesure il y a %1$s</string>
-    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="link_none">Aucune connexion · enregistrement désactivé</string>
-    <string name="link_outline_green">bordure verte</string>
-    <string name="link_outline_black">bordure noire</string>
-    <string name="link_status_cd">État de la connexion CIRQA : %1$s. %2$s. Ouvrir les paramètres.</string>
-    <string name="bat_value">%1$d %%</string>
-    <string name="bat_value_charging">%1$d %% · en charge</string>
-    <string name="bat_fresh">État : %1$s</string>
-    <string name="bat_stale">Obsolète · dernier état connu %1$s</string>
-    <string name="bat_time_unknown">Heure inconnue · dernier état connu</string>
-    <string name="dev_meta_as_of">État au %1$s</string>
-    <string name="bat_cd">Batterie : %1$d pour cent. %2$s</string>
-    <string name="bat_cd_charging">Batterie : %1$d pour cent, en charge. %2$s</string>
-    <string name="dev_src_pulse">Fréquence cardiaque</string>
-    <string name="dev_src_oxygen">SpO₂</string>
-    <string name="dev_src_steps">Pas</string>
-    <string name="dev_src_stress">Stress</string>
-    <string name="dev_src_battery">Body Battery</string>
-    <string name="dev_src_rr">Intervalle RR</string>
-    <string name="dev_src_breath">Respiration</string>
-    <string name="dev_src_calories">Calories</string>
-    <string name="dev_src_intensity">Intensité</string>
-    <string name="dev_no_reception">aucune réception</string>
-    <string name="dev_hero_reading">Lecture de l’état …</string>
-    <string name="dev_hero_connected">Connecté</string>
-    <string name="dev_hero_reconnecting">Reconnexion</string>
-    <string name="dev_hero_not_paired">Non appairé</string>
-    <string name="dev_hero_not_connected">Non connecté</string>
-    <string name="dev_hero_cd_connected">CIRQA connecté. %1$s</string>
-    <string name="dev_hero_cd_not_connected">CIRQA non connecté. %1$s</string>
+    <string name="ex_btn_restore">Restaurer une sauveg…2616 tokens truncated…nected">CIRQA non connecté. %1$s</string>
     <string name="dev_chip_reception">Réception · 1 h</string>
     <string name="dev_chip_readings">%1$s mesures</string>
     <string name="dev_chip_storage">Stockage</string>

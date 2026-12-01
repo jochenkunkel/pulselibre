@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 30918)
+Total output lines: 2025
+
 package de.pulselibre
 
 import android.Manifest
@@ -936,63 +939,7 @@ class MainActivity : AppCompatActivity() {
         historicalSyncStatus.setOnClickListener {
             val expanded = historicalSyncStatus.maxLines == Int.MAX_VALUE
             historicalSyncStatus.maxLines = if (expanded) 4 else Int.MAX_VALUE
-            historicalSyncStatus.ellipsize = if (expanded) android.text.TextUtils.TruncateAt.END else null
-        }
-        androidx.core.view.ViewCompat.setAccessibilityDelegate(historicalSyncStatus, object : androidx.core.view.AccessibilityDelegateCompat() {
-            override fun onInitializeAccessibilityNodeInfo(host: android.view.View, info: androidx.core.view.accessibility.AccessibilityNodeInfoCompat) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(
-                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_CLICK, getString(R.string.main_hist_status_toggle)))
-            }
-        })
-        // Modern device overview FIRST (connection, battery, facts); the technical download block follows (#159, #172).
-        val deviceOverview = DeviceOverviewView(this)
-        beginDeviceGroup("band", getString(R.string.dev_group_band), true)
-        deviceView(deviceOverview, 8)
-        deviceOverviewRef = deviceOverview
-        // #204 phase B: discreet hint for not-yet-decoded FIT fields (only when the stored inventory has entries).
-        val unknownFieldsView = UnknownFieldsView(this) // #812: shown inside "Historische Gerätedaten" (added below)
-        fun refreshUnknownFields() {
-            Thread {
-                val summary = try {
-                    CirqaDatabase(applicationContext).use { UnknownFieldsSummary.summarize(Strings.of(this), it.storedFitUnmappedFields()) }
-                } catch (_: Exception) { UnknownFieldsSummary.summarize(Strings.of(this), emptyList()) }
-                runOnUiThread {
-                    if (destroyed) return@runOnUiThread
-                    unknownFieldsView.show(summary)
-                    (unknownFieldsView.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = if (summary.isEmpty) 0 else dp(8)
-                }
-            }.start()
-        }
-        unknownFieldsView.onStatusChanged = { refreshUnknownFields() }
-        beginDeviceGroup("history", getString(R.string.main_hist_heading), true)
-        deviceView(text(
-            getString(R.string.main_hist_info),
-            13f, muted
-        ), 4)
-        deviceView(unknownFieldsView, 0)
-        deviceView(actionButton(getString(R.string.main_hist_button), true, PlIcon.HISTORY) {
-            if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) {
-                historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
-                return@actionButton
-            }
-            // A second press while a manual download runs (or pauses the recording) must not abort it.
-            if (manualHistoricalSyncActive) {
-                android.widget.Toast.makeText(this@MainActivity, getString(R.string.main_hist_running), android.widget.Toast.LENGTH_SHORT).show()
-                return@actionButton
-            }
-            if (!ensureSyncPermissions()) return@actionButton
-            if (scanning) stopScan()
-            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle(R.string.main_hist_confirm_title)
-                .setMessage(
-                    getString(R.string.main_hist_confirm_message)
-                )
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.main_hist_confirm_ok) { _, _ ->
-                    // The dialog may have been open while an automatic run started: never close/replace it.
-                    if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) {
-                        historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
+            historicalSyncStatus.ellipsize = if (expanded) andr…918 tokens truncated…auto_sync_running)
                         return@setPositiveButton
                     }
                     if (manualHistoricalSyncActive) return@setPositiveButton
