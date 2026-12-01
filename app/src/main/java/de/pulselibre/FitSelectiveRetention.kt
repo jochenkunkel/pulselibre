@@ -123,7 +123,8 @@ internal object FitSelectiveRetention {
         WHERE a.source_sha256=? AND f.global_message_number=0 AND f.field_kind='STANDARD' AND f.field_number=0
     """, arrayOf(source)).use { c ->
         if (!c.moveToFirst()) return@use null
-        if (c.getInt(0) != 0 || c.getInt(1) != 1 || c.getBlob(2).size != 1) return@use null
+        if (c.isNull(0) || c.isNull(1) || c.isNull(2) ||
+            c.getInt(0) != 0 || c.getInt(1) != 1 || c.getBlob(2).size != 1) return@use null
         val type = c.getBlob(2)[0].toInt() and 0xff
         if (c.moveToNext()) return@use null
         type
