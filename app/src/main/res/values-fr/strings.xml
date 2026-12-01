@@ -1239,7 +1239,10 @@
     <string name="act_delete">Supprimer</string>
     <string name="act_share_failed">L’image n’a pas pu être créée.</string>
     <string name="act_delete_title">Supprimer l’activité ?</string>
-    <string name="act_delete_message_band">La trace GPS du téléphone et le type choisi sont supprimés et l’activité disparaît de cette liste. Les valeurs santé du bracelet (pouls, calories, fichier FIT) restent enregistrées.</string>
+    <string name="act_delete_message_band">L’activité, y compris ses mesures FIT, sa trace GPS et son type, sera définitivement supprimée. Cette action est irréversible.</string>
+    <string name="act_delete_source_unverified">Impossible d’associer les données à un seul fichier FIT d’activité. Aucune donnée n’a été supprimée.</string>
+    <string name="act_delete_aggregate_blocked">Des résumés contiennent encore des valeurs de cette activité. La suppression n’est pas sûre ; aucune donnée n’a été modifiée.</string>
+    <string name="act_delete_track_failed">La trace GPS n’a pas pu être supprimée. Réessayez.</string>
     <string name="act_delete_message_track">La trace GPS du téléphone et le type choisi sont supprimés. Cette action est définitive.</string>
     <string name="act_delete_running">Cette trace est encore en cours d’enregistrement. Terminez d’abord l’activité.</string>
     <string name="band_activity_ending_live">Fin de l’activité sur le bracelet … l’enregistrement en direct continue ; le fichier de l’activité suit au prochain téléchargement.</string>
@@ -1304,9 +1307,12 @@
     <string name="dev_stats_title">Réception et stockage</string>
     <string name="dev_meta_more">Autres valeurs du bracelet (%1$d)</string>
     <string name="rollup_heading">Compactage à long terme</string>
-    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés qu’avec une couverture de remplacement complète. La rétention automatique des données brutes couvre uniquement la fréquence cardiaque FIT journalière et au repos vérifiée ; les fichiers d’activité, les données en direct, de sommeil, GPS et FIT non classées restent protégés.</string>
+    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés qu’avec une couverture de remplacement complète. La rétention des données brutes couvre uniquement les valeurs FIT journalières attribuées sans ambiguïté (pouls, pouls au repos, compteurs d’activité, stress, SpO₂, respiration, HRV et écarts de température), avec une couverture complète de chaque niveau activé et conservé. Les fichiers et mesures propres aux activités, les données en direct, de sommeil, GPS et FIT non classées restent protégés.</string>
     <string name="rollup_unlimited">Sans limite</string>
     <string name="rollup_raw">Conserver les valeurs individuelles</string>
+    <string name="rollup_sleep">Conserver le graphique des phases de sommeil</string>
+    <string name="rollup_sleep_confirm_title">Réduire la durée de conservation des phases ?</string>
+    <string name="rollup_sleep_confirm_msg">Les phases de sommeil antérieures à %1$s seront supprimées de la base locale et ne pourront plus apparaître dans le graphique. Une prolongation ultérieure ne restaurera pas les phases déjà supprimées.</string>
     <string name="rollup_hour">Conserver les valeurs horaires</string>
     <string name="rollup_three">Conserver les valeurs de 3 heures</string>
     <string name="rollup_day_note">Les valeurs journalières sont toujours conservées.</string>

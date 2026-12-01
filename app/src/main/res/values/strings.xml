@@ -1231,7 +1231,10 @@
     <string name="act_delete">Delete</string>
     <string name="act_share_failed">Image could not be created.</string>
     <string name="act_delete_title">Delete activity?</string>
-    <string name="act_delete_message_band">The phone GPS track and your chosen type are deleted and the activity is removed from this list. The band\'s health values (pulse, calories, FIT file) stay stored.</string>
+    <string name="act_delete_message_band">The activity, including its FIT measurements, GPS track, and chosen type, will be permanently deleted. This cannot be undone.</string>
+    <string name="act_delete_source_unverified">The activity data could not be tied to exactly one FIT activity file. Nothing was deleted.</string>
+    <string name="act_delete_aggregate_blocked">Summaries still contain values from this activity. It could not be safely deleted; no data was changed.</string>
+    <string name="act_delete_track_failed">The GPS track could not be deleted. Please try again.</string>
     <string name="act_delete_message_track">The phone GPS track and your chosen type are deleted. This cannot be undone.</string>
     <string name="act_delete_running">This track is still being recorded. End the activity first.</string>
     <string name="band_activity_ending_live">Ending the activity on the band … the live recording continues; the activity file follows with the next download.</string>
@@ -1296,9 +1299,12 @@
     <string name="dev_stats_title">Reception and storage</string>
     <string name="dev_meta_more">More band values (%1$d)</string>
     <string name="rollup_heading">Long-term compaction</string>
-    <string name="rollup_info">Choose which summaries of FIT and live measurements to keep and for how long. Existing summaries are retained when a tier is disabled. Expired summaries are removed only with complete replacement coverage. Automatic raw retention covers only proven FIT all-day heart-rate and resting-pulse values; activity files, live, sleep, GPS and unclassified FIT data remain protected.</string>
+    <string name="rollup_info">Choose which summaries of FIT and live measurements to keep and for how long. Existing summaries are retained when a tier is disabled. Expired summaries are removed only with complete replacement coverage. Raw retention covers only uniquely attributed FIT daily values (pulse, resting pulse, activity counters, stress, SpO₂, respiration, HRV and temperature deviations) with complete coverage in every enabled retained tier. Activity files and activity-specific readings, live, sleep, GPS and unclassified FIT data remain protected.</string>
     <string name="rollup_unlimited">Without limit</string>
     <string name="rollup_raw">Keep single values</string>
+    <string name="rollup_sleep">Keep sleep phase chart</string>
+    <string name="rollup_sleep_confirm_title">Shorten sleep phase retention?</string>
+    <string name="rollup_sleep_confirm_msg">Sleep phases older than %1$s will be removed from the local database and can no longer appear in the chart. Extending retention later cannot restore phases already deleted.</string>
     <string name="rollup_hour">Keep hourly values</string>
     <string name="rollup_three">Keep 3-hour values</string>
     <string name="rollup_day_note">Daily values are always kept.</string>

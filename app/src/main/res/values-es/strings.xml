@@ -1239,7 +1239,10 @@
     <string name="act_delete">Eliminar</string>
     <string name="act_share_failed">No se pudo crear la imagen.</string>
     <string name="act_delete_title">¿Eliminar actividad?</string>
-    <string name="act_delete_message_band">Se eliminan la ruta GPS del móvil y el tipo elegido, y la actividad desaparece de esta lista. Los valores de salud de la pulsera (pulso, calorías, archivo FIT) se conservan.</string>
+    <string name="act_delete_message_band">La actividad, incluidas sus mediciones FIT, la ruta GPS y el tipo elegido, se eliminará permanentemente. No se puede deshacer.</string>
+    <string name="act_delete_source_unverified">No se pudieron asociar los datos a un único archivo FIT de actividad. No se eliminó nada.</string>
+    <string name="act_delete_aggregate_blocked">Los resúmenes aún contienen valores de esta actividad. No se puede eliminar de forma segura; no se modificó ningún dato.</string>
+    <string name="act_delete_track_failed">No se pudo eliminar la ruta GPS. Inténtalo de nuevo.</string>
     <string name="act_delete_message_track">Se eliminan la ruta GPS del móvil y el tipo elegido. No se puede deshacer.</string>
     <string name="act_delete_running">Esta ruta todavía se está grabando. Finaliza primero la actividad.</string>
     <string name="band_activity_ending_live">Finalizando la actividad en la pulsera … la grabación en directo continúa; el archivo de la actividad llega con la próxima descarga.</string>
@@ -1304,9 +1307,12 @@
     <string name="dev_stats_title">Recepción y almacenamiento</string>
     <string name="dev_meta_more">Más valores de la pulsera (%1$d)</string>
     <string name="rollup_heading">Compactación a largo plazo</string>
-    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan con una cobertura de sustitución completa. La retención automática de datos originales solo incluye valores verificados de frecuencia cardiaca FIT diaria y en reposo; los archivos de actividad y los datos en directo, de sueño, GPS y FIT sin clasificar siguen protegidos.</string>
+    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan con una cobertura de sustitución completa. La retención de datos originales solo abarca valores FIT diarios atribuidos de forma inequívoca (pulso, pulso en reposo, contadores de actividad, estrés, SpO₂, respiración, HRV y desviaciones de temperatura) con cobertura completa en cada nivel activado y conservado. Los archivos y las mediciones propias de actividades, los datos en directo, del sueño, GPS y FIT sin clasificar siguen protegidos.</string>
     <string name="rollup_unlimited">Sin límite</string>
     <string name="rollup_raw">Conservar valores individuales</string>
+    <string name="rollup_sleep">Conservar el gráfico de fases del sueño</string>
+    <string name="rollup_sleep_confirm_title">¿Reducir la retención de fases del sueño?</string>
+    <string name="rollup_sleep_confirm_msg">Las fases del sueño anteriores a %1$s se eliminarán de la base de datos local y ya no aparecerán en el gráfico. Aumentar el plazo más adelante no restaurará las fases eliminadas.</string>
     <string name="rollup_hour">Conservar valores por hora</string>
     <string name="rollup_three">Conservar valores de 3 horas</string>
     <string name="rollup_day_note">Los valores diarios se conservan siempre.</string>

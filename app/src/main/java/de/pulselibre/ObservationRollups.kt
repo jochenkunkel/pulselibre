@@ -116,6 +116,8 @@ object ObservationRollups {
         db.execSQL("DELETE FROM ${FineObservationRollups.TABLE}")
         ensureSchema(db)
         db.execSQL("DELETE FROM $TABLE"); db.execSQL("DELETE FROM $THINNING_TABLE"); db.execSQL("DELETE FROM $STATE_TABLE")
+        SleepPhaseRetention.clear(db)
+        ActivityDataDeletion.clear(db)
     }
 
     /** Retention in days (owner 29.11.2026: configurable; 0 = keep without limit). */
@@ -446,6 +448,8 @@ object RollupBackup {
     /** #810 L3: live rollups and the live cutoff – exported only once live readings were thinned. */
     data class LiveBucket(val r: ObservationRollups.Rollup, val computedAtMs: Long, val version: Int) : Line
     data class LiveCutoff(val ms: Long) : Line
+    data class SleepCutoff(val ms: Long) : Line
+    data class DeletedActivitySource(val sha: String) : Line
     internal data class Tombstone(val entry: FitRetentionLedger.Entry) : Line
 
     fun export(db: SQLiteDatabase, emit: (String) -> Unit) {
@@ -492,6 +496,9 @@ object RollupBackup {
             }
             emit(org.json.JSONObject().put("k", "lc").put("ms", live).toString())
         }
+        val sleepCutoff = SleepPhaseRetention.cutoff(db)
+        if (sleepCutoff > 0) emit(org.json.JSONObject().put("k", "sc").put("ms", sleepCutoff).toString())
+        ActivityDataDeletion.sources(db).forEach { emit(org.json.JSONObject().put("k", "ad").put("sha", it).toString()) }
     }
 
     fun parse(line: String): Line {
@@ -521,6 +528,8 @@ object RollupBackup {
                 o.getLong("before").also { require(it >= 0) { "Ungültige Verdichtungszeit im Backup" } })
             "c" -> Cutoff(o.getLong("ms").also { require(it >= 0) { "Ungültige Verdichtungsgrenze im Backup" } })
             "lc" -> LiveCutoff(o.getLong("ms").also { require(it >= 0) { "Ungültige Verdichtungsgrenze im Backup" } })
+            "sc" -> SleepCutoff(o.getLong("ms").also { require(it >= 0) { "Ungültige Schlafdaten-Aufbewahrung im Backup" } })
+            "ad" -> DeletedActivitySource(o.getString("sha").also { require(SHA.matches(it)) { "Ungültige Aktivitätslöschung im Backup" } })
             "t" -> Tombstone(FitRetentionLedger.parse(o))
             else -> throw IllegalArgumentException("Unbekannter Verdichtungseintrag im Backup")
         }
@@ -547,7 +556,10 @@ object RollupBackup {
         require(all.filterIsInstance<FineBucket>().map {
             listOf(it.device, it.metric, it.unit, it.tier.toString(), it.start.toString(), it.live.toString())
         }.toSet().size == all.count { it is FineBucket }) { "Doppelte Feinaggregate im Backup" }
-        require(all.count { it is Cutoff } <= 1 && all.count { it is LiveCutoff } <= 1) { "Mehrere Verdichtungsgrenzen im Backup" }
+        require(all.count { it is Cutoff } <= 1 && all.count { it is LiveCutoff } <= 1 &&
+            all.count { it is SleepCutoff } <= 1) { "Mehrere Verdichtungsgrenzen im Backup" }
+        require(all.filterIsInstance<DeletedActivitySource>().map { it.sha }.distinct().size ==
+            all.count { it is DeletedActivitySource }) { "Duplicate deleted activity source in backup" }
         require(all.filterIsInstance<LiveBucket>().map { Triple(it.r.metric + "|" + it.r.unit, it.r.tierHours, it.r.startMs) }.toSet().size ==
             all.count { it is LiveBucket }) { "Doppelte Zusammenfassung im Backup" }
     }
@@ -570,6 +582,8 @@ object RollupBackup {
         db.execSQL("DELETE FROM ${FineObservationRollups.TABLE}")
         db.execSQL("DELETE FROM ${ObservationRollups.TABLE}"); db.execSQL("DELETE FROM ${ObservationRollups.THINNING_TABLE}")
         db.execSQL("DELETE FROM ${ObservationRollups.STATE_TABLE} WHERE key = 'raw_cutoff_ms'")
+        SleepPhaseRetention.clear(db)
+        ActivityDataDeletion.clear(db)
         LiveRollups.clearAll(db) // a backup without live lines: live rollups are recomputed from its events
         for (l in lines) when (l) {
                 is Bucket -> db.execSQL("""INSERT INTO ${ObservationRollups.TABLE} (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
@@ -590,6 +604,8 @@ object RollupBackup {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", arrayOf<Any>(l.r.deviceId, l.r.metric, l.r.unit, l.r.tierHours, l.r.startMs,
                     l.r.endMs, l.r.count, l.r.sum, l.r.min, l.r.max, l.r.firstMs, l.r.lastMs, l.r.lastValue, l.version, l.computedAtMs))
                 is LiveCutoff -> LiveRollups.setCutoff(db, l.ms)
+                is SleepCutoff -> SleepPhaseRetention.restoreCutoff(db, l.ms)
+                is DeletedActivitySource -> ActivityDataDeletion.restore(db, l.sha)
             }
         FitRetentionLedger.verifyRestored(db)
     }

@@ -20,6 +20,7 @@ object AggregationPreferences {
     private const val RAW_DAYS = "rollup_raw_days"
     private const val HOUR_DAYS = "rollup_hour_days"
     private const val THREE_HOUR_DAYS = "rollup_3h_days"
+    private const val SLEEP_DAYS = "sleep_diagram_retention_days"
     private const val MIGRATED = "aggregation_859_initialized"
     private const val PREFIX = "aggregation_859_"
 
@@ -42,6 +43,8 @@ object AggregationPreferences {
             oldInstallation -> p.getInt(RAW_DAYS, 0)
             else -> 3
         }
+        // Existing sleep history is retained until a finite duration is explicitly selected.
+        val sleepDays = p.getInt(SLEEP_DAYS, 0)
         val tiers = Resolution.entries.associateWith { tier ->
             val key = key(tier)
             val defaultDays = when (tier) {
@@ -55,16 +58,17 @@ object AggregationPreferences {
             Retention(p.getBoolean(key + "_enabled", true),
                 if (days == 0) null else Duration.ofDays(days.toLong()))
         }
-        val settings = Settings(rawDays, tiers)
+        val settings = Settings(rawDays, tiers, sleepDays)
         // Freeze migrated/new-install defaults before a later package upgrade
         // can change the interpretation of previously absent preference keys.
-        if (!p.getBoolean(MIGRATED, false)) save(context, settings)
+        if (!p.getBoolean(MIGRATED, false) || !p.contains(SLEEP_DAYS)) save(context, settings)
         return settings
     }
 
-    data class Settings(val rawDays: Int, val tiers: Map<Resolution, Retention>) {
+    data class Settings(val rawDays: Int, val tiers: Map<Resolution, Retention>, val sleepDays: Int = 0) {
         init {
             require(rawDays >= 0)
+            require(sleepDays >= 0)
             require(tiers.keys == Resolution.entries.toSet())
         }
 
@@ -105,6 +109,7 @@ object AggregationPreferences {
 
     fun save(context: Context, settings: Settings) {
         val editor = prefs(context).edit().putInt(PREFIX + "raw_days", settings.rawDays)
+            .putInt(SLEEP_DAYS, settings.sleepDays)
             .putBoolean(MIGRATED, true)
         for ((tier, retention) in settings.tiers) {
             val days = retention.keepFor?.toDays()?.toInt() ?: 0

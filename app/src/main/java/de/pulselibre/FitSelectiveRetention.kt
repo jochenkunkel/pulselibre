@@ -117,7 +117,7 @@ internal object FitSelectiveRetention {
 
     /** FIT file-id.type (global 0, field 0) proves this source is a continuous daily-history file.
      * Missing, malformed, duplicate, sleep, and activity file types all fail closed. */
-    private fun sourceFileType(db: SQLiteDatabase, source: String): Int? = db.rawQuery("""
+    internal fun sourceFileType(db: SQLiteDatabase, source: String): Int? = db.rawQuery("""
         SELECT f.base_type_code,f.field_size,f.raw_bytes FROM fit_active_generations a
         JOIN fit_generation_fields f ON f.generation_id=a.generation_id
         WHERE a.source_sha256=? AND f.global_message_number=0 AND f.field_kind='STANDARD' AND f.field_number=0

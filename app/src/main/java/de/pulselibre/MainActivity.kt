@@ -197,6 +197,8 @@ class MainActivity : AppCompatActivity() {
                         val retentionZone = java.time.ZoneId.systemDefault()
                         val retentionNow = System.currentTimeMillis()
                         val aggregationSettings = AggregationPreferences.read(applicationContext)
+                        val sleepRowsRemoved = SleepPhaseRetention.apply(database.writableDatabase, retentionZone,
+                            retentionNow, aggregationSettings.sleepDays)
                         ObservationRollups.update(database.writableDatabase, retentionZone, retentionNow,
                             aggregationSettings.enabledCoarseHours(), aggregationSettings.coarseKeepMs()) {
                             Thread.currentThread().isInterrupted
@@ -211,7 +213,7 @@ class MainActivity : AppCompatActivity() {
                             System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
                         ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext))
-                        if (thinned > 0 || retentionReport.deleted > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                        if (thinned > 0 || retentionReport.deleted > 0 || sleepRowsRemoved > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "FIT-retention", e) }
                     // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
                     try {

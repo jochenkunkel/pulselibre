@@ -1231,7 +1231,10 @@
     <string name="act_delete">Löschen</string>
     <string name="act_share_failed">Bild konnte nicht erstellt werden.</string>
     <string name="act_delete_title">Aktivität löschen?</string>
-    <string name="act_delete_message_band">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht, die Aktivität verschwindet aus dieser Liste. Die Gesundheitswerte des Bandes (Puls, Kalorien, FIT-Datei) bleiben gespeichert.</string>
+    <string name="act_delete_message_band">Die Aktivität wird einschließlich ihrer FIT-Messwerte, der GPS-Spur und des gewählten Typs dauerhaft gelöscht. Das lässt sich nicht rückgängig machen.</string>
+    <string name="act_delete_source_unverified">Die Aktivitätsdaten konnten nicht eindeutig einer einzelnen FIT-Aktivität zugeordnet werden. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_aggregate_blocked">Zusammenfassungen enthalten noch Werte dieser Aktivität. Sie konnte nicht sicher gelöscht werden; es wurden keine Daten geändert.</string>
+    <string name="act_delete_track_failed">Die GPS-Spur konnte nicht gelöscht werden. Bitte versuche es erneut.</string>
     <string name="act_delete_message_track">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht. Das lässt sich nicht rückgängig machen.</string>
     <string name="act_delete_running">Diese Spur wird noch aufgezeichnet. Bitte zuerst die Aktivität beenden.</string>
     <string name="band_activity_ending_live">Aktivität wird am Band beendet … die Live-Aufzeichnung läuft weiter; die Aktivitätsdatei kommt mit dem nächsten Download.</string>
@@ -1296,9 +1299,12 @@
     <string name="dev_stats_title">Empfang und Speicher</string>
     <string name="dev_meta_more">Weitere Bandwerte (%1$d)</string>
     <string name="rollup_heading">Langzeit-Verdichtung</string>
-    <string name="rollup_info">Wähle, welche Zusammenfassungen von FIT- und Live-Messungen wie lange gespeichert werden. Beim Ausschalten einer Stufe bleiben bestehende Aggregate erhalten. Abgelaufene Aggregate werden nur bei vollständiger Ersatzdeckung entfernt. Die automatische Rohdatenbereinigung umfasst nur nachweisbare FIT-Tagesherzfrequenz- und Ruhepulswerte; Aktivitätsdateien, Live-, Schlaf-, GPS- und nicht zugeordnete FIT-Daten bleiben geschützt.</string>
+    <string name="rollup_info">Wähle, welche Zusammenfassungen von FIT- und Live-Messungen wie lange gespeichert werden. Beim Ausschalten einer Stufe bleiben bestehende Aggregate erhalten. Abgelaufene Aggregate werden nur bei vollständiger Ersatzdeckung entfernt. Rohdaten werden nur für eindeutig zugeordnete FIT-Tageswerte (Puls, Ruhepuls, Aktivitätszähler, Stress, SpO₂, Atmung, HRV und Temperaturabweichung) bereinigt, wenn alle aktiv aufbewahrten Aggregate vollständig belegt sind. Aktivitätsdateien und -messreihen, Live-, Schlaf-, GPS- und nicht zugeordnete FIT-Daten bleiben geschützt.</string>
     <string name="rollup_unlimited">Unbegrenzt</string>
     <string name="rollup_raw">Einzelwerte behalten</string>
+    <string name="rollup_sleep">Schlafphasendiagramm speichern</string>
+    <string name="rollup_sleep_confirm_title">Schlafphasendaten kürzer speichern?</string>
+    <string name="rollup_sleep_confirm_msg">Schlafphasen älter als %1$s werden aus der lokalen Datenbank entfernt. Das Diagramm kann sie danach nicht mehr anzeigen. Bereits gelöschte Phasen lassen sich nicht durch eine spätere Verlängerung zurückholen.</string>
     <string name="rollup_hour">Stundenwerte behalten</string>
     <string name="rollup_three">3-Stunden-Werte behalten</string>
     <string name="rollup_day_note">Tageswerte bleiben immer erhalten.</string>

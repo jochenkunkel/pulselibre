@@ -387,6 +387,30 @@ object PersonalSettings {
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
+        val sleepDays = AggregationPreferences.read(context).sleepDays
+        val sleepOptions = (listOf(0, 7, 14, 30, 90, 180, 365, 730) + sleepDays).distinct().sorted()
+        val sleepChoice = retentionChoice(R.string.rollup_sleep, sleepOptions, sleepDays, "rollup_sleep")
+        var sleepShown = sleepDays
+        sleepChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                val days = sleepOptions[position]
+                if (days == sleepShown) return
+                if (days != 0 && (sleepShown == 0 || days < sleepShown)) {
+                    AlertDialog.Builder(context).setTitle(R.string.rollup_sleep_confirm_title)
+                        .setMessage(context.getString(R.string.rollup_sleep_confirm_msg, daysLabel(days)))
+                        .setNegativeButton(R.string.action_cancel) { _, _ -> sleepChoice.setSelection(sleepOptions.indexOf(sleepShown)) }
+                        .setPositiveButton(R.string.rollup_confirm_ok) { _, _ ->
+                            sleepShown = days
+                            AggregationPreferences.save(context, AggregationPreferences.read(context).copy(sleepDays = days))
+                        }
+                        .setCancelable(false).show()
+                } else {
+                    sleepShown = days
+                    AggregationPreferences.save(context, AggregationPreferences.read(context).copy(sleepDays = days))
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
         // #859: independent controls for all five tiers. Changes are non-destructive;
         // already stored aggregates are not erased when a tier is disabled.
         val fineChoices = listOf(0, 3, 7, 10, 15, 30, 90, 180, 365, 730)
