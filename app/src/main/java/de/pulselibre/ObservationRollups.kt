@@ -110,6 +110,8 @@ object ObservationRollups {
     /** Removes rollups, thinning times and the cutoff (database reset, restore of a backup without them). */
     fun clearAll(db: SQLiteDatabase) {
         LiveRollups.clearAll(db) // #810 L3: live rollups and their cutoff belong to the same restore/reset state
+        FineObservationRollups.ensureSchema(db)
+        db.execSQL("DELETE FROM ${FineObservationRollups.TABLE}")
         ensureSchema(db)
         db.execSQL("DELETE FROM $TABLE"); db.execSQL("DELETE FROM $THINNING_TABLE"); db.execSQL("DELETE FROM $STATE_TABLE")
     }
