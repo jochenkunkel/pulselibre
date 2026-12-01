@@ -1429,4 +1429,8 @@
     <string name="prof_oxygen_label">SpO₂</string>
     <string name="prof_oxygen_context">SpO₂: Bandmesswerte im Aktivitätszeitraum; Sensorqualität nicht validiert.</string>
     <string name="prof_missing">Keine Messwerte für: %1$s</string>
+    <string name="aggregation_859_five">5-Minuten-Aggregate</string>
+    <string name="aggregation_859_fifteen">15-Minuten-Aggregate</string>
+    <string name="aggregation_859_keep">Aggregate aufbewahren</string>
+    <string name="aggregation_859_enabled">Aggregation aktivieren</string>
 </resources>
