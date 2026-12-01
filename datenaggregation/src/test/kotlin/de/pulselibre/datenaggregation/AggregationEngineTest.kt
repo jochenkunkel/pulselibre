@@ -38,4 +38,34 @@ class AggregationEngineTest {
         assertEquals(23, Duration.between(spring.first, spring.second).toHours())
         assertEquals(25, Duration.between(autumn.first, autumn.second).toHours())
     }
+    @Test fun fiveAndFifteenMinuteBoundaries() {
+        val zone = ZoneId.of("UTC")
+        val t = Instant.parse("2026-12-01T10:14:59Z")
+        val five = AggregationEngine.bounds(t, Resolution.FIVE_MINUTES, zone)
+        val fifteen = AggregationEngine.bounds(t, Resolution.FIFTEEN_MINUTES, zone)
+        assertEquals(Instant.parse("2026-12-01T10:10:00Z"), five.first)
+        assertEquals(Instant.parse("2026-12-01T10:15:00Z"), five.second)
+        assertEquals(Instant.parse("2026-12-01T10:00:00Z"), fifteen.first)
+        assertEquals(Instant.parse("2026-12-01T10:15:00Z"), fifteen.second)
+    }
+
+    @Test fun cumulativeCounterKeepsLastSnapshotNotAverage() {
+        val start = Instant.parse("2026-12-01T10:00:00Z")
+        val values = listOf(Sample(start, 100.0), Sample(start.plusSeconds(60), 110.0),
+            Sample(start.plusSeconds(120), 125.0))
+        val result = AggregationEngine.counterSnapshots(values, Resolution.FIVE_MINUTES,
+            ZoneId.of("UTC"), start.plusSeconds(300))
+        assertEquals(1, result.size)
+        assertEquals(125.0, result.single().value, 0.00001)
+    }
+
+    @Test fun dstRepeatedHourIsNotMerged() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val first = AggregationEngine.bounds(Instant.parse("2026-10-25T00:15:00Z"),
+            Resolution.HOUR, zone)
+        val second = AggregationEngine.bounds(Instant.parse("2026-10-25T01:15:00Z"),
+            Resolution.HOUR, zone)
+        assertNotEquals(first.first, second.first)
+    }
+
 }
