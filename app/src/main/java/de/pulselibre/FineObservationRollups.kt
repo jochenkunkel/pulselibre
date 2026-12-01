@@ -119,11 +119,12 @@ object FineObservationRollups {
         try {
             for (tier in tiers) {
                 val minutes = tier.minutes
-                // Only replace buckets completely contained in the requested
-                // range. Partial edge buckets are deliberately left untouched.
+                // Recompute only completed buckets. Keep any previously
+                // persisted incomplete edge bucket untouched until it closes.
+                val completeEnd = minOf(toMs, completeBeforeMs)
                 db.execSQL("""DELETE FROM $TABLE WHERE tier_minutes = ?
                     AND bucket_start_ms >= ? AND bucket_end_ms <= ?""",
-                    arrayOf<Any>(minutes, fromMs, toMs))
+                    arrayOf<Any>(minutes, fromMs, completeEnd))
                 val stmt = db.compileStatement("""INSERT OR REPLACE INTO $TABLE
                     (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
                     value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
