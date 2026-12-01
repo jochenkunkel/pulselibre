@@ -17,8 +17,9 @@ import androidx.core.view.ViewCompat
  */
 internal object FoldTiles {
     enum class Level(val textSp: Float, val cornerDp: Int, val padDp: Int, val gapDp: Int) {
-        GROUP(17f, 20, 14, 12),
-        SUB(15f, 14, 12, 8)
+        GROUP(DesignTokens.GROUP_TITLE_SP, DesignTokens.GROUP_CORNER_DP, DesignTokens.GROUP_PAD_DP, DesignTokens.GROUP_GAP_DP),
+        SUB(DesignTokens.SUB_TITLE_SP, DesignTokens.SUB_CORNER_DP, DesignTokens.SUB_PAD_DP, DesignTokens.SUB_GAP_DP),
+        DETAIL(DesignTokens.DETAIL_TITLE_SP, DesignTokens.DETAIL_CORNER_DP, DesignTokens.DETAIL_PAD_DP, DesignTokens.DETAIL_GAP_DP)
     }
 
     class Tile(val root: LinearLayout, val header: TextView, val body: LinearLayout) {
@@ -28,6 +29,8 @@ internal object FoldTiles {
     const val PREFS = "device_groups"
 
     fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun marker(expanded: Boolean) = if (expanded) "−" else "+"
 
     /** Layout params for a tile in its parent: full width, the level's gap below (group) or above (sub-group). */
     fun params(context: Context, level: Level) = LinearLayout.LayoutParams(-1, -2).apply {
@@ -62,12 +65,12 @@ internal object FoldTiles {
             visibility = if (open) View.VISIBLE else View.GONE
         }
         val header = TextView(context).apply {
-            textSize = level.textSp; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink); includeFontPadding = false
+            DesignTokens.heading(this, level.textSp, palette.ink)
             minHeight = dp(context, 48); gravity = Gravity.CENTER_VERTICAL
             isClickable = true; isFocusable = true; this.tag = tag; contentDescription = title
         }
         fun show(nowOpen: Boolean) {
-            header.text = android.text.TextUtils.concat(if (nowOpen) "−  " else "+  ", title)
+            header.text = android.text.TextUtils.concat(marker(nowOpen), "  ", title)
             ViewCompat.setStateDescription(header, context.getString(if (nowOpen) R.string.dev_group_open else R.string.dev_group_closed))
         }
         show(open)

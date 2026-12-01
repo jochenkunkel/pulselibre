@@ -272,10 +272,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private fun addNightOxygenCard() {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
             background = GradientDrawable().apply {
                 setColor(palette.card)
-                cornerRadius = dp(18).toFloat()
+                cornerRadius = dp(DesignTokens.SUB_CORNER_DP).toFloat()
                 UnvalidatedFeatures.mark(this, resources.displayMetrics.density, palette.dark)
             }
             tag = "dashboard_night_oxygen_insights"
@@ -284,9 +284,11 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val titleRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(PlIcon.view(context, PlIcon.INFO_TIME, 24, palette.accent),
-                LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) })
-            addView(label(context.getString(R.string.ov_night_title), 15f, ink, true), LayoutParams(0, -2, 1f))
+            addView(PlIcon.view(context, PlIcon.INFO_TIME, DesignTokens.TITLE_ICON_DP, palette.accent),
+                LayoutParams(dp(DesignTokens.TITLE_ICON_DP), dp(DesignTokens.TITLE_ICON_DP)).apply { marginEnd = dp(DesignTokens.TITLE_ICON_GAP_DP) })
+            addView(label(context.getString(R.string.ov_night_title), DesignTokens.SUB_TITLE_SP, ink, true).apply {
+                tag = "dashboard_night_title"; DesignTokens.heading(this, DesignTokens.SUB_TITLE_SP, ink)
+            }, LayoutParams(0, -2, 1f))
             addView(android.widget.ImageView(context).apply {
                 setImageDrawable(PlIcon.drawable(context, PlIcon.HOURGLASS, 22, palette.muted))
                 contentDescription = context.getString(R.string.ov_night_loading_cd)
@@ -294,8 +296,6 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             }, LayoutParams(dp(22), dp(22)))
         }
         card.addView(titleRow)
-        card.addView(View(context).apply { setBackgroundColor(palette.track) },
-            LayoutParams(-1, dp(1)).apply { topMargin = dp(10); bottomMargin = dp(10) })
         val insightRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -326,7 +326,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         // The overview re-renders whenever readings arrive; show the cached result at once and let the
         // single background load update whichever card is currently on screen.
         fill(cachedNight)
-        card.addView(insightRow)
+        card.addView(insightRow, LayoutParams(-1, -2).apply { topMargin = dp(DesignTokens.SUB_GAP_DP) })
         card.addView(nightReason, LayoutParams(-1, -2).apply { topMargin = dp(6) })
         nightFill = ::fill
         if (cachedNight == null || System.currentTimeMillis() - cachedNightAt > NIGHT_CACHE_MS) loadNight()
@@ -336,7 +336,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }, LayoutParams(-1, -2).apply { topMargin = dp(8) })
         card.isFocusable = true
         card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+        addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
     }
 
     private var nightFill: ((NocturnalOxygen.Summary?) -> Unit)? = null
@@ -393,7 +393,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     }
 
     private fun addCardPair(metrics: List<DashboardMetric>, create: (DashboardMetric) -> View) {
-        val stacked = resources.configuration.fontScale >= 1.3f
+        val stacked = resources.configuration.fontScale >= 1.3f || resources.configuration.screenWidthDp < 340
         val row = LinearLayout(context).apply { orientation = if (stacked) VERTICAL else HORIZONTAL }
         metrics.forEachIndexed { index, metric ->
             val view = create(metric)
@@ -615,7 +615,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private inner class MetricCard(metric: DashboardMetric) : android.widget.FrameLayout(context) {
         val content = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
         }
 
         init {
@@ -629,7 +629,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 else -> palette.track
             }
             val base = GradientDrawable().apply {
-                setColor(palette.card); cornerRadius = dp(18).toFloat(); setStroke(dp(1) + 1, frameColor)
+                setColor(palette.card); cornerRadius = dp(DesignTokens.SUB_CORNER_DP).toFloat(); setStroke(dp(1) + 1, frameColor)
             }
             val unvalidated = UnvalidatedFeatures.isUnvalidated(metric.title)
             background = if (unvalidated) {
@@ -665,15 +665,15 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPaddingRelative(0, 0, dp(18), 0)
-        addView(PlIcon.view(context, DashboardMetricIconView.iconFor(metric.title), 20, iconColor(metric.title)).apply {
+        addView(PlIcon.view(context, DashboardMetricIconView.iconFor(metric.title), DesignTokens.TITLE_ICON_DP, iconColor(metric.title)).apply {
             tag = "dashboard_metric_icon_${metric.title}"
-        }, LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(6) })
+        }, LayoutParams(dp(DesignTokens.TITLE_ICON_DP), dp(DesignTokens.TITLE_ICON_DP)).apply { marginEnd = dp(DesignTokens.TITLE_ICON_GAP_DP) })
         // The long SpO₂ title broke mid-word in a half-width card; show the short name, keep the full one for accessibility.
-        addView(label(MetricText.shortTitle(context, metric.title), 12f, muted, true).apply {
-            if (metric.title != "Schritte heute") {
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }
+        addView(label(MetricText.shortTitle(context, metric.title), DesignTokens.SUB_TITLE_SP, ink, true).apply {
+            tag = "dashboard_metric_title_${metric.title}"
+            DesignTokens.heading(this, DesignTokens.SUB_TITLE_SP, ink)
+            // Wrap on word boundaries as far as the available width allows, rather than truncating the title.
+            hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NORMAL
             contentDescription = MetricText.title(context, metric.title)
         }, LayoutParams(0, -2, 1f))
     }
@@ -697,7 +697,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     }
 
     private fun heading(title: String) {
-        val view = label(title, 17f, ink, true)
+        val view = label(title, DesignTokens.GROUP_TITLE_SP, ink, true)
         ViewCompat.setAccessibilityHeading(view, true)
         addView(view, LayoutParams(-1, -2).apply {
             topMargin = dp(8)

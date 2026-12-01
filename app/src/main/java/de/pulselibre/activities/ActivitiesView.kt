@@ -11,6 +11,7 @@ import androidx.appcompat.app.AlertDialog
 import de.pulselibre.AppPalette
 import de.pulselibre.CirqaDatabase
 import de.pulselibre.FoldTiles
+import de.pulselibre.DesignTokens
 import de.pulselibre.R
 import de.pulselibre.UnifiedMeasurements
 import de.pulselibre.positiontracking.PositionPoint
@@ -39,9 +40,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     init {
         orientation = VERTICAL; tag = "activities_view"
-        addView(TextView(context).apply { text = context.getString(R.string.act_title); textSize = 22f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink) })
+        addView(TextView(context).apply { text = context.getString(R.string.act_title); DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, palette.ink) })
         addView(TextView(context).apply {
-            text = context.getString(R.string.act_intro); textSize = 13f; setTextColor(palette.muted); setPadding(0, dp(4), 0, dp(8))
+            text = context.getString(R.string.act_intro); textSize = DesignTokens.DESCRIPTION_SP; setTextColor(palette.muted); setPadding(0, dp(4), 0, dp(8))
         })
         addView(list)
     }
@@ -230,11 +231,11 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     /** #809: a closed, separately openable section; the chart is only built when opened. */
     private fun section(details: LinearLayout, key: String, title: String, build: (LinearLayout) -> Unit) {
-        val tile = FoldTiles.create(context, key, title, false, FoldTiles.Level.SUB, key, foldPrefs) { body, open ->
+        val tile = FoldTiles.create(context, key, title, false, FoldTiles.Level.DETAIL, key, foldPrefs) { body, open ->
             if (open && body.childCount == 0) build(body)
             if (!open) body.removeAllViews()
         }
-        details.addView(tile.root, FoldTiles.params(context, FoldTiles.Level.SUB))
+        details.addView(tile.root, FoldTiles.params(context, FoldTiles.Level.DETAIL))
         if (tile.isOpen) build(tile.body)
     }
 

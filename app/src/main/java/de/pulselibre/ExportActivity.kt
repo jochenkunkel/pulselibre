@@ -347,7 +347,7 @@ class ExportActivity : AppCompatActivity() {
             contentDescription = getString(R.string.ex_back)
             setOnClickListener { finish() }
         }
-        headerRow.addView(label(getString(R.string.ex_title), 22f, Color.WHITE, true),
+        headerRow.addView(label(getString(R.string.ex_title), DesignTokens.TAB_TITLE_SP, Color.WHITE, true),
             LinearLayout.LayoutParams(0, -2, 1f))
         headerRow.addView(android.widget.ImageView(this).apply {
             setImageResource(R.drawable.ic_humerus_settings)
@@ -369,11 +369,10 @@ class ExportActivity : AppCompatActivity() {
         screen.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = rounded(palette.card)
+            FoldTiles.style(this@ExportActivity, this, FoldTiles.Level.GROUP)
         }
         root.addView(panel)
-        panel.addView(label(getString(R.string.ex_period), 17f, ink, true),
+        panel.addView(label(getString(R.string.ex_period), DesignTokens.GROUP_TITLE_SP, ink, true),
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         fun dateField(): TextView = label("", 14f, violet, true).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -445,12 +444,11 @@ class ExportActivity : AppCompatActivity() {
         // Position track export: same card/table styling as period and local database.
         val trackPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = rounded(palette.card)
+            FoldTiles.style(this@ExportActivity, this, FoldTiles.Level.GROUP)
             tag = "position_track_export_panel"
         }
         root.addView(trackPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-        trackPanel.addView(label(getString(R.string.pos_heading), 17f, ink, true))
+        trackPanel.addView(label(getString(R.string.pos_heading), DesignTokens.GROUP_TITLE_SP, ink, true))
         trackPanel.addView(label(getString(R.string.dev_data_track_info), 12f, muted),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(12) })
         trackPanel.addView(label(getString(R.string.pos_export), 15f, Color.WHITE, true).apply {
@@ -465,11 +463,10 @@ class ExportActivity : AppCompatActivity() {
 
         val dataPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = rounded(palette.card)
+            FoldTiles.style(this@ExportActivity, this, FoldTiles.Level.GROUP)
         }
         root.addView(dataPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-        dataPanel.addView(label(getString(R.string.ex_db_title), 17f, ink, true))
+        dataPanel.addView(label(getString(R.string.ex_db_title), DesignTokens.GROUP_TITLE_SP, ink, true))
         dataPanel.addView(label(
             getString(R.string.ex_db_note), 12f, muted
         ), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(12) })
