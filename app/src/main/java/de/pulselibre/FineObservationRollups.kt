@@ -45,7 +45,10 @@ object FineObservationRollups {
         val tiers = settings.tiers.filter { (tier, rule) ->
             rule.enabled && (tier == Resolution.FIVE_MINUTES || tier == Resolution.FIFTEEN_MINUTES)
         }.keys
-        if (tiers.isEmpty()) return 0
+        if (tiers.isEmpty()) {
+            // A disabled tier is retained, not silently deleted.
+            return 0
+        }
         // A bounded replay window avoids scanning unlimited history on each sync.
         // A separate one-time backfill is required for older source data.
         val days = tiers.mapNotNull { settings.tiers[it]?.keepFor?.toDays() }
@@ -65,7 +68,9 @@ object FineObservationRollups {
         val safeFrom = maxOf(from, alignedCutoff)
         if (safeFrom >= nowMs) return 0
         val updated = recompute(db, zone, safeFrom, nowMs, nowMs, tiers)
-        pruneExpired(db, nowMs, settings.tiers)
+        // Do not expire the only surviving copy of a thinned period. Until
+        // all coarse tiers and restore paths have been independently audited,
+        // automatic fine-tier deletion is fail-closed as well.
         return updated
     }
 
