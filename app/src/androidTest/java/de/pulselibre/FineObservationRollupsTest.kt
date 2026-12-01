@@ -40,6 +40,22 @@ class FineObservationRollupsTest {
             assertEquals(1, FineObservationRollups.read(db,0,300000,Resolution.FIVE_MINUTES, live = true).size)
         } finally { db.close() }
     }
+
+    @Test fun liveProjectionWithoutOriginalEventCannotAuthorizeExpiry() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            db.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY, kind TEXT, payload_json TEXT)")
+            db.execSQL("CREATE TABLE unified_measurements (origin TEXT, device_id TEXT, metric TEXT, unit TEXT, measured_at_ms INTEGER, value REAL, sample_id TEXT)")
+            db.execSQL("INSERT INTO unified_measurements VALUES ('live','CIRQA','bpm','bpm',1000,70,'event-1-bpm')")
+            FineObservationRollups.recompute(db, ZoneId.of("UTC"), 0, 300000, 300000,
+                setOf(Resolution.FIVE_MINUTES), live = true)
+            val policy = mapOf(Resolution.FIVE_MINUTES to de.pulselibre.datenaggregation.Retention(true, java.time.Duration.ofDays(1)))
+            assertEquals(0, FineObservationRollups.pruneExpired(db, 3L * 86400000, policy, live = true))
+            db.execSQL("INSERT INTO events VALUES (1,'reading',?)", arrayOf<Any>(
+                """{"schema":1,"type":"reading","received_at_utc":"1970-01-01T00:00:01Z","service":6,"bpm":70}"""))
+            assertEquals(1, FineObservationRollups.pruneExpired(db, 3L * 86400000, policy, live = true))
+        } finally { db.close() }
+    }
     @Test fun historicalReplaySkipsOnlyIncompleteCutoffBuckets() {
         val db = SQLiteDatabase.create(null)
         try {

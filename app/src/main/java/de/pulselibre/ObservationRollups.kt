@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import java.time.Instant
 import java.time.ZoneId
 import de.pulselibre.datenaggregation.AggregationEngine
+import de.pulselibre.datenaggregation.Bucket
 import de.pulselibre.datenaggregation.Resolution
 
 /**
@@ -57,6 +58,8 @@ object ObservationRollups {
                       val count: Long, val sum: Double, val min: Double, val max: Double, val firstMs: Long, val lastMs: Long, val lastValue: Double,
                       val resolutionMinutes: Int = tierHours * 60) {
         val mean get() = sum / count
+        fun statistics() = Bucket(Instant.ofEpochMilli(startMs), Instant.ofEpochMilli(endMs), count,
+            sum, min, max, Instant.ofEpochMilli(lastMs), lastValue)
     }
 
     /** Pure aggregation of one series into the buckets of one tier; only buckets ending at or before [completeBeforeMs]. */
@@ -305,6 +308,7 @@ object ObservationRollups {
                         buildList { while (c.moveToNext()) if (c.getDouble(1).isFinite()) add(Value(c.getLong(0),c.getDouble(1),c.getString(2))) }
                     }
                     if (values.size.toLong() != r.count || values.isEmpty()) continue
+                    if (live && values.any { !LiveRollups.hasRawEvent(db, r.metric, r.unit, it.ms, it.value, it.sampleId) }) continue
                     if (values.sumOf { it.value } != r.sum || values.minOf { it.value } != r.min || values.maxOf { it.value } != r.max ||
                         values.first().ms != r.firstMs || values.last().ms != r.lastMs || values.last().value != r.lastValue) continue
                     removed += db.delete(target, "device_id=? AND metric=? AND unit=? AND tier_hours=? AND bucket_start_ms=?",
@@ -345,11 +349,7 @@ object ObservationRollups {
                     it.startMs >= parent.startMs && it.endMs <= parent.endMs }
                 for (tier in inner.map { it.resolutionMinutes }.distinct().sorted()) {
                     val parts = inner.filter { it.resolutionMinutes == tier }.sortedBy { it.startMs }
-                    if (parts.zipWithNext().any { (a,b) -> overlaps(a,b) }) continue
-                    if (parts.sumOf { it.count } != parent.count ||
-                        kotlin.math.abs(parts.sumOf { it.sum } - parent.sum) > 1e-9 * maxOf(1.0, kotlin.math.abs(parent.sum)) ||
-                        parts.minOf { it.min } != parent.min || parts.maxOf { it.max } != parent.max ||
-                        parts.maxBy { it.lastMs }.let { it.lastMs != parent.lastMs || it.lastValue != parent.lastValue }) continue
+                    if (!AggregationEngine.coversExactly(parent.statistics(), parts.map { it.statistics() })) continue
                     return parts.flatMap(::refine)
                 }
                 return listOf(parent)

@@ -138,6 +138,19 @@ object LiveRollups {
             buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), ObservationRollups.Value(c.getLong(2), c.getDouble(3), c.getString(4)))) }
         }
 
+    /** A derived projection is not a raw replacement unless its exact event still exists. */
+    internal fun hasRawEvent(db: SQLiteDatabase, metric: String, unit: String, ms: Long, value: Double, sampleId: String): Boolean {
+        val eventId = sampleId.removePrefix("event-").substringBefore('-').toLongOrNull() ?: return false
+        if (sampleId != "event-$eventId-$metric") return false
+        return db.rawQuery("SELECT payload_json FROM events WHERE id=? AND kind='reading'", arrayOf(eventId.toString())).use { c ->
+            if (!c.moveToFirst()) return@use false
+            val payload = try { org.json.JSONObject(c.getString(0)) } catch (_: Exception) { return@use false }
+            LiveReadingFields.rows(eventId, payload).any { row ->
+                row.sampleId == sampleId && row.metric == metric && row.unit == unit && row.timeMs == ms && row.value == value
+            }
+        }
+    }
+
     private fun recomputeDay(db: SQLiteDatabase, dayStart: Long, zone: ZoneId, nowMs: Long, tiers: Set<Int>) {
         val dayEnd = ObservationRollups.bucketEnd(dayStart, 24, zone)
         val rollups = compute(dayRows(db, dayStart, dayEnd), zone, nowMs).filter { it.tierHours in tiers }

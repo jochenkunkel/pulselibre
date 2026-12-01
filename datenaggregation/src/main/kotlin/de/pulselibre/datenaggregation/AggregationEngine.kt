@@ -27,6 +27,24 @@ data class Bucket(
  * Never persist incomplete buckets; caller supplies the observation watermark.
  */
 object AggregationEngine {
+    /** A coarser bucket can replace finer stored buckets only if every stored
+     * statistic is preserved. Empty intervals are allowed; overlaps are not. */
+    fun coversExactly(parent: Bucket, children: List<Bucket>): Boolean {
+        if (children.isEmpty() || parent.count <= 0L) return false
+        val ordered = children.sortedBy { it.start }
+        if (ordered.any { it.count <= 0L || it.start < parent.start || it.end > parent.end ||
+                it.start >= it.end || it.lastTime < it.start || it.lastTime >= it.end }) return false
+        if (ordered.zipWithNext().any { (a,b) -> a.end > b.start }) return false
+        val count = try { ordered.fold(0L) { total, part -> Math.addExact(total, part.count) } }
+            catch (_: ArithmeticException) { return false }
+        if (count != parent.count) return false
+        val sum = ordered.sumOf { it.sum }
+        if (!sum.isFinite() || !parent.sum.isFinite() ||
+            kotlin.math.abs(sum - parent.sum) > 1e-9 * maxOf(1.0, kotlin.math.abs(parent.sum))) return false
+        val last = ordered.maxBy { it.lastTime }
+        return ordered.minOf { it.minimum } == parent.minimum && ordered.maxOf { it.maximum } == parent.maximum &&
+            last.lastTime == parent.lastTime && last.lastValue == parent.lastValue
+    }
     fun aggregate(
         samples: List<Sample>,
         resolution: Resolution,

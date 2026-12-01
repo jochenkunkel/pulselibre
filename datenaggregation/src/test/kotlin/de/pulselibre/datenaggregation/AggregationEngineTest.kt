@@ -7,6 +7,17 @@ import java.time.Instant
 import java.time.ZoneId
 
 class AggregationEngineTest {
+    @Test fun replacementCoverageRejectsMissingAndOverlappingBuckets() {
+        val zone = ZoneId.of("UTC")
+        val start = Instant.parse("2026-12-01T10:00:00Z")
+        val values = listOf(Sample(start, 70.0), Sample(start.plusSeconds(310), 80.0))
+        val watermark = start.plusSeconds(3600)
+        val parent = AggregationEngine.aggregate(values, Resolution.HOUR, zone, watermark).single()
+        val children = AggregationEngine.aggregate(values, Resolution.FIVE_MINUTES, zone, watermark)
+        assertTrue(AggregationEngine.coversExactly(parent, children))
+        assertFalse(AggregationEngine.coversExactly(parent, children.take(1)))
+        assertFalse(AggregationEngine.coversExactly(parent, listOf(children[0], children[1].copy(start = start))))
+    }
     @Test fun defaultsAndIndependentSwitches() {
         val policy = AggregationPolicy()
         assertTrue(policy.activeAt(Resolution.FIVE_MINUTES, Duration.ofDays(9)))

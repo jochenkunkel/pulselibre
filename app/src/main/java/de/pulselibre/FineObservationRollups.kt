@@ -195,13 +195,20 @@ object FineObservationRollups {
                     // until its window provenance can be verified independently.
                     if (live && bucket.metric !in LiveRollups.KINDS) continue
                     val origin = if (live) " AND origin='live'" else ""
-                    val samples = db.rawQuery("""SELECT measured_at_ms,value FROM $source
+                    val sampleColumn = if (live) ",sample_id" else ""
+                    var rawEventsPresent = true
+                    val samples = db.rawQuery("""SELECT measured_at_ms,value$sampleColumn FROM $source
                         WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms>=? AND measured_at_ms<?$origin""",
                         arrayOf(bucket.deviceId, bucket.metric, bucket.unit, bucket.startMs.toString(), bucket.endMs.toString()))
                         .use { c -> buildList { while (c.moveToNext()) {
                             val value = c.getDouble(1)
-                            if (value.isFinite()) add(Sample(Instant.ofEpochMilli(c.getLong(0)), value))
+                            if (value.isFinite()) {
+                                if (live && !LiveRollups.hasRawEvent(db, bucket.metric, bucket.unit, c.getLong(0), value, c.getString(2)))
+                                    rawEventsPresent = false
+                                add(Sample(Instant.ofEpochMilli(c.getLong(0)), value))
+                            }
                         } } }
+                    if (!rawEventsPresent) continue
                     if (samples.size.toLong() != bucket.count) continue
                     val last = samples.maxWith(compareBy<Sample> { it.time }.thenBy { it.value })
                     if (samples.sumOf { it.value } != bucket.sum || samples.minOf { it.value } != bucket.minimum ||

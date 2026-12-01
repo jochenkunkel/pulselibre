@@ -1175,12 +1175,29 @@ class CirqaDatabase(private val contextRef: Context) :
         decodedFields: List<FitHistoricalObservations.DecodedField>
     ): Int {
         ensureHistoricalStoreCopied()
-        // #810 step 4: values of rolled-up metrics before the thinning time stay out (a re-import must not refill
-        // thinned days; for those only the rollups exist)
+        // #859: a global legacy cutoff is not proof that a newly discovered
+        // FIT file contributed to those rollups. Preserve delayed imports,
+        // activity records and unknown record classes. Only the original
+        // source-specific monitoring cutoff can suppress a legacy replay.
         ObservationRollups.ensureSchema(writableDatabase)
-        val cutoff = maxOf(ObservationRollups.sourceCutoff(writableDatabase, sourceSha256), ObservationRollups.rawCutoff(writableDatabase))
-        val kept = if (cutoff <= 0) observations else observations.filterNot {
-            it.metric.name.lowercase() in ObservationRollups.KINDS && (it.timestampEpochMillis ?: Long.MAX_VALUE) < cutoff }
+        val sourceCutoff = ObservationRollups.sourceCutoff(writableDatabase, sourceSha256)
+        val generation = FitDecoderGeneration.id(sourceSha256, decoderVersion, profileVersion)
+        val generationExists = writableDatabase.rawQuery("SELECT 1 FROM fit_decoder_generations WHERE generation_id=?",
+            arrayOf(generation)).use { it.moveToFirst() }
+        val legacyCutoff = if (generationExists) maxOf(sourceCutoff, ObservationRollups.rawCutoff(writableDatabase)) else sourceCutoff
+        val existing = if (generationExists && legacyCutoff > 0) writableDatabase.rawQuery(
+            "SELECT sample_id FROM fit_generation_observations WHERE generation_id=?", arrayOf(generation)).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(0)) }
+        } else emptySet()
+        val kept = if (legacyCutoff <= 0) observations else observations.filterNot {
+            val beforeCutoff = it.metric.name.lowercase() in ObservationRollups.KINDS &&
+                (it.timestampEpochMillis ?: Long.MAX_VALUE) < legacyCutoff
+            // Same immutable generation: reproduce only its already-thinned
+            // output, never suppress an existing protected row. New decoder
+            // generations may restore protected activity records.
+            beforeCutoff && (if (generationExists) it.idempotencyKey !in existing
+                else BandRecordKind.of(it.globalMessageNumber) == BandRecordKind.MONITORING)
+        }
         val committed = FitObservationCommitter.commit(
             writableDatabase, "observations", sourceSha256, fileBytes, relativePath,
             validatedAtEpochMillis, decoderVersion, profileVersion, kept, deviceMetadata,

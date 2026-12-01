@@ -38,6 +38,25 @@ class ObservationThinningTest {
 
     private fun SQLiteDatabase.count(sql: String) = rawQuery(sql, null).use { it.moveToFirst(); it.getLong(0) }
 
+    @Test fun delayedSourceBeforeLegacyGlobalCutoffIsNotDiscarded() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "late-fit-").toFile()
+        val context = isolated(base, root)
+        try {
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                val w = db.writableDatabase
+                ObservationRollups.ensureSchema(w)
+                w.execSQL("INSERT INTO ${ObservationRollups.STATE_TABLE}(key,value) VALUES ('raw_cutoff_ms',?)",
+                    arrayOf<Any>(now - 3L * 86400000L))
+                commit(db)
+                assertEquals(60L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate'"))
+                commit(db)
+                assertEquals(60L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate'"))
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun thinningKeepsRollupsAndBackups() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "thin-").toFile()
