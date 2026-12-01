@@ -64,6 +64,27 @@ object AggregationPreferences {
             rawKeepFor()?.let { AggregationPolicy(it, tiers) }
     }
 
+    /**
+     * Keep the legacy 1h/3h UI and the new independent tier policy in sync.
+     * This adapter intentionally never triggers destructive thinning.
+     */
+    fun saveLegacyRetention(context: Context, rawDays: Int, hourDays: Int,
+                            threeHourDays: Int) {
+        require(rawDays >= 0 && hourDays >= 0 && threeHourDays >= 0)
+        val current = read(context)
+        fun keep(days: Int): Duration? =
+            if (days == 0) null else Duration.ofDays(days.toLong())
+        val tiers = current.tiers.toMutableMap()
+        for ((tier, days) in listOf(
+            Resolution.HOUR to hourDays, Resolution.THREE_HOURS to threeHourDays)) {
+            val existing = tiers.getValue(tier)
+            tiers[tier] = existing.copy(keepFor = keep(days))
+        }
+        save(context, current.copy(rawDays = rawDays, tiers = tiers))
+        prefs(context).edit().putInt(RAW_DAYS, rawDays)
+            .putInt(HOUR_DAYS, hourDays).putInt(THREE_HOUR_DAYS, threeHourDays).apply()
+    }
+
     fun save(context: Context, settings: Settings) {
         val editor = prefs(context).edit().putInt(PREFIX + "raw_days", settings.rawDays)
             .putBoolean(MIGRATED, true)
