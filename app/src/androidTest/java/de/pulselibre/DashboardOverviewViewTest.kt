@@ -101,6 +101,25 @@ class DashboardOverviewViewTest {
         }
     }
 
+    @Test fun overviewUsesTheSameTitleStyleForNightStepsAndOtherMetrics() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val ctx = context(1f, 400)
+            val view = DashboardOverviewView(ctx)
+            view.render(emptyList())
+            val night = view.findViewWithTag<LinearLayout>("dashboard_night_oxygen_insights")
+            val nightTitle = night.findViewWithTag<android.widget.TextView>("dashboard_night_title")
+            val titles = descendants(view).filterIsInstance<android.widget.TextView>()
+                .filter { it.tag?.toString()?.startsWith("dashboard_metric_title_") == true }
+            assertTrue(titles.any { it.tag == "dashboard_metric_title_Schritte heute" })
+            for (title in titles) {
+                assertEquals(nightTitle.textSize, title.textSize, 0.01f)
+                assertEquals(nightTitle.currentTextColor, title.currentTextColor)
+                assertEquals(nightTitle.typeface.style, title.typeface.style)
+            }
+            assertTrue((0 until night.childCount).none { night.getChildAt(it).javaClass == View::class.java })
+        }
+    }
+
     @Test fun stepCardShowsOneProgressBarWithLargeTextOnNarrowScreens() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val view = DashboardOverviewView(context(2f, 320))

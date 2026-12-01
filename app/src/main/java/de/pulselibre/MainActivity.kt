@@ -621,7 +621,9 @@ class MainActivity : AppCompatActivity() {
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) })
         val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleColumn.addView(text(getString(R.string.main_profile_title), if (largeText) 16f else 18f, heroText, true))
+        titleColumn.addView(text(getString(R.string.main_profile_title), DesignTokens.GROUP_TITLE_SP, heroText, true).apply {
+            DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, heroText)
+        })
         titleColumn.addView(text(getString(R.string.main_profile_tap_edit), 13f, heroSecondary).apply { setPadding(0, dp(2), 0, 0); maxLines = 2 })
         bodyHeader.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
         val healthInfo = android.widget.FrameLayout(this).apply {
@@ -762,7 +764,10 @@ class MainActivity : AppCompatActivity() {
                 dashboardLastRefreshAt = 0L
             }
         }
-        overviewView(bodyCard, 12)
+        overviewView(text(getString(R.string.nav_overview), DesignTokens.TAB_TITLE_SP, ink, true).apply {
+            DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
+        }, DesignTokens.GROUP_GAP_DP)
+        overviewView(bodyCard, DesignTokens.GROUP_GAP_DP)
         // One compact dashboard heading; privacy details remain accessible via the info button.
         overviewView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -773,7 +778,9 @@ class MainActivity : AppCompatActivity() {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(DesignTokens.BRAND_PURPLE) }
                 importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) })
-            addView(text(getString(R.string.main_health_heading), 19f, ink, true))
+            addView(text(getString(R.string.main_health_heading), DesignTokens.GROUP_TITLE_SP, ink, true).apply {
+                DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, ink)
+            })
         }, 6)
         val cirqaDashboard = DashboardOverviewView(this).apply {
             openDay = { title -> showDashboardDay(this@MainActivity, title, dashboardWorker) }
@@ -799,7 +806,7 @@ class MainActivity : AppCompatActivity() {
             contentDescription = getString(R.string.main_trend_link_cd)
             addView(PlIcon.view(this@MainActivity, PlIcon.FITNESS, 24, palette.accent), LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(12) })
             val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            texts.addView(text(getString(R.string.main_trend_link_title), 14f, ink, true).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            texts.addView(text(getString(R.string.main_trend_link_title), DesignTokens.GROUP_TITLE_SP, ink, true).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
             texts.addView(text(getString(R.string.main_trend_link_text), 12f, muted).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
             addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
             setOnClickListener { selectMainTab(MainNavigationView.ANALYSEN) }
@@ -816,7 +823,7 @@ class MainActivity : AppCompatActivity() {
             contentDescription = getString(R.string.main_day_link_cd)
             addView(PlIcon.view(this@MainActivity, PlIcon.ACTIVITY_CALENDAR, 24, palette.accent), LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(12) })
             val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            texts.addView(text(getString(R.string.main_day_link_title), 14f, ink, true).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            texts.addView(text(getString(R.string.main_day_link_title), DesignTokens.GROUP_TITLE_SP, ink, true).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
             texts.addView(text(getString(R.string.main_day_link_text), 12f, muted).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
             addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
             setOnClickListener { showDayTimeline(this@MainActivity, dashboardWorker) }
@@ -836,7 +843,9 @@ class MainActivity : AppCompatActivity() {
         activityViews.add(activitiesView)
         activitiesRefresh = { activitiesView.refresh() }
         activitiesRelease = { activitiesView.releaseMaps() }
-        val deviceHeading = text(getString(R.string.main_device_heading), 22f, ink, true)
+        val deviceHeading = text(getString(R.string.main_device_heading), DesignTokens.TAB_TITLE_SP, ink, true).apply {
+            DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
+        }
         deviceView(deviceHeading)
         val debugDeviceViews = mutableListOf<android.view.View>()
         fun debugView(view: android.view.View, margin: Int = 12) {

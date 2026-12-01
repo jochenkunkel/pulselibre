@@ -133,7 +133,7 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER_VERTICAL
         addView(PlIcon.view(context, PlIcon.TRENDS, 24), LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) })
         addView(TextView(context).apply {
-            text = context.getString(R.string.tr_title); textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink)
+            text = context.getString(R.string.tr_title); DesignTokens.heading(this, DesignTokens.SUB_TITLE_SP, palette.ink)
         }, LayoutParams(0, -2, 1f))
         if (info != null) addView(FrameLayout(context).apply {
             contentDescription = context.getString(R.string.tr_method_cd)
@@ -246,7 +246,7 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
         }
         val box = LinearLayout(context).apply { orientation = VERTICAL; tag = "week_summary"; setPadding(0, dp(8), 0, dp(4)) }
         box.addView(TextView(context).apply {
-            text = context.getString(R.string.tr_last7); textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink)
+            text = context.getString(R.string.tr_last7); DesignTokens.heading(this, DesignTokens.DETAIL_TITLE_SP, palette.ink)
         })
         // #329: validated band calories and stress are plotted separately; no synthetic sleep intervals.
         listOf(
@@ -281,7 +281,7 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
         box.addView(LinearLayout(context).apply {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(PlIcon.view(context, PlIcon.RESTING_PULSE, 22), LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
-            addView(TextView(context).apply { text = context.getString(R.string.tr_rest_dev); textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink) }, LayoutParams(0, -2, 1f))
+            addView(TextView(context).apply { text = context.getString(R.string.tr_rest_dev); DesignTokens.heading(this, DesignTokens.DETAIL_TITLE_SP, palette.ink) }, LayoutParams(0, -2, 1f))
         })
         val value = TextView(context).apply { textSize = 28f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink); tag = "resting_hero_value" }
         val delta = TextView(context).apply { textSize = 12f; setTextColor(palette.muted); tag = "resting_hero_delta" }
@@ -314,7 +314,7 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
         box.addView(LinearLayout(context).apply {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(PlIcon.view(context, PlIcon.COVERAGE, 22), LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
-            addView(TextView(context).apply { text = context.getString(R.string.tr_coverage); textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink) }, LayoutParams(0, -2, 1f))
+            addView(TextView(context).apply { text = context.getString(R.string.tr_coverage); DesignTokens.heading(this, DesignTokens.DETAIL_TITLE_SP, palette.ink) }, LayoutParams(0, -2, 1f))
         })
         val rows = LinearLayout(context).apply { orientation = VERTICAL }
         box.addView(rows)
@@ -354,7 +354,7 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
         box.addView(LinearLayout(context).apply {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(PlIcon.view(context, PlIcon.ACTIVITY_CALENDAR, 22), LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
-            addView(TextView(context).apply { text = context.getString(R.string.tr_atlas); textSize = 14f; setTypeface(null, Typeface.BOLD); setTextColor(palette.ink) }, LayoutParams(0, -2, 1f))
+            addView(TextView(context).apply { text = context.getString(R.string.tr_atlas); DesignTokens.heading(this, DesignTokens.DETAIL_TITLE_SP, palette.ink) }, LayoutParams(0, -2, 1f))
         })
         val summary = TextView(context).apply { textSize = 11f; setTextColor(palette.muted); setPadding(0, dp(4), 0, dp(6)); tag = "activity_atlas_summary" }
         val atlas = ActivityAtlasView(context) { cell ->
