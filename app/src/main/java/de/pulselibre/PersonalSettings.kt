@@ -363,6 +363,44 @@ object PersonalSettings {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
         hourChoice.onItemSelectedListener = simpleListener; threeChoice.onItemSelectedListener = simpleListener
+        // #859: independent fine-tier controls. Changes are non-destructive;
+        // already stored aggregates are not erased when a tier is disabled.
+        val fineChoices = listOf(0, 3, 7, 10, 15, 30, 90, 365)
+        for ((tier, label) in listOf(
+            de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES to R.string.aggregation_859_five,
+            de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES to R.string.aggregation_859_fifteen)) {
+            val current = AggregationPreferences.read(context).tiers.getValue(tier)
+            val title = TextView(context).apply {
+                text = context.getString(label)
+                textSize = 14f
+                setTextColor(palette.muted)
+                setPadding(0, dp(12), 0, 0)
+            }
+            layout.addView(title)
+            val toggle = android.widget.CheckBox(context).apply {
+                text = context.getString(R.string.aggregation_859_enabled)
+                isChecked = current.enabled
+                layout.addView(this)
+            }
+            val selectedDays = current.keepFor?.toDays()?.toInt() ?: 0
+            val durations = (fineChoices + selectedDays).distinct().sorted()
+            val duration = retentionChoice(R.string.aggregation_859_keep, durations, selectedDays,
+                "aggregation_859_${tier.name}")
+            fun persistFine() {
+                val previous = AggregationPreferences.read(context)
+                val days = durations[duration.selectedItemPosition]
+                val rule = de.pulselibre.datenaggregation.Retention(toggle.isChecked,
+                    if (days == 0) null else java.time.Duration.ofDays(days.toLong()))
+                AggregationPreferences.save(context, previous.copy(
+                    tiers = previous.tiers + (tier to rule)))
+            }
+            toggle.setOnCheckedChangeListener { _, _ -> persistFine() }
+            duration.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?,
+                                            position: Int, id: Long) = persistFine()
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
         // #810 (owner 30.11.): how long connection diagnostics (attempts, reconnects, sessions) are kept
         val diagChoice = retentionChoice(R.string.diag_events_keep, DiagnosticEventRetention.CHOICES, DiagnosticEventRetention.days(context), "diag_events_keep")
         diagChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
