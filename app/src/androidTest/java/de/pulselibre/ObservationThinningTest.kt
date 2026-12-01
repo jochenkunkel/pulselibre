@@ -77,7 +77,7 @@ class ObservationThinningTest {
                 metric TEXT NOT NULL, unit TEXT NOT NULL, day_start_ms INTEGER NOT NULL,
                 day_end_ms INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(generation_id,sample_id))""")
             db.execSQL("""INSERT INTO fit_retention_ledger VALUES(?,?,?,?,?,?,?,?)""",
-                arrayOf(generation, "sample", "device", "heart_rate", "bpm", 0, 86_400_000, entry.json().toString()))
+                arrayOf<Any?>(generation, "sample", "device", "heart_rate", "bpm", 0, 86_400_000, entry.json().toString()))
             FitRetentionLedger.ensureSchema(db)
             assertEquals(source, FitRetentionLedger.replayEntries(db, generation, source).getValue("sample").source)
             assertEquals(1L, db.count("SELECT COUNT(*) FROM fit_retention_ledger WHERE source_sha256='$source'"))

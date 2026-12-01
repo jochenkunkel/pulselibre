@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     /** One bounded, read-only metadata query per visit to the "Geräte" tab (#142/#159). */
     private var deviceMetadataProbe: DeviceMetadataProbe? = null
     private var lastDeviceMetadataVisitAt = 0L
+    private lateinit var mainTabController: MainTabController
     private var dashboardVisible = true
     private var historyVisible = false
     private var devicesVisible = false
@@ -1248,44 +1249,49 @@ class MainActivity : AppCompatActivity() {
         }
         debugView(output)
         val nav = MainNavigationView(this) { selectMainTab(it) }
-        selectMainTab = { index ->
-            selectedMainTab = index
-            nav.select(index)
-            dashboardVisible = index == 0
-            historyVisible = index == 1
-            devicesVisible = index == 2
-            if (dashboardVisible) {
-                dashboardLastEventId = -1L
-                dashboardLastRefreshAt = 0L
-            }
-            overview.forEach { it.visibility = if (index == 0) android.view.View.VISIBLE else android.view.View.GONE }
-            historyViews.forEach { it.visibility = if (index == 1) android.view.View.VISIBLE else android.view.View.GONE }
-            analysisViews.forEach { it.visibility = if (index == MainNavigationView.ANALYSEN) android.view.View.VISIBLE else android.view.View.GONE }
-            activityViews.forEach { it.visibility = if (index == MainNavigationView.ACTIVITIES) android.view.View.VISIBLE else android.view.View.GONE }
-            if (index == MainNavigationView.ACTIVITIES) activitiesRefresh?.invoke() else activitiesRelease?.invoke()
-            deviceGroupBodies.forEach { body ->
-                val key = (body.tag as String).removePrefix("device_group_body_")
-                val open = groupPrefs.getBoolean(key, key in setOf("band", "history", "recording"))
-                body.visibility = if (index == 2 && open) android.view.View.VISIBLE else android.view.View.GONE
-            }
-            deviceViews.forEach {
-                val shown = index == 2 && (debugDevicesVisible || it !in debugDeviceViews)
-                if (it is TabAwareVisibility) it.tabShown = shown
-                else it.visibility = if (shown) android.view.View.VISIBLE else android.view.View.GONE
-            }
-            if (index == 1) {
-                dashboardLastEventId = -1L
-                dashboardLastRefreshAt = 0L
-                historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
-            }
-            if (index == 2) recorderRefresh?.invoke()
-            if (index == 2) refreshUnknownFields()
-            if (index == 2) maybeProbeDeviceMetadata()
-            connectionIndicatorRefresh?.invoke()
-            if (activityInForeground) applyConnectionMode(true)
-            scroll.scrollTo(0, 0)
-            updateTitleBar(0)
-        }
+        mainTabController = MainTabController(
+            navigation = nav,
+            overviewViews = overview,
+            historyViews = historyViews,
+            analysisViews = analysisViews,
+            activityViews = activityViews,
+            deviceViews = deviceViews,
+            debugDeviceViews = debugDeviceViews,
+            deviceGroupBodies = deviceGroupBodies,
+            groupPreferences = groupPrefs,
+            isDebugDevicesVisible = { debugDevicesVisible },
+            scroll = scroll,
+            updateTitleBar = ::updateTitleBar,
+            callbacks = object : MainTabController.Callbacks {
+                override fun onTabSelected(index: Int) {
+                    selectedMainTab = index
+                    dashboardVisible = index == 0
+                    historyVisible = index == 1
+                    devicesVisible = index == 2
+                    if (dashboardVisible || historyVisible) {
+                        dashboardLastEventId = -1L
+                        dashboardLastRefreshAt = 0L
+                    }
+                }
+
+                override fun onActivitiesShown() { activitiesRefresh?.invoke() }
+                override fun onActivitiesHidden() { activitiesRelease?.invoke() }
+                override fun onHistoryShown() {
+                    historyRefresh?.invoke()
+                    refreshDailyFreshness?.invoke()
+                }
+                override fun onDevicesShown() {
+                    recorderRefresh?.invoke()
+                    refreshUnknownFields()
+                    maybeProbeDeviceMetadata()
+                }
+                override fun onConnectionIndicatorsRefresh() { connectionIndicatorRefresh?.invoke() }
+                override fun applyVisibleConnectionMode() {
+                    if (activityInForeground) applyConnectionMode(true)
+                }
+            },
+        )
+        selectMainTab = { index -> mainTabController.select(index) }
         screen.addView(nav)
         setContentView(screen)
         scheduleUnknownFitInventoryScan()
