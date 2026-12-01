@@ -131,6 +131,31 @@ class ObservationThinningTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun dailyMetricFromActivityFileIsNeverCompacted() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "activity-stress-retention-").toFile()
+        val context = isolated(base, root)
+        try {
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                commit(db, FitHistoricalObservations.Metric.STRESS, messageOverride = 227, fieldOverride = 0,
+                    sourceOverride = "%064x".format(816), sourceFileType = 4)
+                val w = db.writableDatabase
+                ObservationRollups.update(w, zone, now)
+                val start = ObservationRollups.bucketStart(old, 24, zone)
+                val end = ObservationRollups.bucketEnd(start, 24, zone)
+                FineObservationRollups.recompute(w, zone, start, end, end, setOf(
+                    de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
+                    de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
+                val settings = AggregationPreferences.Settings(3, de.pulselibre.datenaggregation.AggregationPolicy.defaults())
+                val report = AggregationMaintenance.applySelectiveRetentionWithReport(w, zone, now, settings)
+                assertEquals(0, report.deleted)
+                assertEquals(60L, w.count("SELECT COUNT(*) FROM observations WHERE metric='stress'"))
+                assertTrue(FitRetentionLedger.entries(w).isEmpty())
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun maintenanceDiagnosticsExposeCountsAndRedactExceptionMessages() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("aggregation_maintenance_diagnostics", Context.MODE_PRIVATE)
