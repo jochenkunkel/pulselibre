@@ -60,6 +60,8 @@ class CirqaContinuousRecordingService : Service() {
      * the busy handler). Writes run in order on this one thread; a failed write stops collection on the main thread.
      */
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var writerLease: RestoreQuiescenceGate.WriterLease? = null
+    private var writerDrainScheduled = false
 
     private fun write(type: String, fields: Map<String, Any?> = emptyMap(), stopOnFailure: Boolean = false) {
         if (activityWatchOnly && type != "band_activity") return
@@ -140,6 +142,18 @@ class CirqaContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         val startAction = intent?.action
+        if (intent != null && startAction !in setOf(ACTION_START, ACTION_ACTIVITY_WATCH, ACTION_VISIBLE_REALTIME)) {
+            return START_NOT_STICKY
+        }
+        if (RestoreQuiescenceGate.isExclusive()) {
+            restartAfterStop = false
+            if (running) stopCollection("restore_in_progress") else {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit { putBoolean(KEY_RUNNING, false) }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
         if (intent == null) {
             requestedActivityWatchOnly = true
             requestedVisibleRealtimeOnly = false
@@ -194,10 +208,20 @@ class CirqaContinuousRecordingService : Service() {
         if (requestedActivityWatchOnly || requestedVisibleRealtimeOnly) START_STICKY else START_NOT_STICKY
 
     private fun startCollection(): Int {
+        if (writerLease == null) {
+            writerLease = RestoreQuiescenceGate.beginWriter()
+            if (writerLease == null) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit { putBoolean(KEY_RUNNING, false) }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
         val bluetooth = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
         if (linkFactory == null && (bluetooth == null || !bluetooth.isEnabled)) {
             updateNotification(getString(R.string.svc_bt_off))
             getSharedPreferences(PREFS, MODE_PRIVATE).edit { putBoolean(KEY_RUNNING, false) }
+            writerLease?.release(); writerLease = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -386,9 +410,20 @@ class CirqaContinuousRecordingService : Service() {
         }
     }
 
-    /** Publish the terminal state only after the link has fenced and drained its writer work. */
+    /** Publish the terminal state after both the link callbacks and the ordered database writer have drained. */
     private fun completeStop() {
-        if (restartAfterStop) {
+        if (writerDrainScheduled) return
+        writerDrainScheduled = true
+        try {
+            writer.execute { handler.post { writerDrainScheduled = false; publishStopAfterWriterDrain() } }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            writerDrainScheduled = false
+            publishStopAfterWriterDrain()
+        }
+    }
+
+    private fun publishStopAfterWriterDrain() {
+        if (restartAfterStop && !RestoreQuiescenceGate.isExclusive()) {
             restartAfterStop = false
             stopPending = false
             requestedActivityWatchOnly = getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -398,6 +433,9 @@ class CirqaContinuousRecordingService : Service() {
             startCollection()
             return
         }
+        restartAfterStop = false
+        writerLease?.release()
+        writerLease = null
         activityWatchOnly = false
         visibleRealtimeOnly = false
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()

@@ -32,6 +32,7 @@ class PositionTrackingService : Service() {
     @Volatile private var generation = 0
     private val listener = LocationListener { onLocation(it) }
     private var handler: Handler? = null
+    private var writerLease: de.pulselibre.RestoreQuiescenceGate.WriterLease? = null
     /** Most accurate fix of the current 5-s window (owner 28.11.: one point, the most precise, every 5 s). */
     private var best: PositionPoint? = null
     private val flush = object : Runnable {
@@ -60,17 +61,34 @@ class PositionTrackingService : Service() {
     @SuppressLint("MissingPermission") // granted() is checked at the start of this function
     private fun startTracking() {
         if (sessionId != null) return
+        if (de.pulselibre.RestoreQuiescenceGate.isExclusive()) { stopSelf(); return }
         if (!PositionTracking.isEnabled(this) || !granted()) { stopSelf(); return }
+        writerLease = de.pulselibre.RestoreQuiescenceGate.beginWriter()
+        if (writerLease == null) { stopSelf(); return }
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.pos_channel), NotificationManager.IMPORTANCE_LOW))
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             else startForeground(ID, notification())
-        } catch (_: Exception) { stopSelf(); return }
-        val db = PositionTrackStore(this).also { store = it }
-        db.closeDangling()
-        val id = db.startSession(System.currentTimeMillis(), null)
+        } catch (_: Exception) { writerLease?.release(); writerLease = null; stopSelf(); return }
+        quiescent = false
+        val db: PositionTrackStore
+        val id: Long
+        try {
+            db = PositionTrackStore(this).also { store = it }
+            db.closeDangling()
+            id = db.startSession(System.currentTimeMillis(), null)
+        } catch (_: Exception) {
+            try { store?.close() } catch (_: Exception) {}
+            store = null
+            writerLease?.release(); writerLease = null
+            quiescent = true
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
         sessionId = id
+        quiescent = false
         PositionTracking.setActive(this, id)
         val t = HandlerThread("position-track").also { it.start(); thread = it }
         val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -148,11 +166,15 @@ class PositionTrackingService : Service() {
                     try { db?.endSession(id, System.currentTimeMillis()) } catch (_: Exception) {}
                 }
                 try { db?.close() } catch (_: Exception) {}
+                writerLease?.release(); writerLease = null
+                quiescent = true
             }
             t?.quitSafely()
         } else {
             if (id != null) try { db?.endSession(id, System.currentTimeMillis()) } catch (_: Exception) {}
             try { db?.close() } catch (_: Exception) {}
+            writerLease?.release(); writerLease = null
+            quiescent = true
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -181,6 +203,8 @@ class PositionTrackingService : Service() {
             private set
         const val ACTION_START = "de.pulslibre.position.START"
         const val ACTION_STOP = "de.pulslibre.position.STOP"
+        @Volatile var quiescent = true
+            private set
         private const val CHANNEL = "position_track"
         private const val ID = 1788
         private const val INTERVAL_MS = 1_000L

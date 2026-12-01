@@ -33,11 +33,36 @@ internal object DashboardWorkerWatch {
      * for minutes. Returns false when the request was skipped.
      */
     fun runMaintenanceOnce(task: () -> Unit): Boolean {
+        if (RestoreQuiescenceGate.isExclusive()) return false
         if (!maintenanceBusy.compareAndSet(false, true)) return false
+        val writerLease = RestoreQuiescenceGate.beginWriter()
+        if (writerLease == null) {
+            maintenanceBusy.set(false)
+            return false
+        }
         try {
-            maintenance.execute { try { task() } finally { maintenanceBusy.set(false) } }
-        } catch (e: java.util.concurrent.RejectedExecutionException) {
-            maintenanceBusy.set(false); return false
+            maintenance.execute {
+                try { if (!RestoreQuiescenceGate.isExclusive()) task() }
+                finally { writerLease.release(); maintenanceBusy.set(false) }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            writerLease.release(); maintenanceBusy.set(false)
+            return false
+        }
+        return true
+    }
+
+    /** Waits for queued FIT reindex/backfill maintenance to finish before a database replacement. */
+    fun awaitMaintenanceIdle(timeoutMs: Long): Boolean {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (maintenanceBusy.get()) {
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0L) return false
+            try { Thread.sleep(minOf(25L, remaining / 1_000_000L).coerceAtLeast(1L)) }
+            catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
         }
         return true
     }
