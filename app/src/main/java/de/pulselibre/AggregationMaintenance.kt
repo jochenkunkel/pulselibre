@@ -167,6 +167,10 @@ object AggregationMaintenance {
     ): Result {
         val settings = AggregationPreferences.read(context)
         val written = FineObservationRollups.refreshRecent(db, zone, nowMs, settings)
-        return Result(fineBucketsWritten = written)
+        // Advance the historical backfill by one complete day per successful
+        // import. Its checkpoint survives process restarts and prevents a
+        // full-history replay on every FIT commit.
+        val historical = backfillOneDay(context, db, zone, nowMs)
+        return Result(fineBucketsWritten = written + (historical?.bucketsWritten ?: 0))
     }
 }
