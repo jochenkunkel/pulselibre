@@ -1296,7 +1296,7 @@
     <string name="dev_stats_title">Empfang und Speicher</string>
     <string name="dev_meta_more">Weitere Bandwerte (%1$d)</string>
     <string name="rollup_heading">Langzeit-Verdichtung</string>
-    <string name="rollup_info">Wähle, welche Zusammenfassungen von FIT- und Live-Messungen wie lange gespeichert werden. Beim Ausschalten einer Stufe bleiben bestehende Aggregate erhalten. Abgelaufene Aggregate werden nur entfernt, wenn die zugehörigen Rohmessungen vollständig vorliegen. Die automatische Löschung von Einzelmessungen ist noch nicht aktiv.</string>
+    <string name="rollup_info">Wähle, welche Zusammenfassungen von FIT- und Live-Messungen wie lange gespeichert werden. Beim Ausschalten einer Stufe bleiben bestehende Aggregate erhalten. Abgelaufene Aggregate werden nur bei vollständiger Ersatzdeckung entfernt. Die automatische Rohdatenbereinigung ist derzeit auf nachweisbare FIT-Ruhepulswerte begrenzt; Live-, Aktivitäts-, Schlaf-, GPS- und nicht zugeordnete FIT-Daten bleiben geschützt.</string>
     <string name="rollup_unlimited">Unbegrenzt</string>
     <string name="rollup_raw">Einzelwerte behalten</string>
     <string name="rollup_hour">Stundenwerte behalten</string>
@@ -1438,4 +1438,13 @@
     <string name="aggregation_859_day">Tagesaggregate</string>
     <string name="aggregation_859_keep">Aggregate aufbewahren</string>
     <string name="aggregation_859_enabled">Aggregation aktivieren</string>
+    <string name="aggregation_859_status_never">Die Wartung wurde noch nicht ausgeführt.</string>
+    <string name="aggregation_859_status_no_success">Noch kein erfolgreicher Lauf</string>
+    <string name="aggregation_859_status_running">läuft</string>
+    <string name="aggregation_859_status_partial">mit Auslassungen</string>
+    <string name="aggregation_859_status_complete">abgeschlossen</string>
+    <string name="aggregation_859_status_summary">Letzter Lauf %1$s: %2$s. FIT-Rohwerte entfernt: %3$d; Serien-Tage geprüft: %4$d, übersprungen: %5$d; Fehler: %6$d.</string>
+    <string name="aggregation_859_status_last_success">Letzter fehlerfreier Lauf: %1$s</string>
+    <string name="aggregation_859_status_last_error">Letzter Fehler: %1$s</string>
+    <string name="aggregation_859_status_blockers">Bereinigungsgründe: %1$s</string>
 </resources>

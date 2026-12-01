@@ -46,6 +46,33 @@ class ObservationThinningTest {
 
     private fun SQLiteDatabase.count(sql: String) = rawQuery(sql, null).use { it.moveToFirst(); it.getLong(0) }
 
+    @Test fun maintenanceDiagnosticsExposeCountsAndRedactExceptionMessages() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("aggregation_maintenance_diagnostics", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            AggregationMaintenanceDiagnostics.start(context, 1_000L)
+            AggregationMaintenanceDiagnostics.recordSelectiveRetention(context,
+                AggregationMaintenance.SelectiveRetentionReport(12, 3, 1, mapOf("unproven source" to 1)))
+            AggregationMaintenanceDiagnostics.recordFailure(context, "FIT-retention", IllegalStateException("private sample"))
+            AggregationMaintenanceDiagnostics.finish(context, 2_000L)
+            val snapshot = AggregationMaintenanceDiagnostics.read(context)
+            assertEquals("partial", snapshot.status)
+            assertEquals(1_000L, snapshot.startedAtMs)
+            assertEquals(2_000L, snapshot.finishedAtMs)
+            assertEquals(0L, snapshot.lastSuccessfulAtMs)
+            assertEquals(12, snapshot.fitDeleted)
+            assertEquals(3, snapshot.examinedDays)
+            assertEquals(1, snapshot.skippedDays)
+            assertEquals("FIT-retention (IllegalStateException)", snapshot.lastFailure)
+            assertFalse(snapshot.lastFailure.contains("private sample"))
+            assertTrue(snapshot.blockers.contains("unproven source:1"))
+            AggregationMaintenanceDiagnostics.start(context, 3_000L)
+            AggregationMaintenanceDiagnostics.finish(context, 4_000L)
+            assertEquals(4_000L, AggregationMaintenanceDiagnostics.read(context).lastSuccessfulAtMs)
+        } finally { prefs.edit().clear().commit() }
+    }
+
     @Test fun selectiveMonitoringCompactionKeepsProvenanceAndReplayProtection() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "selective-fit-").toFile()
@@ -64,7 +91,10 @@ class ObservationThinningTest {
                 val series=FitSelectiveRetention.Series(device,"resting_heart_rate","bpm")
                 val settings=AggregationPreferences.Settings(3,de.pulselibre.datenaggregation.AggregationPolicy.defaults())
                 assertEquals(0,FitSelectiveRetention.compactDay(w,series,start,end,now,zone,settings,false).deleted)
-                assertEquals(60,AggregationMaintenance.applySelectiveRetention(w,zone,now,settings))
+                val retentionReport = AggregationMaintenance.applySelectiveRetentionWithReport(w,zone,now,settings)
+                assertEquals(60,retentionReport.deleted)
+                assertEquals(1,retentionReport.examinedDays)
+                assertEquals(0,retentionReport.skippedDays)
                 assertEquals(0L,w.count("SELECT COUNT(*) FROM observations"))
                 assertEquals(60,FitRetentionLedger.entries(w).size)
                 assertEquals(0L,ObservationRollups.rawCutoff(w))

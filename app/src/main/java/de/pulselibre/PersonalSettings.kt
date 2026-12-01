@@ -321,6 +321,37 @@ object PersonalSettings {
 
         // #810 (owner 29.11.2026): long-term compaction, configurable retention
         heading(PlIcon.CALENDAR, context.getString(R.string.rollup_heading), context.getString(R.string.rollup_info))
+        val maintenanceSnapshot = AggregationMaintenanceDiagnostics.read(context)
+        val maintenanceStatus = if (maintenanceSnapshot.status == "never") {
+            context.getString(R.string.aggregation_859_status_never)
+        } else {
+            val stateLabel = context.getString(when (maintenanceSnapshot.status) {
+                "running" -> R.string.aggregation_859_status_running
+                "partial" -> R.string.aggregation_859_status_partial
+                else -> R.string.aggregation_859_status_complete
+            })
+            val timestamp = if (maintenanceSnapshot.finishedAtMs > 0) {
+                android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(maintenanceSnapshot.finishedAtMs)) + " " +
+                    android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(maintenanceSnapshot.finishedAtMs))
+            } else "—"
+            val lastSuccessful = if (maintenanceSnapshot.lastSuccessfulAtMs > 0) {
+                android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(maintenanceSnapshot.lastSuccessfulAtMs)) + " " +
+                    android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(maintenanceSnapshot.lastSuccessfulAtMs))
+            } else context.getString(R.string.aggregation_859_status_no_success)
+            context.getString(R.string.aggregation_859_status_summary, timestamp, stateLabel,
+                maintenanceSnapshot.fitDeleted, maintenanceSnapshot.examinedDays,
+                maintenanceSnapshot.skippedDays, maintenanceSnapshot.failures) + buildString {
+                append("\n").append(context.getString(R.string.aggregation_859_status_last_success, lastSuccessful))
+                if (maintenanceSnapshot.lastFailure.isNotBlank()) append("\n")
+                    .append(context.getString(R.string.aggregation_859_status_last_error, maintenanceSnapshot.lastFailure))
+                if (maintenanceSnapshot.blockers.isNotBlank()) append("\n")
+                    .append(context.getString(R.string.aggregation_859_status_blockers, maintenanceSnapshot.blockers))
+            }
+        }
+        layout.addView(TextView(context).apply {
+            text = maintenanceStatus; textSize = 12f; setTextColor(palette.muted)
+            setPadding(0, dp(4), 0, dp(8)); tag = "aggregation_859_maintenance_status"
+        })
         val retention = RollupRetentionSettings.retention(context)
         fun daysLabel(days: Int) = when {
             days == 0 -> context.getString(R.string.rollup_unlimited)

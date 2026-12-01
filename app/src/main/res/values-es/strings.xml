@@ -1304,7 +1304,7 @@
     <string name="dev_stats_title">Recepción y almacenamiento</string>
     <string name="dev_meta_more">Más valores de la pulsera (%1$d)</string>
     <string name="rollup_heading">Compactación a largo plazo</string>
-    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan si las mediciones originales correspondientes están disponibles en su totalidad. El borrado automático de mediciones individuales aún no está activo.</string>
+    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan con una cobertura de sustitución completa. La retención automática de datos originales se limita actualmente a valores FIT verificados de frecuencia cardiaca en reposo; los datos en directo, de actividad, sueño, GPS y FIT sin clasificar siguen protegidos.</string>
     <string name="rollup_unlimited">Sin límite</string>
     <string name="rollup_raw">Conservar valores individuales</string>
     <string name="rollup_hour">Conservar valores por hora</string>
@@ -1449,4 +1449,13 @@
     <string name="aggregation_859_day">Agregados diarios</string>
     <string name="aggregation_859_keep">Conservar agregados</string>
     <string name="aggregation_859_enabled">Activado</string>
+    <string name="aggregation_859_status_never">El mantenimiento aún no se ha ejecutado.</string>
+    <string name="aggregation_859_status_no_success">Aún no hay ejecuciones correctas</string>
+    <string name="aggregation_859_status_running">en curso</string>
+    <string name="aggregation_859_status_partial">completado con tareas omitidas</string>
+    <string name="aggregation_859_status_complete">completado</string>
+    <string name="aggregation_859_status_summary">Última ejecución %1$s: %2$s. Filas FIT originales eliminadas: %3$d; días-serie comprobados: %4$d, omitidos: %5$d; errores: %6$d.</string>
+    <string name="aggregation_859_status_last_success">Última ejecución sin errores: %1$s</string>
+    <string name="aggregation_859_status_last_error">Último error: %1$s</string>
+    <string name="aggregation_859_status_blockers">Motivos que impidieron la retención: %1$s</string>
 </resources>

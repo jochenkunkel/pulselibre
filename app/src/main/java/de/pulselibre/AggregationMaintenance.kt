@@ -231,8 +231,21 @@ object AggregationMaintenance {
      */
     fun applySelectiveRetention(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
                                 settings: AggregationPreferences.Settings, maxDays: Int = 4): Int {
+        return applySelectiveRetentionWithReport(db, zone, nowMs, settings, maxDays).deleted
+    }
+
+    data class SelectiveRetentionReport(
+        val deleted: Int,
+        val examinedDays: Int,
+        val skippedDays: Int,
+        val blockers: Map<String, Int>
+    )
+
+    /** Same bounded deletion path with non-sensitive counters for the maintenance status UI. */
+    fun applySelectiveRetentionWithReport(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
+                                          settings: AggregationPreferences.Settings, maxDays: Int = 4): SelectiveRetentionReport {
         require(maxDays in 1..16)
-        if (settings.rawDays == 0) return 0
+        if (settings.rawDays == 0) return SelectiveRetentionReport(0, 0, 0, emptyMap())
         val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
             .minusDays(settings.rawDays.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
         val metricSql = FitSelectiveRetention.METRICS.joinToString(",") { "'${it.replace("'", "''")}'" }
@@ -241,6 +254,8 @@ object AggregationMaintenance {
         }
         var removed = 0
         var days = 0
+        var skipped = 0
+        val blockers = linkedMapOf<String, Int>()
         for (item in series) {
             while (days < maxDays) {
                 val earliest = db.rawQuery("SELECT MIN(measured_at_ms) FROM observations WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms<?",
@@ -250,13 +265,17 @@ object AggregationMaintenance {
                 val start=dayStart.toEpochMilli(); val end=dayEnd.toEpochMilli()
                 if (end > cutoff) break
                 val result=FitSelectiveRetention.compactDay(db,item,start,end,nowMs,zone,settings,authorized=true)
-                if (result.deleted <= 0) break
+                if (result.deleted <= 0) {
+                    result.blocker?.let { blockers[it] = (blockers[it] ?: 0) + 1 }
+                    skipped++
+                    break
+                }
                 removed += result.deleted
                 days++
             }
             if (days >= maxDays) break
         }
-        return removed
+        return SelectiveRetentionReport(removed, days + skipped, skipped, blockers)
     }
 
     /** Bounded startup pass; release the transaction between days so another writer can proceed. */

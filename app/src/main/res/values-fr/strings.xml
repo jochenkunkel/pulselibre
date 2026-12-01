@@ -1304,7 +1304,7 @@
     <string name="dev_stats_title">Réception et stockage</string>
     <string name="dev_meta_more">Autres valeurs du bracelet (%1$d)</string>
     <string name="rollup_heading">Compactage à long terme</string>
-    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés que si les mesures brutes correspondantes sont intégralement disponibles. La suppression automatique des mesures individuelles est encore inactive.</string>
+    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés qu’avec une couverture de remplacement complète. La rétention automatique des données brutes est limitée aux valeurs FIT de fréquence cardiaque au repos vérifiées ; les données en direct, d’activité, de sommeil, GPS et FIT non classées restent protégées.</string>
     <string name="rollup_unlimited">Sans limite</string>
     <string name="rollup_raw">Conserver les valeurs individuelles</string>
     <string name="rollup_hour">Conserver les valeurs horaires</string>
@@ -1449,4 +1449,13 @@
     <string name="aggregation_859_day">Agrégats journaliers</string>
     <string name="aggregation_859_keep">Conserver les agrégats</string>
     <string name="aggregation_859_enabled">Activé</string>
+    <string name="aggregation_859_status_never">La maintenance n’a pas encore été exécutée.</string>
+    <string name="aggregation_859_status_no_success">Aucune exécution réussie</string>
+    <string name="aggregation_859_status_running">en cours</string>
+    <string name="aggregation_859_status_partial">terminée avec des éléments ignorés</string>
+    <string name="aggregation_859_status_complete">terminée</string>
+    <string name="aggregation_859_status_summary">Dernière exécution %1$s : %2$s. Lignes FIT brutes supprimées : %3$d ; jours-séries vérifiés : %4$d, ignorés : %5$d ; erreurs : %6$d.</string>
+    <string name="aggregation_859_status_last_success">Dernière exécution sans erreur : %1$s</string>
+    <string name="aggregation_859_status_last_error">Dernière erreur : %1$s</string>
+    <string name="aggregation_859_status_blockers">Motifs empêchant la rétention : %1$s</string>
 </resources>
