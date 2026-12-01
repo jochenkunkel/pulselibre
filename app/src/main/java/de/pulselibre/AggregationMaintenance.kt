@@ -14,6 +14,43 @@ import java.time.ZoneId
 object AggregationMaintenance {
     data class Result(val fineBucketsWritten: Int, val rawRowsDeleted: Int = 0)
 
+    /**
+     * Non-destructive preflight for raw retention. A successful coarse
+     * aggregate alone is not permission to delete source FIT observations:
+     * their activity/sleep ownership and generation provenance must also be
+     * preserved. This reports the pending work without advancing cutoffs.
+     */
+    data class RawRetentionPreflight(
+        val cutoffMs: Long,
+        val candidateRows: Long,
+        val missingDayCoverage: Long,
+        val canDelete: Boolean = false
+    )
+
+    fun inspectRawRetention(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
+                            rawDays: Int): RawRetentionPreflight {
+        require(rawDays >= 0)
+        ObservationRollups.ensureSchema(db)
+        if (rawDays == 0) return RawRetentionPreflight(0L, 0L, 0L)
+        val cutoff = ObservationRollups.bucketStart(
+            nowMs - rawDays.toLong() * 86_400_000L, 24, zone)
+        val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
+        val candidates = db.rawQuery(
+            "SELECT COUNT(*) FROM observations WHERE metric IN ($metrics) AND measured_at_ms < ?",
+            arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
+        val missing = db.rawQuery("""SELECT COUNT(*) FROM observations o
+            WHERE o.metric IN ($metrics) AND o.measured_at_ms < ?
+            AND NOT EXISTS (SELECT 1 FROM ${ObservationRollups.TABLE} r
+                WHERE r.tier_hours = 24 AND r.device_id = o.device_id
+                AND r.metric = o.metric AND r.unit = o.unit
+                AND o.measured_at_ms >= r.bucket_start_ms
+                AND o.measured_at_ms < r.bucket_end_ms)""",
+            arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
+        // Fail closed until activity/sleep ownership and FIT provenance can
+        // be verified for every candidate, not merely aggregate coverage.
+        return RawRetentionPreflight(cutoff, candidates, missing)
+    }
+
     fun runAfterImport(
         context: Context,
         db: SQLiteDatabase,
