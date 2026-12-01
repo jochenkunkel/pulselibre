@@ -12,10 +12,10 @@ remain in `app` adapters.
 1. FIT import schedules the restore-aware maintenance worker after the import
    batch commits. The worker refreshes recent fine buckets, advances one
    resumable historical day at a time, and recomputes enabled coarse tiers.
-2. A tested selective raw-retention transaction exists for the dedicated FIT
-   resting-pulse summaries, with complete immutable source/generation/provenance
-   joins. It is not scheduled in production until the separate destructive-change
-   approval required by #859 is recorded. Activity-exclusive, sleep, unknown,
+2. Selective raw retention examines a bounded number of completed local days.
+   With the project lead's explicit approval, production maintenance enables it
+   only for dedicated FIT resting-pulse summaries with complete immutable
+   source/generation/provenance joins. Activity-exclusive, sleep, unknown,
    unproven, live, and unsupported metrics remain retained.
 3. Before deleting, the adapter proves that all source rows are uniquely
    accounted for and that every enabled, still-retained tier matches the

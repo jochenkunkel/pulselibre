@@ -190,8 +190,8 @@ class MainActivity : AppCompatActivity() {
                         FineObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext).tiers)
                     } catch (_: Exception) {}
-                    // #810/#859: maintain coarse rollups. Raw-data retention remains
-                    // unscheduled until the issue's separate destructive-change approval.
+                    // #810/#859: update coarse rollups before the narrowly
+                    // proven FIT resting-pulse retention pass.
                     try {
                         val retentionZone = java.time.ZoneId.systemDefault()
                         val retentionNow = System.currentTimeMillis()
@@ -200,12 +200,16 @@ class MainActivity : AppCompatActivity() {
                             aggregationSettings.enabledCoarseHours(), aggregationSettings.coarseKeepMs()) {
                             Thread.currentThread().isInterrupted
                         }
+                        // #859: only the two dedicated FIT resting-pulse fields
+                        // may be removed, after exact proof and tombstone creation.
+                        val selectivelyThinned = AggregationMaintenance.applySelectiveRetention(
+                            database.writableDatabase,retentionZone,retentionNow,aggregationSettings)
                         // #810 legacy path remains fail-closed for unclassified raw rows.
                         val thinned = ObservationRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
                             System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
                         ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext))
-                        if (thinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                        if (thinned > 0 || selectivelyThinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (_: Exception) {}
                     // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
                     try {

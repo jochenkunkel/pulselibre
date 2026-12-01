@@ -224,10 +224,10 @@ object AggregationMaintenance {
 
     /**
      * Bounded, fail-closed raw retention for verified dedicated FIT resting-pulse
-     * summaries. Deliberately not called by production maintenance until the
-     * separate destructive-change approval required by #859 is recorded. Tests
-     * may exercise this transaction against an isolated database. The caller
-     * must hold the restore-aware writer lease; this never advances a global cutoff.
+     * summaries. The FIT transaction is enabled by explicit project approval;
+     * activity-exclusive, sleep, unknown, and live series remain excluded.
+     * Tests also exercise it against isolated databases. The caller must hold
+     * the restore-aware writer lease; this never advances a global cutoff.
      */
     fun applySelectiveRetention(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
                                 settings: AggregationPreferences.Settings, maxDays: Int = 4): Int {
@@ -290,6 +290,8 @@ object AggregationMaintenance {
                         ObservationRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
                             Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
+                    if (!RestoreQuiescenceGate.isExclusive())
+                        applySelectiveRetention(db,zone,now,settings)
                 }
             } catch (_: Exception) { /* raw commit already succeeded; next maintenance resumes */ }
         }
