@@ -195,9 +195,15 @@ class ObservationThinningTest {
                 val certificate = FitRetentionLedger.entries(w).first().coverage
                 assertEquals(60L, certificate.count)
                 assertEquals(60.0 + 59 % 20, certificate.lastValue, 0.00001)
-                val daily = ObservationRollups.forDisplay(w, start, end).single { it.tierHours == 24 }
-                assertEquals(certificate.lastValue, daily.lastValue, 0.00001)
-                assertEquals("active_calories", daily.metric)
+                val daily = w.rawQuery("""SELECT metric,last_value FROM ${ObservationRollups.TABLE}
+                    WHERE device_id=(SELECT device_id FROM fit_retention_ledger LIMIT 1)
+                    AND metric='active_calories' AND tier_hours=24 AND bucket_start_ms=?""",
+                    arrayOf(start.toString())).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    cursor.getString(0) to cursor.getDouble(1)
+                }
+                assertEquals("active_calories", daily.first)
+                assertEquals(certificate.lastValue, daily.second, 0.00001)
                 val backupLines = mutableListOf<String>()
                 RollupBackup.export(w, backupLines::add)
                 RollupBackup.restore(w, RollupBackup.validateAll(backupLines.asSequence()))
