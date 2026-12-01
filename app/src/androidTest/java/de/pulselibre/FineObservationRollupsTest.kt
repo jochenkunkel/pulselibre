@@ -63,6 +63,37 @@ class FineObservationRollupsTest {
         }
     }
 
+    @Test fun repeatedReplayReplacesChangedBucketWithoutDuplicates() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            FineObservationRollups.ensureSchema(db)
+            db.execSQL("""CREATE TABLE observations (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+            db.execSQL("""INSERT INTO observations
+                (device_id,metric,unit,measured_at_ms,value)
+                VALUES ('band','heart_rate','bpm',60000,70)""")
+            val zone = ZoneId.of("UTC")
+            val tier = setOf(Resolution.FIVE_MINUTES)
+            FineObservationRollups.recompute(db, zone, 0, 600000, 600000, tier)
+            FineObservationRollups.recompute(db, zone, 0, 600000, 600000, tier)
+            var rows = FineObservationRollups.read(db, 0, 600000, Resolution.FIVE_MINUTES)
+            assertEquals(1, rows.size)
+            assertEquals(1L, rows.single().count)
+            db.execSQL("""INSERT INTO observations
+                (device_id,metric,unit,measured_at_ms,value)
+                VALUES ('band','heart_rate','bpm',120000,90)""")
+            FineObservationRollups.recompute(db, zone, 0, 600000, 600000, tier)
+            rows = FineObservationRollups.read(db, 0, 600000, Resolution.FIVE_MINUTES)
+            assertEquals(1, rows.size)
+            assertEquals(2L, rows.single().count)
+            assertEquals(160.0, rows.single().sum, 0.00001)
+            assertEquals(90.0, rows.single().lastValue, 0.00001)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun replayWithoutRawSourcePreservesOnlySurvivingFineAggregate() {
         val db = SQLiteDatabase.create(null)
         try {
