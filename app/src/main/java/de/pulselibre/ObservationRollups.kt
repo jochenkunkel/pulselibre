@@ -217,21 +217,9 @@ object ObservationRollups {
             if (day < rawCutoff(db)) continue // thinned: only the rollups hold this day now
             recomputeDay(db, day, zone, nowMs); done++
         }
-        // #859: refresh the new fine tiers in the same existing maintenance
-        // entry point used after FIT imports. The raw observations remain intact.
-        // Fine-tier settings are provided by the caller when available; the
-        // standalone core defaults apply to this legacy context-free entry.
-        if (!cancelled()) {
-            val defaultTiers = de.pulselibre.datenaggregation.AggregationPolicy.defaults()
-            val fineTiers = setOf(
-                de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
-                de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES)
-            val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-            val from = today.minusDays(15).atStartOfDay(zone).toInstant().toEpochMilli()
-            FineObservationRollups.recompute(db, zone, from, nowMs, nowMs,
-                fineTiers.filter { defaultTiers.getValue(it).enabled }.toSet())
-            FineObservationRollups.pruneExpired(db, nowMs, defaultTiers)
-        }
+        // Fine-tier maintenance is intentionally invoked through
+        // AggregationMaintenance.runAfterImport(context, ...) where the
+        // user's persisted retention and enablement choices are available.
         return done
     }
 
