@@ -1199,6 +1199,11 @@ class CirqaDatabase(private val contextRef: Context) :
                 o.idempotencyKey,deviceKey,o.metric.name.lowercase(),measured,o.value,o.unit,null,o.recordOrdinal,
                 o.globalMessageNumber,o.fieldNumber,o.quality.name,o.timestampOrigin.name))
         }
+        // Review candidate IDs may change with their schema version; stable FIT source coordinates
+        // and the normalized value digest prevent a compacted candidate reappearing as an orphan.
+        val compactedReviewFields = FitRetentionLedger.reviewIdentities(replayEntries.values)
+        val replaySafeCandidates = if (compactedReviewFields.isEmpty()) reviewCandidates else
+            reviewCandidates.filterNot { FitRetentionLedger.suppressReviewCandidate(compactedReviewFields,deviceKey,it) }
         val kept = if (legacyCutoff <= 0) unthinned else unthinned.filterNot {
             val beforeCutoff = it.metric.name.lowercase() in ObservationRollups.KINDS &&
                 (it.timestampEpochMillis ?: Long.MAX_VALUE) < legacyCutoff
@@ -1211,7 +1216,7 @@ class CirqaDatabase(private val contextRef: Context) :
         val committed = FitObservationCommitter.commit(
             writableDatabase, "observations", sourceSha256, fileBytes, relativePath,
             validatedAtEpochMillis, decoderVersion, profileVersion, kept, deviceMetadata,
-            unmappedFields, deviceKey, reviewCandidates, decodedFields
+            unmappedFields, deviceKey, replaySafeCandidates, decodedFields
         )
         // #859: derived replay is scheduled after the sync/import batch on the
         // maintenance worker. Do not extend every FIT commit by a replay of

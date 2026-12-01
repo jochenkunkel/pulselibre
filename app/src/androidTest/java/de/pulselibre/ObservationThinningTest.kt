@@ -31,7 +31,8 @@ class ObservationThinningTest {
                        decoder: String = FitHistoricalObservations.DECODER_VERSION,
                        profile: String = FitHistoricalObservations.PROFILE_VERSION,
                        messageOverride: Int? = null, fieldOverride: Int? = null,
-                       sourceOverride: String = sha) = db.commitFitFile(
+                       sourceOverride: String = sha,
+                       reviewCandidates: List<FitHistoricalObservations.ReviewCandidate> = emptyList()) = db.commitFitFile(
         sourceSha256 = sourceOverride, fileBytes = 1_000, relativePath = "verified_fit/$sourceOverride.fit", validatedAtEpochMillis = old,
         decoderVersion = decoder, profileVersion = profile,
         observations = (0 until 60).map { i ->
@@ -51,9 +52,76 @@ class ObservationThinningTest {
                 }, quality = FitHistoricalObservations.Quality.PROFILE_VALID,
                 timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
                 idempotencyKey = "$sourceOverride-thin-$i", duplicateFingerprint = "$sourceOverride-thin-fp-$i")
-        }, deviceMetadata = emptyList(), reviewCandidates = emptyList())
+        }, deviceMetadata = emptyList(), reviewCandidates = reviewCandidates)
 
     private fun SQLiteDatabase.count(sql: String) = rawQuery(sql, null).use { it.moveToFirst(); it.getLong(0) }
+
+    @Test fun oldRetentionLedgerMigratesSourceAndReplaysBySource() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            val generation = "%064x".format(812)
+            val source = "%064x".format(813)
+            val digest = "%064x".format(814)
+            val coverage = FitRetentionLedger.Coverage(1, 70.0, 70.0, 70.0, 1, 70.0, digest)
+            val entry = FitRetentionLedger.Entry(generation, source, "sample", "device", "heart_rate", "bpm",
+                1, 0, 86_400_000, digest, 1, 55, 27, "decoder", "profile", "DIRECT", "PROFILE_VALID", "{}", coverage)
+            db.execSQL("""CREATE TABLE fit_retention_ledger (
+                generation_id TEXT NOT NULL, sample_id TEXT NOT NULL, device_id TEXT NOT NULL,
+                metric TEXT NOT NULL, unit TEXT NOT NULL, day_start_ms INTEGER NOT NULL,
+                day_end_ms INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(generation_id,sample_id))""")
+            db.execSQL("""INSERT INTO fit_retention_ledger VALUES(?,?,?,?,?,?,?,?)""",
+                arrayOf(generation, "sample", "device", "heart_rate", "bpm", 0, 86_400_000, entry.json().toString()))
+            FitRetentionLedger.ensureSchema(db)
+            assertEquals(source, FitRetentionLedger.replayEntries(db, generation, source).getValue("sample").source)
+            assertEquals(1L, db.count("SELECT COUNT(*) FROM fit_retention_ledger WHERE source_sha256='$source'"))
+        } finally { db.close() }
+    }
+
+    @Test fun dailyStressCompactionRemovesItsReviewCandidateAndDoesNotReplayIt() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "daily-stress-retention-").toFile()
+        val context = isolated(base, root)
+        val source = "%064x".format(815)
+        try {
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                val candidate = FitHistoricalObservations.ReviewCandidate(
+                    profileFieldName = "stress_level_value", value = 60.0, unit = "profile_raw",
+                    timestampEpochMillis = old, sourceFileSha256 = source, recordOrdinal = 1,
+                    globalMessageNumber = 227, fieldNumber = 0,
+                    timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+                    idempotencyKey = "$source-thin-0"
+                )
+                commit(db, FitHistoricalObservations.Metric.STRESS, messageOverride = 227, fieldOverride = 0,
+                    sourceOverride = source, reviewCandidates = listOf(candidate))
+                val w = db.writableDatabase
+                ObservationRollups.update(w, zone, now)
+                val start = ObservationRollups.bucketStart(old, 24, zone)
+                val end = ObservationRollups.bucketEnd(start, 24, zone)
+                FineObservationRollups.recompute(w, zone, start, end, end, setOf(
+                    de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
+                    de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
+                val settings = AggregationPreferences.Settings(3, de.pulselibre.datenaggregation.AggregationPolicy.defaults())
+                val report = AggregationMaintenance.applySelectiveRetentionWithReport(w, zone, now, settings)
+                assertEquals(60, report.deleted)
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM fit_review_candidates"))
+                assertTrue(FitRetentionLedger.entries(w).all { it.message == 227 && it.metric == "stress" })
+                assertTrue(FitSelectiveRetention.ownsField("spo2", 269, 0))
+                assertTrue(FitSelectiveRetention.ownsField("respiration", 297, 0))
+                assertFalse(FitSelectiveRetention.ownsField("spo2", 20, 0))
+                val replayCandidate = FitHistoricalObservations.ReviewCandidate(
+                    profileFieldName = "stress_level_value", value = 60.0, unit = "profile_raw",
+                    timestampEpochMillis = old, sourceFileSha256 = source, recordOrdinal = 1,
+                    globalMessageNumber = 227, fieldNumber = 0,
+                    timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+                    decoderVersion = "4"
+                )
+                commit(db, FitHistoricalObservations.Metric.STRESS, decoder = "fixture_decoder_v2", profile = "fixture_profile_v2",
+                    messageOverride = 227, fieldOverride = 0, sourceOverride = source, reviewCandidates = listOf(replayCandidate))
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM fit_review_candidates"))
+            }
+        } finally { root.deleteRecursively() }
+    }
 
     @Test fun maintenanceDiagnosticsExposeCountsAndRedactExceptionMessages() {
         val context = ApplicationProvider.getApplicationContext<Context>()

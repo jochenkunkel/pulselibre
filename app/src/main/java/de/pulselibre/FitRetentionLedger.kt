@@ -29,7 +29,7 @@ internal object FitRetentionLedger {
             require(hash.matches(generation) && hash.matches(source) && hash.matches(digest))
             require(sample.isNotBlank() && sample.length <= 512 && device.isNotBlank() && metric.isNotBlank() && unit.isNotBlank())
             require(start >= 0 && end > start && measured in start until end && record >= 0 && field >= 0)
-            val knownMonitoring = message == 55 && FitSelectiveRetention.MONITORING_FIELDS[metric] == field
+            val knownMonitoring = FitSelectiveRetention.ownsField(metric, message, field)
             val knownRestingSummary = message == 211 &&
                 (metric == "resting_heart_rate" && field == 0 || metric == "current_day_resting_heart_rate" && field == 1)
             require(quality == "PROFILE_VALID" && (knownMonitoring || knownRestingSummary))
@@ -49,6 +49,7 @@ internal object FitRetentionLedger {
             .put("coverageLastMs", coverage.lastMs).put("coverageLastValue", coverage.lastValue)
             .put("coverageIdentityDigest", coverage.identityDigest)
     }
+    data class ReviewIdentity(val source: String, val record: Int, val message: Int, val field: Int)
 
     fun parse(o: JSONObject): Entry {
         require(o.has("coverageCount") && o.has("coverageIdentityDigest")) {
@@ -79,14 +80,35 @@ internal object FitRetentionLedger {
         db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
             generation_id TEXT NOT NULL, sample_id TEXT NOT NULL, device_id TEXT NOT NULL,
             metric TEXT NOT NULL, unit TEXT NOT NULL, day_start_ms INTEGER NOT NULL, day_end_ms INTEGER NOT NULL,
-            payload TEXT NOT NULL, PRIMARY KEY(generation_id,sample_id))""")
+            source_sha256 TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(generation_id,sample_id))""")
+        val hasSource = db.rawQuery("PRAGMA table_info($TABLE)", null).use { c ->
+            val name = c.getColumnIndexOrThrow("name")
+            var found = false
+            while (c.moveToNext()) if (c.getString(name) == "source_sha256") found = true
+            found
+        }
+        if (!hasSource) {
+            // Migrate early #859 ledgers without losing their JSON-proven source identity.
+            db.execSQL("ALTER TABLE $TABLE ADD COLUMN source_sha256 TEXT")
+        }
+        val missingSources = db.rawQuery("SELECT rowid,payload FROM $TABLE WHERE source_sha256 IS NULL", null).use { c ->
+            buildList {
+                while (c.moveToNext()) add(c.getLong(0) to JSONObject(c.getString(1)).getString("source"))
+            }
+        }
+        missingSources.forEach { (rowId, source) ->
+            db.execSQL("UPDATE $TABLE SET source_sha256=? WHERE rowid=?", arrayOf(source, rowId))
+        }
+        check(!db.rawQuery("SELECT 1 FROM $TABLE WHERE source_sha256 IS NULL OR length(source_sha256) != 64 LIMIT 1", null)
+            .use { it.moveToFirst() }) { "FIT retention ledger contains an invalid source identity" }
         db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_series ON $TABLE(device_id,metric,unit,day_start_ms,day_end_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_source ON $TABLE(source_sha256)")
     }
 
     fun insert(db: SQLiteDatabase, entry: Entry) {
         ensureSchema(db)
-        db.execSQL("INSERT INTO $TABLE VALUES(?,?,?,?,?,?,?,?)", arrayOf<Any>(entry.generation,entry.sample,
-            entry.device,entry.metric,entry.unit,entry.start,entry.end,entry.json().toString()))
+        db.execSQL("INSERT INTO $TABLE (generation_id,sample_id,device_id,metric,unit,day_start_ms,day_end_ms,source_sha256,payload) VALUES(?,?,?,?,?,?,?,?,?)",
+            arrayOf<Any>(entry.generation,entry.sample,entry.device,entry.metric,entry.unit,entry.start,entry.end,entry.source,entry.json().toString()))
     }
 
     fun clear(db: SQLiteDatabase) { ensureSchema(db); db.execSQL("DELETE FROM $TABLE") }
@@ -123,6 +145,35 @@ internal object FitRetentionLedger {
     fun suppressReplay(entries: Map<String,Entry>, row: StoredFitGenerationObservation): Boolean {
         val entry = entries[row.sampleId] ?: return false
         check(entry.digest == FitDecoderGeneration.outputDigest(listOf(row))) { "Compacted FIT identity changed" }
+        return true
+    }
+
+    /** Review-candidate IDs include their schema version; compare stable source coordinates and
+     * the normalized decoded value so a candidate cannot reappear after that version changes. */
+    fun reviewIdentities(entries: Collection<Entry>): Map<ReviewIdentity,List<Entry>> = entries.groupBy {
+        ReviewIdentity(it.source, it.record, it.message, it.field)
+    }
+
+    fun suppressReviewCandidate(entriesByIdentity: Map<ReviewIdentity,List<Entry>>, device: String,
+                                candidate: FitHistoricalObservations.ReviewCandidate): Boolean {
+        val metricUnit = when (candidate.profileFieldName) {
+            "stress_level_value" -> if (candidate.value in 1.0..100.0) "stress" to "device_scale" else null
+            "reading_spo2" -> if (candidate.value in 1.0..100.0) "spo2" to "percent" else null
+            "respiration_rate" -> if (candidate.value > 0.0) "respiration" to "breaths/min" else null
+            else -> null
+        } ?: return false
+        if (candidate.timestampEpochMillis == null) return false
+        val identity = ReviewIdentity(candidate.sourceFileSha256, candidate.recordOrdinal,
+            candidate.globalMessageNumber, candidate.fieldNumber)
+        val matches = entriesByIdentity[identity].orEmpty()
+        if (matches.isEmpty()) return false
+        val entry = matches.singleOrNull() ?: error("Multiple compacted FIT fields match one review candidate")
+        val row = StoredFitGenerationObservation(entry.generation, entry.sample, device, metricUnit.first,
+            candidate.timestampEpochMillis, candidate.value, metricUnit.second, null, candidate.recordOrdinal,
+            candidate.globalMessageNumber, candidate.fieldNumber, "PROFILE_VALID", candidate.timestampOrigin.name)
+        check(entry.digest == FitDecoderGeneration.outputDigest(listOf(row))) {
+            "Compacted FIT review candidate changed across decoder versions"
+        }
         return true
     }
 

@@ -10,10 +10,16 @@ import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONObject
 
-/** FIT global-message-55 all-day monitoring fields and the two dedicated 211 resting-pulse fields only.
+/** FIT all-day monitoring and daily-history metrics plus two dedicated 211 resting-pulse fields.
  * Activity-file records, sleep, GPS, unknown metrics and other FIT owners are never candidates.
  * No global cutoff is advanced. Caller must hold the restore-aware writer lease. */
 internal object FitSelectiveRetention {
+    /** FIT values confirmed to belong to continuous daily history, not recorded activities or sleep. */
+    val DAILY_HISTORY_FIELDS = mapOf(
+        "stress" to (227 to 0),
+        "spo2" to (269 to 0),
+        "respiration" to (297 to 0)
+    )
     val MONITORING_FIELDS = mapOf(
         "heart_rate" to 27,
         // Cumulative monitoring counters have explicit counter semantics in
@@ -24,7 +30,11 @@ internal object FitSelectiveRetention {
         "moderate_activity_minutes" to 33,
         "vigorous_activity_minutes" to 34
     )
-    val METRICS = MONITORING_FIELDS.keys + setOf("resting_heart_rate", "current_day_resting_heart_rate")
+    val METRICS = MONITORING_FIELDS.keys + DAILY_HISTORY_FIELDS.keys +
+        setOf("resting_heart_rate", "current_day_resting_heart_rate")
+    fun ownsField(metric: String, message: Int, field: Int): Boolean =
+        MONITORING_FIELDS[metric]?.let { message == 55 && field == it } == true ||
+            DAILY_HISTORY_FIELDS[metric] == (message to field)
     private val monitoringFieldsSql = MONITORING_FIELDS.entries.joinToString(" OR ") { (metric, field) ->
         "(g.metric='${metric.replace("'", "''")}' AND g.field_number=$field)"
     }
@@ -78,6 +88,9 @@ internal object FitSelectiveRetention {
           AND g.value=o.value AND g.record_ordinal=p.record_ordinal AND g.global_message_number=p.global_message_number
           AND g.field_number=p.field_number AND g.quality=p.quality AND p.decoder_version=d.decoder_version
           AND ((g.global_message_number=55 AND ($monitoringFieldsSql)) OR
+               (g.global_message_number=227 AND g.metric='stress' AND g.field_number=0) OR
+               (g.global_message_number=269 AND g.metric='spo2' AND g.field_number=0) OR
+               (g.global_message_number=297 AND g.metric='respiration' AND g.field_number=0) OR
                (g.metric='resting_heart_rate' AND g.global_message_number=211 AND g.field_number=0) OR
                (g.metric='current_day_resting_heart_rate' AND g.global_message_number=211 AND g.field_number=1))
           AND g.quality='PROFILE_VALID'
@@ -136,6 +149,7 @@ internal object FitSelectiveRetention {
                 val r=c.row
                 FitRetentionLedger.insert(db,FitRetentionLedger.Entry(r.generationId,c.source,r.sampleId,r.deviceId,r.metric,r.unit,r.measuredAtEpochMillis,
                     start,end,FitDecoderGeneration.outputDigest(listOf(r)),r.recordOrdinal,r.globalMessageNumber,r.fieldNumber,c.decoder,c.profile,r.timestampOrigin,r.quality,requireNotNull(c.quality),certificate))
+                removeReviewCandidate(db, r, c.source)
                 check(db.delete("fit_generation_observations","generation_id=? AND sample_id=?",arrayOf(r.generationId,r.sampleId))==1)
                 check(db.delete("observations","device_id=? AND metric=? AND measured_at_ms=? AND sample_id=?",arrayOf(r.deviceId,r.metric,r.measuredAtEpochMillis.toString(),r.sampleId))==1)
             }
@@ -143,5 +157,28 @@ internal object FitSelectiveRetention {
             db.setTransactionSuccessful()
             return Outcome(candidates.size,null)
         } finally { db.endTransaction() }
+    }
+
+    /** Candidates share the canonical observation's stable sample id; retaining one after compaction
+     * would make it appear as an untrusted orphan in capture inventory. */
+    private fun removeReviewCandidate(db: SQLiteDatabase, row: StoredFitGenerationObservation, source: String) {
+        db.rawQuery("""SELECT device_id,metric,measured_at_ms,value,unit,source_sha256,record_ordinal,
+            global_message_number,field_number,quality,timestamp_origin FROM fit_review_candidates WHERE sample_id=?""",
+            arrayOf(row.sampleId)).use { c ->
+            if (!c.moveToFirst()) return
+            val candidateUnitMatches = c.getString(4) == row.unit ||
+                (row.metric == "stress" && c.getString(4) == "profile_raw" && row.unit == "device_scale")
+            check(c.getString(0) == row.deviceId && c.getString(1) == row.metric &&
+                !c.isNull(2) && c.getLong(2) == row.measuredAtEpochMillis &&
+                c.getDouble(3).toBits() == row.value.toBits() && candidateUnitMatches &&
+                c.getString(5) == source && c.getInt(6) == row.recordOrdinal &&
+                c.getInt(7) == row.globalMessageNumber && c.getInt(8) == row.fieldNumber &&
+                c.getString(9) == "UNTRUSTED_PROFILE_CANDIDATE" && c.getString(10) == row.timestampOrigin) {
+                "FIT review candidate conflicts with compacted observation"
+            }
+        }
+        check(db.delete("fit_review_candidates", "sample_id=?", arrayOf(row.sampleId)) == 1) {
+            "FIT review candidate disappeared during compaction"
+        }
     }
 }
