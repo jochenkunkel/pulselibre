@@ -14,6 +14,7 @@ import org.json.JSONObject
  * Activity-file records, sleep, GPS, unknown metrics and other FIT owners are never candidates.
  * No global cutoff is advanced. Caller must hold the restore-aware writer lease. */
 internal object FitSelectiveRetention {
+    private val DAILY_HISTORY_FILE_TYPES = setOf(15, 28, 32)
     /** FIT values confirmed to belong to continuous daily history, not recorded activities or sleep. */
     val DAILY_HISTORY_FIELDS = mapOf(
         "stress" to (227 to 0),
@@ -96,13 +97,36 @@ internal object FitSelectiveRetention {
           AND g.quality='PROFILE_VALID'
           AND (SELECT COUNT(*) FROM fit_generation_observations x WHERE x.sample_id=o.sample_id)=1
         ORDER BY o.measured_at_ms,o.sample_id""", args(series,start,end)).use { c ->
+        val sourceTypes = mutableMapOf<String,Int?>()
         buildList { while (c.moveToNext()) {
             val row=StoredFitGenerationObservation(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getLong(4),
                 c.getDouble(5),c.getString(6),if(c.isNull(7)) null else c.getLong(7),c.getInt(8),c.getInt(9),c.getInt(10),c.getString(11),c.getString(12))
             val source=c.getString(13); val decoder=c.getString(14); val profile=c.getString(15)
-            add(Candidate(row,source,decoder,profile,qualityMetadata(db,row,source,decoder,profile)))
+            val isTypedDailyMetric = row.metric in DAILY_HISTORY_FIELDS
+            val sourceType = if (sourceTypes.containsKey(source)) sourceTypes[source]
+                else sourceFileType(db,source).also { sourceTypes[source]=it }
+            if (!isTypedDailyMetric || sourceType in DAILY_HISTORY_FILE_TYPES) {
+                add(Candidate(row,source,decoder,profile,qualityMetadata(db,row,source,decoder,profile)))
+            }
         } }
     }
+
+    /** FIT file-id.type (global 0, field 0) proves this source is a continuous daily-history file.
+     * Missing, malformed, duplicate, sleep, and activity file types all fail closed. */
+    private fun sourceFileType(db: SQLiteDatabase, source: String): Int? = db.rawQuery("""
+        SELECT f.base_type_code,f.field_size,f.raw_bytes FROM fit_active_generations a
+        JOIN fit_generation_fields f ON f.generation_id=a.generation_id
+        WHERE a.source_sha256=? AND f.global_message_number=0 AND f.field_kind='STANDARD' AND f.field_number=0
+    """, arrayOf(source)).use { c ->
+        if (!c.moveToFirst()) return@use null
+        if (c.getInt(0) != 0 || c.getInt(1) != 1 || c.getBlob(2).size != 1) return@use null
+        val type = c.getBlob(2)[0].toInt() and 0xff
+        if (c.moveToNext()) return@use null
+        type
+    }
+
+    fun isDailyHistorySource(db: SQLiteDatabase, source: String): Boolean =
+        sourceFileType(db, source) in DAILY_HISTORY_FILE_TYPES
 
     private fun stored(db: SQLiteDatabase, series: Series, start: Long, end: Long): Map<Resolution,List<Bucket>> {
         val result = mutableMapOf<Resolution,List<Bucket>>()

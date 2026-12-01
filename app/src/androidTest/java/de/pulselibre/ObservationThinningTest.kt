@@ -32,7 +32,8 @@ class ObservationThinningTest {
                        profile: String = FitHistoricalObservations.PROFILE_VERSION,
                        messageOverride: Int? = null, fieldOverride: Int? = null,
                        sourceOverride: String = sha,
-                       reviewCandidates: List<FitHistoricalObservations.ReviewCandidate> = emptyList()) = db.commitFitFile(
+                       reviewCandidates: List<FitHistoricalObservations.ReviewCandidate> = emptyList(),
+                       sourceFileType: Int? = null) = db.commitFitFile(
         sourceSha256 = sourceOverride, fileBytes = 1_000, relativePath = "verified_fit/$sourceOverride.fit", validatedAtEpochMillis = old,
         decoderVersion = decoder, profileVersion = profile,
         observations = (0 until 60).map { i ->
@@ -52,7 +53,13 @@ class ObservationThinningTest {
                 }, quality = FitHistoricalObservations.Quality.PROFILE_VALID,
                 timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
                 idempotencyKey = "$sourceOverride-thin-$i", duplicateFingerprint = "$sourceOverride-thin-fp-$i")
-        }, deviceMetadata = emptyList(), reviewCandidates = reviewCandidates)
+        }, deviceMetadata = emptyList(), reviewCandidates = reviewCandidates,
+        decodedFields = sourceFileType?.let { type -> listOf(FitHistoricalObservations.DecodedField(
+            sourceFileSha256 = sourceOverride, recordOrdinal = 1, globalMessageNumber = 0,
+            fieldNumber = 0, fieldKind = "STANDARD", baseTypeCode = 0, fieldSize = 1,
+            developerDataIndex = null, bigEndian = false, rawBytes = byteArrayOf(type.toByte()),
+            timestampEpochMillis = null, timestampOrigin = FitHistoricalObservations.TimestampOrigin.UNKNOWN
+        )) } ?: emptyList())
 
     private fun SQLiteDatabase.count(sql: String) = rawQuery(sql, null).use { it.moveToFirst(); it.getLong(0) }
 
@@ -93,7 +100,7 @@ class ObservationThinningTest {
                     idempotencyKey = "$source-thin-0"
                 )
                 commit(db, FitHistoricalObservations.Metric.STRESS, messageOverride = 227, fieldOverride = 0,
-                    sourceOverride = source, reviewCandidates = listOf(candidate))
+                    sourceOverride = source, reviewCandidates = listOf(candidate), sourceFileType = 32)
                 val w = db.writableDatabase
                 ObservationRollups.update(w, zone, now)
                 val start = ObservationRollups.bucketStart(old, 24, zone)
@@ -117,7 +124,8 @@ class ObservationThinningTest {
                     decoderVersion = "4"
                 )
                 commit(db, FitHistoricalObservations.Metric.STRESS, decoder = "fixture_decoder_v2", profile = "fixture_profile_v2",
-                    messageOverride = 227, fieldOverride = 0, sourceOverride = source, reviewCandidates = listOf(replayCandidate))
+                    messageOverride = 227, fieldOverride = 0, sourceOverride = source, reviewCandidates = listOf(replayCandidate),
+                    sourceFileType = 32)
                 assertEquals(0L, w.count("SELECT COUNT(*) FROM fit_review_candidates"))
             }
         } finally { root.deleteRecursively() }

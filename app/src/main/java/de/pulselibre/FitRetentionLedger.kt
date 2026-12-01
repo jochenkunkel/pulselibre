@@ -186,6 +186,9 @@ internal object FitRetentionLedger {
         for(e in records) {
             check(db.rawQuery("SELECT 1 FROM fit_sources WHERE source_sha256=?",arrayOf(e.source)).use { it.moveToFirst() }) { "Compacted FIT source missing" }
             check(e.generation==FitDecoderGeneration.id(e.source,e.decoder,e.profile)) { "Invalid compacted generation" }
+            if (e.metric in FitSelectiveRetention.DAILY_HISTORY_FIELDS) {
+                check(FitSelectiveRetention.isDailyHistorySource(db,e.source)) { "Compacted daily metric is not from a daily-history FIT file" }
+            }
             check(!db.rawQuery("SELECT 1 FROM fit_generation_observations WHERE generation_id=? AND sample_id=?",arrayOf(e.generation,e.sample)).use { it.moveToFirst() }) { "Compacted raw row still present" }
         }
         for((_, group) in records.groupBy { listOf(it.device,it.metric,it.unit,it.start.toString(),it.end.toString()) }) {
