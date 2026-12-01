@@ -54,7 +54,8 @@ internal object AppSettingsBackup {
             "int" -> o.get("value").let { require(it is Int) { "Ungültiger Einstellungswert" }; it }
             "long" -> o.get("value").let { require(it is Int || it is Long) { "Ungültiger Einstellungswert" }; (it as Number).toLong() }
             "float" -> o.get("value").let {
-                require(it is Number && it.toDouble().isFinite()) { "Ungültiger Einstellungswert" }; it.toDouble().toFloat()
+                require(it is Number && it.toDouble().isFinite()) { "Ungültiger Einstellungswert" }
+                it.toDouble().toFloat().also { value -> require(value.isFinite()) { "Ungültiger Einstellungswert" } }
             }
             "boolean" -> o.get("value").let { require(it is Boolean) { "Ungültiger Einstellungswert" }; it }
             else -> throw IllegalArgumentException("Unbekannter Einstellungstyp im Backup")
@@ -74,6 +75,7 @@ internal object AppSettingsBackup {
      * The caller applies theme and language on the main thread afterwards (AppAppearance.apply, activity recreate).
      */
     fun restore(context: Context, values: List<Value>) {
+        values.forEach(::validateValue)
         for (store in STORES) {
             val edit = context.getSharedPreferences(store, Context.MODE_PRIVATE).edit().clear()
             values.filter { it.store == store }.forEach { v ->
@@ -82,7 +84,17 @@ internal object AppSettingsBackup {
                     is Float -> edit.putFloat(v.key, x); is Boolean -> edit.putBoolean(v.key, x)
                 }
             }
-            edit.commit()
+            check(edit.commit()) { "Einstellungen konnten nicht gespeichert werden ($store)" }
+        }
+    }
+
+    private fun validateValue(value: Value) {
+        require(STORE_NAME.matches(value.store) && KEY.matches(value.key)) { "Ungültiger Einstellungsname im Backup" }
+        when (val item = value.value) {
+            is String -> require(item.length <= MAX_STRING) { "Ungültiger Einstellungswert" }
+            is Int, is Long, is Boolean -> Unit
+            is Float -> require(item.isFinite()) { "Ungültiger Einstellungswert" }
+            else -> throw IllegalArgumentException("Unbekannter Einstellungstyp im Backup")
         }
     }
 }

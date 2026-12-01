@@ -19,6 +19,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Proxy
 
 /** Owner request 26.11.2026: personal settings travel with the backup (v12) and come back on restore. */
 @RunWith(AndroidJUnit4::class)
@@ -140,11 +142,52 @@ class AppSettingsBackupTest {
             try { AppSettingsBackup.parse(line); fail("accepted: ${line.take(80)}") } catch (_: Exception) { }
         }
         try {
+            AppSettingsBackup.parse("""{"store":"dashboard_display","key":"scale","type":"float","value":1.0E100}""")
+            fail("float outside SharedPreferences range accepted")
+        } catch (_: IllegalArgumentException) { }
+        try {
             AppSettingsBackup.validateAll(sequenceOf(
                 """{"store":"app_appearance","key":"theme","type":"string","value":"dark"}""",
                 """{"store":"app_appearance","key":"theme","type":"string","value":"light"}"""))
             fail("duplicate accepted")
         } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun failedPreferencesCommitIsReportedAndDoesNotClaimSuccess() {
+        val name = prefix + "app_appearance"
+        val real = base.getSharedPreferences(name, Context.MODE_PRIVATE)
+        real.edit().putString("theme", "dark").commit()
+        val failing = Proxy.newProxyInstance(SharedPreferences::class.java.classLoader,
+            arrayOf(SharedPreferences::class.java), InvocationHandler { _, method, args ->
+                if (method.name != "edit") return@InvocationHandler method.invoke(real, *(args ?: emptyArray()))
+                val delegate = real.edit()
+                var editorProxy: SharedPreferences.Editor? = null
+                editorProxy = Proxy.newProxyInstance(SharedPreferences.Editor::class.java.classLoader,
+                    arrayOf(SharedPreferences.Editor::class.java), InvocationHandler { _, editorMethod, editorArgs ->
+                        when (editorMethod.name) {
+                            "commit" -> false
+                            "apply" -> null
+                            else -> {
+                                val result = editorMethod.invoke(delegate, *(editorArgs ?: emptyArray()))
+                                if (editorMethod.returnType == SharedPreferences.Editor::class.java) editorProxy else result
+                            }
+                        }
+                    }) as SharedPreferences.Editor
+                editorProxy
+            }) as SharedPreferences
+        val context = object : ContextWrapper(base) {
+            override fun getSharedPreferences(prefName: String, mode: Int): SharedPreferences =
+                if (prefName == "app_appearance") failing else base.getSharedPreferences(prefix + prefName, mode)
+        }
+        try {
+            try {
+                AppSettingsBackup.restore(context, listOf(AppSettingsBackup.Value("app_appearance", "theme", "light")))
+                fail("failed commit was reported as success")
+            } catch (error: IllegalStateException) {
+                assertTrue(error.message.orEmpty().contains("app_appearance"))
+            }
+            assertEquals("dark", real.getString("theme", null))
+        } finally { base.deleteSharedPreferences(name) }
     }
 
     @Test fun aBackupWithoutSettingValuesRestoresDefaults() {
