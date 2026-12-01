@@ -10,16 +10,19 @@ import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONObject
 
-/** FIT all-day monitoring and daily-history metrics plus two dedicated 211 resting-pulse fields.
- * Activity-file records, sleep, GPS, unknown metrics and other FIT owners are never candidates.
+/** FIT monitoring/daily-history metrics with a decoded file_id.type of 15/28/32, plus two 211 fields.
+ * Activity-file type 4, sleep-file type 49, GPS, unknown metrics and other FIT owners are never candidates.
  * No global cutoff is advanced. Caller must hold the restore-aware writer lease. */
 internal object FitSelectiveRetention {
     private val DAILY_HISTORY_FILE_TYPES = setOf(15, 28, 32)
     /** FIT values confirmed to belong to continuous daily history, not recorded activities or sleep. */
-    val DAILY_HISTORY_FIELDS = mapOf(
-        "stress" to (227 to 0),
-        "spo2" to (269 to 0),
-        "respiration" to (297 to 0)
+    val DAILY_HISTORY_FIELDS: Map<String,Set<Pair<Int,Int>>> = mapOf(
+        "stress" to setOf(227 to 0),
+        "spo2" to setOf(269 to 0),
+        "respiration" to setOf(297 to 0),
+        "hrv" to setOf(371 to 0),
+        "skin_temperature_deviation" to setOf(398 to 1),
+        "skin_temperature_7_day_deviation" to setOf(398 to 2)
     )
     val MONITORING_FIELDS = mapOf(
         "heart_rate" to 27,
@@ -29,16 +32,20 @@ internal object FitSelectiveRetention {
         "active_calories" to 19,
         "active_time" to 4,
         "moderate_activity_minutes" to 33,
-        "vigorous_activity_minutes" to 34
+        "vigorous_activity_minutes" to 34,
+        "monitoring_cycles" to 3
     )
     val METRICS = MONITORING_FIELDS.keys + DAILY_HISTORY_FIELDS.keys +
         setOf("resting_heart_rate", "current_day_resting_heart_rate")
     fun ownsField(metric: String, message: Int, field: Int): Boolean =
         MONITORING_FIELDS[metric]?.let { message == 55 && field == it } == true ||
-            DAILY_HISTORY_FIELDS[metric] == (message to field)
+            DAILY_HISTORY_FIELDS[metric]?.contains(message to field) == true
     private val monitoringFieldsSql = MONITORING_FIELDS.entries.joinToString(" OR ") { (metric, field) ->
         "(g.metric='${metric.replace("'", "''")}' AND g.field_number=$field)"
     }
+    private val dailyHistoryFieldsSql = DAILY_HISTORY_FIELDS.entries.flatMap { (metric, fields) ->
+        fields.map { (message, field) -> "(g.global_message_number=$message AND g.metric='${metric.replace("'", "''")}' AND g.field_number=$field)" }
+    }.joinToString(" OR ")
     data class Series(val device: String, val metric: String, val unit: String)
     data class Outcome(val deleted: Int, val blocker: String?)
     private data class Candidate(val row: StoredFitGenerationObservation, val source: String,
@@ -89,9 +96,7 @@ internal object FitSelectiveRetention {
           AND g.value=o.value AND g.record_ordinal=p.record_ordinal AND g.global_message_number=p.global_message_number
           AND g.field_number=p.field_number AND g.quality=p.quality AND p.decoder_version=d.decoder_version
           AND ((g.global_message_number=55 AND ($monitoringFieldsSql)) OR
-               (g.global_message_number=227 AND g.metric='stress' AND g.field_number=0) OR
-               (g.global_message_number=269 AND g.metric='spo2' AND g.field_number=0) OR
-               (g.global_message_number=297 AND g.metric='respiration' AND g.field_number=0) OR
+               ($dailyHistoryFieldsSql) OR
                (g.metric='resting_heart_rate' AND g.global_message_number=211 AND g.field_number=0) OR
                (g.metric='current_day_resting_heart_rate' AND g.global_message_number=211 AND g.field_number=1))
           AND g.quality='PROFILE_VALID'
@@ -102,10 +107,9 @@ internal object FitSelectiveRetention {
             val row=StoredFitGenerationObservation(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getLong(4),
                 c.getDouble(5),c.getString(6),if(c.isNull(7)) null else c.getLong(7),c.getInt(8),c.getInt(9),c.getInt(10),c.getString(11),c.getString(12))
             val source=c.getString(13); val decoder=c.getString(14); val profile=c.getString(15)
-            val isTypedDailyMetric = row.metric in DAILY_HISTORY_FIELDS
             val sourceType = if (sourceTypes.containsKey(source)) sourceTypes[source]
                 else sourceFileType(db,source).also { sourceTypes[source]=it }
-            if (!isTypedDailyMetric || sourceType in DAILY_HISTORY_FILE_TYPES) {
+            if (sourceType in DAILY_HISTORY_FILE_TYPES) {
                 add(Candidate(row,source,decoder,profile,qualityMetadata(db,row,source,decoder,profile)))
             }
         } }
@@ -192,9 +196,10 @@ internal object FitSelectiveRetention {
             if (!c.moveToFirst()) return
             val candidateUnitMatches = c.getString(4) == row.unit ||
                 (row.metric == "stress" && c.getString(4) == "profile_raw" && row.unit == "device_scale")
+            val candidateValue = if (row.metric == "monitoring_cycles") row.value * 2.0 else row.value
             check(c.getString(0) == row.deviceId && c.getString(1) == row.metric &&
                 !c.isNull(2) && c.getLong(2) == row.measuredAtEpochMillis &&
-                c.getDouble(3).toBits() == row.value.toBits() && candidateUnitMatches &&
+                c.getDouble(3).toBits() == candidateValue.toBits() && candidateUnitMatches &&
                 c.getString(5) == source && c.getInt(6) == row.recordOrdinal &&
                 c.getInt(7) == row.globalMessageNumber && c.getInt(8) == row.fieldNumber &&
                 c.getString(9) == "UNTRUSTED_PROFILE_CANDIDATE" && c.getString(10) == row.timestampOrigin) {

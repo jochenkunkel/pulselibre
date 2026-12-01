@@ -33,7 +33,7 @@ class ObservationThinningTest {
                        messageOverride: Int? = null, fieldOverride: Int? = null,
                        sourceOverride: String = sha,
                        reviewCandidates: List<FitHistoricalObservations.ReviewCandidate> = emptyList(),
-                       sourceFileType: Int? = null) = db.commitFitFile(
+                       sourceFileType: Int? = 32) = db.commitFitFile(
         sourceSha256 = sourceOverride, fileBytes = 1_000, relativePath = "verified_fit/$sourceOverride.fit", validatedAtEpochMillis = old,
         decoderVersion = decoder, profileVersion = profile,
         observations = (0 until 60).map { i ->
@@ -115,6 +115,10 @@ class ObservationThinningTest {
                 assertTrue(FitRetentionLedger.entries(w).all { it.message == 227 && it.metric == "stress" })
                 assertTrue(FitSelectiveRetention.ownsField("spo2", 269, 0))
                 assertTrue(FitSelectiveRetention.ownsField("respiration", 297, 0))
+                assertTrue(FitSelectiveRetention.ownsField("hrv", 371, 0))
+                assertTrue(FitSelectiveRetention.ownsField("skin_temperature_deviation", 398, 1))
+                assertTrue(FitSelectiveRetention.ownsField("skin_temperature_7_day_deviation", 398, 2))
+                assertTrue(FitSelectiveRetention.ownsField("monitoring_cycles", 55, 3))
                 assertFalse(FitSelectiveRetention.ownsField("spo2", 20, 0))
                 val replayCandidate = FitHistoricalObservations.ReviewCandidate(
                     profileFieldName = "stress_level_value", value = 60.0, unit = "profile_raw",

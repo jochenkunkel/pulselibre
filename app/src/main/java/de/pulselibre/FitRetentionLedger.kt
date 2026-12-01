@@ -160,16 +160,31 @@ internal object FitRetentionLedger {
             "stress_level_value" -> if (candidate.value in 1.0..100.0) "stress" to "device_scale" else null
             "reading_spo2" -> if (candidate.value in 1.0..100.0) "spo2" to "percent" else null
             "respiration_rate" -> if (candidate.value > 0.0) "respiration" to "breaths/min" else null
+            "hrv_value" -> if (candidate.value > 0.0) "hrv" to "ms" else null
+            "average_deviation" -> "skin_temperature_deviation" to "°C"
+            "average_7_day_deviation" -> "skin_temperature_7_day_deviation" to "°C"
+            "monitoring_cycles" -> "monitoring_cycles" to "cycles"
             else -> null
         } ?: return false
+        val sourceUnit = when (candidate.profileFieldName) {
+            "stress_level_value" -> "profile_raw"
+            "reading_spo2" -> "percent"
+            "respiration_rate" -> "breaths/min"
+            "hrv_value" -> "ms"
+            "average_deviation", "average_7_day_deviation" -> "°C"
+            "monitoring_cycles" -> "cycles"
+            else -> return false
+        }
         if (candidate.timestampEpochMillis == null) return false
         val identity = ReviewIdentity(candidate.sourceFileSha256, candidate.recordOrdinal,
             candidate.globalMessageNumber, candidate.fieldNumber)
         val matches = entriesByIdentity[identity].orEmpty()
         if (matches.isEmpty()) return false
         val entry = matches.singleOrNull() ?: error("Multiple compacted FIT fields match one review candidate")
+        check(candidate.unit == sourceUnit) { "Compacted FIT review candidate unit changed across decoder versions" }
+        val normalizedValue = if (candidate.profileFieldName == "monitoring_cycles") candidate.value / 2.0 else candidate.value
         val row = StoredFitGenerationObservation(entry.generation, entry.sample, device, metricUnit.first,
-            candidate.timestampEpochMillis, candidate.value, metricUnit.second, null, candidate.recordOrdinal,
+            candidate.timestampEpochMillis, normalizedValue, metricUnit.second, null, candidate.recordOrdinal,
             candidate.globalMessageNumber, candidate.fieldNumber, "PROFILE_VALID", candidate.timestampOrigin.name)
         check(entry.digest == FitDecoderGeneration.outputDigest(listOf(row))) {
             "Compacted FIT review candidate changed across decoder versions"
@@ -186,9 +201,7 @@ internal object FitRetentionLedger {
         for(e in records) {
             check(db.rawQuery("SELECT 1 FROM fit_sources WHERE source_sha256=?",arrayOf(e.source)).use { it.moveToFirst() }) { "Compacted FIT source missing" }
             check(e.generation==FitDecoderGeneration.id(e.source,e.decoder,e.profile)) { "Invalid compacted generation" }
-            if (e.metric in FitSelectiveRetention.DAILY_HISTORY_FIELDS) {
-                check(FitSelectiveRetention.isDailyHistorySource(db,e.source)) { "Compacted daily metric is not from a daily-history FIT file" }
-            }
+            check(FitSelectiveRetention.isDailyHistorySource(db,e.source)) { "Compacted FIT source is not an eligible daily-history file" }
             check(!db.rawQuery("SELECT 1 FROM fit_generation_observations WHERE generation_id=? AND sample_id=?",arrayOf(e.generation,e.sample)).use { it.moveToFirst() }) { "Compacted raw row still present" }
         }
         for((_, group) in records.groupBy { listOf(it.device,it.metric,it.unit,it.start.toString(),it.end.toString()) }) {
