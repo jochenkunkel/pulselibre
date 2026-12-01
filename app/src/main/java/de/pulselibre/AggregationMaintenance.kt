@@ -27,6 +27,7 @@ object AggregationMaintenance {
         val fitProvenanceRows: Long = 0,
         val generationRows: Long = 0,
         val verifiedDayCoverage: Boolean = false,
+        val protectedCandidateRows: Long = 0,
         val canDelete: Boolean = false
     )
 
@@ -62,6 +63,18 @@ object AggregationMaintenance {
         val generations = db.rawQuery("""SELECT COUNT(*) FROM fit_generation_observations
             WHERE metric IN ($metrics) AND measured_at_ms >= ? AND measured_at_ms < ?""",
             rangeArgs).use { it.moveToFirst(); it.getLong(0) }
+        // A row referenced by FIT provenance or decoder generations must not
+        // be treated as an ordinary disposable measurement. Count unique
+        // protected candidates, rather than adding the two source counts
+        // (which would double-count measurements represented in both).
+        val protected = db.rawQuery("""SELECT COUNT(*) FROM observations o
+            WHERE o.metric IN ($metrics)
+              AND o.measured_at_ms >= ? AND o.measured_at_ms < ?
+              AND (EXISTS (SELECT 1 FROM fit_observation_provenance p
+                  WHERE p.metric = o.metric AND p.measured_at_ms = o.measured_at_ms)
+                OR EXISTS (SELECT 1 FROM fit_generation_observations g
+                  WHERE g.metric = o.metric AND g.measured_at_ms = o.measured_at_ms))""",
+            rangeArgs).use { it.moveToFirst(); it.getLong(0) }
         // Fail closed until activity/sleep ownership and FIT provenance can
         // be verified for every candidate, not merely aggregate coverage.
         // Verify all relevant completed daily buckets, including aggregates
@@ -73,7 +86,8 @@ object AggregationMaintenance {
             ).isEmpty()
         return RawRetentionPreflight(
             cutoff, candidates, missing, provenance, generations,
-            verifiedDayCoverage = verified
+            verifiedDayCoverage = verified,
+            protectedCandidateRows = protected
         )
     }
 
