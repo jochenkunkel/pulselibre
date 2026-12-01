@@ -63,6 +63,30 @@ class FineObservationRollupsTest {
         }
     }
 
+    @Test fun replayWithoutRawSourcePreservesOnlySurvivingFineAggregate() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            FineObservationRollups.ensureSchema(db)
+            db.execSQL("""CREATE TABLE observations (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+            db.execSQL("""INSERT INTO observation_fine_rollups
+                (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
+                 value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
+                VALUES ('band','heart_rate','bpm',5,0,300000,2,145,70,75,240000,75,1)""")
+            // Full-window replay has no raw source left for this bucket.
+            FineObservationRollups.recompute(db, ZoneId.of("UTC"),
+                0, 600000, 600000, setOf(Resolution.FIVE_MINUTES))
+            val preserved = FineObservationRollups.read(db, 0, 300001,
+                Resolution.FIVE_MINUTES)
+            assertEquals(1, preserved.size)
+            assertEquals(2L, preserved.single().count)
+            assertEquals(145.0, preserved.single().sum, 0.00001)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun rawCleanupPreflightIsReadOnlyAndFailsClosed() {
         val db = SQLiteDatabase.create(null)
         try {
