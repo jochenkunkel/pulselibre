@@ -62,7 +62,7 @@ object RollupRetentionSettings {
         prefs(context).getInt(KEY_RAW, 0), prefs(context).getInt(KEY_HOUR, 30), prefs(context).getInt(KEY_THREE, 365))
 
     fun save(context: Context, r: ObservationRollups.Retention) =
-        prefs(context).edit().putInt(KEY_RAW, r.rawDays).putInt(KEY_HOUR, r.hourDays).putInt(KEY_THREE, r.threeHourDays).apply()
+        AggregationPreferences.saveLegacyRetention(context, r.rawDays, r.hourDays, r.threeHourDays)
 }
 
 /**
