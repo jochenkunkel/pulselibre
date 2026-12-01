@@ -69,18 +69,23 @@ class FineObservationRollupsTest {
             ObservationRollups.ensureSchema(db)
             db.execSQL("""CREATE TABLE observations (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
-                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
+                sample_id TEXT NOT NULL DEFAULT '')""")
             db.execSQL("""CREATE TABLE fit_observation_provenance (
-                metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL)""")
+                device_id TEXT NOT NULL, metric TEXT NOT NULL,
+                measured_at_ms INTEGER NOT NULL, sample_id TEXT NOT NULL)""")
             db.execSQL("""CREATE TABLE fit_generation_observations (
-                metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL)""")
+                device_id TEXT NOT NULL, metric TEXT NOT NULL,
+                measured_at_ms INTEGER NOT NULL, sample_id TEXT NOT NULL)""")
             db.execSQL("""INSERT INTO observations
                 (device_id,metric,unit,measured_at_ms,value)
                 VALUES ('band','heart_rate','bpm',1000,72)""")
             db.execSQL("""INSERT INTO fit_observation_provenance
-                (metric,measured_at_ms) VALUES ('heart_rate',1000)""")
+                (device_id,metric,measured_at_ms,sample_id)
+                VALUES ('band','heart_rate',1000,'')""")
             db.execSQL("""INSERT INTO fit_generation_observations
-                (metric,measured_at_ms) VALUES ('heart_rate',1000)""")
+                (device_id,metric,measured_at_ms,sample_id)
+                VALUES ('band','heart_rate',1000,'')""")
             val result = AggregationMaintenance.inspectRawRetention(
                 db, ZoneId.of("UTC"), 10L * 86_400_000L, 3)
             assertEquals(1L, result.candidateRows)
@@ -89,10 +94,19 @@ class FineObservationRollupsTest {
             assertEquals(1L, result.generationRows)
             // One raw row is referenced twice; count protected candidates once.
             assertEquals(1L, result.protectedCandidateRows)
+            // A second device with the same metric/time must not be protected
+            // merely because another band's FIT record matches the timestamp.
+            db.execSQL("""INSERT INTO observations
+                (device_id,metric,unit,measured_at_ms,value,sample_id)
+                VALUES ('other','heart_rate','bpm',1000,70,'')""")
+            val crossDevice = AggregationMaintenance.inspectRawRetention(
+                db, ZoneId.of("UTC"), 10L * 86_400_000L, 3)
+            assertEquals(2L, crossDevice.candidateRows)
+            assertEquals(1L, crossDevice.protectedCandidateRows)
             assertFalse(result.canDelete)
             val remaining = db.rawQuery("SELECT COUNT(*) FROM observations", null)
                 .use { it.moveToFirst(); it.getLong(0) }
-            assertEquals(1L, remaining)
+            assertEquals(2L, remaining)
             assertEquals(0L, ObservationRollups.rawCutoff(db))
         } finally {
             db.close()
