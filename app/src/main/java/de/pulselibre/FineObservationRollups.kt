@@ -46,10 +46,13 @@ object FineObservationRollups {
             rule.enabled && (tier == Resolution.FIVE_MINUTES || tier == Resolution.FIFTEEN_MINUTES)
         }.keys
         if (tiers.isEmpty()) return 0
+        // A bounded replay window avoids scanning unlimited history on each sync.
+        // A separate one-time backfill is required for older source data.
         val days = tiers.mapNotNull { settings.tiers[it]?.keepFor?.toDays() }
             .maxOrNull()?.coerceAtMost(30L) ?: 30L
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val from = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
+        // Include the end of the last completed fine bucket in the query.
         val updated = recompute(db, zone, from, nowMs, nowMs, tiers)
         pruneExpired(db, nowMs, settings.tiers)
         return updated
@@ -94,7 +97,10 @@ object FineObservationRollups {
         require(tiers.all { it == Resolution.FIVE_MINUTES || it == Resolution.FIFTEEN_MINUTES })
         ensureSchema(db)
         val data = HashMap<Triple<String, String, String>, MutableList<Sample>>()
-        val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
+        // Counter readings are intentionally excluded: averaging cumulative
+        // counters is mathematically wrong. They need a separate last-snapshot
+        // persistence contract before this adapter can support them.
+        val metrics = ObservationRollups.KINDS.filterValues { it == ObservationRollups.Kind.GAUGE }.keys.joinToString(",") { "'$it'" }
         db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value
             FROM observations WHERE metric IN ($metrics)
             AND measured_at_ms >= ? AND measured_at_ms < ?""",
