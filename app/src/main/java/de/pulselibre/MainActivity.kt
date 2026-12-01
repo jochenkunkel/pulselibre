@@ -19,6 +19,7 @@ import android.graphics.drawable.LayerDrawable
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
+import de.pulselibre.ui.settings.PersonalSettings
 
 class MainActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(AppLanguageSettings.wrap(newBase))
@@ -439,12 +440,16 @@ class MainActivity : AppCompatActivity() {
         val statusButton = WearableStatusControl(this).apply {
             compact = resources.configuration.screenWidthDp < 420
             settingsZone.setOnClickListener {
-                PersonalSettings.show(this@MainActivity) {
-                    applyConnectionMode(activityInForeground)
-                    refreshBodyCardRef?.invoke()
-                    dashboardLastEventId = -1L
-                    dashboardLastRefreshAt = 0L
-                }
+                PersonalSettings.show(
+                    context = this@MainActivity,
+                    onSaved = {
+                        applyConnectionMode(activityInForeground)
+                        refreshBodyCardRef?.invoke()
+                        dashboardLastEventId = -1L
+                        dashboardLastRefreshAt = 0L
+                    },
+                    onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
+                )
             }
             statusZone.setOnClickListener {
                 val now = System.currentTimeMillis()
@@ -807,12 +812,16 @@ class MainActivity : AppCompatActivity() {
         bodyCard.isClickable = true
         bodyCard.isFocusable = true
         bodyCard.setOnClickListener {
-            PersonalSettings.show(this) {
-                applyConnectionMode(activityInForeground)
-                refreshBodyCard()
-                dashboardLastEventId = -1L
-                dashboardLastRefreshAt = 0L
-            }
+            PersonalSettings.show(
+                context = this,
+                onSaved = {
+                    applyConnectionMode(activityInForeground)
+                    refreshBodyCard()
+                    dashboardLastEventId = -1L
+                    dashboardLastRefreshAt = 0L
+                },
+                onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
+            )
         }
         overviewView(text(getString(R.string.nav_overview), DesignTokens.TAB_TITLE_SP, ink, true).apply {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)

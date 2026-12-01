@@ -13,6 +13,7 @@ getrennten, kleinen Schritten untersucht.
 - Tab-Strip und Navigation: `MainNavigationView`
 - Sichtbarkeit und Eintrittsaktionen der Haupttabs: `MainTabController`
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
+- Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)
