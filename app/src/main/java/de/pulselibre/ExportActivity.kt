@@ -238,7 +238,7 @@ class ExportActivity : AppCompatActivity() {
                 selectedTrackId = session.id
                 val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm")
                     .withZone(zone).format(Instant.ofEpochMilli(session.startMs))
-                createPositionTrack.launch("pulselibre_spur_$" + "{stamp}.geojson")
+                createPositionTrack.launch("pulselibre_spur_${stamp}.geojson")
             }
             .setNegativeButton(R.string.action_cancel, null).show()
     }
