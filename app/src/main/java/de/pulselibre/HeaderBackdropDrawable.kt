@@ -1,6 +1,8 @@
 package de.pulselibre
 
 import android.graphics.Canvas
+import android.graphics.BitmapFactory
+import android.graphics.RectF
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -19,10 +21,15 @@ import kotlin.math.sin
  * Eiger - Moench - Jungfrau (own stylised drawing, see [HeaderMountainData]).
  *
  * The range is scaled uniformly (never distorted) and centred so that the three massifs stay recognisable on narrow
- * and wide screens; the edges are roughened deterministically for a finer, more natural outline. Pure vector drawing,
- * built once per size (no bitmaps, no animation, no blur, no network). Decorative only.
+ * and wide screens. #854 uses the approved local snowy artwork; the original deterministic vector remains the fallback.
+ * No network, animation or per-frame image decoding. Decorative only.
  */
-internal class HeaderBackdropDrawable(private val dark: Boolean) : Drawable() {
+internal class HeaderBackdropDrawable(context: android.content.Context, private val dark: Boolean) : Drawable() {
+    private val artwork = BitmapFactory.decodeResource(context.resources, R.drawable.header_eiger_moench_jungfrau)
+    private val artworkBounds = RectF()
+    private val artworkPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val contrast = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val artworkBase = Paint().apply { color = 0xFF20142F.toInt() }
     private val sky = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sun = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -40,6 +47,15 @@ internal class HeaderBackdropDrawable(private val dark: Boolean) : Drawable() {
         val w = bounds.width().toFloat(); val h = bounds.height().toFloat()
         if (w <= 0f || h <= 0f) return
         sky.shader = LinearGradient(0f, 0f, w * 0.6f, h, DesignTokens.headerColors(dark), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        artwork?.let { bitmap ->
+            // Fit the whole trio, never stretch. Bottom-align so the dark sky remains behind header text.
+            val scale = min(w / bitmap.width, h / bitmap.height)
+            val bw = bitmap.width * scale; val bh = bitmap.height * scale
+            artworkBounds.set((w - bw) / 2f, h - bh, (w + bw) / 2f, h)
+            contrast.shader = LinearGradient(0f, 0f, 0f, h,
+                intArrayOf(0x5C180E2B, 0x70180E2B, 0x00180E2B), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            return
+        }
 
         // Uniform scale: the range fills about 60 % of the header height, but never wider than the screen allows;
         // the trio (Eiger..Jungfrau plus margin) is centred horizontally.
@@ -129,6 +145,15 @@ internal class HeaderBackdropDrawable(private val dark: Boolean) : Drawable() {
 
     override fun draw(canvas: Canvas) {
         val b = bounds
+        artwork?.let { bitmap ->
+            canvas.save()
+            canvas.translate(b.left.toFloat(), b.top.toFloat())
+            canvas.drawRect(0f, 0f, b.width().toFloat(), b.height().toFloat(), artworkBase)
+            canvas.drawBitmap(bitmap, null, artworkBounds, artworkPaint)
+            canvas.drawRect(0f, 0f, b.width().toFloat(), b.height().toFloat(), contrast)
+            canvas.restore()
+            return
+        }
         canvas.drawRect(b, sky)
         canvas.drawCircle(sunX, sunY, sunR * 2.4f, sun)
         // far range: Eiger - Moench - Jungfrau

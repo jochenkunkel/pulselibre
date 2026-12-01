@@ -72,6 +72,9 @@ class MainActivity : AppCompatActivity() {
     private var historicalDownloadProbe: CirqaMlHandshakeProbe? = null
     private var historicalSyncStatusView: TextView? = null
     private var syncProgressView: HistorySyncProgressView? = null
+    private var headerDownloadStatus: HistoryDownloadHeaderView? = null
+    private var headerDownloadGeneration: Int? = null
+    private var headerDownloadAttempt = 0
     private var automaticHistoricalSyncActive = false
     private var manualHistoricalSyncActive = false
 
@@ -361,7 +364,7 @@ class MainActivity : AppCompatActivity() {
             // Extra bottom space shows the mountain ridges of the backdrop (#124).
             setPadding(dp(14), dp(6), dp(8), dp(36))
             minimumHeight = dp(136)
-            background = HeaderBackdropDrawable(palette.dark)
+            background = HeaderBackdropDrawable(this@MainActivity, palette.dark)
         }
         header.addView(android.view.View(this), LinearLayout.LayoutParams(-1, dp(48)))   // room for the pinned title row
         val headerRow = LinearLayout(this).apply {
@@ -496,6 +499,16 @@ class MainActivity : AppCompatActivity() {
             contentDescription = getString(R.string.main_tagline)
         }
         header.addView(taglineRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); marginStart = if (taglineWraps) 0 else dp(44) })
+        // A fixed invisible measure-only row reserves the same space in both states. The actual row is pinned
+        // separately so an active download remains visible when the slogan scrolls away.
+        val downloadIndent = if (taglineWraps) 0 else dp(44)
+        val downloadSpace = HistoryDownloadHeaderView(this).apply {
+            tag = "header_history_download_space"
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        header.addView(downloadSpace, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); marginStart = downloadIndent })
+        val downloadHeader = HistoryDownloadHeaderView(this).apply { setPadding(dp(14) + downloadIndent, 0, dp(8), 0) }
+        headerDownloadStatus = downloadHeader
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(24))
@@ -512,6 +525,7 @@ class MainActivity : AppCompatActivity() {
         val body = android.widget.FrameLayout(this)
         body.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
         body.addView(headerRow, android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.TOP))
+        body.addView(downloadHeader, android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.TOP))
         screen.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         // Pinned title bar: transparent over the backdrop, opaque page colour once the backdrop slid underneath it.
         fun updateTitleBar(y: Int) {
@@ -523,9 +537,13 @@ class MainActivity : AppCompatActivity() {
             headerTitle.setTextColor(if (onPage) palette.ink else Color.WHITE)
             statusButton.drawing.onPage = onPage
             taglineRow.alpha = (1f - y.toFloat() / dp(36)).coerceIn(0f, 1f)
+            val naturalTop = downloadSpace.top - y
+            downloadHeader.translationY = maxOf(headerRow.bottom, naturalTop).toFloat()
+            downloadHeader.setBackgroundColor(if (y > 0 && naturalTop <= headerRow.bottom) 0xFF20142F.toInt() else Color.TRANSPARENT)
         }
         scroll.setOnScrollChangeListener { _, _, y, _, _ -> updateTitleBar(y) }
         header.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTitleBar(scroll.scrollY) }
+        headerRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTitleBar(scroll.scrollY) }
 
         val overview = mutableListOf<android.view.View>()
         val historyViews = mutableListOf<android.view.View>()
@@ -1365,7 +1383,16 @@ class MainActivity : AppCompatActivity() {
     ) {
         // #803/8: every new logical download gets a generation; a delayed retry of an older one is dropped
         val gen = if (attempt == 1) ++downloadGeneration else downloadGeneration
+        fun updateHeader(p: HistorySyncProgress, begin: Boolean = false) = runOnUiThread {
+            if (destroyed || gen != downloadGeneration) return@runOnUiThread
+            if (begin) { headerDownloadGeneration = gen; headerDownloadAttempt = attempt }
+            if (headerDownloadGeneration != gen || headerDownloadAttempt != attempt) return@runOnUiThread
+            headerDownloadStatus?.show(p)
+            if (!p.isRunning) headerDownloadGeneration = null
+        }
+        updateHeader(HistorySyncProgress(HistorySyncStage.CONNECTING), begin = true)
         pauseRecordingForSync(recordingPaused, onBusy = {
+            updateHeader(HistorySyncProgress(HistorySyncStage.FAILED))
             onResult("CIRQA historical sync: terminal=failed,reason=recording-busy")
         }) { paused ->
         val probe = CirqaMlHandshakeProbe(this, adapter)
@@ -1376,7 +1403,11 @@ class MainActivity : AppCompatActivity() {
             BandActivityStore.recordCode(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), code, System.currentTimeMillis())
             runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand(); connectionIndicatorRefresh?.invoke() } }
         }
-        probe.startHistoricalDownload(userConfirmed = true, progress = progress, endActivity = endActivity) { message ->
+        probe.startHistoricalDownload(userConfirmed = true, progress = { p ->
+            progress(p)
+            // Terminal attempts may be retried; only the logical run's terminal callback clears the header.
+            if (p.isRunning) updateHeader(p)
+        }, endActivity = endActivity) { message ->
             // #791 (S10 29.11.): the probe also reports progress ("ML-Test: Verbinde …", 5024 host data) through this
             // callback; treating those as the end restarted the recording 2 s into the download -> "Bluetooth belegt".
             if (HistorySyncRetryPolicy.isProgressMessage(message)) return@startHistoricalDownload
@@ -1390,7 +1421,10 @@ class MainActivity : AppCompatActivity() {
             if (paused && !keepPaused) runOnUiThread { restartRecordingAfterSync() }
             if (delay != null) {
                 // the waiting report is shown meanwhile, so a busy band does not look like a hang
-                if (delay > HistorySyncRetryPolicy.DELAY_MS) onResult(message)
+                if (delay > HistorySyncRetryPolicy.DELAY_MS) {
+                    updateHeader(HistorySyncProgress.fromReport(message))
+                    onResult(message)
+                }
                 // #803/7: once stop or save went out, a repeat only fetches files – it never sends end commands again,
                 // because by then a new activity could be running on the band.
                 val retryEnd = endActivity && message.contains("activityEnd=requested")
@@ -1408,6 +1442,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }, delay)
             } else {
+                updateHeader(HistorySyncProgress.fromReport(message))
                 onResult(message)
             }
         }
@@ -1876,6 +1911,9 @@ class MainActivity : AppCompatActivity() {
         dashboardRefresh = null
         connectionIndicatorRefresh = null
         destroyed = true
+        headerDownloadStatus?.show(HistorySyncProgress.IDLE)
+        headerDownloadStatus = null
+        headerDownloadGeneration = null
         handler.removeCallbacksAndMessages(null)
         stopScan()
         // End a running download through its regular terminal path: report "incomplete", release the partial file,

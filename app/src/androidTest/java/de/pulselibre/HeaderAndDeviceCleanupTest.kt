@@ -34,6 +34,40 @@ class HeaderAndDeviceCleanupTest {
         }
     }
 
+    @Test fun historicalDownloadHeaderKeepsSpaceAndFollowsLogicalProgress() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val root = activity.findViewById<View>(android.R.id.content)
+                val status = root.findViewWithTag<HistoryDownloadHeaderView>("header_history_download")
+                val space = root.findViewWithTag<View>("header_history_download_space")
+                assertNotNull(status)
+                assertNotNull(space)
+                status.show(HistorySyncProgress.IDLE)
+                val reservedHeight = space.height
+                assertTrue(reservedHeight > 0)
+                assertEquals(View.INVISIBLE, status.visibility)
+                for (stage in HistorySyncProgress.RUNNING) {
+                    status.show(HistorySyncProgress(stage))
+                    assertEquals(View.VISIBLE, status.visibility)
+                    assertTrue(status.running)
+                    assertEquals(activity.getString(R.string.main_history_header_running), status.contentDescription.toString())
+                    assertEquals(reservedHeight, space.height)
+                }
+                for (stage in listOf(HistorySyncStage.FINISHED, HistorySyncStage.FINISHED_INCOMPLETE, HistorySyncStage.INTERRUPTED, HistorySyncStage.FAILED)) {
+                    status.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
+                    status.show(HistorySyncProgress(stage))
+                    assertEquals(View.INVISIBLE, status.visibility)
+                    assertFalse(status.running)
+                    assertEquals(reservedHeight, space.height)
+                }
+                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeResource(activity.resources, R.drawable.header_eiger_moench_jungfrau, options)
+                assertEquals(2173, options.outWidth)
+                assertEquals(724, options.outHeight)
+            }
+        }
+    }
+
     @Test fun systemBarIconsFollowTheTheme() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
