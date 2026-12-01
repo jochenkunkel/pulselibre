@@ -39,7 +39,6 @@ class MainActivity : AppCompatActivity() {
     private var historyRefresh: (() -> Unit)? = null
     private var refreshDailyFreshness: (() -> Unit)? = null
     private var refreshBandActivity: (() -> Unit)? = null
-    private var refreshPositionTrack: (() -> Unit)? = null
     private var activitiesRefresh: (() -> Unit)? = null
     private var logoRef: PulseLogoView? = null
     private var lastBandActivityRunning = false
@@ -51,11 +50,6 @@ class MainActivity : AppCompatActivity() {
     /** #803/9: a short retry holds the recording paused; if the screen dies before it runs, the recording restarts. */
     private var pausedRetryPending = false
     private var activitiesRelease: (() -> Unit)? = null
-    private var positionTrackTick = 0
-    private var exportTrackId: Long? = null
-    private val exportTrack = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/geo+json")
-    ) { uri -> uri?.let { writeTrackExport(it) } }
     private var deviceOverviewRef: DeviceOverviewView? = null
     /** Re-reads the profile into the overview card; also needed after saving via the header settings button. */
     private var refreshBodyCardRef: (() -> Unit)? = null
@@ -114,7 +108,6 @@ class MainActivity : AppCompatActivity() {
             if (!dashboardPolling || destroyed) return
             connectionIndicatorRefresh?.invoke()
             recorderRefresh?.invoke()
-            if (positionTrackTick++ % 5 == 0) refreshPositionTrack?.invoke()
             if ((dashboardVisible || historyVisible) && !pollInFlight) {
                 pollInFlight = true
                 dashboardWorker.execute {
@@ -234,7 +227,7 @@ class MainActivity : AppCompatActivity() {
         activityInForeground = true
         startDashboardPolling()
         connectionIndicatorRefresh?.invoke()
-        syncPositionTrackWithBand(); refreshPositionTrack?.invoke(); maybeAskBackgroundLocation()
+        syncPositionTrackWithBand(); maybeAskBackgroundLocation()
         if (::adapter.isInitialized && ::status.isInitialized && !adapter.isEnabled) {
             status.text = getString(R.string.main_bt_off)
         }
@@ -1110,8 +1103,6 @@ class MainActivity : AppCompatActivity() {
         recorderRow.addView(playButton, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
         recorderRow.addView(stopButton, LinearLayout.LayoutParams(0, -2, 1f))
         deviceView(recorderRow, 12)
-        beginDeviceGroup("position", getString(R.string.pos_heading), false)
-        addPositionTrackSection(::deviceView, ::text, ::actionButton)
         // #792: the former main tab "Daten" (export, backup, restore, reset) lives here now
         beginDeviceGroup("data", getString(R.string.dev_group_data), false)
         deviceView(text(getString(R.string.dev_group_data_info), 13f, muted), 4)
@@ -1180,7 +1171,6 @@ class MainActivity : AppCompatActivity() {
                 historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
             }
             if (index == 2) recorderRefresh?.invoke()
-            refreshPositionTrack?.invoke()
             if (index == 2) refreshUnknownFields()
             if (index == 2) maybeProbeDeviceMetadata()
             connectionIndicatorRefresh?.invoke()
@@ -1429,68 +1419,6 @@ class MainActivity : AppCompatActivity() {
      * stopped, the download runs once the session is free, and the caller starts it again afterwards; [block] learns
      * whether the recording was paused.
      */
-    /** #788: position track of the activity running on the band (own location service, export as GeoJSON). */
-    /** One GeoJSON per band activity: pick the activity by its start/end time (#788; #812 also from "Daten, Sicherung und Export"). */
-    private fun pickTrackForExport() {
-            // one GeoJSON per band activity: pick the activity by its start/end time
-            val tracks = try {
-                de.pulselibre.positiontracking.PositionTrackStore(this).use { st ->
-                    st.sessions().filter { it.endMs != null }.map { it to st.pointCount(it.id) }
-                }
-            } catch (_: Exception) { emptyList() }
-            if (tracks.isEmpty()) {
-                android.widget.Toast.makeText(this, getString(R.string.pos_export_none), android.widget.Toast.LENGTH_SHORT).show()
-            } else {
-                val zone = java.time.ZoneId.systemDefault()
-                val day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
-                val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
-                val labels = tracks.map { (t, n) ->
-                    getString(R.string.pos_track_item, day.format(java.time.Instant.ofEpochMilli(t.startMs)),
-                        time.format(java.time.Instant.ofEpochMilli(t.endMs ?: t.startMs)), n)
-                }.toTypedArray()
-                androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle(R.string.pos_export)
-                    .setItems(labels) { _, which ->
-                        val t = tracks[which].first
-                        exportTrackId = t.id
-                        exportTrack.launch("pulselibre_spur_" + java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm")
-                            .withZone(zone).format(java.time.Instant.ofEpochMilli(t.startMs)) + ".geojson")
-                    }
-                    .setNegativeButton(R.string.action_cancel, null)
-                    .show()
-            }
-    }
-
-    private fun addPositionTrackSection(
-        deviceView: (android.view.View, Int) -> Unit,
-        label: (String, Float, Int, Boolean) -> TextView,
-        actionButton: (String, Boolean, PlIcon?, () -> Unit) -> android.view.View
-    ) {
-        val palette = AppPalette.of(this)
-        val heading = label(getString(R.string.pos_heading), 17f, palette.ink, true)
-        // #792: the group header carries the title; the label stays only for visibility bookkeeping
-        val state = label("", 13f, palette.ink, true)
-        deviceView(state, 4)
-        val export = actionButton(getString(R.string.pos_export), false, null) { pickTrackForExport() }
-        deviceView(export, 12)
-        refreshPositionTrack = {
-            val enabled = de.pulselibre.positiontracking.PositionTracking.isEnabled(this)
-            val active = de.pulselibre.positiontracking.PositionTracking.liveSession(this)
-            // only on the device tab: the periodic refresh must not show it on other tabs (#792)
-            val v = if (enabled && selectedMainTab == 2) android.view.View.VISIBLE else android.view.View.GONE
-            heading.visibility = v; state.visibility = v; export.visibility = v
-            state.text = when {
-                active != null -> {
-                    val n = try { de.pulselibre.positiontracking.PositionTrackStore(this).use { it.pointCount(active) } } catch (_: Exception) { 0 }
-                    getString(R.string.pos_state_on, n)
-                }
-                !hasLocationPermission() -> getString(R.string.pos_permission_denied)
-                else -> getString(R.string.pos_state_off)
-            }
-        }
-        refreshPositionTrack?.invoke()
-    }
-
     /** #788: follow the band – track while it reports an unfinished activity, stop once it is saved or gone. */
     private fun syncPositionTrackWithBand() {
         if (!de.pulselibre.positiontracking.PositionTracking.isEnabled(this)) { stopPositionTrack(); return }
@@ -1549,7 +1477,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             android.widget.Toast.makeText(this, getString(R.string.pos_start_failed), android.widget.Toast.LENGTH_LONG).show()
         }
-        handler.postDelayed({ refreshPositionTrack?.invoke() }, 1000L)
     }
 
     private fun stopPositionTrack() {
@@ -1558,48 +1485,6 @@ class MainActivity : AppCompatActivity() {
             startService(Intent(this, de.pulselibre.positiontracking.PositionTrackingService::class.java)
                 .setAction(de.pulselibre.positiontracking.PositionTrackingService.ACTION_STOP))
         } catch (_: Exception) {}
-        handler.postDelayed({ refreshPositionTrack?.invoke() }, 1000L)
-    }
-
-    /** Heart rate and SpO₂ (live and band) during the track; read-only, an unreadable store just exports without them. */
-    private fun trackHealth(session: de.pulselibre.positiontracking.PositionSession): Map<String, List<Pair<Long, Double>>> = try {
-        CirqaDatabase(this).use { db ->
-            val unified = UnifiedMeasurements(db.writableDatabase)
-            unified.refresh()
-            val from = session.startMs - 60_000L
-            val to = (session.endMs ?: System.currentTimeMillis()) + 60_000L
-            val metrics = setOf("bpm", "heart_rate", "spo2_percent", "spo2")
-            // #788: the band values of a just-finished activity are in the stored observations before the derived
-            // table has them (S10 walk 28.11.2026: 5475 pulse values stored, none in the export) – read both.
-            val rows = (unified.seriesRows(metrics, from, to) + try {
-                val out = ArrayList<Triple<String, Long, Double>>()
-                db.readableDatabase.rawQuery(
-                    "SELECT metric, measured_at_ms, value FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms >= ? AND measured_at_ms < ?",
-                    arrayOf(from.toString(), to.toString())
-                ).use { c -> while (c.moveToNext()) out.add(Triple(c.getString(0), c.getLong(1), c.getDouble(2))) }
-                out
-            } catch (_: Exception) { emptyList() }).distinctBy { Triple(if (it.first.startsWith("spo2")) "s" else "h", it.second, it.third) }
-            mapOf(
-                "heartRateBpm" to rows.filter { it.first == "bpm" || it.first == "heart_rate" }.filter { it.third in 1.0..240.0 }.map { it.second to it.third },
-                "spo2Percent" to rows.filter { it.first == "spo2_percent" || it.first == "spo2" }.filter { it.third in 50.0..100.0 }.map { it.second to it.third }
-            ).mapValues { (_, v) -> v.sortedBy { it.first } }.filterValues { it.isNotEmpty() }
-        }
-    } catch (_: Exception) { emptyMap() }
-
-    private fun writeTrackExport(uri: android.net.Uri) {
-        val id = exportTrackId ?: return
-        Thread {
-            val ok = try {
-                val (session, points) = de.pulselibre.positiontracking.PositionTrackStore(this).use { store ->
-                    store.sessions().first { it.id == id } to store.points(id)
-                }
-                val json = de.pulselibre.positiontracking.PositionGeoJson.export(session, points, trackHealth(session))
-                contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) } != null
-            } catch (_: Exception) { false }
-            runOnUiThread {
-                android.widget.Toast.makeText(this, getString(if (ok) R.string.pos_export_done else R.string.pos_export_failed), android.widget.Toast.LENGTH_LONG).show()
-            }
-        }.start()
     }
 
     private fun pauseRecordingForSync(alreadyPaused: Boolean, onBusy: () -> Unit, block: (paused: Boolean) -> Unit) {
@@ -1761,7 +1646,6 @@ class MainActivity : AppCompatActivity() {
             val any = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
             if (any) { syncPositionTrackWithBand(); maybeAskBackgroundLocation() }
             else if (!any) android.widget.Toast.makeText(this, getString(R.string.pos_permission_denied), android.widget.Toast.LENGTH_LONG).show()
-            refreshPositionTrack?.invoke()
         }
         if (requestCode == 14 && grantResults.none { it == PackageManager.PERMISSION_GRANTED } &&
             !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
