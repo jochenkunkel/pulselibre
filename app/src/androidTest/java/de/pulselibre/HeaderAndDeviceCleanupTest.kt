@@ -81,6 +81,26 @@ class HeaderAndDeviceCleanupTest {
         }
     }
 
+    @Test fun positionTrackIsOnlyInDataAndExport() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val root = activity.findViewById<View>(android.R.id.content)
+                assertTrue(root.findViewWithTag<View>("navigation_item_Gerät").performClick())
+                assertNull(root.findViewWithTag<View>("device_group_position"))
+                assertNotNull(root.findViewWithTag<View>("device_group_data"))
+            }
+        }
+        ActivityScenario.launch(ExportActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val root = activity.findViewById<View>(android.R.id.content)
+                assertEquals(1, all(root).count { it.tag == "position_track_export_panel" })
+                val export = root.findViewWithTag<View>("data_track_export")
+                assertNotNull(export)
+                assertTrue(export.isClickable && export.isFocusable)
+            }
+        }
+    }
+
     @Test fun testLaboratoryOpensByHiddenGestureAndHasTalkBackAction() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
