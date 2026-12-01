@@ -158,7 +158,8 @@ internal object FitSelectiveRetention {
         try {
             ObservationRollups.ensureSchema(db)
             FitRetentionLedger.ensureSchema(db)
-            // Preserve all individual readings on days intersecting an existing band activity.
+            // Preserve all individual readings in any day intersecting an existing band activity.
+            // Compaction certificates cover complete series-days, so partial-day deletion is unsafe.
             val activityOverlap = db.rawQuery("""SELECT 1 FROM observations
                 WHERE metric='activity_duration' AND measured_at_ms<?
                 AND (value<=0 OR unit!='s' OR measured_at_ms + value * 1000 >= ?) LIMIT 1""",
