@@ -1189,7 +1189,14 @@ class CirqaDatabase(private val contextRef: Context) :
             "SELECT sample_id FROM fit_generation_observations WHERE generation_id=?", arrayOf(generation)).use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(0)) }
         } else emptySet()
-        val kept = if (legacyCutoff <= 0) observations else observations.filterNot {
+        val replayEntries = FitRetentionLedger.replayEntries(writableDatabase,generation)
+        val unthinned = if (replayEntries.isEmpty()) observations else observations.filterNot { o ->
+            val measured = o.timestampEpochMillis ?: return@filterNot false
+            FitRetentionLedger.suppressReplay(replayEntries,StoredFitGenerationObservation(generation,
+                o.idempotencyKey,deviceKey,o.metric.name.lowercase(),measured,o.value,o.unit,null,o.recordOrdinal,
+                o.globalMessageNumber,o.fieldNumber,o.quality.name,o.timestampOrigin.name))
+        }
+        val kept = if (legacyCutoff <= 0) unthinned else unthinned.filterNot {
             val beforeCutoff = it.metric.name.lowercase() in ObservationRollups.KINDS &&
                 (it.timestampEpochMillis ?: Long.MAX_VALUE) < legacyCutoff
             // Same immutable generation: reproduce only its already-thinned

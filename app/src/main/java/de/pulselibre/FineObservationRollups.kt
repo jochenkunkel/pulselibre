@@ -21,6 +21,7 @@ object FineObservationRollups {
     private const val VERSION = 1
 
     fun ensureSchema(db: SQLiteDatabase, live: Boolean = false) {
+        if (!live) FitRetentionLedger.ensureSchema(db)
         val TABLE = if (live) LIVE_TABLE else FineObservationRollups.TABLE
         db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
             device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
@@ -191,6 +192,7 @@ object FineObservationRollups {
                 val candidates = read(db, maxOf(0, rawCutoff), maxOf(0, until), tier, live)
                 for (bucket in candidates) {
                     if (bucket.endMs > until) continue
+                    if (!live && FitRetentionLedger.frozen(db,bucket.deviceId,bucket.metric,bucket.unit,bucket.startMs,bucket.endMs)) continue
                     // HRV is derived from RR windows rather than raw gauge rows; preserve it
                     // until its window provenance can be verified independently.
                     if (live && bucket.metric !in LiveRollups.KINDS) continue
@@ -296,6 +298,7 @@ object FineObservationRollups {
                             Instant.ofEpochMilli(minOf(toMs, completeBeforeMs)))) {
                         if (bucket.start.toEpochMilli() < firstCompleteStart ||
                             bucket.end.toEpochMilli() > completeEnd) continue
+                        if (!live && FitRetentionLedger.frozen(db,key.first,key.second,key.third,bucket.start.toEpochMilli(),bucket.end.toEpochMilli())) continue
                         // A replay can see only a subset of original raw
                         // observations after legacy thinning or a partial
                         // restore. Never replace a richer persisted bucket

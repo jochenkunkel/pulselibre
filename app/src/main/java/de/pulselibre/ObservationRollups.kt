@@ -73,6 +73,7 @@ object ObservationRollups {
         }.sortedBy { it.startMs }
 
     fun ensureSchema(db: SQLiteDatabase) {
+        FitRetentionLedger.ensureSchema(db)
         db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
             device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
             tier_hours INTEGER NOT NULL CHECK(tier_hours IN (1, 3, 24)),
@@ -109,6 +110,7 @@ object ObservationRollups {
     /** Removes rollups, thinning times and the cutoff (database reset, restore of a backup without them). */
     fun clearAll(db: SQLiteDatabase) {
         AggregationMaintenance.resetCheckpoint(db)
+        FitRetentionLedger.clear(db)
         LiveRollups.clearAll(db) // #810 L3: live rollups and their cutoff belong to the same restore/reset state
         FineObservationRollups.ensureSchema(db)
         db.execSQL("DELETE FROM ${FineObservationRollups.TABLE}")
@@ -178,7 +180,7 @@ object ObservationRollups {
     }
 
     /** New count and digest over what the generation still holds (observations + any kept raw fields). */
-    private fun rehashGeneration(db: SQLiteDatabase, generationId: String) {
+    internal fun rehashGeneration(db: SQLiteDatabase, generationId: String) {
         val rows = db.rawQuery("""SELECT generation_id, sample_id, device_id, metric, measured_at_ms, value, unit, received_at_ms,
                 record_ordinal, global_message_number, field_number, quality, timestamp_origin
                 FROM fit_generation_observations WHERE generation_id = ?""", arrayOf(generationId)).use { c ->
@@ -274,6 +276,7 @@ object ObservationRollups {
     }
 
     internal fun mayReplace(db: SQLiteDatabase, table: String, r: Rollup): Boolean =
+        (table != TABLE || !FitRetentionLedger.frozen(db,r.deviceId,r.metric,r.unit,r.startMs,r.endMs)) &&
         db.rawQuery("""SELECT 1 FROM $table WHERE device_id=? AND metric=? AND unit=? AND tier_hours=?
             AND bucket_start_ms<? AND bucket_end_ms>?
             AND (bucket_start_ms!=? OR bucket_end_ms!=? OR value_count>?) LIMIT 1""",
@@ -301,6 +304,7 @@ object ObservationRollups {
                         c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) }
                 }
                 for (r in rows) {
+                    if (!live && FitRetentionLedger.frozen(db,r.deviceId,r.metric,r.unit,r.startMs,r.endMs)) continue
                     if (live && r.metric !in LiveRollups.KINDS) continue
                     val values = db.rawQuery("""SELECT measured_at_ms,value,sample_id FROM $source WHERE device_id=? AND metric=?
                         AND unit=? AND measured_at_ms>=? AND measured_at_ms<?$origin ORDER BY measured_at_ms,sample_id""",
@@ -325,16 +329,20 @@ object ObservationRollups {
      * tier, without overlap (1 h where kept, else 3 h, else the day). Only before the raw cutoff; newer data comes raw.
      */
     fun forDisplay(db: SQLiteDatabase, startMs: Long, endMs: Long): List<Rollup> {
-        val cutoff = rawCutoff(db)
-        val until = minOf(endMs, cutoff)
-        if (until <= startMs) return emptyList()
         ensureSchema(db)
+        val cutoff = rawCutoff(db)
+        val hasSelective = FitRetentionLedger.hasEntries(db)
+        val until = if (hasSelective) endMs else minOf(endMs,cutoff)
+        if (until <= startMs) return emptyList()
         val rows = db.rawQuery("""SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms, value_count, value_sum,
                 value_min, value_max, first_ms, last_ms, last_value FROM $TABLE WHERE bucket_end_ms > ? AND bucket_start_ms < ?
                 ORDER BY tier_hours, bucket_start_ms""", arrayOf(startMs.toString(), until.toString())).use { c ->
             buildList { while (c.moveToNext()) add(Rollup(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4), c.getLong(5),
                 c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) } }
-        return selectDisplay(rows + FineObservationRollups.displayRows(db, startMs, until), startMs, until, cutoff)
+        val available = (rows + FineObservationRollups.displayRows(db, startMs, until)).filter { r ->
+            r.endMs <= cutoff || (hasSelective && FitRetentionLedger.covered(db,r.deviceId,r.metric,r.unit,r.startMs,r.endMs))
+        }
+        return selectDisplay(available, startMs, until, Long.MAX_VALUE)
     }
 
     /** Refine a coarse bucket only if a finer non-overlapping partition proves the same coverage. */
@@ -419,9 +427,11 @@ object RollupBackup {
     /** #810 L3: live rollups and the live cutoff – exported only once live readings were thinned. */
     data class LiveBucket(val r: ObservationRollups.Rollup, val computedAtMs: Long, val version: Int) : Line
     data class LiveCutoff(val ms: Long) : Line
+    internal data class Tombstone(val entry: FitRetentionLedger.Entry) : Line
 
     fun export(db: SQLiteDatabase, emit: (String) -> Unit) {
         ObservationRollups.ensureSchema(db)
+        FitRetentionLedger.entries(db).forEach { emit(it.json().toString()) }
         db.rawQuery("""SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms, value_count, value_sum, value_min, value_max,
                        first_ms, last_ms, last_value, aggregation_version, computed_at_ms FROM ${ObservationRollups.TABLE}
                        ORDER BY tier_hours, bucket_start_ms, device_id, metric, unit""", null).use { c ->
@@ -492,11 +502,19 @@ object RollupBackup {
                 o.getLong("before").also { require(it >= 0) { "Ungültige Verdichtungszeit im Backup" } })
             "c" -> Cutoff(o.getLong("ms").also { require(it >= 0) { "Ungültige Verdichtungsgrenze im Backup" } })
             "lc" -> LiveCutoff(o.getLong("ms").also { require(it >= 0) { "Ungültige Verdichtungsgrenze im Backup" } })
+            "t" -> Tombstone(FitRetentionLedger.parse(o))
             else -> throw IllegalArgumentException("Unbekannter Verdichtungseintrag im Backup")
         }
     }
 
     fun validateAll(lines: Sequence<String>): List<Line> = lines.map(::parse).toList().also { all ->
+        val tombstones = all.filterIsInstance<Tombstone>().map { it.entry }
+        require(tombstones.map { it.generation to it.sample }.toSet().size == tombstones.size) { "Duplicate compacted FIT identities" }
+        for ((key, entries) in tombstones.groupBy { listOf(it.device,it.metric,it.unit,it.start.toString(),it.end.toString()) }) {
+            val bucket = all.filterIsInstance<Bucket>().singleOrNull { it.r.tierHours==24 &&
+                listOf(it.r.deviceId,it.r.metric,it.r.unit,it.r.startMs.toString(),it.r.endMs.toString())==key }
+            require(bucket != null && bucket.r.count == entries.size.toLong()) { "Missing permanent compacted FIT coverage" }
+        }
         require(all.filterIsInstance<Bucket>().map { Triple(it.r.deviceId + "|" + it.r.metric + "|" + it.r.unit, it.r.tierHours, it.r.startMs) }.toSet().size ==
             all.count { it is Bucket }) { "Doppelte Zusammenfassung im Backup" }
         require(all.filterIsInstance<FineBucket>().map {
@@ -519,6 +537,7 @@ object RollupBackup {
     /** Replaces derived rows inside the caller's data replacement transaction. */
     internal fun replaceWithinTransaction(db: SQLiteDatabase, lines: Sequence<Line>) {
         AggregationMaintenance.resetCheckpoint(db)
+        FitRetentionLedger.clear(db)
         ObservationRollups.ensureSchema(db)
         FineObservationRollups.ensureSchema(db)
         db.execSQL("DELETE FROM ${FineObservationRollups.TABLE}")
@@ -536,6 +555,7 @@ object RollupBackup {
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""", arrayOf<Any>(
                     l.device,l.metric,l.unit,l.tier,l.start,l.end,l.count,l.sum,l.min,l.max,
                     l.last,l.lastValue,l.version))
+                is Tombstone -> FitRetentionLedger.insert(db,l.entry)
                 is Source -> db.execSQL("INSERT OR REPLACE INTO ${ObservationRollups.THINNING_TABLE}(source_sha256, before_ms) VALUES(?, ?)", arrayOf<Any>(l.sha, l.beforeMs))
                 is Cutoff -> db.execSQL("INSERT OR REPLACE INTO ${ObservationRollups.STATE_TABLE}(key, value) VALUES('raw_cutoff_ms', ?)", arrayOf<Any>(l.ms))
                 is LiveBucket -> db.execSQL("""INSERT OR REPLACE INTO ${LiveRollups.TABLE} (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
@@ -544,5 +564,6 @@ object RollupBackup {
                     l.r.endMs, l.r.count, l.r.sum, l.r.min, l.r.max, l.r.firstMs, l.r.lastMs, l.r.lastValue, l.version, l.computedAtMs))
                 is LiveCutoff -> LiveRollups.setCutoff(db, l.ms)
             }
+        FitRetentionLedger.verifyRestored(db)
     }
 }

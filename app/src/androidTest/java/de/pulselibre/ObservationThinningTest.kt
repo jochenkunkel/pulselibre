@@ -25,18 +25,48 @@ class ObservationThinningTest {
     // noon of a day 20 days ago: the hour of test data never crosses midnight (the CI once ran at 23:30 and got two days)
     private val old = java.time.Instant.ofEpochMilli(now - 20L * 86_400_000L).atZone(zone).toLocalDate().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
-    private fun commit(db: CirqaDatabase) = db.commitFitFile(
+    private fun commit(db: CirqaDatabase, metric: FitHistoricalObservations.Metric = FitHistoricalObservations.Metric.HEART_RATE) = db.commitFitFile(
         sourceSha256 = sha, fileBytes = 1_000, relativePath = "verified_fit/$sha.fit", validatedAtEpochMillis = old,
         decoderVersion = FitHistoricalObservations.DECODER_VERSION, profileVersion = FitHistoricalObservations.PROFILE_VERSION,
         observations = (0 until 60).map { i ->
             FitHistoricalObservations.Observation(
-                metric = FitHistoricalObservations.Metric.HEART_RATE, timestampEpochMillis = old + i * 60_000L,
-                value = 60.0 + i % 20, unit = "bpm", sourceFileSha256 = sha, recordOrdinal = i + 1, globalMessageNumber = 55,
+                metric = metric, timestampEpochMillis = old + i * 60_000L,
+                value = 60.0 + i % 20, unit = metric.unit, sourceFileSha256 = sha, recordOrdinal = i + 1, globalMessageNumber = 55,
                 fieldNumber = 27, quality = FitHistoricalObservations.Quality.PROFILE_VALID,
                 timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT, idempotencyKey = "thin-$i", duplicateFingerprint = "thin-fp-$i")
         }, deviceMetadata = emptyList(), reviewCandidates = emptyList())
 
     private fun SQLiteDatabase.count(sql: String) = rawQuery(sql, null).use { it.moveToFirst(); it.getLong(0) }
+
+    @Test fun selectiveMonitoringCompactionKeepsProvenanceAndReplayProtection() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "selective-fit-").toFile()
+        val context = isolated(base, root)
+        try {
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied();commit(db,FitHistoricalObservations.Metric.MONITORING_CYCLES)
+                val w=db.writableDatabase
+                ObservationRollups.update(w,zone,now)
+                val start=ObservationRollups.bucketStart(old,24,zone)
+                val end=ObservationRollups.bucketEnd(start,24,zone)
+                val device=w.rawQuery("SELECT device_id FROM observations LIMIT 1",null).use { it.moveToFirst();it.getString(0) }
+                val series=FitSelectiveRetention.Series(device,"monitoring_cycles","cycles")
+                val settings=AggregationPreferences.Settings(3,de.pulselibre.datenaggregation.AggregationPolicy.defaults())
+                assertEquals(0,FitSelectiveRetention.compactDay(w,series,start,end,now,zone,settings,false).deleted)
+                assertEquals(60,FitSelectiveRetention.compactDay(w,series,start,end,now,zone,settings,true).deleted)
+                assertEquals(0L,w.count("SELECT COUNT(*) FROM observations"))
+                assertEquals(60,FitRetentionLedger.entries(w).size)
+                assertEquals(0L,ObservationRollups.rawCutoff(w))
+                commit(db,FitHistoricalObservations.Metric.MONITORING_CYCLES)
+                assertEquals(0L,w.count("SELECT COUNT(*) FROM observations"))
+                assertEquals(60L,ObservationRollups.forDisplay(w,start,end).sumOf { it.count })
+                val lines=mutableListOf<String>()
+                RollupBackup.export(w,lines::add)
+                RollupBackup.restore(w,RollupBackup.validateAll(lines.asSequence()))
+                assertEquals(60,FitRetentionLedger.entries(w).size)
+            }
+        } finally { root.deleteRecursively() }
+    }
 
     @Test fun delayedSourceBeforeLegacyGlobalCutoffIsNotDiscarded() {
         val base = ApplicationProvider.getApplicationContext<Context>()
