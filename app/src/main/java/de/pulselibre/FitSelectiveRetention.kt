@@ -10,8 +10,8 @@ import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONObject
 
-/** Narrow initial contract: ordinary monitoring counters/resting pulse only.
- * Activity pulse, oxygen, speed, distance, sleep and unknown owners are never candidates.
+/** Narrow initial contract: the two dedicated FIT resting-pulse summary metrics only.
+ * Activity pulse, oxygen, speed, distance, counters, sleep and unknown owners are never candidates.
  * No global cutoff is advanced. Caller must hold the restore-aware writer lease. */
 internal object FitSelectiveRetention {
     val METRICS = setOf("resting_heart_rate", "current_day_resting_heart_rate")
@@ -92,8 +92,8 @@ internal object FitSelectiveRetention {
         return result
     }
 
-    /** Explicitly authorized single series-day transaction. No production scheduler calls this
-     * until its backup/replay/consumer contract has passed the integration release gate. */
+    /** Atomic single series-day compaction. Production callers must hold the restore-aware
+     * writer lease; the proof and replay ledger must pass before any raw row is removed. */
     fun compactDay(db: SQLiteDatabase, series: Series, start: Long, end: Long, now: Long, zone: ZoneId,
                    settings: AggregationPreferences.Settings, authorized: Boolean): Outcome {
         if (!authorized || settings.rawDays == 0 || series.metric !in METRICS) return Outcome(0,"protected or unauthorized")

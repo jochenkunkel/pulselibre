@@ -13,9 +13,9 @@ remain in `app` adapters.
    batch commits. The worker refreshes recent fine buckets, advances one
    resumable historical day at a time, and recomputes enabled coarse tiers.
 2. Selective raw retention examines a bounded number of completed local days.
-   It currently accepts only FIT monitoring-series with complete immutable
-   source/generation/provenance joins. Activity-exclusive, sleep, unknown,
-   unproven, live, and unsupported metrics are retained.
+   It currently accepts only the dedicated FIT resting-pulse summaries with
+   complete immutable source/generation/provenance joins. Activity-exclusive,
+   sleep, unknown, unproven, live, and unsupported metrics are retained.
 3. Before deleting, the adapter proves that all source rows are uniquely
    accounted for and that every enabled, still-retained tier matches the
    exact source statistics. A permanent daily bucket and an independent
