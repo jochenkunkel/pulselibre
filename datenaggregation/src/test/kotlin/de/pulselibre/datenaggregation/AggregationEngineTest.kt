@@ -76,6 +76,18 @@ class AggregationEngineTest {
         assertEquals(Instant.parse("2026-03-29T01:00:00Z"), b.second)
     }
 
+    @Test fun threeHourBucketContainsBothRepeatedAutumnHours() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val first = Instant.parse("2026-10-25T00:15:00Z") // 02:15 CEST
+        val second = Instant.parse("2026-10-25T01:15:00Z") // 02:15 CET
+        val a = AggregationEngine.bounds(first, Resolution.THREE_HOURS, zone)
+        val b = AggregationEngine.bounds(second, Resolution.THREE_HOURS, zone)
+        assertEquals(a, b)
+        assertTrue(!first.isBefore(a.first) && first.isBefore(a.second))
+        assertTrue(!second.isBefore(b.first) && second.isBefore(b.second))
+        assertEquals(4L, Duration.between(a.first, a.second).toHours())
+    }
+
     @Test fun threeHourBucketTracksFallBackWallClock() {
         val zone = ZoneId.of("Europe/Berlin")
         val b = AggregationEngine.bounds(Instant.parse("2026-10-24T22:30:00Z"),
