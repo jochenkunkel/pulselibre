@@ -298,15 +298,26 @@ object ObservationRollups {
         db.rawQuery("""SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms, value_count, value_sum, value_min, value_max, last_value, last_ms
                        FROM $TABLE WHERE bucket_start_ms >= ? AND bucket_end_ms <= ?""", arrayOf(from.toString(), toMs.toString())).use { c ->
             while (c.moveToNext()) {
+                // A zero-row aggregate comparison must never pass through
+                // SQLite's NULL-to-zero cursor coercion. Without raw samples
+                // there is no evidence that a bucket is safe to thin.
                 val raw = db.rawQuery("""SELECT COUNT(*), TOTAL(value), MIN(value), MAX(value),
                         (SELECT value FROM observations WHERE device_id=?1 AND metric=?2 AND unit=?3 AND measured_at_ms>=?4 AND measured_at_ms<?5 ORDER BY measured_at_ms DESC, sample_id DESC LIMIT 1),
                         (SELECT MAX(measured_at_ms) FROM observations WHERE device_id=?1 AND metric=?2 AND unit=?3 AND measured_at_ms>=?4 AND measured_at_ms<?5)
                         FROM observations WHERE device_id=?1 AND metric=?2 AND unit=?3 AND measured_at_ms>=?4 AND measured_at_ms<?5""",
                     arrayOf(c.getString(0), c.getString(1), c.getString(2), c.getLong(4).toString(), c.getLong(5).toString())).use { r ->
-                    r.moveToFirst(); listOf(r.getLong(0).toDouble(), r.getDouble(1), r.getDouble(2), r.getDouble(3), r.getDouble(4), r.getLong(5).toDouble())
+                    r.moveToFirst()
+                    if (r.getLong(0) == 0L || r.isNull(2) || r.isNull(3) ||
+                        r.isNull(4) || r.isNull(5)) {
+                        emptyList()
+                    } else {
+                        listOf(r.getLong(0).toDouble(), r.getDouble(1),
+                            r.getDouble(2), r.getDouble(3), r.getDouble(4),
+                            r.getLong(5).toDouble())
+                    }
                 }
                 val sum = c.getDouble(7)
-                val ok = raw[0] == c.getLong(6).toDouble() && raw[2] == c.getDouble(8) && raw[3] == c.getDouble(9) && raw[4] == c.getDouble(10) && raw[5] == c.getLong(11).toDouble() &&
+                val ok = raw.isNotEmpty() && raw[0] == c.getLong(6).toDouble() && raw[2] == c.getDouble(8) && raw[3] == c.getDouble(9) && raw[4] == c.getDouble(10) && raw[5] == c.getLong(11).toDouble() &&
                     kotlin.math.abs(raw[1] - sum) <= 1e-6 * maxOf(1.0, kotlin.math.abs(sum))
                 if (!ok) bad += "${c.getString(1)}/${c.getInt(3)}h@${c.getLong(4)}"
             }
