@@ -39,6 +39,8 @@ class MainActivity : AppCompatActivity() {
     private var historyRefresh: (() -> Unit)? = null
     private var refreshDailyFreshness: (() -> Unit)? = null
     private var refreshBandActivity: (() -> Unit)? = null
+    /** A live end command stays guarded until the band reports a terminal/inactive state. */
+    private var endingBandActivity = false
     private var activitiesRefresh: (() -> Unit)? = null
     private var logoRef: PulseLogoView? = null
     private var lastBandActivityRunning = false
@@ -469,6 +471,8 @@ class MainActivity : AppCompatActivity() {
         statusButtonRef = statusButton
         connectionIndicatorRefresh = {
             refreshAvatarConnectionBorder()
+            // Band status can change independently of this screen (button, band, reconnect, or recorder).
+            refreshBandActivity?.invoke()
             val running = BandActivityStore.isActiveNow(this)
             // #791: an activity just ended -> one download 3 min later (the band releases the file only then)
             if (lastBandActivityRunning && !running) {
@@ -1009,6 +1013,12 @@ class MainActivity : AppCompatActivity() {
             tag = "band_activity_state"
         }
         val endActivityButton = actionButton(getString(R.string.band_activity_end_button), true, PlIcon.HISTORY) {
+            if (!ActivityEndButtonPolicy.isEnabled(
+                    activityRunning = BandActivityStore.isActiveNow(this@MainActivity),
+                    endInProgress = endingBandActivity,
+                    manualSync = manualHistoricalSyncActive,
+                    automaticSync = automaticHistoricalSyncActive
+                )) return@actionButton
             if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive) || manualHistoricalSyncActive) {
                 historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
                 return@actionButton
@@ -1027,12 +1037,16 @@ class MainActivity : AppCompatActivity() {
                         try {
                             startService(Intent(this@MainActivity, CirqaContinuousRecordingService::class.java)
                                 .setAction(CirqaContinuousRecordingService.ACTION_END_ACTIVITY))
+                            endingBandActivity = true
+                            refreshBandActivity?.invoke()
                             historicalSyncStatus.text = getString(R.string.band_activity_ending_live)
                             return@setPositiveButton
                         } catch (_: Exception) { /* fall back to the download path below */ }
                     }
                     if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) return@setPositiveButton
                     manualHistoricalSyncActive = true
+                    endingBandActivity = true
+                    refreshBandActivity?.invoke()
                     historicalSyncStatus.text = getString(R.string.band_activity_ending)
                     syncProgress.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
                     val prefs = getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE)
@@ -1042,8 +1056,11 @@ class MainActivity : AppCompatActivity() {
                     runHistoricalDownload(progress = { progress -> if (!destroyed) syncProgress.show(progress) }, endActivity = true) { message ->
                         runOnUiThread {
                             manualHistoricalSyncActive = false
+                            // Keep the live-command guard through retries after the end command was sent.
+                            if (!message.contains("activityEnd=requested")) endingBandActivity = false
                             recordHistoricalSyncResult(prefs, message)
                             if (!destroyed) {
+                                refreshBandActivity?.invoke()
                                 historicalSyncStatus.text = SyncReportSummary.display(Strings.of(this@MainActivity), SyncReportStore.forStorage(message))
                                 syncProgress.show(HistorySyncProgress.fromReport(message))
                                 historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
@@ -1067,8 +1084,20 @@ class MainActivity : AppCompatActivity() {
         deviceView(endActivityButton, 4)
         refreshBandActivity = {
             val active = BandActivityStore.isActiveNow(this)
+            if (!active) endingBandActivity = false
             bandActivityText.visibility = if (active) android.view.View.VISIBLE else android.view.View.GONE
-            endActivityButton.visibility = bandActivityText.visibility
+            // Unknown, absent, or stale state is conservatively disabled; keep the action visible for clarity.
+            endActivityButton.visibility = android.view.View.VISIBLE
+            val enabled = ActivityEndButtonPolicy.isEnabled(
+                activityRunning = active,
+                endInProgress = endingBandActivity,
+                manualSync = manualHistoricalSyncActive,
+                automaticSync = automaticHistoricalSyncActive
+            )
+            endActivityButton.isEnabled = enabled
+            endActivityButton.alpha = if (enabled) 1f else 0.48f
+            endActivityButton.setTextColor(if (enabled) Color.WHITE else muted)
+            endActivityButton.background = rounded(if (enabled) palette.primary else palette.card, 14)
         }
         refreshBandActivity?.invoke()
         cirqaCard = text("CIRQA Smart Band", 15f, ink, true).apply {
