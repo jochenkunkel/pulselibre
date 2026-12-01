@@ -68,4 +68,20 @@ class AggregationEngineTest {
         assertNotEquals(first.first, second.first)
     }
 
+    @Test fun threeHourBucketTracksSpringForwardWallClock() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val b = AggregationEngine.bounds(Instant.parse("2026-03-28T23:30:00Z"),
+            Resolution.THREE_HOURS, zone)
+        assertEquals(Instant.parse("2026-03-28T23:00:00Z"), b.first)
+        assertEquals(Instant.parse("2026-03-29T01:00:00Z"), b.second)
+    }
+
+    @Test fun threeHourBucketTracksFallBackWallClock() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val b = AggregationEngine.bounds(Instant.parse("2026-10-24T22:30:00Z"),
+            Resolution.THREE_HOURS, zone)
+        assertEquals(Instant.parse("2026-10-24T22:00:00Z"), b.first)
+        assertEquals(Instant.parse("2026-10-25T02:00:00Z"), b.second)
+    }
+
 }
