@@ -297,26 +297,45 @@ object ObservationRollups {
                 val until = nowMs - keep
                 val rows = db.rawQuery("""SELECT device_id,metric,unit,tier_hours,bucket_start_ms,bucket_end_ms,
                     value_count,value_sum,value_min,value_max,first_ms,last_ms,last_value FROM $target
-                    WHERE tier_hours=? AND bucket_start_ms>=? AND bucket_end_ms<=?""",
-                    arrayOf(tier.toString(), cutoff.toString(), until.toString())).use { c ->
+                    WHERE tier_hours=? AND bucket_start_ms>=0 AND bucket_end_ms<=?""",
+                    arrayOf(tier.toString(), until.toString())).use { c ->
                     buildList { while (c.moveToNext()) add(Rollup(c.getString(0), c.getString(1), c.getString(2),
                         c.getInt(3), c.getLong(4), c.getLong(5), c.getLong(6), c.getDouble(7), c.getDouble(8),
                         c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) }
                 }
                 for (r in rows) {
-                    if (!live && FitRetentionLedger.frozen(db,r.deviceId,r.metric,r.unit,r.startMs,r.endMs)) continue
                     if (live && r.metric !in LiveRollups.KINDS) continue
                     val values = db.rawQuery("""SELECT measured_at_ms,value,sample_id FROM $source WHERE device_id=? AND metric=?
                         AND unit=? AND measured_at_ms>=? AND measured_at_ms<?$origin ORDER BY measured_at_ms,sample_id""",
                         arrayOf(r.deviceId,r.metric,r.unit,r.startMs.toString(),r.endMs.toString())).use { c ->
                         buildList { while (c.moveToNext()) if (c.getDouble(1).isFinite()) add(Value(c.getLong(0),c.getDouble(1),c.getString(2))) }
                     }
-                    if (values.size.toLong() != r.count || values.isEmpty()) continue
-                    if (live && values.any { !LiveRollups.hasRawEvent(db, r.metric, r.unit, it.ms, it.value, it.sampleId) }) continue
-                    if (values.sumOf { it.value } != r.sum || values.minOf { it.value } != r.min || values.maxOf { it.value } != r.max ||
-                        values.first().ms != r.firstMs || values.last().ms != r.lastMs || values.last().value != r.lastValue) continue
-                    removed += db.delete(target, "device_id=? AND metric=? AND unit=? AND tier_hours=? AND bucket_start_ms=?",
-                        arrayOf(r.deviceId,r.metric,r.unit,tier.toString(),r.startMs.toString()))
+                    val rawVerified = values.size.toLong() == r.count && values.isNotEmpty() &&
+                        (!live || values.none { !LiveRollups.hasRawEvent(db, r.metric, r.unit, it.ms, it.value, it.sampleId) }) &&
+                        values.sumOf { it.value } == r.sum && values.minOf { it.value } == r.min && values.maxOf { it.value } == r.max &&
+                        values.first().ms == r.firstMs && values.last().ms == r.lastMs && values.last().value == r.lastValue
+                    if (rawVerified) {
+                        removed += db.delete(target, "device_id=? AND metric=? AND unit=? AND tier_hours=? AND bucket_start_ms=?",
+                            arrayOf(r.deviceId,r.metric,r.unit,tier.toString(),r.startMs.toString()))
+                        continue
+                    }
+                    val sourceCovered = if (live) r.endMs <= cutoff else r.endMs <= cutoff ||
+                        FitRetentionLedger.frozen(db,r.deviceId,r.metric,r.unit,r.startMs,r.endMs)
+                    if (!sourceCovered) continue
+                    val childTier = when (tier) {
+                        1 -> de.pulselibre.datenaggregation.Resolution.HOUR
+                        3 -> de.pulselibre.datenaggregation.Resolution.THREE_HOURS
+                        else -> continue // The permanent daily certificate is retained.
+                    }
+                    val replaceable = RollupRetentionProof.expiredChildrenCovered(
+                        db, r.deviceId, r.metric, r.unit, childTier,
+                        RollupRetentionProof.Bucket(r.startMs, r.endMs, r.count, r.sum,
+                            r.min, r.max, r.lastMs, r.lastValue), nowMs, settings.tiers, live
+                    )
+                    if (replaceable.isNotEmpty()) for (child in replaceable) {
+                        removed += db.delete(target, "device_id=? AND metric=? AND unit=? AND tier_hours=? AND bucket_start_ms=?",
+                            arrayOf(r.deviceId,r.metric,r.unit,tier.toString(),child.start.toString()))
+                    }
                 }
             }
             db.setTransactionSuccessful()

@@ -102,6 +102,16 @@ class ObservationThinningTest {
                 assertEquals(0L,w.count("SELECT COUNT(*) FROM observations"))
                 assertEquals(60,FitRetentionLedger.entries(w).size)
                 assertEquals(0L,ObservationRollups.rawCutoff(w))
+                val tiers = AggregationPreferences.read(context).tiers
+                assertTrue(FineObservationRollups.pruneExpired(w, now, tiers) > 0)
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE device_id='$device' AND metric='resting_heart_rate'"))
+                assertEquals(60L, w.count("SELECT value_count FROM ${ObservationRollups.TABLE} WHERE device_id='$device' AND metric='resting_heart_rate' AND tier_hours=24"))
+                // Once the one-hour retention expires, its exact three-hour parents
+                // still prove coverage; the permanent daily certificate remains.
+                val future = now + 40L * 86_400_000L
+                assertTrue(ObservationRollups.pruneExpired(w, future, AggregationPreferences.read(context)) > 0)
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE device_id='$device' AND metric='resting_heart_rate' AND tier_hours=1"))
+                assertEquals(1L, w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE device_id='$device' AND metric='resting_heart_rate' AND tier_hours=24"))
                 commit(db,FitHistoricalObservations.Metric.RESTING_HEART_RATE,"fixture_decoder_v2","fixture_profile_v2")
                 assertEquals(0L,w.count("SELECT COUNT(*) FROM observations"))
                 assertEquals(60L,ObservationRollups.forDisplay(w,start,end).sumOf { it.count })

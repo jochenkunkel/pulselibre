@@ -31,6 +31,11 @@ remain in `app` adapters.
 5. Scheduled startup and post-sync passes store local diagnostics: timestamps,
    deleted/checked/skipped FIT series-days, proof blockers and failure types.
    Exception messages and measurement values are not stored in this status.
+6. Expired fine and coarse aggregates can also be pruned after raw compaction,
+   but only as a complete child partition whose statistics exactly reproduce an
+   enabled, longer-lived parent tier. The daily FIT coverage certificate is
+   retained; absent parents, incomplete siblings, and expired parents block the
+   prune. Live HRV remains protected until its own provenance proof exists.
 
 ## Current limit
 

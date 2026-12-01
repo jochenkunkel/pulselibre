@@ -174,9 +174,8 @@ object FineObservationRollups {
         ensureSchema(db, live)
         val source = if (live) "unified_measurements" else "observations"
         val target = if (live) LIVE_TABLE else TABLE
-        // Only discard a derived cache when its complete raw statistics are
-        // still present. In particular do not prune the only surviving copy
-        // of a legacy-thinned or partially restored period.
+        // A fine bucket may be pruned from raw verification, or from a fully
+        // verified longer-lived parent tier after its raw source was compacted.
         val hasRawTable = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(source))
             .use { it.moveToFirst() }
         if (!hasRawTable) return 0
@@ -188,11 +187,9 @@ object FineObservationRollups {
                 if (!rule.enabled || tier !in setOf(Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES)) continue
                 val keep = rule.keepFor ?: continue
                 val until = nowMs - keep.toMillis()
-                if (until <= maxOf(0, rawCutoff)) continue
-                val candidates = read(db, maxOf(0, rawCutoff), maxOf(0, until), tier, live)
+                val candidates = read(db, 0, maxOf(0, until), tier, live)
                 for (bucket in candidates) {
                     if (bucket.endMs > until) continue
-                    if (!live && FitRetentionLedger.frozen(db,bucket.deviceId,bucket.metric,bucket.unit,bucket.startMs,bucket.endMs)) continue
                     // HRV is derived from RR windows rather than raw gauge rows; preserve it
                     // until its window provenance can be verified independently.
                     if (live && bucket.metric !in LiveRollups.KINDS) continue
@@ -210,14 +207,34 @@ object FineObservationRollups {
                                 add(Sample(Instant.ofEpochMilli(c.getLong(0)), value))
                             }
                         } } }
-                    if (!rawEventsPresent) continue
-                    if (samples.size.toLong() != bucket.count) continue
-                    val last = samples.maxWith(compareBy<Sample> { it.time }.thenBy { it.value })
-                    if (samples.sumOf { it.value } != bucket.sum || samples.minOf { it.value } != bucket.minimum ||
-                        samples.maxOf { it.value } != bucket.maximum || last.time.toEpochMilli() != bucket.lastMs ||
-                        last.value != bucket.lastValue) continue
-                    removed += db.delete(target, "device_id=? AND metric=? AND unit=? AND tier_minutes=? AND bucket_start_ms=?",
-                        arrayOf(bucket.deviceId, bucket.metric, bucket.unit, tier.minutes.toString(), bucket.startMs.toString()))
+                    val rawVerified = rawEventsPresent && samples.size.toLong() == bucket.count && samples.isNotEmpty() && run {
+                        val last = samples.maxWith(compareBy<Sample> { it.time }.thenBy { it.value })
+                        samples.sumOf { it.value } == bucket.sum && samples.minOf { it.value } == bucket.minimum &&
+                            samples.maxOf { it.value } == bucket.maximum && last.time.toEpochMilli() == bucket.lastMs &&
+                            last.value == bucket.lastValue
+                    }
+                    if (rawVerified) {
+                        removed += db.delete(target, "device_id=? AND metric=? AND unit=? AND tier_minutes=? AND bucket_start_ms=?",
+                            arrayOf(bucket.deviceId, bucket.metric, bucket.unit, tier.minutes.toString(), bucket.startMs.toString()))
+                        continue
+                    }
+
+                    // Raw rows were deliberately compacted only when a permanent
+                    // FIT certificate or the legacy verified cutoff says so.
+                    val sourceCovered = if (live) bucket.endMs <= rawCutoff else
+                        bucket.endMs <= rawCutoff || FitRetentionLedger.frozen(
+                            db, bucket.deviceId, bucket.metric, bucket.unit, bucket.startMs, bucket.endMs)
+                    if (!sourceCovered) continue
+                    val replaceable = RollupRetentionProof.expiredChildrenCovered(
+                        db, bucket.deviceId, bucket.metric, bucket.unit, tier,
+                        RollupRetentionProof.Bucket(bucket.startMs, bucket.endMs, bucket.count, bucket.sum,
+                            bucket.minimum, bucket.maximum, bucket.lastMs, bucket.lastValue),
+                        nowMs, retention, live
+                    )
+                    if (replaceable.isNotEmpty()) for (child in replaceable) {
+                        removed += db.delete(target, "device_id=? AND metric=? AND unit=? AND tier_minutes=? AND bucket_start_ms=?",
+                            arrayOf(bucket.deviceId, bucket.metric, bucket.unit, tier.minutes.toString(), child.start.toString()))
+                    }
                 }
             }
             db.setTransactionSuccessful()
