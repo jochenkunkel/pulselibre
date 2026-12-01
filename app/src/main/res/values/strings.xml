@@ -1429,4 +1429,8 @@
     <string name="prof_oxygen_label">SpO₂</string>
     <string name="prof_oxygen_context">SpO₂: band measurements within the activity period; sensor quality unverified.</string>
     <string name="prof_missing">No readings for: %1$s</string>
+    <string name="aggregation_859_five">5-minute aggregates</string>
+    <string name="aggregation_859_fifteen">15-minute aggregates</string>
+    <string name="aggregation_859_keep">Keep aggregates for</string>
+    <string name="aggregation_859_enabled">Enable aggregation</string>
 </resources>
