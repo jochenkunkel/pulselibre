@@ -355,8 +355,8 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(surface)
             fitsSystemWindows = true
         }
-        // Header redesign (flicker fix): the backdrop with the tagline is the first element of the scrolled content and simply
-        // scrolls away. Only the thin title bar (logo, title, status and settings buttons) stays pinned as an overlay; its
+        // Header redesign (flicker fix): the backdrop is the first element of the scrolled content and simply
+        // scrolls away. The compact brand block and status/settings buttons stay pinned as an overlay; its
         // background fades in while the backdrop slides underneath. No view changes its size while scrolling, so nothing can
         // feed back into the scroll range (the old size-switching header flickered).
         val header = LinearLayout(this).apply {
@@ -366,7 +366,8 @@ class MainActivity : AppCompatActivity() {
             minimumHeight = dp(136)
             background = HeaderBackdropDrawable(this@MainActivity, palette.dark)
         }
-        header.addView(android.view.View(this), LinearLayout.LayoutParams(-1, dp(48)))   // room for the pinned title row
+        val titleSpace = android.view.View(this)
+        header.addView(titleSpace, LinearLayout.LayoutParams(-1, dp(52)))   // room for the pinned title row
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -381,14 +382,8 @@ class MainActivity : AppCompatActivity() {
             minimumHeight = dp(36); minimumWidth = dp(36)
         }
         logoRef = logo
-        headerRow.addView(logo, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) })
-        val headerTitle = text("PulseLibre", 24f, Color.WHITE, true).apply {
-            // #248: keep the title on one line even on narrow phones.
-            maxLines = 1
-            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 14, 24, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-            setPadding(0, 0, dp(4), 0)
-        }
-        headerRow.addView(headerTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        val brand = HeaderBrandView(this, logo)
+        headerRow.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         // #649: one combined control with three touch areas: band/connection, band battery, settings.
         var wearInputs: WearableStatusReader.Inputs? = null
         val statusButton = WearableStatusControl(this).apply {
@@ -491,17 +486,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         headerRow.addView(statusButton, LinearLayout.LayoutParams(-2, dp(48)))
-        // Large fonts / narrow screens: the subtitle uses the full width (no 60 dp indent) and wraps instead of being cut off.
-        // #179/#209: reference variant 4 shows only "Deine Daten. Deine Kontrolle."; the former "· Offline" suffix was removed
-        // (it was misread as a connection status). The offline-first promise belongs to Help/Privacy, not to the header.
-        val taglineWraps = resources.configuration.screenWidthDp < 340 || resources.configuration.fontScale >= 1.3f
-        val taglineRow = text(getString(R.string.main_tagline), 13f, Color.parseColor("#E9E1F7")).apply {
-            contentDescription = getString(R.string.main_tagline)
-        }
-        header.addView(taglineRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); marginStart = if (taglineWraps) 0 else dp(44) })
         // A fixed invisible measure-only row reserves the same space in both states. The actual row is pinned
-        // separately so an active download remains visible when the slogan scrolls away.
-        val downloadIndent = if (taglineWraps) 0 else dp(44)
+        // separately so an active download remains visible while scrolling, below the brand block.
+        val downloadIndent = if (resources.configuration.screenWidthDp < 340 || resources.configuration.fontScale >= 1.3f) 0 else dp(46)
         val downloadSpace = HistoryDownloadHeaderView(this).apply {
             tag = "header_history_download_space"
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -534,16 +521,21 @@ class MainActivity : AppCompatActivity() {
             headerRow.setBackgroundColor(Color.argb((255 * t).toInt(), Color.red(palette.background), Color.green(palette.background), Color.blue(palette.background)))
             headerRow.elevation = if (t > 0.5f) dp(2).toFloat() else 0f
             val onPage = t > 0.5f && !palette.dark
-            headerTitle.setTextColor(if (onPage) palette.ink else Color.WHITE)
+            brand.onPage(onPage, palette)
             statusButton.drawing.onPage = onPage
-            taglineRow.alpha = (1f - y.toFloat() / dp(36)).coerceIn(0f, 1f)
             val naturalTop = downloadSpace.top - y
             downloadHeader.translationY = maxOf(headerRow.bottom, naturalTop).toFloat()
             downloadHeader.setBackgroundColor(if (y > 0 && naturalTop <= headerRow.bottom) 0xFF20142F.toInt() else Color.TRANSPARENT)
         }
         scroll.setOnScrollChangeListener { _, _, y, _, _ -> updateTitleBar(y) }
         header.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTitleBar(scroll.scrollY) }
-        headerRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTitleBar(scroll.scrollY) }
+        headerRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val reserved = (headerRow.height - header.paddingTop).coerceAtLeast(0)
+            if (titleSpace.layoutParams.height != reserved) {
+                titleSpace.layoutParams = titleSpace.layoutParams.apply { height = reserved }
+            }
+            updateTitleBar(scroll.scrollY)
+        }
 
         val overview = mutableListOf<android.view.View>()
         val historyViews = mutableListOf<android.view.View>()
