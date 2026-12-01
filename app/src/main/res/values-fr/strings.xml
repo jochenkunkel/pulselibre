@@ -665,7 +665,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_reset_title">Réinitialiser la base de données locale ?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_msg">Tous les événements CIRQA, mesures historiques, états de synchronisation et fichiers originaux téléchargés du bracelet (fichiers FIT) stockés localement sont définitivement supprimés. Ils ne reviennent que par une sauvegarde ou un nouveau téléchargement depuis le bracelet. Les paramètres personnels sont conservés. Cette action est irréversible.</string>
+    <string name="ex_reset_msg">Tous les événements CIRQA, mesures historiques, traces GPS des activités, états de synchronisation et fichiers originaux téléchargés du bracelet (fichiers FIT) stockés localement sont définitivement supprimés. Ils ne reviennent que par une sauvegarde ou un nouveau téléchargement depuis le bracelet. Les paramètres personnels sont conservés. Cette action est irréversible.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_reset_delete">Supprimer les données</string>
     <string name="ex_reset_running">Réinitialisation de la base de données …</string>

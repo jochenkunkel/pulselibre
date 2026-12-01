@@ -18,6 +18,9 @@ import java.time.Instant
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
+import de.pulselibre.positiontracking.PositionPoint
+import de.pulselibre.positiontracking.PositionTrackStore
+import de.pulselibre.positiontracking.PositionTracking
 
 @RunWith(AndroidJUnit4::class)
 class DatabaseBackupTest {
@@ -1127,6 +1130,94 @@ class DatabaseBackupTest {
                 assertEquals(1, db.rawQuery("SELECT COUNT(*) FROM observation_status_events", null).use { it.moveToFirst(); it.getInt(0) })
             }
         } finally { root.deleteRecursively() }
+    }
+
+    @Test fun backupWithoutGpsEntryLeavesExistingGpsActivitiesUntouched() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "gps-not-in-backup-").toFile()
+        val prefsPrefix = "gps-not-in-backup-${root.name}-"
+        val context = withPrefPrefix(isolatedContext(base, root), base, prefsPrefix)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val id = seedGpsTrack(context)
+            PositionTracking.setActive(context, id)
+
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(emptyVersionTenBackup())).use {
+                DatabaseBackup.restore(context, it)
+            }
+
+            PositionTrackStore(context).use { store ->
+                assertEquals(listOf(id), store.sessions().map { it.id })
+                assertEquals(1, store.pointCount(id))
+            }
+            assertEquals(id, PositionTracking.activeSession(context))
+        } finally {
+            base.deleteSharedPreferences(prefsPrefix + "position_tracking")
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun explicitlyEmptyGpsEntryClearsExistingActivitiesOnRestore() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "gps-empty-backup-").toFile()
+        val prefsPrefix = "gps-empty-backup-${root.name}-"
+        val context = withPrefPrefix(isolatedContext(base, root), base, prefsPrefix)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val id = seedGpsTrack(context)
+            PositionTracking.setActive(context, id)
+
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use {
+                DatabaseBackup.restore(context, it)
+            }
+
+            PositionTrackStore(context).use { assertTrue(it.sessions().isEmpty()) }
+            assertNull(PositionTracking.activeSession(context))
+        } finally {
+            base.deleteSharedPreferences(prefsPrefix + "position_tracking")
+            root.deleteRecursively()
+        }
+    }
+
+    private fun seedGpsTrack(context: Context): Long = PositionTrackStore(context).use { store ->
+        store.startSession(1_000, "test").also { id ->
+            assertTrue(store.add(id, PositionPoint(1_100, 51.5, -0.1, null, "gps", null, null, null)))
+        }
+    }
+
+    private fun withPrefPrefix(context: Context, base: Context, prefix: String): Context = object : ContextWrapper(context) {
+        override fun getApplicationContext(): Context = this
+        override fun getSharedPreferences(name: String, mode: Int) = base.getSharedPreferences(prefix + name, mode)
+    }
+
+    private fun emptyVersionTenBackup(): ByteArray {
+        val entries = listOf(
+            "cirqa_events.jsonl", "legacy_readings.jsonl", "sync_cursors.jsonl", "fit_sources.jsonl",
+            "fit_observation_provenance.jsonl", "canonical_observations.jsonl", "canonical_sync_cursors.jsonl",
+            "canonical_fit_sources.jsonl", "canonical_fit_observation_provenance.jsonl",
+            "canonical_fit_device_metadata.jsonl", "raw_device_metadata.jsonl", "canonical_fit_unmapped_fields.jsonl",
+            "canonical_fit_decoder_generations.jsonl", "canonical_fit_generation_observations.jsonl",
+            "canonical_fit_active_generations.jsonl", "canonical_fit_review_candidates.jsonl",
+            "legacy_fit_review_candidates.jsonl", "live_device_metadata.jsonl", "downloaded_file_archive.jsonl",
+            "canonical_fit_generation_fields.jsonl"
+        )
+        val sha = MessageDigest.getInstance("SHA-256").digest(byteArrayOf())
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val metadata = JSONObject()
+        entries.forEach { metadata.put(it, JSONObject().put("records", 0).put("bytes", 0).put("sha256", sha)) }
+        val manifest = JSONObject().put("format", "de.pulselibre.local-database-backup").put("version", 10)
+            .put("app_id", "de.pulselibre").put("created_at", "2026-11-18T00:00:00Z")
+            .put("encryption", "none").put("entries", metadata)
+        return ByteArrayOutputStream().also { bytes ->
+            ZipOutputStream(bytes).use { zip ->
+                (entries + "manifest.json").forEach { name ->
+                    zip.putNextEntry(ZipEntry(name))
+                    if (name == "manifest.json") zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+        }.toByteArray()
     }
 
     private fun isolatedContext(base: Context, root: File): Context = object : ContextWrapper(base) {
