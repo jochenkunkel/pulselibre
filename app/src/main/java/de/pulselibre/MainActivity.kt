@@ -201,8 +201,8 @@ class MainActivity : AppCompatActivity() {
                             aggregationSettings.enabledCoarseHours(), aggregationSettings.coarseKeepMs()) {
                             Thread.currentThread().isInterrupted
                         }
-                        // #859: only the two dedicated FIT resting-pulse fields
-                        // may be removed, after exact proof and tombstone creation.
+                        // #859: only FIT all-day monitoring rows and dedicated
+                        // resting-pulse fields pass exact proof and tombstoning.
                         val retentionReport = AggregationMaintenance.applySelectiveRetentionWithReport(
                             database.writableDatabase,retentionZone,retentionNow,aggregationSettings)
                         AggregationMaintenanceDiagnostics.recordSelectiveRetention(applicationContext, retentionReport)

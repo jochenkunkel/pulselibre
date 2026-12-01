@@ -1304,7 +1304,7 @@
     <string name="dev_stats_title">Recepción y almacenamiento</string>
     <string name="dev_meta_more">Más valores de la pulsera (%1$d)</string>
     <string name="rollup_heading">Compactación a largo plazo</string>
-    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan con una cobertura de sustitución completa. La retención automática de datos originales se limita actualmente a valores FIT verificados de frecuencia cardiaca en reposo; los datos en directo, de actividad, sueño, GPS y FIT sin clasificar siguen protegidos.</string>
+    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan con una cobertura de sustitución completa. La retención automática de datos originales solo incluye valores verificados de frecuencia cardiaca FIT diaria y en reposo; los archivos de actividad y los datos en directo, de sueño, GPS y FIT sin clasificar siguen protegidos.</string>
     <string name="rollup_unlimited">Sin límite</string>
     <string name="rollup_raw">Conservar valores individuales</string>
     <string name="rollup_hour">Conservar valores por hora</string>

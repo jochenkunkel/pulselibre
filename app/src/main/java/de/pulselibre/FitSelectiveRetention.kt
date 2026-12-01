@@ -10,11 +10,17 @@ import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONObject
 
-/** Narrow initial contract: the two dedicated FIT resting-pulse summary metrics only.
- * Activity pulse, oxygen, speed, distance, counters, sleep and unknown owners are never candidates.
+/** FIT global-message-55 monitoring metrics and the two dedicated 211 resting-pulse fields only.
+ * Activity-file records, sleep, GPS, unknown metrics and other FIT owners are never candidates.
  * No global cutoff is advanced. Caller must hold the restore-aware writer lease. */
 internal object FitSelectiveRetention {
-    val METRICS = setOf("resting_heart_rate", "current_day_resting_heart_rate")
+    val MONITORING_FIELDS = mapOf(
+        "heart_rate" to 27
+    )
+    val METRICS = MONITORING_FIELDS.keys + setOf("resting_heart_rate", "current_day_resting_heart_rate")
+    private val monitoringFieldsSql = MONITORING_FIELDS.entries.joinToString(" OR ") { (metric, field) ->
+        "(g.metric='${metric.replace("'", "''")}' AND g.field_number=$field)"
+    }
     data class Series(val device: String, val metric: String, val unit: String)
     data class Outcome(val deleted: Int, val blocker: String?)
     private data class Candidate(val row: StoredFitGenerationObservation, val source: String,
@@ -64,7 +70,8 @@ internal object FitSelectiveRetention {
           AND g.device_id=o.device_id AND g.metric=o.metric AND g.unit=o.unit AND g.measured_at_ms=o.measured_at_ms
           AND g.value=o.value AND g.record_ordinal=p.record_ordinal AND g.global_message_number=p.global_message_number
           AND g.field_number=p.field_number AND g.quality=p.quality AND p.decoder_version=d.decoder_version
-          AND ((g.metric='resting_heart_rate' AND g.global_message_number=211 AND g.field_number=0) OR
+          AND ((g.global_message_number=55 AND ($monitoringFieldsSql)) OR
+               (g.metric='resting_heart_rate' AND g.global_message_number=211 AND g.field_number=0) OR
                (g.metric='current_day_resting_heart_rate' AND g.global_message_number=211 AND g.field_number=1))
           AND g.quality='PROFILE_VALID'
           AND (SELECT COUNT(*) FROM fit_generation_observations x WHERE x.sample_id=o.sample_id)=1

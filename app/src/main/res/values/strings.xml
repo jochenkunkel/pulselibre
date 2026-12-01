@@ -1296,7 +1296,7 @@
     <string name="dev_stats_title">Reception and storage</string>
     <string name="dev_meta_more">More band values (%1$d)</string>
     <string name="rollup_heading">Long-term compaction</string>
-    <string name="rollup_info">Choose which summaries of FIT and live measurements to keep and for how long. Existing summaries are retained when a tier is disabled. Expired summaries are removed only with complete replacement coverage. Automatic raw retention is currently limited to proven FIT resting-pulse values; live, activity, sleep, GPS and unclassified FIT data remain protected.</string>
+    <string name="rollup_info">Choose which summaries of FIT and live measurements to keep and for how long. Existing summaries are retained when a tier is disabled. Expired summaries are removed only with complete replacement coverage. Automatic raw retention covers only proven FIT all-day heart-rate and resting-pulse values; activity files, live, sleep, GPS and unclassified FIT data remain protected.</string>
     <string name="rollup_unlimited">Without limit</string>
     <string name="rollup_raw">Keep single values</string>
     <string name="rollup_hour">Keep hourly values</string>

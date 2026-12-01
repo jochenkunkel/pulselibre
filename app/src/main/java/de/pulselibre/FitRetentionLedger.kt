@@ -29,8 +29,10 @@ internal object FitRetentionLedger {
             require(hash.matches(generation) && hash.matches(source) && hash.matches(digest))
             require(sample.isNotBlank() && sample.length <= 512 && device.isNotBlank() && metric.isNotBlank() && unit.isNotBlank())
             require(start >= 0 && end > start && measured in start until end && record >= 0 && field >= 0)
-            require(message == 211 && quality == "PROFILE_VALID" &&
-                (metric == "resting_heart_rate" && field == 0 || metric == "current_day_resting_heart_rate" && field == 1))
+            val knownMonitoring = message == 55 && FitSelectiveRetention.MONITORING_FIELDS[metric] == field
+            val knownRestingSummary = message == 211 &&
+                (metric == "resting_heart_rate" && field == 0 || metric == "current_day_resting_heart_rate" && field == 1)
+            require(quality == "PROFILE_VALID" && (knownMonitoring || knownRestingSummary))
             require(timestampOrigin in setOf("DIRECT", "RECONSTRUCTED_TS16", "RECONSTRUCTED_COMPRESSED", "UNKNOWN"))
             require(decoder.isNotBlank() && profile.isNotBlank() && qualityMetadata.length <= 16384)
             require(coverage.lastMs in start until end && coverage.lastValue in coverage.minimum..coverage.maximum)

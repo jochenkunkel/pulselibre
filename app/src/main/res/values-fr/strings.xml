@@ -1304,7 +1304,7 @@
     <string name="dev_stats_title">Réception et stockage</string>
     <string name="dev_meta_more">Autres valeurs du bracelet (%1$d)</string>
     <string name="rollup_heading">Compactage à long terme</string>
-    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés qu’avec une couverture de remplacement complète. La rétention automatique des données brutes est limitée aux valeurs FIT de fréquence cardiaque au repos vérifiées ; les données en direct, d’activité, de sommeil, GPS et FIT non classées restent protégées.</string>
+    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés qu’avec une couverture de remplacement complète. La rétention automatique des données brutes couvre uniquement la fréquence cardiaque FIT journalière et au repos vérifiée ; les fichiers d’activité, les données en direct, de sommeil, GPS et FIT non classées restent protégés.</string>
     <string name="rollup_unlimited">Sans limite</string>
     <string name="rollup_raw">Conserver les valeurs individuelles</string>
     <string name="rollup_hour">Conserver les valeurs horaires</string>

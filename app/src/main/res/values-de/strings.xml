@@ -1296,7 +1296,7 @@
     <string name="dev_stats_title">Empfang und Speicher</string>
     <string name="dev_meta_more">Weitere Bandwerte (%1$d)</string>
     <string name="rollup_heading">Langzeit-Verdichtung</string>
-    <string name="rollup_info">Wähle, welche Zusammenfassungen von FIT- und Live-Messungen wie lange gespeichert werden. Beim Ausschalten einer Stufe bleiben bestehende Aggregate erhalten. Abgelaufene Aggregate werden nur bei vollständiger Ersatzdeckung entfernt. Die automatische Rohdatenbereinigung ist derzeit auf nachweisbare FIT-Ruhepulswerte begrenzt; Live-, Aktivitäts-, Schlaf-, GPS- und nicht zugeordnete FIT-Daten bleiben geschützt.</string>
+    <string name="rollup_info">Wähle, welche Zusammenfassungen von FIT- und Live-Messungen wie lange gespeichert werden. Beim Ausschalten einer Stufe bleiben bestehende Aggregate erhalten. Abgelaufene Aggregate werden nur bei vollständiger Ersatzdeckung entfernt. Die automatische Rohdatenbereinigung umfasst nur nachweisbare FIT-Tagesherzfrequenz- und Ruhepulswerte; Aktivitätsdateien, Live-, Schlaf-, GPS- und nicht zugeordnete FIT-Daten bleiben geschützt.</string>
     <string name="rollup_unlimited">Unbegrenzt</string>
     <string name="rollup_raw">Einzelwerte behalten</string>
     <string name="rollup_hour">Stundenwerte behalten</string>

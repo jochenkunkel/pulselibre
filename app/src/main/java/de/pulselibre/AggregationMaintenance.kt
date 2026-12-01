@@ -223,9 +223,10 @@ object AggregationMaintenance {
     }
 
     /**
-     * Bounded, fail-closed raw retention for verified dedicated FIT resting-pulse
-     * summaries. The FIT transaction is enabled by explicit project approval;
-     * activity-exclusive, sleep, unknown, and live series remain excluded.
+     * Bounded, fail-closed raw retention for verified FIT all-day monitoring
+     * rows and dedicated resting-pulse summaries. The transaction is enabled
+     * by explicit project approval; activity-file, sleep, unknown, and live
+     * series remain excluded.
      * Tests also exercise it against isolated databases. The caller must hold
      * the restore-aware writer lease; this never advances a global cutoff.
      */

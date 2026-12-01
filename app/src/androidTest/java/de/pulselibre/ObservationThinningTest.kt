@@ -7,6 +7,8 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,14 +29,15 @@ class ObservationThinningTest {
 
     private fun commit(db: CirqaDatabase, metric: FitHistoricalObservations.Metric = FitHistoricalObservations.Metric.HEART_RATE,
                        decoder: String = FitHistoricalObservations.DECODER_VERSION,
-                       profile: String = FitHistoricalObservations.PROFILE_VERSION) = db.commitFitFile(
+                       profile: String = FitHistoricalObservations.PROFILE_VERSION,
+                       messageOverride: Int? = null) = db.commitFitFile(
         sourceSha256 = sha, fileBytes = 1_000, relativePath = "verified_fit/$sha.fit", validatedAtEpochMillis = old,
         decoderVersion = decoder, profileVersion = profile,
         observations = (0 until 60).map { i ->
             FitHistoricalObservations.Observation(
                 metric = metric, timestampEpochMillis = old + i * 60_000L,
                 value = 60.0 + i % 20, unit = metric.unit, sourceFileSha256 = sha, recordOrdinal = i + 1,
-                globalMessageNumber = if (metric == FitHistoricalObservations.Metric.RESTING_HEART_RATE ||
+                globalMessageNumber = messageOverride ?: if (metric == FitHistoricalObservations.Metric.RESTING_HEART_RATE ||
                     metric == FitHistoricalObservations.Metric.CURRENT_DAY_RESTING_HEART_RATE) 211 else 55,
                 fieldNumber = when (metric) {
                     FitHistoricalObservations.Metric.RESTING_HEART_RATE -> 0
@@ -114,6 +117,68 @@ class ObservationThinningTest {
                 }
                 RollupBackup.restore(w,RollupBackup.validateAll(lines.asSequence()))
                 assertEquals(60,FitRetentionLedger.entries(w).size)
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun allDayMonitoringRetentionPreservesCertificateAndSuppressesReimport() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "monitoring-retention-").toFile()
+        val context = isolated(base, root)
+        try {
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                commit(db, FitHistoricalObservations.Metric.HEART_RATE)
+                val w = db.writableDatabase
+                ObservationRollups.update(w, zone, now)
+                val start = ObservationRollups.bucketStart(old, 24, zone)
+                val end = ObservationRollups.bucketEnd(start, 24, zone)
+                FineObservationRollups.recompute(w, zone, start, end, end, setOf(
+                    de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
+                    de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
+                val settings = AggregationPreferences.Settings(3, de.pulselibre.datenaggregation.AggregationPolicy.defaults())
+                val report = AggregationMaintenance.applySelectiveRetentionWithReport(w, zone, now, settings)
+                assertEquals(60, report.deleted)
+                assertEquals(60, FitRetentionLedger.entries(w).size)
+                assertTrue(FitRetentionLedger.entries(w).all { it.message == 55 })
+                commit(db, FitHistoricalObservations.Metric.HEART_RATE, "fixture_decoder_v2", "fixture_profile_v2")
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM observations"))
+                val lines = mutableListOf<String>()
+                RollupBackup.export(w, lines::add)
+                RollupBackup.restore(w, RollupBackup.validateAll(lines.asSequence()))
+                assertTrue(FitRetentionLedger.entries(w).all { it.message == 55 })
+            }
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { DatabaseBackup.restore(context, it) }
+            CirqaDatabase(context).use { restored ->
+                assertEquals(0L, restored.readableDatabase.count("SELECT COUNT(*) FROM observations"))
+                assertTrue(FitRetentionLedger.entries(restored.readableDatabase).all { it.message == 55 })
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun activityFileHeartRateIsNeverEligibleForRawRetention() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "activity-retention-").toFile()
+        val context = isolated(base, root)
+        try {
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                commit(db, FitHistoricalObservations.Metric.HEART_RATE, messageOverride = 20)
+                val w = db.writableDatabase
+                ObservationRollups.update(w, zone, now)
+                val start = ObservationRollups.bucketStart(old, 24, zone)
+                val end = ObservationRollups.bucketEnd(start, 24, zone)
+                FineObservationRollups.recompute(w, zone, start, end, end, setOf(
+                    de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
+                    de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
+                val settings = AggregationPreferences.Settings(3, de.pulselibre.datenaggregation.AggregationPolicy.defaults())
+                val report = AggregationMaintenance.applySelectiveRetentionWithReport(w, zone, now, settings)
+                assertEquals(0, report.deleted)
+                assertEquals(1, report.skippedDays)
+                assertTrue(report.blockers.containsKey("unproven or protected source rows"))
+                assertEquals(60L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
+                assertTrue(FitRetentionLedger.entries(w).isEmpty())
             }
         } finally { root.deleteRecursively() }
     }
