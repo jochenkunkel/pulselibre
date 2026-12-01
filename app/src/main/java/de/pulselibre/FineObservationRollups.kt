@@ -49,10 +49,13 @@ object FineObservationRollups {
             // A disabled tier is retained, not silently deleted.
             return 0
         }
-        // A bounded replay window avoids scanning unlimited history on each sync.
-        // A separate one-time backfill is required for older source data.
-        val days = tiers.mapNotNull { settings.tiers[it]?.keepFor?.toDays() }
-            .maxOrNull()?.coerceAtMost(30L) ?: 30L
+        // Recompute only the latest two local days on routine syncs. A
+        // 30-day scan on every FIT commit is quadratic over a long import
+        // session and can block the exclusive database writer for minutes.
+        // Historical backfill must be a separate bounded, resumable job.
+        // Retention settings do not imply that every import replays the
+        // entire retention horizon.
+        val days = 2L
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val from = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
         // Never rebuild a period whose raw source has already been thinned.
