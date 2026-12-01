@@ -172,9 +172,16 @@ object FineObservationRollups {
                 // Recompute only completed buckets. Keep any previously
                 // persisted incomplete edge bucket untouched until it closes.
                 val completeEnd = minOf(toMs, completeBeforeMs)
+                // The replay may begin inside an older bucket (for example
+                // after a raw thinning cutoff). Never delete a bucket unless
+                // its entire interval is covered by the available raw range.
+                val firstCompleteStart = AggregationEngine.bounds(
+                    Instant.ofEpochMilli(fromMs), tier, zone).let { (start, end) ->
+                    if (start.toEpochMilli() == fromMs) fromMs else end.toEpochMilli()
+                }
                 db.execSQL("""DELETE FROM $TABLE WHERE tier_minutes = ?
                     AND bucket_start_ms >= ? AND bucket_end_ms <= ?""",
-                    arrayOf<Any>(minutes, earliestBucketStart, completeEnd))
+                    arrayOf<Any>(minutes, firstCompleteStart, completeEnd))
                 val stmt = db.compileStatement("""INSERT OR REPLACE INTO $TABLE
                     (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
                     value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
@@ -182,8 +189,8 @@ object FineObservationRollups {
                 for ((key, samples) in data) {
                     for (bucket in AggregationEngine.aggregate(samples, tier, zone,
                             Instant.ofEpochMilli(minOf(toMs, completeBeforeMs)))) {
-                        if (bucket.start.toEpochMilli() < earliestBucketStart ||
-                            bucket.end.toEpochMilli() > toMs) continue
+                        if (bucket.start.toEpochMilli() < firstCompleteStart ||
+                            bucket.end.toEpochMilli() > completeEnd) continue
                         stmt.clearBindings()
                         stmt.bindString(1, key.first)
                         stmt.bindString(2, key.second)
