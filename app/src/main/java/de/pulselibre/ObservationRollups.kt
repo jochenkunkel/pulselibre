@@ -128,7 +128,13 @@ object ObservationRollups {
     fun thin(db: SQLiteDatabase, zone: ZoneId, nowMs: Long, retention: Retention): Long {
         ensureSchema(db)
         var removed = 0L
-        if (retention.rawDays > 0) {
+        // #859 fail-closed: the legacy raw deletion targets all rows of
+        // rolled-up metrics, including readings recorded during activities.
+        // Without a proven activity/sleep exclusion and lossless restore
+        // contract, do not allow that destructive path to run.
+        // Fine and coarse aggregate expiry remains independent below.
+        val allowLegacyRawDeletion = false
+        if (allowLegacyRawDeletion && retention.rawDays > 0) {
             val cutoff = bucketStart(nowMs - retention.rawDays * 86_400_000L, 24, zone)
             val previous = rawCutoff(db)
             if (cutoff > previous) {
