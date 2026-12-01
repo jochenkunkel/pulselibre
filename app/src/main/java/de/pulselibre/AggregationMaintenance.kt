@@ -221,4 +221,19 @@ object AggregationMaintenance {
         val historical = backfillOneDay(context, db, zone, nowMs)
         return Result(fineBucketsWritten = written + (historical?.bucketsWritten ?: 0))
     }
+
+    /** Bounded startup pass; release the transaction between days so another writer can proceed. */
+    fun runHistoricalPass(context: Context, db: SQLiteDatabase, zone: ZoneId,
+                          nowMs: Long = System.currentTimeMillis(), live: Boolean = false,
+                          maxDays: Int = 16, cancelled: () -> Boolean = { false }): Int {
+        require(maxDays in 1..32)
+        var written = 0
+        repeat(maxDays) {
+            if (cancelled()) return written
+            val result = backfillOneDay(context, db, zone, nowMs, live) ?: return written
+            written += result.bucketsWritten
+            if (result.finished) return written
+        }
+        return written
+    }
 }

@@ -1296,15 +1296,15 @@
     <string name="dev_stats_title">Empfang und Speicher</string>
     <string name="dev_meta_more">Weitere Bandwerte (%1$d)</string>
     <string name="rollup_heading">Langzeit-Verdichtung</string>
-    <string name="rollup_info">Ältere Werte werden als Zusammenfassung aufgehoben (pro Stunde, pro 3 Stunden, pro Tag: Minimum, Maximum, Mittelwert, Anzahl) statt jedes Einzelwerts. Aktivitäten (Spur, Tempo, Höhe) und Schlafphasen bleiben immer vollständig. Tageswerte werden nie entfernt. Entfernte Einzelwerte lassen sich nicht wiederherstellen (nur aus den FIT-Originalen, solange sie aufgehoben werden). Das gilt auch für die live per Bluetooth empfangenen Werte; aus den Schlag-zu-Schlag-Intervallen bleibt die HRV erhalten (RMSSD/SDNN alle 5 Minuten). Entfernte Live-Werte lassen sich nicht wiederherstellen.</string>
+    <string name="rollup_info">Wähle, welche Zusammenfassungen von FIT- und Live-Messungen wie lange gespeichert werden. Beim Ausschalten einer Stufe bleiben bestehende Aggregate erhalten. Abgelaufene Aggregate werden nur entfernt, wenn die zugehörigen Rohmessungen vollständig vorliegen. Die automatische Löschung von Einzelmessungen ist noch nicht aktiv.</string>
     <string name="rollup_unlimited">Unbegrenzt</string>
     <string name="rollup_raw">Einzelwerte behalten</string>
     <string name="rollup_hour">Stundenwerte behalten</string>
     <string name="rollup_three">3-Stunden-Werte behalten</string>
     <string name="rollup_day_note">Tageswerte bleiben immer erhalten.</string>
-    <string name="rollup_confirm_title">Ältere Einzelwerte löschen?</string>
-    <string name="rollup_confirm_msg">Einzelwerte, die älter als %1$s sind, werden dann endgültig entfernt; nur ihre Zusammenfassungen bleiben. Vorher ein Backup machen, falls du sie noch brauchst.</string>
-    <string name="rollup_confirm_ok">Ja, verdichten</string>
+    <string name="rollup_confirm_title">Rohdaten-Aufbewahrung ändern?</string>
+    <string name="rollup_confirm_msg">Die gewünschte Aufbewahrung auf %1$s setzen? Rohmessungen bleiben erhalten, bis eine sichere Löschung verfügbar ist.</string>
+    <string name="rollup_confirm_ok">Einstellung speichern</string>
     <plurals name="rollup_days">
         <item quantity="one">%d Tag</item>
         <item quantity="other">%d Tage</item>
@@ -1435,6 +1435,7 @@
     <string name="prof_missing">Keine Messwerte für: %1$s</string>
     <string name="aggregation_859_five">5-Minuten-Aggregate</string>
     <string name="aggregation_859_fifteen">15-Minuten-Aggregate</string>
+    <string name="aggregation_859_day">Tagesaggregate</string>
     <string name="aggregation_859_keep">Aggregate aufbewahren</string>
     <string name="aggregation_859_enabled">Aggregation aktivieren</string>
 </resources>

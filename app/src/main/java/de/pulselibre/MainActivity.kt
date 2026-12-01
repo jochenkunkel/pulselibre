@@ -182,7 +182,9 @@ class MainActivity : AppCompatActivity() {
                     // holds a restore-quiescence lease; each day commits separately.
                     try {
                         val zone = java.time.ZoneId.systemDefault()
-                        AggregationMaintenance.backfillOneDay(applicationContext, database.writableDatabase, zone)
+                        AggregationMaintenance.runHistoricalPass(applicationContext, database.writableDatabase, zone) {
+                            Thread.currentThread().isInterrupted
+                        }
                         FineObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext).tiers)
                     } catch (_: Exception) {}
@@ -207,7 +209,9 @@ class MainActivity : AppCompatActivity() {
                         val now = System.currentTimeMillis()
                         FineObservationRollups.refreshRecent(database.writableDatabase, zone, now,
                             AggregationPreferences.read(applicationContext), live = true)
-                        AggregationMaintenance.backfillOneDay(applicationContext, database.writableDatabase, zone, now, live = true)
+                        AggregationMaintenance.runHistoricalPass(applicationContext, database.writableDatabase, zone, now, live = true) {
+                            Thread.currentThread().isInterrupted
+                        }
                         FineObservationRollups.pruneExpired(database.writableDatabase, now,
                             AggregationPreferences.read(applicationContext).tiers, live = true)
                         LiveRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(),

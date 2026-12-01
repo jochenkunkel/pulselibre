@@ -335,40 +335,35 @@ object PersonalSettings {
                 layout.addView(this)
             }
         }
-        val rawChoice = retentionChoice(R.string.rollup_raw, RollupRetentionSettings.RAW_CHOICES, retention.rawDays, "rollup_raw")
-        val hourChoice = retentionChoice(R.string.rollup_hour, RollupRetentionSettings.HOUR_CHOICES, retention.hourDays, "rollup_hour")
-        val threeChoice = retentionChoice(R.string.rollup_three, RollupRetentionSettings.THREE_CHOICES, retention.threeHourDays, "rollup_three")
-        layout.addView(TextView(context).apply { text = context.getString(R.string.rollup_day_note); textSize = 12f; setTextColor(palette.muted) })
-        fun saveRetention() = RollupRetentionSettings.save(context, ObservationRollups.Retention(
-            RollupRetentionSettings.RAW_CHOICES[rawChoice.selectedItemPosition], RollupRetentionSettings.HOUR_CHOICES[hourChoice.selectedItemPosition],
-            RollupRetentionSettings.THREE_CHOICES[threeChoice.selectedItemPosition]))
+        val rawOptions = (RollupRetentionSettings.RAW_CHOICES + 3 + retention.rawDays).distinct().sorted()
+        val rawChoice = retentionChoice(R.string.rollup_raw, rawOptions, retention.rawDays, "rollup_raw")
+        fun saveRetention() = AggregationPreferences.save(context, AggregationPreferences.read(context)
+            .copy(rawDays = rawOptions[rawChoice.selectedItemPosition]))
         var rawShown = retention.rawDays
         rawChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
-                val days = RollupRetentionSettings.RAW_CHOICES[position]
+                val days = rawOptions[position]
                 if (days == rawShown) return
                 // switching from "keep" to a limit deletes old single values: explicit confirmation (irreversible)
                 if (days != 0 && (rawShown == 0 || days < rawShown)) {
                     AlertDialog.Builder(context).setTitle(R.string.rollup_confirm_title)
                         .setMessage(context.getString(R.string.rollup_confirm_msg, daysLabel(days)))
-                        .setNegativeButton(R.string.action_cancel) { _, _ -> rawChoice.setSelection(RollupRetentionSettings.RAW_CHOICES.indexOf(rawShown)) }
+                        .setNegativeButton(R.string.action_cancel) { _, _ -> rawChoice.setSelection(rawOptions.indexOf(rawShown)) }
                         .setPositiveButton(R.string.rollup_confirm_ok) { _, _ -> rawShown = days; saveRetention() }
                         .setCancelable(false).show()
                 } else { rawShown = days; saveRetention() }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-        val simpleListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) = saveRetention()
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-        hourChoice.onItemSelectedListener = simpleListener; threeChoice.onItemSelectedListener = simpleListener
-        // #859: independent fine-tier controls. Changes are non-destructive;
+        // #859: independent controls for all five tiers. Changes are non-destructive;
         // already stored aggregates are not erased when a tier is disabled.
-        val fineChoices = listOf(0, 3, 7, 10, 15, 30, 90, 365)
+        val fineChoices = listOf(0, 3, 7, 10, 15, 30, 90, 180, 365, 730)
         for ((tier, label) in listOf(
             de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES to R.string.aggregation_859_five,
-            de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES to R.string.aggregation_859_fifteen)) {
+            de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES to R.string.aggregation_859_fifteen,
+            de.pulselibre.datenaggregation.Resolution.HOUR to R.string.rollup_hour,
+            de.pulselibre.datenaggregation.Resolution.THREE_HOURS to R.string.rollup_three,
+            de.pulselibre.datenaggregation.Resolution.DAY to R.string.aggregation_859_day)) {
             val current = AggregationPreferences.read(context).tiers.getValue(tier)
             val title = TextView(context).apply {
                 text = context.getString(label)

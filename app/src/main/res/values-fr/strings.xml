@@ -1304,15 +1304,15 @@
     <string name="dev_stats_title">Réception et stockage</string>
     <string name="dev_meta_more">Autres valeurs du bracelet (%1$d)</string>
     <string name="rollup_heading">Compactage à long terme</string>
-    <string name="rollup_info">Les valeurs anciennes sont conservées sous forme de résumés (par heure, par 3 heures, par jour) au lieu de chaque valeur. Les activités et phases de sommeil restent complètes. Les valeurs journalières ne sont jamais supprimées. Les valeurs supprimées ne peuvent pas être restaurées. Cela s\'applique aussi aux valeurs reçues en direct par Bluetooth ; des intervalles battement à battement, la VFC est conservée (RMSSD/SDNN toutes les 5 minutes). Les valeurs en direct supprimées ne peuvent pas être restaurées.</string>
+    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés que si les mesures brutes correspondantes sont intégralement disponibles. La suppression automatique des mesures individuelles est encore inactive.</string>
     <string name="rollup_unlimited">Sans limite</string>
     <string name="rollup_raw">Conserver les valeurs individuelles</string>
     <string name="rollup_hour">Conserver les valeurs horaires</string>
     <string name="rollup_three">Conserver les valeurs de 3 heures</string>
     <string name="rollup_day_note">Les valeurs journalières sont toujours conservées.</string>
-    <string name="rollup_confirm_title">Supprimer les anciennes valeurs individuelles ?</string>
-    <string name="rollup_confirm_msg">Les valeurs individuelles de plus de %1$s seront supprimées définitivement ; seuls leurs résumés restent. Fais d\'abord une sauvegarde.</string>
-    <string name="rollup_confirm_ok">Oui, compacter</string>
+    <string name="rollup_confirm_title">Modifier la conservation des données brutes ?</string>
+    <string name="rollup_confirm_msg">Fixer la durée souhaitée à %1$s ? Les mesures brutes seront conservées tant que leur suppression sûre ne sera pas disponible.</string>
+    <string name="rollup_confirm_ok">Enregistrer</string>
     <plurals name="rollup_days">
         <item quantity="one">%d jour</item>
         <item quantity="many">%d jours</item>
@@ -1446,6 +1446,7 @@
     <string name="prof_missing">Aucune mesure pour : %1$s</string>
     <string name="aggregation_859_five">5 minutes</string>
     <string name="aggregation_859_fifteen">15 minutes</string>
+    <string name="aggregation_859_day">Agrégats journaliers</string>
     <string name="aggregation_859_keep">Conserver les agrégats</string>
     <string name="aggregation_859_enabled">Activé</string>
 </resources>

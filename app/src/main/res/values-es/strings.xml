@@ -1304,15 +1304,15 @@
     <string name="dev_stats_title">Recepción y almacenamiento</string>
     <string name="dev_meta_more">Más valores de la pulsera (%1$d)</string>
     <string name="rollup_heading">Compactación a largo plazo</string>
-    <string name="rollup_info">Los valores antiguos se guardan como resúmenes (por hora, por 3 horas, por día) en lugar de cada valor individual. Las actividades y fases de sueño se conservan completas. Los valores diarios nunca se eliminan. Los valores eliminados no se pueden recuperar. También se aplica a los valores recibidos en directo por Bluetooth; de los intervalos latido a latido se conserva la VFC (RMSSD/SDNN cada 5 minutos). Los valores en directo eliminados no se pueden recuperar.</string>
+    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan si las mediciones originales correspondientes están disponibles en su totalidad. El borrado automático de mediciones individuales aún no está activo.</string>
     <string name="rollup_unlimited">Sin límite</string>
     <string name="rollup_raw">Conservar valores individuales</string>
     <string name="rollup_hour">Conservar valores por hora</string>
     <string name="rollup_three">Conservar valores de 3 horas</string>
     <string name="rollup_day_note">Los valores diarios se conservan siempre.</string>
-    <string name="rollup_confirm_title">¿Borrar valores individuales antiguos?</string>
-    <string name="rollup_confirm_msg">Los valores individuales con más de %1$s se eliminarán definitivamente; solo quedan sus resúmenes. Haz antes una copia de seguridad.</string>
-    <string name="rollup_confirm_ok">Sí, compactar</string>
+    <string name="rollup_confirm_title">¿Cambiar la conservación de datos originales?</string>
+    <string name="rollup_confirm_msg">¿Establecer la duración deseada en %1$s? Las mediciones originales se conservarán hasta que sea posible eliminarlas de forma segura.</string>
+    <string name="rollup_confirm_ok">Guardar ajuste</string>
     <plurals name="rollup_days">
         <item quantity="one">%d día</item>
         <item quantity="many">%d días</item>
@@ -1446,6 +1446,7 @@
     <string name="prof_missing">Sin mediciones para: %1$s</string>
     <string name="aggregation_859_five">5 minutos</string>
     <string name="aggregation_859_fifteen">15 minutos</string>
+    <string name="aggregation_859_day">Agregados diarios</string>
     <string name="aggregation_859_keep">Conservar agregados</string>
     <string name="aggregation_859_enabled">Activado</string>
 </resources>
