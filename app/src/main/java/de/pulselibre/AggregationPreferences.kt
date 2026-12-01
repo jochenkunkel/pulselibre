@@ -28,7 +28,14 @@ object AggregationPreferences {
     /** Null denotes unlimited retention, not a disabled tier. */
     fun read(context: Context): Settings {
         val p = prefs(context)
-        val oldInstallation = p.contains(RAW_DAYS) || p.contains(HOUR_DAYS) || p.contains(THREE_HOUR_DAYS)
+        // A pre-#859 installation may never have opened the old settings UI;
+        // the absence of its keys does not mean the user accepted deletion.
+        val upgraded = try {
+            @Suppress("DEPRECATION")
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            info.lastUpdateTime > info.firstInstallTime
+        } catch (_: Exception) { true }
+        val oldInstallation = p.contains(RAW_DAYS) || p.contains(HOUR_DAYS) || p.contains(THREE_HOUR_DAYS) || upgraded
         val rawDays = when {
             p.contains(PREFIX + "raw_days") -> p.getInt(PREFIX + "raw_days", 3)
             oldInstallation -> p.getInt(RAW_DAYS, 0)
@@ -47,7 +54,11 @@ object AggregationPreferences {
             Retention(p.getBoolean(key + "_enabled", true),
                 if (days == 0) null else Duration.ofDays(days.toLong()))
         }
-        return Settings(rawDays, tiers)
+        val settings = Settings(rawDays, tiers)
+        // Freeze migrated/new-install defaults before a later package upgrade
+        // can change the interpretation of previously absent preference keys.
+        if (!p.getBoolean(MIGRATED, false)) save(context, settings)
+        return settings
     }
 
     data class Settings(val rawDays: Int, val tiers: Map<Resolution, Retention>) {

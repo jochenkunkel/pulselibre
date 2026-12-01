@@ -44,6 +44,26 @@ class AppSettingsBackupTest {
 
     private fun cleanup() = AppSettingsBackup.STORES.forEach { base.deleteSharedPreferences(prefix + it) }
 
+    @Test fun legacyRetentionAndIndependentTierSettingsSurviveBackup() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "aggregation-settings-").toFile()
+        val context = isolated(root)
+        try {
+            context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).edit()
+                .putInt("rollup_raw_days",0).putInt("rollup_hour_days",90).putInt("rollup_3h_days",730).commit()
+            val migrated = AggregationPreferences.read(context)
+            assertEquals(0, migrated.rawDays)
+            assertEquals(90L, requireNotNull(migrated.tiers.getValue(de.pulselibre.datenaggregation.Resolution.HOUR).keepFor).toDays())
+            val day = de.pulselibre.datenaggregation.Resolution.DAY
+            val changed = migrated.copy(tiers = migrated.tiers + (day to de.pulselibre.datenaggregation.Retention(false, null)))
+            AggregationPreferences.save(context, changed)
+            val lines = mutableListOf<String>()
+            AppSettingsBackup.export(context, lines::add)
+            context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).edit().clear().commit()
+            AppSettingsBackup.restore(context, AppSettingsBackup.validateAll(lines.asSequence()))
+            assertEquals(changed, AggregationPreferences.read(context))
+        } finally { cleanup(); root.deleteRecursively() }
+    }
+
     @Test fun profileThemeLanguageAndLayoutSurviveBackupAndRestore() {
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "settings-backup-").toFile()
         val context = isolated(root)
