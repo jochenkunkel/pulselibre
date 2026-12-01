@@ -689,6 +689,41 @@ class DatabaseBackupTest {
         }.toByteArray()
     }
 
+    private fun emptyVersionTenBackup(): ByteArray {
+        val dataEntries = listOf(
+            "cirqa_events.jsonl", "legacy_readings.jsonl", "sync_cursors.jsonl", "fit_sources.jsonl",
+            "fit_observation_provenance.jsonl", "canonical_observations.jsonl", "canonical_sync_cursors.jsonl",
+            "canonical_fit_sources.jsonl", "canonical_fit_observation_provenance.jsonl",
+            "canonical_fit_device_metadata.jsonl", "raw_device_metadata.jsonl", "canonical_fit_unmapped_fields.jsonl",
+            "canonical_fit_decoder_generations.jsonl", "canonical_fit_generation_observations.jsonl",
+            "canonical_fit_active_generations.jsonl", "canonical_fit_review_candidates.jsonl",
+            "legacy_fit_review_candidates.jsonl", "live_device_metadata.jsonl", "downloaded_file_archive.jsonl",
+            "canonical_fit_generation_fields.jsonl"
+        )
+        val emptySha = MessageDigest.getInstance("SHA-256").digest(byteArrayOf())
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val entries = JSONObject()
+        dataEntries.forEach { name ->
+            entries.put(name, JSONObject().put("records", 0).put("bytes", 0).put("sha256", emptySha))
+        }
+        val manifest = JSONObject()
+            .put("format", "de.pulselibre.local-database-backup")
+            .put("version", 10)
+            .put("app_id", "de.pulselibre")
+            .put("created_at", "2026-11-18T00:00:00Z")
+            .put("encryption", "none")
+            .put("entries", entries)
+        return ByteArrayOutputStream().also { bytes ->
+            ZipOutputStream(bytes).use { zip ->
+                (dataEntries + "manifest.json").forEach { name ->
+                    zip.putNextEntry(ZipEntry(name))
+                    if (name == "manifest.json") zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+        }.toByteArray()
+    }
+
     private fun emptyVersion2Backup(version: Int = 2): ByteArray {
         val dataEntries = if (version == 2) listOf(
             "cirqa_events.jsonl", "legacy_readings.jsonl", "sync_cursors.jsonl",
@@ -1191,33 +1226,141 @@ class DatabaseBackupTest {
         override fun getSharedPreferences(name: String, mode: Int) = base.getSharedPreferences(prefix + name, mode)
     }
 
-    private fun emptyVersionTenBackup(): ByteArray {
-        val entries = listOf(
-            "cirqa_events.jsonl", "legacy_readings.jsonl", "sync_cursors.jsonl", "fit_sources.jsonl",
-            "fit_observation_provenance.jsonl", "canonical_observations.jsonl", "canonical_sync_cursors.jsonl",
-            "canonical_fit_sources.jsonl", "canonical_fit_observation_provenance.jsonl",
-            "canonical_fit_device_metadata.jsonl", "raw_device_metadata.jsonl", "canonical_fit_unmapped_fields.jsonl",
-            "canonical_fit_decoder_generations.jsonl", "canonical_fit_generation_observations.jsonl",
-            "canonical_fit_active_generations.jsonl", "canonical_fit_review_candidates.jsonl",
-            "legacy_fit_review_candidates.jsonl", "live_device_metadata.jsonl", "downloaded_file_archive.jsonl",
-            "canonical_fit_generation_fields.jsonl"
-        )
-        val sha = MessageDigest.getInstance("SHA-256").digest(byteArrayOf())
-            .joinToString("") { "%02x".format(it.toInt() and 255) }
-        val metadata = JSONObject()
-        entries.forEach { metadata.put(it, JSONObject().put("records", 0).put("bytes", 0).put("sha256", sha)) }
-        val manifest = JSONObject().put("format", "de.pulselibre.local-database-backup").put("version", 10)
-            .put("app_id", "de.pulselibre").put("created_at", "2026-11-18T00:00:00Z")
-            .put("encryption", "none").put("entries", metadata)
-        return ByteArrayOutputStream().also { bytes ->
-            ZipOutputStream(bytes).use { zip ->
-                (entries + "manifest.json").forEach { name ->
-                    zip.putNextEntry(ZipEntry(name))
-                    if (name == "manifest.json") zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
+    @Test fun restoreReplacesAuditRowsBeforeDeletingReferencedFitSources() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "audit-replace-").toFile()
+        val context = isolatedContext(base, root)
+        val oldSourceSha = "a".repeat(64)
+        try {
+            CirqaDatabase(context).use { store ->
+                val db = store.writableDatabase
+                assertTrue(ImportAuditRecorder.recordRun(
+                    db, "backup-run", 1_000L, 2_000L, null, "decoder-v2", "21.222.0", "COMPLETED", 2, 0, 0
+                ))
+                assertTrue(ImportAuditRecorder.recordFileError(db, "backup-run", null, "READ", 1_500L))
+                assertTrue(ImportAuditRecorder.recordStatusEvent(
+                    db, "backup-status", "cirqa-fit", "unknown", "READ", 1_500L, "decoder-v2", "21.222.0"
+                ))
+            }
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup))
+            try {
+                CirqaDatabase(context).use { store ->
+                    val db = store.writableDatabase
+                    db.execSQL(
+                        """INSERT INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version)
+                           VALUES(?,1,?,1,'decoder-old','profile-old')""",
+                        arrayOf(oldSourceSha, "verified_fit/$oldSourceSha.fit")
+                    )
+                    assertTrue(ImportAuditRecorder.recordRun(
+                        db, "old-run", 3_000L, 4_000L, oldSourceSha, "decoder-old", "profile-old", "PARTIAL", 1, 0, 1
+                    ))
+                    assertTrue(ImportAuditRecorder.recordFileError(db, "old-run", oldSourceSha, "READ", 3_500L))
+                    assertTrue(ImportAuditRecorder.recordStatusEvent(
+                        db, "old-status", "cirqa-fit", "unknown", "READ", 3_500L, "decoder-old", "profile-old"
+                    ))
+                    db.execSQL(
+                        "UPDATE observation_status_events SET source_sha256=? WHERE idempotency_key='old-status'",
+                        arrayOf(oldSourceSha)
+                    )
+                }
+
+                DatabaseBackup.restore(context, plan)
+                CirqaDatabase(context).use { store ->
+                    val db = store.readableDatabase
+                    assertEquals(listOf("backup-run"), db.rawQuery(
+                        "SELECT import_run_id FROM import_runs ORDER BY import_run_id", null
+                    ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } })
+                    assertEquals(listOf("backup-run"), db.rawQuery(
+                        "SELECT import_run_id FROM import_errors ORDER BY import_run_id", null
+                    ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } })
+                    assertEquals(listOf("backup-status"), db.rawQuery(
+                        "SELECT idempotency_key FROM observation_status_events ORDER BY idempotency_key", null
+                    ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } })
+                    assertEquals(0, db.rawQuery(
+                        "SELECT COUNT(*) FROM fit_sources WHERE source_sha256=?", arrayOf(oldSourceSha)
+                    ).use { it.moveToFirst(); it.getInt(0) })
+                    assertEquals(0, db.rawQuery("PRAGMA main.foreign_key_check", null).use {
+                        var count = 0
+                        while (it.moveToNext()) count++
+                        count
+                    })
+                }
+            } finally { plan.close() }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun resetClearsAuditRowsBeforeDeletingReferencedFitSources() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "audit-reset-").toFile()
+        val context = isolatedContext(base, root)
+        val sourceSha = "b".repeat(64)
+        try {
+            CirqaDatabase(context).use { store ->
+                val db = store.writableDatabase
+                db.execSQL(
+                    """INSERT INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version)
+                       VALUES(?,1,?,1,'decoder','profile')""",
+                    arrayOf(sourceSha, "verified_fit/$sourceSha.fit")
+                )
+                assertTrue(ImportAuditRecorder.recordRun(
+                    db, "reset-run", 1_000L, 2_000L, sourceSha, "decoder", "profile", "FAILED", 0, 0, 1
+                ))
+                assertTrue(ImportAuditRecorder.recordFileError(db, "reset-run", sourceSha, "READ", 1_500L))
+                assertTrue(ImportAuditRecorder.recordStatusEvent(
+                    db, "reset-status", "cirqa-fit", "unknown", "READ", 1_500L, "decoder", "profile"
+                ))
+                db.execSQL(
+                    "UPDATE observation_status_events SET source_sha256=? WHERE idempotency_key='reset-status'",
+                    arrayOf(sourceSha)
+                )
+            }
+            DatabaseBackup.reset(context)
+            CirqaDatabase(context).use { store ->
+                val db = store.readableDatabase
+                listOf("import_runs", "import_errors", "observation_status_events", "fit_sources").forEach { table ->
+                    assertEquals("$table is empty after reset", 0, db.rawQuery("SELECT COUNT(*) FROM $table", null).use {
+                        it.moveToFirst(); it.getInt(0)
+                    })
+                }
+                assertEquals(0, db.rawQuery("PRAGMA main.foreign_key_check", null).use {
+                    var count = 0
+                    while (it.moveToNext()) count++
+                    count
+                })
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun restoringVersionTenBackupTreatsMissingAuditEntriesAsEmpty() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "audit-v10-restore-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            CirqaDatabase(context).use { store ->
+                val db = store.writableDatabase
+                assertTrue(ImportAuditRecorder.recordRun(
+                    db, "current-run", 1_000L, 2_000L, null, "decoder-v2", "21.222.0", "FAILED", 0, 0, 1
+                ))
+                assertTrue(ImportAuditRecorder.recordFileError(db, "current-run", null, "READ", 1_500L))
+                assertTrue(ImportAuditRecorder.recordStatusEvent(
+                    db, "current-status", "cirqa-fit", "unknown", "READ", 1_500L, "decoder-v2", "21.222.0"
+                ))
+            }
+            val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(emptyVersionTenBackup()))
+            try {
+                assertEquals(10, plan.version)
+                DatabaseBackup.restore(context, plan)
+            } finally { plan.close() }
+            CirqaDatabase(context).use { store ->
+                val db = store.readableDatabase
+                listOf("import_runs", "import_errors", "observation_status_events").forEach { table ->
+                    assertEquals("$table is absent in v10", 0, db.rawQuery("SELECT COUNT(*) FROM $table", null).use {
+                        it.moveToFirst(); it.getInt(0)
+                    })
                 }
             }
-        }.toByteArray()
+        } finally { root.deleteRecursively() }
     }
 
     private fun isolatedContext(base: Context, root: File): Context = object : ContextWrapper(base) {
