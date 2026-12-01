@@ -253,11 +253,11 @@ object AggregationMaintenance {
             buildList { while (c.moveToNext()) add(FitSelectiveRetention.Series(c.getString(0),c.getString(1),c.getString(2))) }
         }
         var removed = 0
-        var days = 0
+        var examined = 0
         var skipped = 0
         val blockers = linkedMapOf<String, Int>()
         for (item in series) {
-            while (days < maxDays) {
+            while (examined < maxDays) {
                 val earliest = db.rawQuery("SELECT MIN(measured_at_ms) FROM observations WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms<?",
                     arrayOf(item.device,item.metric,item.unit,cutoff.toString())).use { c -> if(c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null } ?: break
                 val (dayStart,dayEnd) = de.pulselibre.datenaggregation.AggregationEngine.bounds(
@@ -267,15 +267,15 @@ object AggregationMaintenance {
                 val result=FitSelectiveRetention.compactDay(db,item,start,end,nowMs,zone,settings,authorized=true)
                 if (result.deleted <= 0) {
                     result.blocker?.let { blockers[it] = (blockers[it] ?: 0) + 1 }
-                    skipped++
+                    examined++; skipped++
                     break
                 }
                 removed += result.deleted
-                days++
+                examined++
             }
-            if (days >= maxDays) break
+            if (examined >= maxDays) break
         }
-        return SelectiveRetentionReport(removed, days + skipped, skipped, blockers)
+        return SelectiveRetentionReport(removed, examined, skipped, blockers)
     }
 
     /** Bounded startup pass; release the transaction between days so another writer can proceed. */
