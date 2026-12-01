@@ -95,13 +95,14 @@ object FineObservationRollups {
                       Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES)): Int {
         require(fromMs >= 0 && toMs >= fromMs)
         require(tiers.all { it == Resolution.FIVE_MINUTES || it == Resolution.FIFTEEN_MINUTES })
+        if (tiers.isEmpty()) return 0
         ensureSchema(db)
         // A non-midnight range could contain only part of its first bucket.
         // Querying from the previous complete local boundary prevents a
         // partial input set from being mistaken for a full aggregate.
-        val earliestBucketStart = tiers.minOfOrNull { tier ->
+        val earliestBucketStart = tiers.minOf { tier ->
             AggregationEngine.bounds(Instant.ofEpochMilli(fromMs), tier, zone).first.toEpochMilli()
-        } ?: fromMs
+        }
         val data = HashMap<Triple<String, String, String>, MutableList<Sample>>()
         // Counter readings are intentionally excluded: averaging cumulative
         // counters is mathematically wrong. They need a separate last-snapshot
@@ -130,7 +131,7 @@ object FineObservationRollups {
                 val completeEnd = minOf(toMs, completeBeforeMs)
                 db.execSQL("""DELETE FROM $TABLE WHERE tier_minutes = ?
                     AND bucket_start_ms >= ? AND bucket_end_ms <= ?""",
-                    arrayOf<Any>(minutes, fromMs, completeEnd))
+                    arrayOf<Any>(minutes, earliestBucketStart, completeEnd))
                 val stmt = db.compileStatement("""INSERT OR REPLACE INTO $TABLE
                     (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
                     value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
@@ -138,7 +139,7 @@ object FineObservationRollups {
                 for ((key, samples) in data) {
                     for (bucket in AggregationEngine.aggregate(samples, tier, zone,
                             Instant.ofEpochMilli(minOf(toMs, completeBeforeMs)))) {
-                        if (bucket.start.toEpochMilli() < fromMs ||
+                        if (bucket.start.toEpochMilli() < earliestBucketStart ||
                             bucket.end.toEpochMilli() > toMs) continue
                         stmt.clearBindings()
                         stmt.bindString(1, key.first)
