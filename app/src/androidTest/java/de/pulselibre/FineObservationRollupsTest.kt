@@ -21,7 +21,7 @@ class FineObservationRollupsTest {
                 VALUES ('band','heart_rate','bpm',5,0,300000,2,145,70,75,240000,75,1)""")
             val lines = mutableListOf<String>()
             RollupBackup.export(db, lines::add)
-            assertTrue(lines.any { it.contains("\\"k\\":\\"f\\"") })
+            assertTrue(lines.any { org.json.JSONObject(it).optString("k") == "f" })
             val parsed = RollupBackup.validateAll(lines.asSequence())
             db.execSQL("DELETE FROM observation_fine_rollups")
             RollupBackup.restore(db, parsed)
