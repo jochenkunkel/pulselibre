@@ -1,9 +1,12 @@
 package de.pulselibre
 
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
 import androidx.appcompat.app.AlertDialog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import de.pulselibre.ui.settings.PersonalSettings
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,6 +16,31 @@ import org.junit.runner.RunWith
 class PersonalSettingsDialogTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val prefs get() = instrumentation.targetContext.getSharedPreferences("local_personal_profile", 0)
+
+    @Test fun backgroundLocationSetupUsesInjectedAction() {
+        val context = instrumentation.targetContext
+        val positionTracking = de.pulselibre.positiontracking.PositionTracking
+        val trackingWasEnabled = positionTracking.isEnabled(context)
+        var requested = false
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val contextWithoutBackgroundLocation = object : ContextWrapper(activity) {
+                        override fun checkSelfPermission(permission: String): Int =
+                            if (permission == android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                                PackageManager.PERMISSION_DENIED
+                            else super.checkSelfPermission(permission)
+                    }
+                    PersonalSettings.show(contextWithoutBackgroundLocation, onRequestBackgroundLocation = { requested = true })
+                }
+                val settings = DialogTestSupport.awaitDialog("Speichern")
+                DialogTestSupport.clickText(settings, "Standort „Immer erlauben“ einrichten")
+                assertTrue("Einstellung muss die injizierte Berechtigungsaktion aufrufen", requested)
+            }
+        } finally {
+            positionTracking.setEnabled(context, trackingWasEnabled)
+        }
+    }
 
     @Test fun showsVersionAndRequiresTwoConfirmationsBeforeDeleting() {
         prefs.edit().putString("display_name", "Testperson").commit()

@@ -1,5 +1,6 @@
-package de.pulselibre
+package de.pulselibre.ui.settings
 
+import de.pulselibre.*
 import android.content.Context
 import android.graphics.Color
 import android.text.InputType
@@ -12,7 +13,11 @@ import androidx.appcompat.app.AlertDialog
 object PersonalSettings {
     private const val STORE = SpO2DisplaySettings.STORE
     private fun prefs(context: Context) = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-    fun show(context: Context, onSaved: () -> Unit = {}) {
+    fun show(
+        context: Context,
+        onSaved: () -> Unit = {},
+        onRequestBackgroundLocation: (() -> Unit)? = null,
+    ) {
         val p = prefs(context)
         val scroll = ScrollView(context)
         val layout = LinearLayout(context).apply {
@@ -196,7 +201,7 @@ object PersonalSettings {
             setPadding(0, dp(6), 0, 0)
             tag = "settings_gps_bg_hint"
         })
-        if (bgMissing && context is MainActivity) layout.addView(TextView(context).apply {
+        if (bgMissing && onRequestBackgroundLocation != null) layout.addView(TextView(context).apply {
             text = context.getString(R.string.pos_bg_setup)
             setTextColor(palette.accent); textSize = 15f; setTypeface(null, android.graphics.Typeface.BOLD)
             minimumHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
@@ -204,7 +209,7 @@ object PersonalSettings {
             setOnClickListener {
                 de.pulselibre.positiontracking.PositionTracking.setEnabled(context, true)
                 gpsTrack.isChecked = true
-                context.askBackgroundLocationAgain()
+                onRequestBackgroundLocation()
             }
         })
 
