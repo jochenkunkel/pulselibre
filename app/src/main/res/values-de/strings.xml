@@ -101,6 +101,7 @@
     <string name="main_open_settings">Einstellungen öffnen</string>
     <string name="main_link_details_cd">%1$s Details anzeigen</string>
     <string name="main_tagline">Deine Daten. Deine Kontrolle.</string>
+    <string name="main_history_header_running">Historischer Download läuft …</string>
     <string name="main_profile_title">Mein Körperprofil</string>
     <string name="main_profile_tap_edit">Tippen zum Bearbeiten</string>
     <string name="main_data_info_cd">Informationen zu empfangenen Messungen und lokaler Speicherung</string>
