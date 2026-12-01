@@ -119,6 +119,30 @@ class FineObservationRollupsTest {
         }
     }
 
+    @Test fun fineExpiryPreservesAggregateAfterLegacyRawThinning() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            ObservationRollups.ensureSchema(db)
+            FineObservationRollups.ensureSchema(db)
+            db.execSQL("""INSERT INTO observation_fine_rollups
+                (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
+                 value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
+                VALUES ('band','heart_rate','bpm',5,0,300000,2,145,70,75,240000,75,1)""")
+            db.execSQL("""INSERT INTO ${ObservationRollups.STATE_TABLE}(key,value)
+                VALUES ('raw_cutoff_ms',?)""", arrayOf<Any>(86_400_000L))
+            val policy = mapOf(Resolution.FIVE_MINUTES to
+                de.pulselibre.datenaggregation.Retention(
+                    true, java.time.Duration.ofDays(1)))
+            val removed = FineObservationRollups.pruneExpired(
+                db, 10L * 86_400_000L, policy)
+            assertEquals(0, removed)
+            assertEquals(1, FineObservationRollups.read(db, 0, 300001,
+                Resolution.FIVE_MINUTES).size)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun replayWithoutRawSourcePreservesOnlySurvivingFineAggregate() {
         val db = SQLiteDatabase.create(null)
         try {
