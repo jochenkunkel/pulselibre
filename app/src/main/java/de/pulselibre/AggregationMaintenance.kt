@@ -71,9 +71,11 @@ object AggregationMaintenance {
             WHERE o.metric IN ($metrics)
               AND o.measured_at_ms >= ? AND o.measured_at_ms < ?
               AND (EXISTS (SELECT 1 FROM fit_observation_provenance p
-                  WHERE p.metric = o.metric AND p.measured_at_ms = o.measured_at_ms)
+                  WHERE p.device_id = o.device_id AND p.metric = o.metric
+                    AND p.measured_at_ms = o.measured_at_ms AND p.sample_id = o.sample_id)
                 OR EXISTS (SELECT 1 FROM fit_generation_observations g
-                  WHERE g.metric = o.metric AND g.measured_at_ms = o.measured_at_ms))""",
+                  WHERE g.device_id = o.device_id AND g.metric = o.metric
+                    AND g.measured_at_ms = o.measured_at_ms AND g.sample_id = o.sample_id))""",
             rangeArgs).use { it.moveToFirst(); it.getLong(0) }
         // Fail closed until activity/sleep ownership and FIT provenance can
         // be verified for every candidate, not merely aggregate coverage.
