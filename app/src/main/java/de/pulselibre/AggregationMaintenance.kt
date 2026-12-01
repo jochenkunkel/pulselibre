@@ -28,6 +28,7 @@ object AggregationMaintenance {
         val generationRows: Long = 0,
         val verifiedDayCoverage: Boolean = false,
         val protectedCandidateRows: Long = 0,
+        val unprotectedCandidateRows: Long = 0,
         val canDelete: Boolean = false
     )
 
@@ -93,7 +94,8 @@ object AggregationMaintenance {
         return RawRetentionPreflight(
             cutoff, candidates, missing, provenance, generations,
             verifiedDayCoverage = verified,
-            protectedCandidateRows = protected
+            protectedCandidateRows = protected,
+            unprotectedCandidateRows = candidates - protected
         )
     }
 
