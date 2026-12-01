@@ -30,7 +30,8 @@ class ObservationThinningTest {
     private fun commit(db: CirqaDatabase, metric: FitHistoricalObservations.Metric = FitHistoricalObservations.Metric.HEART_RATE,
                        decoder: String = FitHistoricalObservations.DECODER_VERSION,
                        profile: String = FitHistoricalObservations.PROFILE_VERSION,
-                       messageOverride: Int? = null, sourceOverride: String = sha) = db.commitFitFile(
+                       messageOverride: Int? = null, fieldOverride: Int? = null,
+                       sourceOverride: String = sha) = db.commitFitFile(
         sourceSha256 = sourceOverride, fileBytes = 1_000, relativePath = "verified_fit/$sourceOverride.fit", validatedAtEpochMillis = old,
         decoderVersion = decoder, profileVersion = profile,
         observations = (0 until 60).map { i ->
@@ -39,9 +40,13 @@ class ObservationThinningTest {
                 value = 60.0 + i % 20, unit = metric.unit, sourceFileSha256 = sourceOverride, recordOrdinal = i + 1,
                 globalMessageNumber = messageOverride ?: if (metric == FitHistoricalObservations.Metric.RESTING_HEART_RATE ||
                     metric == FitHistoricalObservations.Metric.CURRENT_DAY_RESTING_HEART_RATE) 211 else 55,
-                fieldNumber = when (metric) {
+                fieldNumber = fieldOverride ?: when (metric) {
                     FitHistoricalObservations.Metric.RESTING_HEART_RATE -> 0
                     FitHistoricalObservations.Metric.CURRENT_DAY_RESTING_HEART_RATE -> 1
+                    FitHistoricalObservations.Metric.ACTIVE_CALORIES -> 19
+                    FitHistoricalObservations.Metric.ACTIVE_TIME -> 4
+                    FitHistoricalObservations.Metric.MODERATE_ACTIVITY_MINUTES -> 33
+                    FitHistoricalObservations.Metric.VIGOROUS_ACTIVITY_MINUTES -> 34
                     else -> 27
                 }, quality = FitHistoricalObservations.Quality.PROFILE_VALID,
                 timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
@@ -168,6 +173,39 @@ class ObservationThinningTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun allDayCounterMonitoringRetentionKeepsCounterReplacement() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "counter-retention-").toFile()
+        val context = isolated(base, root)
+        try {
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                commit(db, FitHistoricalObservations.Metric.ACTIVE_CALORIES)
+                val w = db.writableDatabase
+                ObservationRollups.update(w, zone, now)
+                val start = ObservationRollups.bucketStart(old, 24, zone)
+                val end = ObservationRollups.bucketEnd(start, 24, zone)
+                FineObservationRollups.recompute(w, zone, start, end, end, setOf(
+                    de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
+                    de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
+                val settings = AggregationPreferences.Settings(3, de.pulselibre.datenaggregation.AggregationPolicy.defaults())
+                val result = AggregationMaintenance.applySelectiveRetentionWithReport(w, zone, now, settings)
+                assertEquals(60, result.deleted)
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM observations"))
+                val certificate = FitRetentionLedger.entries(w).first().coverage
+                assertEquals(60L, certificate.count)
+                assertEquals(60.0 + 59 % 20, certificate.lastValue, 0.00001)
+                val daily = ObservationRollups.forDisplay(w, start, end).single { it.tierHours == 24 }
+                assertEquals(certificate.lastValue, daily.lastValue, 0.00001)
+                assertEquals("active_calories", daily.metric)
+                val backupLines = mutableListOf<String>()
+                RollupBackup.export(w, backupLines::add)
+                RollupBackup.restore(w, RollupBackup.validateAll(backupLines.asSequence()))
+                assertEquals(60, FitRetentionLedger.entries(w).size)
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun activityFileHeartRateBlocksMixedSeriesRetention() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "activity-retention-").toFile()
@@ -177,7 +215,7 @@ class ObservationThinningTest {
                 db.ensureHistoricalStoreCopied()
                 commit(db, FitHistoricalObservations.Metric.HEART_RATE)
                 commit(db, FitHistoricalObservations.Metric.HEART_RATE,
-                    messageOverride = 20, sourceOverride = "%064x".format(811))
+                    messageOverride = 20, fieldOverride = 3, sourceOverride = "%064x".format(811))
                 val w = db.writableDatabase
                 ObservationRollups.update(w, zone, now)
                 val start = ObservationRollups.bucketStart(old, 24, zone)

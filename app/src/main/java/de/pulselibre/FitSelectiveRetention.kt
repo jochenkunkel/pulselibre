@@ -10,12 +10,19 @@ import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONObject
 
-/** FIT global-message-55 monitoring metrics and the two dedicated 211 resting-pulse fields only.
+/** FIT global-message-55 all-day monitoring fields and the two dedicated 211 resting-pulse fields only.
  * Activity-file records, sleep, GPS, unknown metrics and other FIT owners are never candidates.
  * No global cutoff is advanced. Caller must hold the restore-aware writer lease. */
 internal object FitSelectiveRetention {
     val MONITORING_FIELDS = mapOf(
-        "heart_rate" to 27
+        "heart_rate" to 27,
+        // Cumulative monitoring counters have explicit counter semantics in
+        // ObservationRollups and are exported as their last value. Their full
+        // samples and provenance remain certified in FitRetentionLedger.
+        "active_calories" to 19,
+        "active_time" to 4,
+        "moderate_activity_minutes" to 33,
+        "vigorous_activity_minutes" to 34
     )
     val METRICS = MONITORING_FIELDS.keys + setOf("resting_heart_rate", "current_day_resting_heart_rate")
     private val monitoringFieldsSql = MONITORING_FIELDS.entries.joinToString(" OR ") { (metric, field) ->

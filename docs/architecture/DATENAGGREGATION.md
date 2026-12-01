@@ -14,10 +14,13 @@ remain in `app` adapters.
    resumable historical day at a time, and recomputes enabled coarse tiers.
 2. Selective raw retention examines a bounded number of completed local days.
    With the project lead's explicit approval, production maintenance enables it
-   only for the known global-message-55 heart-rate field 27 and the two
-   dedicated resting-pulse fields 211/0 and 211/1, with complete immutable
-   source/generation/provenance joins. FIT activity records (message 20), sleep,
-   GPS, unknown, unproven, live, and unsupported metrics remain retained.
+   only for explicitly owned global-message-55 monitoring fields: heart rate
+   27, active calories 19, active time 4, moderate minutes 33, vigorous minutes
+   34, and the two dedicated resting-pulse fields 211/0 and 211/1. Immutable
+   source/generation/provenance joins are required. Counter rollups are
+   preserved and exported by their last value. FIT activity records (message
+   20), sleep, GPS, unknown, unproven, live, and unsupported metrics remain
+   retained.
 3. Before deleting, the adapter proves that all source rows are uniquely
    accounted for and that every enabled, still-retained tier matches the
    exact source statistics. A permanent daily bucket and an independent
@@ -40,10 +43,12 @@ remain in `app` adapters.
 ## Current limit
 
 The legacy broad FIT and live raw-deletion paths remain fail-closed. The
-selective FIT path retains only records with an explicit monitoring message
-owner or the dedicated resting-pulse fields; activity-file records are not
-eligible. Live measurements do not yet have an equivalent ownership, backup,
-and replay certificate contract, so their raw rows are not removed by this
-module. The FIT adapter also skips any source/day that cannot be proven from
-the available database state; a later maintenance pass can retry after
-backfill or restore repair.
+selective FIT path retains only the explicit monitoring fields listed above or
+the dedicated resting-pulse fields; activity-file records are not eligible.
+SpO₂, sleep, GPS, HRV, activity-specific counters, and codes remain protected
+until source ownership or counter semantics can be proven for their data path.
+Live measurements do not yet have an equivalent ownership, backup, and replay
+certificate contract, so their raw rows are not removed by this module. The FIT
+adapter also skips any source/day that cannot be proven from the available
+database state; a later maintenance pass can retry after backfill or restore
+repair.
