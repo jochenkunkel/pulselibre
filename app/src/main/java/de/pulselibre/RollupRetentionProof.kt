@@ -25,14 +25,16 @@ internal object RollupRetentionProof {
         policy: Map<Resolution, Retention>, live: Boolean
     ): List<Bucket> {
         val childRule = policy[childTier] ?: return emptyList()
-        if (!childRule.enabled || childRule.keepFor == null) return emptyList()
-        val childUntil = nowMs - childRule.keepFor.toMillis()
+        val childRetention = childRule.keepFor ?: return emptyList()
+        if (!childRule.enabled) return emptyList()
+        val childUntil = nowMs - childRetention.toMillis()
         if (child.end > childUntil) return emptyList()
 
         val parents = parentTiers(childTier).filter { parentTier ->
             val rule = policy[parentTier]
+            val parentRetention = rule?.keepFor
             rule != null && rule.enabled &&
-                (rule.keepFor == null || rule.keepFor > childRule.keepFor)
+                (parentRetention == null || parentRetention > childRetention)
         }
         for (parentTier in parents) {
             val parentRule = policy.getValue(parentTier)
@@ -48,7 +50,8 @@ internal object RollupRetentionProof {
             }
             for (parent in parentRows) {
                 if (parent.start > child.start || parent.end < child.end) continue
-                if (parentRule.keepFor != null && parent.end <= nowMs - parentRule.keepFor.toMillis()) continue
+                val parentRetention = parentRule.keepFor
+                if (parentRetention != null && parent.end <= nowMs - parentRetention.toMillis()) continue
 
                 val childTable = table(childTier, live)
                 val childColumn = tierColumn(childTier)
