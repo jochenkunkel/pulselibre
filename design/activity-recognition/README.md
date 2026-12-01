@@ -1,6 +1,6 @@
 # PulseLibre · Sport Intelligence 2.3
 
-Status: integration candidate, isolated from the Android production code. No change to the active test build, database, BLE or GPS capture. Do not merge before the owner's ongoing test acceptance.
+Status (2026-12-01): The standalone design/test harness is retained under `design/activity-recognition/`, while copies of the recognition classes are already present in the Android app source tree. `SportRecognizer.kt` imports and uses the app-side `SportRecognition` and feature adapters; `ActivitiesView.kt` invokes `SportRecognizer`. Thus the previous claim that this module is isolated from Android production code is outdated. The standalone harness remains useful for independent regression tests. This documentation correction does not establish release approval or device-test acceptance.
 
 This is a dependency-free Java 21 standalone module callable directly from Kotlin. The default self-test build generates Java 21 class files (major 65). The Android integration must retain compatibility with the current application targets (Java 17 class files, major 61) until the separate application-wide bytecode experiment has been accepted. The core source intentionally supports both. It uses a transparent rules + personal nearest-neighbour approach, not a cloud service or a fake calibrated probability. The official FIT sport IDs (profile 21.222.0) are supported as an identity catalog; sub_sport is intentionally deferred.
 
