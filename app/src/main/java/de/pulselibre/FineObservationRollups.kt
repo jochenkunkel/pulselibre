@@ -184,9 +184,12 @@ object FineObservationRollups {
                     Instant.ofEpochMilli(fromMs), tier, zone).let { (start, end) ->
                     if (start.toEpochMilli() == fromMs) fromMs else end.toEpochMilli()
                 }
-                db.execSQL("""DELETE FROM $TABLE WHERE tier_minutes = ?
-                    AND bucket_start_ms >= ? AND bucket_end_ms <= ?""",
-                    arrayOf<Any>(minutes, firstCompleteStart, completeEnd))
+                // Never bulk-delete persisted buckets before a replay. Some
+                // historical ranges no longer have complete raw observations
+                // (legacy thinning, delayed decoder generation, restore).
+                // Replacing only buckets reconstructed from present samples
+                // preserves their last surviving aggregate. A future
+                // provenance-aware rebuild may explicitly retire stale rows.
                 val stmt = db.compileStatement("""INSERT OR REPLACE INTO $TABLE
                     (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
                     value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
