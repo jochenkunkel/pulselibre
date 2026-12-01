@@ -42,6 +42,20 @@ object AggregationEngine {
                 values.maxOf { it.value }, last.time, last.value)
         }.sortedBy { it.start }
 
+    /**
+     * Cumulative counters must not be averaged or summed as if they were gauges.
+     * Their bucket's last reading is the meaningful counter snapshot.
+     */
+    fun counterSnapshots(
+        samples: List<Sample>,
+        resolution: Resolution,
+        zone: ZoneId,
+        watermark: Instant
+    ): List<Sample> = samples.groupBy { bounds(it.time, resolution, zone) }
+        .filterKeys { (_, end) -> !end.isAfter(watermark) }
+        .values.map { values -> values.maxWith(compareBy<Sample> { it.time }.thenBy { it.value }) }
+        .sortedBy { it.time }
+
     fun bounds(time: Instant, resolution: Resolution, zone: ZoneId): Pair<Instant, Instant> {
         val local = time.atZone(zone)
         if (resolution == Resolution.DAY) {
