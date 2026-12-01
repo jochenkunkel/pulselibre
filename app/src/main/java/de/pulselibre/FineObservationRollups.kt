@@ -52,8 +52,12 @@ object FineObservationRollups {
             .maxOrNull()?.coerceAtMost(30L) ?: 30L
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val from = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
-        // Include the end of the last completed fine bucket in the query.
-        val updated = recompute(db, zone, from, nowMs, nowMs, tiers)
+        // Never rebuild a period whose raw source has already been thinned.
+        // Otherwise DELETE + replay would silently erase its only fine copy.
+        val rawCutoff = ObservationRollups.rawCutoff(db)
+        val safeFrom = maxOf(from, rawCutoff)
+        if (safeFrom >= nowMs) return 0
+        val updated = recompute(db, zone, safeFrom, nowMs, nowMs, tiers)
         pruneExpired(db, nowMs, settings.tiers)
         return updated
     }
