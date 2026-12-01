@@ -54,6 +54,7 @@ kotlin {
     }
 }
 dependencies {
+    implementation(project(":datenaggregation"))
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.appcompat:appcompat:1.8.0")
     // #792: map of the activities tab (BSD-2-Clause); the only internet use, see docs/product/MAP_INTERNET_EXCEPTION.md
