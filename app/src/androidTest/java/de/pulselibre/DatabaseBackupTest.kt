@@ -1213,6 +1213,35 @@ class DatabaseBackupTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun resetThrowsPartialResultWhenAnOriginalCannotBeDeleted() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "reset-original-failure-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val directory = File(context.filesDir, "verified_fit").apply { mkdirs() }
+            val blocked = File(directory, "blocked-original.fit").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val operations = object : OriginalFileOperations {
+                override fun exists(file: File) = file.exists()
+                override fun isDirectory(file: File) = file.isDirectory
+                override fun isSymbolicLink(file: File) = Files.isSymbolicLink(file.toPath())
+                override fun listFiles(directory: File) = directory.listFiles()
+                override fun delete(file: File) = if (file == blocked) false else file.delete()
+            }
+
+            try {
+                DatabaseBackup.reset(context, operations)
+                fail("reset reported full success while an original remained")
+            } catch (failure: OriginalFileDeletionException) {
+                assertEquals(1, failure.report.failedFiles)
+                assertEquals(1, failure.report.failedDirectories)
+                assertFalse(failure.report.complete)
+                assertTrue(blocked.exists())
+                assertFalse(failure.message.orEmpty().contains(blocked.name))
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun explicitlyEmptyGpsEntryClearsExistingActivitiesOnRestore() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "gps-empty-backup-").toFile()
