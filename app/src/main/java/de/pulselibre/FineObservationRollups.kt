@@ -96,6 +96,12 @@ object FineObservationRollups {
         require(fromMs >= 0 && toMs >= fromMs)
         require(tiers.all { it == Resolution.FIVE_MINUTES || it == Resolution.FIFTEEN_MINUTES })
         ensureSchema(db)
+        // A non-midnight range could contain only part of its first bucket.
+        // Querying from the previous complete local boundary prevents a
+        // partial input set from being mistaken for a full aggregate.
+        val earliestBucketStart = tiers.minOfOrNull { tier ->
+            AggregationEngine.bounds(Instant.ofEpochMilli(fromMs), tier, zone).first.toEpochMilli()
+        } ?: fromMs
         val data = HashMap<Triple<String, String, String>, MutableList<Sample>>()
         // Counter readings are intentionally excluded: averaging cumulative
         // counters is mathematically wrong. They need a separate last-snapshot
@@ -104,7 +110,7 @@ object FineObservationRollups {
         db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value
             FROM observations WHERE metric IN ($metrics)
             AND measured_at_ms >= ? AND measured_at_ms < ?""",
-            arrayOf(fromMs.toString(), toMs.toString())).use { c ->
+            arrayOf(earliestBucketStart.toString(), toMs.toString())).use { c ->
             while (c.moveToNext()) {
                 val value = c.getDouble(4)
                 if (value.isFinite()) {
