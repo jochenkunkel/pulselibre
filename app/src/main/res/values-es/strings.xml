@@ -1440,4 +1440,8 @@
     <string name="prof_oxygen_label">SpO₂</string>
     <string name="prof_oxygen_context">SpO₂: mediciones de la pulsera durante la actividad; calidad del sensor no validada.</string>
     <string name="prof_missing">Sin mediciones para: %1$s</string>
+    <string name="aggregation_859_five">5 minutos</string>
+    <string name="aggregation_859_fifteen">15 minutos</string>
+    <string name="aggregation_859_keep">Conservar agregados</string>
+    <string name="aggregation_859_enabled">Activado</string>
 </resources>
