@@ -55,7 +55,14 @@ object FineObservationRollups {
         // Never rebuild a period whose raw source has already been thinned.
         // Otherwise DELETE + replay would silently erase its only fine copy.
         val rawCutoff = ObservationRollups.rawCutoff(db)
-        val safeFrom = maxOf(from, rawCutoff)
+        // Advance to the next complete 15-minute boundary when the cutoff
+        // falls inside a bucket. Both fine tiers divide this boundary.
+        val alignedCutoff = if (rawCutoff <= 0L) 0L else {
+            val width = 15L * 60_000L
+            val remainder = rawCutoff % width
+            if (remainder == 0L) rawCutoff else rawCutoff + (width - remainder)
+        }
+        val safeFrom = maxOf(from, alignedCutoff)
         if (safeFrom >= nowMs) return 0
         val updated = recompute(db, zone, safeFrom, nowMs, nowMs, tiers)
         pruneExpired(db, nowMs, settings.tiers)
