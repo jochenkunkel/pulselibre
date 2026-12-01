@@ -1,6 +1,5 @@
 package de.pulselibre
 
-import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
@@ -326,29 +325,6 @@ object DatabaseBackup {
                 progress.update(BackupProgress.Phase.RESTORE, 0, 0)
                 restoreRows(context, plan)
             }
-            if (includeData && plan.version >= 11) {
-                val db = CirqaDatabase(context)
-                val sql = db.writableDatabase
-                try {
-                    sql.beginTransaction()
-                    try {
-                        File(plan.directory, IMPORT_RUNS_ENTRY).bufferedReader(Charsets.UTF_8).use {
-                            restoreAuditRows(sql, it.lineSequence(), "import_runs")
-                        }
-                        File(plan.directory, IMPORT_ERRORS_ENTRY).bufferedReader(Charsets.UTF_8).use {
-                            restoreAuditRows(sql, it.lineSequence(), "import_errors")
-                        }
-                        File(plan.directory, OBSERVATION_STATUS_EVENTS_ENTRY).bufferedReader(Charsets.UTF_8).use {
-                            restoreAuditRows(sql, it.lineSequence(), "observation_status_events")
-                        }
-                        sql.setTransactionSuccessful()
-                    } finally {
-                        sql.endTransaction()
-                    }
-                } finally {
-                    db.close()
-                }
-            }
             if (includeSettings && plan.version >= 12) {
                 progress.update(BackupProgress.Phase.SETTINGS, 0, 0)
                 val settings = File(plan.directory, AppSettingsBackup.ENTRY).useLines { AppSettingsBackup.validateAll(it) }
@@ -415,6 +391,7 @@ object DatabaseBackup {
                                                     liveDeviceMetadata: Sequence<LiveDeviceMetadata> = emptySequence(),
                                                     generationSnapshotProvided: Boolean = false
                                                 ) {
+                                                withAuditRows(plan) { auditRuns, auditErrors, auditStatusEvents ->
                                                 database.replaceAllStoredRows(
                                                     events = eventReader.lineSequence(),
                                                     readings = readingReader.lineSequence().map(::parseReading),
@@ -447,8 +424,12 @@ object DatabaseBackup {
                                                                     }
                                                                 }
                                                         }
-                                                    }
+                                                    },
+                                                    auditImportRuns = auditRuns,
+                                                    auditImportErrors = auditErrors,
+                                                    auditStatusEvents = auditStatusEvents
                                                 )
+                                                }
                                             }
                                             if (plan.version >= 4) {
                                                 File(plan.directory, CANONICAL_DEVICE_METADATA_ENTRY)
@@ -1147,22 +1128,17 @@ object DatabaseBackup {
         return json.toString()
     }
 
-    private fun restoreAuditRows(db: SQLiteDatabase, lines: Sequence<String>, table: String) {
-        lines.forEach { line ->
-            val json = JSONObject(line)
-            val values = ContentValues()
-            json.keys().forEach { key ->
-                val value = json.get(key)
-                if (value == JSONObject.NULL) values.putNull(key)
-                else when (value) {
-                    is Number -> if (value is Double || value is Float)
-                        values.put(key, value.toDouble()) else values.put(key, value.toLong())
-                    is Boolean -> values.put(key, if (value) 1 else 0)
-                    is String -> values.put(key, value)
-                    else -> error("Unsupported audit value in $table")
+    private fun <T> withAuditRows(
+        plan: PreparedDatabaseRestore,
+        block: (Sequence<String>, Sequence<String>, Sequence<String>) -> T
+    ): T {
+        if (plan.version < 11) return block(emptySequence(), emptySequence(), emptySequence())
+        return File(plan.directory, IMPORT_RUNS_ENTRY).bufferedReader(Charsets.UTF_8).use { runs ->
+            File(plan.directory, IMPORT_ERRORS_ENTRY).bufferedReader(Charsets.UTF_8).use { errors ->
+                File(plan.directory, OBSERVATION_STATUS_EVENTS_ENTRY).bufferedReader(Charsets.UTF_8).use { statusEvents ->
+                    block(runs.lineSequence(), errors.lineSequence(), statusEvents.lineSequence())
                 }
             }
-            db.insertWithOnConflict(table, null, values, SQLiteDatabase.CONFLICT_IGNORE)
         }
     }
 
@@ -2030,7 +2006,8 @@ object DatabaseBackup {
         val digest = MessageDigest.getInstance("SHA-256")
         DigestInputStream(BufferedInputStream(FileInputStream(file)), digest).use { input ->
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (input.read(buffer) >= 0) Unit
+            var read = input.read(buffer)
+            while (read >= 0) read = input.read(buffer)
         }
         return digest.digest().toHex()
     }

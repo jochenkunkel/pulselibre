@@ -1961,10 +1961,17 @@ class CirqaDatabase(private val contextRef: Context) :
         liveDeviceMetadata: Sequence<LiveDeviceMetadata> = emptySequence(),
         generationSnapshotProvided: Boolean = false,
         markHistoricalCopyComplete: Boolean = false,
-        downloadedFiles: Sequence<DownloadedFileArchive.Row> = emptySequence()
+        downloadedFiles: Sequence<DownloadedFileArchive.Row> = emptySequence(),
+        auditImportRuns: Sequence<String> = emptySequence(),
+        auditImportErrors: Sequence<String> = emptySequence(),
+        auditStatusEvents: Sequence<String> = emptySequence()
     ) = withLegacyDatabase { db ->
         db.beginTransaction()
         try {
+            // These rows retain source/run references and must be removed before the rows they reference.
+            db.execSQL("DELETE FROM main.observation_status_events")
+            db.execSQL("DELETE FROM main.import_errors")
+            db.execSQL("DELETE FROM main.import_runs")
             db.execSQL("DELETE FROM main.downloaded_file_references")
             db.execSQL("DELETE FROM main.downloaded_files")
             db.execSQL("DELETE FROM main.events")
@@ -2450,9 +2457,52 @@ class CirqaDatabase(private val contextRef: Context) :
             // Rebuilding inside the same transaction keeps the v8 backup format lossless.
             rebuildObservationQuality(db)
             DownloadedFileArchive.consume(downloadedFiles, db)
+            insertAuditReplacement(db, "import_runs", auditImportRuns)
+            insertAuditReplacement(db, "import_errors", auditImportErrors)
+            insertAuditReplacement(db, "observation_status_events", auditStatusEvents)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+    }
+
+    private fun insertAuditReplacement(db: SQLiteDatabase, table: String, rows: Sequence<String>) {
+        val allowedColumns = when (table) {
+            "import_runs" -> setOf(
+                "import_run_id", "started_at_ms", "finished_at_ms", "source_sha256", "decoder_version",
+                "profile_version", "status", "observed_count", "status_count", "error_count"
+            )
+            "import_errors" -> setOf(
+                "id", "import_run_id", "source_sha256", "error_class", "redacted_message", "occurred_at_ms", "decision"
+            )
+            "observation_status_events" -> setOf(
+                "id", "idempotency_key", "device_id", "metric", "measured_at_ms", "timestamp_origin", "raw_code",
+                "raw_value_text", "status_code", "measurement_mode", "sensor_context", "source_kind", "source_sha256",
+                "record_ordinal", "global_message_number", "field_number", "decoder_version", "profile_version",
+                "observed_at_ms", "stored_at_ms"
+            )
+            else -> error("Unbekannte Audit-Tabelle")
+        }
+        rows.forEach { line ->
+            val json = JSONObject(line)
+            val columns = json.keys().asSequence().toSet()
+            require(columns == allowedColumns) { "Unvollständiger oder unbekannter Audit-Datensatz in $table" }
+            val values = ContentValues(columns.size)
+            columns.forEach { key ->
+                val value = json.get(key)
+                when {
+                    value == JSONObject.NULL -> values.putNull(key)
+                    value is Byte || value is Short || value is Int || value is Long ->
+                        values.put(key, (value as Number).toLong())
+                    value is Float || value is Double -> values.put(key, (value as Number).toDouble())
+                    value is Boolean -> values.put(key, if (value) 1 else 0)
+                    value is String -> values.put(key, value)
+                    else -> error("Ungültiger Audit-Wert in $table")
+                }
+            }
+            check(db.insertOrThrow("main.$table", null, values) >= 0) {
+                "Audit-Datensatz konnte nicht in $table eingefügt werden"
+            }
         }
     }
 
