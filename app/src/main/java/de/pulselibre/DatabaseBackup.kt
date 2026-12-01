@@ -337,6 +337,8 @@ object DatabaseBackup {
                 val rollups = File(plan.directory, RollupBackup.ENTRY).useLines { RollupBackup.validateAll(it) }
                 CirqaDatabase(context).use { RollupBackup.restore(it.writableDatabase, rollups) }
             }
+            // Before v13 the GPS entry is absent, which means "not backed up"; preserve the phone's tracks. An entry
+            // present from v13 onward replaces them, including an explicitly empty entry which clears all tracks.
             if (includeData && plan.version >= 13) {
                 val tracks = File(plan.directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY)
                     .useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) }
@@ -523,7 +525,7 @@ object DatabaseBackup {
         } } }
     }
 
-    /** Clear only the two local data stores. Profile, appearance and test settings are retained. */
+    /** Clear local health/activity stores and downloaded originals. Profile, appearance and test settings are retained. */
     /**
      * Private directories with downloaded band originals. The app re-imports them on every start (FIT backfill and
      * archive migration), so a reset that kept them brought the band values straight back (owner 26.11.2026: reset
@@ -535,6 +537,8 @@ object DatabaseBackup {
     fun reset(context: Context): Int {
         CirqaDatabase(context).use { it.replaceAllStoredRows(emptySequence(), emptySequence(), emptySequence())
             ObservationRollups.clearAll(it.writableDatabase) } // #810: a stale cutoff would drop re-imported values
+        // GPS tracks are health/activity data too; a full data reset must not leave them behind.
+        de.pulselibre.positiontracking.PositionTrackBackup.restore(context, emptyList())
         return deleteOriginals(context.filesDir)
     }
 

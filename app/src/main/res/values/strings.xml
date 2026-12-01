@@ -665,7 +665,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_reset_title">Reset local database?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_msg">All locally stored CIRQA events, historical readings, sync states and the band\'s downloaded original files (FIT files) are permanently deleted. They only come back from a backup or a new download from the band. Personal settings are kept. This cannot be undone.</string>
+    <string name="ex_reset_msg">All locally stored CIRQA events, historical readings, GPS activity tracks, sync states and the band\'s downloaded original files (FIT files) are permanently deleted. They only come back from a backup or a new download from the band. Personal settings are kept. This cannot be undone.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_reset_delete">Delete data</string>
     <string name="ex_reset_running">Resetting database …</string>

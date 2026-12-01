@@ -18,6 +18,9 @@ import java.time.Instant
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
+import de.pulselibre.positiontracking.PositionPoint
+import de.pulselibre.positiontracking.PositionTrackStore
+import de.pulselibre.positiontracking.PositionTracking
 
 @RunWith(AndroidJUnit4::class)
 class DatabaseBackupTest {
@@ -1162,6 +1165,65 @@ class DatabaseBackupTest {
                 assertEquals(1, db.rawQuery("SELECT COUNT(*) FROM observation_status_events", null).use { it.moveToFirst(); it.getInt(0) })
             }
         } finally { root.deleteRecursively() }
+    }
+
+    @Test fun backupWithoutGpsEntryLeavesExistingGpsActivitiesUntouched() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "gps-not-in-backup-").toFile()
+        val prefsPrefix = "gps-not-in-backup-${root.name}-"
+        val context = withPrefPrefix(isolatedContext(base, root), base, prefsPrefix)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val id = seedGpsTrack(context)
+            PositionTracking.setActive(context, id)
+
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(emptyVersionTenBackup())).use {
+                DatabaseBackup.restore(context, it)
+            }
+
+            PositionTrackStore(context).use { store ->
+                assertEquals(listOf(id), store.sessions().map { it.id })
+                assertEquals(1, store.pointCount(id))
+            }
+            assertEquals(id, PositionTracking.activeSession(context))
+        } finally {
+            base.deleteSharedPreferences(prefsPrefix + "position_tracking")
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun explicitlyEmptyGpsEntryClearsExistingActivitiesOnRestore() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "gps-empty-backup-").toFile()
+        val prefsPrefix = "gps-empty-backup-${root.name}-"
+        val context = withPrefPrefix(isolatedContext(base, root), base, prefsPrefix)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val id = seedGpsTrack(context)
+            PositionTracking.setActive(context, id)
+
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use {
+                DatabaseBackup.restore(context, it)
+            }
+
+            PositionTrackStore(context).use { assertTrue(it.sessions().isEmpty()) }
+            assertNull(PositionTracking.activeSession(context))
+        } finally {
+            base.deleteSharedPreferences(prefsPrefix + "position_tracking")
+            root.deleteRecursively()
+        }
+    }
+
+    private fun seedGpsTrack(context: Context): Long = PositionTrackStore(context).use { store ->
+        store.startSession(1_000, "test").also { id ->
+            assertTrue(store.add(id, PositionPoint(1_100, 51.5, -0.1, null, "gps", null, null, null)))
+        }
+    }
+
+    private fun withPrefPrefix(context: Context, base: Context, prefix: String): Context = object : ContextWrapper(context) {
+        override fun getApplicationContext(): Context = this
+        override fun getSharedPreferences(name: String, mode: Int) = base.getSharedPreferences(prefix + name, mode)
     }
 
     @Test fun restoreReplacesAuditRowsBeforeDeletingReferencedFitSources() {
