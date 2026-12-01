@@ -151,6 +151,16 @@ class PreparedDatabaseRestore internal constructor(
 
 /** Versioned, checksummed archive for both local SQLite stores. The archive is not encrypted. */
 object DatabaseBackup {
+    private val restoreLock = Any()
+    internal enum class RestorePhase { DATABASE, GPS, SETTINGS }
+    internal class SimulatedRestoreProcessAbort : RuntimeException()
+
+    private data class RestorePayload(
+        val settings: List<AppSettingsBackup.Value>?,
+        val rollups: List<RollupBackup.Line>,
+        val positionTracks: List<de.pulselibre.positiontracking.PositionTrackBackup.Line>?
+    )
+
     /** Stream a consistent snapshot into a temporary archive, then copy it to the chosen SAF file. */
     fun write(context: Context, destination: OutputStream, progress: BackupProgress = BackupProgress.NONE): DatabaseBackupReport {
         // The archive is built in the cache first: say so clearly instead of failing halfway with a disk error.
@@ -319,33 +329,114 @@ object DatabaseBackup {
                 includeData: Boolean = true,
                 /** false = only the health data (owner 29.11.2026); the phone keeps its own settings. */
                 includeSettings: Boolean = true) {
-        require(includeData || (includeSettings && plan.containsSettings)) { "Dieses Backup enthält keine Einstellungen" }
-        try {
-            if (includeData) {
-                progress.update(BackupProgress.Phase.RESTORE, 0, 0)
-                restoreRows(context, plan)
-            }
-            if (includeSettings && plan.version >= 12) {
-                progress.update(BackupProgress.Phase.SETTINGS, 0, 0)
-                val settings = File(plan.directory, AppSettingsBackup.ENTRY).useLines { AppSettingsBackup.validateAll(it) }
-                AppSettingsBackup.restore(context, settings)
-            }
-            // GPS tracks are health/activity data: not touched by a settings-only restore (bug until 29.11.2026)
-            // #810: a backup without rollups (≤ v13) holds all single values – no cutoff may survive from before
-            if (includeData && plan.version < 14) CirqaDatabase(context).use { ObservationRollups.clearAll(it.writableDatabase) }
-            if (includeData && plan.version >= 14) {
-                val rollups = File(plan.directory, RollupBackup.ENTRY).useLines { RollupBackup.validateAll(it) }
-                CirqaDatabase(context).use { RollupBackup.restore(it.writableDatabase, rollups) }
-            }
-            if (includeData && plan.version >= 13) {
-                val tracks = File(plan.directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY)
-                    .useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) }
-                de.pulselibre.positiontracking.PositionTrackBackup.restore(context, tracks)
-            }
-        } finally { TrendCache.invalidate() } // A6-33
+        restoreWithRecovery(context, plan, progress, includeData, includeSettings, null)
     }
 
-    private fun restoreRows(context: Context, plan: PreparedDatabaseRestore) {
+    internal fun restoreWithInjectedFailure(
+        context: Context,
+        plan: PreparedDatabaseRestore,
+        failAfter: RestorePhase,
+        simulateProcessAbort: Boolean = false,
+        includeData: Boolean = true,
+        includeSettings: Boolean = true
+    ) {
+        restoreWithRecovery(context, plan, BackupProgress.NONE, includeData, includeSettings) { phase ->
+            if (phase == failAfter) {
+                if (simulateProcessAbort) throw SimulatedRestoreProcessAbort()
+                throw IllegalStateException("Injected restore failure after $phase")
+            }
+        }
+    }
+
+    private fun restoreWithRecovery(
+        context: Context,
+        plan: PreparedDatabaseRestore,
+        progress: BackupProgress,
+        includeData: Boolean,
+        includeSettings: Boolean,
+        phaseHook: ((RestorePhase) -> Unit)?
+    ) {
+        synchronized(restoreLock) {
+        require(includeData || (includeSettings && plan.containsSettings)) { "Dieses Backup enthält keine Einstellungen" }
+        try {
+            recoverPendingRestore(context)
+            val payload = validateRestorePayload(plan, includeData, includeSettings)
+            val rollback = DatabaseRestoreJournal.begin(context)
+            try {
+                applyRestore(context, plan, payload, progress, includeData, phaseHook)
+                DatabaseRestoreJournal.complete(context)
+            } catch (failure: SimulatedRestoreProcessAbort) {
+                throw failure
+            } catch (failure: Exception) {
+                try {
+                    restoreSnapshot(context, rollback)
+                    DatabaseRestoreJournal.complete(context)
+                } catch (rollbackFailure: Exception) {
+                    failure.addSuppressed(rollbackFailure)
+                    throw IllegalStateException(
+                        "Wiederherstellung fehlgeschlagen; die Rücksicherung wird beim nächsten App-Start erneut versucht",
+                        failure
+                    )
+                }
+                throw failure
+            }
+        } finally { TrendCache.invalidate() } // A6-33
+        }
+    }
+
+    /** Called before app services start; a pending marker means the previous process stopped mid-restore. */
+    fun recoverPendingRestore(context: Context) {
+        synchronized(restoreLock) {
+        val snapshot = DatabaseRestoreJournal.pendingSnapshot(context) ?: return
+        try {
+            restoreSnapshot(context, snapshot)
+            DatabaseRestoreJournal.complete(context)
+        } finally { TrendCache.invalidate() }
+        }
+    }
+
+    private fun restoreSnapshot(context: Context, snapshot: File) {
+        val rollbackPlan = FileInputStream(snapshot).use { prepareRestore(context, it) }
+        rollbackPlan.use {
+            val payload = validateRestorePayload(it, includeData = true, includeSettings = true)
+                applyRestore(context, it, payload, BackupProgress.NONE, includeData = true, phaseHook = null)
+        }
+    }
+
+    private fun validateRestorePayload(plan: PreparedDatabaseRestore, includeData: Boolean, includeSettings: Boolean) = RestorePayload(
+        settings = if (includeSettings && plan.version >= 12) File(plan.directory, AppSettingsBackup.ENTRY)
+            .useLines { AppSettingsBackup.validateAll(it) } else null,
+        rollups = if (includeData && plan.version >= 14) File(plan.directory, RollupBackup.ENTRY)
+            .useLines { RollupBackup.validateAll(it) } else emptyList(),
+        positionTracks = if (includeData && plan.version >= 13) File(plan.directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY)
+            .useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) } else null
+    )
+
+    private fun applyRestore(
+        context: Context,
+        plan: PreparedDatabaseRestore,
+        payload: RestorePayload,
+        progress: BackupProgress,
+        includeData: Boolean,
+        phaseHook: ((RestorePhase) -> Unit)?
+    ) {
+        if (includeData) {
+            progress.update(BackupProgress.Phase.RESTORE, 0, 0)
+            restoreRows(context, plan, payload.rollups)
+            phaseHook?.invoke(RestorePhase.DATABASE)
+            payload.positionTracks?.let { tracks ->
+                de.pulselibre.positiontracking.PositionTrackBackup.restore(context, tracks)
+            }
+            phaseHook?.invoke(RestorePhase.GPS)
+        }
+        payload.settings?.let { settings ->
+            progress.update(BackupProgress.Phase.SETTINGS, 0, 0)
+            AppSettingsBackup.restore(context, settings)
+            phaseHook?.invoke(RestorePhase.SETTINGS)
+        }
+    }
+
+    private fun restoreRows(context: Context, plan: PreparedDatabaseRestore, rollups: List<RollupBackup.Line>) {
         val events = File(plan.directory, EVENTS_ENTRY).bufferedReader(Charsets.UTF_8)
         val readings = File(plan.directory, READINGS_ENTRY).bufferedReader(Charsets.UTF_8)
         val cursors = File(plan.directory, CURSORS_ENTRY).bufferedReader(Charsets.UTF_8)
@@ -357,7 +448,8 @@ object DatabaseBackup {
                     database.replaceAllStoredRows(
                         eventReader.lineSequence(),
                         readingReader.lineSequence().map(::parseReading),
-                        cursorReader.lineSequence().map(::parseCursor)
+                        cursorReader.lineSequence().map(::parseCursor),
+                        replacementRollups = rollups.asSequence()
                     )
                 } else if (plan.version == 2) {
                     sourcesFile.bufferedReader(Charsets.UTF_8).use { sourceReader ->
@@ -367,7 +459,8 @@ object DatabaseBackup {
                                 readingReader.lineSequence().map(::parseReading),
                                 cursorReader.lineSequence().map(::parseCursor),
                                 sourceReader.lineSequence().map(::parseFitSource),
-                                provenanceReader.lineSequence().map(::parseFitProvenance)
+                                provenanceReader.lineSequence().map(::parseFitProvenance),
+                                replacementRollups = rollups.asSequence()
                             )
                         }
                     }
@@ -427,7 +520,8 @@ object DatabaseBackup {
                                                     },
                                                     auditImportRuns = auditRuns,
                                                     auditImportErrors = auditErrors,
-                                                    auditStatusEvents = auditStatusEvents
+                                                    auditStatusEvents = auditStatusEvents,
+                                                    replacementRollups = rollups.asSequence()
                                                 )
                                                 }
                                             }
@@ -533,8 +627,9 @@ object DatabaseBackup {
 
     /** Empties both databases and deletes the downloaded originals; returns how many original files were deleted. */
     fun reset(context: Context): Int {
-        CirqaDatabase(context).use { it.replaceAllStoredRows(emptySequence(), emptySequence(), emptySequence())
-            ObservationRollups.clearAll(it.writableDatabase) } // #810: a stale cutoff would drop re-imported values
+        CirqaDatabase(context).use {
+            it.replaceAllStoredRows(emptySequence(), emptySequence(), emptySequence(), replacementRollups = emptySequence())
+        } // #810: a stale cutoff would drop re-imported values
         return deleteOriginals(context.filesDir)
     }
 

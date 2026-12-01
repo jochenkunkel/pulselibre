@@ -29,6 +29,8 @@ object AppAppearance {
 class PulseLibreApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // A previous process may have stopped between the database, GPS and settings restore phases.
+        DatabaseBackup.recoverPendingRestore(this)
         AppAppearance.apply(AppAppearance.preference(this))
     }
 }

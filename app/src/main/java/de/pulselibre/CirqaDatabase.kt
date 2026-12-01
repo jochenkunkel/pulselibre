@@ -1964,7 +1964,8 @@ class CirqaDatabase(private val contextRef: Context) :
         downloadedFiles: Sequence<DownloadedFileArchive.Row> = emptySequence(),
         auditImportRuns: Sequence<String> = emptySequence(),
         auditImportErrors: Sequence<String> = emptySequence(),
-        auditStatusEvents: Sequence<String> = emptySequence()
+        auditStatusEvents: Sequence<String> = emptySequence(),
+        replacementRollups: Sequence<RollupBackup.Line>? = null
     ) = withLegacyDatabase { db ->
         db.beginTransaction()
         try {
@@ -2460,6 +2461,7 @@ class CirqaDatabase(private val contextRef: Context) :
             insertAuditReplacement(db, "import_runs", auditImportRuns)
             insertAuditReplacement(db, "import_errors", auditImportErrors)
             insertAuditReplacement(db, "observation_status_events", auditStatusEvents)
+            replacementRollups?.let { RollupBackup.replaceWithinTransaction(db, it) }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

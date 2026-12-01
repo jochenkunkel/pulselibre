@@ -378,13 +378,20 @@ object RollupBackup {
 
     /** Replaces rollups, thinning times and cutoff with the backup's (called after the data rows were restored). */
     fun restore(db: SQLiteDatabase, lines: List<Line>) {
-        ObservationRollups.ensureSchema(db)
         db.beginTransaction()
         try {
-            db.execSQL("DELETE FROM ${ObservationRollups.TABLE}"); db.execSQL("DELETE FROM ${ObservationRollups.THINNING_TABLE}")
-            db.execSQL("DELETE FROM ${ObservationRollups.STATE_TABLE} WHERE key = 'raw_cutoff_ms'")
-            LiveRollups.clearAll(db) // a backup without live lines: live rollups are recomputed from its events
-            for (l in lines) when (l) {
+            replaceWithinTransaction(db, lines.asSequence())
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    /** Replaces derived rows inside the caller's data replacement transaction. */
+    internal fun replaceWithinTransaction(db: SQLiteDatabase, lines: Sequence<Line>) {
+        ObservationRollups.ensureSchema(db)
+        db.execSQL("DELETE FROM ${ObservationRollups.TABLE}"); db.execSQL("DELETE FROM ${ObservationRollups.THINNING_TABLE}")
+        db.execSQL("DELETE FROM ${ObservationRollups.STATE_TABLE} WHERE key = 'raw_cutoff_ms'")
+        LiveRollups.clearAll(db) // a backup without live lines: live rollups are recomputed from its events
+        for (l in lines) when (l) {
                 is Bucket -> db.execSQL("""INSERT INTO ${ObservationRollups.TABLE} (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
                     value_count, value_sum, value_min, value_max, first_ms, last_ms, last_value, aggregation_version, computed_at_ms)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", arrayOf<Any>(l.r.deviceId, l.r.metric, l.r.unit, l.r.tierHours, l.r.startMs,
@@ -397,7 +404,5 @@ object RollupBackup {
                     l.r.endMs, l.r.count, l.r.sum, l.r.min, l.r.max, l.r.firstMs, l.r.lastMs, l.r.lastValue, l.version, l.computedAtMs))
                 is LiveCutoff -> LiveRollups.setCutoff(db, l.ms)
             }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
     }
 }

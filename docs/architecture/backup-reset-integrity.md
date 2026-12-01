@@ -42,6 +42,25 @@ direction after source rows are present.
 Rollup and unified-measurement tables are derived read models, not independent
 source observations.
 
+## Restore commit and recovery boundaries
+
+Before a restore changes app data, `DatabaseRestoreJournal` writes a complete,
+validated v14 before-image under the app-private files directory and publishes
+an atomic pending marker. Main and legacy SQL rows, audit rows, and rollups are
+replaced together in one attached-database transaction. GPS tracks are then
+replaced in their own database transaction, followed by personal settings.
+Only after all requested phases succeed is the marker removed. A caught error
+replays the before-image immediately; if that replay also fails, the marker is
+kept and the next application startup retries it before services start.
+
+The requested modes remain bounded: settings-only writes only SharedPreferences,
+and data-only keeps this phone's SharedPreferences. GPS is part of data restore;
+older archives without a GPS entry preserve the existing GPS store. Any partial
+phase failure restores the before-image across all stores. Reset/restore writer
+quiescence is tracked separately in #844 A3; the caller currently stops the
+continuous recorder and acquires the BLE session gate, while GPS and other
+background writers still need the A3 coordination gate.
+
 ## Backup format history
 
 The manifest's exact entry set is versioned in `DatabaseBackup`:
