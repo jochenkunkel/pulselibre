@@ -59,9 +59,14 @@ object AggregationMaintenance {
             arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
         // Fail closed until activity/sleep ownership and FIT provenance can
         // be verified for every candidate, not merely aggregate coverage.
-        val verified = missing == 0L && ObservationRollups.verify(
-            db, zone, fromMs = ObservationRollups.rawCutoff(db), toMs = cutoff
-        ).isEmpty()
+        // Verify all relevant completed daily buckets, including aggregates
+        // before the proposed cutoff. Existing partial/legacy thinned periods
+        // are excluded by the current raw cutoff.
+        val currentCutoff = ObservationRollups.rawCutoff(db)
+        val verified = cutoff > currentCutoff && missing == 0L &&
+            ObservationRollups.verify(
+                db, zone, fromMs = currentCutoff, toMs = cutoff
+            ).isEmpty()
         return RawRetentionPreflight(
             cutoff, candidates, missing, provenance, generations,
             verifiedDayCoverage = verified
