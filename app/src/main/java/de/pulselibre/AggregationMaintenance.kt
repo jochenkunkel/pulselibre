@@ -119,6 +119,46 @@ object AggregationMaintenance {
         )
     }
 
+    /**
+     * Resumable historical fine-tier backfill. The checkpoint is stored in
+     * the existing aggregation preferences and advanced only after a complete
+     * local day has been successfully committed. A single invocation processes
+     * at most one day, keeping FIT imports responsive.
+     *
+     * The caller must hold the database writer gate. This method does not
+     * delete raw readings or alter the legacy thinning cutoff.
+     */
+    fun backfillOneDay(context: Context, db: SQLiteDatabase, zone: ZoneId,
+                       nowMs: Long = System.currentTimeMillis()
+    ): FineObservationRollups.BackfillDayResult? {
+        val settings = AggregationPreferences.read(context)
+        val tiers = settings.tiers.filter { (tier, rule) ->
+            rule.enabled && (tier == de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES ||
+                tier == de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES)
+        }.keys
+        if (tiers.isEmpty()) return null
+        val preferences = context.getSharedPreferences("aggregation_859_backfill", Context.MODE_PRIVATE)
+        val cutoff = ObservationRollups.rawCutoff(db)
+        val earliest = db.rawQuery(
+            "SELECT MIN(measured_at_ms) FROM observations", null
+        ).use { cursor ->
+            if (!cursor.moveToFirst() || cursor.isNull(0)) return null
+            cursor.getLong(0)
+        }
+        val firstDay = java.time.Instant.ofEpochMilli(maxOf(earliest, cutoff))
+            .atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        val saved = preferences.getLong("next_day_start_ms", -1L)
+        val start = if (saved < firstDay) firstDay else saved
+        val end = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
+            .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        if (start >= end) return FineObservationRollups.BackfillDayResult(0, start, true)
+        val result = FineObservationRollups.backfillDay(db, zone, start, end, tiers)
+        if (!preferences.edit().putLong("next_day_start_ms", result.nextDayStartMs).commit()) {
+            throw IllegalStateException("Could not persist aggregation backfill checkpoint")
+        }
+        return result
+    }
+
     fun runAfterImport(
         context: Context,
         db: SQLiteDatabase,
