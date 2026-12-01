@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 32616)
-Total output lines: 1462
-
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_language_heading">Langue</string>
@@ -55,6 +52,21 @@ Total output lines: 1462
     <string name="theme_light">Clair</string>
     <string name="theme_dark">Sombre</string>
     <string name="settings_version_cd">Version de l’app %1$s</string>
+    <string name="settings_developer">Développé par Jochen Kunkel</string>
+    <string name="settings_developer_cd">Développeur : Jochen Kunkel</string>
+    <string name="activity_heading">Activité estimée à partir des pas</string>
+    <string name="activity_info">À partir des compteurs de pas cumulés de CIRQA sur les dernières minutes. Le mode est une estimation indicative : les pas ne prouvent ni une position assise ni la pratique d’un sport précis. Si les valeurs sont trop rares ou trop anciennes, le mode reste inconnu.</string>
+    <string name="activity_rest">Repos (/min)</string>
+    <string name="activity_sport">Sport (/min)</string>
+    <string name="activity_window">Fenêtre (min)</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="spo2_heading">Échelle SpO₂ · non validée</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="spo2_info">Aperçu %1$s\n\n%2$s Le capteur de poignet CIRQA n’est pas validé pour cet appareil précis. Aucune fonction de diagnostic ni d’alarme ; la qualité du signal n’est pas transmise.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="spo2_colors_on">Échelle de couleurs active (acceptée par l’utilisateur) ; le bord violet de la carte signale l’absence de validation.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="spo2_colors_off">L’échelle de couleurs��app %1$s</string>
     <string name="settings_developer">Développé par Jochen Kunkel</string>
     <string name="settings_developer_cd">Développeur : Jochen Kunkel</string>
     <string name="activity_heading">Activité estimée à partir des pas</string>
@@ -127,6 +139,23 @@ Total output lines: 1462
     <string name="main_trend_link_text">Tendances, atlas d’activité et corrélations sous « Analyses »</string>
     <string name="main_day_link_cd">Ouvrir l’aperçu du jour. Fréquence cardiaque et pas d’une journée sur un axe temporel commun.</string>
     <string name="main_day_link_title">Aperçu du jour</string>
+    <string name="main_day_link_text">Fréquence cardiaque et pas sur un même asure = heure de réception. Aucun diagnostic médical.</string>
+    <string name="main_body_figure_cd">Illustration d’une personne avec une casquette et un sweat à capuche violet. Les valeurs du profil figurent à côté.</string>
+    <string name="main_body_height">Taille</string>
+    <string name="main_body_weight">Poids</string>
+    <string name="main_body_age">Âge</string>
+    <string name="main_body_bmi">IMC</string>
+    <string name="main_body_weight_cd">Poids %1$s. Appuyer pour modifier.</string>
+    <string name="main_body_weight_unset">non renseigné</string>
+    <string name="main_body_weight_kg_words">%1$s kilogrammes</string>
+    <string name="main_body_age_years">%1$d ans</string>
+    <string name="main_body_card_cd">Mon profil corporel. </string>
+    <string name="main_health_heading">Santé · CIRQA</string>
+    <string name="main_trend_link_cd">Voir la tendance de la fréquence cardiaque au repos et d’autres analyses. Ouvre l’onglet Analyses.</string>
+    <string name="main_trend_link_title">Voir la tendance de la fréquence cardiaque au repos</string>
+    <string name="main_trend_link_text">Tendances, atlas d’activité et corrélations sous « Analyses »</string>
+    <string name="main_day_link_cd">Ouvrir l’aperçu du jour. Fréquence cardiaque et pas d’une journée sur un axe temporel commun.</string>
+    <string name="main_day_link_title">Aperçu du jour</string>
     <string name="main_day_link_text">Fréquence cardiaque et pas sur un même axe temporel, avec les lacunes visibles</string>
     <string name="main_device_heading">Appareil · CIRQA</string>
     <string name="main_open_testlab">Ouvrir le labo de test</string>
@@ -151,6 +180,16 @@ Total output lines: 1462
     <string name="main_hist_confirm_title">Télécharger l’historique CIRQA ?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_hist_confirm_message">PulseLibre se connecte maintenant au CIRQA associé et demande la liste de fichiers disponible, y compris les suites et les transferts de fichiers. La requête de synchronisation peut amener l’appareil à marquer des données comme transférées. PulseLibre n’envoie aucune commande de suppression, d’archivage ou de réinitialisation. Si « Libérer les fichiers récupérés sur le bracelet » est activé (par défaut), PulseLibre marque chaque fichier enregistré en toute sécurité comme transféré sur le bracelet, comme d’autres applications de synchronisation. Les fichiers sont enregistrés en privé dans les limites de sécurité affichées ; les fichiers FIT sont importés après vérification CRC. Une exécution peut se terminer de façon incomplète à cause des limites de sécurité ou d’une perte de connexion ; l’état l’indique alors. L’historique complet de l’appareil n’est prouvé qu’après une pagination de liste confirmée.</string>
+    <string name="main_hist_confirm_ok">Télécharger</string>
+    <string name="main_hist_running">Téléchargement de l’historique en cours …</string>
+    <string name="main_rec_off">Enregistrement désactivé</string>
+    <string name="main_rec_on">Enregistrement en cours</string>
+    <string name="main_rec_stopping">Arrêt de la collecte CIRQA …</string>
+    <string name="main_rec_starting">Démarrage de la collecte CIRQA …</string>
+    <string name="main_rec_start">Démarrer</string>
+    <string name="main_rec_stop">Arrêter</string>
+    <string name="main_rec_stop_failed">L’arrêt n’a pas pu être demandé.</string>
+  sferts de fichiers. La requête de synchronisation peut amener l’appareil à marquer des données comme transférées. PulseLibre n’envoie aucune commande de suppression, d’archivage ou de réinitialisation. Si « Libérer les fichiers récupérés sur le bracelet » est activé (par défaut), PulseLibre marque chaque fichier enregistré en toute sécurité comme transféré sur le bracelet, comme d’autres applications de synchronisation. Les fichiers sont enregistrés en privé dans les limites de sécurité affichées ; les fichiers FIT sont importés après vérification CRC. Une exécution peut se terminer de façon incomplète à cause des limites de sécurité ou d’une perte de connexion ; l’état l’indique alors. L’historique complet de l’appareil n’est prouvé qu’après une pagination de liste confirmée.</string>
     <string name="main_hist_confirm_ok">Télécharger</string>
     <string name="main_hist_running">Téléchargement de l’historique en cours …</string>
     <string name="main_rec_off">Enregistrement désactivé</string>
@@ -191,6 +230,24 @@ Total output lines: 1462
     <string name="sleep_band_title">Stades de sommeil du bracelet (FIT)</string>
     <string name="sleep_band_summary">%1$d changements de stade entre %2$s et %3$s (heure du bracelet)</string>
     <string name="sleep_band_cd">Stades de sommeil du bracelet : éveil %1$d, léger %2$d, profond %3$d, paradoxal %4$d, non mesurable %5$d signalements</string>
+    <string name="sleep_band_legend">éveil %1$d · léger %2$d · profond %3$d · paradoxal %4$d · non mesurable %5$d</string>
+    <string name="sleep_band_note">Chaque zone va d’une phase signalée au signalement suivant (heure du bracelet). Les lacunes et le temps après le dernier signalement restent vides ; aucune durée de sommeil n’est calculée.</string>
+    <string name="metric_steps">Pas</string>
+    <string name="metric_steps_today">Pas aujourd’hui</string>
+    <string name="metric_no_data">Aucune donnée de mesure</string>
+    <string name="metric_last_reception_cd">%1$s : %2$s. Dernière réception : %3$s.</string>
+
+    <!-- Empfangsstatus (Kacheln) -->
+    <string name="reception_unknown">heure de réception inconnue</string>
+    <string name="reception_fresh">réception récente</string>
+    <string name="reception_recent">reçu il y a quelques minutes</string>
+    <string name="reception_delayed">réception retardée</string>
+    <string name="reception_old">aucune nouvelle réception depuis longtemps</string>
+
+    <!-- Übersicht: Kacheln, Nacht, Schritte, Empfangsdialog -->
+    <string name="ov_all_hidden">Toutes les tuiles sont masquées. Vous pouvez les afficher à nouveau sous « Personnaliser l’accueil ».</string>
+    <string name="ov_in_focus">En vedette</string>
+    <string name="ov_more_tiles">Autres tuiles</s_cd">Stades de sommeil du bracelet : éveil %1$d, léger %2$d, profond %3$d, paradoxal %4$d, non mesurable %5$d signalements</string>
     <string name="sleep_band_legend">éveil %1$d · léger %2$d · profond %3$d · paradoxal %4$d · non mesurable %5$d</string>
     <string name="sleep_band_note">Chaque zone va d’une phase signalée au signalement suivant (heure du bracelet). Les lacunes et le temps après le dernier signalement restent vides ; aucune durée de sommeil n’est calculée.</string>
     <string name="metric_steps">Pas</string>
@@ -261,6 +318,22 @@ Total output lines: 1462
     <string name="ov_preview">Aperçu  %1$s</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_spo2_scale_on">Échelle de couleurs active (acceptée par l’utilisateur) · capteur NON validé, pas de qualité du signal, pas de diagnostic ni d’alarme.</string>
+    <ing name="ov_week_now_cd">Moyenne des 7 derniers jours à cette heure : %1$s</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ov_lung_cd">Graphique discret des poumons, niveau de remplissage %1$d %% ; couleur selon l’échelle SpO₂ configurable, pas d’indicateur de qualité du signal</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ov_lung_nodata_cd">Graphique discret des poumons, aucune donnée de mesure ; couleur selon l’échelle SpO₂ configurable, pas d’indicateur de qualité du signal</string>
+    <string name="ov_reception_cd">Source, échelle et informations de réception pour %1$s : %2$s. Appuyer pour les détails.</string>
+    <string name="ov_recv_seconds">il y a %1$d secondes</string>
+    <string name="ov_recv_minutes">il y a %1$d minutes</string>
+    <string name="ov_recv_hours">il y a %1$d heures</string>
+    <string name="ov_recv_at">Reçu : %1$s (%2$s)</string>
+    <string name="ov_recv_none">Aucune heure de réception n’est disponible pour cette valeur.</string>
+    <string name="ov_scale">Échelle  %1$s–%2$s %3$s</string>
+    <string name="ov_source">Source  %1$s</string>
+    <string name="ov_preview">Aperçu  %1$s</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ov_spo2_scale_on">Échelle de couleurs active (acceptée par l’utilisateur) · capteur NON validé, pas de qualité du signal, pas de diagnostic ni d’alarme.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_spo2_scale_off">Orientation désactivée · capteur non validé.</string>
     <string name="ov_who">OMS : 150–300 min modérées ou 75–150 min intenses par semaine</string>
@@ -298,6 +371,22 @@ Total output lines: 1462
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="dom_cav_spo2">Repère pour oxymètre de doigt ; non validé pour CIRQA au poignet.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="dom_cav_resp">Valable pour les adultes au repos ; la valeur instantanée peut varier avec l’activité.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="dom_cav_device_scale">Échelle propriétaire de l’appareil ; pas de plage normale clinique.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="dom_cav_rr">Intervalle RR isolé ; pas d’indicateur de VFC ni de comparaison à des normes.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="dom_cav_steps">Progression vers l’objectif quotidien propre à l’appareil, pas une norme de l’OMS.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="dom_cav_goal">Progression du produit vers l’objectif quotidien fourni par l’appareil ; pas d’évaluation de santé ni de recommandation d’exercice.</string>
+    <string name="dom_unit_steps">pas</string>
+    <string name="dom_scale_cd">Échelle de %1$s à %2$s %3$s ; valeur %4$s %3$s. </string>
+    <string name="dom_scale_ref_cd">Plage indicative de %1$s à %2$s, %3$s. </string>
+    <string name="dom_goal_reached">Objectif quotidien atteint</string>
+    <string name="dom_band_label">🟢 %1$d–100 %%   🟠 %2$d–%3$d %%   🔴 &lt; %2$d %%   ⚪ aucune valeur valide</string>
+    <string name="dom_night_window">Fenêtre temporelle inférieure à %1$d h.</string>
+    <string name=heikler Text, Freigabe Projektinhaber -->
     <string name="dom_cav_resp">Valable pour les adultes au repos ; la valeur instantanée peut varier avec l’activité.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="dom_cav_device_scale">Échelle propriétaire de l’appareil ; pas de plage normale clinique.</string>
@@ -362,6 +451,20 @@ Total output lines: 1462
     <string name="hv_chart_cd">%1$d mesures enregistrées dans %2$d fenêtres temporelles occupées, résolution %3$s. Le point plein est la médiane, l’anneau la moyenne arithmétique ; la barre indique le minimum et le maximum observés. Axe vertical de %4$d à %5$d. Axe horizontal %6$s. Les fenêtres vides restent vides. Il n’y a ni liaison ni interpolation entre les fenêtres.</string>
     <string name="hd_window_empty">%1$s\nAucune mesure dans cette fenêtre temporelle (vide, rien d’interpolé).</string>
     <string name="hd_peak">Intervalle le plus fréquent : %1$s %2$s (%3$d %% des %4$d valeurs dans la plage de l’axe)</string>
+    <string name="hd_peak_none">Toutes les valeurs sont ehv_basis_band_info">Horodatage = mesuré par le bracelet (fichier FIT), pas la réception sur le téléphone. Pour une partie des valeurs, l’heure est reconstituée à partir de la forme abrégée du fichier.</string>
+    <string name="hv_basis_band_empty">Aucune donnée d’historique du bracelet sur cette période</string>
+    <string name="hv_title_fit">Fréquence cardiaque · historique du bracelet (FIT)</string>
+    <string name="hv_range_day">24 heures</string>
+    <string name="hv_range_week">7 jours</string>
+    <string name="hv_range_month">30 jours</string>
+    <string name="hv_res_15m">15 min</string>
+    <string name="hv_res_2h">2 h</string>
+    <string name="hv_res_1h">1 h</string>
+    <string name="hv_res_6h">6 h</string>
+    <string name="hv_res_1d">1 jour</string>
+    <string name="hv_chart_cd">%1$d mesures enregistrées dans %2$d fenêtres temporelles occupées, résolution %3$s. Le point plein est la médiane, l’anneau la moyenne arithmétique ; la barre indique le minimum et le maximum observés. Axe vertical de %4$d à %5$d. Axe horizontal %6$s. Les fenêtres vides restent vides. Il n’y a ni liaison ni interpolation entre les fenêtres.</string>
+    <string name="hd_window_empty">%1$s\nAucune mesure dans cette fenêtre temporelle (vide, rien d’interpolé).</string>
+    <string name="hd_peak">Intervalle le plus fréquent : %1$s %2$s (%3$d %% des %4$d valeurs dans la plage de l’axe)</string>
     <string name="hd_peak_none">Toutes les valeurs sont en dehors de l’axe.</string>
     <string name="hd_sample">Échantillon : %1$d valeurs</string>
     <string name="hd_median_mean">Médiane %1$s %3$s · moyenne %2$s %3$s</string>
@@ -405,6 +508,21 @@ Total output lines: 1462
     <string name="an_m_spo2_n">L’évolution de la SpO₂ est visible dans l’onglet Historique ; une analyse nocturne n’est pas diagnostique et reste limitée.</string>
     <string name="an_m_sleep">Sommeil et récupération</string>
     <string name="an_m_sleep_n">Il n’existe pas de source de sommeil vérifiée ; les phases de sommeil ne sont pas estimées.</string>
+    <string name="an_m_actnight">Activité → té des données et méthodes</string>
+    <string name="an_cat_quality_sub">Couverture, origine, limites</string>
+    <string name="an_avail_yes">Disponible</string>
+    <string name="an_avail_partial">Partiel</string>
+    <string name="an_avail_no">Pas encore disponible</string>
+    <string name="an_m_rest">Pouls au repos · évolution de la forme</string>
+    <string name="an_m_rest_n">Pouls au repos de l’appareil, médiane, comparaison avec la période précédente (7/28/90 jours). Dépend de l’historique.</string>
+    <string name="an_m_hrv">Variabilité de la fréquence cardiaque</string>
+    <string name="an_m_hrv_n">Il n’existe pas de série RR quotidienne vérifiée ; la VFC n’est pas estimée à partir des valeurs de pouls.</string>
+    <string name="an_m_hrr">Récupération de la fréquence cardiaque</string>
+    <string name="an_m_hrr_n">Nécessite des séances d’effort comparables avec métadonnées d’effort ; les pas et le pouls seuls ne suffisent pas.</string>
+    <string name="an_m_spo2">Stabilité de l’oxygène (SpO₂)</string>
+    <string name="an_m_spo2_n">L’évolution de la SpO₂ est visible dans l’onglet Historique ; une analyse nocturne n’est pas diagnostique et reste limitée.</string>
+    <string name="an_m_sleep">Sommeil et récupération</string>
+    <string name="an_m_sleep_n">Il n’existe pas de source de sommeil vérifiée ; les phases de sommeil ne sont pas estimées.</string>
     <string name="an_m_actnight">Activité → nuit suivante</string>
     <string name="an_m_actnight_n">Nécessite des intervalles de sommeil/nuit vérifiés (téléchargement de l’historique).</string>
     <string name="an_m_lag">Récupération différée (décalage)</string>
@@ -429,6 +547,28 @@ Total output lines: 1462
     <string name="an_m_methods_n">Sources, référence temporelle, hypothèses et ce que les analyses ne disent pas.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="an_methods_text">• Sources : uniquement des valeurs enregistrées localement et fournies par l’appareil (pouls au repos calculé par l’appareil, compteur de pas cumulé par jour ; dernier total quotidien valide).\n• Référence temporelle : heure de réception sur le téléphone, jours calendaires locaux ; aujourd’hui est incomplet.\n• Les lacunes restent des lacunes : les jours manquants ne sont ni estimés, ni reliés, ni comptés comme 0.\n• Comparaisons : période précédente de même durée sans chevauchement ; jours minimaux 4 / 14 / 45 (7 / 28 / 90 jours) – une heuristique de produit motivée, pas un seuil scientifique.\n• Les corrélations sont exploratoires et ne décrivent que ces données ; elles ne disent rien de la cause et de l’effet.\n• Pas de diagnostic, pas de score de forme ou de santé, pas d’évaluation médicale.</string>
+    <string name="tr_cd">Tendances. Contient le pouls au repos de l’appareil non vérifié.</string>
+    <string name="tr_computing">Calcul des tendances …</string>
+    <string name="tr_failed">Les tendances n’ont pas pu être calculées.</string>
+    <string name="tr_title">Tendances</string>
+    <string name="tr_method_cd">Méthode et limites des tendances</string>
+    <string name="tr_dim_cd">%1$s : %2$s. %3$s</string>
+    <string name="tr_col_7">7 j</string>
+    <string name="tr_col_28">28 j</string>
+    <string name="tr_col_90">90 j</string>
+    <string name="tr_rest">Pouls au repos</string>
+    <string name="tr_steps">Pas</string>
+    <string name="tr_rest_daily">Pouls au repos de l’appareil (bpm)</string>
+    <string name="tr_steps_daily">Pas par jour</string>
+    <string name="tr_pairs_days">%1$s/%2$s jours</string>
+    <string name="tr_corr_cd">Lien entre les pas et le pouls au repos le lendemain : %1$s, %2$s. Appuyer pour le nuage de points.</string>
+    <string name="tr_next_day">  lendemain</string>
+    <string name="tr_window_cd">Période de %1$s jours</string>
+    <string name="tr_last7">7 derniers jours</string>
+    <string name="tr_no_data">pas de données</string>
+    <string name="tr_rest_dev">Pouls au repos · évolution</string>
+    <string name="tr_tap_daily"> Appuyer pour les valeurs quotidiennes.</string>
+    <string name="tr_coveragee l’effet.\n• Pas de diagnostic, pas de score de forme ou de santé, pas d’évaluation médicale.</string>
     <string name="tr_cd">Tendances. Contient le pouls au repos de l’appareil non vérifié.</string>
     <string name="tr_computing">Calcul des tendances …</string>
     <string name="tr_failed">Les tendances n’ont pas pu être calculées.</string>
@@ -496,6 +636,25 @@ Total output lines: 1462
     <string name="md_dir_stable">inchangé</string>
     <string name="md_dir_unknown">non évaluable</string>
     <string name="md_state_pos">positif</string>
+    <string name="md_state_neutral">neutre</st Pas un diagnostic.</string>
+    <string name="tr_methods_title">Tendances · méthode</string>
+    <string name="tr_scatter_x">Pas (jour)</string>
+    <string name="tr_scatter_y">Pouls au repos le lendemain (bpm)</string>
+    <string name="tr_scatter_note">%1$s paires de valeurs · chaque point = un jour. Sans droite de tendance. Une corrélation dans les points ne dit rien de la cause et de l’effet.</string>
+    <string name="tr_scatter_title">Pas ↔ pouls au repos le lendemain</string>
+    <string name="tr_scatter_cd">Nuage de points %1$s en fonction de %2$s avec %3$s paires de valeurs. Plage de valeurs %4$s %5$s à %6$s, %7$s %8$s à %9$s.</string>
+    <string name="tr_bars_cd">Valeurs quotidiennes des %1$s derniers jours : %2$s jours avec données</string>
+    <string name="tr_bars_range">, plus bas %1$s, plus haut %2$s</string>
+    <string name="tr_bars_none">Aucune valeur quotidienne</string>
+    <string name="tr_bars_ago">il y a %1$s j</string>
+    <string name="tr_bars_ago_axis">il y a %1$s j · axe à partir de %2$s</string>
+    <string name="tr_bars_yesterday">hier</string>
+    <string name="tr_rest_chart_none">Aucune valeur de pouls au repos vérifiée</string>
+    <string name="md_dir_up">plus élevé</string>
+    <string name="md_dir_down">plus bas</string>
+    <string name="md_dir_stable">inchangé</string>
+    <string name="md_dir_unknown">non évaluable</string>
+    <string name="md_state_pos">positif</string>
     <string name="md_state_neutral">neutre</string>
     <string name="md_state_mixed">contrasté</string>
     <string name="md_verdict_nc">non calculable</string>
@@ -529,6 +688,20 @@ Total output lines: 1462
     <string name="md_corr_dep">Trop peu d’observations indépendantes en raison de la dépendance temporelle.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="md_corr_method">ρ de Spearman, intervalle à 95 %% avec n effectif ≈%1$s ; aucune affirmation sur la cause et l’effet.</string>
+    <string name="md_sens">Robustesse : sans jours isolés ρ %1$s à %2$s ; sans les %3$s jours les plus marquants ρ %4$s – %5$s</string>
+    <string name="md_stable">stable.</string>
+    <string name="md_unstable">pas stable (des jours isolés influencent le résultat).</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="md_hero_none">Pas encore de valeurs de pouls au repos vérifiées. Source : pouls au repos calculé par l’appareil (pas de remplacement par le pouls en direct).</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="md_hero_few">Trop peu de jours avec pouls au repos (%1$s sur au moins %2$s) : les valeurs quotidiennes sont affichées, mais aucune affirmation de tendance ou de comparaison.</string>
+    <string name="md_hero_delta">%1$s bpm par rapport aux %2$s jours précédents</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="md_hero_msg_ok">Pouls au repos calculé par l’appareil ; comparaison avec les %1$s jours précédents. Pas un diagnostic de forme.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="md_hero_msg_nobase">Pouls au repos calculé par l’appareil. La période de comparaison a trop peu de données (%1$s sur au moins %2$s) ; pas de comparaison.</string>
+    <string name="md_hero_cd">Pouls au repos, évolution sur %1$s jours. </string>
+    <string nucune affirmation sur la cause et l’effet.</string>
     <string name="md_sens">Robustesse : sans jours isolés ρ %1$s à %2$s ; sans les %3$s jours les plus marquants ρ %4$s – %5$s</string>
     <string name="md_stable">stable.</string>
     <string name="md_unstable">pas stable (des jours isolés influencent le résultat).</string>
@@ -591,6 +764,15 @@ Total output lines: 1462
     <string name="ex_settings_backup_limit">La sauvegarde des réglages a atteint sa limite (100 000 valeurs ou 64 Mio). Aucun réglage n’a été omis silencieusement.</string>
     <string name="ex_backup_failed">Échec de la sauvegarde. Vérifiez l’emplacement ; un fichier cible créé peut être incomplet et devrait être supprimé.</string>
     <string name="ex_backup_checking">Vérification de la sauvegarde …</string>
+    <string name="ex_backup_invalid">Sauvegarde non valide ou illisible. Base de données inchangée.gabe Projektinhaber -->
+    <string name="ex_backup_done">Sauvegarde enregistrée : %1$d événements, %2$d mesures historiques, %3$d sources FIT historiques/%4$d lignes de provenance ; %5$d mesures canoniques, %6$d sources FIT canoniques/%7$d lignes de provenance et %8$d lignes de métadonnées FIT, %9$d lignes de métadonnées XML brutes dérivées. Les contenus originaux archivés disponibles sont inclus et peuvent contenir des identifiants sensibles.</string>
+    <string name="ex_backup_failed_removed">Échec de la sauvegarde. Le fichier cible vide a été supprimé.</string>
+    <string name="ex_backup_reason">Cause : %1$s</string>
+    <string name="ex_settings_backup_unsupported">Un réglage ne peut pas être sauvegardé en toute sécurité. Vérifiez les réglages enregistrés et réessayez.</string>
+    <string name="ex_settings_backup_invalid">Un réglage enregistré ne respecte pas le format de sauvegarde et ne peut pas être inclus.</string>
+    <string name="ex_settings_backup_limit">La sauvegarde des réglages a atteint sa limite (100 000 valeurs ou 64 Mio). Aucun réglage n’a été omis silencieusement.</string>
+    <string name="ex_backup_failed">Échec de la sauvegarde. Vérifiez l’emplacement ; un fichier cible créé peut être incomplet et devrait être supprimé.</string>
+    <string name="ex_backup_checking">Vérification de la sauvegarde …</string>
     <string name="ex_backup_invalid">Sauvegarde non valide ou illisible. Base de données inchangée.</string>
     <string name="ex_fit_cancelled">Export des originaux FIT annulé.</string>
     <string name="ex_fit_running">Export des originaux FIT …</string>
@@ -636,7 +818,166 @@ Total output lines: 1462
     <string name="ex_raw_confirm_title">Exporter les fichiers bruts ?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_raw_confirm_msg">Le ZIP contient des fichiers bruts vérifiés et non modifiés du bracelet. Il n’est pas chiffré et peut contenir des informations sensibles sur la santé et l’appareil. Les fichiers ne sont pas décodés automatiquement par PulseLibre. Rien n’est modifié, supprimé ou envoyé. Choisissez un emplacement de confiance.</string>
-    <string name="ex_btn_restore">Restaurer une sauveg…2616 tokens truncated…nected">CIRQA non connecté. %1$s</string>
+    <string name="ex_btn_restore">Restaurer une sauvegtn_backup_cd">Créer une sauvegarde locale de la base de données</string>
+    <string name="ex_btn_fit">Exporter les originaux FIT</string>
+    <string name="ex_btn_fit_cd">Exporter les fichiers FIT originaux bruts en ZIP</string>
+    <string name="ex_fit_confirm_title">Exporter les originaux FIT ?</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_fit_confirm_msg">Le fichier ZIP contient les fichiers FIT bruts et vérifiés de votre bracelet. Il n’est pas chiffré et peut contenir des informations sensibles sur la santé et l’appareil. Rien n’est modifié, supprimé ou envoyé. Enregistrez-le uniquement à un endroit de confiance.</string>
+    <string name="ex_export_btn">Exporter</string>
+    <string name="ex_btn_raw">Exporter les fichiers bruts vérifiés</string>
+    <string name="ex_btn_raw_cd">Exporter en ZIP les fichiers bruts CIRQA opaques stockés localement</string>
+    <string name="ex_raw_confirm_title">Exporter les fichiers bruts ?</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_raw_confirm_msg">Le ZIP contient des fichiers bruts vérifiés et non modifiés du bracelet. Il n’est pas chiffré et peut contenir des informations sensibles sur la santé et l’appareil. Les fichiers ne sont pas décodés automatiquement par PulseLibre. Rien n’est modifié, supprimé ou envoyé. Choisissez un emplacement de confiance.</string>
+    <string name="ex_btn_restore">Restaurer une sauvegarde</string>
+    <string name="ex_btn_restore_cd">Restaurer la base de données à partir d’une sauvegarde</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_btn_reset">Réinitialiser la base de données</string>
+    <string name="ex_btn_reset_cd">Supprimer toutes les entrées locales de la base de données</string>
+    <string name="ex_prefs_kept">Les paramètres personnels (profil, thème, langue, détection d’activité, enregistrement, disposition du tableau de bord) font partie des nouvelles sauvegardes ; une restauration les remplace, une réinitialisation les conserve.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_restore_title">Remplacer la base de données ?</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_restore_msg">La sauvegarde du %1$s contient %2$d événements, %3$d mesures historiques, %4$d états de synchronisation, %5$d sources FIT et %6$d lignes de provenance FIT. %7$d mesures canoniques et %8$d sources FIT canoniques/%9$d lignes de provenance ainsi que %10$d lignes de métadonnées FIT et %11$d lignes de métadonnées XML brutes dérivées. La sauvegarde de la base de données contient des métadonnées et des identifiants, pas les fichiers originaux téléchargés.\n\nToutes les entrées actuellement enregistrées dans la base de données seront remplacées. %12$s Ne continuez qu’avec une sauvegarde provenant d’une source de confiance.</string>
+    <string name="ex_replace">Remplacer</string>
+    <string name="ex_restore_cancelled">Restauration annulée.</string>
+    <string name="ex_restore_running">Restauration de la base de données …</string>
+    <string name="ex_restore_done">Base de données restaurée à partir de la sauvegarde.</string>
+    <string name="ex_progress_snapshot">Création d’un instantané de la base de données …</string>
+    <string name="ex_progress_write">Écriture de la table %1$d sur %2$d …</string>
+    <string name="ex_progress_copy">Enregistrement du fichier …</string>
+    <string name="ex_progress_extract">Décompression de la sauvegarde …</string>
+    <string name="ex_progress_validate">Vérification de l’entrée %1$d sur %2$d …</string>
+    <string name="ex_progress_references">Vérification des références …</string>
+    <string name="ex_progress_restore">Restauration des données (peut prendre une minute) …</string>
+    <string name="ex_progress_settings">Restauration des paramètres …</string>
+    <string name="ex_progress_keep_open">Ne fermez pas l’application pendant ce temps.</string>
+    <string name="ex_restore_settings_replaced">La sauvegarde contient aussi vos paramètres personnels (%1$d valeurs : profil, thème, langue, etc.). Vous pouvez restaurer uniquement les paramètres ou les paramètres avec les données de santé.</string>
+    <string name="ex_restore_settings_kept">Cette ancienne sauvegarde ne contient aucun paramètre ; vos paramètres actuels sont conservés.</string>
+    <string name="ex_restore_all">Paramètres et données de santé</string>
+    <string name="ex_restore_settings_only">Paramètres uniquement</string>
+    <string name="ex_restore_settings_done">Paramètres restaurés depuis la sauvegarde ; données de santé inchangées.</string>
+    <string name="ex_ble_busy">Une opération Bluetooth est en cours (p. ex. un téléchargement de l’historique). Attendez qu’elle soit terminée, puis réessayez. Rien n’a été modifié.</string>
+    <string name="ex_restore_originals_note">La restauration conserve les fichiers originaux déjà stockés sur ce téléphone. Leurs octets ne sont pas dans la sauvegarde de la base de données ; ces fichiers peuvent être importés de nouveau au prochain démarrage.</string>
+    <string name="ex_rec_restarted">Enregistrement relancé.</string>
+    <string name="ex_rec_restart_failed">Impossible de relancer l’enregistrement – veuillez le démarrer depuis l’aperçu.</string>
+    <string name="ex_restore_failed">Échec de la restauration. Veuillez vérifier la base de données.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_reset_title">Réinitialiser la base de données locale ?</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_reset_msg">Tous les événements CIRQA, mesures historiques, traces GPS des activités, états de synchronisation et fichiers originauxvos paramètres actuels sont conservés.</string>
+    <string name="ex_restore_all">Paramètres et données de santé</string>
+    <string name="ex_restore_settings_only">Paramètres uniquement</string>
+    <string name="ex_restore_settings_done">Paramètres restaurés depuis la sauvegarde ; données de santé inchangées.</string>
+    <string name="ex_ble_busy">Une opération Bluetooth est en cours (p. ex. un téléchargement de l’historique). Attendez qu’elle soit terminée, puis réessayez. Rien n’a été modifié.</string>
+    <string name="ex_restore_originals_note">La restauration conserve les fichiers originaux déjà stockés sur ce téléphone. Leurs octets ne sont pas dans la sauvegarde de la base de données ; ces fichiers peuvent être importés de nouveau au prochain démarrage.</string>
+    <string name="ex_rec_restarted">Enregistrement relancé.</string>
+    <string name="ex_rec_restart_failed">Impossible de relancer l’enregistrement – veuillez le démarrer depuis l’aperçu.</string>
+    <string name="ex_restore_failed">Échec de la restauration. Veuillez vérifier la base de données.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_reset_title">Réinitialiser la base de données locale ?</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_reset_msg">Tous les événements CIRQA, mesures historiques, traces GPS des activités, états de synchronisation et fichiers originaux téléchargés du bracelet (fichiers FIT) stockés localement sont définitivement supprimés. Ils ne reviennent que par une sauvegarde ou un nouveau téléchargement depuis le bracelet. Les paramètres personnels sont conservés. Cette action est irréversible.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_reset_delete">Supprimer les données</string>
+    <string name="ex_reset_running">Réinitialisation de la base de données …</string>
+    <string name="ex_reset_done">Base de données locale vidée, %1$d fichiers originaux supprimés.</string>
+    <string name="ex_reset_partial">Réinitialisation partielle : %1$d fichiers originaux supprimés, échec de suppression pour %2$d fichiers et %3$d dossiers illisibles ou impossibles à supprimer. Les originaux restants peuvent être importés de nouveau.</string>
+    <string name="ex_reset_failed">Échec de la réinitialisation. Veuillez vérifier la base de données.</string>
+    <string name="ex_rec_title">Enregistrement en cours</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_rec_msg">L’enregistrement CIRQA local en cours est arrêté avant l’opération sur la base de données, puis relancé automatiquement.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_rec_stop">Arrêter et continuer</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_rec_stop_failed">L’enregistrement n’a pas pu être arrêté ; la base de données est restée inchangée.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="ex_rec_still">L’enregistrement est toujours en cours ; la base de données est restée inchangée.</string>
+    <!-- Gerät: Verbindungsstatus, Akku, Empfang (#365) -->
+    <string name="dur_s">%1$d s</string>
+    <string name="dur_min">%1$d min</string>
+    <string name="dur_h">%1$d h</string>
+    <string name="dur_h_min">%1$d h %2$d min</string>
+    <string name="dur_ago">il y a %1$s</string>
+    <string name="dur_ago_day">il y a 1 jour</string>
+    <string name="dur_ago_days">il y a %1$d jours</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="gatt_connected">Android GATT : connecté (application inconnue)</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="gatt_connecting">Android GATT : connexion en cours</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="gatt_disconnecting">Android GATT : déconnexion en cours</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="gatt_disconnected">Android GATT : non connecté</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="gatt_permission">Android GATT : autorisation manquante</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="gatt_not_paired">Aucun CIRQA appairé</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="gatt_unknown">Android GATT : inconnu</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_bt_permission">Autorisation Bluetooth manquante</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_receiving">Connecté · dernière mesure il y a %1$s</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_waiting">Connecté · en attente de mesures</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_gatt_recorder_off">GATT connecté (enregistrement désactivé)</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_reconnecting">Enregistrement en cours · connexion interrompue, reconnexion</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_reconnecting_last">Enregistrement en cours · connexion interrompue, reconnexion · dernière mesure il y a %1$s</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_none">Aucune connexion · enregistrement désactivé</string>
+    <string name="link_outline_green">bordure verte</string>
+    <string name="link_outline_black">bordure noire</string>
+    <string name="link_status_cd">État de la connexion CIRQA : %1$s. %2$s. Ouvrir les paramètres.</string>
+    <string name="bat_value">%1$d %%</stringairé</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="gatt_unknown">Android GATT : inconnu</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_bt_permission">Autorisation Bluetooth manquante</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_receiving">Connecté · dernière mesure il y a %1$s</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_waiting">Connecté · en attente de mesures</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_gatt_recorder_off">GATT connecté (enregistrement désactivé)</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_reconnecting">Enregistrement en cours · connexion interrompue, reconnexion</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_reconnecting_last">Enregistrement en cours · connexion interrompue, reconnexion · dernière mesure il y a %1$s</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="link_none">Aucune connexion · enregistrement désactivé</string>
+    <string name="link_outline_green">bordure verte</string>
+    <string name="link_outline_black">bordure noire</string>
+    <string name="link_status_cd">État de la connexion CIRQA : %1$s. %2$s. Ouvrir les paramètres.</string>
+    <string name="bat_value">%1$d %%</string>
+    <string name="bat_value_charging">%1$d %% · en charge</string>
+    <string name="bat_fresh">État : %1$s</string>
+    <string name="bat_stale">Obsolète · dernier état connu %1$s</string>
+    <string name="bat_time_unknown">Heure inconnue · dernier état connu</string>
+    <string name="dev_meta_as_of">État au %1$s</string>
+    <string name="bat_cd">Batterie : %1$d pour cent. %2$s</string>
+    <string name="bat_cd_charging">Batterie : %1$d pour cent, en charge. %2$s</string>
+    <string name="dev_src_pulse">Fréquence cardiaque</string>
+    <string name="dev_src_oxygen">SpO₂</string>
+    <string name="dev_src_steps">Pas</string>
+    <string name="dev_src_stress">Stress</string>
+    <string name="dev_src_battery">Body Battery</string>
+    <string name="dev_src_rr">Intervalle RR</string>
+    <string name="dev_src_breath">Respiration</string>
+    <string name="dev_src_calories">Calories</string>
+    <string name="dev_src_intensity">Intensité</string>
+    <string name="dev_no_reception">aucune réception</string>
+    <string name="dev_hero_reading">Lecture de l’état …</string>
+    <string name="dev_hero_connected">Connecté</string>
+    <string name="dev_hero_reconnecting">Reconnexion</string>
+    <string name="dev_hero_not_paired">Non appairé</string>
+    <string name="dev_hero_not_connected">Non connecté</string>
+    <string name="dev_hero_cd_connected">CIRQA connecté. %1$s</string>
+    <string name="dev_hero_cd_not_connected">CIRQA non connecté. %1$s</string>
     <string name="dev_chip_reception">Réception · 1 h</string>
     <string name="dev_chip_readings">%1$s mesures</string>
     <string name="dev_chip_storage">Stockage</string>
@@ -658,6 +999,24 @@ Total output lines: 1462
     <string name="dev_unavailable">Non disponible</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="dev_unavailable_cd">%1$s : non disponible ; aucune valeur d’appareil confirmée pour l’instant</string>
+    <!-- Gerät: unbekannte FIT-Felder (#365) -->
+    <string name="unk_headline_one">Champ de données inconnu détecté (1 type)</string>
+    <string name="unk_headline_many">Champs de données inconnus détectés (%1$d types)</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="unk_explanation">Pas encore décodé par l’application. Ce ne sont ni des mesures ni un diagnostic.</string>
+    <string name="unk_hint_cd">%1$s. %2$s Appuyez pour afficher les détails.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="unk_intro">Inconnu signifie : non décodé. Ces entrées ne constituent ni des mesures ni des diagnostics ; elles indiquent seulement quels champs des fichiers du bracelet PulseLibre ne comprend pas encore.</string>
+    <string name="unk_title_std">Message FIT %1$d · champ %2$d</string>
+    <string name="unk_title_dev">Message FIT %1$d · champ développeur %2$d</string>
+    <string name="unk_base_unknown">inconnu</string>
+    <string name="unk_detail">Type de base %1$s · %2$d octets</string>
+    <string name="unk_detail_dev">Type de base %1$s · %2$d octets · index développeur %3$d</string>
+    <string name="unk_occ_11">%1$d message dans %2$d fichier</string>
+    <string name="unk_occ_1n">%1$d message dans %2$d fichiers</string>
+    <string name="unk_occ_n1">%1$d messages dans %2$d fichier</string>
+    <string name="unk_occ_nn">%1$d messages dans %2$d fichiers</string>
+    <stritant</string>
     <!-- Gerät: unbekannte FIT-Felder (#365) -->
     <string name="unk_headline_one">Champ de données inconnu détecté (1 type)</string>
     <string name="unk_headline_many">Champs de données inconnus détectés (%1$d types)</string>
@@ -710,6 +1069,26 @@ Total output lines: 1462
     <string name="unk_sample_head">%1$s : %2$d occurrences, %3$d premières valeurs</string>
     <string name="unk_sample_more">  … et %1$d autres</string>
     <string name="unk_sample_cut">  (chaque valeur tronquée à %1$d octets)</string>
+    <!-- Dialoge: Anpassen, Tagesansicht, Tageszeitleiste (#365) -->
+    <string name="cust_title">Personnaliser l’accueil</string>
+    <string name="cust_note">Les données des tuiles masquées continuent d’être enregistrées ; seules les tuiles ne sont plus affichées. Les favoris apparaissent en premier dans « %1$s ».</string>
+    <string name="cust_show_cd">Afficher %1$s</string>
+    <string name="cust_fav_on">★ Favori</string>
+    <string name="cust_fav_off">☆ Favori</string>
+    <string name="cust_fav_remove_cd">Retirer %1$s de « %2$s »</string>
+    <string name="cust_fav_add_cd">Ajouter %1$s à « %2$s »</string>
+    <string name="cust_up">▲ Monter</string>
+    <string name="cust_down">▼ Descendre</string>
+    <string name="cust_up_cd">%1$s vers le haut</string>
+    <string name="cust_down_cd">%1$s vers le bas</string>
+    <string name="cust_reset">Réinitialiser</string>
+    <string name="day_reading">Lecture des données …</string>
+    <string name="day_read_failed">Les données de mesure locales n’ont pas pu être lues.</string>
+    <string name="dq_not_started">La journée n’a pas encore commencé</string>
+    <string name="dq_coverage">Couverture %1$s %% (%2$d sur %3$d min)</string>
+    <string name="dq_gaps_one">%1$s · 1 lacune, la plus longue %2$d min</string>
+    <string name="dq_gaps_many">%1$s · %2$d lacunes, la plus longue %3$d min</string>
+    <string name="ma_not_ava_sample_cut">  (chaque valeur tronquée à %1$d octets)</string>
     <!-- Dialoge: Anpassen, Tagesansicht, Tageszeitleiste (#365) -->
     <string name="cust_title">Personnaliser l’accueil</string>
     <string name="cust_note">Les données des tuiles masquées continuent d’être enregistrées ; seules les tuiles ne sont plus affichées. Les favoris apparaissent en premier dans « %1$s ».</string>
@@ -789,6 +1168,25 @@ Total output lines: 1462
     <string name="svc_received">En local : %1$d mesures · données CIRQA reçues</string>
     <string name="svc_connecting">Connexion au CIRQA en cours …</string>
     <string name="svc_reconnect">CIRQA déconnecté · nouvelle tentative dans %1$d s</string>
+    <string name="svc_stop">Arrêter la collecte</std">%1$d mesures valides</string>
+    <string name="dd_invalid">%1$d sans valeur valide</string>
+    <string name="dd_duplicates">%1$d doublons</string>
+    <string name="dd_minutes">Minutes avec réception valide : %1$d sur %2$d</string>
+    <string name="dd_status">État des données : %1$s</string>
+    <string name="dd_chart_note">Graphique : minimum, maximum et dernière valeur par minute de réception.</string>
+    <string name="dd_last_today">Dernière réception aujourd’hui %1$s</string>
+    <string name="dd_goal">Dernier objectif de pas de l’appareil : %1$s</string>
+    <string name="dd_scale">Échelle · %1$s–%2$s %3$s</string>
+    <!-- Dienst-Benachrichtigung (#365) -->
+    <string name="svc_channel">CIRQA · Enregistrement continu</string>
+    <string name="svc_title">PulseLibre · Enregistrement continu</string>
+    <string name="svc_collecting">Collecte locale · aucune mesure pour l’instant</string>
+    <string name="svc_activity_watch">Recherche d’activités du bracelet</string>
+    <string name="svc_realtime_visible">Données en direct de l’aperçu</string>
+    <string name="svc_bt_off">Bluetooth désactivé – veuillez l’activer</string>
+    <string name="svc_received">En local : %1$d mesures · données CIRQA reçues</string>
+    <string name="svc_connecting">Connexion au CIRQA en cours …</string>
+    <string name="svc_reconnect">CIRQA déconnecté · nouvelle tentative dans %1$d s</string>
     <string name="svc_stop">Arrêter la collecte</string>
     <!-- Hauptansicht: Bluetooth, Gewicht, BMI (#365) -->
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
@@ -820,6 +1218,20 @@ Total output lines: 1462
     <string name="main_perm_granted">Autorisation Bluetooth accordée · relancez la recherche</string>
     <string name="main_perm_denied">Autorisation Bluetooth refusée · Paramètres → Applications → PulseLibre → Autorisations → Appareils à proximité</string>
     <string name="main_sync_perm_granted">Autorisation de connexion Bluetooth accordée · relancez la synchronisation</string>
+    <string name="main_sync_perm_denied">Autorisation de connexion Bluetooth refusée.</string>
+    <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="main_notif_off">Les notifications sont désactivées : l’enregistrement est en cours, mais la notification avec le bouton d’arrêt est invisible. Arrêtez-le avec « Arrêter » dans l’application ou autorisez les notifications dans les paramètres Android.</string>
+    <string name="main_weight_title">Poids (kg)</string>
+    <string name="main_weight_input_cd">Poids actuel en kilogrammes</string>
+    <string name="main_weight_minus_cd">Diminuer le poids de 0,1 kilogramme</string>
+    <string name="main_weight_plus_cd">Augmenter le poids de 0,1 kilogramme</string>
+    <string name="main_weight_step">Pas : 0,1 kg · maintenez appuyé pour changer plus vite</string>
+    <string name="main_weight_invalid">Veuillez saisir un poids compris entre 15 et 400 kg.</string>
+    <!-- KI-sprachlich geprüft (ChatGPT, 24.11.2026; sieben A6-43-Texte). Menschliche Muttersprachler-Prüfung weiterhin offen, nicht als erfolgt behaupten. -->
+    <string name="main_scan_running">Recherche en cours (60 secondes) · détection passive …</string>
+    <string name="main_scan_finished">Recherche terminée · %1$d appareils</string>
+    <string name="main_scan_failed">Erreur de recherche : %1$d</string>
+    <string name="main_card_bonded">Associé à Android</strin Bluetooth accordée · relancez la synchronisation</string>
     <string name="main_sync_perm_denied">Autorisation de connexion Bluetooth refusée.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_notif_off">Les notifications sont désactivées : l’enregistrement est en cours, mais la notification avec le bouton d’arrêt est invisible. Arrêtez-le avec « Arrêter » dans l’application ou autorisez les notifications dans les paramètres Android.</string>
@@ -870,6 +1282,27 @@ Total output lines: 1462
     <string name="ht_empty">Aucune valeur sur cette période.</string>
     <string name="ht_row_cd">%1$s, %2$s, %3$s : %4$d valeurs, plage %5$s, moyenne %6$s</string>
     <!-- REVIEW: neue Texte (#142/#159), fr/es Sprachprüfung durch ChatGPT -->
+    <string name="dev_meta_gdi_text">Texte supplémentaire %1$d du bracelet</string>
+    <string name="dev_meta_gdi_note">Textes que le bracelet envoie en plus dans le protocole Garmin. Leur signification n’est pas confirmée ; ils sont affichés tels quels, comme reçus.</string>
+    <string name="src_garmin_other">Protocole Garmin (textes supplémentaires)</string>
+    <string name="src_gatt_info">Informations d’appareil GATT standard</string>
+    <string name="src_gatt_name">Nom d’appareil GATT standard</string>
+    <string name="src_gatt_time">Heure GATT standard</string>
+    <string name="src_gatt_other">Autre valeur GATT standard</string>
+    <string name="src_garmin_5024">Informations d’appareil Garmin (5024)</string>
+    <string name="dev_meta_masked">Masqué</string>
+    <string name="dev_meta_software">Logiciel</string>
+    <string name="dev_meta_hardware">Matériel</string>
+    <string name="dev_meta_model">Modèle</string>
+    <string name="dev_meta_manufacturer">Fabricant</string>
+    <string name="dev_meta_device_name">Nom de l’appareil</string>
+    <string name="dev_meta_protocol">Protocole</string>
+    <string name="dev_meta_product">Produit</string>
+    <string name="dev_meta_packet">Paquet max.</string>
+    <string name="dev_meta_runtime">Autonomie</string>
+    <string name="dev_meta_value_cd">%1$s : %2$s. Source : %3$s. %4$s</string>
+    <string name="bat_cd_status">État : %1$s</string>
+    <string name59), fr/es Sprachprüfung durch ChatGPT -->
     <string name="dev_meta_gdi_text">Texte supplémentaire %1$d du bracelet</string>
     <string name="dev_meta_gdi_note">Textes que le bracelet envoie en plus dans le protocole Garmin. Leur signification n’est pas confirmée ; ils sont affichés tels quels, comme reçus.</string>
     <string name="src_garmin_other">Protocole Garmin (textes supplémentaires)</string>
@@ -952,6 +1385,24 @@ Total output lines: 1462
     <string name="sd_resp_band">Fréquence respiratoire · bracelet (FIT)</string>
     <string name="sd_stress_band">Stress · bracelet (FIT, échelle de l’appareil)</string>
     <string name="sd_hrv_band">VFC · Bracelet (FIT, ms, valeur de l’appareil)</string>
+    <string name="sd_<!-- REVIEW: neue Texte (Dashboard), fr/es Sprachprüfung durch ChatGPT -->
+    <string name="sd_title">Tableau de bord</string>
+    <string name="sd_intro">Valeurs mesurées du bracelet et du téléphone. Les valeurs invalides, les états de l’appareil et les lacunes restent visibles et ne sont pas comblés.</string>
+    <string name="sd_r24">24 heures</string>
+    <string name="sd_r7">7 jours</string>
+    <string name="sd_r30">30 jours</string>
+    <string name="sd_hr_band">Fréquence cardiaque · bracelet, historique quotidien (FIT)</string>
+    <string name="sd_hr_band_activity">Fréquence cardiaque · bracelet, enregistrements d’activité (FIT)</string>
+    <string name="sd_distance_band">Distance · bracelet, activités (FIT)</string>
+    <string name="sd_speed_band">Vitesse · bracelet, activités (FIT)</string>
+    <string name="sd_hr_live">Fréquence cardiaque · téléphone (direct)</string>
+    <string name="sd_spo2">SpO₂ · qualité non vérifiée</string>
+    <string name="sd_resp">Fréquence respiratoire</string>
+    <string name="sd_stress">Stress (échelle de l’appareil)</string>
+    <string name="sd_spo2_band">SpO₂ · bracelet (FIT), qualité non vérifiée</string>
+    <string name="sd_resp_band">Fréquence respiratoire · bracelet (FIT)</string>
+    <string name="sd_stress_band">Stress · bracelet (FIT, échelle de l’appareil)</string>
+    <string name="sd_hrv_band">VFC · Bracelet (FIT, ms, valeur de l’appareil)</string>
     <string name="sd_rhr_band">Pouls au repos · Bracelet (FIT)</string>
     <string name="sd_src_band">Source : bracelet · Base de temps : heure de mesure du bracelet</string>
     <string name="sd_src_live">Source : téléphone (direct) · Base de temps : heure de réception</string>
@@ -996,355 +1447,4 @@ Total output lines: 1462
     <string name="dev_val_not_supported">Non pris en charge</string>
     <string name="dev_val_rsc_none">Aucune fonction optionnelle</string>
     <string name="dev_val_appearance_watch">Montre</string>
-    <string name="dev_val_appearance_sports_watch">Montre de sport</string>
-    <string name="dev_val_appearance_other">Autre (%1$s)</string>
-    <string name="dev_val_conn_params">%1$s–%2$s ms, latence %3$d, délai %4$d ms</string>
-    <!-- REVIEW: neue Texte (Downloadfortschritt), fr/es Sprachprüfung -->
-    <string name="hsp_idle">Aucun téléchargement d’historique en cours</string>
-    <string name="hsp_connecting">Connexion au CIRQA …</string>
-    <string name="hsp_started">Synchronisation démarrée</string>
-    <string name="hsp_listing">Détermination de la liste de fichiers …</string>
-    <string name="hsp_transferring">Transfert des fichiers …</string>
-    <string name="hsp_validating">Validation des fichiers FIT …</string>
-    <string name="hsp_importing">Importation des données …</string>
-    <string name="hsp_finished_proven">Synchronisation terminée</string>
-    <string name="hsp_finished_unproven">Synchronisation terminée – couverture non prouvée</string>
-    <string name="hsp_incomplete">Synchronisation incomplète</string>
-    <string name="hsp_interrupted">Synchronisation interrompue</string>
-    <string name="hsp_failed">Échec de la synchronisation</string>
-    <string name="hsp_files">%1$d fichiers sur %2$d</string>
-    <string name="hsp_coverage_note">L’historique du bracelet n’est pas prouvé complet : une exécution terminée ne signifie pas que chaque mesure enregistrée a été transférée.</string>
-    <string name="wear_worn">porté (respiration mesurée au poignet)</string>
-    <string name="wear_not_worn">non porté (le bracelet signale : pas au poignet)</string>
-    <string name="wear_offline">inconnu, bracelet non connecté</string>
-    <string name="wear_header_offline">Hors ligne</string>
-    <string name="wear_unknown">inconnu, aucun signal de port actuel</string>
-    <string name="wear_battery_none">aucune valeur actuelle</string>
-    <string name="wear_battery_value">%1$d %% (mesuré il y a %2$s)</string>
-    <string name="wear_battery_low">, faible</string>
-    <string name="wear_battery_last">dernier connu %1$d %% (il y a %2$s)</string>
-    <string name="wear_battery_last_untimed">dernier connu %1$d %% (heure inconnue)</string>
-    <string name="wear_zone_status_cd">Bracelet CIRQA : %1$s. Port : %2$s. Touchez pour les détails.</string>
-    <string name="wear_zone_battery_cd">Batterie du bracelet (pas du téléphone) : %1$s. Touchez pour les détails.</string>
-    <string name="wear_zone_settings_cd">Ouvrir les réglages</string>
-    <string name="wear_status_title">Bracelet CIRQA</string>
-    <string name="wear_status_detail">Connexion : %1$s\n\nPort : %2$s\n\nLa connexion est considérée comme active lorsque l’enregistrement reçoit des valeurs ou qu’Android signale le bracelet comme connecté. « Porté » n’apparaît que si le bracelet le signale lui-même (mesure de la respiration ou message « pas au poignet », au plus 2 minutes).</string>
-    <string name="wear_battery_title">Batterie du bracelet</string>
-    <string name="wear_battery_detail">%1$d %% · mesuré il y a %2$s · source : %3$s</string>
-    <string name="wear_battery_detail_old">La valeur date de plus de 12 heures ou le bracelet n’est pas connecté ; elle est donc affichée en gris comme « dernière connue ».</string>
-    <string name="wear_battery_detail_none">Aucune valeur de batterie pour le bracelet pour l’instant. Une valeur apparaît dès que la page Appareil ou un fichier FIT du bracelet en fournit une.</string>
-    <string name="wear_battery_detail_low">Batterie faible.</string>
-    <string name="wear_battery_detail_note">Il s’agit de la batterie du bracelet, pas de celle du téléphone.</string>
-    <string name="wear_src_gatt">service de batterie Bluetooth</string>
-    <string name="wear_src_gdi">état de l’appareil du bracelet</string>
-    <string name="wear_src_fit">fichier FIT du bracelet</string>
-    <string name="wear_src_other">bracelet</string>
-    <string name="hv_basis_combined_legend">Axe du temps : valeurs du bracelet à l’heure de mesure, valeurs en direct à l’heure de réception · Point : médiane · Anneau : moyenne (si plusieurs valeurs) · Ligne verticale : min–max · Ligne continue : moyenne · Lacunes : pas de données</string>
-    <string name="hv_basis_combined_info">Valeurs en direct et du bracelet d’une même mesure dans un seul graphique. Les valeurs du bracelet suivent l’heure de mesure, les valeurs en direct l’heure de réception sur le téléphone. Les doublons du bracelet sont comptés une fois ; l’origine reste visible dans le tableau.</string>
-    <string name="hv_fold_count">%1$d valeurs</string>
-    <string name="hv_fold_collapse_cd">Replier le graphique %1$s</string>
-    <string name="hv_fold_expand_cd">Déplier le graphique %1$s</string>
-    <string name="sleep_band_night">Nuit du %1$s au %2$s</string>
-    <string name="sleep_band_day">Sommeil le %1$s</string>
-    <string name="sleep_stage_awake">Éveil</string>
-    <string name="sleep_stage_rem">Paradoxal</string>
-    <string name="sleep_stage_light">Léger</string>
-    <string name="sleep_stage_deep">Profond</string>
-    <string name="sleep_band_value">Phases de sommeil enregistrées</string>
-    <string name="sleep_prev_night_cd">Nuit précédente</string>
-    <string name="sleep_next_night_cd">Nuit suivante</string>
-    <string name="sleep_no_night_on_day">Aucune phase de sommeil du bracelet pour ce jour.</string>
-    <string name="ov_band_active_kcal">Bracelet aujourd’hui : %1$s kcal actives (tous types d’activité, état %2$s)</string>
-    <string name="sync_sum_band_busy">Le bracelet ne libère pas encore ses fichiers (après une activité, il lui faut souvent quelques minutes). PulseLibre réessaie dans 5 minutes ; rien n’a été perdu.</string>
-    <string name="sync_sum_activity_running">Le bracelet signale une activité en cours (protocole observé, pas encore confirmé). Termine-la sur le bracelet pour rendre son fichier disponible.</string>
-    <string name="band_activity_running">Une activité est en cours sur le bracelet – ses fichiers arrivent après sa fin.</string>
-    <string name="band_activity_end_button">Terminer et enregistrer l’activité</string>
-    <string name="band_activity_end_title">Terminer l’activité sur le bracelet ?</string>
-    <string name="band_activity_end_message">PulseLibre arrête l’activité en cours sur le bracelet et l’enregistre selon le protocole observé de l’appareil. Elle ne pourra plus être reprise. Rien n’est supprimé. Le bracelet a souvent besoin de quelques minutes avant que les fichiers soient téléchargeables.</string>
-    <string name="band_activity_end_ok">Terminer et enregistrer</string>
-    <string name="band_activity_ending">Fin de l’activité sur le bracelet …</string>
-    <string name="ov_band_activity_running">Une activité est en cours sur le bracelet. L’historique arrive une fois terminée (onglet Appareil).</string>
-    <string name="main_hist_recording_paused">Enregistrement en pause pour le téléchargement de l\'historique ; il reprend ensuite …</string>
-    <string name="pos_heading">Trace de position</string>
-    <string name="pos_switch">Enregistrer la position précise pendant les activités du bracelet</string>
-    <string name="pos_info">Cette fonction est facultative et désactivée par défaut. Si vous l’activez, PulseLibre peut enregistrer la position de votre téléphone pendant une activité démarrée sur votre bracelet CIRQA. Environ toutes les cinq secondes, l’application enregistre la meilleure position disponible via le GPS, le Wi-Fi ou le réseau mobile, ainsi que sa précision. L’enregistrement commence dès que PulseLibre détecte l’activité en cours sur le bracelet et s’arrête à la fin de celle-ci. Le réglage distinct « Détecter une activité du bracelet même si l’application n’est pas au premier plan ? » est activé par défaut et maintient la détection en arrière-plan sans enregistrement en direct. Si vous le désactivez, une activité commencée lorsque PulseLibre n’est pas visible peut n’être détectée qu’au prochain téléchargement de l’historique. Pour démarrer automatiquement le suivi de position lorsque l’application est fermée, PulseLibre a besoin de l’autorisation Android « Toujours autoriser » pour la localisation. Vos données de localisation restent sur votre téléphone et ne sont pas envoyées automatiquement à un serveur. Vous pouvez exporter les trajets enregistrés au format GeoJSON.</string>
-    <string name="pos_stop">Terminer l\'activité</string>
-    <string name="pos_state_off">Aucune activité du bracelet avec trace en cours.</string>
-    <string name="pos_state_on">Activité du bracelet en cours · %1$d positions enregistrées</string>
-    <string name="pos_export">Exporter une trace (GeoJSON)</string>
-    <string name="pos_export_none">Aucune trace terminée.</string>
-    <string name="pos_export_done">Trace exportée.</string>
-    <string name="pos_export_failed">Échec de l\'export.</string>
-    <string name="pos_permission_denied">Sans autorisation de localisation, aucune trace n\'est enregistrée.</string>
-    <string name="pos_start_failed">Impossible de démarrer la trace.</string>
-    <string name="pos_channel">Trace de position</string>
-    <string name="pos_notification_title">PulseLibre enregistre la trace de position</string>
-    <string name="pos_notification_text">Local uniquement · terminer dans l\'app ou ici</string>
-    <string name="pos_track_item">%1$s–%2$s · %3$d positions</string>
-    <string name="tl_strip_sleep">Phases de sommeil (bracelet)</string>
-    <string name="tl_strip_activity">Activités (bracelet)</string>
-    <string name="nav_activities">Activités</string>
-    <string name="act_title">Activités</string>
-    <string name="act_intro">Activités du bracelet et traces du téléphone, les plus récentes d’abord. Touchez pour ouvrir.</string>
-    <string name="act_empty">Aucune activité pour l’instant. Elles apparaissent après un téléchargement de l’historique ou une trace enregistrée.</string>
-    <string name="act_type_unknown">Inconnu</string>
-    <string name="act_type_walking">Marche</string>
-    <string name="act_type_running">Course</string>
-    <string name="act_type_cycling">Vélo</string>
-    <string name="act_type_hiking">Randonnée</string>
-    <string name="act_type_swimming">Natation</string>
-    <string name="act_type_other">Autre</string>
-    <string name="act_suggested">%1$s (suggestion)</string>
-    <string name="act_sources">Source : %1$s</string>
-    <string name="act_source_band">bracelet</string>
-    <string name="act_source_phone">GPS du téléphone</string>
-    <string name="act_hr">Pouls moy. %1$d · max %2$d bpm</string>
-    <string name="act_kcal">%1$d kcal</string>
-    <string name="act_speed">Vitesse moy. %1$.1f km/h</string>
-    <string name="act_legend">Vitesse (km/h)</string>
-    <string name="act_single_colour">Une seule couleur : trop peu de positions précises pour colorer la vitesse.</string>
-    <string name="act_no_gps">Pas de trace GPS pour cette activité.</string>
-    <string name="act_change_type">Modifier le type d’activité</string>
-    <string name="dev_group_open">ouvert</string>
-    <string name="dev_group_closed">fermé</string>
-    <string name="dev_group_band">Bracelet</string>
-    <string name="dev_group_recording">Enregistrement en direct</string>
-    <string name="dev_group_data">Données, sauvegarde et export</string>
-    <string name="dev_group_data_info">Exporter les données, créer ou restaurer une sauvegarde, réinitialiser la base. Tout reste sur ce téléphone.</string>
-    <string name="dev_group_data_open">Ouvrir données et sauvegarde</string>
-    <string name="ht_m_act_sport">Activité · sport (code)</string>
-    <string name="ht_m_act_sub_sport">Activité · sous-sport (code)</string>
-    <string name="pos_bg_title">Trace sans ouvrir l’app</string>
-    <string name="pos_bg_message">Quand le bracelet signale une activité, PulseLibre démarre la trace de position tout seul. Android ne le permet qu’avec l’accès à la position « Toujours autoriser ». Les positions restent sur ce téléphone et ne sont enregistrées que pendant une activité du bracelet.</string>
-    <string name="pos_bg_ok">Continuer</string>
-    <string name="pos_bg_hint_missing">L’accès à la position « Toujours autoriser » manque – sans lui, aucune trace n’est enregistrée app fermée.</string>
-    <string name="pos_bg_hint_ok">L’accès à la position « Toujours autoriser » est accordé.</string>
-    <string name="pos_bg_setup">Configurer la position « Toujours autoriser »</string>
-    <string name="pos_bg_settings_toast">Autorisations → Position → « Toujours autoriser »</string>
-    <string name="wear_no_pulse_hint">Bracelet probablement pas porté – dernier pouls à %1$s</string>
-    <string name="logo_open_activity">Ouvrir l’activité en cours</string>
-    <string name="act_share">Partager</string>
-    <string name="act_delete">Supprimer</string>
-    <string name="act_share_failed">L’image n’a pas pu être créée.</string>
-    <string name="act_delete_title">Supprimer l’activité ?</string>
-    <string name="act_delete_message_band">La trace GPS du téléphone et le type choisi sont supprimés et l’activité disparaît de cette liste. Les valeurs santé du bracelet (pouls, calories, fichier FIT) restent enregistrées.</string>
-    <string name="act_delete_message_track">La trace GPS du téléphone et le type choisi sont supprimés. Cette action est définitive.</string>
-    <string name="act_delete_running">Cette trace est encore en cours d’enregistrement. Terminez d’abord l’activité.</string>
-    <string name="band_activity_ending_live">Fin de l’activité sur le bracelet … l’enregistrement en direct continue ; le fichier de l’activité suit au prochain téléchargement.</string>
-    <string name="act_tile_duration">Durée</string>
-    <string name="act_tile_speed">Vitesse moy.</string>
-    <string name="act_tile_hr_avg">Pouls moy.</string>
-    <string name="act_tile_hr_max">Pouls max.</string>
-    <string name="act_tile_kcal">Calories</string>
-    <string name="act_save">Enregistrer pour les analyses</string>
-    <string name="act_unsave">Retirer des enregistrées</string>
-    <string name="act_saved_toast">Enregistrée pour les analyses et la progression.</string>
-    <string name="act_unsaved_toast">Retirée des activités enregistrées.</string>
-    <string name="act_delete_saved">Cette activité est enregistrée pour les analyses. Retirez d’abord le marquage pour la supprimer.</string>
-    <string name="place_title_area">%1$s %2$s %3$s</string>
-    <string name="place_title_between">%1$s entre %2$s et %3$s</string>
-    <string name="place_title_in">%1$s à %2$s</string>
-    <string name="place_prep_area">à</string>
-    <string name="place_switch">Nommer le lieu d\'une activité (internet)</string>
-    <string name="place_info">Facultatif, désactivé par défaut. À l\'ouverture ou au partage d\'une activité, PulseLibre envoie une fois cinq positions de la trace (du début à la fin) au service Nominatim d\'OpenStreetMap et affiche le lieu. Le résultat est enregistré sur le téléphone ; rien n\'est envoyé en arrière-plan.</string>
-    <string name="act_place">Lieu : %1$s</string>
-    <string name="act_place_loading">Recherche du lieu…</string>
-    <string name="act_osm_credit">© OpenFreeMap © OpenMapTiles · Carte et lieu © OpenStreetMap</string>
-    <string name="prof_pace">Multi-profil</string>
-    <string name="prof_elev">Profil d\'altitude</string>
-    <string name="prof_avg_pace">Vitesse moyenne</string>
-    <string name="prof_moving">Temps en mouvement</string>
-    <string name="prof_elapsed">Temps écoulé</string>
-    <string name="prof_best_pace">Vitesse maximale fiable</string>
-    <string name="prof_pace_marker">%1$d min · %2$s · %3$.2f km</string>
-    <string name="prof_pace_cd">Multi-profil</string>
-    <string name="prof_ascent">Montée</string>
-    <string name="prof_descent">Descente</string>
-    <string name="prof_highest">Point le plus haut</string>
-    <string name="prof_lowest">Point le plus bas</string>
-    <string name="prof_elev_marker">%1$.2f km · %2$d m</string>
-    <string name="prof_elev_cd">Montée %1$d mètres, descente %2$d mètres</string>
-    <string name="prof_elev_note">Altitude GPS filtrée. À partir d\'Android 14 au-dessus du niveau de la mer ; sur un Android plus ancien, altitude GPS, valeurs absolues jusqu\'à quelques dizaines de mètres plus hautes.</string>
-    <string name="hv_customize">Personnaliser l\'historique</string>
-    <string name="hv_customize_cd">Personnaliser l\'historique. Afficher ou masquer des sections et changer leur ordre.</string>
-    <string name="hv_customize_note">Les sections masquées continuent d\'être enregistrées, elles ne sont simplement pas affichées.</string>
-    <string name="hv_all_hidden">Toutes les sections sont masquées. « Personnaliser l\'historique » permet de les réafficher.</string>
-    <string name="ex_restore_data_only">Uniquement les données de santé</string>
-    <string name="fitstore_heading">Données FIT du bracelet</string>
-    <string name="fitstore_info">Le bracelet fournit son historique sous forme de fichiers FIT. PulseLibre en reprend les valeurs mesurées (pouls, SpO2, sommeil …), qui sont toujours conservées. Il peut en plus garder les champs bruts décodés et les fichiers originaux. Conserver = par défaut. Abandonner = supprimés automatiquement après chaque import. Tout supprimer = supprimés maintenant. Ils ne peuvent pas être restaurés ensuite.</string>
-    <string name="fitstore_size_loading">Calcul de la taille…</string>
-    <string name="fitstore_fields_title">Champs bruts de l\'analyseur FIT</string>
-    <string name="fitstore_originals_title">Fichiers FIT originaux</string>
-    <string name="fitstore_fields_size">Actuellement env. %1$s (%2$d champs)</string>
-    <string name="fitstore_originals_size">Actuellement %1$s (%2$d fichiers)</string>
-    <string name="fitstore_keep">Conserver automatiquement</string>
-    <string name="fitstore_discard">Abandonner</string>
-    <string name="fitstore_delete_all">Tout supprimer</string>
-    <string name="fitstore_delete_confirm">Supprimer</string>
-    <string name="fitstore_deleting">Suppression…</string>
-    <string name="fitstore_fields_delete_msg">Tous les champs bruts décodés sont supprimés. Les valeurs mesurées sont conservées.</string>
-    <string name="fitstore_originals_delete_msg">Tous les fichiers FIT originaux sont supprimés. Les valeurs mesurées sont conservées. Une réévaluation ne sera plus possible ; ils ne seront pas retéléchargés.</string>
-    <string name="prof_pace_stopped">%1$d min · 0 km/h · à l\'arrêt</string>
-    <string name="share_speed_legend">Vitesse (km/h)</string>
-    <string name="share_speed_profile">Profil de vitesse</string>
-    <string name="share_slogan">Ton mouvement. Tes données.</string>
-    <string name="share_privacy">Local. Privé. Sans cloud.</string>
-    <string name="dev_stats_title">Réception et stockage</string>
-    <string name="dev_meta_more">Autres valeurs du bracelet (%1$d)</string>
-    <string name="rollup_heading">Compactage à long terme</string>
-    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés qu’avec une couverture de remplacement complète. La rétention automatique des données brutes couvre uniquement la fréquence cardiaque FIT journalière et au repos vérifiée ; les fichiers d’activité, les données en direct, de sommeil, GPS et FIT non classées restent protégés.</string>
-    <string name="rollup_unlimited">Sans limite</string>
-    <string name="rollup_raw">Conserver les valeurs individuelles</string>
-    <string name="rollup_hour">Conserver les valeurs horaires</string>
-    <string name="rollup_three">Conserver les valeurs de 3 heures</string>
-    <string name="rollup_day_note">Les valeurs journalières sont toujours conservées.</string>
-    <string name="rollup_confirm_title">Modifier la conservation des données brutes ?</string>
-    <string name="rollup_confirm_msg">Fixer la durée souhaitée à %1$s ? Les mesures brutes seront conservées tant que leur suppression sûre ne sera pas disponible.</string>
-    <string name="rollup_confirm_ok">Enregistrer</string>
-    <plurals name="rollup_days">
-        <item quantity="one">%d jour</item>
-        <item quantity="many">%d jours</item>
-        <item quantity="other">%d jours</item>
-    </plurals>
-    <plurals name="rollup_years">
-        <item quantity="one">%d an</item>
-        <item quantity="many">%d ans</item>
-        <item quantity="other">%d ans</item>
-    </plurals>
-    <string name="ex_restore_choose">Continuer…</string>
-    <string name="fitstore_store">Enregistrer</string>
-    <string name="fitstore_dont_store">Ne pas enregistrer</string>
-    <string name="fitstore_store_confirm">Enregistrer quand même</string>
-    <string name="fitstore_fields_warning">Attention : forte consommation de stockage. L\'enregistrement détaillé des champs bruts de l\'analyseur FIT peut occuper plusieurs centaines de mégaoctets ou plus. Il sert surtout à l\'analyse technique et au dépannage. PulseLibre n\'en a pas besoin pour un fonctionnement normal.</string>
-    <string name="dev_data_track_info">Enregistrer des traces de position séparément en GeoJSON (elles sont aussi dans la sauvegarde complète).</string>
-    <string name="sport_000">Général</string>
-    <string name="sport_001">Course à pied</string>
-    <string name="sport_002">Cyclisme</string>
-    <string name="sport_003">Transition</string>
-    <string name="sport_004">Appareils de fitness</string>
-    <string name="sport_005">Natation</string>
-    <string name="sport_006">Basket-ball</string>
-    <string name="sport_007">Football</string>
-    <string name="sport_008">Tennis</string>
-    <string name="sport_009">Football américain</string>
-    <string name="sport_010">Entraînement</string>
-    <string name="sport_011">Marche</string>
-    <string name="sport_012">Ski de fond</string>
-    <string name="sport_013">Ski alpin</string>
-    <string name="sport_014">Snowboard</string>
-    <string name="sport_015">Aviron</string>
-    <string name="sport_016">Alpinisme</string>
-    <string name="sport_017">Randonnée</string>
-    <string name="sport_018">Multisport</string>
-    <string name="sport_019">Pagaie</string>
-    <string name="sport_020">Vol</string>
-    <string name="sport_021">Vélo électrique</string>
-    <string name="sport_022">Moto</string>
-    <string name="sport_023">Bateau</string>
-    <string name="sport_024">Conduite</string>
-    <string name="sport_025">Golf</string>
-    <string name="sport_026">Deltaplane</string>
-    <string name="sport_027">Équitation</string>
-    <string name="sport_028">Chasse</string>
-    <string name="sport_029">Pêche</string>
-    <string name="sport_030">Roller</string>
-    <string name="sport_031">Escalade</string>
-    <string name="sport_032">Voile</string>
-    <string name="sport_033">Patinage</string>
-    <string name="sport_034">Parachutisme</string>
-    <string name="sport_035">Raquettes</string>
-    <string name="sport_036">Motoneige</string>
-    <string name="sport_037">Stand up paddle</string>
-    <string name="sport_038">Surf</string>
-    <string name="sport_039">Wakeboard</string>
-    <string name="sport_040">Ski nautique</string>
-    <string name="sport_041">Kayak</string>
-    <string name="sport_042">Rafting</string>
-    <string name="sport_043">Planche à voile</string>
-    <string name="sport_044">Kitesurf</string>
-    <string name="sport_045">Entraînement tactique</string>
-    <string name="sport_046">Largueur</string>
-    <string name="sport_047">Boxe</string>
-    <string name="sport_048">Montée d’escaliers</string>
-    <string name="sport_049">Baseball</string>
-    <string name="sport_053">Plongée</string>
-    <string name="sport_056">Tir</string>
-    <string name="sport_058">Sport d’hiver</string>
-    <string name="sport_059">Grinding</string>
-    <string name="sport_062">HIIT</string>
-    <string name="sport_063">Jeux vidéo</string>
-    <string name="sport_064">Sports de raquette</string>
-    <string name="sport_065">Fauteuil roulant – marche</string>
-    <string name="sport_066">Fauteuil roulant – course</string>
-    <string name="sport_067">Méditation</string>
-    <string name="sport_068">Parasport</string>
-    <string name="sport_069">Disc golf</string>
-    <string name="sport_070">Sport d’équipe</string>
-    <string name="sport_071">Cricket</string>
-    <string name="sport_072">Rugby</string>
-    <string name="sport_073">Hockey</string>
-    <string name="sport_074">Crosse</string>
-    <string name="sport_075">Volley-ball</string>
-    <string name="sport_076">Bouée tractée</string>
-    <string name="sport_077">Wakesurf</string>
-    <string name="sport_078">Sport nautique</string>
-    <string name="sport_079">Tir à l’arc</string>
-    <string name="sport_080">Arts martiaux mixtes</string>
-    <string name="sport_081">Sports mécaniques</string>
-    <string name="sport_082">Snorkeling</string>
-    <string name="sport_083">Danse</string>
-    <string name="sport_084">Corde à sauter</string>
-    <string name="sport_085">Apnée en piscine</string>
-    <string name="sport_086">Mobilité</string>
-    <string name="sport_087">Géocaching</string>
-    <string name="sport_088">Canoë</string>
-    <string name="sport_254">Tous (code spécial)</string>
-    <string name="sport_255">Non valide (code spécial)</string>
-    <string name="sport_unknown_code">Code sport %1$d</string>
-    <string name="sport_reason_personal">Semblable à vos activités confirmées</string>
-    <string name="sport_reason_ascent">Vitesse et dénivelé correspondent</string>
-    <string name="sport_reason_cycling">Vitesse typique du vélo</string>
-    <string name="sport_reason_rule">Vitesse et pas correspondent</string>
-    <string name="sport_learn_title">Reconnaissance du sport</string>
-    <string name="sport_learn_toggle">Apprendre de mes sports confirmés</string>
-    <string name="sport_learn_count">Références apprises : %1$d</string>
-    <string name="sport_learn_reset">Réinitialiser le modèle appris</string>
-    <string name="sport_learn_reset_done">Modèle appris réinitialisé</string>
-    <string name="act_week_header">Semaine %1$d · %2$s–%3$s · %4$s</string>
-    <string name="act_sport_search">Rechercher un sport</string>
-    <string name="act_sport_suggested">Suggéré automatiquement</string>
-    <string name="act_sport_frequent">Fréquemment utilisés</string>
-    <string name="act_sport_all">Tous les sports</string>
-    <plurals name="act_week_count">
-        <item quantity="one">%d activité</item>
-        <item quantity="many">%d activités</item>
-        <item quantity="other">%d activités</item>
-    </plurals>
-    <string name="wear_battery_charging">, en charge</string>
-    <string name="hv_compacted_note">Avant le %1$s, le graphique affiche des moyennes (heure, 3 heures ou jour) : les valeurs individuelles ont été compactées.</string>
-    <string name="diag_events_keep">Conserver le journal de connexion</string>
-    <string name="band_release_toggle">Libérer les fichiers récupérés sur le bracelet</string>
-    <string name="band_release_info">Dès qu\'un fichier du bracelet est enregistré et vérifié dans PulseLibre, il est marqué comme transféré sur le bracelet. Le bracelet peut alors libérer ses fichiers quotidiens et la synchronisation suivante ne récupère que les nouveaux fichiers. Si une autre application de synchronisation fonctionne en parallèle, elle peut ne plus recevoir ces fichiers quotidiens. Les activités restent sur le bracelet.</string>
-    <string name="week_daily_active_kcal">Calories actives · valeurs quotidiennes</string>
-    <string name="week_daily_stress">Stress · valeurs quotidiennes</string>
-    <string name="prof_speed_label">Vitesse</string>
-    <string name="prof_heart_label">Fréquence cardiaque</string>
-    <string name="prof_oxygen_label">SpO₂</string>
-    <string name="prof_oxygen_context">SpO₂ : mesures du bracelet pendant l’activité ; qualité du capteur non validée.</string>
-    <string name="prof_missing">Aucune mesure pour : %1$s</string>
-    <string name="aggregation_859_five">5 minutes</string>
-    <string name="aggregation_859_fifteen">15 minutes</string>
-    <string name="aggregation_859_day">Agrégats journaliers</string>
-    <string name="aggregation_859_keep">Conserver les agrégats</string>
-    <string name="aggregation_859_enabled">Activé</string>
-    <string name="aggregation_859_status_never">La maintenance n’a pas encore été exécutée.</string>
-    <string name="aggregation_859_status_no_success">Aucune exécution réussie</string>
-    <string name="aggregation_859_status_running">en cours</string>
-    <string name="aggregation_859_status_partial">terminée avec des éléments ignorés</string>
-    <string name="aggregation_859_status_interrupted">interrompue (aucune fin depuis plus de 24 heures)</string>
-    <string name="aggregation_859_status_complete">terminée</string>
-    <string name="aggregation_859_status_summary">Dernière exécution %1$s : %2$s. Lignes FIT brutes supprimées : %3$d ; jours-séries vérifiés : %4$d, ignorés : %5$d ; erreurs : %6$d.</string>
-    <string name="aggregation_859_status_last_success">Dernière exécution sans erreur : %1$s</string>
-    <string name="aggregation_859_status_last_error">Dernière erreur : %1$s</string>
-    <string name="aggregation_859_status_blockers">Motifs empêchant la rétention : %1$s</string>
-</resources>
+    <string name="dev_val_appearance_sports_watch">Montre de 

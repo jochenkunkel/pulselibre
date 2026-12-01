@@ -103,6 +103,27 @@ object AggregationMaintenance {
             WHERE o.metric IN ($metrics)
               AND o.measured_at_ms >= ? AND o.measured_at_ms < ?
               AND (EXISTS (SELECT 1 FROM fit_observation_provenance p
+                  WHERE p.device_id = o.device_id AND p.metric = o.mevice_id
+                AND r.metric = o.metric AND r.unit = o.unit
+                AND o.measured_at_ms >= r.bucket_start_ms
+                AND o.measured_at_ms < r.bucket_end_ms)""",
+            rangeArgs).use { it.moveToFirst(); it.getLong(0) }
+        // FIT provenance and decoder generations are not disposable caches:
+        // these counts expose how many source records need protection.
+        val provenance = db.rawQuery("""SELECT COUNT(*) FROM fit_observation_provenance
+            WHERE metric IN ($metrics) AND measured_at_ms >= ? AND measured_at_ms < ?""",
+            rangeArgs).use { it.moveToFirst(); it.getLong(0) }
+        val generations = db.rawQuery("""SELECT COUNT(*) FROM fit_generation_observations
+            WHERE metric IN ($metrics) AND measured_at_ms >= ? AND measured_at_ms < ?""",
+            rangeArgs).use { it.moveToFirst(); it.getLong(0) }
+        // A row referenced by FIT provenance or decoder generations must not
+        // be treated as an ordinary disposable measurement. Count unique
+        // protected candidates, rather than adding the two source counts
+        // (which would double-count measurements represented in both).
+        val protected = db.rawQuery("""SELECT COUNT(*) FROM observations o
+            WHERE o.metric IN ($metrics)
+              AND o.measured_at_ms >= ? AND o.measured_at_ms < ?
+              AND (EXISTS (SELECT 1 FROM fit_observation_provenance p
                   WHERE p.device_id = o.device_id AND p.metric = o.metric
                     AND p.measured_at_ms = o.measured_at_ms AND p.sample_id = o.sample_id)
                 OR EXISTS (SELECT 1 FROM fit_generation_observations g
@@ -153,6 +174,31 @@ object AggregationMaintenance {
      *
      * The caller must hold the database writer gate. This method does not
      * delete raw readings or alter the legacy thinning cutoff.
+     */
+    fun backfillOneDay(context: Context, db: SQLiteDatabase, zone: ZoneId,
+                       nowMs: Long = System.currentTimeMillis(), live: Boolean = false
+    ): FineObservationRollups.BackfillDayResult? {
+        val settings = AggregationPreferences.read(context)
+        val tiers = settings.tiers.filter { (tier, rule) ->
+            rule.enabled && (tier == de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES ||
+                tier == de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES)
+        }.keys
+        if (tiers.isEmpty()) return null
+        val CHECKPOINT = if (live) "aggregation_backfill_state_live" else AggregationMaintenance.CHECKPOINT
+        val cutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
+        val earliest = db.rawQuery(
+            if (live) "SELECT MIN(measured_at_ms) FROM unified_measurements WHERE origin='live'"
+            else "SELECT MIN(measured_at_ms) FROM observations", null
+        ).use { cursor ->
+            if (!cursor.moveToFirst() || cursor.isNull(0)) return null
+            cursor.getLong(0)
+        }
+        // A finite tier never needs a replay of already expired raw history.
+        // Include the boundary day because a bucket can end after the cutoff.
+        val horizon = tiers.minOf { tier ->
+            settings.tiers.getValue(tier).keepFor?.let { nowMs - it.toMillis() } ?: 0L
+        }
+        val firstDay = java.time.Instant.ofEpochMilli(maxOf(earliest, cutoff,toff.
      */
     fun backfillOneDay(context: Context, db: SQLiteDatabase, zone: ZoneId,
                        nowMs: Long = System.currentTimeMillis(), live: Boolean = false
@@ -231,6 +277,32 @@ object AggregationMaintenance {
      * the restore-aware writer lease; this never advances a global cutoff.
      */
     fun applySelectiveRetention(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
+                                settings: AggregationPreferences.Settings, maxDays: Int = 4): Int {
+        return applySelectiveRetentionWithReport(db, zone, nowMs, settings, maxDays).deleted
+    }
+
+    data class SelectiveRetentionReport(
+        val deleted: Int,
+        val examinedDays: Int,
+        val skippedDays: Int,
+        val blockers: Map<String, Int>
+    )
+
+    /** Same bounded deletion path with non-sensitive counters for the maintenance status UI. */
+    fun applySelectiveRetentionWithReport(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
+                                          settings: AggregationPreferences.Settings, maxDays: Int = 4): SelectiveRetentionReport {
+        require(maxDays in 1..16)
+        if (settings.rawDays == 0) return SelectiveRetentionReport(0, 0, 0, emptyMap())
+        val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            .minusDays(settings.rawDays.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+        val metricSql = FitSelectiveRetention.METRICS.joinToString(",") { "'${it.replace("'", "''")}'" }
+        val series = db.rawQuery("SELECT DISTINCT device_id,metric,unit FROM observations WHERE metric IN ($metricSql)", null).use { c ->
+            buildList { while (c.moveToNext()) add(FitSelectiveRetention.Series(c.getString(0),c.getString(1),c.getString(2))) }
+        }
+        var removed = 0
+        var examined = 0
+        var skipped = 0
+        val blockers = linkedMapOf<String,  Long,
                                 settings: AggregationPreferences.Settings, maxDays: Int = 4): Int {
         return applySelectiveRetentionWithReport(db, zone, nowMs, settings, maxDays).deleted
     }

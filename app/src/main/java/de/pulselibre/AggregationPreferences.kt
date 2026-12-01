@@ -122,6 +122,36 @@ object AggregationPreferences {
         editor.apply()
     }
 
+   s = current.tiers.toMutableMap()
+        for ((tier, days) in listOf(
+            Resolution.HOUR to hourDays, Resolution.THREE_HOURS to threeHourDays)) {
+            val existing = tiers.getValue(tier)
+            tiers[tier] = existing.copy(keepFor = keep(days))
+        }
+        save(context, current.copy(rawDays = rawDays, tiers = tiers))
+        prefs(context).edit().putInt(RAW_DAYS, rawDays)
+            .putInt(HOUR_DAYS, hourDays).putInt(THREE_HOUR_DAYS, threeHourDays).apply()
+    }
+
+    fun save(context: Context, settings: Settings) {
+        val editor = prefs(context).edit().putInt(PREFIX + "raw_days", settings.rawDays)
+            .putBoolean(MIGRATED, true)
+        for ((tier, retention) in settings.tiers) {
+            val days = retention.keepFor?.toDays()?.toInt() ?: 0
+            editor.putBoolean(key(tier) + "_enabled", retention.enabled)
+                .putInt(key(tier) + "_days", days)
+        }
+        // Preserve the established settings keys for callers that have not
+        // migrated to the independent tier policy yet. Write all values in
+        // the same SharedPreferences transaction to avoid divergent UI state.
+        editor.putInt(RAW_DAYS, settings.rawDays)
+            .putInt(HOUR_DAYS, settings.tiers.getValue(Resolution.HOUR)
+                .keepFor?.toDays()?.toInt() ?: 0)
+            .putInt(THREE_HOUR_DAYS, settings.tiers.getValue(Resolution.THREE_HOURS)
+                .keepFor?.toDays()?.toInt() ?: 0)
+        editor.apply()
+    }
+
     private fun key(tier: Resolution): String = PREFIX + when (tier) {
         Resolution.FIVE_MINUTES -> "5m"
         Resolution.FIFTEEN_MINUTES -> "15m"

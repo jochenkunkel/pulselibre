@@ -84,6 +84,24 @@ internal object FitSelectiveRetention {
         } }
     }
 
+    private fun stored(dAND o.metric=? AND o.unit=? AND o.measured_at_ms>=? AND o.measured_at_ms<?
+          AND g.device_id=o.device_id AND g.metric=o.metric AND g.unit=o.unit AND g.measured_at_ms=o.measured_at_ms
+          AND g.value=o.value AND g.record_ordinal=p.record_ordinal AND g.global_message_number=p.global_message_number
+          AND g.field_number=p.field_number AND g.quality=p.quality AND p.decoder_version=d.decoder_version
+          AND ((g.global_message_number=55 AND ($monitoringFieldsSql)) OR
+               (g.metric='resting_heart_rate' AND g.global_message_number=211 AND g.field_number=0) OR
+               (g.metric='current_day_resting_heart_rate' AND g.global_message_number=211 AND g.field_number=1))
+          AND g.quality='PROFILE_VALID'
+          AND (SELECT COUNT(*) FROM fit_generation_observations x WHERE x.sample_id=o.sample_id)=1
+        ORDER BY o.measured_at_ms,o.sample_id""", args(series,start,end)).use { c ->
+        buildList { while (c.moveToNext()) {
+            val row=StoredFitGenerationObservation(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getLong(4),
+                c.getDouble(5),c.getString(6),if(c.isNull(7)) null else c.getLong(7),c.getInt(8),c.getInt(9),c.getInt(10),c.getString(11),c.getString(12))
+            val source=c.getString(13); val decoder=c.getString(14); val profile=c.getString(15)
+            add(Candidate(row,source,decoder,profile,qualityMetadata(db,row,source,decoder,profile)))
+        } }
+    }
+
     private fun stored(db: SQLiteDatabase, series: Series, start: Long, end: Long): Map<Resolution,List<Bucket>> {
         val result = mutableMapOf<Resolution,List<Bucket>>()
         for ((tier,hours) in listOf(Resolution.HOUR to 1,Resolution.THREE_HOURS to 3,Resolution.DAY to 24)) {
@@ -128,13 +146,4 @@ internal object FitSelectiveRetention {
             for(c in candidates) {
                 val r=c.row
                 FitRetentionLedger.insert(db,FitRetentionLedger.Entry(r.generationId,c.source,r.sampleId,r.deviceId,r.metric,r.unit,r.measuredAtEpochMillis,
-                    start,end,FitDecoderGeneration.outputDigest(listOf(r)),r.recordOrdinal,r.globalMessageNumber,r.fieldNumber,c.decoder,c.profile,r.timestampOrigin,r.quality,requireNotNull(c.quality),certificate))
-                check(db.delete("fit_generation_observations","generation_id=? AND sample_id=?",arrayOf(r.generationId,r.sampleId))==1)
-                check(db.delete("observations","device_id=? AND metric=? AND measured_at_ms=? AND sample_id=?",arrayOf(r.deviceId,r.metric,r.measuredAtEpochMillis.toString(),r.sampleId))==1)
-            }
-            for(g in candidates.map { it.row.generationId }.distinct()) ObservationRollups.rehashGeneration(db,g)
-            db.setTransactionSuccessful()
-            return Outcome(candidates.size,null)
-        } finally { db.endTransaction() }
-    }
-}
+                    start,end,FitDecoderGeneration.outputDigest(listOf(r)),r.recordOrdinal,r.globalMessageNumber,r.fieldNumber,c.decoder,c.profile,r.timestampOrigin,r.quality,requireNotNull(c.quality),ce
