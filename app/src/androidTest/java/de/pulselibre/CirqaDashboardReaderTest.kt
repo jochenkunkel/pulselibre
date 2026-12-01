@@ -45,6 +45,37 @@ class CirqaDashboardReaderTest {
         }
     }
 
+    @Test fun stressService13FlowsFromStoredEventToProfileStressBarAndInvalidLatestIsNotStale() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "dashboard-stress-test-").toFile()
+        val context = isolatedContext(base, root)
+        val sourceTime = Instant.now()
+        val now = sourceTime.plusSeconds(60)
+        try {
+            val decoded = GarminRealtime.decode(GarminRealtime.STRESS_SERVICE, byteArrayOf(24))
+            assertEquals(GarminRealtime.Reading.Stress(24), decoded)
+            assertTrue(CirqaLocalLog(context).reading(GarminRealtime.STRESS_SERVICE, decoded!!))
+            val summary = CirqaDashboardReader(context).read(now)
+            assertEquals(24, summary.stress)
+            assertEquals("24 / 100", summary.metrics.single { it.title == "Stress (Geräteskala)" }.value)
+            val bar = StressLevelBarView(context, android.graphics.Color.WHITE, android.graphics.Color.LTGRAY, android.graphics.Color.WHITE)
+            bar.setStress(summary.stress)
+            assertEquals("24", bar.findViewWithTag<android.widget.TextView>("stress_level").text.toString())
+            assertTrue(bar.contentDescription.contains("24"))
+
+            CirqaDatabase(context).use { db ->
+                val invalidTime = sourceTime.plusSeconds(30).toString()
+                assertTrue(db.insertLine("""{"schema":1,"type":"reading","received_at_utc":"$invalidTime","service":13,"stress":101}"""))
+            }
+            val invalidLatest = CirqaDashboardReader(context).read(now)
+            assertNull("invalid latest service-13 data must not leave the old value visible", invalidLatest.stress)
+            bar.setStress(invalidLatest.stress)
+            assertEquals("–", bar.findViewWithTag<android.widget.TextView>("stress_level").text.toString())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     private fun isolatedContext(base: Context, root: File) = object : ContextWrapper(base) {
         override fun getFilesDir(): File = root
         override fun getDatabasePath(name: String): File = File(root, name)

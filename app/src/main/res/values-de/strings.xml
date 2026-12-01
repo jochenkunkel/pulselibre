@@ -105,6 +105,9 @@
     <string name="main_profile_title">Mein Körperprofil</string>
     <string name="main_profile_tap_edit">Tippen zum Bearbeiten</string>
     <string name="main_data_info_cd">Informationen zu empfangenen Messungen und lokaler Speicherung</string>
+    <string name="main_measurement_missing">keine Messdaten</string>
+    <string name="main_stress_scale_accessibility">Stress: %1$d von 100, Geräteskala</string>
+    <string name="main_stress_missing_accessibility">Stress: keine Messdaten, Geräteskala 0 bis 100</string>
     <string name="main_data_dialog_title">Deine Messdaten</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_data_dialog_message">%1$d empfangene Messungen\nOriginalprotokoll: %2$d KiB\n\nDeine Werte bleiben auf diesem Gerät. Keine Cloud.\nMesszeit = Empfangszeit. Keine medizinische Diagnose.</string>
