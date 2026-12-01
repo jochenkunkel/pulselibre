@@ -858,9 +858,14 @@ class ExportActivity : AppCompatActivity() {
             val compacted = ObservationRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
                 .map { r -> RawExportRecord(r.deviceId, r.metric, r.startMs,
                     if (ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) r.lastValue else r.mean, r.unit,
-                    "rollup-${r.tierHours}h n=${r.count} min=${r.min} max=${r.max}" +
+                    "rollup-${r.resolutionMinutes}min n=${r.count} min=${r.min} max=${r.max}" +
                         (if (ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) " last" else " mean"), null) }
-            Triple(legacyRows, table.records(window.startInclusiveEpochMillis, window.endExclusiveEpochMillis) + compacted,
+            val compactedLive = LiveRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
+                .map { r -> RawExportRecord(r.deviceId, r.metric, r.startMs,
+                    if (LiveRollups.KINDS[r.metric] == LiveRollups.Kind.COUNTER) r.lastValue else r.mean, r.unit,
+                    "live-rollup-${r.resolutionMinutes}min n=${r.count} min=${r.min} max=${r.max}" +
+                        (if (LiveRollups.KINDS[r.metric] == LiveRollups.Kind.COUNTER) " last" else " mean"), null) }
+            Triple(legacyRows, table.records(window.startInclusiveEpochMillis, window.endExclusiveEpochMillis) + compacted + compactedLive,
                 table.unreadableLiveEvents())
         }
         unreadableRows.addAndGet(unreadable.toInt())

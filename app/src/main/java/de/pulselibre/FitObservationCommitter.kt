@@ -80,8 +80,23 @@ internal object FitObservationCommitter {
                     (it.developerDataIndex == null || it.developerDataIndex in 0..255) &&
                     (it.timestampEpochMillis == null || it.timestampEpochMillis >= 0)
             }) { "FIT decoded fields do not match validated source or limits" }
+        if (ActivityDataDeletion.isDeleted(db, sourceSha256)) return 0
 
-        val records = observations.map {
+        // A finite sleep-chart retention is a deletion boundary, not just a one-time cleanup. Keep late
+        // imports and decoder replays from resurrecting sleep-stage observations or their raw FIT fields.
+        SleepPhaseRetention.ensureSchema(db)
+        val sleepCutoff = SleepPhaseRetention.cutoff(db)
+        val retainedObservations = if (sleepCutoff == 0L) observations else observations.filterNot {
+            it.metric.name.equals("SLEEP_LEVEL", ignoreCase = true) && (it.timestampEpochMillis ?: Long.MAX_VALUE) < sleepCutoff
+        }
+        val retainedCandidates = if (sleepCutoff == 0L) reviewCandidates else reviewCandidates.filterNot {
+            it.profileFieldName == "sleep_level" && (it.timestampEpochMillis ?: Long.MAX_VALUE) < sleepCutoff
+        }
+        val retainedFields = if (sleepCutoff == 0L) decodedFields else decodedFields.filterNot {
+            it.globalMessageNumber == 275 && it.fieldKind == "STANDARD" && it.fieldNumber == 0 && (it.timestampEpochMillis ?: Long.MAX_VALUE) < sleepCutoff
+        }
+
+        val records = retainedObservations.map {
             RawExportRecord(
                 deviceId = deviceKey,
                 metric = it.metric.name.lowercase(),
@@ -118,7 +133,7 @@ internal object FitObservationCommitter {
                     decoder_version)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
             )
-            for (candidate in reviewCandidates) {
+            for (candidate in retainedCandidates) {
                 val metric = when (candidate.profileFieldName) {
                     "reading_spo2" -> "spo2"
                     "reading_confidence" -> "spo2_confidence"
@@ -268,7 +283,7 @@ internal object FitObservationCommitter {
                     global_message_number, field_number, quality, decoder_version)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PROFILE_VALID', ?)"""
             )
-            for ((observation, record) in observations.zip(records)) {
+            for ((observation, record) in retainedObservations.zip(records)) {
                 val sampleId = requireNotNull(record.sampleId)
                 val existingProvenance = db.rawQuery(
                     """SELECT device_id, metric, measured_at_ms, source_sha256, record_ordinal,
@@ -340,9 +355,9 @@ internal object FitObservationCommitter {
                     decoderVersion = decoderVersion,
                     profileVersion = profileVersion,
                     completedAtEpochMillis = validatedAtEpochMillis,
-                    observations = observations,
+                    observations = retainedObservations,
                     records = records,
-                    decodedFields = decodedFields
+                    decodedFields = retainedFields
                 )
             }
 

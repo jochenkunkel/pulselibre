@@ -163,6 +163,7 @@ class MainActivity : AppCompatActivity() {
     private fun scheduleUnknownFitInventoryScan() {
         // Never on the tile/dialog worker (they waited minutes behind this scan on the S10), and at most one per process.
         DashboardWorkerWatch.runMaintenanceOnce {
+            AggregationMaintenanceDiagnostics.start(applicationContext)
             try {
                 val fitRoot = java.io.File(applicationContext.filesDir, "verified_fit")
                 CirqaDatabase(applicationContext).use { database ->
@@ -180,31 +181,73 @@ class MainActivity : AppCompatActivity() {
                     // #144: legacy store only after a verified copy; the renamed file stays 30 days
                     try { database.retireLegacyStoreIfVerified() } catch (_: Exception) {}
                     LegacyStoreRetirement.purgeExpired(applicationContext, System.currentTimeMillis())
-                    // #810 step 3: rollups (1 h / 3 h / day) of the measurement values – additive, nothing deleted
+                    // #859: also advance historical backfill on app entry when
+                    // no new FIT import is available. The maintenance worker
+                    // holds a restore-quiescence lease; each day commits separately.
                     try {
-                        ObservationRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis()) {
+                        val zone = java.time.ZoneId.systemDefault()
+                        FineObservationRollups.refreshRecent(database.writableDatabase, zone, System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext))
+                        AggregationMaintenance.runHistoricalPass(applicationContext, database.writableDatabase, zone) {
                             Thread.currentThread().isInterrupted
                         }
-                        // #810 step 4: thinning only with a configured retention (default: keep everything)
+                        FineObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext).tiers)
+                    } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "fine-rollups", e) }
+                    // #810/#859: update coarse rollups before the narrowly
+                    // proven FIT resting-pulse retention pass.
+                    try {
+                        val retentionZone = java.time.ZoneId.systemDefault()
+                        val retentionNow = System.currentTimeMillis()
+                        val aggregationSettings = AggregationPreferences.read(applicationContext)
+                        val sleepRowsRemoved = SleepPhaseRetention.apply(database.writableDatabase, retentionZone,
+                            retentionNow, aggregationSettings.sleepDays)
+                        if (sleepRowsRemoved > 0) SleepStages.invalidate()
+                        ObservationRollups.update(database.writableDatabase, retentionZone, retentionNow,
+                            aggregationSettings.enabledCoarseHours(), aggregationSettings.coarseKeepMs()) {
+                            Thread.currentThread().isInterrupted
+                        }
+                        // #859: only FIT all-day monitoring rows and dedicated
+                        // resting-pulse fields pass exact proof and tombstoning.
+                        val retentionReport = AggregationMaintenance.applySelectiveRetentionWithReport(
+                            database.writableDatabase,retentionZone,retentionNow,aggregationSettings,
+                            protectedIntervals = AggregationMaintenance.protectedGpsIntervals(applicationContext))
+                        AggregationMaintenanceDiagnostics.recordSelectiveRetention(applicationContext, retentionReport)
+                        // #810 legacy path remains fail-closed for unclassified raw rows.
                         val thinned = ObservationRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
                             System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
-                        if (thinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
-                    } catch (_: Exception) {}
+                        ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext))
+                        if (thinned > 0 || retentionReport.deleted > 0 || sleepRowsRemoved > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                    } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "FIT-retention", e) }
                     // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
                     try {
                         UnifiedMeasurements(database.writableDatabase).refresh()
-                        LiveRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis()) {
+                        val zone = java.time.ZoneId.systemDefault()
+                        val now = System.currentTimeMillis()
+                        FineObservationRollups.refreshRecent(database.writableDatabase, zone, now,
+                            AggregationPreferences.read(applicationContext), live = true)
+                        AggregationMaintenance.runHistoricalPass(applicationContext, database.writableDatabase, zone, now, live = true) {
+                            Thread.currentThread().isInterrupted
+                        }
+                        FineObservationRollups.pruneExpired(database.writableDatabase, now,
+                            AggregationPreferences.read(applicationContext).tiers, live = true)
+                        LiveRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext).enabledCoarseHours(),
+                            AggregationPreferences.read(applicationContext).coarseKeepMs()) {
                             Thread.currentThread().isInterrupted
                         }
                         // #810 L3: old live readings only with a configured retention (default: keep everything)
                         val liveThinned = LiveRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
                             System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
+                        ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext), live = true)
                         if (liveThinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
-                    } catch (_: Exception) {}
+                    } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "Live-rollups", e) }
                     // #810 (owner 30.11.): connection diagnostics only for the configured time (default 7 days)
                     try {
                         DiagnosticEventRetention.apply(database.writableDatabase, DiagnosticEventRetention.days(applicationContext), System.currentTimeMillis())
-                    } catch (_: Exception) {}
+                    } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "connection-diagnostics", e) }
                     val removed = database.pruneSupersededFitGenerations() +
                         (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice
                     if (removed > 0) {
@@ -223,8 +266,11 @@ class MainActivity : AppCompatActivity() {
                         cancelled = { Thread.currentThread().isInterrupted }
                     )
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "FIT-inventory", e)
                 // Best-effort and repeatable; retry on a later app entry without logging data.
+            } finally {
+                AggregationMaintenanceDiagnostics.finish(applicationContext)
             }
         }
     }

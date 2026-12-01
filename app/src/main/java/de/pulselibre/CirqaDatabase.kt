@@ -119,6 +119,9 @@ class CirqaDatabase(private val contextRef: Context) :
     /** Preserve every received file before any semantic filtering. */
     fun archiveDownloadedFile(bytes: ByteArray, reference: ByteArray, label: String, at: Long): Boolean {
         return synchronized(downloadedFileArchiveLock) {
+            // A user-deleted activity source remains tombstoned so a late download cannot restore its raw original.
+            val incomingSha = DownloadedFileArchive.sha256(bytes)
+            if (ActivityDataDeletion.isDeleted(writableDatabase, incomingSha)) return@synchronized true
             // This private, fsync'd content-addressed copy is a recovery journal for the
             // SQLite archive transaction. If a competing helper holds the DB lock, the
             // exact source bytes survive and archiveExistingDownloads() retries later.
@@ -766,6 +769,8 @@ class CirqaDatabase(private val contextRef: Context) :
         ensureFitReviewCandidateAvailable(db)
         ensureLiveDeviceMetadataAvailable(db)
         ensureObservationQualityAvailable(db)
+        SleepPhaseRetention.ensureSchema(db)
+        ActivityDataDeletion.ensureSchema(db)
         // Explicit user decision: discard the former JSONL night recording.
         // SQLite events are preserved. Retry on a later open if deletion fails.
         // One stat() call when nothing is left; with the shared poll helper this runs once per open, not once per second.
@@ -990,6 +995,15 @@ class CirqaDatabase(private val contextRef: Context) :
             try {
                 destination.beginTransaction()
                 try {
+                val deletedSources = ActivityDataDeletion.sources(destination).toSet()
+                val sleepCutoff = SleepPhaseRetention.cutoff(destination)
+                val omittedSamples = HashSet<String>()
+                source.rawQuery("SELECT sample_id,source_sha256,metric,measured_at_ms FROM fit_observation_provenance", null).use { rows ->
+                    while (rows.moveToNext()) {
+                        if (rows.getString(1) in deletedSources ||
+                            (rows.getString(2) == "sleep_level" && rows.getLong(3) < sleepCutoff)) omittedSamples.add(rows.getString(0))
+                    }
+                }
                 val readingInsert = destination.compileStatement(
                     """INSERT OR IGNORE INTO observations
                        (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
@@ -1000,6 +1014,8 @@ class CirqaDatabase(private val contextRef: Context) :
                        FROM readings ORDER BY device_id, metric, measured_at_ms, sample_id""", null
                 ).use { rows ->
                     while (rows.moveToNext()) {
+                        if (rows.getString(5) in omittedSamples ||
+                            (rows.getString(1) == "sleep_level" && rows.getLong(2) < sleepCutoff)) continue
                         readingInsert.clearBindings()
                         readingInsert.bindString(1, rows.getString(0))
                         readingInsert.bindString(2, rows.getString(1))
@@ -1095,6 +1111,7 @@ class CirqaDatabase(private val contextRef: Context) :
                        FROM fit_observation_provenance ORDER BY sample_id""", null
                 ).use { rows ->
                     while (rows.moveToNext()) {
+                        if (rows.getString(0) in omittedSamples) continue
                         provenanceInsert.clearBindings()
                         for (index in 0..9) {
                             when (index) {
@@ -1120,10 +1137,10 @@ class CirqaDatabase(private val contextRef: Context) :
                     }
                 }
 
-                checkCountsMatch(source, destination, "readings", "observations")
+                if (omittedSamples.isEmpty() && sleepCutoff == 0L) checkCountsMatch(source, destination, "readings", "observations")
                 checkCountsMatch(source, destination, "sync_cursors", "sync_cursors")
                 checkCountsMatch(source, destination, "fit_sources", "fit_sources")
-                checkCountsMatch(
+                if (omittedSamples.isEmpty()) checkCountsMatch(
                     source, destination, "fit_observation_provenance", "fit_observation_provenance"
                 )
                 destination.execSQL(
@@ -1175,17 +1192,53 @@ class CirqaDatabase(private val contextRef: Context) :
         decodedFields: List<FitHistoricalObservations.DecodedField>
     ): Int {
         ensureHistoricalStoreCopied()
-        // #810 step 4: values of rolled-up metrics before the thinning time stay out (a re-import must not refill
-        // thinned days; for those only the rollups exist)
+        // #859: a global legacy cutoff is not proof that a newly discovered
+        // FIT file contributed to those rollups. Preserve delayed imports,
+        // activity records and unknown record classes. Only the original
+        // source-specific monitoring cutoff can suppress a legacy replay.
         ObservationRollups.ensureSchema(writableDatabase)
-        val cutoff = maxOf(ObservationRollups.sourceCutoff(writableDatabase, sourceSha256), ObservationRollups.rawCutoff(writableDatabase))
-        val kept = if (cutoff <= 0) observations else observations.filterNot {
-            it.metric.name.lowercase() in ObservationRollups.KINDS && (it.timestampEpochMillis ?: Long.MAX_VALUE) < cutoff }
-        return FitObservationCommitter.commit(
+        val sourceCutoff = ObservationRollups.sourceCutoff(writableDatabase, sourceSha256)
+        val generation = FitDecoderGeneration.id(sourceSha256, decoderVersion, profileVersion)
+        val generationExists = writableDatabase.rawQuery("SELECT 1 FROM fit_decoder_generations WHERE generation_id=?",
+            arrayOf(generation)).use { it.moveToFirst() }
+        val legacyCutoff = if (generationExists) maxOf(sourceCutoff, ObservationRollups.rawCutoff(writableDatabase)) else sourceCutoff
+        val existing = if (generationExists && legacyCutoff > 0) writableDatabase.rawQuery(
+            "SELECT sample_id FROM fit_generation_observations WHERE generation_id=?", arrayOf(generation)).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(0)) }
+        } else emptySet()
+        // A tombstone is bound to the exact source and sample digest, not only
+        // to a decoder generation; upgrading the decoder must not resurrect
+        // previously compacted readings from the same immutable FIT file.
+        val replayEntries = FitRetentionLedger.replayEntries(writableDatabase,generation,sourceSha256)
+        val unthinned = if (replayEntries.isEmpty()) observations else observations.filterNot { o ->
+            val measured = o.timestampEpochMillis ?: return@filterNot false
+            FitRetentionLedger.suppressReplay(replayEntries,StoredFitGenerationObservation(generation,
+                o.idempotencyKey,deviceKey,o.metric.name.lowercase(),measured,o.value,o.unit,null,o.recordOrdinal,
+                o.globalMessageNumber,o.fieldNumber,o.quality.name,o.timestampOrigin.name))
+        }
+        // Review candidate IDs may change with their schema version; stable FIT source coordinates
+        // and the normalized value digest prevent a compacted candidate reappearing as an orphan.
+        val compactedReviewFields = FitRetentionLedger.reviewIdentities(replayEntries.values)
+        val replaySafeCandidates = if (compactedReviewFields.isEmpty()) reviewCandidates else
+            reviewCandidates.filterNot { FitRetentionLedger.suppressReviewCandidate(compactedReviewFields,deviceKey,it) }
+        val kept = if (legacyCutoff <= 0) unthinned else unthinned.filterNot {
+            val beforeCutoff = it.metric.name.lowercase() in ObservationRollups.KINDS &&
+                (it.timestampEpochMillis ?: Long.MAX_VALUE) < legacyCutoff
+            // Same immutable generation: reproduce only its already-thinned
+            // output, never suppress an existing protected row. New decoder
+            // generations may restore protected activity records.
+            beforeCutoff && (if (generationExists) it.idempotencyKey !in existing
+                else BandRecordKind.of(it.globalMessageNumber) == BandRecordKind.MONITORING)
+        }
+        val committed = FitObservationCommitter.commit(
             writableDatabase, "observations", sourceSha256, fileBytes, relativePath,
             validatedAtEpochMillis, decoderVersion, profileVersion, kept, deviceMetadata,
-            unmappedFields, deviceKey, reviewCandidates, decodedFields
+            unmappedFields, deviceKey, replaySafeCandidates, decodedFields
         )
+        // #859: derived replay is scheduled after the sync/import batch on the
+        // maintenance worker. Do not extend every FIT commit by a replay of
+        // two recent days; the database dirty checkpoint tracks late arrivals.
+        return committed
     }
 
     /** Returns raw FIT-derived values separately from trusted historical observations. */
@@ -1439,6 +1492,16 @@ class CirqaDatabase(private val contextRef: Context) :
         }
         ensureHistoricalStoreCopied()
         val db = writableDatabase
+        // Replay has a separate writer from normal imports. Reject it until it can
+        // preserve deletion boundaries for every output field and generation.
+        check(!ActivityDataDeletion.isDeleted(db, sourceSha256)) { "Deleted activity source cannot be replayed" }
+        val sleepCutoff = SleepPhaseRetention.cutoff(db)
+        check(observations.none { it.metric == FitHistoricalObservations.Metric.SLEEP_LEVEL &&
+            (it.timestampEpochMillis ?: Long.MAX_VALUE) < sleepCutoff } &&
+            decodedFields.none { it.globalMessageNumber == 275 && it.fieldKind == "STANDARD" && it.fieldNumber == 0 &&
+                (it.timestampEpochMillis ?: Long.MAX_VALUE) < sleepCutoff }) {
+            "Replay includes sleep data outside its retention boundary"
+        }
         db.beginTransaction()
         try {
             check(db.rawQuery(
@@ -1503,6 +1566,13 @@ class CirqaDatabase(private val contextRef: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
+            check(!ActivityDataDeletion.isDeleted(db, sourceSha256)) { "Deleted activity source cannot be activated" }
+            val sleepCutoff = SleepPhaseRetention.cutoff(db)
+            check(!db.rawQuery("""SELECT 1 FROM fit_generation_observations
+                WHERE generation_id=? AND metric='sleep_level' AND measured_at_ms<? LIMIT 1""",
+                arrayOf(generationId, sleepCutoff.toString())).use { it.moveToFirst() }) {
+                "Generation includes sleep data outside its retention boundary"
+            }
             val header = db.rawQuery(
                 """SELECT source_sha256, decoder_version, profile_version, output_digest, output_count,
                           decoded_field_count
@@ -1976,6 +2046,9 @@ class CirqaDatabase(private val contextRef: Context) :
             db.execSQL("DELETE FROM main.downloaded_file_references")
             db.execSQL("DELETE FROM main.downloaded_files")
             db.execSQL("DELETE FROM main.events")
+            SleepPhaseRetention.ensureSchema(db)
+            db.execSQL("DELETE FROM main.sleep_phase_retention_state")
+            ActivityDataDeletion.clear(db)
             db.execSQL("DELETE FROM main.fit_active_generations")
             db.execSQL("DELETE FROM main.fit_review_candidates")
             db.execSQL("DELETE FROM main.fit_generation_observations")
