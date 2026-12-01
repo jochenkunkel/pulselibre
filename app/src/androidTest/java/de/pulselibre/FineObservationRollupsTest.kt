@@ -87,6 +87,8 @@ class FineObservationRollupsTest {
             assertEquals(1L, result.missingDayCoverage)
             assertEquals(1L, result.fitProvenanceRows)
             assertEquals(1L, result.generationRows)
+            // One raw row is referenced twice; count protected candidates once.
+            assertEquals(1L, result.protectedCandidateRows)
             assertFalse(result.canDelete)
             val remaining = db.rawQuery("SELECT COUNT(*) FROM observations", null)
                 .use { it.moveToFirst(); it.getLong(0) }
