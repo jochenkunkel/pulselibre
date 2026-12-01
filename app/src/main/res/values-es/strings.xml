@@ -665,7 +665,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_reset_title">¿Restablecer la base de datos local?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_reset_msg">Se eliminan definitivamente todos los eventos CIRQA, mediciones históricas, estados de sincronización y los archivos originales descargados de la pulsera (archivos FIT) guardados localmente. Solo vuelven mediante una copia de seguridad o una nueva descarga desde la pulsera. Los ajustes personales se conservan. Esta acción no se puede deshacer.</string>
+    <string name="ex_reset_msg">Se eliminan definitivamente todos los eventos CIRQA, mediciones históricas, rutas GPS de actividad, estados de sincronización y los archivos originales descargados de la pulsera (archivos FIT) guardados localmente. Solo vuelven mediante una copia de seguridad o una nueva descarga desde la pulsera. Los ajustes personales se conservan. Esta acción no se puede deshacer.</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_reset_delete">Borrar datos</string>
     <string name="ex_reset_running">Restableciendo la base de datos …</string>

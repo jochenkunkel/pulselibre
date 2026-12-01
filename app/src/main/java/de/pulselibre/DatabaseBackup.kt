@@ -617,7 +617,7 @@ object DatabaseBackup {
         } } }
     }
 
-    /** Clear only the two local data stores. Profile, appearance and test settings are retained. */
+    /** Clear local health/activity stores and downloaded originals. Profile, appearance and test settings are retained. */
     /**
      * Private directories with downloaded band originals. The app re-imports them on every start (FIT backfill and
      * archive migration), so a reset that kept them brought the band values straight back (owner 26.11.2026: reset
@@ -630,6 +630,8 @@ object DatabaseBackup {
         CirqaDatabase(context).use {
             it.replaceAllStoredRows(emptySequence(), emptySequence(), emptySequence(), replacementRollups = emptySequence())
         } // #810: a stale cutoff would drop re-imported values
+        // GPS tracks are health/activity data too; a full data reset must not leave them behind.
+        de.pulselibre.positiontracking.PositionTrackBackup.restore(context, emptyList())
         return deleteOriginals(context.filesDir)
     }
 
