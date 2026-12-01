@@ -183,26 +183,43 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val zone = java.time.ZoneId.systemDefault()
                         AggregationMaintenance.backfillOneDay(applicationContext, database.writableDatabase, zone)
+                        FineObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext).tiers)
                     } catch (_: Exception) {}
                     // #810 step 3: rollups (1 h / 3 h / day) of the measurement values – additive, nothing deleted
                     try {
-                        ObservationRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis()) {
+                        ObservationRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext).enabledCoarseHours(),
+                            AggregationPreferences.read(applicationContext).coarseKeepMs()) {
                             Thread.currentThread().isInterrupted
                         }
                         // #810 step 4: thinning only with a configured retention (default: keep everything)
                         val thinned = ObservationRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
                             System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
+                        ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext))
                         if (thinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (_: Exception) {}
                     // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
                     try {
                         UnifiedMeasurements(database.writableDatabase).refresh()
-                        LiveRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis()) {
+                        val zone = java.time.ZoneId.systemDefault()
+                        val now = System.currentTimeMillis()
+                        FineObservationRollups.refreshRecent(database.writableDatabase, zone, now,
+                            AggregationPreferences.read(applicationContext), live = true)
+                        AggregationMaintenance.backfillOneDay(applicationContext, database.writableDatabase, zone, now, live = true)
+                        FineObservationRollups.pruneExpired(database.writableDatabase, now,
+                            AggregationPreferences.read(applicationContext).tiers, live = true)
+                        LiveRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext).enabledCoarseHours(),
+                            AggregationPreferences.read(applicationContext).coarseKeepMs()) {
                             Thread.currentThread().isInterrupted
                         }
                         // #810 L3: old live readings only with a configured retention (default: keep everything)
                         val liveThinned = LiveRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
                             System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
+                        ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
+                            AggregationPreferences.read(applicationContext), live = true)
                         if (liveThinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (_: Exception) {}
                     // #810 (owner 30.11.): connection diagnostics only for the configured time (default 7 days)

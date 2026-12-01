@@ -17,9 +17,11 @@ import java.time.ZoneId
  */
 object FineObservationRollups {
     const val TABLE = "observation_fine_rollups"
+    const val LIVE_TABLE = "live_fine_rollups"
     private const val VERSION = 1
 
-    fun ensureSchema(db: SQLiteDatabase) {
+    fun ensureSchema(db: SQLiteDatabase, live: Boolean = false) {
+        val TABLE = if (live) LIVE_TABLE else FineObservationRollups.TABLE
         db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
             device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
             tier_minutes INTEGER NOT NULL CHECK(tier_minutes IN (5, 15)),
@@ -41,7 +43,7 @@ object FineObservationRollups {
      * Raw thinning remains deliberately outside this operation.
      */
     fun refreshRecent(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
-                      settings: AggregationPreferences.Settings): Int {
+                      settings: AggregationPreferences.Settings, live: Boolean = false): Int {
         val tiers = settings.tiers.filter { (tier, rule) ->
             rule.enabled && (tier == Resolution.FIVE_MINUTES || tier == Resolution.FIFTEEN_MINUTES)
         }.keys
@@ -60,11 +62,11 @@ object FineObservationRollups {
         val from = today.minusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
         // Never rebuild a period whose raw source has already been thinned.
         // Otherwise DELETE + replay would silently erase its only fine copy.
-        val rawCutoff = ObservationRollups.rawCutoff(db)
+        val rawCutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
         // The replay checks each tier's actual local boundaries separately.
         val safeFrom = maxOf(from, rawCutoff)
         if (safeFrom >= nowMs) return 0
-        val updated = recompute(db, zone, safeFrom, nowMs, nowMs, tiers)
+        val updated = recompute(db, zone, safeFrom, nowMs, nowMs, tiers, live)
         // Do not expire the only surviving copy of a thinned period. Until
         // all coarse tiers and restore paths have been independently audited,
         // automatic fine-tier deletion is fail-closed as well.
@@ -89,7 +91,7 @@ object FineObservationRollups {
     fun backfillDay(db: SQLiteDatabase, zone: ZoneId, dayStartMs: Long,
                     throughMs: Long, tiers: Set<Resolution> = setOf(
                         Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES
-                    )): BackfillDayResult {
+                    ), live: Boolean = false): BackfillDayResult {
         require(dayStartMs >= 0L && throughMs >= dayStartMs)
         require(tiers.all {
             it == Resolution.FIVE_MINUTES || it == Resolution.FIFTEEN_MINUTES
@@ -104,10 +106,10 @@ object FineObservationRollups {
             return BackfillDayResult(0, dayStartMs, true)
         }
         // Skip incomplete buckets, not the entire partially thinned day.
-        val cutoff = ObservationRollups.rawCutoff(db)
+        val cutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
         val safeStart = maxOf(start, cutoff)
         val written = if (safeStart >= next || tiers.isEmpty()) 0 else
-            recompute(db, zone, safeStart, next, next, tiers)
+            recompute(db, zone, safeStart, next, next, tiers, live)
         return BackfillDayResult(written, next, next >= throughMs)
     }
 
@@ -123,10 +125,11 @@ object FineObservationRollups {
     )
 
     fun read(db: SQLiteDatabase, fromMs: Long, toMs: Long,
-             resolution: Resolution): List<StoredBucket> {
+             resolution: Resolution, live: Boolean = false): List<StoredBucket> {
         require(resolution == Resolution.FIVE_MINUTES || resolution == Resolution.FIFTEEN_MINUTES)
         require(toMs >= fromMs)
-        ensureSchema(db)
+        ensureSchema(db, live)
+        val TABLE = if (live) LIVE_TABLE else FineObservationRollups.TABLE
         val rows = mutableListOf<StoredBucket>()
         db.rawQuery("""SELECT device_id,metric,unit,tier_minutes,bucket_start_ms,
             bucket_end_ms,value_count,value_sum,value_min,value_max,last_ms,last_value
@@ -144,6 +147,21 @@ object FineObservationRollups {
         return rows
     }
 
+    /** Convert the persisted fine tier to the common chart/export representation. */
+    internal fun displayRows(db: SQLiteDatabase, fromMs: Long, toMs: Long,
+                             live: Boolean = false): List<ObservationRollups.Rollup> {
+        ensureSchema(db, live)
+        val source = if (live) LIVE_TABLE else TABLE
+        return db.rawQuery("""SELECT device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
+            value_count,value_sum,value_min,value_max,last_ms,last_value FROM $source
+            WHERE bucket_end_ms>? AND bucket_start_ms<?""", arrayOf(fromMs.toString(), toMs.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(ObservationRollups.Rollup(
+                c.getString(0), c.getString(1), c.getString(2), 0, c.getLong(4), c.getLong(5),
+                c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(4),
+                c.getLong(10), c.getDouble(11), c.getInt(3))) }
+        }
+    }
+
     /**
      * Remove expired fine aggregates independently of other tiers.
      * Disabled tiers are not generated by the scheduler; their existing data
@@ -151,10 +169,51 @@ object FineObservationRollups {
      * This method never touches original observations or activity records.
      */
     fun pruneExpired(db: SQLiteDatabase, nowMs: Long,
-                     retention: Map<Resolution, de.pulselibre.datenaggregation.Retention>): Int {
-        ensureSchema(db)
-        // #859: retain aggregates until replacement coverage is proven.
-        return 0
+                     retention: Map<Resolution, de.pulselibre.datenaggregation.Retention>, live: Boolean = false): Int {
+        ensureSchema(db, live)
+        val source = if (live) "unified_measurements" else "observations"
+        val target = if (live) LIVE_TABLE else TABLE
+        // Only discard a derived cache when its complete raw statistics are
+        // still present. In particular do not prune the only surviving copy
+        // of a legacy-thinned or partially restored period.
+        val hasRawTable = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(source))
+            .use { it.moveToFirst() }
+        if (!hasRawTable) return 0
+        var removed = 0
+        db.beginTransaction()
+        try {
+            val rawCutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
+            for ((tier, rule) in retention) {
+                if (!rule.enabled || tier !in setOf(Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES)) continue
+                val keep = rule.keepFor ?: continue
+                val until = nowMs - keep.toMillis()
+                if (until <= maxOf(0, rawCutoff)) continue
+                val candidates = read(db, maxOf(0, rawCutoff), maxOf(0, until), tier, live)
+                for (bucket in candidates) {
+                    if (bucket.endMs > until) continue
+                    // HRV is derived from RR windows rather than raw gauge rows; preserve it
+                    // until its window provenance can be verified independently.
+                    if (live && bucket.metric !in LiveRollups.KINDS) continue
+                    val origin = if (live) " AND origin='live'" else ""
+                    val samples = db.rawQuery("""SELECT measured_at_ms,value FROM $source
+                        WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms>=? AND measured_at_ms<?$origin""",
+                        arrayOf(bucket.deviceId, bucket.metric, bucket.unit, bucket.startMs.toString(), bucket.endMs.toString()))
+                        .use { c -> buildList { while (c.moveToNext()) {
+                            val value = c.getDouble(1)
+                            if (value.isFinite()) add(Sample(Instant.ofEpochMilli(c.getLong(0)), value))
+                        } } }
+                    if (samples.size.toLong() != bucket.count) continue
+                    val last = samples.maxWith(compareBy<Sample> { it.time }.thenBy { it.value })
+                    if (samples.sumOf { it.value } != bucket.sum || samples.minOf { it.value } != bucket.minimum ||
+                        samples.maxOf { it.value } != bucket.maximum || last.time.toEpochMilli() != bucket.lastMs ||
+                        last.value != bucket.lastValue) continue
+                    removed += db.delete(target, "device_id=? AND metric=? AND unit=? AND tier_minutes=? AND bucket_start_ms=?",
+                        arrayOf(bucket.deviceId, bucket.metric, bucket.unit, tier.minutes.toString(), bucket.startMs.toString()))
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        return removed
     }
 
     /**
@@ -164,21 +223,31 @@ object FineObservationRollups {
      */
     fun recompute(db: SQLiteDatabase, zone: ZoneId, fromMs: Long, toMs: Long,
                   completeBeforeMs: Long, tiers: Set<Resolution> = setOf(
-                      Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES)): Int {
+                      Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES), live: Boolean = false): Int {
         require(fromMs >= 0 && toMs >= fromMs)
         require(tiers.all { it == Resolution.FIVE_MINUTES || it == Resolution.FIFTEEN_MINUTES })
         if (tiers.isEmpty()) return 0
-        ensureSchema(db)
+        ensureSchema(db, live)
+        val TABLE = if (live) LIVE_TABLE else FineObservationRollups.TABLE
         // Never read from before the proven raw boundary. Incomplete first
         // buckets are excluded below, independently for each tier.
         db.beginTransaction()
         try {
-            val earliestBucketStart = maxOf(fromMs, ObservationRollups.rawCutoff(db))
+            val earliestBucketStart = maxOf(fromMs, if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db))
             val data = HashMap<Triple<String, String, String>, MutableList<Sample>>()
             // Cumulative counters retain raw statistics for auditability; consumers
             // must use last_value rather than value_sum/value_count for counters.
-            val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
-            db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value
+            if (live) {
+                // Use the same live projection and semantic HRV conversion as
+                // the coarse adapter; FIT and live series never share a table.
+                val rows = LiveRollups.dayRows(db, earliestBucketStart, toMs)
+                for ((key, values) in LiveRollups.series(rows)) {
+                    data[Triple(LiveReadingFields.DEVICE_ID, key.first, key.second)] = values
+                        .filter { it.value.isFinite() }.map { Sample(Instant.ofEpochMilli(it.ms), it.value) }.toMutableList()
+                }
+            } else {
+                val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
+                db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value
             FROM observations WHERE metric IN ($metrics)
             AND measured_at_ms >= ? AND measured_at_ms < ?""",
                 arrayOf(earliestBucketStart.toString(), toMs.toString())).use { c ->
@@ -190,6 +259,7 @@ object FineObservationRollups {
                             Sample(Instant.ofEpochMilli(c.getLong(3)), value)
                     }
                 }
+            }
             }
             var written = 0
             for (tier in tiers) {

@@ -87,8 +87,12 @@ object LiveRollups {
      * Recomputes every local day whose live values arrived after its rollups were computed (or without rollups, or with
      * another aggregation version); today is refreshed for its finished buckets. One transaction per day.
      */
-    fun update(db: SQLiteDatabase, zone: ZoneId, nowMs: Long, cancelled: () -> Boolean = { false }): Int {
+    fun update(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
+               tiers: Set<Int> = ObservationRollups.TIERS_HOURS.toSet(), keepMs: Map<Int, Long?> = emptyMap(),
+               cancelled: () -> Boolean = { false }): Int {
         ensureSchema(db)
+        require(tiers.all { it in ObservationRollups.TIERS_HOURS })
+        if (tiers.isEmpty()) return 0
         val dayReceived = HashMap<Long, Long>()
         db.rawQuery("""SELECT measured_at_ms, COALESCE(received_at_ms, measured_at_ms) FROM unified_measurements
                        WHERE origin = '$ORIGIN' AND metric IN ($sourceMetrics)""", null).use { c ->
@@ -97,19 +101,26 @@ object LiveRollups {
                 dayReceived[day] = maxOf(dayReceived[day] ?: 0L, c.getLong(1))
             }
         }
-        val dayComputed = HashMap<Long, Pair<Long, Int>>()
-        db.rawQuery("SELECT bucket_start_ms, MIN(computed_at_ms), MIN(aggregation_version) FROM $TABLE WHERE tier_hours = 24 GROUP BY bucket_start_ms", null).use { c ->
-            while (c.moveToNext()) dayComputed[c.getLong(0)] = c.getLong(1) to c.getInt(2)
+        val dayComputed = HashMap<Pair<Long, Int>, Pair<Long, Int>>()
+        db.rawQuery("SELECT bucket_start_ms, tier_hours, computed_at_ms, aggregation_version FROM $TABLE", null).use { c ->
+            while (c.moveToNext()) {
+                val key = ObservationRollups.bucketStart(c.getLong(0), 24, zone) to c.getInt(1)
+                val previous = dayComputed[key]
+                dayComputed[key] = minOf(previous?.first ?: Long.MAX_VALUE, c.getLong(2)) to minOf(previous?.second ?: Int.MAX_VALUE, c.getInt(3))
+            }
         }
         val today = ObservationRollups.bucketStart(nowMs, 24, zone)
         var done = 0
         for ((day, received) in dayReceived.entries.sortedBy { it.key }) {
             if (cancelled()) break
-            val computed = dayComputed[day]
-            val stale = day == today || computed == null || computed.first < received || computed.second != AGGREGATION_VERSION
-            if (!stale) continue
+            val eligible = tiers.filter { tier -> keepMs[tier]?.let { ObservationRollups.bucketEnd(day, 24, zone) > nowMs - it } ?: true }
+            val stale = eligible.filter { tier ->
+                val computed = dayComputed[day to tier]
+                day == today || computed == null || computed.first < received || computed.second != AGGREGATION_VERSION
+            }.toSet()
+            if (stale.isEmpty()) continue
             if (day < liveCutoff(db)) continue // thinned: only the rollups hold this day now
-            recomputeDay(db, day, zone, nowMs); done++
+            recomputeDay(db, day, zone, nowMs, stale); done++
         }
         return done
     }
@@ -120,23 +131,23 @@ object LiveRollups {
             ObservationRollups.TIERS_HOURS.flatMap { tier -> ObservationRollups.aggregate(LiveReadingFields.DEVICE_ID, key.first, key.second, values, tier, zone, nowMs) }
         }
 
-    private fun dayRows(db: SQLiteDatabase, dayStart: Long, dayEnd: Long): List<Triple<String, String, ObservationRollups.Value>> =
+    internal fun dayRows(db: SQLiteDatabase, dayStart: Long, dayEnd: Long): List<Triple<String, String, ObservationRollups.Value>> =
         db.rawQuery("""SELECT metric, unit, measured_at_ms, value, sample_id FROM unified_measurements
                        WHERE origin = '$ORIGIN' AND metric IN ($sourceMetrics) AND measured_at_ms >= ? AND measured_at_ms < ?""",
             arrayOf(dayStart.toString(), dayEnd.toString())).use { c ->
             buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), ObservationRollups.Value(c.getLong(2), c.getDouble(3), c.getString(4)))) }
         }
 
-    private fun recomputeDay(db: SQLiteDatabase, dayStart: Long, zone: ZoneId, nowMs: Long) {
+    private fun recomputeDay(db: SQLiteDatabase, dayStart: Long, zone: ZoneId, nowMs: Long, tiers: Set<Int>) {
         val dayEnd = ObservationRollups.bucketEnd(dayStart, 24, zone)
-        val rollups = compute(dayRows(db, dayStart, dayEnd), zone, nowMs)
+        val rollups = compute(dayRows(db, dayStart, dayEnd), zone, nowMs).filter { it.tierHours in tiers }
         db.beginTransaction()
         try {
-            db.execSQL("DELETE FROM $TABLE WHERE bucket_start_ms >= ? AND bucket_start_ms < ?", arrayOf<Any>(dayStart, dayEnd))
             val insert = db.compileStatement("""INSERT OR REPLACE INTO $TABLE (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
                 value_count, value_sum, value_min, value_max, first_ms, last_ms, last_value, aggregation_version, computed_at_ms)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             for (r in rollups) {
+                if (!ObservationRollups.mayReplace(db, TABLE, r)) continue
                 insert.clearBindings()
                 insert.bindString(1, r.deviceId); insert.bindString(2, r.metric); insert.bindString(3, r.unit)
                 insert.bindLong(4, r.tierHours.toLong()); insert.bindLong(5, r.startMs); insert.bindLong(6, r.endMs)
@@ -195,6 +206,8 @@ object LiveRollups {
 
     /** Reset/restore without live rollups: the derived table and the cutoff go (recomputed from the events). */
     fun clearAll(db: SQLiteDatabase) {
+        FineObservationRollups.ensureSchema(db, live = true)
+        db.execSQL("DELETE FROM ${FineObservationRollups.LIVE_TABLE}")
         ensureSchema(db); db.execSQL("DELETE FROM $TABLE"); setCutoff(db, 0)
     }
 
@@ -211,15 +224,8 @@ object LiveRollups {
                 ORDER BY tier_hours, bucket_start_ms""", arrayOf(startMs.toString(), until.toString())).use { c ->
             buildList { while (c.moveToNext()) add(ObservationRollups.Rollup(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4),
                 c.getLong(5), c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) } }
-        val out = ArrayList<ObservationRollups.Rollup>()
-        rows.groupBy { it.metric to it.unit }.values.forEach { series ->
-            val taken = ArrayList<LongRange>()
-            for (r in series.sortedBy { it.tierHours }) {
-                if (r.startMs >= until || taken.any { r.startMs < it.last && it.first < r.endMs }) continue
-                taken += r.startMs..r.endMs; out += r
-            }
-        }
-        return out.sortedBy { it.startMs }
+        return ObservationRollups.selectDisplay(rows + FineObservationRollups.displayRows(db, startMs, until, live = true),
+            startMs, until, liveCutoff(db))
     }
 
     /**
@@ -261,11 +267,7 @@ object LiveRollups {
                 }
             }
         }
-        val cut = liveCutoff(db)
-        if (cut > 0 && retention.hourDays > 0) db.execSQL("DELETE FROM $TABLE WHERE tier_hours = 1 AND bucket_end_ms <= ? AND bucket_end_ms <= ?",
-            arrayOf<Any>(nowMs - retention.hourDays * 86_400_000L, cut))
-        if (cut > 0 && retention.threeHourDays > 0) db.execSQL("DELETE FROM $TABLE WHERE tier_hours = 3 AND bucket_end_ms <= ? AND bucket_end_ms <= ?",
-            arrayOf<Any>(nowMs - retention.threeHourDays * 86_400_000L, cut))
+        // Derived expiry is performed by policy-aware verified maintenance.
         return removed
     }
 

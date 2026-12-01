@@ -51,28 +51,27 @@ class ObservationThinningTest {
                 // no retention configured: nothing goes
                 assertEquals(0L, ObservationRollups.thin(w, zone, now, ObservationRollups.Retention(0, 30, 365)))
                 assertEquals(60L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
-                assertEquals(60L, ObservationRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365)))
-                assertEquals(0L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
-                assertEquals(0L, w.count("SELECT COUNT(*) FROM fit_generation_observations"))
-                assertEquals(0L, w.count("SELECT COUNT(*) FROM fit_observation_provenance"))
+                // #859: protected FIT source rows must not be thinned.
+                val generations = w.count("SELECT COUNT(*) FROM fit_generation_observations")
+                val provenance = w.count("SELECT COUNT(*) FROM fit_observation_provenance")
+                assertEquals(0L, ObservationRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365)))
+                assertEquals(60L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
+                assertEquals(generations, w.count("SELECT COUNT(*) FROM fit_generation_observations"))
+                assertEquals(provenance, w.count("SELECT COUNT(*) FROM fit_observation_provenance"))
                 assertTrue(w.count("SELECT COUNT(*) FROM observation_rollups WHERE tier_hours = 24") == 1L)
-                commit(db) // the same file again: thinned values stay out, no conflict
-                assertEquals(0L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
-                ObservationRollups.update(w, zone, now + 1_000) // must not wipe the thinned day's rollups
-                // #810 step 5: history/export get the finest tier for the thinned day, without overlapping buckets
-                val shown = ObservationRollups.forDisplay(w, old - 86_400_000L, now)
-                val describe = shown.joinToString { "${it.metric}/${it.tierHours}h@${it.startMs}-${it.endMs} n=${it.count}" }
-                assertTrue("empty", shown.isNotEmpty())
-                assertTrue("not finest tier: $describe", shown.all { it.tierHours == 1 })
-                assertTrue("overlap: $describe", shown.zipWithNext().all { (a, b) -> a.endMs <= b.startMs || a.metric != b.metric })
-                assertEquals(60L, shown.filter { it.metric == "heart_rate" }.sumOf { it.count })
+                commit(db) // the same file again: no duplicate raw values
+                assertEquals(60L, w.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
+                ObservationRollups.update(w, zone, now + 1_000)
+                // Raw rows remain the authoritative display source; no duplicate rollups.
+                assertTrue(ObservationRollups.forDisplay(w, old - 86_400_000L, now).isEmpty())
                 assertEquals(dayMean, w.rawQuery("SELECT value_sum / value_count FROM observation_rollups WHERE tier_hours = 24", null).use { it.moveToFirst(); it.getDouble(0) }, 1e-9)
             }
             val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
             DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { DatabaseBackup.restore(context, it) }
             CirqaDatabase(context).use { db ->
                 assertEquals(1L, db.readableDatabase.count("SELECT COUNT(*) FROM observation_rollups WHERE tier_hours = 24"))
-                assertTrue(ObservationRollups.rawCutoff(db.readableDatabase) > 0)
+                assertEquals(0L, ObservationRollups.rawCutoff(db.readableDatabase))
+                assertEquals(60L, db.readableDatabase.count("SELECT COUNT(*) FROM observations WHERE metric = 'heart_rate'"))
             }
         } finally { root.deleteRecursively() }
     }

@@ -16,12 +16,15 @@ object AggregationMaintenance {
 
     // Keep progress with the database, not with the installation's preferences.
     // Triggers rewind the checkpoint on historical inserts, corrections and deletes.
-    private fun ensureCheckpoint(db: SQLiteDatabase) {
+    private fun ensureCheckpoint(db: SQLiteDatabase, live: Boolean) {
+        val CHECKPOINT = if (live) "aggregation_backfill_state_live" else AggregationMaintenance.CHECKPOINT
+        val source = if (live) "unified_measurements" else "observations"
+        val prefix = if (live) "aggregation_backfill_live" else "aggregation_backfill"
         db.execSQL("CREATE TABLE IF NOT EXISTS $CHECKPOINT (id INTEGER PRIMARY KEY CHECK(id=1), policy TEXT NOT NULL, next_ms INTEGER NOT NULL, dirty_ms INTEGER)")
         for ((event, time) in listOf("INSERT" to "NEW.measured_at_ms", "DELETE" to "OLD.measured_at_ms",
             "UPDATE" to "MIN(OLD.measured_at_ms, NEW.measured_at_ms)")) {
-            db.execSQL("""CREATE TRIGGER IF NOT EXISTS aggregation_backfill_${event.lowercase()}_dirty
-                AFTER $event ON observations BEGIN
+            db.execSQL("""CREATE TRIGGER IF NOT EXISTS ${prefix}_${event.lowercase()}_dirty
+                AFTER $event ON $source BEGIN
                 UPDATE $CHECKPOINT SET dirty_ms = MIN(COALESCE(dirty_ms, $time), $time)
                 WHERE id=1 AND $time < next_ms; END""")
         }
@@ -30,8 +33,10 @@ object AggregationMaintenance {
     fun resetCheckpoint(db: SQLiteDatabase) {
         for (event in listOf("insert", "delete", "update")) {
             db.execSQL("DROP TRIGGER IF EXISTS aggregation_backfill_${event}_dirty")
+            db.execSQL("DROP TRIGGER IF EXISTS aggregation_backfill_live_${event}_dirty")
         }
         db.execSQL("DROP TABLE IF EXISTS $CHECKPOINT")
+        db.execSQL("DROP TABLE IF EXISTS aggregation_backfill_state_live")
     }
     data class Result(val fineBucketsWritten: Int, val rawRowsDeleted: Int = 0)
 
@@ -150,7 +155,7 @@ object AggregationMaintenance {
      * delete raw readings or alter the legacy thinning cutoff.
      */
     fun backfillOneDay(context: Context, db: SQLiteDatabase, zone: ZoneId,
-                       nowMs: Long = System.currentTimeMillis()
+                       nowMs: Long = System.currentTimeMillis(), live: Boolean = false
     ): FineObservationRollups.BackfillDayResult? {
         val settings = AggregationPreferences.read(context)
         val tiers = settings.tiers.filter { (tier, rule) ->
@@ -158,29 +163,43 @@ object AggregationMaintenance {
                 tier == de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES)
         }.keys
         if (tiers.isEmpty()) return null
-        val cutoff = ObservationRollups.rawCutoff(db)
+        val CHECKPOINT = if (live) "aggregation_backfill_state_live" else AggregationMaintenance.CHECKPOINT
+        val cutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
         val earliest = db.rawQuery(
-            "SELECT MIN(measured_at_ms) FROM observations", null
+            if (live) "SELECT MIN(measured_at_ms) FROM unified_measurements WHERE origin='live'"
+            else "SELECT MIN(measured_at_ms) FROM observations", null
         ).use { cursor ->
             if (!cursor.moveToFirst() || cursor.isNull(0)) return null
             cursor.getLong(0)
         }
-        val firstDay = java.time.Instant.ofEpochMilli(maxOf(earliest, cutoff))
+        // A finite tier never needs a replay of already expired raw history.
+        // Include the boundary day because a bucket can end after the cutoff.
+        val horizon = tiers.minOf { tier ->
+            settings.tiers.getValue(tier).keepFor?.let { nowMs - it.toMillis() } ?: 0L
+        }
+        val firstDay = java.time.Instant.ofEpochMilli(maxOf(earliest, cutoff, horizon, 0L))
             .atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-        val policy = zone.id + ":v2:" + tiers.sortedBy { it.minutes }.joinToString(",") { it.minutes.toString() }
+        val policy = zone.id + ":v3:" + tiers.sortedBy { it.minutes }.joinToString(",") {
+            "${it.minutes}:${settings.tiers.getValue(it).keepFor?.toDays() ?: 0L}"
+        }
         val end = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
             .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
         db.beginTransaction()
         try {
-            ensureCheckpoint(db)
+            ensureCheckpoint(db, live)
             val saved = db.rawQuery("SELECT next_ms, dirty_ms FROM $CHECKPOINT WHERE id=1 AND policy=?", arrayOf(policy)).use { c ->
                 if (!c.moveToFirst()) firstDay else if (c.isNull(1)) c.getLong(0) else minOf(c.getLong(0), c.getLong(1))
             }
             val savedDay = java.time.Instant.ofEpochMilli(maxOf(saved, firstDay)).atZone(zone)
                 .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
             val start = maxOf(firstDay, savedDay)
+            val nextDay = java.time.Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+                .plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val active = tiers.filter { tier ->
+                settings.tiers.getValue(tier).keepFor?.let { nextDay > nowMs - it.toMillis() } ?: true
+            }.toSet()
             val result = if (start >= end) FineObservationRollups.BackfillDayResult(0, start, true)
-                else FineObservationRollups.backfillDay(db, zone, start, end, tiers)
+                else FineObservationRollups.backfillDay(db, zone, start, end, active, live)
             db.execSQL("INSERT OR REPLACE INTO $CHECKPOINT(id,policy,next_ms,dirty_ms) VALUES(1,?,?,NULL)",
                 arrayOf<Any>(policy, result.nextDayStartMs))
             db.setTransactionSuccessful()

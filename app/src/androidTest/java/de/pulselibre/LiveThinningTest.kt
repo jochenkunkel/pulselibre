@@ -52,27 +52,25 @@ class LiveThinningTest {
                 // default retention: nothing goes
                 assertEquals(0, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(0, 30, 365)))
                 assertEquals(121L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
-                // 7 days: the old hour goes, rollups and the recent reading stay
-                assertEquals(120, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365)))
-                assertEquals(1L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
-                assertEquals(0L, w.count("SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND measured_at_ms < $now - 86400000"))
-                assertTrue(LiveRollups.liveCutoff(w) > old)
+                // #859: unresolved event ownership is protected, even with finite retention.
+                assertEquals(0, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365)))
+                assertEquals(121L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
+                assertEquals(120L, w.count("SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND measured_at_ms < $now - 86400000"))
+                assertEquals(0L, LiveRollups.liveCutoff(w))
                 UnifiedMeasurements(w).refresh()
                 LiveRollups.update(w, zone, now + 1_000) // must not wipe the thinned day
-                val shown = LiveRollups.forDisplay(w, old - 86_400_000L, now)
-                assertEquals(60L, shown.filter { it.metric == "bpm" }.sumOf { it.count })
-                assertTrue(shown.all { it.tierHours == 1 })
+                assertTrue(LiveRollups.forDisplay(w, old - 86_400_000L, now).isEmpty())
 
                 // diagnostics: 7 days, readings/other kinds untouched
                 assertEquals(1, DiagnosticEventRetention.apply(w, 7, now))
-                assertEquals(1L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
+                assertEquals(121L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
             }
             val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
             DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { DatabaseBackup.restore(context, it) }
             CirqaDatabase(context).use { db ->
                 val r = db.readableDatabase
-                assertTrue("live cutoff lost", LiveRollups.liveCutoff(r) > old)
-                assertEquals(60L, LiveRollups.forDisplay(r, old - 86_400_000L, now).filter { it.metric == "bpm" }.sumOf { it.count })
+                assertEquals(0L, LiveRollups.liveCutoff(r))
+                assertEquals(121L, r.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
             }
         } finally { root.deleteRecursively() }
     }

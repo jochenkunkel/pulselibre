@@ -10,6 +10,36 @@ import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class FineObservationRollupsTest {
+    @Test fun expiredFineCacheRequiresExactRawReplacement() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            ObservationRollups.ensureSchema(db)
+            db.execSQL("CREATE TABLE observations (device_id TEXT, metric TEXT, unit TEXT, measured_at_ms INTEGER, value REAL)")
+            db.execSQL("INSERT INTO observations VALUES ('band','heart_rate','bpm',1000,70), ('band','heart_rate','bpm',301000,80)")
+            FineObservationRollups.recompute(db, ZoneId.of("UTC"), 0, 600000, 600000, setOf(Resolution.FIVE_MINUTES))
+            db.execSQL("DELETE FROM observations WHERE measured_at_ms=301000")
+            val policy = mapOf(Resolution.FIVE_MINUTES to de.pulselibre.datenaggregation.Retention(true, java.time.Duration.ofDays(1)))
+            assertEquals(1, FineObservationRollups.pruneExpired(db, 3L * 86400000, policy))
+            assertEquals(300000L, FineObservationRollups.read(db, 0, 600000, Resolution.FIVE_MINUTES).single().startMs)
+        } finally { db.close() }
+    }
+
+    @Test fun fitAndLiveFineCachesStaySeparateThroughBackup() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            ObservationRollups.ensureSchema(db)
+            for (live in listOf(false, true)) {
+                FineObservationRollups.ensureSchema(db, live)
+                val table = if (live) FineObservationRollups.LIVE_TABLE else FineObservationRollups.TABLE
+                db.execSQL("INSERT INTO $table VALUES ('band','heart_rate','bpm',5,0,300000,1,70,70,70,1000,70,1)")
+            }
+            val lines = mutableListOf<String>()
+            RollupBackup.export(db, lines::add)
+            RollupBackup.restore(db, RollupBackup.validateAll(lines.asSequence()))
+            assertEquals(1, FineObservationRollups.read(db,0,300000,Resolution.FIVE_MINUTES).size)
+            assertEquals(1, FineObservationRollups.read(db,0,300000,Resolution.FIVE_MINUTES, live = true).size)
+        } finally { db.close() }
+    }
     @Test fun historicalReplaySkipsOnlyIncompleteCutoffBuckets() {
         val db = SQLiteDatabase.create(null)
         try {
