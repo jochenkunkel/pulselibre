@@ -16,7 +16,8 @@ class CirqaDashboardReader(private val context: Context) {
         val samples: Int,
         val bytes: Long,
         val activity: StepActivityEstimate,
-        val bodyBattery: Int? = null
+        val bodyBattery: Int? = null,
+        val stress: Int? = null
     )
 
     fun read(now: Instant = Instant.now(), includeTotals: Boolean = true): Summary {
@@ -84,6 +85,8 @@ class CirqaDashboardReader(private val context: Context) {
         val activity = estimateStepActivity(stepObservations, now, zone, settings)
         val bodyBattery = latest[DashboardMeasurement.BODY_BATTERY.service]?.second
             ?.let(DashboardMeasurement.BODY_BATTERY::value)?.toInt()
-        return Summary(result, totals.first, totals.second, activity, bodyBattery)
+        val stress = latest[DashboardMeasurement.STRESS.service]?.second
+            ?.let(DashboardMeasurement.STRESS::value)?.toInt()
+        return Summary(result, totals.first, totals.second, activity, bodyBattery, stress)
     }
 }
