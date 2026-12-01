@@ -105,8 +105,8 @@ internal object FitRetentionLedger {
         db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_source ON $TABLE(source_sha256)")
     }
 
+    /** Caller must have run [ensureSchema] in the containing transaction. */
     fun insert(db: SQLiteDatabase, entry: Entry) {
-        ensureSchema(db)
         db.execSQL("INSERT INTO $TABLE (generation_id,sample_id,device_id,metric,unit,day_start_ms,day_end_ms,source_sha256,payload) VALUES(?,?,?,?,?,?,?,?,?)",
             arrayOf<Any>(entry.generation,entry.sample,entry.device,entry.metric,entry.unit,entry.start,entry.end,entry.source,entry.json().toString()))
     }
@@ -136,6 +136,8 @@ internal object FitRetentionLedger {
             buildMap {
                 while (c.moveToNext()) {
                     val e=parse(JSONObject(c.getString(0)))
+                    check(e.generation == FitDecoderGeneration.id(e.source,e.decoder,e.profile)) { "Invalid FIT retention generation" }
+                    check(e.generation == generation || e.source == source) { "FIT retention index conflicts with its payload" }
                     val previous=put(e.sample,e)
                     check(previous==null || previous.digest==e.digest) { "Compacted FIT identity conflicts across decoder generations" }
                 }
@@ -156,6 +158,11 @@ internal object FitRetentionLedger {
 
     fun suppressReviewCandidate(entriesByIdentity: Map<ReviewIdentity,List<Entry>>, device: String,
                                 candidate: FitHistoricalObservations.ReviewCandidate): Boolean {
+        val identity = ReviewIdentity(candidate.sourceFileSha256, candidate.recordOrdinal,
+            candidate.globalMessageNumber, candidate.fieldNumber)
+        val matches = entriesByIdentity[identity].orEmpty()
+        if (matches.isEmpty()) return false
+        val entry = matches.singleOrNull() ?: error("Multiple compacted FIT fields match one review candidate")
         val metricUnit = when (candidate.profileFieldName) {
             "stress_level_value" -> if (candidate.value in 1.0..100.0) "stress" to "device_scale" else null
             "reading_spo2" -> if (candidate.value in 1.0..100.0) "spo2" to "percent" else null
@@ -164,8 +171,8 @@ internal object FitRetentionLedger {
             "average_deviation" -> "skin_temperature_deviation" to "°C"
             "average_7_day_deviation" -> "skin_temperature_7_day_deviation" to "°C"
             "monitoring_cycles" -> "monitoring_cycles" to "cycles"
-            else -> null
-        } ?: return false
+            else -> error("Compacted FIT review candidate metric changed across decoder versions")
+        } ?: error("Compacted FIT review candidate value changed across decoder versions")
         val sourceUnit = when (candidate.profileFieldName) {
             "stress_level_value" -> "profile_raw"
             "reading_spo2" -> "percent"
@@ -173,14 +180,9 @@ internal object FitRetentionLedger {
             "hrv_value" -> "ms"
             "average_deviation", "average_7_day_deviation" -> "°C"
             "monitoring_cycles" -> "cycles"
-            else -> return false
+            else -> error("Compacted FIT review candidate unit is unsupported")
         }
-        if (candidate.timestampEpochMillis == null) return false
-        val identity = ReviewIdentity(candidate.sourceFileSha256, candidate.recordOrdinal,
-            candidate.globalMessageNumber, candidate.fieldNumber)
-        val matches = entriesByIdentity[identity].orEmpty()
-        if (matches.isEmpty()) return false
-        val entry = matches.singleOrNull() ?: error("Multiple compacted FIT fields match one review candidate")
+        check(candidate.timestampEpochMillis != null) { "Compacted FIT review candidate lost its timestamp" }
         check(candidate.unit == sourceUnit) { "Compacted FIT review candidate unit changed across decoder versions" }
         val normalizedValue = if (candidate.profileFieldName == "monitoring_cycles") candidate.value / 2.0 else candidate.value
         val row = StoredFitGenerationObservation(entry.generation, entry.sample, device, metricUnit.first,

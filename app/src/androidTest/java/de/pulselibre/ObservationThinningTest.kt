@@ -66,9 +66,9 @@ class ObservationThinningTest {
     @Test fun oldRetentionLedgerMigratesSourceAndReplaysBySource() {
         val db = SQLiteDatabase.create(null)
         try {
-            val generation = "%064x".format(812)
             val source = "%064x".format(813)
             val digest = "%064x".format(814)
+            val generation = FitDecoderGeneration.id(source, "decoder", "profile")
             val coverage = FitRetentionLedger.Coverage(1, 70.0, 70.0, 70.0, 1, 70.0, digest)
             val entry = FitRetentionLedger.Entry(generation, source, "sample", "device", "heart_rate", "bpm",
                 1, 0, 86_400_000, digest, 1, 55, 27, "decoder", "profile", "DIRECT", "PROFILE_VALID", "{}", coverage)
