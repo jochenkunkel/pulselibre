@@ -63,6 +63,40 @@ class FineObservationRollupsTest {
         }
     }
 
+    @Test fun rawCleanupPreflightIsReadOnlyAndFailsClosed() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            ObservationRollups.ensureSchema(db)
+            db.execSQL("""CREATE TABLE observations (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+            db.execSQL("""CREATE TABLE fit_observation_provenance (
+                metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL)""")
+            db.execSQL("""CREATE TABLE fit_generation_observations (
+                metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL)""")
+            db.execSQL("""INSERT INTO observations
+                (device_id,metric,unit,measured_at_ms,value)
+                VALUES ('band','heart_rate','bpm',1000,72)""")
+            db.execSQL("""INSERT INTO fit_observation_provenance
+                (metric,measured_at_ms) VALUES ('heart_rate',1000)""")
+            db.execSQL("""INSERT INTO fit_generation_observations
+                (metric,measured_at_ms) VALUES ('heart_rate',1000)""")
+            val result = AggregationMaintenance.inspectRawRetention(
+                db, ZoneId.of("UTC"), 10L * 86_400_000L, 3)
+            assertEquals(1L, result.candidateRows)
+            assertEquals(1L, result.missingDayCoverage)
+            assertEquals(1L, result.fitProvenanceRows)
+            assertEquals(1L, result.generationRows)
+            assertFalse(result.canDelete)
+            val remaining = db.rawQuery("SELECT COUNT(*) FROM observations", null)
+                .use { it.moveToFirst(); it.getLong(0) }
+            assertEquals(1L, remaining)
+            assertEquals(0L, ObservationRollups.rawCutoff(db))
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun malformedFineBucketIsRejectedBeforeRestore() {
         val invalid = """{"k":"f","device":"band","metric":"heart_rate","unit":"bpm",
             "tier":5,"start":0,"end":300000,"n":0,"sum":0,"min":0,"max":0,
