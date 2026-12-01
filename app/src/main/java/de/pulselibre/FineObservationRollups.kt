@@ -78,6 +78,46 @@ object FineObservationRollups {
     }
 
     /**
+     * Bounded historical backfill: processes exactly one complete local
+     * calendar day per invocation, never an unbounded history scan.
+     *
+     * The caller persists [nextDayStartMs] as its checkpoint only after this
+     * call succeeds, and invokes the next day under the database writer gate.
+     * Raw source older than the legacy thinning cutoff is deliberately skipped.
+     * This operation is additive and never deletes source observations.
+     */
+    data class BackfillDayResult(
+        val bucketsWritten: Int,
+        val nextDayStartMs: Long,
+        val finished: Boolean
+    )
+
+    fun backfillDay(db: SQLiteDatabase, zone: ZoneId, dayStartMs: Long,
+                    throughMs: Long, tiers: Set<Resolution> = setOf(
+                        Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES
+                    )): BackfillDayResult {
+        require(dayStartMs >= 0L && throughMs >= dayStartMs)
+        require(tiers.all {
+            it == Resolution.FIVE_MINUTES || it == Resolution.FIFTEEN_MINUTES
+        })
+        val day = Instant.ofEpochMilli(dayStartMs).atZone(zone).toLocalDate()
+        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        require(start == dayStartMs) {
+            "Backfill checkpoint must be a local calendar-day boundary"
+        }
+        val next = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        if (next > throughMs) {
+            return BackfillDayResult(0, dayStartMs, true)
+        }
+        // Never reconstruct buckets using a partially thinned day. Even a
+        // complete-looking subset would corrupt the original statistics.
+        val cutoff = ObservationRollups.rawCutoff(db)
+        val written = if (cutoff > start || tiers.isEmpty()) 0 else
+            recompute(db, zone, start, next, next, tiers)
+        return BackfillDayResult(written, next, next >= throughMs)
+    }
+
+    /**
      * Read persisted fine buckets for chart/export consumers. The caller must
      * interpret cumulative counters via lastValue rather than mean.
      */
