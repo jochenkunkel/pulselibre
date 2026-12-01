@@ -1030,6 +1030,12 @@ class MainActivity : AppCompatActivity() {
                 .setMessage(R.string.band_activity_end_message)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.band_activity_end_ok) { _, _ ->
+                    // The band can stop independently while the confirmation dialog is open.
+                    if (!BandActivityStore.isActiveNow(this@MainActivity) || endingBandActivity ||
+                        manualHistoricalSyncActive || automaticHistoricalSyncActive) {
+                        refreshBandActivity?.invoke()
+                        return@setPositiveButton
+                    }
                     // #791 (owner 29.11.): with the live recording running, end over its channel – no pause, no
                     // download, the UI follows the band's live states; the activity file comes with the next download.
                     if (AutoStartRecording.isServiceAlive(this@MainActivity) &&
