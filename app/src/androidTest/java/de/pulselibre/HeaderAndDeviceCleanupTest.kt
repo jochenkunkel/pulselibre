@@ -34,6 +34,30 @@ class HeaderAndDeviceCleanupTest {
         }
     }
 
+    @Test fun brandTextCapitalEdgesAlignWithLogo() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val base = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            for (width in listOf(158, 198, 250)) {
+                val config = android.content.res.Configuration(base.resources.configuration).apply {
+                    setLocales(android.os.LocaleList(java.util.Locale.GERMAN))
+                }
+                val context = base.createConfigurationContext(config)
+                val brand = HeaderBrandView(context, PulseLogoView(context))
+                val px = (width * context.resources.displayMetrics.density + 0.5f).toInt()
+                brand.measure(View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                brand.layout(0, 0, brand.measuredWidth, brand.measuredHeight)
+                val p = android.graphics.Rect().also { brand.title.paint.getTextBounds("P", 0, 1, it) }
+                val d = android.graphics.Rect().also { brand.tagline.paint.getTextBounds("D", 0, 1, it) }
+                assertEquals(brand.logo.top, brand.title.top + brand.title.baseline + p.top)
+                assertEquals(brand.logo.bottom, brand.tagline.top + brand.tagline.baseline + d.bottom)
+                assertEquals(brand.title.left, brand.tagline.left)
+                assertTrue(brand.title.paint.measureText(brand.title.text.toString()) <= brand.title.width + 0.5f)
+                assertTrue(brand.tagline.paint.measureText(brand.tagline.text.toString()) <= brand.tagline.width + 0.5f)
+            }
+        }
+    }
+
     @Test fun historicalDownloadHeaderKeepsSpaceAndFollowsLogicalProgress() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

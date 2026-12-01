@@ -10,6 +10,23 @@ import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class FineObservationRollupsTest {
+    @Test fun historicalReplaySkipsOnlyIncompleteCutoffBuckets() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            ObservationRollups.ensureSchema(db)
+            db.execSQL("""CREATE TABLE observations (device_id TEXT, metric TEXT, unit TEXT,
+                measured_at_ms INTEGER, value REAL)""")
+            db.execSQL("INSERT INTO ${ObservationRollups.STATE_TABLE}(key,value) VALUES ('raw_cutoff_ms',120000)")
+            db.execSQL("INSERT INTO observations VALUES ('band','heart_rate','bpm',240000,70), ('band','heart_rate','bpm',360000,80)")
+            FineObservationRollups.backfillDay(db, ZoneId.of("UTC"), 0, 86_400_000,
+                setOf(Resolution.FIVE_MINUTES))
+            val stored = FineObservationRollups.read(db, 0, 86_400_000, Resolution.FIVE_MINUTES)
+            assertEquals(1, stored.size)
+            assertEquals(300000L, stored.single().startMs)
+            assertEquals(80.0, stored.single().lastValue, 0.00001)
+        } finally { db.close() }
+    }
+
     @Test fun fineBucketsSurviveValidatedBackupRestore() {
         val db = SQLiteDatabase.create(null)
         try {
@@ -233,7 +250,8 @@ class FineObservationRollupsTest {
                 device_id TEXT NOT NULL, metric TEXT NOT NULL,
                 measured_at_ms INTEGER NOT NULL, sample_id TEXT NOT NULL)""")
             db.execSQL("""CREATE TABLE fit_generation_observations (
-                metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL)""")
+                device_id TEXT NOT NULL, metric TEXT NOT NULL,
+                measured_at_ms INTEGER NOT NULL, sample_id TEXT NOT NULL)""")
             val day = 86_400_000L
             db.execSQL("""INSERT INTO observations
                 (device_id,metric,unit,measured_at_ms,value)

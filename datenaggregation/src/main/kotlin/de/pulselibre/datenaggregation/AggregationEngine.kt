@@ -2,8 +2,7 @@ package de.pulselibre.datenaggregation
 
 import java.time.Instant
 import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.temporal.ChronoUnit
+import java.time.LocalDate
 
 data class Sample(val time: Instant, val value: Double) {
     init { require(value.isFinite()) }
@@ -33,7 +32,7 @@ object AggregationEngine {
         resolution: Resolution,
         zone: ZoneId,
         watermark: Instant
-    ): List<Bucket> = samples.groupBy { bounds(it.time, resolution, zone) }
+    ): List<Bucket> = grouped(samples, resolution, zone)
         .filterKeys { (_, end) -> !end.isAfter(watermark) }
         .map { (bounds, values) ->
             val last = values.maxWith(compareBy<Sample> { it.time }.thenBy { it.value })
@@ -51,49 +50,43 @@ object AggregationEngine {
         resolution: Resolution,
         zone: ZoneId,
         watermark: Instant
-    ): List<Sample> = samples.groupBy { bounds(it.time, resolution, zone) }
+    ): List<Sample> = grouped(samples, resolution, zone)
         .filterKeys { (_, end) -> !end.isAfter(watermark) }
         .values.map { values -> values.maxWith(compareBy<Sample> { it.time }.thenBy { it.value }) }
         .sortedBy { it.time }
 
-    fun bounds(time: Instant, resolution: Resolution, zone: ZoneId): Pair<Instant, Instant> {
-        val local = time.atZone(zone)
-        if (resolution == Resolution.DAY) {
-            val day = local.toLocalDate()
-            return day.atStartOfDay(zone).toInstant() to day.plusDays(1).atStartOfDay(zone).toInstant()
+    private fun grouped(samples: List<Sample>, resolution: Resolution, zone: ZoneId):
+        Map<Pair<Instant, Instant>, List<Sample>> {
+        val cache = mutableMapOf<LocalDate, List<Instant>>()
+        return samples.groupBy { sample ->
+            val day = sample.time.atZone(zone).toLocalDate()
+            boundsIn(sample.time, cache.getOrPut(day) { boundaries(day, resolution, zone) })
         }
-        // Local wall-clock buckets; resolve overlap using the actual instant's offset,
-        // so repeated DST hours remain separate rather than silently mixing measurements.
-        val minute = resolution.minutes
-        // Floor wall-clock fields rather than subtracting elapsed minutes.
-        // ZonedDateTime.minusMinutes crosses DST overlaps on the instant
-        // timeline, which can move a 3-hour bucket into the wrong local hour.
-        val flooredLocal = local.toLocalDateTime().truncatedTo(ChronoUnit.MINUTES)
-            .minusMinutes((local.hour * 60L + local.minute) % minute)
-        val startOffsets = zone.rules.getValidOffsets(flooredLocal)
-        val floored = if (startOffsets.contains(local.offset)) {
-            java.time.ZonedDateTime.ofLocal(flooredLocal, zone, local.offset)
-        } else {
-            flooredLocal.atZone(zone)
+    }
+
+    fun bounds(time: Instant, resolution: Resolution, zone: ZoneId): Pair<Instant, Instant> =
+        boundsIn(time, boundaries(time.atZone(zone).toLocalDate(), resolution, zone))
+
+    private fun boundsIn(time: Instant, boundaries: List<Instant>): Pair<Instant, Instant> {
+        val found = boundaries.binarySearch(time)
+        val index = if (found >= 0) found else -found - 2
+        return boundaries[index] to boundaries[index + 1]
+    }
+
+    // Enumerate actual instants, not ambiguous local offsets. An overlap yields
+    // two boundaries per repeated wall-clock tick; a gap yields none.
+    private fun boundaries(day: LocalDate, resolution: Resolution, zone: ZoneId): List<Instant> {
+        val start = day.atStartOfDay(zone).toInstant()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant()
+        if (resolution == Resolution.DAY) return listOf(start, end)
+        val ticks = sortedSetOf(start, end)
+        for (minute in 0 until 1440 step resolution.minutes) {
+            val wall = day.atStartOfDay().plusMinutes(minute.toLong())
+            for (offset in zone.rules.getValidOffsets(wall)) {
+                val instant = wall.atOffset(offset).toInstant()
+                if (instant >= start && instant < end) ticks.add(instant)
+            }
         }
-        val start = floored.toInstant()
-        // Resolve the end by local wall-clock time. A fixed elapsed duration
-        // incorrectly makes the 00:00–03:00 bucket four hours on fall-back
-        // days and misaligns the following bucket on spring-forward days.
-        // For repeated local hours, retain the original offset whenever valid.
-        val nextLocal = floored.toLocalDateTime().plusMinutes(minute.toLong())
-        val validOffsets = zone.rules.getValidOffsets(nextLocal)
-        val preferred = if (validOffsets.contains(floored.offset)) floored.offset else validOffsets.firstOrNull()
-        val end = if (preferred != null) {
-            nextLocal.atOffset(preferred).toInstant()
-        } else {
-            nextLocal.atZone(zone).toInstant()
-        }
-        // A transition can make an end instant non-increasing. In that case
-        // use the first later valid boundary rather than creating an invalid bucket.
-        val safeEnd = if (end.isAfter(start)) end else
-            validOffsets.map { nextLocal.atOffset(it).toInstant() }
-                .filter { it.isAfter(start) }.minOrNull() ?: start.plusSeconds(minute * 60L)
-        return start to safeEnd
+        return ticks.toList()
     }
 }

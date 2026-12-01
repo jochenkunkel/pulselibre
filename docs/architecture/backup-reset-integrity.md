@@ -58,6 +58,31 @@ and data-only keeps this phone's SharedPreferences. GPS is part of data restore;
 older archives without a GPS entry preserve the existing GPS store. Any partial
 phase failure restores the before-image across all stores.
 
+## Physical original-file behavior
+
+The database backup stores downloaded-file metadata and identifiers, not the
+original FIT/raw file bytes. A restore therefore leaves all physical originals
+already present on this phone untouched, even when they were not represented in
+the backup. The normal startup inventory can import those retained files again;
+the restored database is not guaranteed to remain unchanged after that scan.
+
+A full data reset attempts to remove entries from each app-private original
+directory after the database and GPS stores have been cleared. It never follows
+symbolic links and only accepts fixed child-directory names. The operation
+counts removed files and reports deletion failures and unreadable/unremovable
+directories separately. The UI shows full success only when no originals
+remain; on partial deletion it reports the counts and warns that remaining
+originals may be imported again. File names are never included in the report.
+
+## Settings backup limits
+
+Settings export and import share a maximum of 100,000 values and 64 MiB of
+UTF-8 JSONL data. Individual string values remain capped at 16 KiB. Export
+rejects unsupported or invalid preference values and reports the reason to the
+user; it never silently skips values. Import rejects an over-limit archive
+before restore begins. The complete uncompressed backup size check includes
+every entry, including rollups, and remains bounded by the global 2 GiB limit.
+
 Before a data restore or reset, the UI reserves `RestoreQuiescenceGate`, which
 rejects new recorder, GPS, and maintenance writer leases. The recorder is
 stopped and waited through its GATT callback fence and ordered log-writer queue.

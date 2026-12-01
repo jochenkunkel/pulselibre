@@ -109,6 +109,7 @@ object ObservationRollups {
 
     /** Removes rollups, thinning times and the cutoff (database reset, restore of a backup without them). */
     fun clearAll(db: SQLiteDatabase) {
+        AggregationMaintenance.resetCheckpoint(db)
         LiveRollups.clearAll(db) // #810 L3: live rollups and their cutoff belong to the same restore/reset state
         FineObservationRollups.ensureSchema(db)
         db.execSQL("DELETE FROM ${FineObservationRollups.TABLE}")
@@ -443,6 +444,7 @@ object RollupBackup {
 
     /** Replaces derived rows inside the caller's data replacement transaction. */
     internal fun replaceWithinTransaction(db: SQLiteDatabase, lines: Sequence<Line>) {
+        AggregationMaintenance.resetCheckpoint(db)
         ObservationRollups.ensureSchema(db)
         FineObservationRollups.ensureSchema(db)
         db.execSQL("DELETE FROM ${FineObservationRollups.TABLE}")

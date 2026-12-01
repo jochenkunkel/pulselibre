@@ -153,6 +153,57 @@ class AppSettingsBackupTest {
         } catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun longActivityHistoryAboveFormerLimitSurvivesBackupRoundTrip() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "settings-long-history-").toFile()
+        val context = isolated(root)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val activityPreferences = context.getSharedPreferences("activity_types", Context.MODE_PRIVATE)
+            val edit = activityPreferences.edit()
+            repeat(650) { index -> edit.putString("band:${1_700_000_000_000L + index}", "type-$index") }
+            assertTrue(edit.commit())
+
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            activityPreferences.edit().clear().commit()
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { plan ->
+                assertEquals(650L, plan.appSettings)
+                DatabaseBackup.restore(context, plan)
+            }
+
+            val restored = activityPreferences.all
+            assertEquals(650, restored.size)
+            assertEquals("type-0", restored["band:1700000000000"])
+            assertEquals("type-649", restored["band:1700000000649"])
+        } finally { cleanup(); root.deleteRecursively() }
+    }
+
+    @Test fun settingsImportEnforcesFiniteRecordLimitWithoutTruncating() {
+        val lines = generateSequence(0) { it + 1 }.map { index ->
+            """{"store":"activity_types","key":"band:$index","type":"string","value":"walk"}"""
+        }
+        try {
+            AppSettingsBackup.validateAll(lines.take(AppSettingsBackup.MAX_VALUES + 1))
+            fail("settings above the documented limit were accepted")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun exportRejectsUnsupportedPreferenceValuesInsteadOfSilentlyDroppingThem() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "settings-unsupported-").toFile()
+        val context = isolated(root)
+        try {
+            assertTrue(context.getSharedPreferences("activity_saved", Context.MODE_PRIVATE).edit()
+                .putStringSet("unsupported_set", setOf("value")).commit())
+            val emitted = mutableListOf<String>()
+            try {
+                AppSettingsBackup.export(context, emitted::add)
+                fail("unsupported preferences were silently omitted")
+            } catch (failure: AppSettingsBackup.ExportException) {
+                assertEquals(AppSettingsBackup.ExportFailure.UNSUPPORTED_VALUE, failure.failure)
+                assertNull(failure.message)
+            }
+        } finally { cleanup(); root.deleteRecursively() }
+    }
+
     @Test fun failedPreferencesCommitIsReportedAndDoesNotClaimSuccess() {
         val name = prefix + "app_appearance"
         val real = base.getSharedPreferences(name, Context.MODE_PRIVATE)

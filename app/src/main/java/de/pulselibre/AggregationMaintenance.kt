@@ -12,6 +12,27 @@ import java.time.ZoneId
  * raw deletion; it is safe to use while #844 revises restore orchestration.
  */
 object AggregationMaintenance {
+    private const val CHECKPOINT = "aggregation_backfill_state"
+
+    // Keep progress with the database, not with the installation's preferences.
+    // Triggers rewind the checkpoint on historical inserts, corrections and deletes.
+    private fun ensureCheckpoint(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS $CHECKPOINT (id INTEGER PRIMARY KEY CHECK(id=1), policy TEXT NOT NULL, next_ms INTEGER NOT NULL, dirty_ms INTEGER)")
+        for ((event, time) in listOf("INSERT" to "NEW.measured_at_ms", "DELETE" to "OLD.measured_at_ms",
+            "UPDATE" to "MIN(OLD.measured_at_ms, NEW.measured_at_ms)")) {
+            db.execSQL("""CREATE TRIGGER IF NOT EXISTS aggregation_backfill_${event.lowercase()}_dirty
+                AFTER $event ON observations BEGIN
+                UPDATE $CHECKPOINT SET dirty_ms = MIN(COALESCE(dirty_ms, $time), $time)
+                WHERE id=1 AND $time < next_ms; END""")
+        }
+    }
+
+    fun resetCheckpoint(db: SQLiteDatabase) {
+        for (event in listOf("insert", "delete", "update")) {
+            db.execSQL("DROP TRIGGER IF EXISTS aggregation_backfill_${event}_dirty")
+        }
+        db.execSQL("DROP TABLE IF EXISTS $CHECKPOINT")
+    }
     data class Result(val fineBucketsWritten: Int, val rawRowsDeleted: Int = 0)
 
     /**
@@ -121,7 +142,7 @@ object AggregationMaintenance {
 
     /**
      * Resumable historical fine-tier backfill. The checkpoint is stored in
-     * the existing aggregation preferences and advanced only after a complete
+     * the database and advanced only in the same transaction as a complete
      * local day has been successfully committed. A single invocation processes
      * at most one day, keeping FIT imports responsive.
      *
@@ -137,7 +158,6 @@ object AggregationMaintenance {
                 tier == de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES)
         }.keys
         if (tiers.isEmpty()) return null
-        val preferences = context.getSharedPreferences("aggregation_859_backfill", Context.MODE_PRIVATE)
         val cutoff = ObservationRollups.rawCutoff(db)
         val earliest = db.rawQuery(
             "SELECT MIN(measured_at_ms) FROM observations", null
@@ -147,16 +167,25 @@ object AggregationMaintenance {
         }
         val firstDay = java.time.Instant.ofEpochMilli(maxOf(earliest, cutoff))
             .atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-        val saved = preferences.getLong("next_day_start_ms", -1L)
-        val start = if (saved < firstDay) firstDay else saved
+        val policy = zone.id + ":v2:" + tiers.sortedBy { it.minutes }.joinToString(",") { it.minutes.toString() }
         val end = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
             .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-        if (start >= end) return FineObservationRollups.BackfillDayResult(0, start, true)
-        val result = FineObservationRollups.backfillDay(db, zone, start, end, tiers)
-        if (!preferences.edit().putLong("next_day_start_ms", result.nextDayStartMs).commit()) {
-            throw IllegalStateException("Could not persist aggregation backfill checkpoint")
-        }
-        return result
+        db.beginTransaction()
+        try {
+            ensureCheckpoint(db)
+            val saved = db.rawQuery("SELECT next_ms, dirty_ms FROM $CHECKPOINT WHERE id=1 AND policy=?", arrayOf(policy)).use { c ->
+                if (!c.moveToFirst()) firstDay else if (c.isNull(1)) c.getLong(0) else minOf(c.getLong(0), c.getLong(1))
+            }
+            val savedDay = java.time.Instant.ofEpochMilli(maxOf(saved, firstDay)).atZone(zone)
+                .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+            val start = maxOf(firstDay, savedDay)
+            val result = if (start >= end) FineObservationRollups.BackfillDayResult(0, start, true)
+                else FineObservationRollups.backfillDay(db, zone, start, end, tiers)
+            db.execSQL("INSERT OR REPLACE INTO $CHECKPOINT(id,policy,next_ms,dirty_ms) VALUES(1,?,?,NULL)",
+                arrayOf<Any>(policy, result.nextDayStartMs))
+            db.setTransactionSuccessful()
+            return result
+        } finally { db.endTransaction() }
     }
 
     fun runAfterImport(

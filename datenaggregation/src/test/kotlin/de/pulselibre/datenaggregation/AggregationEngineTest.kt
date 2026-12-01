@@ -66,6 +66,27 @@ class AggregationEngineTest {
         val second = AggregationEngine.bounds(Instant.parse("2026-10-25T01:15:00Z"),
             Resolution.HOUR, zone)
         assertNotEquals(first.first, second.first)
+        assertEquals(first.second, second.first)
+    }
+
+    @Test fun fineBucketsPartitionBothTransitionDays() {
+        val zone = ZoneId.of("Europe/Berlin")
+        for (day in listOf("2026-03-29", "2026-10-25")) {
+            val date = java.time.LocalDate.parse(day)
+            val start = date.atStartOfDay(zone).toInstant()
+            val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+            for (tier in listOf(Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES, Resolution.HOUR, Resolution.THREE_HOURS)) {
+                var cursor = start
+                while (cursor < end) {
+                    val b = AggregationEngine.bounds(cursor, tier, zone)
+                    assertEquals(cursor, b.first)
+                    assertTrue(b.second > cursor)
+                    assertEquals(b, AggregationEngine.bounds(b.second.minusNanos(1), tier, zone))
+                    cursor = b.second
+                }
+                assertEquals(end, cursor)
+            }
+        }
     }
 
     @Test fun threeHourBucketTracksSpringForwardWallClock() {

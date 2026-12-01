@@ -61,14 +61,8 @@ object FineObservationRollups {
         // Never rebuild a period whose raw source has already been thinned.
         // Otherwise DELETE + replay would silently erase its only fine copy.
         val rawCutoff = ObservationRollups.rawCutoff(db)
-        // Advance to the next complete 15-minute boundary when the cutoff
-        // falls inside a bucket. Both fine tiers divide this boundary.
-        val alignedCutoff = if (rawCutoff <= 0L) 0L else {
-            val width = 15L * 60_000L
-            val remainder = rawCutoff % width
-            if (remainder == 0L) rawCutoff else rawCutoff + (width - remainder)
-        }
-        val safeFrom = maxOf(from, alignedCutoff)
+        // The replay checks each tier's actual local boundaries separately.
+        val safeFrom = maxOf(from, rawCutoff)
         if (safeFrom >= nowMs) return 0
         val updated = recompute(db, zone, safeFrom, nowMs, nowMs, tiers)
         // Do not expire the only surviving copy of a thinned period. Until
@@ -109,11 +103,11 @@ object FineObservationRollups {
         if (next > throughMs) {
             return BackfillDayResult(0, dayStartMs, true)
         }
-        // Never reconstruct buckets using a partially thinned day. Even a
-        // complete-looking subset would corrupt the original statistics.
+        // Skip incomplete buckets, not the entire partially thinned day.
         val cutoff = ObservationRollups.rawCutoff(db)
-        val written = if (cutoff > start || tiers.isEmpty()) 0 else
-            recompute(db, zone, start, next, next, tiers)
+        val safeStart = maxOf(start, cutoff)
+        val written = if (safeStart >= next || tiers.isEmpty()) 0 else
+            recompute(db, zone, safeStart, next, next, tiers)
         return BackfillDayResult(written, next, next >= throughMs)
     }
 
@@ -175,32 +169,29 @@ object FineObservationRollups {
         require(tiers.all { it == Resolution.FIVE_MINUTES || it == Resolution.FIFTEEN_MINUTES })
         if (tiers.isEmpty()) return 0
         ensureSchema(db)
-        // A non-midnight range could contain only part of its first bucket.
-        // Querying from the previous complete local boundary prevents a
-        // partial input set from being mistaken for a full aggregate.
-        val earliestBucketStart = tiers.minOf { tier ->
-            AggregationEngine.bounds(Instant.ofEpochMilli(fromMs), tier, zone).first.toEpochMilli()
-        }
-        val data = HashMap<Triple<String, String, String>, MutableList<Sample>>()
-        // Cumulative counters retain raw statistics for auditability; consumers
-        // must use last_value rather than value_sum/value_count for counters.
-        val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
-        db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value
-            FROM observations WHERE metric IN ($metrics)
-            AND measured_at_ms >= ? AND measured_at_ms < ?""",
-            arrayOf(earliestBucketStart.toString(), toMs.toString())).use { c ->
-            while (c.moveToNext()) {
-                val value = c.getDouble(4)
-                if (value.isFinite()) {
-                    val key = Triple(c.getString(0), c.getString(1), c.getString(2))
-                    data.getOrPut(key) { mutableListOf() } +=
-                        Sample(Instant.ofEpochMilli(c.getLong(3)), value)
-                }
-            }
-        }
-        var written = 0
+        // Never read from before the proven raw boundary. Incomplete first
+        // buckets are excluded below, independently for each tier.
         db.beginTransaction()
         try {
+            val earliestBucketStart = maxOf(fromMs, ObservationRollups.rawCutoff(db))
+            val data = HashMap<Triple<String, String, String>, MutableList<Sample>>()
+            // Cumulative counters retain raw statistics for auditability; consumers
+            // must use last_value rather than value_sum/value_count for counters.
+            val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
+            db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value
+            FROM observations WHERE metric IN ($metrics)
+            AND measured_at_ms >= ? AND measured_at_ms < ?""",
+                arrayOf(earliestBucketStart.toString(), toMs.toString())).use { c ->
+                while (c.moveToNext()) {
+                    val value = c.getDouble(4)
+                    if (value.isFinite()) {
+                        val key = Triple(c.getString(0), c.getString(1), c.getString(2))
+                        data.getOrPut(key) { mutableListOf() } +=
+                            Sample(Instant.ofEpochMilli(c.getLong(3)), value)
+                    }
+                }
+            }
+            var written = 0
             for (tier in tiers) {
                 val minutes = tier.minutes
                 // Recompute only completed buckets. Keep any previously
@@ -210,8 +201,8 @@ object FineObservationRollups {
                 // after a raw thinning cutoff). Never delete a bucket unless
                 // its entire interval is covered by the available raw range.
                 val firstCompleteStart = AggregationEngine.bounds(
-                    Instant.ofEpochMilli(fromMs), tier, zone).let { (start, end) ->
-                    if (start.toEpochMilli() == fromMs) fromMs else end.toEpochMilli()
+                    Instant.ofEpochMilli(earliestBucketStart), tier, zone).let { (start, end) ->
+                    if (start.toEpochMilli() == earliestBucketStart) earliestBucketStart else end.toEpochMilli()
                 }
                 // Never bulk-delete persisted buckets before a replay. Some
                 // historical ranges no longer have complete raw observations
@@ -233,6 +224,18 @@ object FineObservationRollups {
                         // restore. Never replace a richer persisted bucket
                         // with fewer source samples. Equal-count corrections
                         // and late arrivals with more samples remain valid.
+                        // A prior zone or engine version can have incompatible
+                        // boundaries. Don't add an overlapping aggregate or replace
+                        // the sole historical copy until provenance can prove a rebuild.
+                        val incompatible = db.rawQuery("""SELECT 1 FROM $TABLE
+                            WHERE device_id=? AND metric=? AND unit=? AND tier_minutes=?
+                            AND bucket_start_ms < ? AND bucket_end_ms > ?
+                            AND (bucket_start_ms != ? OR bucket_end_ms != ?) LIMIT 1""",
+                            arrayOf(key.first, key.second, key.third, minutes.toString(),
+                                bucket.end.toEpochMilli().toString(), bucket.start.toEpochMilli().toString(),
+                                bucket.start.toEpochMilli().toString(), bucket.end.toEpochMilli().toString()))
+                            .use { it.moveToFirst() }
+                        if (incompatible) continue
                         val existingCount = db.rawQuery("""SELECT value_count FROM $TABLE
                             WHERE device_id = ? AND metric = ? AND unit = ?
                               AND tier_minutes = ? AND bucket_start_ms = ?""",
@@ -262,9 +265,9 @@ object FineObservationRollups {
                 }
             }
             db.setTransactionSuccessful()
+            return written
         } finally {
             db.endTransaction()
         }
-        return written
     }
 }

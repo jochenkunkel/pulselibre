@@ -583,6 +583,9 @@
     <string name="ex_backup_done">Sauvegarde enregistrée : %1$d événements, %2$d mesures historiques, %3$d sources FIT historiques/%4$d lignes de provenance ; %5$d mesures canoniques, %6$d sources FIT canoniques/%7$d lignes de provenance et %8$d lignes de métadonnées FIT, %9$d lignes de métadonnées XML brutes dérivées. Les contenus originaux archivés disponibles sont inclus et peuvent contenir des identifiants sensibles.</string>
     <string name="ex_backup_failed_removed">Échec de la sauvegarde. Le fichier cible vide a été supprimé.</string>
     <string name="ex_backup_reason">Cause : %1$s</string>
+    <string name="ex_settings_backup_unsupported">Un réglage ne peut pas être sauvegardé en toute sécurité. Vérifiez les réglages enregistrés et réessayez.</string>
+    <string name="ex_settings_backup_invalid">Un réglage enregistré ne respecte pas le format de sauvegarde et ne peut pas être inclus.</string>
+    <string name="ex_settings_backup_limit">La sauvegarde des réglages a atteint sa limite (100 000 valeurs ou 64 Mio). Aucun réglage n’a été omis silencieusement.</string>
     <string name="ex_backup_failed">Échec de la sauvegarde. Vérifiez l’emplacement ; un fichier cible créé peut être incomplet et devrait être supprimé.</string>
     <string name="ex_backup_checking">Vérification de la sauvegarde …</string>
     <string name="ex_backup_invalid">Sauvegarde non valide ou illisible. Base de données inchangée.</string>
@@ -639,7 +642,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ex_restore_title">Remplacer la base de données ?</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_restore_msg">La sauvegarde du %1$s contient %2$d événements, %3$d mesures historiques, %4$d états de synchronisation, %5$d sources FIT et %6$d lignes de provenance FIT. %7$d mesures canoniques et %8$d sources FIT canoniques/%9$d lignes de provenance ainsi que %10$d lignes de métadonnées FIT et %11$d lignes de métadonnées XML brutes dérivées. Les fichiers originaux ne sont pas inclus ; les chemins et les identifiants XML ne sont pas sauvegardés.\n\nToutes les entrées actuellement enregistrées dans la base de données seront remplacées. %12$s Ne continuez qu’avec une sauvegarde provenant d’une source de confiance.</string>
+    <string name="ex_restore_msg">La sauvegarde du %1$s contient %2$d événements, %3$d mesures historiques, %4$d états de synchronisation, %5$d sources FIT et %6$d lignes de provenance FIT. %7$d mesures canoniques et %8$d sources FIT canoniques/%9$d lignes de provenance ainsi que %10$d lignes de métadonnées FIT et %11$d lignes de métadonnées XML brutes dérivées. La sauvegarde de la base de données contient des métadonnées et des identifiants, pas les fichiers originaux téléchargés.\n\nToutes les entrées actuellement enregistrées dans la base de données seront remplacées. %12$s Ne continuez qu’avec une sauvegarde provenant d’une source de confiance.</string>
     <string name="ex_replace">Remplacer</string>
     <string name="ex_restore_cancelled">Restauration annulée.</string>
     <string name="ex_restore_running">Restauration de la base de données …</string>
@@ -659,7 +662,7 @@
     <string name="ex_restore_settings_only">Paramètres uniquement</string>
     <string name="ex_restore_settings_done">Paramètres restaurés depuis la sauvegarde ; données de santé inchangées.</string>
     <string name="ex_ble_busy">Une opération Bluetooth est en cours (p. ex. un téléchargement de l’historique). Attendez qu’elle soit terminée, puis réessayez. Rien n’a été modifié.</string>
-    <string name="ex_restore_originals_note">Les fichiers originaux du bracelet stockés localement sont conservés lors de la restauration ; ce qui manque dans la sauvegarde est réintégré au prochain démarrage.</string>
+    <string name="ex_restore_originals_note">La restauration conserve les fichiers originaux déjà stockés sur ce téléphone. Leurs octets ne sont pas dans la sauvegarde de la base de données ; ces fichiers peuvent être importés de nouveau au prochain démarrage.</string>
     <string name="ex_rec_restarted">Enregistrement relancé.</string>
     <string name="ex_rec_restart_failed">Impossible de relancer l’enregistrement – veuillez le démarrer depuis l’aperçu.</string>
     <string name="ex_restore_failed">Échec de la restauration. Veuillez vérifier la base de données.</string>
@@ -671,6 +674,7 @@
     <string name="ex_reset_delete">Supprimer les données</string>
     <string name="ex_reset_running">Réinitialisation de la base de données …</string>
     <string name="ex_reset_done">Base de données locale vidée, %1$d fichiers originaux supprimés.</string>
+    <string name="ex_reset_partial">Réinitialisation partielle : %1$d fichiers originaux supprimés, échec de suppression pour %2$d fichiers et %3$d dossiers illisibles ou impossibles à supprimer. Les originaux restants peuvent être importés de nouveau.</string>
     <string name="ex_reset_failed">Échec de la réinitialisation. Veuillez vérifier la base de données.</string>
     <string name="ex_rec_title">Enregistrement en cours</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
