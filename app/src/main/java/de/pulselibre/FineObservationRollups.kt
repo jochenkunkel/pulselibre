@@ -117,6 +117,11 @@ object FineObservationRollups {
                      retention: Map<Resolution, de.pulselibre.datenaggregation.Retention>): Int {
         ensureSchema(db)
         var removed = 0
+        // A legacy database may have thinned raw history already. Expiry
+        // must never remove its last surviving fine aggregate. If any raw
+        // thinning occurred, refuse automatic expiry until a verified
+        // lower-resolution replacement and ownership policy is available.
+        if (ObservationRollups.rawCutoff(db) > 0L) return 0
         db.beginTransaction()
         try {
             for (tier in listOf(Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES)) {
