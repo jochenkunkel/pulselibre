@@ -29,6 +29,7 @@ object AggregationMaintenance {
         val verifiedDayCoverage: Boolean = false,
         val protectedCandidateRows: Long = 0,
         val unprotectedCandidateRows: Long = 0,
+        val uncoveredUnprotectedRows: Long = 0,
         val canDelete: Boolean = false
     )
 
@@ -82,6 +83,24 @@ object AggregationMaintenance {
                   WHERE g.device_id = o.device_id AND g.metric = o.metric
                     AND g.measured_at_ms = o.measured_at_ms AND g.sample_id = o.sample_id))""",
             rangeArgs).use { it.moveToFirst(); it.getLong(0) }
+        // Coverage must be checked for the exact non-provenance candidates,
+        // not inferred from a global bucket count. This remains diagnostic:
+        // non-FIT readings can still belong to an activity or sleep interval.
+        val uncoveredUnprotected = db.rawQuery("""SELECT COUNT(*) FROM observations o
+            WHERE o.metric IN ($metrics)
+              AND o.measured_at_ms >= ? AND o.measured_at_ms < ?
+              AND NOT EXISTS (SELECT 1 FROM fit_observation_provenance p
+                  WHERE p.device_id = o.device_id AND p.metric = o.metric
+                    AND p.measured_at_ms = o.measured_at_ms AND p.sample_id = o.sample_id)
+              AND NOT EXISTS (SELECT 1 FROM fit_generation_observations g
+                  WHERE g.device_id = o.device_id AND g.metric = o.metric
+                    AND g.measured_at_ms = o.measured_at_ms AND g.sample_id = o.sample_id)
+              AND NOT EXISTS (SELECT 1 FROM ${ObservationRollups.TABLE} r
+                  WHERE r.tier_hours = 24 AND r.device_id = o.device_id
+                    AND r.metric = o.metric AND r.unit = o.unit
+                    AND o.measured_at_ms >= r.bucket_start_ms
+                    AND o.measured_at_ms < r.bucket_end_ms)""",
+            rangeArgs).use { it.moveToFirst(); it.getLong(0) }
         // Fail closed until activity/sleep ownership and FIT provenance can
         // be verified for every candidate, not merely aggregate coverage.
         // Verify all relevant completed daily buckets, including aggregates
@@ -95,7 +114,8 @@ object AggregationMaintenance {
             cutoff, candidates, missing, provenance, generations,
             verifiedDayCoverage = verified,
             protectedCandidateRows = protected,
-            unprotectedCandidateRows = candidates - protected
+            unprotectedCandidateRows = candidates - protected,
+            uncoveredUnprotectedRows = uncoveredUnprotected
         )
     }
 
