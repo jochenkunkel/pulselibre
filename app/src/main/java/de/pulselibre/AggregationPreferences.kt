@@ -11,8 +11,9 @@ import java.time.Duration
  *
  * Migration safety: existing #810 installations retain their raw/1h/3h settings.
  * In particular, legacy rawDays=0 (unlimited) is NEVER silently changed to 3 days.
- * This adapter does not invoke thinning. Applying a destructive policy needs a
- * separate, explicit user confirmation and verified database migration.
+ * This adapter does not itself invoke thinning. The scheduler applies only
+ * explicitly approved deletion paths after their source and replacement data
+ * have been proven; all other source classes remain protected.
  */
 object AggregationPreferences {
     private const val STORE = SpO2DisplaySettings.STORE

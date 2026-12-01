@@ -1453,6 +1453,7 @@
     <string name="aggregation_859_status_no_success">Aucune exécution réussie</string>
     <string name="aggregation_859_status_running">en cours</string>
     <string name="aggregation_859_status_partial">terminée avec des éléments ignorés</string>
+    <string name="aggregation_859_status_interrupted">interrompue (aucune fin depuis plus de 24 heures)</string>
     <string name="aggregation_859_status_complete">terminée</string>
     <string name="aggregation_859_status_summary">Dernière exécution %1$s : %2$s. Lignes FIT brutes supprimées : %3$d ; jours-séries vérifiés : %4$d, ignorés : %5$d ; erreurs : %6$d.</string>
     <string name="aggregation_859_status_last_success">Dernière exécution sans erreur : %1$s</string>

@@ -56,7 +56,7 @@ class ObservationThinningTest {
                 AggregationMaintenance.SelectiveRetentionReport(12, 3, 1, mapOf("unproven source" to 1)))
             AggregationMaintenanceDiagnostics.recordFailure(context, "FIT-retention", IllegalStateException("private sample"))
             AggregationMaintenanceDiagnostics.finish(context, 2_000L)
-            val snapshot = AggregationMaintenanceDiagnostics.read(context)
+            val snapshot = AggregationMaintenanceDiagnostics.read(context, 2_000L)
             assertEquals("partial", snapshot.status)
             assertEquals(1_000L, snapshot.startedAtMs)
             assertEquals(2_000L, snapshot.finishedAtMs)
@@ -69,7 +69,7 @@ class ObservationThinningTest {
             assertTrue(snapshot.blockers.contains("unproven source:1"))
             AggregationMaintenanceDiagnostics.start(context, 3_000L)
             AggregationMaintenanceDiagnostics.finish(context, 4_000L)
-            assertEquals(4_000L, AggregationMaintenanceDiagnostics.read(context).lastSuccessfulAtMs)
+            assertEquals(4_000L, AggregationMaintenanceDiagnostics.read(context, 4_000L).lastSuccessfulAtMs)
         } finally { prefs.edit().clear().commit() }
     }
 

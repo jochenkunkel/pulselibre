@@ -297,6 +297,7 @@ object AggregationMaintenance {
     internal fun scheduleAfterSync(context: Context) {
         val app = context.applicationContext
         DashboardWorkerWatch.runMaintenanceOnce {
+            AggregationMaintenanceDiagnostics.start(app)
             try {
                 CirqaDatabase(app).use { database ->
                     val zone = ZoneId.systemDefault()
@@ -309,10 +310,17 @@ object AggregationMaintenance {
                         ObservationRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
                             Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
-                    if (!RestoreQuiescenceGate.isExclusive())
-                        applySelectiveRetention(db,zone,now,settings)
+                    if (!RestoreQuiescenceGate.isExclusive()) {
+                        val report = applySelectiveRetentionWithReport(db, zone, now, settings)
+                        AggregationMaintenanceDiagnostics.recordSelectiveRetention(app, report)
+                    }
                 }
-            } catch (_: Exception) { /* raw commit already succeeded; next maintenance resumes */ }
+            } catch (e: Exception) {
+                AggregationMaintenanceDiagnostics.recordFailure(app, "post-sync-aggregation", e)
+                // Raw commit already succeeded; the next scheduled maintenance resumes.
+            } finally {
+                AggregationMaintenanceDiagnostics.finish(app)
+            }
         }
     }
 }

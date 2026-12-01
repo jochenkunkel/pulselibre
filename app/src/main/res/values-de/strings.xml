@@ -1442,6 +1442,7 @@
     <string name="aggregation_859_status_no_success">Noch kein erfolgreicher Lauf</string>
     <string name="aggregation_859_status_running">läuft</string>
     <string name="aggregation_859_status_partial">mit Auslassungen</string>
+    <string name="aggregation_859_status_interrupted">abgebrochen (seit über 24 Stunden ohne Abschluss)</string>
     <string name="aggregation_859_status_complete">abgeschlossen</string>
     <string name="aggregation_859_status_summary">Letzter Lauf %1$s: %2$s. FIT-Rohwerte entfernt: %3$d; Serien-Tage geprüft: %4$d, übersprungen: %5$d; Fehler: %6$d.</string>
     <string name="aggregation_859_status_last_success">Letzter fehlerfreier Lauf: %1$s</string>

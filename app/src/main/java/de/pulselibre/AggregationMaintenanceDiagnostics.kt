@@ -60,10 +60,14 @@ internal object AggregationMaintenanceDiagnostics {
         editor.apply()
     }
 
-    fun read(context: Context): Snapshot {
+    fun read(context: Context, nowMs: Long = System.currentTimeMillis()): Snapshot {
         val p = store(context)
-        return Snapshot(p.getString(STATUS, "never") ?: "never", p.getLong(STARTED, 0),
-            p.getLong(FINISHED, 0), p.getLong(LAST_SUCCESS, 0), p.getInt(FAILURES, 0), p.getString(LAST_FAILURE, "") ?: "",
+        val started = p.getLong(STARTED, 0)
+        val storedStatus = p.getString(STATUS, "never") ?: "never"
+        val status = if (storedStatus == "running" && started > 0 &&
+            nowMs - started > 24 * 60 * 60 * 1000L) "interrupted" else storedStatus
+        return Snapshot(status, started, p.getLong(FINISHED, 0), p.getLong(LAST_SUCCESS, 0),
+            p.getInt(FAILURES, 0), p.getString(LAST_FAILURE, "") ?: "",
             p.getInt(FIT_DELETED, 0), p.getInt(EXAMINED, 0), p.getInt(SKIPPED, 0),
             p.getString(BLOCKERS, "") ?: "")
     }

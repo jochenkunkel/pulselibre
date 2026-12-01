@@ -328,6 +328,7 @@ object PersonalSettings {
             val stateLabel = context.getString(when (maintenanceSnapshot.status) {
                 "running" -> R.string.aggregation_859_status_running
                 "partial" -> R.string.aggregation_859_status_partial
+                "interrupted" -> R.string.aggregation_859_status_interrupted
                 else -> R.string.aggregation_859_status_complete
             })
             val timestamp = if (maintenanceSnapshot.finishedAtMs > 0) {
