@@ -35,6 +35,34 @@ class FineObservationRollupsTest {
         }
     }
 
+    @Test fun partialReplayDoesNotErasePreviouslyStoredBucket() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            FineObservationRollups.ensureSchema(db)
+            db.execSQL("""CREATE TABLE observations (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+            db.execSQL("""INSERT INTO observation_fine_rollups
+                (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
+                 value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
+                VALUES ('band','heart_rate','bpm',5,0,300000,2,145,70,75,240000,75,1)""")
+            // The original 00:00–00:05 bucket is no longer reconstructible.
+            // A replay beginning at 00:02 must not delete its persisted copy.
+            db.execSQL("""INSERT INTO observations
+                (device_id,metric,unit,measured_at_ms,value)
+                VALUES ('band','heart_rate','bpm',240000,75)""")
+            FineObservationRollups.recompute(db, ZoneId.of("UTC"),
+                120000, 600000, 600000, setOf(Resolution.FIVE_MINUTES))
+            val preserved = FineObservationRollups.read(db, 0, 300001,
+                Resolution.FIVE_MINUTES)
+            assertEquals(1, preserved.size)
+            assertEquals(2L, preserved.single().count)
+            assertEquals(145.0, preserved.single().sum, 0.00001)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun malformedFineBucketIsRejectedBeforeRestore() {
         val invalid = """{"k":"f","device":"band","metric":"heart_rate","unit":"bpm",
             "tier":5,"start":0,"end":300000,"n":0,"sum":0,"min":0,"max":0,
