@@ -101,6 +101,7 @@
     <string name="main_open_settings">Open settings</string>
     <string name="main_link_details_cd">%1$s Show details</string>
     <string name="main_tagline">Your data. Your control.</string>
+    <string name="main_history_header_running">Historical download running …</string>
     <string name="main_profile_title">My body profile</string>
     <string name="main_profile_tap_edit">Tap to edit</string>
     <string name="main_data_info_cd">Information about received measurements and local storage</string>
