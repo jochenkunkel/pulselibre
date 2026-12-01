@@ -26,6 +26,7 @@ object AggregationMaintenance {
         val missingDayCoverage: Long,
         val fitProvenanceRows: Long = 0,
         val generationRows: Long = 0,
+        val verifiedDayCoverage: Boolean = false,
         val canDelete: Boolean = false
     )
 
@@ -58,7 +59,13 @@ object AggregationMaintenance {
             arrayOf(cutoff.toString())).use { it.moveToFirst(); it.getLong(0) }
         // Fail closed until activity/sleep ownership and FIT provenance can
         // be verified for every candidate, not merely aggregate coverage.
-        return RawRetentionPreflight(cutoff, candidates, missing, provenance, generations)
+        val verified = missing == 0L && ObservationRollups.verify(
+            db, zone, fromMs = ObservationRollups.rawCutoff(db), toMs = cutoff
+        ).isEmpty()
+        return RawRetentionPreflight(
+            cutoff, candidates, missing, provenance, generations,
+            verifiedDayCoverage = verified
+        )
     }
 
     fun runAfterImport(
