@@ -158,6 +158,12 @@ internal object FitSelectiveRetention {
         try {
             ObservationRollups.ensureSchema(db)
             FitRetentionLedger.ensureSchema(db)
+            // Preserve all individual readings on days intersecting an existing band activity.
+            val activityOverlap = db.rawQuery("""SELECT 1 FROM observations
+                WHERE metric='activity_duration' AND measured_at_ms<?
+                AND (value<=0 OR unit!='s' OR measured_at_ms + value * 1000 >= ?) LIMIT 1""",
+                arrayOf(end.toString(),start.toString())).use { it.moveToFirst() }
+            if (activityOverlap) return Outcome(0,"protected activity window")
             if (start < ObservationRollups.rawCutoff(db) || FitRetentionLedger.frozen(db,series.device,series.metric,series.unit,start,end)) return Outcome(0,"historical coverage uncertain")
             val candidates=readCandidates(db,series,start,end)
             val rawCount=db.rawQuery("SELECT COUNT(*) FROM observations WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms>=? AND measured_at_ms<?",args(series,start,end)).use { it.moveToFirst();it.getLong(0) }
