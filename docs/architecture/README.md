@@ -1,5 +1,19 @@
 # Architektur und technische Übersichten
 
+## Hauptbildschirm
+
+`MainActivity` besitzt weiterhin den Android-Lifecycle und die App-weite
+Koordination. `MainTabController` kapselt die Auswahl der Haupttabs, die
+Sichtbarkeit ihrer bereits aufgebauten Views sowie die tabbezogenen
+Aktualisierungs- und Freigabe-Callbacks. Die Views werden dabei nicht neu
+erstellt; Scroll- und UI-Zustand bleiben erhalten. BLE-, Berechtigungs- und
+Synchronisierungsabläufe verbleiben vorerst in `MainActivity` und werden in
+getrennten, kleinen Schritten untersucht.
+
+- Tab-Strip und Navigation: `MainNavigationView`
+- Sichtbarkeit und Eintrittsaktionen der Haupttabs: `MainTabController`
+- Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
+
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)
 - [Diagramm-Assets](assets/)
