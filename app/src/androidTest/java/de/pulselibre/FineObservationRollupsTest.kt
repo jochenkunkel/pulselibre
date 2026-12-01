@@ -147,9 +147,11 @@ class FineObservationRollupsTest {
             ObservationRollups.ensureSchema(db)
             db.execSQL("""CREATE TABLE observations (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
-                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
+                sample_id TEXT NOT NULL DEFAULT '')""")
             db.execSQL("""CREATE TABLE fit_observation_provenance (
-                metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL)""")
+                device_id TEXT NOT NULL, metric TEXT NOT NULL,
+                measured_at_ms INTEGER NOT NULL, sample_id TEXT NOT NULL)""")
             db.execSQL("""CREATE TABLE fit_generation_observations (
                 metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL)""")
             val day = 86_400_000L
