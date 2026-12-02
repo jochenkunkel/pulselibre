@@ -5,13 +5,13 @@ import org.junit.Test
 
 class PositionTrackFollowPolicyTest {
     @Test
-    fun disabledTrackingStopsAnExistingTrackAndLeavesAnIdlePhoneAlone() {
+    fun disabledTrackingAlwaysCallsTheIdempotentStopPath() {
         assertEquals(
             PositionTrackFollowAction.STOP,
             PositionTrackFollowPolicy.decide(false, bandActivityActive = true, trackRunning = true, hasLocationPermission = true)
         )
         assertEquals(
-            PositionTrackFollowAction.NO_OP,
+            PositionTrackFollowAction.STOP,
             PositionTrackFollowPolicy.decide(false, bandActivityActive = false, trackRunning = false, hasLocationPermission = true)
         )
     }

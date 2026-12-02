@@ -11,8 +11,7 @@ internal object PositionTrackFollowPolicy {
         trackRunning: Boolean,
         hasLocationPermission: Boolean
     ): PositionTrackFollowAction = when {
-        !trackingEnabled && trackRunning -> PositionTrackFollowAction.STOP
-        !trackingEnabled -> PositionTrackFollowAction.NO_OP
+        !trackingEnabled -> PositionTrackFollowAction.STOP
         bandActivityActive && !trackRunning && hasLocationPermission -> PositionTrackFollowAction.START
         bandActivityActive && !trackRunning -> PositionTrackFollowAction.REQUEST_LOCATION_PERMISSION
         !bandActivityActive && trackRunning -> PositionTrackFollowAction.STOP
