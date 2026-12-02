@@ -18,6 +18,7 @@ getrennten, kleinen Schritten untersucht.
 - Aufzeichnungssteuerung: `ui.device.CirqaRecorderControlsView` rendert laufenden/angeforderten Zustand und delegiert Start-/Stopp-Aktionen an `MainActivity`, die Bestätigung, Berechtigungen und Foreground-Service-Aufrufe besitzt.
 - Gruppierter Geräte-Tab-Aufbau: `ui.device.DeviceGroupBuilder` platziert Geräteansichten in gespeicherte `FoldTiles`-Gruppen und gibt deren sichtbare Wurzelansichten sowie Top-Level-Gruppeninhalte an den Tabcontroller weiter.
 - Header-Zustand des historischen Downloads: `ui.main.HistoryDownloadHeaderController` bindet Fortschrittsmeldungen an die aktuelle Download-Generation und den gültigen Retry-Versuch; Android-Handler und Ansicht bleiben bei `MainActivity`.
+- CIRQA-Verbindungsmodus: `ui.main.MainConnectionModePolicy` entscheidet anhand von Sichtbarkeit, ausgewähltem Tab, Aufzeichnungszustand und der Aktivitätswache zwischen sichtbarer Echtzeit, Wache, Stop und unverändertem Zustand; Berechtigungsprüfung und Service-Aufruf bleiben in `MainActivity`.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 
