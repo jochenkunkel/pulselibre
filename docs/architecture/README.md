@@ -34,6 +34,7 @@ getrennten, kleinen Schritten untersucht.
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 - FIT-Zeitrekonstruktion: `fit.FitTimestampReconstruction` kapselt die reine Rekonstruktion komprimierter und 16-Bit-Zeitstempel sowie die FIT-Epoch-Umrechnung; Feld-/Byte-Parsing und die Zuordnung zur FIT-Nachricht bleiben im `FitHistoricalObservations`-Decoder.
 - FIT-Definitionsnachrichten: `fit.FitDefinitionMessageReader` liest FIT-Definitionen samt Standard-/Entwicklerfeldbeschreibungen und Byteorder; Unbekanntfeldinventar und Werteinterpretation verbleiben im Decoder.
+- FIT-Datennachrichten: `fit.FitDataMessageReader` wählt die aktive Definition und ermittelt verlustfreie Feld-Offsets; Zeitrekonstruktion, Inventar und Profilwerte verbleiben im Decoder.
 - FIT-Wertleser: `fit.FitFieldValueReader` kapselt typ-/größen-/endiangerechtes Lesen unterstützter FIT-Skalare, Sentinelwerte und Endian-Konvertierung; Profilzuordnung und Record-Struktur bleiben im Decoder.
 - FIT-Review-Kandidatenprojektion: `fit.FitReviewCandidateProjector` entscheidet über Profil-/Statussemantik und bildet zulässige Kandidaten auf kanonische Beobachtungen ab; Byte-Decodierung und Kandidatenerzeugung bleiben im Decoder.
 - FIT-Review-Kandidatenfelder: `fit.FitReviewCandidateFieldRegistry` hält die expliziten Profilfelddefinitionen für SpO₂- und Stress-Kandidaten; ihre wertbasierte Dekodierung und die Review-only-Ergebnisbildung bleiben im `FitHistoricalObservations`-Decoder.
