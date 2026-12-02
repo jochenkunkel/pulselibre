@@ -32,7 +32,8 @@ internal object AvatarStore {
         val temporary = File(context.filesDir, "$FILE_NAME.tmp")
         return try {
             FileOutputStream(temporary).use { output ->
-                if (!bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 88, output)) return false
+                if (!bitmap.compress((if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY
+                    else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP), 88, output)) return false
                 output.fd.sync()
             }
             if (temporary.length() !in 1..MAX_FILE_SIZE) return false
