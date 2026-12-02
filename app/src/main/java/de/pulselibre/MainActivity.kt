@@ -3,7 +3,6 @@ package de.pulselibre
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.*
-import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,6 +18,7 @@ import android.graphics.drawable.LayerDrawable
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
+import de.pulselibre.ble.scan.CirqaPassiveScanController
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.MainDashboardPollingController
 import de.pulselibre.ui.main.MainNavigationView
@@ -264,6 +264,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var adapter: BluetoothAdapter
+    private lateinit var passiveScanController: CirqaPassiveScanController
+    private val scanning: Boolean
+        get() = ::passiveScanController.isInitialized && passiveScanController.isScanning
     private lateinit var status: TextView
     private lateinit var output: TextView
     private lateinit var devices: LinearLayout
@@ -271,14 +274,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cirqaEvidenceView: TextView
     private val cirqaScanEvidence = CirqaScanEvidence()
     private val passiveRssiTracker = PassiveRssiTracker()
-    private var scanning = false
-    private var scanGeneration = 0
     private var destroyed = false
-    private var sessionState = BleSessionState.IDLE
-    private fun applyEvent(event: BleEvent) {
-        sessionState = transition(sessionState, event)
-        status.text = "Bluetooth: ${sessionState.name}"
-    }
     private val found = mutableSetOf<String>()
     private val deviceRows = mutableMapOf<String, TextView>()
     private val diagnosticRows = mutableMapOf<String, String>()
@@ -324,6 +320,23 @@ class MainActivity : AppCompatActivity() {
         builtNarrow = resources.configuration.screenWidthDp < 340
         val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
         adapter = manager.adapter
+        passiveScanController = CirqaPassiveScanController(adapter, handler,
+            object : CirqaPassiveScanController.Listener {
+                override fun onSessionStateChanged(state: BleSessionState) {
+                    status.text = "Bluetooth: ${state.name}"
+                }
+
+                override fun onResult(result: ScanResult) = showDevice(result)
+
+                override fun onScanStopped() {
+                    status.text = getString(R.string.main_scan_finished, found.size)
+                    refreshCirqaCard()
+                }
+
+                override fun onScanFailed(errorCode: Int) {
+                    status.text = getString(R.string.main_scan_failed, errorCode)
+                }
+            })
         val palette = AppPalette.of(this)
         val violet = palette.accent
         val ink = palette.ink
@@ -1611,62 +1624,28 @@ class MainActivity : AppCompatActivity() {
         if (!ensurePermissions()) return
         if (!adapter.isEnabled) { status.text = getString(R.string.main_bt_off_msg); return }
         if (scanning) return
-        val scanner = adapter.bluetoothLeScanner ?: run { status.text = "BLE-Scanner nicht verfügbar"; return }
-        devices.removeAllViews(); found.clear(); deviceRows.clear(); diagnosticRows.clear()
-        cirqaScanEvidence.reset()
-        passiveRssiTracker.reset()
-        cirqaEvidenceView.text = cirqaScanEvidence.summary()
-        cirqaScanMatch = false
-        refreshCirqaCard()
-        try {
-            scanner.startScan(callback)
-        } catch (_: SecurityException) {
-            status.text = "Bluetooth-Berechtigung fehlt"; return
-        } catch (_: IllegalStateException) {
-            status.text = "Bluetooth-Scanner momentan nicht bereit"; return
+        val result = passiveScanController.start {
+            devices.removeAllViews(); found.clear(); deviceRows.clear(); diagnosticRows.clear()
+            cirqaScanEvidence.reset()
+            passiveRssiTracker.reset()
+            cirqaEvidenceView.text = cirqaScanEvidence.summary()
+            cirqaScanMatch = false
+            refreshCirqaCard()
         }
-        scanning = true
-        val generation = ++scanGeneration
-        applyEvent(BleEvent.START_SCAN)
-        status.text = getString(R.string.main_scan_running)
-        handler.postDelayed({ if (generation == scanGeneration && !destroyed) stopScan() }, BleSafetyPolicy.scanDurationMillis)
+        when (result) {
+            CirqaPassiveScanController.StartResult.STARTED -> status.text = getString(R.string.main_scan_running)
+            CirqaPassiveScanController.StartResult.ALREADY_SCANNING,
+            CirqaPassiveScanController.StartResult.CLOSED -> Unit
+            CirqaPassiveScanController.StartResult.SCANNER_UNAVAILABLE ->
+                status.text = "BLE-Scanner nicht verfügbar"
+            CirqaPassiveScanController.StartResult.PERMISSION_DENIED ->
+                status.text = "Bluetooth-Berechtigung fehlt"
+            CirqaPassiveScanController.StartResult.NOT_READY ->
+                status.text = "Bluetooth-Scanner momentan nicht bereit"
+        }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun stopScan() {
-        if (!scanning) return
-        try { adapter.bluetoothLeScanner?.stopScan(callback) }
-        catch (_: SecurityException) { /* Permissions may have been revoked mid-scan. */ }
-        catch (_: IllegalStateException) { /* Bluetooth may have been switched off. */ }
-        scanning = false
-        scanGeneration++
-        applyEvent(BleEvent.STOP_SCAN)
-        status.text = getString(R.string.main_scan_finished, found.size)
-        refreshCirqaCard()
-    }
-
-    private val callback = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            runOnUiThread { if (scanning && !destroyed) showDevice(result) }
-        }
-        override fun onScanFailed(errorCode: Int) {
-            val failedCallback: ScanCallback = this
-            runOnUiThread {
-                if (!destroyed) {
-                    // Best-effort cleanup; preserve the failure state and message.
-                    if (scanning) {
-                        try { adapter.bluetoothLeScanner?.stopScan(failedCallback) }
-                        catch (_: SecurityException) { /* Permission revoked. */ }
-                        catch (_: IllegalStateException) { /* Bluetooth switched off. */ }
-                    }
-                    scanning = false
-                    scanGeneration++
-                    applyEvent(BleEvent.FAILED)
-                    status.text = getString(R.string.main_scan_failed, errorCode)
-                }
-            }
-        }
-    }
+    private fun stopScan() = passiveScanController.stop()
 
     /** Observes Android's system GATT state for display and diagnostics. */
     @SuppressLint("MissingPermission")
@@ -1812,7 +1791,7 @@ class MainActivity : AppCompatActivity() {
         headerDownloadStatus = null
         headerDownloadGeneration = null
         handler.removeCallbacksAndMessages(null)
-        stopScan()
+        passiveScanController.close()
         // End a running download through its regular terminal path: report "incomplete", release the partial file,
         // close GATT; recordHistoricalSyncResult still persists the report although this screen is gone.
         historicalDownloadProbe?.abort("Download abgebrochen: Ansicht geschlossen.") // German diagnostic report, like all sync reports
