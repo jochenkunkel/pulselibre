@@ -38,10 +38,10 @@ class AvatarModuleTest {
     @Test fun cropCoordinatesNeverRevealOutsideEdges() {
         val source = stripedSource()
         assertEquals(120f to 0f,
-            AvatarImageProcessor.clampOffsets(source, 240, 1f, 999f, 0f, 1000f, -300f))
+            AvatarImageProcessor.clampOffsets(source, 240, 1f, 0, 1000f, -300f))
         assertEquals(-120f to 0f,
             AvatarImageProcessor.clampOffsets(source, 240, 1f, 0, -1000f, 200f))
-        assertEquals(0f to 0f,
+        assertEquals(0f to -120f,
             AvatarImageProcessor.clampOffsets(source, 240, 1f, 90, 1000f, -1000f))
         source.recycle()
     }
@@ -62,6 +62,7 @@ class AvatarModuleTest {
     @Test fun localAvatarCanBeSavedReplacedAndRemoved() {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(base.cacheDir, "avatar-module-test")
+        directory.deleteRecursively()
         directory.mkdirs()
         val isolated = object : ContextWrapper(base) {
             override fun getFilesDir(): File = directory
