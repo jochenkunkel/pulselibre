@@ -27,7 +27,8 @@ getrennten, kleinen Schritten untersucht.
 - Historischer Sync-Status: `ui.main.HistorySyncStatusViewBuilder` baut die kompakte, erweiterbare Statusansicht und deren Accessibility-Aktion.
 - Main-Screen-Aktionsbuttons: `ui.main.MainActionButtonBuilder` hält Primär-/Sekundärdarstellung einheitlich und übergibt die jeweilige Aktion zurück an den Screen-Owner.
 - Main-Screen-Text und Hintergründe: `ui.main.MainScreenViewFactory` bündelt die geteilten TextView-Stile und gerundeten Kartenhintergründe mit denselben dp-Maßen.
-- Header-Gerüst: `ui.main.MainHeaderScaffoldBuilder` baut Backdrop und Brand-Zeile mit Logo; Statusanzeige, BLE-Status und laufende Aktualisierung bleiben bei `MainActivity`.
+- Header-Gerüst: `ui.main.MainHeaderScaffoldBuilder` baut Backdrop und Brand-Zeile mit Logo; CIRQA-Abfrage und laufende Aktualisierung bleiben bei `MainActivity`.
+- Header-Status-/Akku-/Einstellungszonen: `ui.main.MainHeaderStatusViewController` besitzt Touchzonen, Detaildialoge und kompakte Darstellung; `MainActivity` liefert Wear-/Link-Evidenz, rendert Statusänderungen und führt die Settings-Aktion aus.
 - Gewichts-Schnelleingabe: `ui.main.QuickWeightDialogBuilder` baut Stepper und Dialog, prüft den Wertbereich und delegiert das Speichern; Präferenzzugriff und Profilaktualisierung bleiben bei `MainActivity`.
 - Pinned Header und Downloadzeile: `ui.main.MainHeaderScrollController` bindet Scroll-/Layoutänderungen an Headerdarstellung und Downloadzeilen-Pinning; `MainHeaderScrollPolicy` berechnet die dazugehörigen visuellen Werte.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
