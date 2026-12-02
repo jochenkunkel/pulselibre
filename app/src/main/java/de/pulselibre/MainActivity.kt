@@ -23,6 +23,7 @@ import de.pulselibre.ui.device.CirqaRecorderControlsView
 import de.pulselibre.ui.device.DeviceGroupBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
+import de.pulselibre.ui.main.MainConnectionModePolicy
 import de.pulselibre.ui.main.MainDashboardPollingController
 import de.pulselibre.ui.main.MainNavigationView
 import de.pulselibre.ui.main.MainTabController
@@ -228,23 +229,23 @@ class MainActivity : AppCompatActivity() {
     private fun applyConnectionMode(appVisible: Boolean) {
         if (!::adapter.isInitialized || destroyed) return
         val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
-        if (prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)) return
-        val fullRecording = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) &&
-            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false) &&
-            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) &&
-            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
-        if (fullRecording) return
-        val action = when (BackgroundActivityDetection.mode(
-            appVisible, selectedMainTab == 0, BackgroundActivityDetection.isEnabled(this), fullRecording
-        )) {
-            BackgroundActivityDetection.Mode.FULL_RECORDING -> return
-            BackgroundActivityDetection.Mode.VISIBLE_REALTIME -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
-            BackgroundActivityDetection.Mode.ACTIVITY_WATCH -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
-            BackgroundActivityDetection.Mode.STOPPED -> CirqaContinuousRecordingService.ACTION_STOP
-        }
-        if (action == CirqaContinuousRecordingService.ACTION_STOP) {
+        val action = MainConnectionModePolicy.action(
+            appVisible = appVisible,
+            overviewSelected = selectedMainTab == 0,
+            backgroundDetectionEnabled = BackgroundActivityDetection.isEnabled(this),
+            resumeAfterSync = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false),
+            recordingRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false),
+            stopRequested = prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false),
+            activityWatchRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false),
+            visibleRealtimeRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false),
+        )
+        if (action == MainConnectionModePolicy.Action.NONE) return
+        if (action == MainConnectionModePolicy.Action.STOP) {
             if (AutoStartRecording.isServiceAlive(this)) {
-                try { startService(Intent(this, CirqaContinuousRecordingService::class.java).setAction(action)) }
+                try {
+                    startService(Intent(this, CirqaContinuousRecordingService::class.java)
+                        .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+                }
                 catch (_: Exception) { }
             }
             return
@@ -252,7 +253,12 @@ class MainActivity : AppCompatActivity() {
         if (ActivityCompat.checkSelfPermission(this, permissions().last()) != PackageManager.PERMISSION_GRANTED ||
             !adapter.isEnabled) return
         try {
-            val serviceIntent = Intent(this, CirqaContinuousRecordingService::class.java).setAction(action)
+            val serviceAction = when (action) {
+                MainConnectionModePolicy.Action.VISIBLE_REALTIME -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
+                MainConnectionModePolicy.Action.ACTIVITY_WATCH -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
+                MainConnectionModePolicy.Action.NONE, MainConnectionModePolicy.Action.STOP -> return
+            }
+            val serviceIntent = Intent(this, CirqaContinuousRecordingService::class.java).setAction(serviceAction)
             if (AutoStartRecording.isServiceAlive(this)) {
                 startService(serviceIntent)
             } else if (appVisible) {
