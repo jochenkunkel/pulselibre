@@ -24,6 +24,7 @@ import de.pulselibre.ui.device.DeviceGroupBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
+import de.pulselibre.ui.main.MainActionButtonBuilder
 import de.pulselibre.ui.main.MainDashboardTeaserBuilder
 import de.pulselibre.ui.main.MainHeaderScrollController
 import de.pulselibre.ui.main.MainDashboardPollingController
@@ -652,28 +653,9 @@ class MainActivity : AppCompatActivity() {
         debugView(text("Garmin CIRQA · Passive Diagnose ohne Verbindungsaufbau", 13f, muted))
         status = text(getString(R.string.main_status_ready), 14f, muted)
         debugView(status)
+        val actionButtonBuilder = MainActionButtonBuilder(this, palette, ::dp)
         fun actionButton(label: String, primary: Boolean = true, icon: PlIcon? = null, action: () -> Unit) =
-            TextView(this).apply {
-                text = label
-                if (icon != null) {
-                    val d = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, icon.res)!!.mutate()
-                    androidx.core.graphics.drawable.DrawableCompat.setTint(d, if (primary) Color.WHITE else violet)
-                    val size = dp(22); d.setBounds(0, 0, size, size)
-                    setCompoundDrawablesRelative(d, null, null, null)
-                    compoundDrawablePadding = dp(8)
-                    contentDescription = icon.label
-                }
-                textSize = 15f
-                setTypeface(null, Typeface.BOLD)
-                gravity = android.view.Gravity.CENTER
-                setTextColor(if (primary) Color.WHITE else violet)
-                background = rounded(if (primary) palette.primary else palette.tinted, 14)
-                minHeight = dp(52)
-                setPadding(dp(12), dp(12), dp(12), dp(12))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { action() }
-            }
+            actionButtonBuilder.build(label, primary, icon, action)
         val historicalSyncStatus = HistorySyncStatusViewBuilder(
             context = this,
             palette = palette,
