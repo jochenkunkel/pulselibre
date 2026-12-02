@@ -25,6 +25,7 @@ import de.pulselibre.ui.device.DeviceGroupBuilder
 import de.pulselibre.ui.device.DeviceScanRowBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.BandActivityControlsView
+import de.pulselibre.ui.main.DailyHistoryFreshnessViewController
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
 import de.pulselibre.ui.main.MainActionButtonBuilder
@@ -717,20 +718,17 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }, 4)
         deviceGroups.add(syncProgress, 4)
-        // #637: how current is the band's daily history (stress/SpO2/breathing), independent of the last report.
-        val dailyFreshness = mainScreenViews.text(getString(R.string.daily_fresh_none), 13f, muted).apply {
-            setPadding(0, dp(8), 0, dp(8)) // the group tile provides the side padding
-        }
-        deviceGroups.add(dailyFreshness, 4)
-        refreshDailyFreshness = {
-            Thread {
-                val latest = DailyHistoryFreshness.latest(applicationContext)
-                runOnUiThread {
-                    if (!destroyed) dailyFreshness.text = DailyHistoryFreshness.text(Strings.of(this), latest,
-                        System.currentTimeMillis(), java.time.ZoneId.systemDefault(), resources.configuration.locales[0])
-                }
-            }.start()
-        }
+        // #637: freshness of daily history is independent of the last download report.
+        val dailyFreshnessController = DailyHistoryFreshnessViewController(
+            context = this,
+            palette = palette,
+            mutedColor = muted,
+            dp = ::dp,
+            isDestroyed = { destroyed },
+            dispatchToMain = { action -> runOnUiThread(action) },
+        )
+        deviceGroups.add(dailyFreshnessController.view, 4)
+        refreshDailyFreshness = dailyFreshnessController::refresh
         refreshDailyFreshness?.invoke()
         deviceGroups.add(historicalSyncStatus, 4)
         val bandActivityControls = BandActivityControlsView(
