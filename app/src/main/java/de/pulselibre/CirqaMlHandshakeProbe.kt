@@ -6,6 +6,7 @@ import de.pulselibre.ble.report.CirqaLegacyHandshakeReportBuilder
 import de.pulselibre.ble.report.CirqaLegacyHistoryDownloadReportBuilder
 import de.pulselibre.ble.report.CirqaLegacyHistoryDownloadReportData
 import de.pulselibre.ble.report.CirqaRealtimeSummaryBuilder
+import de.pulselibre.ble.storage.CirqaLegacyFitFileStore
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
@@ -14,8 +15,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import de.pulselibre.ble.transport.CirqaDeferredWriteQueue
-import java.io.File
-import java.io.FileOutputStream
 import java.util.UUID
 
 /**
@@ -258,7 +257,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var legacyHistoryReportCompletedFiles = 0
     private var legacyHistoryReportStoredBytes = 0
     private var legacyHistoryDirectoryEntryDiagnostics = "keine"
-    private var legacyHistoryOutputDirectory: File? = null
+    private val legacyFitFileStore = CirqaLegacyFitFileStore(context.filesDir)
     private var rawCaptureMode = false
     private var bootstrapAckMode = false
     private var configurationTestMode = false
@@ -825,7 +824,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         legacyHistoryReportCompletedFiles = 0
         legacyHistoryReportStoredBytes = 0
         legacyHistoryDirectoryEntryDiagnostics = "keine"
-        legacyHistoryOutputDirectory = null
+        legacyFitFileStore.beginSession()
         bootstrapAckSent = false
         configurationResponseQueued = false
         configurationAckReceived = false
@@ -3371,31 +3370,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     private fun persistVerifiedLegacyFit(index: Int, bytes: ByteArray): Boolean {
-        return try {
-            val parent = File(context.filesDir, "cirqa_fit_history")
-            if (!parent.exists() && !parent.mkdirs()) return false
-            val directory = legacyHistoryOutputDirectory ?: File(
-                parent, "session_${System.currentTimeMillis()}"
-            ).also {
-                if (!it.mkdir()) return false
-                legacyHistoryOutputDirectory = it
-            }
-            val target = File(directory, "fit_index_${index}.fit")
-            if (target.exists()) return false
-            val temporary = File.createTempFile("fit_${index}_", ".part", directory)
-            try {
-                FileOutputStream(temporary).use { stream ->
-                    stream.write(bytes)
-                    stream.fd.sync()
-                }
-                if (!temporary.renameTo(target)) return false
-                true
-            } finally {
-                if (temporary.exists()) temporary.delete()
-            }
-        } catch (_: Exception) {
-            false
-        }
+        return legacyFitFileStore.persist(index, bytes)
     }
 
     private fun legacyHistoryDownloadReport(reason: String): String = CirqaLegacyHistoryDownloadReportBuilder.build(
@@ -3412,7 +3387,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             downloadedIndices = legacyDownloadedIndices,
             completedFiles = legacyHistoryReportCompletedFiles,
             storedBytes = legacyHistoryReportStoredBytes,
-            privateOutputDirectoryName = legacyHistoryOutputDirectory?.name,
+            privateOutputDirectoryName = legacyFitFileStore.outputDirectoryName,
             handle = historyHandle?.toString() ?: "unbekannt",
             rxUuid = selectedRxUuid,
             txUuid = selectedTxUuid,

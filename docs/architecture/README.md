@@ -57,6 +57,7 @@ getrennten, kleinen Schritten untersucht.
 - Legacy-Handshake-Bericht: `ble.report.CirqaLegacyHandshakeReportBuilder` formatiert 5007-/5031-Status, bestätigte Bootstrap-Schritte und den begrenzten Diagnoseabschluss; Request-Freigaben, Antwortklassifikation und GATT-Trace bleiben bei `CirqaMlHandshakeProbe`.
 - Legacy-Historienbericht: `ble.report.CirqaLegacyHistoryDownloadReportBuilder` formatiert validierte Download-Zähler und die bestehenden Sicherheits-/Limit-Aussagen; Auswahl, CRC-Prüfung, Speicherung und GATT-Ablauf bleiben bei `CirqaMlHandshakeProbe`.
 - Echtzeit-Diagnosebericht: `ble.report.CirqaRealtimeSummaryBuilder` formatiert bereits erfasste Herzfrequenz-, Schritt-, Discovery- und GATT-Trace-Werte; Erfassung, Protokollablauf und Transport bleiben bei `CirqaMlHandshakeProbe`.
+- Legacy-FIT-Dateispeicherung: `ble.storage.CirqaLegacyFitFileStore` schreibt verifizierte Dateien synchron in eine private Session und verweigert Überschreiben; CRC-Prüfung und nächste GATT-Anforderung bleiben im Probe-Ablauf.
 
 ## Verbleibende Grenzen
 
