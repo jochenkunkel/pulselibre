@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.fit.FitTimestampReconstruction
+import de.pulselibre.fit.FitUnknownFieldClassifier
 import java.security.MessageDigest
 
 /**
@@ -306,42 +307,19 @@ object FitHistoricalObservations {
             return true
         }
         fun classify(global: Int, field: FieldDefinition): UnknownKey? {
-            if (field.number == 253) {
-                // A valid FIT timestamp is a uint32. In particular, compressed
-                // timestamp headers may only reconstruct this field when its
-                // definition has the expected encoding.
-                return if (field.baseType and 0x1f == 6 && field.size == 4) null
-                else UnknownKey(
-                    global, field.number, field.baseType, field.size, null,
-                    UnknownKind.INCOMPATIBLE_KNOWN_FIELD
-                )
+            val kind = FitUnknownFieldClassifier.classify(
+                globalMessageNumber = global,
+                fieldNumber = field.number,
+                baseType = field.baseType,
+                size = field.size,
+                mappedBaseType = mapping(global, field.number)?.baseType
+            ) ?: return null
+            val unknownKind = when (kind) {
+                FitUnknownFieldClassifier.Kind.INCOMPATIBLE_KNOWN_FIELD -> UnknownKind.INCOMPATIBLE_KNOWN_FIELD
+                FitUnknownFieldClassifier.Kind.UNKNOWN_STANDARD_FIELD -> UnknownKind.UNKNOWN_STANDARD_FIELD
+                FitUnknownFieldClassifier.Kind.UNKNOWN_MESSAGE -> UnknownKind.UNKNOWN_MESSAGE
             }
-            val mapped = mapping(global, field.number)
-            if (mapped != null) {
-                val size = when (mapped.baseType) { 2 -> 1; 4 -> 2; 6 -> 4; else -> -1 }
-                return if (field.baseType and 0x1f != mapped.baseType || field.size != size)
-                    UnknownKey(global, field.number, field.baseType, field.size, null,
-                        UnknownKind.INCOMPATIBLE_KNOWN_FIELD) else null
-            }
-            if (global == GLOBAL_SKIN_TEMP_OVERNIGHT) {
-                val expectedBaseType = when (field.number) {
-                    0 -> 6 // local_timestamp: uint32
-                    1, 2, 4 -> 8 // profile float32; F4 unit/sentinel semantics stay unpromoted
-                    else -> null
-                }
-                if (expectedBaseType != null) {
-                    return if (field.baseType and 0x1f != expectedBaseType || field.size != 4)
-                        UnknownKey(global, field.number, field.baseType, field.size, null,
-                            UnknownKind.INCOMPATIBLE_KNOWN_FIELD) else null
-                }
-            }
-            if (global == GLOBAL_DEVICE_INFO && field.number in setOf(1, 2, 4, 5, 10, 11, 32)) return null
-            val kind = if (global in setOf(
-                    GLOBAL_RECORD, GLOBAL_MONITORING, GLOBAL_DEVICE_INFO,
-                    GLOBAL_SKIN_TEMP_OVERNIGHT
-                ))
-                UnknownKind.UNKNOWN_STANDARD_FIELD else UnknownKind.UNKNOWN_MESSAGE
-            return UnknownKey(global, field.number, field.baseType, field.size, null, kind)
+            return UnknownKey(global, field.number, field.baseType, field.size, null, unknownKind)
         }
         var cursor = header.headerSize
         var previousFitTimestamp: Long? = null

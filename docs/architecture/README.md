@@ -31,6 +31,7 @@ getrennten, kleinen Schritten untersucht.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 - FIT-Zeitrekonstruktion: `fit.FitTimestampReconstruction` kapselt die reine Rekonstruktion komprimierter und 16-Bit-Zeitstempel sowie die FIT-Epoch-Umrechnung; Feld-/Byte-Parsing und die Zuordnung zur FIT-Nachricht bleiben im `FitHistoricalObservations`-Decoder.
+- FIT-Feldinventar: `fit.FitUnknownFieldClassifier` kapselt die wertfreie Klassifikation unbekannter oder inkompatibel typisierter Definitionen; die FIT-Byte-Erfassung und die gespeicherten Zähler bleiben im `FitHistoricalObservations`-Decoder.
 
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)
