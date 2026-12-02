@@ -148,6 +148,9 @@ class PreparedDatabaseRestore internal constructor(
 /** Versioned, checksummed archive for both local SQLite stores. The archive is not encrypted. */
 object DatabaseBackup {
     private val jsonLinesWriter = de.pulselibre.backup.BackupJsonLinesWriter()
+    private val jsonLinesValidator by lazy {
+        de.pulselibre.backup.BackupJsonLinesValidator(::validateBackupJsonLine)
+    }
     private val fitReferenceValidator by lazy {
         de.pulselibre.backup.BackupFitReferenceValidator(::parseReading, ::parseFitSource, ::parseFitProvenance)
     }
@@ -1191,43 +1194,36 @@ object DatabaseBackup {
     }
 
     private fun validateJsonLines(name: String, file: File): Long {
-        var count = 0L
-        file.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.forEach { line ->
-                require(line.isNotBlank() && line.toByteArray(Charsets.UTF_8).size <= MAX_LINE_BYTES) {
-                    "Ungültige oder zu große Zeile in $name"
-                }
-                when (name) {
-                    EVENTS_ENTRY -> require(CirqaDatabase.isValidStoredLine(line)) { "Ungültiger Ereigniseintrag im Backup" }
-                    READINGS_ENTRY -> parseReading(line)
-                    CURSORS_ENTRY -> parseCursor(line)
-                    FIT_SOURCES_ENTRY -> parseFitSource(line)
-                    FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
-                    CANONICAL_READINGS_ENTRY -> parseReading(line)
-                    CANONICAL_CURSORS_ENTRY -> parseCursor(line)
-                    CANONICAL_FIT_SOURCES_ENTRY -> parseFitSource(line)
-                    CANONICAL_FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
-                    CANONICAL_DEVICE_METADATA_ENTRY -> parseDeviceMetadata(line)
-                    RAW_DEVICE_METADATA_ENTRY -> parseRawDeviceMetadata(line)
-                    CANONICAL_UNMAPPED_FIT_FIELDS_ENTRY -> parseUnmappedFitField(line)
-                    CANONICAL_FIT_GENERATIONS_ENTRY -> parseFitGeneration(line)
-                    CANONICAL_FIT_GENERATION_OBSERVATIONS_ENTRY -> parseFitGenerationObservation(line)
-                    CANONICAL_FIT_GENERATION_FIELDS_ENTRY -> parseFitGenerationField(line)
-                    CANONICAL_ACTIVE_FIT_GENERATIONS_ENTRY -> parseActiveFitGeneration(line)
-                    CANONICAL_FIT_REVIEW_CANDIDATES_ENTRY,
-                    LEGACY_FIT_REVIEW_CANDIDATES_ENTRY -> parseFitReviewCandidate(line)
-                    LIVE_DEVICE_METADATA_ENTRY -> parseLiveDeviceMetadata(line)
-                    IMPORT_RUNS_ENTRY, IMPORT_ERRORS_ENTRY, OBSERVATION_STATUS_EVENTS_ENTRY -> JSONObject(line)
-                    AppSettingsBackup.ENTRY -> AppSettingsBackup.parse(line)
-                    de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
-                    RollupBackup.ENTRY -> RollupBackup.parse(line)
-                    DownloadedFileArchive.BACKUP_ENTRY -> DownloadedFileArchive.parse(line)
-                }
-                count++
-                require(count <= MAX_RECORDS) { "Zu viele Einträge in $name" }
-            }
+        return jsonLinesValidator.validate(name, file)
+    }
+
+    private fun validateBackupJsonLine(name: String, line: String) {
+        when (name) {
+            EVENTS_ENTRY -> require(CirqaDatabase.isValidStoredLine(line)) { "Ungültiger Ereigniseintrag im Backup" }
+            READINGS_ENTRY -> parseReading(line)
+            CURSORS_ENTRY -> parseCursor(line)
+            FIT_SOURCES_ENTRY -> parseFitSource(line)
+            FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
+            CANONICAL_READINGS_ENTRY -> parseReading(line)
+            CANONICAL_CURSORS_ENTRY -> parseCursor(line)
+            CANONICAL_FIT_SOURCES_ENTRY -> parseFitSource(line)
+            CANONICAL_FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
+            CANONICAL_DEVICE_METADATA_ENTRY -> parseDeviceMetadata(line)
+            RAW_DEVICE_METADATA_ENTRY -> parseRawDeviceMetadata(line)
+            CANONICAL_UNMAPPED_FIT_FIELDS_ENTRY -> parseUnmappedFitField(line)
+            CANONICAL_FIT_GENERATIONS_ENTRY -> parseFitGeneration(line)
+            CANONICAL_FIT_GENERATION_OBSERVATIONS_ENTRY -> parseFitGenerationObservation(line)
+            CANONICAL_FIT_GENERATION_FIELDS_ENTRY -> parseFitGenerationField(line)
+            CANONICAL_ACTIVE_FIT_GENERATIONS_ENTRY -> parseActiveFitGeneration(line)
+            CANONICAL_FIT_REVIEW_CANDIDATES_ENTRY,
+            LEGACY_FIT_REVIEW_CANDIDATES_ENTRY -> parseFitReviewCandidate(line)
+            LIVE_DEVICE_METADATA_ENTRY -> parseLiveDeviceMetadata(line)
+            IMPORT_RUNS_ENTRY, IMPORT_ERRORS_ENTRY, OBSERVATION_STATUS_EVENTS_ENTRY -> JSONObject(line)
+            AppSettingsBackup.ENTRY -> AppSettingsBackup.parse(line)
+            de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
+            RollupBackup.ENTRY -> RollupBackup.parse(line)
+            DownloadedFileArchive.BACKUP_ENTRY -> DownloadedFileArchive.parse(line)
         }
-        return count
     }
 
     /** Validate source/reading foreign-key relationships before restore confirmation. */
