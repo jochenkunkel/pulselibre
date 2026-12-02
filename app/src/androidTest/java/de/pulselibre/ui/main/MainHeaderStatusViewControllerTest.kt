@@ -3,7 +3,6 @@ package de.pulselibre.ui.main
 import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import de.pulselibre.CirqaLinkStatus
 import de.pulselibre.DialogTestSupport
 import de.pulselibre.MainActivity
@@ -16,7 +15,6 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MainHeaderStatusViewControllerTest {
     @Test fun zonesOpenTheirExistingDetailsAndForwardSettingsAction() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         var settingsRequested = false
         var statusTitle = ""
         var batteryTitle = ""
