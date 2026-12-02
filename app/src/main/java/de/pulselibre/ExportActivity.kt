@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.ui.main.MainNavigationView
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
@@ -533,7 +534,7 @@ class ExportActivity : AppCompatActivity() {
         // Screen readers hear each step as it changes.
         androidx.core.view.ViewCompat.setAccessibilityLiveRegion(databaseFeedback, androidx.core.view.ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
         updateLabels()
-        screen.addView(MainNavigationView(this, 4))
+        screen.addView(MainNavigationView(this, MainActivity::class.java, 4))
         setContentView(screen)
     }
 

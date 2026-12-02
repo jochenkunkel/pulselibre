@@ -1,5 +1,6 @@
-package de.pulselibre
+package de.pulselibre.ui.main
 
+import de.pulselibre.*
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -12,8 +13,9 @@ import androidx.appcompat.app.AppCompatActivity
 /** Shared tab strip. Reorders existing screens in the task so their forms and scroll state survive. */
 internal class MainNavigationView(
     private val activity: AppCompatActivity,
+    private val mainActivityClass: Class<out AppCompatActivity>,
     initialTab: Int = 0,
-    private val showMainTab: (Int) -> Unit = {}
+    private val showMainTab: ((Int) -> Unit)? = null,
 ) : LinearLayout(activity) {
     private val palette = AppPalette.of(activity)
     /** Stable German ids: used for view tags and tests, never shown. */
@@ -86,14 +88,14 @@ internal class MainNavigationView(
 
     private fun navigate(index: Int) {
         if (index == selectedTab) return
-        if ((index < 3 || index == ANALYSEN || index == ACTIVITIES) && activity is MainActivity) {
-            showMainTab(index)
+        if ((index < 3 || index == ANALYSEN || index == ACTIVITIES) && showMainTab != null) {
+            showMainTab.invoke(index)
             return
         }
         val destination = when (index) {
             3 -> CirqaTestLaboratoryActivity::class.java
             4 -> ExportActivity::class.java
-            else -> MainActivity::class.java
+            else -> mainActivityClass
         }
         activity.startActivity(Intent(activity, destination).apply {
             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)

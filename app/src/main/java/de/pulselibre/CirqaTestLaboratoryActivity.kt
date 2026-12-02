@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.ui.main.MainNavigationView
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -408,7 +409,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
             fitsSystemWindows = true
             setBackgroundColor(palette.background)
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(MainNavigationView(this@CirqaTestLaboratoryActivity, 3))
+            addView(MainNavigationView(this@CirqaTestLaboratoryActivity, MainActivity::class.java, 3))
         })
     }
 

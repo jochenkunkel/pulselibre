@@ -1,5 +1,6 @@
-package de.pulselibre
+package de.pulselibre.ui.main
 
+import de.pulselibre.TabAwareVisibility
 import android.content.SharedPreferences
 import android.view.View
 import android.widget.LinearLayout
