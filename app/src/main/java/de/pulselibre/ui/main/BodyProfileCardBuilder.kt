@@ -71,8 +71,7 @@ internal class BodyProfileCardBuilder(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val largeText = context.resources.configuration.fontScale >= 1.3f
-        if (!largeText) bodyHeader.addView(ImageView(context).apply {
+        if (!compactProfile) bodyHeader.addView(ImageView(context).apply {
             setImageDrawable(PlIcon.drawable(context, PlIcon.PROFILE, 22, Color.WHITE))
             scaleType = ImageView.ScaleType.CENTER
             background = android.graphics.drawable.GradientDrawable().apply {
