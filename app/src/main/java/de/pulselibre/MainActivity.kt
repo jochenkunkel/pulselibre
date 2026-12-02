@@ -20,6 +20,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import de.pulselibre.ble.scan.CirqaPassiveScanController
 import de.pulselibre.ui.device.CirqaRecorderControlsView
+import de.pulselibre.ui.device.CirqaConnectionCardTextBuilder
 import de.pulselibre.ui.device.DeviceGroupBuilder
 import de.pulselibre.ui.device.DeviceScanRowBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
@@ -1524,15 +1525,12 @@ class MainActivity : AppCompatActivity() {
         )
         cirqaLink = link
         cirqaConnectionHistory.observe(System.currentTimeMillis(), state)
-        val message = buildString {
-            appendLine("CIRQA Smart Band")
-            if (cirqaBondAddress != null) {
-                appendLine(getString(R.string.main_card_bonded))
-                if (cirqaScanMatch) appendLine(getString(R.string.main_card_scan_match))
-            }
-            appendLine(cirqaGattState)
-            append(link.label)
-        }
+        val message = CirqaConnectionCardTextBuilder(this).build(
+            bonded = cirqaBondAddress != null,
+            scanMatch = cirqaScanMatch,
+            gattState = cirqaGattState,
+            linkStatus = link.label
+        )
         if (cirqaCard.text.toString() != message) cirqaCard.text = message
         return state
     }
