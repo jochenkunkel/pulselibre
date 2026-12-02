@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.database.FitLiveMetadataBackfill
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -178,42 +179,7 @@ class CirqaDatabase(private val contextRef: Context) :
      * Only fields that are actually stored are imported; nothing is derived or invented. The
      * original observation time and FIT provenance are preserved so the UI can mark them stale.
      */
-    private fun backfillLiveFromFit(db: SQLiteDatabase) {
-        // Legacy fixtures and damaged databases may predate this table; nothing can be backfilled
-        // then, and an upgrade must stay safe and idempotent.
-        val hasFitMetadata = db.rawQuery(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fit_device_metadata' LIMIT 1",
-            null
-        ).use { it.moveToFirst() }
-        if (!hasFitMetadata) return
-        val insert = db.compileStatement(
-            """INSERT OR IGNORE INTO live_device_metadata
-               (field_key, value_text, unit, source, observed_at_ms, stored_at_ms)
-               VALUES (?, ?, ?, ?, ?, ?)"""
-        )
-        db.rawQuery(
-            """SELECT observed_at_ms, software_version, battery_level_percent, battery_status_code
-               FROM fit_device_metadata WHERE observed_at_ms IS NOT NULL ORDER BY observed_at_ms""", null
-        ).use { rows ->
-            while (rows.moveToNext()) {
-                val at = rows.getLong(0)
-                fun add(field: String, value: String?, unit: String?) {
-                    if (value.isNullOrBlank()) return
-                    insert.clearBindings()
-                    insert.bindString(1, field)
-                    insert.bindString(2, value.take(256))
-                    if (unit == null) insert.bindNull(3) else insert.bindString(3, unit)
-                    insert.bindString(4, DeviceMetadataSources.FIT_DEVICE_INFO)
-                    insert.bindLong(5, at)
-                    insert.bindLong(6, at)
-                    insert.executeInsert()
-                }
-                add(DeviceMetadataFields.SOFTWARE_VERSION, if (rows.isNull(1)) null else rows.getString(1), null)
-                add(DeviceMetadataFields.BATTERY_LEVEL, if (rows.isNull(2)) null else rows.getString(2), "%")
-                add(DeviceMetadataFields.BATTERY_STATUS, if (rows.isNull(3)) null else rows.getString(3), null)
-            }
-        }
-    }
+    private fun backfillLiveFromFit(db: SQLiteDatabase) = FitLiveMetadataBackfill.apply(db)
 
     /**
      * Latest observed device values (#142/#159). Additive key/value table: a band may offer
