@@ -2,6 +2,7 @@ package de.pulselibre
 
 import de.pulselibre.fit.FitTimestampReconstruction
 import de.pulselibre.fit.FitUnknownFieldClassifier
+import de.pulselibre.fit.FitProfileFieldRegistry
 import java.security.MessageDigest
 
 /**
@@ -76,47 +77,14 @@ object FitHistoricalObservations {
         SLEEP_DISRUPTION_OVERNIGHT_SEVERITY("profile_code"),
     }
 
-    /** #150: plain numeric Garmin profile 21.222.0 fields: message, field, profile name, base type, scale, unit, metric. */
-    private data class ProfileScalar(
-        val global: Int, val field: Int, val name: String, val baseType: Int, val scale: Double, val metric: Metric
-    )
-
-    private val PROFILE_SCALARS = listOf(
-        ProfileScalar(371, 0, "hrv_value", 0x84, 128.0, Metric.HRV),
-        ProfileScalar(370, 0, "hrv_weekly_average", 0x84, 128.0, Metric.HRV_WEEKLY_AVERAGE),
-        ProfileScalar(370, 1, "hrv_last_night_average", 0x84, 128.0, Metric.HRV_LAST_NIGHT_AVERAGE),
-        ProfileScalar(370, 2, "hrv_last_night_5_min_high", 0x84, 128.0, Metric.HRV_LAST_NIGHT_5_MIN_HIGH),
-        ProfileScalar(211, 0, "resting_heart_rate", 0x02, 1.0, Metric.RESTING_HEART_RATE),
-        ProfileScalar(211, 1, "current_day_resting_heart_rate", 0x02, 1.0, Metric.CURRENT_DAY_RESTING_HEART_RATE),
-        ProfileScalar(55, 19, "active_calories", 0x84, 1.0, Metric.ACTIVE_CALORIES),
-        ProfileScalar(55, 4, "active_time", 0x86, 1000.0, Metric.ACTIVE_TIME),
-        ProfileScalar(55, 33, "moderate_activity_minutes", 0x84, 1.0, Metric.MODERATE_ACTIVITY_MINUTES),
-        ProfileScalar(55, 34, "vigorous_activity_minutes", 0x84, 1.0, Metric.VIGOROUS_ACTIVITY_MINUTES),
-        ProfileScalar(18, 16, "session_avg_heart_rate", 0x02, 1.0, Metric.ACTIVITY_AVG_HEART_RATE),
-        ProfileScalar(18, 17, "session_max_heart_rate", 0x02, 1.0, Metric.ACTIVITY_MAX_HEART_RATE),
-        ProfileScalar(18, 11, "session_total_calories", 0x84, 1.0, Metric.ACTIVITY_CALORIES),
-        ProfileScalar(18, 7, "session_total_elapsed_time", 0x86, 1000.0, Metric.ACTIVITY_DURATION),
-        ProfileScalar(18, 5, "session_sport", 0x00, 1.0, Metric.ACTIVITY_SPORT),
-        ProfileScalar(18, 6, "session_sub_sport", 0x00, 1.0, Metric.ACTIVITY_SUB_SPORT),
-        ProfileScalar(470, 0, "sleep_disruption_severity", 0x00, 1.0, Metric.SLEEP_DISRUPTION_SEVERITY),
-        ProfileScalar(471, 0, "sleep_disruption_overnight_severity", 0x00, 1.0, Metric.SLEEP_DISRUPTION_OVERNIGHT_SEVERITY)
-    )
-    private val PROFILE_SCALAR_METRICS = PROFILE_SCALARS.associate { it.name to it.metric }
-
-    private val ZERO_IS_STATUS = setOf(
-        Metric.HRV, Metric.HRV_WEEKLY_AVERAGE, Metric.HRV_LAST_NIGHT_AVERAGE, Metric.HRV_LAST_NIGHT_5_MIN_HIGH,
-        Metric.RESTING_HEART_RATE, Metric.CURRENT_DAY_RESTING_HEART_RATE,
-        Metric.ACTIVITY_AVG_HEART_RATE, Metric.ACTIVITY_MAX_HEART_RATE
-    )
-
     /** Stored (lowercase) metric keys of the #150 profile scalars; restore/validation must accept them. */
-    val PROFILE_SCALAR_METRIC_KEYS: Set<String> get() = PROFILE_SCALAR_CANDIDATES.values.toSet()
+    val PROFILE_SCALAR_METRIC_KEYS: Set<String> get() = FitProfileFieldRegistry.metricKeys
 
     /** Review-candidate name -> stored metric key for the #150 profile scalars. */
-    val PROFILE_SCALAR_CANDIDATES: Map<String, String> get() = PROFILE_SCALARS.associate { it.name to it.metric.name.lowercase() }
+    val PROFILE_SCALAR_CANDIDATES: Map<String, String> get() = FitProfileFieldRegistry.candidates
 
     /** Metric for a #150 profile-scalar review candidate name, or null. Shared with the SQLite committer. */
-    fun profileScalarMetric(profileFieldName: String): Metric? = PROFILE_SCALAR_METRICS[profileFieldName]
+    fun profileScalarMetric(profileFieldName: String): Metric? = FitProfileFieldRegistry.profileScalarMetric(profileFieldName)
 
     enum class Quality { PROFILE_VALID, MISSING_TIMESTAMP, OUTSIDE_DISPLAY_RANGE }
     enum class TimestampOrigin { DIRECT, RECONSTRUCTED_TS16, RECONSTRUCTED_COMPRESSED, UNKNOWN }
@@ -312,7 +280,7 @@ object FitHistoricalObservations {
                 fieldNumber = field.number,
                 baseType = field.baseType,
                 size = field.size,
-                mappedBaseType = mapping(global, field.number)?.baseType
+                mappedBaseType = FitProfileFieldRegistry.mapping(global, field.number)?.baseType
             ) ?: return null
             val unknownKind = when (kind) {
                 FitUnknownFieldClassifier.Kind.INCOMPATIBLE_KNOWN_FIELD -> UnknownKind.INCOMPATIBLE_KNOWN_FIELD
@@ -695,7 +663,7 @@ object FitHistoricalObservations {
 
             // #150: plain numeric profile fields (HRV, resting heart rate, activity counters). Wrong base type ->
             // unsupported; FIT invalid value -> sentinel; never guessed. Raw bytes stay in decodedFields.
-            for (spec in PROFILE_SCALARS) {
+            for (spec in FitProfileFieldRegistry.scalars) {
                 if (definition.globalNumber != spec.global) continue
                 val field = definition.fields.firstOrNull { it.number == spec.field } ?: continue
                 val offset = fieldBytes[field] ?: continue
@@ -855,7 +823,7 @@ object FitHistoricalObservations {
             if (definition.globalNumber == GLOBAL_RECORD || definition.globalNumber == GLOBAL_MONITORING) {
                 recordOrdinal++
                 for ((field, offset) in fieldBytes) {
-                    val mapped = mapping(definition.globalNumber, field.number) ?: continue
+                    val mapped = FitProfileFieldRegistry.mapping(definition.globalNumber, field.number) ?: continue
                     val raw = readSupportedUnsigned(file, offset, field, definition.bigEndian, mapped.baseType)
                     if (raw == null) {
                         unsupportedFields++
@@ -919,7 +887,7 @@ object FitHistoricalObservations {
                 "monitoring_activity_type" -> Metric.MONITORING_ACTIVITY_TYPE
                 MonitoringActivityIntensity.ACTIVITY_TYPE -> Metric.MONITORING_CURRENT_ACTIVITY_TYPE
                 MonitoringActivityIntensity.INTENSITY -> Metric.MONITORING_INTENSITY_CODE
-                else -> PROFILE_SCALAR_METRICS[candidate.profileFieldName]
+                else -> FitProfileFieldRegistry.profileScalarMetric(candidate.profileFieldName)
             } ?: return@mapNotNull null
             // Monitoring field 3 "cycles" has profile scale 2 (the steps/strokes subfields
             // are not applied here: no step count is derived from cycles).
@@ -934,8 +902,8 @@ object FitHistoricalObservations {
                 (metric == Metric.SPO2 && value !in 1.0..100.0) ||
                 (metric == Metric.MONITORING_ACTIVITY_TYPE && value >= 255.0) ||
                 // #150: 0 is not a heart-rate variability or resting heart rate; counters stay >= 0.
-                (metric in ZERO_IS_STATUS && value <= 0.0) ||
-                (metric in PROFILE_SCALAR_METRICS.values && value < 0.0)) return@mapNotNull null
+                (metric in FitProfileFieldRegistry.zeroIsStatus && value <= 0.0) ||
+                (metric in FitProfileFieldRegistry.scalarMetrics.values && value < 0.0)) return@mapNotNull null
             val quality = if (candidate.timestampEpochMillis == null)
                 Quality.MISSING_TIMESTAMP else Quality.PROFILE_VALID
             val semanticKey = "${metric.name}:${candidate.timestampEpochMillis ?: "missing"}:${value.toBits()}"
@@ -980,32 +948,6 @@ object FitHistoricalObservations {
      * otherwise grow this map far beyond the observation limits.
      */
     private const val MAX_UNKNOWN_FIELD_SIGNATURES = 4_096
-
-    private data class Mapping(
-        val metric: Metric,
-        val baseType: Int,
-        val divisor: Double = 1.0,
-        val multiplier: Double = 1.0
-    ) {
-        fun scale(raw: Long): Double = raw.toDouble() * multiplier / divisor
-    }
-
-    private fun mapping(global: Int, field: Int): Mapping? = when (global) {
-        GLOBAL_RECORD -> when (field) {
-            3 -> Mapping(Metric.HEART_RATE, baseType = 2) // uint8, bpm
-            4 -> Mapping(Metric.CADENCE, baseType = 2) // uint8, rpm; not step cadence
-            5 -> Mapping(Metric.DISTANCE, baseType = 6, divisor = 100.0) // uint32, m
-            6 -> Mapping(Metric.SPEED, baseType = 4, divisor = 1_000.0) // uint16, m/s
-            7 -> Mapping(Metric.POWER, baseType = 4) // uint16, W
-            73 -> Mapping(Metric.SPEED, baseType = 6, divisor = 1_000.0) // enhanced_speed
-            else -> null
-        }
-        GLOBAL_MONITORING -> when (field) {
-            27 -> Mapping(Metric.HEART_RATE, baseType = 2) // uint8, bpm
-            else -> null
-        }
-        else -> null
-    }
 
     /**
      * Monitoring messages may carry `timestamp_16` (field 26, uint16) instead of a full timestamp. The FIT profile
