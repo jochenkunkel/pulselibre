@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.fit.FitDataMessageReader
 import de.pulselibre.fit.FitDefinitionMessageReader
 import de.pulselibre.fit.FitFieldValueReader
 import de.pulselibre.fit.FitProfileFieldRegistry
@@ -320,27 +321,20 @@ object FitHistoricalObservations {
                 }
                 continue
             }
-            if (!compressed && headerByte and 0x30 != 0) return null
-
-            val localType = if (compressed) (headerByte ushr 5) and 0x03
-                else headerByte and 0x0f
-            val definition = definitions[localType] ?: return null
-            val fieldBytes = LinkedHashMap<FieldDefinition, Int>()
+            val parsed = FitDataMessageReader.read(file, recordHeaderOffset, dataEnd, definitions) ?: return null
+            cursor = parsed.nextCursor
+            val localType = parsed.localType
+            val definition = parsed.definition
+            val fieldBytes = parsed.fieldOffsets
             for (field in definition.fields) {
-                if (!requireBytes(field.size)) return null
-                fieldBytes[field] = cursor
                 val key = classify(definition.globalNumber, field)
                 if (key != null && !track(key, definition = false)) return null
-                cursor += field.size
             }
-            val developerFieldBytes = LinkedHashMap<DeveloperFieldDefinition, Int>()
+            val developerFieldBytes = parsed.developerFieldOffsets
             for (field in definition.developerFields) {
-                if (!requireBytes(field.size)) return null
-                developerFieldBytes[field] = cursor
                 val key = UnknownKey(definition.globalNumber, field.number, null, field.size,
                     field.index, UnknownKind.DEVELOPER_FIELD)
                 if (!track(key, definition = false)) return null
-                cursor += field.size
             }
 
             val compressedTimestamp = if (compressed) {
