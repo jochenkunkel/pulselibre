@@ -15,6 +15,7 @@ getrennten, kleinen Schritten untersucht.
 - Dashboard- und Verlauf-Refresh: `ui.main.MainDashboardPollingController` (1-s-Ereignisabfrage, begrenzte UI-Aktualisierung)
 - Körperprofilkarte: `ui.main.BodyProfileCardBuilder` baut die Ansicht und liefert Refresh-/Dialogaktionen an die Activity zurück.
 - Passiver BLE-Scan: `ble.scan.CirqaPassiveScanController` besitzt den begrenzten Scan-Lifecycle samt Timeout und Fehlerbereinigung; Berechtigungsprüfung, Scan-Ergebnisdarstellung und CIRQA-Statuskarte bleiben in `MainActivity`.
+- Aufzeichnungssteuerung: `ui.device.CirqaRecorderControlsView` rendert laufenden/angeforderten Zustand und delegiert Start-/Stopp-Aktionen an `MainActivity`, die Bestätigung, Berechtigungen und Foreground-Service-Aufrufe besitzt.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 
