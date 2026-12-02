@@ -57,4 +57,8 @@ internal class MainHeaderStatusViewController(
             view.context.getString(R.string.wear_zone_settings_cd),
         )
     }
+
+    fun setCompact(compact: Boolean) {
+        view.compact = compact
+    }
 }

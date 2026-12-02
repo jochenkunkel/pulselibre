@@ -31,6 +31,8 @@ class MainHeaderStatusViewControllerTest {
                     resolveWearState = { online, _, _ -> if (online) WearState.WORN else WearState.OFFLINE },
                     onSettingsRequested = { settingsRequested = true },
                 )
+                controller.setCompact(true)
+                assertTrue(controller.view.compact)
                 (activity.findViewById<ViewGroup>(android.R.id.content)).addView(controller.view)
                 controller.render(
                     CirqaLinkStatus.Result(CirqaLinkStatus.Kind.UNAVAILABLE, false, ""),

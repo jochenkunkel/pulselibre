@@ -317,7 +317,7 @@ class MainActivity : AppCompatActivity() {
      */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        headerStatusController?.view?.compact = newConfig.screenWidthDp < 420
+        headerStatusController?.setCompact(newConfig.screenWidthDp < 420)
         if ((newConfig.screenWidthDp < 340) != builtNarrow) recreate()
     }
 
@@ -398,7 +398,7 @@ class MainActivity : AppCompatActivity() {
                     onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
                 )
             }
-        ).apply { view.compact = resources.configuration.screenWidthDp < 420 }
+        ).apply { setCompact(resources.configuration.screenWidthDp < 420) }
         headerStatusController = statusController
         val statusButton = statusController.view
         var wearInputsAt = 0L
