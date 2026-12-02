@@ -253,33 +253,6 @@ class ExportActivity : AppCompatActivity() {
             .setNegativeButton(R.string.action_cancel, null).show()
     }
 
-    private fun positionTrackHealth(session: de.pulselibre.positiontracking.PositionSession): Map<String, List<Pair<Long, Double>>> = try {
-        CirqaDatabase(this).use { db ->
-            val unified = UnifiedMeasurements(db.writableDatabase)
-            unified.refresh()
-            val from = session.startMs - 60_000L
-            val to = (session.endMs ?: System.currentTimeMillis()) + 60_000L
-            val metrics = setOf("bpm", "heart_rate", "spo2_percent", "spo2")
-            val rows = (unified.seriesRows(metrics, from, to) + try {
-                val out = ArrayList<Triple<String, Long, Double>>()
-                db.readableDatabase.rawQuery(
-                    "SELECT metric, measured_at_ms, value FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms >= ? AND measured_at_ms < ?",
-                    arrayOf(from.toString(), to.toString())
-                ).use { cursor ->
-                    while (cursor.moveToNext()) out.add(Triple(cursor.getString(0), cursor.getLong(1), cursor.getDouble(2)))
-                }
-                out
-            } catch (_: Exception) { emptyList() })
-                .distinctBy { Triple(if (it.first.startsWith("spo2")) "s" else "h", it.second, it.third) }
-            mapOf(
-                "heartRateBpm" to rows.filter { it.first == "bpm" || it.first == "heart_rate" }
-                    .filter { it.third in 1.0..240.0 }.map { it.second to it.third },
-                "spo2Percent" to rows.filter { it.first == "spo2_percent" || it.first == "spo2" }
-                    .filter { it.third in 50.0..100.0 }.map { it.second to it.third }
-            ).mapValues { (_, values) -> values.sortedBy { it.first } }.filterValues { it.isNotEmpty() }
-        }
-    } catch (_: Exception) { emptyMap() }
-
     private fun writePositionTrack(uri: android.net.Uri) {
         val id = selectedTrackId ?: return
         executor.execute {
@@ -287,7 +260,8 @@ class ExportActivity : AppCompatActivity() {
                 val (session, points) = de.pulselibre.positiontracking.PositionTrackStore(this).use { store ->
                     store.sessions().first { it.id == id } to store.points(id)
                 }
-                val json = de.pulselibre.positiontracking.PositionGeoJson.export(session, points, positionTrackHealth(session))
+                val health = de.pulselibre.positiontracking.PositionTrackHealthReader(this).read(session)
+                val json = de.pulselibre.positiontracking.PositionGeoJson.export(session, points, health)
                 contentResolver.openOutputStream(uri, "wt")?.use {
                     it.write(json.toByteArray(Charsets.UTF_8))
                 } != null
