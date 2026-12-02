@@ -34,6 +34,11 @@ class FitFieldValueReaderTest {
         assertEquals(-2L, FitFieldValueReader.readCandidateValue(
             byteArrayOf(0xfe.toByte(), 0xff.toByte()), 0, 0x83, 2, false, 3
         ))
+        assertEquals(-2, FitFieldValueReader.readSupportedSigned16(
+            byteArrayOf(0xfe.toByte(), 0xff.toByte()), 0, 0x83, 2, false
+        ))
+        assertNull(FitFieldValueReader.readSupportedSigned16(byteArrayOf(1, 0), 0, 4, 2, false))
+        assertNull(FitFieldValueReader.readSupportedSigned16(byteArrayOf(1, 0), 0, 3, 1, false))
         assertNull(FitFieldValueReader.readCandidateValue(byteArrayOf(0, 0), 0, 4, 2, false, 3))
     }
 
