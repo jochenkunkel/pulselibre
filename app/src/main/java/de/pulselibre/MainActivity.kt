@@ -390,6 +390,8 @@ class MainActivity : AppCompatActivity() {
                     onSaved = {
                         applyConnectionMode(activityInForeground)
                         refreshBodyCardRef?.invoke()
+                        // Profile deletion also removes the custom avatar; refresh without restarting.
+                        bodyBatteryAvatar?.avatar?.reloadAvatar()
                         mainDashboardPollingController.resetDashboardRefreshWindow()
                     },
                     onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
