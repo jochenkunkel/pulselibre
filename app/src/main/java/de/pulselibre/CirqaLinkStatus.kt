@@ -25,7 +25,7 @@ internal object CirqaLinkStatus {
         val age = lastReadingMs?.takeIf { it in 0..nowMs }?.let { nowMs - it }
         val fresh = recorderRunning && age != null && age <= FRESH_READING_MS
         return when {
-            fresh -> Result(Kind.ONLINE_RECEIVING, true, strings.get(R.string.link_receiving, ageText(strings, age!!)))
+            fresh -> Result(Kind.ONLINE_RECEIVING, true, strings.get(R.string.link_receiving, ageText(strings, age)))
             gatt == State.CONNECTED -> Result(Kind.ONLINE_WAITING, true,
                 strings.get(if (recorderRunning) R.string.link_waiting else R.string.link_gatt_recorder_off))
             recorderRunning -> Result(Kind.RECONNECTING, false,

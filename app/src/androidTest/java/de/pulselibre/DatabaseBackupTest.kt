@@ -890,7 +890,7 @@ class DatabaseBackupTest {
             DatabaseBackup.write(context, archive)
             val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive.toByteArray()))
             plan.use {
-                assertEquals(14, it.version)
+                assertEquals(BACKUP_VERSION, it.version)
                 assertEquals(2L, it.liveDeviceMetadata)
                 // Restore into a fresh store to prove the entry is actually replayed.
                 val freshRoot = Files.createTempDirectory(base.cacheDir.toPath(), "backup-v8-restore-").toFile()
@@ -1155,7 +1155,7 @@ class DatabaseBackupTest {
             }
             val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
             val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup))
-            assertEquals(14, plan.version)
+            assertEquals(BACKUP_VERSION, plan.version)
             DatabaseBackup.reset(context)
             plan.use { DatabaseBackup.restore(context, it) }
             CirqaDatabase(context).use { store ->

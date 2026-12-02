@@ -50,8 +50,9 @@ class RelationshipHypothesesTest {
         val h = RelationshipHypotheses.evaluate(steps, rest).first()
         assertEquals(1, h.primaryLag)
         assertEquals(Verdict.EXPLORATORY_ASSOCIATION, h.verdict)
-        assertNotNull(h.lagZero); assertEquals(0, h.lagZero!!.lagDays)
-        assertTrue("lag 0 must not carry the effect", kotlin.math.abs(h.lagZero!!.rho!!) < 0.3)
+        val lagZero = requireNotNull(h.lagZero)
+        assertEquals(0, lagZero.lagDays)
+        assertTrue("lag 0 must not carry the effect", kotlin.math.abs(requireNotNull(lagZero.rho)) < 0.3)
         // One computed test: the adjusted p equals the raw p.
         assertEquals(h.primary!!.pValue!!, h.adjustedP!!, 1e-12)
     }
