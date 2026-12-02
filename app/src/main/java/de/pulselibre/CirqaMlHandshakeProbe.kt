@@ -4,6 +4,7 @@ import de.pulselibre.ble.sync.CirqaSyncWriteObserver
 import de.pulselibre.ble.sync.CirqaSyncWriteTag
 import de.pulselibre.ble.report.CirqaLegacyHistoryDownloadReportBuilder
 import de.pulselibre.ble.report.CirqaLegacyHistoryDownloadReportData
+import de.pulselibre.ble.report.CirqaRealtimeSummaryBuilder
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
@@ -3475,17 +3476,26 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         else
             "Keine Dateiübertragung, kein SetFlags, kein CLOSE_ALL, keine Rohframes oder Geräteadressen im Standardbericht.")
 
-    private fun realtimeSummary(reason: String): String =
-        "CIRQA Echtzeit-Test: $reason. " +
-        "Puls: ${heartRate?.bpm?.toString() ?: "nicht empfangen"}; " +
-        "Ruhepuls: ${heartRate?.restingBpm?.toString() ?: "unbekannt"}; " +
-        "Schritte: ${steps?.count?.toString() ?: "nicht empfangen"}; " +
-        "Ziel: ${steps?.goal?.toString() ?: "unbekannt"}; " +
-        "gültige Messpakete: $realtimeFrames; " +
-        (if (exploratoryMode) "Modus: ${if (mousePodsMode) "MousePods Start 0x01" else "Nur Registrierung"}; Start gesendet: $motionStartIssued; Service-16-Pakete: $motionPackets; Discovery: ${GarminServiceDiscovery.describe(exploratoryAccepted, rejectedServices, exploratoryFrames)}; " else if (expandedMode) "Weitere Werte: ${extraReadings.values.joinToString()}; abgelehnte Dienste: ${rejectedServices.joinToString()}; " else "") +
-        "Phase: $phase. Keine Daten gespeichert.\n" +
-        "GATT-Merkmale: RX=$selectedRxUuid; TX=$selectedTxUuid; TX-Properties=$selectedTxProperties; MTU nicht aktiv ausgehandelt.\n" +
-        txTrace.summary()
+    private fun realtimeSummary(reason: String): String = CirqaRealtimeSummaryBuilder.build(
+        reason = reason,
+        heartRate = heartRate,
+        steps = steps,
+        realtimeFrames = realtimeFrames,
+        exploratoryMode = exploratoryMode,
+        mousePodsMode = mousePodsMode,
+        motionStartIssued = motionStartIssued,
+        motionPackets = motionPackets,
+        exploratoryAccepted = exploratoryAccepted,
+        rejectedServices = rejectedServices,
+        exploratoryFrames = exploratoryFrames,
+        expandedMode = expandedMode,
+        extraReadings = extraReadings.values,
+        phase = phase,
+        rxUuid = selectedRxUuid,
+        txUuid = selectedTxUuid,
+        txProperties = selectedTxProperties,
+        writeTrace = txTrace.summary(),
+    )
 
     /** Redacted integrity summary of the received MLR transfer. */
     private fun mlrValidation(): CirqaSyncFileCompletion.Result {
