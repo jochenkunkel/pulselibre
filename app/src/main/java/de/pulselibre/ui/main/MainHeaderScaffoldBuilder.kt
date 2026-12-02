@@ -53,7 +53,6 @@ internal class MainHeaderScaffoldBuilder(
         }
         val brand = HeaderBrandView(context, logo)
         brandRow.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        backdrop.addView(brandRow)
         return MainHeaderScaffold(backdrop, brandRow, logo, titleSpace, brand)
     }
 }

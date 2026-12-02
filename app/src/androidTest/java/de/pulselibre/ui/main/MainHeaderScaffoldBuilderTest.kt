@@ -8,6 +8,7 @@ import de.pulselibre.AppPalette
 import de.pulselibre.HeaderBrandView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,9 +27,10 @@ class MainHeaderScaffoldBuilderTest {
             assertEquals(LinearLayout.VERTICAL, scaffold.backdrop.orientation)
             assertEquals(dp(136), scaffold.backdrop.minimumHeight)
             assertEquals(dp(14), scaffold.backdrop.paddingLeft)
-            assertEquals(2, scaffold.backdrop.childCount)
+            assertEquals(1, scaffold.backdrop.childCount)
             assertEquals(dp(52), scaffold.backdrop.getChildAt(0).layoutParams.height)
             assertEquals(LinearLayout.HORIZONTAL, scaffold.brandRow.orientation)
+            assertNull(scaffold.brandRow.parent)
             assertFalse(scaffold.logo.isClickable)
             assertFalse(scaffold.logo.isFocusable)
             val brand = scaffold.brandRow.getChildAt(0) as HeaderBrandView
