@@ -4,6 +4,7 @@ import de.pulselibre.*
 import android.content.Context
 import android.content.Intent
 import de.pulselibre.avatar.AvatarEditorActivity
+import de.pulselibre.avatar.AvatarStore
 import android.graphics.Color
 import android.text.InputType
 import android.view.Gravity
@@ -620,6 +621,10 @@ object PersonalSettings {
                                 val edit = p.edit()
                                 p.all.keys.filter { it !in SpO2DisplaySettings.PRESERVED_KEYS }.forEach { edit.remove(it) }
                                 edit.apply()
+                                // Custom image is private profile data and must be removed with the profile.
+                                if (!AvatarStore.remove(context)) {
+                                    Toast.makeText(context, R.string.avatar_error_saving, Toast.LENGTH_LONG).show()
+                                }
                                 onSaved()
                                 dialog.dismiss()
                             }.create()).show()
