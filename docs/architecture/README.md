@@ -39,6 +39,7 @@ getrennten, kleinen Schritten untersucht.
 - Backup-Archivextraktion: `backup.BackupArchiveExtractor` begrenzt Eintragsnamen, Duplikate, Einzel-/Gesamtgröße und Manifestgröße; die versionsabhängige Allowlist bleibt im `DatabaseBackup`-Orchestrator.
 - FIT-Feldinventar: `fit.FitUnknownFieldClassifier` kapselt die wertfreie Klassifikation unbekannter oder inkompatibel typisierter Definitionen; die FIT-Byte-Erfassung und die gespeicherten Zähler bleiben im `FitHistoricalObservations`-Decoder.
 - GATT-Schreibserialisierung: `ble.transport.CirqaDeferredWriteQueue` verwaltet wartende Writes FIFO und gibt den nächsten erst frei, wenn kein Schreibcallback mehr aussteht; Protokolltags, Callbackbehandlung und GATT-Aufruf bleiben in `CirqaMlHandshakeProbe`.
+- GATT-Sync-Schreibbeobachtung: `ble.sync.CirqaSyncWriteObserver` verwaltet die Sync-Ledger-/Timing-Übergänge bei angenommenen, abgelehnten und fehlgeschlagenen Callback-Schreibvorgängen; die GATT-Aktion und BLE-Serialisierung bleiben bei `CirqaMlHandshakeProbe`.
 
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)

@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.ble.sync.CirqaSyncWriteObserver
+import de.pulselibre.ble.sync.CirqaSyncWriteTag
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
@@ -31,16 +33,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         val localId: Long
     )
 
-    private sealed interface SyncWriteTag {
-        data class Pull(val requestId: Int, val localId: Long) : SyncWriteTag
-        data class ItemList(
-            val requestId: Int,
-            val continuation: CirqaSyncContinuationRequest.Kind? = null
-        ) : SyncWriteTag
-        data class Bootstrap(val requestId: Int) : SyncWriteTag
-    }
-
-    private data class DeferredAckWrite(val bytes: ByteArray, val syncTag: SyncWriteTag?)
+    private data class DeferredAckWrite(val bytes: ByteArray, val syncTag: CirqaSyncWriteTag?)
     /**
      * All GATT callbacks, timeouts and the termination in [finish] run on this ONE background thread (audit #6 A6-35).
      * Before, callbacks came from Binder threads while timeouts and [finish] ran on the main thread, so the ~150 mutable
@@ -167,8 +160,13 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private val syncContinuationRequest = CirqaSyncContinuationRequest()
     private val syncTerminalFinalizer = CirqaSyncTerminalFinalizer()
     private val syncTiming = CirqaSyncTiming()
+    private val syncWriteObserver = CirqaSyncWriteObserver(
+        syncPipelineLedger,
+        syncContinuationRequest,
+        syncTiming
+    )
     private var syncSelectedFiles = 0
-    private var pendingSyncWriteTag: SyncWriteTag? = null
+    private var pendingSyncWriteTag: CirqaSyncWriteTag? = null
     private var syncCompletedFiles = 0
     private var syncFailedFiles = 0
     // #171: files marked as transferred on the band (own flag, only after a verified local copy)
@@ -1095,7 +1093,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var acks5043Queued = 0
     private var ack5004Hex = ""
 
-    private fun queueAck(g: BluetoothGatt, bytes: ByteArray, syncTag: SyncWriteTag? = null) {
+    private fun queueAck(g: BluetoothGatt, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
         deferredAckWrites.enqueue(DeferredAckWrite(bytes, syncTag))
         drainDeferredAcks(g)
         serial.postDelayed({ if (active) drainDeferredAcks(g) }, 80L)
@@ -1175,7 +1173,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 item,
                 requestedCompressionWindow = CirqaFileAccessPullRequest.OBSERVED_COMPRESSION_WINDOW
             ),
-            SyncWriteTag.Pull(requestId, queued.localId)
+            CirqaSyncWriteTag.Pull(requestId, queued.localId)
         )
         serial.post {
             mark("FileAccess-Pull $requestId gesendet; Größe=${item.dataSize}, Typ=" +
@@ -1354,7 +1352,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     .take(1000)
                 queueAck(g, CirqaFileAccessListRequest.mlValue(
                     handle, requestId, sessionId = continuation.sessionId
-                ), SyncWriteTag.ItemList(requestId, CirqaSyncContinuationRequest.Kind.SESSION_PAGE))
+                ), CirqaSyncWriteTag.ItemList(requestId, CirqaSyncContinuationRequest.Kind.SESSION_PAGE))
                 syncSessionPageRequestCount++
                 serial.post { mark("FileAccess-Item-List-Session-Fortsetzung angefordert (read-only)") }
             }
@@ -1375,7 +1373,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     .take(1000)
                 queueAck(g, CirqaFileAccessListRequest.mlValue(
                     handle, requestId, transactionId = continuation.transactionId, excludeFlag = deltaFlag()
-                ), SyncWriteTag.ItemList(
+                ), CirqaSyncWriteTag.ItemList(
                     requestId,
                     CirqaSyncContinuationRequest.Kind.TRANSACTION_FOLLOWUP
                 ))
@@ -1639,7 +1637,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     @SuppressLint("MissingPermission")
-    private fun send(g: BluetoothGatt, bytes: ByteArray, syncTag: SyncWriteTag? = null) {
+    private fun send(g: BluetoothGatt, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
         if (!active || terminationRequested) return
         val char = tx ?: run { finish("ML-TX fehlt.", g); return }
         val mode = if (char.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
@@ -1712,59 +1710,16 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun onSyncWriteAccepted(tag: SyncWriteTag?) {
-        when (tag) {
-            is SyncWriteTag.Pull -> {
-                syncPipelineLedger.record(tag.localId, CirqaSyncPipelineLedger.Stage.BLE_WRITE_ACCEPTED)
-                syncPullSent = true
-                syncTiming.start("item:${tag.localId}:transfer", CirqaSyncTiming.Stage.FILE_TRANSFER)
-            }
-            is SyncWriteTag.ItemList -> {
-                tag.continuation?.let { syncContinuationRequest.writeAccepted(tag.requestId) }
-                syncTiming.start(
-                    "list:${tag.requestId}",
-                    when (tag.continuation) {
-                        CirqaSyncContinuationRequest.Kind.SESSION_PAGE -> CirqaSyncTiming.Stage.SESSION_PAGE
-                        CirqaSyncContinuationRequest.Kind.TRANSACTION_FOLLOWUP ->
-                            CirqaSyncTiming.Stage.TRANSACTION_FOLLOWUP
-                        null -> CirqaSyncTiming.Stage.ITEM_LIST_RESPONSE
-                    }
-                )
-            }
-            is SyncWriteTag.Bootstrap -> syncTiming.start(
-                "bootstrap", CirqaSyncTiming.Stage.BOOTSTRAP
-            )
-            null -> Unit
-        }
+    private fun onSyncWriteAccepted(tag: CirqaSyncWriteTag?) {
+        if (syncWriteObserver.accepted(tag)) syncPullSent = true
     }
 
-    private fun onSyncWriteRejected(tag: SyncWriteTag?) {
-        when (tag) {
-            is SyncWriteTag.Pull -> {
-                if (syncPipelineLedger.failWriteIfNoResponse(tag.localId)) {
-                    syncFailedFiles++
-                }
-                syncTiming.stop("item:${tag.localId}:transfer", CirqaSyncTiming.Stage.FILE_TRANSFER)
-            }
-            is SyncWriteTag.ItemList -> if (tag.continuation != null) {
-                syncContinuationRequest.writeRejected(tag.requestId)
-                syncTiming.stop("list:${tag.requestId}")
-            }
-            is SyncWriteTag.Bootstrap -> syncTiming.stop("bootstrap", CirqaSyncTiming.Stage.BOOTSTRAP)
-            null -> Unit
-        }
+    private fun onSyncWriteRejected(tag: CirqaSyncWriteTag?) {
+        if (syncWriteObserver.rejected(tag)) syncFailedFiles++
     }
 
-    private fun onSyncWriteCallbackFailed(tag: SyncWriteTag?) {
-        when (tag) {
-            is SyncWriteTag.Pull -> if (
-                syncPipelineLedger.failWriteIfNoResponse(tag.localId)
-            ) syncFailedFiles++
-            is SyncWriteTag.ItemList -> if (tag.continuation != null) {
-                syncContinuationRequest.writeFailed(tag.requestId)
-            }
-            is SyncWriteTag.Bootstrap, null -> Unit
-        }
+    private fun onSyncWriteCallbackFailed(tag: CirqaSyncWriteTag?) {
+        if (syncWriteObserver.callbackFailed(tag)) syncFailedFiles++
     }
 
     /** Best-effort lossless raw capture; must never change BLE behaviour or break the sync. */
@@ -2724,7 +2679,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         serial.removeCallbacks(configurationTimeout)
         if (syncRequestMode) {
             mark("Sync-Request: sende genau einen Connect-kompatiblen 5043-sync_request")
-            send(g, CirqaSyncRequestCandidate.mlValue(handle, 1), SyncWriteTag.Bootstrap(1))
+            send(g, CirqaSyncRequestCandidate.mlValue(handle, 1), CirqaSyncWriteTag.Bootstrap(1))
         } else {
             mark("FileAccess-Liste: sende genau eine 5043-Item-List-Anfrage (read-only)")
             send(g, CirqaFileAccessListRequest.mlValue(handle, 1))
@@ -2974,7 +2929,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         queueAck(
                             g,
                             CirqaFileAccessListRequest.mlValue(handle, 2, excludeFlag = delta),
-                            SyncWriteTag.ItemList(2)
+                            CirqaSyncWriteTag.ItemList(2)
                         )
                         syncPullDiag = (syncPullDiag + "|list#2:delta=${delta != null}").take(1000)
                         serial.post { mark("Sync akzeptiert; FileAccess-Item-List nachgesendet") }
