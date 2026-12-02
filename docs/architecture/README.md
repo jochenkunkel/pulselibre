@@ -14,6 +14,7 @@ getrennten, kleinen Schritten untersucht.
 - Sichtbarkeit und Eintrittsaktionen der Haupttabs: `ui.main.MainTabController`
 - Dashboard- und Verlauf-Refresh: `ui.main.MainDashboardPollingController` (1-s-Ereignisabfrage, begrenzte UI-Aktualisierung)
 - Körperprofilkarte: `ui.main.BodyProfileCardBuilder` baut die Ansicht und liefert Refresh-/Dialogaktionen an die Activity zurück.
+- Passiver BLE-Scan: `ble.scan.CirqaPassiveScanController` besitzt den begrenzten Scan-Lifecycle samt Timeout und Fehlerbereinigung; Berechtigungsprüfung, Scan-Ergebnisdarstellung und CIRQA-Statuskarte bleiben in `MainActivity`.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 
