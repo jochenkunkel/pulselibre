@@ -4,6 +4,7 @@ import de.pulselibre.fit.FitTimestampReconstruction
 import de.pulselibre.fit.FitReviewCandidateFieldRegistry
 import de.pulselibre.fit.FitUnknownFieldClassifier
 import de.pulselibre.fit.FitProfileFieldRegistry
+import de.pulselibre.fit.FitReviewCandidateProjector
 import java.security.MessageDigest
 
 /**
@@ -858,58 +859,9 @@ object FitHistoricalObservations {
             }
         }
 
-        // These profile-confirmed fields now enter the canonical FIT observation
-        // stream. Keep decodedFields as the lossless source of raw bytes and never
-        // turn unknown time/status values into measurements.
-        val canonicalized = reviewCandidates.mapNotNull { candidate ->
-            val metric = when (candidate.profileFieldName) {
-                "stress_level_value" -> Metric.STRESS
-                "respiration_rate" -> Metric.RESPIRATION
-                "reading_spo2" -> Metric.SPO2
-                "reading_confidence" -> Metric.SPO2_CONFIDENCE
-                "spo2_measurement_mode" -> Metric.SPO2_MEASUREMENT_MODE
-                "sleep_level" -> Metric.SLEEP_LEVEL
-                "average_deviation" -> Metric.SKIN_TEMPERATURE_DEVIATION
-                "average_7_day_deviation" -> Metric.SKIN_TEMPERATURE_7_DAY_DEVIATION
-                "monitoring_cycles" -> Metric.MONITORING_CYCLES
-                "monitoring_activity_type" -> Metric.MONITORING_ACTIVITY_TYPE
-                MonitoringActivityIntensity.ACTIVITY_TYPE -> Metric.MONITORING_CURRENT_ACTIVITY_TYPE
-                MonitoringActivityIntensity.INTENSITY -> Metric.MONITORING_INTENSITY_CODE
-                else -> FitProfileFieldRegistry.profileScalarMetric(candidate.profileFieldName)
-            } ?: return@mapNotNull null
-            // Monitoring field 3 "cycles" has profile scale 2 (the steps/strokes subfields
-            // are not applied here: no step count is derived from cycles).
-            val value = if (metric == Metric.MONITORING_CYCLES) candidate.value / 2.0 else candidate.value
-            // #696: status codes are not measurements; they stay as review candidates and raw
-            // decoded fields. Stress: 1–100 only (0, -1, -2 are status). Respiration: positive
-            // only (0 is kept as status, never "apnoea"; -100/-200/-300 are status). SpO2: only
-            // the physical percent bounds, no medical threshold (0xFF was excluded above).
-            // Confidence/mode/sleep level/activity type stay raw profile codes.
-            if ((metric == Metric.STRESS && value !in 1.0..100.0) ||
-                (metric == Metric.RESPIRATION && value <= 0.0) ||
-                (metric == Metric.SPO2 && value !in 1.0..100.0) ||
-                (metric == Metric.MONITORING_ACTIVITY_TYPE && value >= 255.0) ||
-                // #150: 0 is not a heart-rate variability or resting heart rate; counters stay >= 0.
-                (metric in FitProfileFieldRegistry.zeroIsStatus && value <= 0.0) ||
-                (metric in FitProfileFieldRegistry.scalarMetrics.values && value < 0.0)) return@mapNotNull null
-            val quality = if (candidate.timestampEpochMillis == null)
-                Quality.MISSING_TIMESTAMP else Quality.PROFILE_VALID
-            val semanticKey = "${metric.name}:${candidate.timestampEpochMillis ?: "missing"}:${value.toBits()}"
-            Observation(
-                metric = metric,
-                timestampEpochMillis = candidate.timestampEpochMillis,
-                value = value,
-                unit = metric.unit,
-                sourceFileSha256 = candidate.sourceFileSha256,
-                recordOrdinal = candidate.recordOrdinal,
-                globalMessageNumber = candidate.globalMessageNumber,
-                fieldNumber = candidate.fieldNumber,
-                quality = quality,
-                timestampOrigin = candidate.timestampOrigin,
-                idempotencyKey = candidate.idempotencyKey,
-                duplicateFingerprint = sha256(semanticKey.toByteArray())
-            )
-        }
+        // Keep decodedFields lossless; only the explicit projector turns candidate fields
+        // with accepted metric semantics into canonical observations.
+        val canonicalized = FitReviewCandidateProjector.project(reviewCandidates)
         if (observations.size + canonicalized.size > MAX_OBSERVATIONS) return null
         observations += canonicalized
         return Result(observations, recordOrdinal, unsupportedFields, deviceMetadata,
@@ -1075,8 +1027,8 @@ object FitHistoricalObservations {
     }
 
     private fun sha256(value: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(value)
-            .lowerHex()
+        MessageDigest.getInstance("SHA-256").digest(value).lowerHex()
+
 }
 
 /**
