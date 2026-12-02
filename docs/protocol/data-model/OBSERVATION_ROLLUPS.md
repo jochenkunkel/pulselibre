@@ -51,11 +51,30 @@ Ersatzabdeckung, aktivitätsexklusive Daten und nicht unterstützte Metriken
 werden übersprungen. Der selektive FIT-Pfad verschiebt keinen globalen
 Thinning-Cutoff. Derselbe FIT-Import wird über Quelle und exakten
 Sample-Digest auch bei einer neueren Decoder-Generation nicht unbemerkt
-wiederhergestellt. Der frühere pauschale FIT-Löschpfad und Live-Rohdaten-
-Retention bleiben geschlossen, bis gleichwertige Provenienz-, Backup- und
-Wiederimportnachweise vorhanden sind.
+wiederhergestellt. Der frühere pauschale FIT-Löschpfad bleibt geschlossen.
 
-Backupformat v17 enthält FIT-Deckungszertifikate. Backups der Versionen 14
-bis 16 bleiben für ihre damaligen Datensätze lesbar. Ein altes selektives
+Live-Rohdaten dürfen bei einer ausdrücklich konfigurierten endlichen
+Rohdatenfrist nur als zusammenhängender Präfix entfernt werden, wenn jede
+Messung vor der Grenze durch geprüfte Live-Rollups vertreten ist, die
+Projektion vollständig verarbeitet wurde und alle Tagesabdeckungen stimmen.
+Die Grenze stoppt vor jedem lokalen Tag, der eine gespeicherte GPS-Sitzung,
+eine aus FIT-Aktivitätsdauer abgeleitete Aktivität oder einen gespeicherten
+Band-Aktivitätszeitraum berührt. Fehlende Zeitstempel, unbekannte Felder,
+unlesbare Werte oder nicht passende Ereignis- und Projektionszeiten sperren
+die Bereinigung. Wird eine Aktivität nachträglich in einem bereits
+verdichteten Präfix entdeckt, bleibt die Grenze unverändert.
+Der Wartungsstatus speichert getrennt von Messdaten die Zahl entfernter
+Live-Ereignisse, erkannte geschützte Zeitfenster und einen typisierten Grund,
+wenn eine Bereinigung wartet oder begrenzt ist.
+
+Nach der Verdichtung zeigen Verlauf, Export und Tagesdetails die vorhandenen
+Aggregate als Aggregate. Die Tagesdetails nennen Anzahl und Intervallauflösung;
+sie erfinden keine Einzelmessungszeitpunkte und weisen verlorene Invalid- und
+Duplikatkennzeichnungen aus. Das Backup bewahrt Rollups und den zugehörigen
+Cutoff zusammen mit der Datenbank.
+
+Backupformat v18 enthält FIT-Deckungszertifikate sowie den Schlaf-Cutoff und
+Kennzeichnungen gelöschter Aktivitäten. Backups der Versionen 14 bis 17
+bleiben für ihre damaligen Datensätze lesbar. Ein altes selektives
 FIT-Tombstone ohne Zertifikat wird beim Restore ausdrücklich abgelehnt, weil
 seine Ersatzdeckung nicht verifiziert werden kann.

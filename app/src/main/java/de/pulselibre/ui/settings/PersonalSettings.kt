@@ -344,6 +344,14 @@ object PersonalSettings {
                 android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(maintenanceSnapshot.lastSuccessfulAtMs)) + " " +
                     android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(maintenanceSnapshot.lastSuccessfulAtMs))
             } else context.getString(R.string.aggregation_859_status_no_success)
+            val liveBlocker = context.getString(when (maintenanceSnapshot.liveBlocker) {
+                "activity-window" -> R.string.aggregation_859_live_activity_blocker
+                "projection-pending" -> R.string.aggregation_859_live_projection_blocker
+                "missing-rollup" -> R.string.aggregation_859_live_coverage_blocker
+                "rollup-verification" -> R.string.aggregation_859_live_verification_blocker
+                "unrepresentable-reading" -> R.string.aggregation_859_live_payload_blocker
+                else -> R.string.aggregation_859_live_no_blocker
+            })
             context.getString(R.string.aggregation_859_status_summary, timestamp, stateLabel,
                 maintenanceSnapshot.fitDeleted, maintenanceSnapshot.examinedDays,
                 maintenanceSnapshot.skippedDays, maintenanceSnapshot.failures) + buildString {
@@ -352,6 +360,8 @@ object PersonalSettings {
                     .append(context.getString(R.string.aggregation_859_status_last_error, maintenanceSnapshot.lastFailure))
                 if (maintenanceSnapshot.blockers.isNotBlank()) append("\n")
                     .append(context.getString(R.string.aggregation_859_status_blockers, maintenanceSnapshot.blockers))
+                append("\n").append(context.getString(R.string.aggregation_859_live_summary,
+                    maintenanceSnapshot.liveDeleted, maintenanceSnapshot.liveProtectedWindows, liveBlocker))
             }
         }
         layout.addView(TextView(context).apply {

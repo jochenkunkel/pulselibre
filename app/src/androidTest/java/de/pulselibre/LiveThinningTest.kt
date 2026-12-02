@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,30 +48,90 @@ class LiveThinningTest {
                 LiveRollups.update(w, zone, now)
                 assertEquals(60L, w.count("SELECT value_count FROM live_rollups WHERE metric = 'bpm' AND tier_hours = 24 AND bucket_start_ms <= $old ORDER BY bucket_start_ms DESC LIMIT 1"))
                 assertTrue("no HRV", w.count("SELECT COUNT(*) FROM live_rollups WHERE metric = '${LiveRollups.RMSSD}'") > 0)
-                assertEquals(0L, w.count("SELECT COUNT(*) FROM live_rollups WHERE metric = 'rr_ms'"))
+                assertTrue("RR readings are retained as interval aggregates",
+                    w.count("SELECT COUNT(*) FROM live_rollups WHERE metric = 'rr_ms'") > 0)
+                val oldDayStart = ObservationRollups.bucketStart(old, 24, zone)
+                w.execSQL("UPDATE live_rollups SET aggregation_version=1 WHERE metric='bpm' AND tier_hours=24 AND bucket_start_ms=?",
+                    arrayOf(oldDayStart))
+                assertTrue(LiveRollups.update(w, zone, now) >= 1)
+                assertEquals(LiveRollups.AGGREGATION_VERSION.toLong(),
+                    w.count("SELECT aggregation_version FROM live_rollups WHERE metric='bpm' AND tier_hours=24 AND bucket_start_ms=$oldDayStart"))
+                w.execSQL("UPDATE live_rollups SET last_ms=last_ms+1 WHERE metric='bpm' AND tier_hours=24 AND bucket_start_ms=?",
+                    arrayOf(oldDayStart))
+                assertTrue(LiveRollups.verify(w, zone, oldDayStart, ObservationRollups.bucketEnd(oldDayStart, 24, zone), now).isNotEmpty())
+                val badRollup = LiveRollups.thinWithReport(w, zone, now, ObservationRollups.Retention(7, 30, 365), emptyList())
+                assertEquals("rollup-verification", badRollup.blocker)
+                assertEquals(121L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
+                w.execSQL("UPDATE live_rollups SET aggregation_version=1 WHERE metric='bpm' AND tier_hours=24 AND bucket_start_ms=?",
+                    arrayOf(oldDayStart))
+                assertTrue(LiveRollups.update(w, zone, now) >= 1)
+
+                // Readings with unknown or nonnumeric payload fields cannot be safely represented by the rollups.
+                assertTrue(db.insertLine(reading(old, 6, "bpm", 70).dropLast(1) + ",\"unmapped\":1}"))
+                assertFalse(LiveRetentionProtection.allEventsRepresentableBefore(w, now - 7L * 86_400_000L))
+                w.delete("events", "payload_json LIKE '%unmapped%'", null)
+                assertTrue(db.insertLine(reading(old + 1, 6, "bpm", 70).replace("\"bpm\":70", "\"bpm\":\"70\"")))
+                assertFalse(LiveRetentionProtection.allEventsRepresentableBefore(w, now - 7L * 86_400_000L))
+                w.delete("events", "payload_json LIKE ?", arrayOf("%${Instant.ofEpochMilli(old + 1)}%"))
+                val mismatchedAt = old + 2
+                assertTrue(db.insertLine(reading(mismatchedAt, 6, "bpm", 70)))
+                w.execSQL("UPDATE events SET dashboard_time=? WHERE payload_json LIKE ?", arrayOf(
+                    CirqaDatabase.timeKey(Instant.ofEpochMilli(mismatchedAt + 1_000L)),
+                    "%${Instant.ofEpochMilli(mismatchedAt)}%"))
+                assertFalse(LiveRetentionProtection.allEventsRepresentableBefore(w, now - 7L * 86_400_000L))
+                w.delete("events", "payload_json LIKE ?", arrayOf("%${Instant.ofEpochMilli(mismatchedAt)}%"))
+                UnifiedMeasurements(w).refresh()
+                LiveRollups.update(w, zone, now)
 
                 // default retention: nothing goes
-                assertEquals(0, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(0, 30, 365)))
+                assertEquals(0, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(0, 30, 365), emptyList()))
                 assertEquals(121L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
-                // #859: unresolved event ownership is protected, even with finite retention.
-                assertEquals(0, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365)))
+                // #859: activity-overlapping local days stay raw, other days can be thinned.
+                val activityStart = ObservationRollups.bucketStart(old, 24, zone) + 60_000L
+                val protectedReport = LiveRollups.thinWithReport(w, zone, now, ObservationRollups.Retention(7, 30, 365),
+                    listOf(activityStart to (activityStart + 30 * 60_000L)))
+                assertEquals(0, protectedReport.deletedEvents)
+                assertEquals(1, protectedReport.protectedWindows)
+                assertEquals("activity-window", protectedReport.blocker)
                 assertEquals(121L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
-                assertEquals(120L, w.count("SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND measured_at_ms < $now - 86400000"))
-                assertEquals(0L, LiveRollups.liveCutoff(w))
+                assertEquals(ObservationRollups.bucketStart(old, 24, zone), LiveRollups.liveCutoff(w))
+                val fitActivityStart = ObservationRollups.bucketStart(old, 24, zone) + 60 * 60_000L
+                w.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) VALUES('fit','activity_duration',?,600,'s','activity')",
+                    arrayOf(fitActivityStart))
+                assertTrue(db.insertLine("""{"schema":1,"type":"band_activity","received_at_utc":"${Instant.ofEpochMilli(fitActivityStart)}","code":3}"""))
+                assertTrue(db.insertLine("""{"schema":1,"type":"band_activity","received_at_utc":"${Instant.ofEpochMilli(fitActivityStart + 600_000L)}","code":4}"""))
+                assertTrue(db.insertLine("""{"schema":1,"type":"band_activity","received_at_utc":"invalid-time","code":3}"""))
+                val protected = LiveRetentionProtection.fromDatabase(w, emptyList(), zone)
+                assertTrue(protected.any { it.first == 0L && it.second == Long.MAX_VALUE })
+                assertEquals(0, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365), protected))
+                assertEquals(121L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
+                w.delete("observations", "metric='activity_duration'", null)
+                w.delete("events", "kind='band_activity'", null)
+                assertEquals(120, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365), emptyList()))
+                assertEquals(1L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND measured_at_ms < $now - 86400000"))
                 UnifiedMeasurements(w).refresh()
                 LiveRollups.update(w, zone, now + 1_000) // must not wipe the thinned day
-                assertTrue(LiveRollups.forDisplay(w, old - 86_400_000L, now).isEmpty())
+                assertTrue(LiveRollups.forDisplay(w, old - 86_400_000L, now).isNotEmpty())
 
                 // diagnostics: 7 days, readings/other kinds untouched
                 assertEquals(1, DiagnosticEventRetention.apply(w, 7, now))
-                assertEquals(121L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
+                assertEquals(1L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
             }
+            val day = DashboardDay(Instant.ofEpochMilli(old).atZone(zone).toLocalDate(), zone)
+            val oldDayPulse = DashboardDayReader(context).read(DashboardMeasurement.PULSE, day, Instant.ofEpochMilli(now))
+            assertEquals(60, oldDayPulse.count)
+            assertEquals(70L, oldDayPulse.points.single().value)
+            assertEquals(listOf(60), oldDayPulse.aggregateResolutionsMinutes)
+            assertEquals(1, oldDayPulse.aggregatePeriods.size)
+            assertEquals(60, java.time.Duration.between(oldDayPulse.aggregatePeriods.single().first,
+                oldDayPulse.aggregatePeriods.single().second).toMinutes())
             val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
             DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { DatabaseBackup.restore(context, it) }
             CirqaDatabase(context).use { db ->
                 val r = db.readableDatabase
-                assertEquals(0L, LiveRollups.liveCutoff(r))
-                assertEquals(121L, r.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
+                assertTrue(LiveRollups.liveCutoff(r) > 0L)
+                assertEquals(1L, r.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
             }
         } finally { root.deleteRecursively() }
     }

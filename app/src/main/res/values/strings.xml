@@ -891,6 +891,9 @@
     <string name="dd_minutes">Minutes with valid reception: %1$d of %2$d</string>
     <string name="dd_status">Data status: %1$s</string>
     <string name="dd_chart_note">Chart: minimum, maximum and last value per reception minute.</string>
+    <string name="dd_aggregate_count">Values summarized: %1$d</string>
+    <string name="dd_aggregate_note">Stored aggregates cover these interval lengths (minutes): %1$s. Individual readings, invalid markers and duplicate counts are no longer available.</string>
+    <string name="dd_aggregate_period">Aggregated interval %1$s – %2$s · %3$d %4$s</string>
     <string name="dd_last_today">Last reception today %1$s</string>
     <string name="dd_goal">Last device step goal: %1$s</string>
     <string name="dd_scale">Scale · %1$s–%2$s %3$s</string>
@@ -1457,4 +1460,11 @@
     <string name="aggregation_859_status_last_success">Last error-free run: %1$s</string>
     <string name="aggregation_859_status_last_error">Last error: %1$s</string>
     <string name="aggregation_859_status_blockers">Retention blockers: %1$s</string>
+    <string name="aggregation_859_live_summary">Live reading events deleted: %1$d; protected activity/GPS windows: %2$d; status: %3$s.</string>
+    <string name="aggregation_859_live_no_blocker">no blocker</string>
+    <string name="aggregation_859_live_activity_blocker">limited to protect an activity/GPS window</string>
+    <string name="aggregation_859_live_projection_blocker">waiting for the live projection</string>
+    <string name="aggregation_859_live_coverage_blocker">daily rollup coverage is incomplete</string>
+    <string name="aggregation_859_live_verification_blocker">rollup verification failed</string>
+    <string name="aggregation_859_live_payload_blocker">a reading cannot be represented safely</string>
 </resources>

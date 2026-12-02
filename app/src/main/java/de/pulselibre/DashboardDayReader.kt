@@ -12,8 +12,34 @@ internal data class DashboardDaySeries(
     val invalid: Int,
     val goal: Long?,
     val availableMinutes: Int,
-    val duplicate: Int
+    val duplicate: Int,
+    val aggregateResolutionsMinutes: List<Int> = emptyList(),
+    val aggregatePeriods: List<Pair<Instant, Instant>> = emptyList()
 )
+
+/** Projects stored rollups as aggregate points for the day dialog; it never invents individual sample times. */
+internal object DashboardDayRollupProjection {
+    fun project(metric: DashboardMeasurement, rows: List<ObservationRollups.Rollup>): DashboardDaySeries? {
+        val selected = rows.filter { it.metric == metric.key }
+        if (selected.isEmpty()) return null
+        val projected = selected.mapNotNull { row ->
+            val raw = if (LiveRollups.KINDS[metric.key] == LiveRollups.Kind.COUNTER) row.lastValue else row.mean
+            val value = raw.takeIf { it.isFinite() }?.let { kotlin.math.round(it).toLong() } ?: return@mapNotNull null
+            val time = if (LiveRollups.KINDS[metric.key] == LiveRollups.Kind.COUNTER) row.lastMs
+                else row.startMs + (row.endMs - row.startMs) / 2
+            DayObservation(Instant.ofEpochMilli(time), value) to
+                (Instant.ofEpochMilli(row.startMs) to Instant.ofEpochMilli(row.endMs))
+        }
+        val points = projected.map { it.first }
+        if (points.isEmpty()) return null
+        val represented = selected.sumOf { it.count }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val goal = if (metric == DashboardMeasurement.STEPS) rows.filter { it.metric == DashboardMeasurement.GOAL.key }
+            .maxByOrNull { it.lastMs }?.lastValue?.takeIf { it.isFinite() && it > 0.0 }?.let { kotlin.math.round(it).toLong() }
+        else null
+        return DashboardDaySeries(points, represented, 0, 0, goal, 0, 0,
+            selected.map { it.resolutionMinutes }.distinct().sorted(), projected.map { it.second })
+    }
+}
 
 /** Streams the indexed day window; keeps original extrema and the latest point per observed minute. */
 internal class DashboardDayReader(private val context: Context) {
@@ -29,7 +55,8 @@ internal class DashboardDayReader(private val context: Context) {
             AND dashboard_time >= ? AND dashboard_time < ? AND dashboard_time <= ?
             ORDER BY dashboard_time, id"""
         CirqaDatabase(context).use { db ->
-            db.readableDatabase.rawQuery(query, arrayOf(metric.service.toString(),
+            val readable = db.readableDatabase
+            readable.rawQuery(query, arrayOf(metric.service.toString(),
                 CirqaDatabase.timeKey(day.start), CirqaDatabase.timeKey(day.end),
                 CirqaDatabase.timeKey(now))).use { cursor ->
                 while (cursor.moveToNext()) {
@@ -58,6 +85,10 @@ internal class DashboardDayReader(private val context: Context) {
                     buckets[minute] = listOf(candidates.minBy { it.value }, candidates.maxBy { it.value }, point)
                         .distinct().sortedBy { it.time }
                 }
+            }
+            if (count == 0 && day.end.toEpochMilli() <= LiveRollups.liveCutoff(readable)) {
+                DashboardDayRollupProjection.project(metric,
+                    LiveRollups.forDisplay(readable, day.start.toEpochMilli(), day.end.toEpochMilli()))?.let { return it }
             }
         }
         return DashboardDaySeries(
