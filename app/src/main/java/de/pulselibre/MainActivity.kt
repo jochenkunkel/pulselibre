@@ -26,6 +26,7 @@ import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
 import de.pulselibre.ui.main.MainDashboardPollingController
 import de.pulselibre.ui.main.MainNavigationView
+import de.pulselibre.ui.main.MainTabContentBuilder
 import de.pulselibre.ui.main.MainTabController
 import de.pulselibre.ui.settings.PersonalSettings
 
@@ -558,28 +559,9 @@ class MainActivity : AppCompatActivity() {
             updateTitleBar(scroll.scrollY)
         }
 
-        val overview = mutableListOf<android.view.View>()
-        val historyViews = mutableListOf<android.view.View>()
-        val deviceViews = mutableListOf<android.view.View>()
-        val analysisViews = mutableListOf<android.view.View>()
-        val activityViews = mutableListOf<android.view.View>()
-        val deviceGroupBodies = mutableListOf<LinearLayout>()
+        val tabContent = MainTabContentBuilder(root, ::dp)
         val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
-        val deviceGroups = DeviceGroupBuilder(this, root, deviceViews, deviceGroupBodies, groupPrefs)
-        fun overviewView(view: android.view.View, margin: Int = 12) {
-            root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
-            overview.add(view)
-        }
-        fun analysisView(view: android.view.View, margin: Int = 12) {
-            root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
-            analysisViews.add(view)
-            view.visibility = android.view.View.GONE
-        }
-        fun historyView(view: android.view.View, margin: Int = 12) {
-            root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
-            historyViews.add(view)
-            view.visibility = android.view.View.GONE
-        }
+        val deviceGroups = DeviceGroupBuilder(this, root, tabContent.deviceViews, tabContent.deviceGroupBodies, groupPrefs)
         val profileCard = BodyProfileCardBuilder(
             context = this,
             palette = palette,
@@ -610,12 +592,12 @@ class MainActivity : AppCompatActivity() {
         bodyBatteryAvatar = profileCard.avatar
         bodyStressLevelBar = profileCard.stress
         refreshBodyCardRef = profileCard.refresh
-        overviewView(text(getString(R.string.nav_overview), DesignTokens.TAB_TITLE_SP, ink, true).apply {
+        tabContent.addOverview(text(getString(R.string.nav_overview), DesignTokens.TAB_TITLE_SP, ink, true).apply {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
         }, DesignTokens.GROUP_GAP_DP)
-        overviewView(bodyCard, DesignTokens.GROUP_GAP_DP)
+        tabContent.addOverview(bodyCard, DesignTokens.GROUP_GAP_DP)
         // One compact dashboard heading; privacy details remain accessible via the info button.
-        overviewView(LinearLayout(this).apply {
+        tabContent.addOverview(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             addView(android.widget.ImageView(this@MainActivity).apply {
@@ -640,9 +622,9 @@ class MainActivity : AppCompatActivity() {
         }
         updateCirqaDashboard()
         dashboardRefresh = { updateCirqaDashboard() }
-        overviewView(cirqaDashboard)
+        tabContent.addOverview(cirqaDashboard)
         // #227: compact teaser; the scientific views live in the main tab "Analysen" (no duplicated calculations).
-        overviewView(LinearLayout(this).apply {
+        tabContent.addOverview(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             tag = "analysen_teaser"
@@ -659,7 +641,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { selectMainTab(MainNavigationView.ANALYSEN) }
         }, 12)
         // #263: unified 24-hour view (heart rate + step counter on one axis).
-        overviewView(LinearLayout(this).apply {
+        tabContent.addOverview(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             tag = "day_timeline_teaser"
@@ -678,26 +660,23 @@ class MainActivity : AppCompatActivity() {
         val cirqaHistory = HistoryOverviewView(this) { range, offset -> CirqaHistoryReader(this).read(range, offset = offset) }
         historyRefresh = { cirqaHistory.refresh() }
         cirqaHistory.refresh()
-        historyView(cirqaHistory)
+        tabContent.addHistory(cirqaHistory)
         // #227: main tab "Analysen" with the five module groups; hosts the single trend block.
         lateinit var analysenView: AnalysenView
         analysenView = AnalysenView(this, goHistory = { selectMainTab(1) }, reveal = { y -> scroll.post { scroll.smoothScrollTo(0, analysenView.top + y) } })
-        analysisView(analysenView, 12)
+        tabContent.addAnalysis(analysenView, 12)
         // #792: main tab "Aktivitäten"; loads only when shown
         val activitiesView = de.pulselibre.activities.ActivitiesView(this)
-        root.addView(activitiesView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-        activitiesView.visibility = android.view.View.GONE
-        activityViews.add(activitiesView)
+        tabContent.addActivity(activitiesView)
         activitiesRefresh = { activitiesView.refresh() }
         activitiesRelease = { activitiesView.releaseMaps() }
         val deviceHeading = text(getString(R.string.main_device_heading), DesignTokens.TAB_TITLE_SP, ink, true).apply {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
         }
         deviceGroups.add(deviceHeading)
-        val debugDeviceViews = mutableListOf<android.view.View>()
         fun debugView(view: android.view.View, margin: Int = 12) {
             deviceGroups.add(view, margin)
-            debugDeviceViews.add(view)
+            tabContent.debugDeviceViews.add(view)
         }
         // #172: no visible test lab tab; a 3 s long press on the CIRQA heading opens it (also as TalkBack custom action).
         // Not a security barrier: the lab stays read-only/safe by default. The former inline debug panel is no longer reachable.
@@ -1031,13 +1010,13 @@ class MainActivity : AppCompatActivity() {
         val nav = MainNavigationView(this, MainActivity::class.java) { selectMainTab(it) }
         mainTabController = MainTabController(
             navigation = nav,
-            overviewViews = overview,
-            historyViews = historyViews,
-            analysisViews = analysisViews,
-            activityViews = activityViews,
-            deviceViews = deviceViews,
-            debugDeviceViews = debugDeviceViews,
-            deviceGroupBodies = deviceGroupBodies,
+            overviewViews = tabContent.overviewViews,
+            historyViews = tabContent.historyViews,
+            analysisViews = tabContent.analysisViews,
+            activityViews = tabContent.activityViews,
+            deviceViews = tabContent.deviceViews,
+            debugDeviceViews = tabContent.debugDeviceViews,
+            deviceGroupBodies = tabContent.deviceGroupBodies,
             groupPreferences = groupPrefs,
             isDebugDevicesVisible = { debugDevicesVisible },
             scroll = scroll,

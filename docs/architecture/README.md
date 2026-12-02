@@ -12,6 +12,7 @@ getrennten, kleinen Schritten untersucht.
 
 - Tab-Strip und Navigation: `ui.main.MainNavigationView`
 - Sichtbarkeit und Eintrittsaktionen der Haupttabs: `ui.main.MainTabController`
+- Tab-Content-Platzierung und initiale Sichtbarkeit: `ui.main.MainTabContentBuilder` verwaltet die Views je Tab unter dem gemeinsamen Scroll-Root und gibt die View-Listen an den Tabcontroller weiter.
 - Dashboard- und Verlauf-Refresh: `ui.main.MainDashboardPollingController` (1-s-Ereignisabfrage, begrenzte UI-Aktualisierung)
 - Körperprofilkarte: `ui.main.BodyProfileCardBuilder` baut die Ansicht und liefert Refresh-/Dialogaktionen an die Activity zurück.
 - Passiver BLE-Scan: `ble.scan.CirqaPassiveScanController` besitzt den begrenzten Scan-Lifecycle samt Timeout und Fehlerbereinigung; Berechtigungsprüfung, Scan-Ergebnisdarstellung und CIRQA-Statuskarte bleiben in `MainActivity`.
