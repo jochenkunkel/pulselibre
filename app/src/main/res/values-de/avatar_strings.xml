@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="avatar_editor_title">Profilbild bearbeiten</string>
+    <string name="avatar_editor_description">Wähle ein Bild aus und verschiebe oder zoome es, bis es in den runden Rahmen passt.</string>
+    <string name="avatar_choose">Anderes Bild auswählen</string>
+    <string name="avatar_zoom">Zoom</string>
+    <string name="avatar_zoom_out">−</string>
+    <string name="avatar_zoom_in">+</string>
+    <string name="avatar_rotate">Um 90° drehen</string>
+    <string name="avatar_reset">Zurücksetzen</string>
+    <string name="avatar_preview">Vorschau des Profilbildes</string>
+    <string name="avatar_save">Profilbild speichern</string>
+    <string name="avatar_remove">Profilbild entfernen</string>
+    <string name="avatar_remove_confirm">Eigenes Profilbild entfernen und wieder den Standard-Avatar anzeigen?</string>
+    <string name="avatar_no_image">Kein Bild ausgewählt.</string>
+    <string name="avatar_file_hint">JPG, PNG, WebP · Max. 10 MB · Nur auf diesem Gerät gespeichert</string>
+    <string name="avatar_processing">Bild wird verarbeitet…</string>
+    <string name="avatar_error_reading">Das ausgewählte Bild konnte nicht gelesen werden.</string>
+    <string name="avatar_error_saving">Das Profilbild konnte nicht gespeichert werden.</string>
+    <string name="avatar_settings_button">Eigenes Profilbild auswählen oder bearbeiten</string>
+    <string name="avatar_custom_description">Dein eigenes Profilbild</string>
+</resources>
