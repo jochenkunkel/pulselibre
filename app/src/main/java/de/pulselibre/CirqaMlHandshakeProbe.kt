@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import de.pulselibre.ble.transport.CirqaDeferredWriteQueue
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -1089,13 +1090,13 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     /** Serializes transport ACKs (5004 chunks and 5043 protobuf chunks). */
-    private val deferredAckWrites = java.util.ArrayDeque<DeferredAckWrite>()
+    private val deferredAckWrites = CirqaDeferredWriteQueue<DeferredAckWrite>()
     private var acks5004Queued = 0
     private var acks5043Queued = 0
     private var ack5004Hex = ""
 
     private fun queueAck(g: BluetoothGatt, bytes: ByteArray, syncTag: SyncWriteTag? = null) {
-        deferredAckWrites.addLast(DeferredAckWrite(bytes, syncTag))
+        deferredAckWrites.enqueue(DeferredAckWrite(bytes, syncTag))
         drainDeferredAcks(g)
         serial.postDelayed({ if (active) drainDeferredAcks(g) }, 80L)
     }
@@ -1626,8 +1627,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     private fun drainDeferredAcks(g: BluetoothGatt) {
-        if (mlWritePending || deferredAckWrites.isEmpty()) return
-        val queued = deferredAckWrites.removeFirst()
+        val queued = deferredAckWrites.removeNext(writePending = mlWritePending) ?: return
         send(g, queued.bytes, queued.syncTag)
     }
 
