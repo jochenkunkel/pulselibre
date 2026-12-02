@@ -58,6 +58,12 @@ getrennten, kleinen Schritten untersucht.
 - Legacy-Historienbericht: `ble.report.CirqaLegacyHistoryDownloadReportBuilder` formatiert validierte Download-Zähler und die bestehenden Sicherheits-/Limit-Aussagen; Auswahl, CRC-Prüfung, Speicherung und GATT-Ablauf bleiben bei `CirqaMlHandshakeProbe`.
 - Echtzeit-Diagnosebericht: `ble.report.CirqaRealtimeSummaryBuilder` formatiert bereits erfasste Herzfrequenz-, Schritt-, Discovery- und GATT-Trace-Werte; Erfassung, Protokollablauf und Transport bleiben bei `CirqaMlHandshakeProbe`.
 
+## Verbleibende Grenzen
+
+`MainActivity` besitzt den Android-Lifecycle, setzt die Bildschirmbereiche zusammen und verbindet UI-Callbacks mit App-Aktionen. Die ausgelagerten Builder und Controller halten ihre jeweiligen Darstellungs- und Entscheidungsgrenzen; die Activity führt die Android-Berechtigungsdialoge und langlebigen Serviceaktionen aus.
+
+`CirqaMlHandshakeProbe` bleibt der serialisierte Besitzer einer GATT-Sitzung. Er prüft die Freigabebedingungen der Requests, verarbeitet Callback-Reihenfolgen und steuert Transfer und verifizierten Import. Transport-Queue, Schreibbeobachtung, lokale FIT-Dateispeicherung und Berichtformatierung sind getrennt. Weitere Aufteilungen erfolgen entlang dieser Zustandsübergänge und erhalten deren Reihenfolge.
+
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)
 - [Diagramm-Assets](assets/)
