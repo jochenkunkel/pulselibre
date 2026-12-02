@@ -149,6 +149,7 @@ class PreparedDatabaseRestore internal constructor(
 object DatabaseBackup {
     private val jsonLinesWriter = de.pulselibre.backup.BackupJsonLinesWriter()
     private val coreJsonLinesCodec = de.pulselibre.backup.BackupCoreJsonLinesCodec()
+    private val deviceMetadataCodec = de.pulselibre.backup.BackupDeviceMetadataCodec()
     private val jsonLinesValidator by lazy {
         de.pulselibre.backup.BackupJsonLinesValidator(::validateBackupJsonLine)
     }
@@ -1064,13 +1065,13 @@ object DatabaseBackup {
                                FROM main.live_device_metadata ORDER BY observed_at_ms, field_key, id""", null
                         ).use { rows ->
                             while (rows.moveToNext()) {
-                                val item = JSONObject()
-                                    .put("field_key", rows.getString(0))
-                                    .put("value_text", rows.getString(1))
-                                    .put("source", rows.getString(3))
-                                    .put("observed_at_ms", rows.getLong(4))
-                                if (rows.isNull(2)) item.put("unit", JSONObject.NULL) else item.put("unit", rows.getString(2))
-                                emit(item.toString())
+                                emit(deviceMetadataCodec.encodeLiveMetadata(LiveDeviceMetadata(
+                                    fieldKey = rows.getString(0),
+                                    valueText = rows.getString(1),
+                                    unit = if (rows.isNull(2)) null else rows.getString(2),
+                                    source = rows.getString(3),
+                                    observedAtMs = rows.getLong(4)
+                                )))
                             }
                         }
                     }
@@ -1724,67 +1725,19 @@ object DatabaseBackup {
         return provenance
     }
 
-    private fun parseDeviceMetadata(line: String): FitHistoricalObservations.DeviceMetadata {
-        val item = JSONObject(line)
-        val metadata = FitHistoricalObservations.DeviceMetadata(
-            sourceFileSha256 = item.getString("source_sha256"),
-            recordOrdinal = item.getInt("record_ordinal"),
-            timestampEpochMillis = if (!item.has("observed_at_ms") || item.isNull("observed_at_ms"))
-                null else item.getLong("observed_at_ms"),
-            deviceTypeCode = if (!item.has("device_type_code") || item.isNull("device_type_code"))
-                null else item.getInt("device_type_code"),
-            manufacturerCode = if (!item.has("manufacturer_code") || item.isNull("manufacturer_code"))
-                null else item.getInt("manufacturer_code"),
-            productCode = if (!item.has("product_code") || item.isNull("product_code"))
-                null else item.getInt("product_code"),
-            softwareVersion = if (!item.has("software_version") || item.isNull("software_version"))
-                null else item.getDouble("software_version"),
-            batteryVoltageVolts = if (!item.has("battery_voltage_volts") || item.isNull("battery_voltage_volts"))
-                null else item.getDouble("battery_voltage_volts"),
-            batteryStatusCode = if (!item.has("battery_status_code") || item.isNull("battery_status_code"))
-                null else item.getInt("battery_status_code"),
-            batteryLevelPercent = if (!item.has("battery_level_percent") || item.isNull("battery_level_percent"))
-                null else item.getInt("battery_level_percent")
-        )
-        require(CirqaDatabase.isValidDeviceMetadata(metadata)) { "Ungültige FIT-Gerätemetadaten im Backup" }
-        return metadata
-    }
-
-    private fun parseLiveDeviceMetadata(line: String): LiveDeviceMetadata {
-        val item = JSONObject(line)
-        val value = LiveDeviceMetadata(
-            fieldKey = item.getString("field_key"),
-            valueText = item.getString("value_text"),
-            unit = if (!item.has("unit") || item.isNull("unit")) null else item.getString("unit"),
-            source = item.getString("source"),
-            observedAtMs = item.getLong("observed_at_ms")
-        )
-        require(value.fieldKey.length in 1..64 && value.valueText.length in 1..256 &&
-            (value.unit == null || value.unit.length in 1..16) &&
-            value.source.length in 1..32 && value.observedAtMs >= 0) {
-            "Ungültiger Live-Gerätemetadatenwert im Backup"
+    private fun parseDeviceMetadata(line: String): FitHistoricalObservations.DeviceMetadata =
+        deviceMetadataCodec.parseFitMetadata(line).also { metadata ->
+            require(CirqaDatabase.isValidDeviceMetadata(metadata)) { "Ungültige FIT-Gerätemetadaten im Backup" }
         }
-        return value
-    }
 
-    private fun parseRawDeviceMetadata(line: String): RawDeviceMetadataRecord {
-        val item = JSONObject(line)
-        val metadata = RawDeviceMetadataRecord(
-            sourceSha256 = item.getString("source_sha256"),
-            fileBytes = item.getLong("file_bytes"),
-            verifiedAtEpochMillis = item.getLong("verified_at_ms"),
-            parserVersion = item.getString("parser_version"),
-            softwareVersion = if (!item.has("software_version") || item.isNull("software_version"))
-                null else item.getString("software_version"),
-            massStorageMode = if (!item.has("mass_storage_mode") || item.isNull("mass_storage_mode"))
-                null else item.getBoolean("mass_storage_mode"),
-            transferDirectionElementCount = item.getInt("transfer_direction_count")
-        )
-        require(CirqaDatabase.isValidRawDeviceMetadata(metadata)) {
-            "Ungültige Raw-Gerätemetadaten im Backup"
+    private fun parseLiveDeviceMetadata(line: String): LiveDeviceMetadata = deviceMetadataCodec.parseLiveMetadata(line)
+
+    private fun parseRawDeviceMetadata(line: String): RawDeviceMetadataRecord =
+        deviceMetadataCodec.parseRawMetadata(line).also { metadata ->
+            require(CirqaDatabase.isValidRawDeviceMetadata(metadata)) {
+                "Ungültige Raw-Gerätemetadaten im Backup"
+            }
         }
-        return metadata
-    }
 
     private fun parseUnmappedFitField(line: String): StoredFitUnmappedField {
         val json = JSONObject(line)
@@ -1912,28 +1865,11 @@ object DatabaseBackup {
         .put("decoder_version", value.decoderVersion)
         .toString()
 
-    private fun encodeDeviceMetadata(value: FitHistoricalObservations.DeviceMetadata): String = JSONObject()
-        .put("source_sha256", value.sourceFileSha256)
-        .put("record_ordinal", value.recordOrdinal)
-        .put("observed_at_ms", value.timestampEpochMillis ?: JSONObject.NULL)
-        .put("device_type_code", value.deviceTypeCode ?: JSONObject.NULL)
-        .put("manufacturer_code", value.manufacturerCode ?: JSONObject.NULL)
-        .put("product_code", value.productCode ?: JSONObject.NULL)
-        .put("software_version", value.softwareVersion ?: JSONObject.NULL)
-        .put("battery_voltage_volts", value.batteryVoltageVolts ?: JSONObject.NULL)
-        .put("battery_status_code", value.batteryStatusCode ?: JSONObject.NULL)
-        .put("battery_level_percent", value.batteryLevelPercent ?: JSONObject.NULL)
-        .toString()
+    private fun encodeDeviceMetadata(value: FitHistoricalObservations.DeviceMetadata): String =
+        deviceMetadataCodec.encodeFitMetadata(value)
 
-    private fun encodeRawDeviceMetadata(value: RawDeviceMetadataRecord): String = JSONObject()
-        .put("source_sha256", value.sourceSha256)
-        .put("file_bytes", value.fileBytes)
-        .put("verified_at_ms", value.verifiedAtEpochMillis)
-        .put("parser_version", value.parserVersion)
-        .put("software_version", value.softwareVersion ?: JSONObject.NULL)
-        .put("mass_storage_mode", value.massStorageMode ?: JSONObject.NULL)
-        .put("transfer_direction_count", value.transferDirectionElementCount)
-        .toString()
+    private fun encodeRawDeviceMetadata(value: RawDeviceMetadataRecord): String =
+        deviceMetadataCodec.encodeRawMetadata(value)
 
     private fun encodeUnmappedFitField(value: StoredFitUnmappedField): String = JSONObject()
         .put("source_sha256", value.sourceSha256)
