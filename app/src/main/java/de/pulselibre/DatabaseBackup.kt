@@ -7,16 +7,13 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
-import java.io.BufferedWriter
 import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.OutputStreamWriter
 import java.security.DigestInputStream
-import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
@@ -35,7 +32,7 @@ private const val BACKUP_VERSION = 18 // FIT compaction certificates, sleep rete
 internal const val MAX_ARCHIVE_BYTES = 512L * 1024L * 1024L
 internal const val MAX_UNCOMPRESSED_BYTES = 2L * 1024L * 1024L * 1024L
 internal const val MAX_ENTRY_BYTES = 1536L * 1024L * 1024L
-private const val MAX_LINE_BYTES = 2 * 1024 * 1024
+internal const val MAX_LINE_BYTES = 2 * 1024 * 1024
 internal const val MAX_RECORDS = 20_000_000L
 /** Headroom kept free when writing or extracting an archive in the app cache. */
 private const val MIN_FREE_BYTES = 64L * 1024L * 1024L
@@ -151,6 +148,7 @@ class PreparedDatabaseRestore internal constructor(
 
 /** Versioned, checksummed archive for both local SQLite stores. The archive is not encrypted. */
 object DatabaseBackup {
+    private val jsonLinesWriter = de.pulselibre.backup.BackupJsonLinesWriter()
     private val restoreLock = Any()
     internal enum class RestorePhase { DATABASE, GPS, SETTINGS }
     internal class SimulatedRestoreProcessAbort : RuntimeException()
@@ -1137,30 +1135,10 @@ object DatabaseBackup {
         )
     }
 
-    private data class JsonLinesMetadata(val records: Long, val bytes: Long, val sha256: String)
+    private fun writeJsonLines(zip: ZipOutputStream, name: String, produce: ((String) -> Unit) -> Unit) =
+        jsonLinesWriter.write(zip, name, produce)
 
-    private fun writeJsonLines(zip: ZipOutputStream, name: String, produce: ((String) -> Unit) -> Unit): JsonLinesMetadata {
-        zip.putNextEntry(ZipEntry(name))
-        val digest = MessageDigest.getInstance("SHA-256")
-        val writer = BufferedWriter(OutputStreamWriter(DigestOutputStream(zip, digest), Charsets.UTF_8))
-        var records = 0L
-        var bytes = 0L
-        produce { line ->
-            require(line.isNotBlank() && '\n' !in line && '\r' !in line) { "Ungültige JSONL-Daten" }
-            val lineBytes = line.toByteArray(Charsets.UTF_8).size
-            require(lineBytes <= MAX_LINE_BYTES) { "Ein Datensatz überschreitet das Größenlimit" }
-            records++
-            bytes += lineBytes + 1
-            require(records <= MAX_RECORDS && bytes <= MAX_ENTRY_BYTES) { "Datenbankbackup überschreitet das Größenlimit" }
-            writer.write(line)
-            writer.newLine()
-        }
-        writer.flush()
-        zip.closeEntry()
-        return JsonLinesMetadata(records, bytes, digest.digest().toHex())
-    }
-
-    private fun entryMetadata(value: JsonLinesMetadata) = JSONObject()
+    private fun entryMetadata(value: de.pulselibre.backup.BackupJsonLinesMetadata) = JSONObject()
         .put("records", value.records)
         .put("bytes", value.bytes)
         .put("sha256", value.sha256)
