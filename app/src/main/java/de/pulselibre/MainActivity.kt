@@ -221,6 +221,8 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onResume() {
         super.onResume()
+        // A newly saved local avatar must appear immediately when returning from the editor.
+        bodyBatteryAvatar?.avatar?.reloadAvatar()
         activityInForeground = true
         startDashboardPolling()
         connectionIndicatorRefresh?.invoke()
