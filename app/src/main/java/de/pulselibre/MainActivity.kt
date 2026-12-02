@@ -26,6 +26,7 @@ import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
 import de.pulselibre.ui.main.MainActionButtonBuilder
 import de.pulselibre.ui.main.MainScreenViewFactory
+import de.pulselibre.ui.main.MainHeaderScaffoldBuilder
 import de.pulselibre.ui.main.QuickWeightDialogBuilder
 import de.pulselibre.ui.main.MainDashboardTeaserBuilder
 import de.pulselibre.ui.main.MainHeaderScrollController
@@ -362,35 +363,16 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(surface)
             fitsSystemWindows = true
         }
-        // Header redesign (flicker fix): the backdrop is the first element of the scrolled content and simply
-        // scrolls away. The compact brand block and status/settings buttons stay pinned as an overlay; its
-        // background fades in while the backdrop slides underneath. No view changes its size while scrolling, so nothing can
-        // feed back into the scroll range (the old size-switching header flickered).
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            // Extra bottom space shows the mountain ridges of the backdrop (#124).
-            setPadding(dp(14), dp(6), dp(8), dp(36))
-            minimumHeight = dp(136)
-            background = HeaderBackdropDrawable(this@MainActivity, palette.dark)
+        // The fixed-size backdrop scrolls away while the pinned brand/status overlay remains above it.
+        val headerScaffold = MainHeaderScaffoldBuilder(this, palette, ::dp).build {
+            openRunningActivity()
         }
-        val titleSpace = android.view.View(this)
-        header.addView(titleSpace, LinearLayout.LayoutParams(-1, dp(52)))   // room for the pinned title row
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(6), dp(4), dp(4))
-            minimumHeight = dp(58)
-        }
-        // #801: the mark pulses green while a band activity runs and then opens its controls (device tab)
-        val logo = PulseLogoView(this).apply {
-            setOnClickListener { if (activityRunning) openRunningActivity() }
-            // setOnClickListener makes a view clickable; without a running activity it is decoration (no label, no target)
-            isClickable = false; isFocusable = false
-            minimumHeight = dp(36); minimumWidth = dp(36)
-        }
+        val header = headerScaffold.backdrop
+        val headerRow = headerScaffold.brandRow
+        val logo = headerScaffold.logo
+        val titleSpace = headerScaffold.titleSpace
+        val brand = headerScaffold.brand
         logoRef = logo
-        val brand = HeaderBrandView(this, logo)
-        headerRow.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         // #649: one combined control with three touch areas: band/connection, band battery, settings.
         var wearInputs: WearableStatusReader.Inputs? = null
         val statusButton = WearableStatusControl(this).apply {
