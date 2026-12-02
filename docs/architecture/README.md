@@ -55,6 +55,7 @@ getrennten, kleinen Schritten untersucht.
 - GATT-Sync-Schreibbeobachtung: `ble.sync.CirqaSyncWriteObserver` verwaltet die Sync-Ledger-/Timing-Übergänge bei angenommenen, abgelehnten und fehlgeschlagenen Callback-Schreibvorgängen; die GATT-Aktion und BLE-Serialisierung bleiben bei `CirqaMlHandshakeProbe`.
 - Legacy-Historienbericht: `ble.report.CirqaLegacyHistoryDownloadReportBuilder` formatiert validierte Download-Zähler und die bestehenden Sicherheits-/Limit-Aussagen; Auswahl, CRC-Prüfung, Speicherung und GATT-Ablauf bleiben bei `CirqaMlHandshakeProbe`.
 - Echtzeit-Diagnosebericht: `ble.report.CirqaRealtimeSummaryBuilder` formatiert bereits erfasste Herzfrequenz-, Schritt-, Discovery- und GATT-Trace-Werte; Erfassung, Protokollablauf und Transport bleiben bei `CirqaMlHandshakeProbe`.
+- Legacy-FIT-Dateispeicherung: `ble.storage.CirqaLegacyFitFileStore` schreibt verifizierte Dateien synchron in eine private Session und verweigert Überschreiben; CRC-Prüfung und nächste GATT-Anforderung bleiben im Probe-Ablauf.
 
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)
