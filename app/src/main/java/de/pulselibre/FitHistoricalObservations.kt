@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.fit.FitTimestampReconstruction
+import de.pulselibre.fit.FitReviewCandidateFieldRegistry
 import de.pulselibre.fit.FitUnknownFieldClassifier
 import de.pulselibre.fit.FitProfileFieldRegistry
 import java.security.MessageDigest
@@ -225,13 +226,6 @@ object FitHistoricalObservations {
     private data class UnknownCounts(var definitions: Int = 0, var occurrences: Int = 0)
     private data class DeveloperFieldDefinition(val number: Int, val size: Int, val index: Int)
     private data class FieldDefinition(val number: Int, val size: Int, val baseType: Int)
-    private data class CandidateField(
-        val number: Int,
-        val name: String,
-        val baseType: Int,
-        val invalid: Long,
-        val unit: String
-    )
     private data class Definition(
         val globalNumber: Int,
         val bigEndian: Boolean,
@@ -510,13 +504,7 @@ object FitHistoricalObservations {
                 else stressRecordOrdinal++
                 val ordinal = if (definition.globalNumber == GLOBAL_SPO2_DATA)
                     spo2RecordOrdinal else stressRecordOrdinal
-                val candidateFields = if (definition.globalNumber == GLOBAL_SPO2_DATA)
-                    listOf(
-                        CandidateField(0, "reading_spo2", 2, 0xff, "percent"),
-                        CandidateField(1, "reading_confidence", 2, 0xff, "profile_code"),
-                        CandidateField(2, "spo2_measurement_mode", 0, 0xff, "profile_code")
-                    )
-                else listOf(CandidateField(0, "stress_level_value", 0x83, 0x7fff, "profile_raw"))
+                val candidateFields = FitReviewCandidateFieldRegistry.fieldsFor(definition.globalNumber)
                 val stressTime = if (definition.globalNumber == GLOBAL_STRESS_LEVEL)
                     fitDateTimeMillis(definition, fieldBytes, file) else null
                 val stressTimeRelative = definition.globalNumber == GLOBAL_STRESS_LEVEL &&
