@@ -19,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import de.pulselibre.ble.scan.CirqaPassiveScanController
+import de.pulselibre.ui.device.CirqaRecorderControlsView
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.MainDashboardPollingController
 import de.pulselibre.ui.main.MainNavigationView
@@ -981,55 +982,48 @@ class MainActivity : AppCompatActivity() {
             background = rounded(palette.card)
         }
         debugView(cirqaEvidenceView)
-        // The foreground service keeps a CIRQA notification connection open and reconnects after disconnects.
-        val recorderState = text(getString(R.string.main_rec_off), 15f, muted, true)
-        fun setRecorderState(message: String, icon: PlIcon) {
-            recorderState.text = message
-            recorderState.setCompoundDrawablesRelative(PlIcon.drawable(this, icon, 20, muted), null, null, null)
-            recorderState.compoundDrawablePadding = dp(10)
-        }
-        setRecorderState(getString(R.string.main_rec_off), PlIcon.RECORD_STOP)
-        beginDeviceGroup("recording", getString(R.string.dev_group_recording), true, deviceOverview.recordingSlot)
-        deviceView(recorderState, 8)
-        val recorderRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val playButton = actionButton(getString(R.string.main_rec_start), true, PlIcon.RECORD_START) { /* Click handler installed below. */ }
-        val stopButton = actionButton(getString(R.string.main_rec_stop), false, PlIcon.RECORD_STOP) {
-            try {
-                startService(Intent(this, CirqaContinuousRecordingService::class.java)
-                    .setAction(CirqaContinuousRecordingService.ACTION_STOP))
-                setRecorderState(getString(R.string.main_rec_stopping), PlIcon.HOURGLASS)
-            } catch (_: Exception) {
-                output.text = getString(R.string.main_rec_stop_failed)
+        // The control view owns labels/icons and running-state presentation; Activity owns actions.
+        lateinit var recorderControls: CirqaRecorderControlsView
+        recorderControls = CirqaRecorderControlsView(
+            context = this,
+            onStartRequested = {
+                if (ensurePermissions()) {
+                    if (scanning) stopScan()
+                    androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle(R.string.main_rec_confirm_title)
+                        .setMessage(R.string.main_rec_confirm_message)
+                        .setNegativeButton(R.string.action_cancel, null)
+                        .setPositiveButton(R.string.main_rec_start) { _, _ ->
+                            // Android 13+: without this permission the ongoing notification (with its stop action) stays hidden.
+                            if (Build.VERSION.SDK_INT >= 33 && ActivityCompat.checkSelfPermission(this@MainActivity,
+                                    Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 11)
+                            }
+                            try {
+                                androidx.core.content.ContextCompat.startForegroundService(
+                                    this@MainActivity,
+                                    Intent(this@MainActivity, CirqaContinuousRecordingService::class.java)
+                                        .setAction(CirqaContinuousRecordingService.ACTION_START)
+                                )
+                                recorderControls.showStarting()
+                            } catch (_: Exception) {
+                                output.text = getString(R.string.main_rec_start_failed)
+                            }
+                        }.show()
+                }
+            },
+            onStopRequested = {
+                try {
+                    startService(Intent(this, CirqaContinuousRecordingService::class.java)
+                        .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+                    recorderControls.showStopping()
+                } catch (_: Exception) {
+                    output.text = getString(R.string.main_rec_stop_failed)
+                }
             }
-        }
-        playButton.setOnClickListener {
-            if (!ensurePermissions()) return@setOnClickListener
-            if (scanning) stopScan()
-            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle(R.string.main_rec_confirm_title)
-                .setMessage(R.string.main_rec_confirm_message)
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.main_rec_start) { _, _ ->
-                    // Android 13+: without this permission the ongoing notification (with its stop action) stays hidden.
-                    if (Build.VERSION.SDK_INT >= 33 && ActivityCompat.checkSelfPermission(this@MainActivity,
-                            Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 11)
-                    }
-                    try {
-                        androidx.core.content.ContextCompat.startForegroundService(
-                            this@MainActivity,
-                            Intent(this@MainActivity, CirqaContinuousRecordingService::class.java)
-                                .setAction(CirqaContinuousRecordingService.ACTION_START)
-                        )
-                        setRecorderState(getString(R.string.main_rec_starting), PlIcon.HOURGLASS)
-                    } catch (_: Exception) {
-                        output.text = getString(R.string.main_rec_start_failed)
-                    }
-                }.show()
-        }
-        recorderRow.addView(playButton, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
-        recorderRow.addView(stopButton, LinearLayout.LayoutParams(0, -2, 1f))
-        deviceView(recorderRow, 12)
+        )
+        beginDeviceGroup("recording", getString(R.string.dev_group_recording), true, deviceOverview.recordingSlot)
+        deviceView(recorderControls, 0)
         // #792: the former main tab "Daten" (export, backup, restore, reset) lives here now
         beginDeviceGroup("data", getString(R.string.dev_group_data), false)
         deviceView(text(getString(R.string.dev_group_data_info), 13f, muted), 4)
@@ -1038,18 +1032,9 @@ class MainActivity : AppCompatActivity() {
         }, 12)
         // Position-track export now lives in ExportActivity between CSV and local database.
         endDeviceGroup()
-        var shownRecorderRunning: Boolean? = null
-        recorderRefresh = refresh@{
+        recorderRefresh = {
             val running = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
-            // Polled once a second: touching the views only on a real change keeps the screen quiet for TalkBack and uiautomator.
-            if (running == shownRecorderRunning) return@refresh
-            shownRecorderRunning = running
-            if (running) setRecorderState(getString(R.string.main_rec_on), PlIcon.RECORD_START) else setRecorderState(getString(R.string.main_rec_off), PlIcon.RECORD_STOP)
-            recorderState.setTextColor(muted)
-            playButton.alpha = if (running) 0.45f else 1f
-            stopButton.alpha = if (running) 1f else 0.45f
-            playButton.isEnabled = !running
-            stopButton.isEnabled = running
+            recorderControls.showRunning(running)
         }
         recorderRefresh?.invoke()
         val disabledFileSyncV2 = actionButton("CIRQA: FileSync V2 dauerhaft gesperrt", false) {}

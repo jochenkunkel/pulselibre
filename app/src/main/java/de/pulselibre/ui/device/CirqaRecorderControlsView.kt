@@ -1,0 +1,120 @@
+package de.pulselibre.ui.device
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.DrawableCompat
+import de.pulselibre.AppPalette
+import de.pulselibre.PlIcon
+import de.pulselibre.R
+
+/** Local recorder controls; service, permission, and confirmation decisions stay with the host. */
+class CirqaRecorderControlsView(
+    context: Context,
+    onStartRequested: () -> Unit,
+    onStopRequested: () -> Unit
+) : LinearLayout(context) {
+    private val palette = AppPalette.of(context)
+    private val stateLabel = TextView(context).apply {
+        tag = STATE_TAG
+        textSize = 15f
+        setTextColor(palette.muted)
+        setTypeface(null, Typeface.BOLD)
+        includeFontPadding = false
+    }
+    private val startButton = actionButton(
+        label = context.getString(R.string.main_rec_start),
+        primary = true,
+        icon = PlIcon.RECORD_START,
+        action = onStartRequested
+    ).apply { tag = START_TAG }
+    private val stopButton = actionButton(
+        label = context.getString(R.string.main_rec_stop),
+        primary = false,
+        icon = PlIcon.RECORD_STOP,
+        action = onStopRequested
+    ).apply { tag = STOP_TAG }
+
+    private var lastRunning: Boolean? = null
+
+    init {
+        orientation = VERTICAL
+        addView(stateLabel, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val buttons = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            addView(startButton, LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+            addView(stopButton, LayoutParams(0, -2, 1f))
+        }
+        addView(buttons, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        showRunning(false)
+    }
+
+    /** Returns false when the displayed running state has not changed. */
+    fun showRunning(running: Boolean): Boolean {
+        if (lastRunning == running) return false
+        lastRunning = running
+        showState(
+            text = context.getString(if (running) R.string.main_rec_on else R.string.main_rec_off),
+            icon = if (running) PlIcon.RECORD_START else PlIcon.RECORD_STOP
+        )
+        startButton.alpha = if (running) 0.45f else 1f
+        stopButton.alpha = if (running) 1f else 0.45f
+        startButton.isEnabled = !running
+        stopButton.isEnabled = running
+        return true
+    }
+
+    fun showStarting() = showState(context.getString(R.string.main_rec_starting), PlIcon.HOURGLASS)
+
+    fun showStopping() = showState(context.getString(R.string.main_rec_stopping), PlIcon.HOURGLASS)
+
+    private fun showState(text: String, icon: PlIcon) {
+        stateLabel.text = text
+        stateLabel.setCompoundDrawablesRelative(
+            PlIcon.drawable(context, icon, 20, palette.muted), null, null, null
+        )
+        stateLabel.compoundDrawablePadding = dp(10)
+    }
+
+    private fun actionButton(
+        label: String,
+        primary: Boolean,
+        icon: PlIcon,
+        action: () -> Unit
+    ): TextView = TextView(context).apply {
+        text = label
+        val drawable = ContextCompat.getDrawable(context, icon.res)!!.mutate()
+        DrawableCompat.setTint(drawable, if (primary) Color.WHITE else palette.accent)
+        val iconSize = dp(22)
+        drawable.setBounds(0, 0, iconSize, iconSize)
+        setCompoundDrawablesRelative(drawable, null, null, null)
+        compoundDrawablePadding = dp(8)
+        contentDescription = icon.label
+        textSize = 15f
+        setTypeface(null, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setTextColor(if (primary) Color.WHITE else palette.accent)
+        background = GradientDrawable().apply {
+            setColor(if (primary) palette.primary else palette.tinted)
+            cornerRadius = dp(14).toFloat()
+        }
+        minHeight = dp(52)
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { action() }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private companion object {
+        const val STATE_TAG = "cirqa_recorder_state"
+        const val START_TAG = "cirqa_recorder_start"
+        const val STOP_TAG = "cirqa_recorder_stop"
+    }
+}
