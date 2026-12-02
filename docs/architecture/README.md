@@ -31,6 +31,7 @@ getrennten, kleinen Schritten untersucht.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 - FIT-Zeitrekonstruktion: `fit.FitTimestampReconstruction` kapselt die reine Rekonstruktion komprimierter und 16-Bit-Zeitstempel sowie die FIT-Epoch-Umrechnung; Feld-/Byte-Parsing und die Zuordnung zur FIT-Nachricht bleiben im `FitHistoricalObservations`-Decoder.
+- Backup-JSONL-Schreiben: `backup.BackupJsonLinesWriter` streamt validierte UTF-8-Datensätze mit Größenlimits und SHA-256 in einen ZIP-Eintrag; Eintragsreihenfolge, Manifest und Restore-Validierung verbleiben in `DatabaseBackup`.
 - FIT-Feldinventar: `fit.FitUnknownFieldClassifier` kapselt die wertfreie Klassifikation unbekannter oder inkompatibel typisierter Definitionen; die FIT-Byte-Erfassung und die gespeicherten Zähler bleiben im `FitHistoricalObservations`-Decoder.
 - GATT-Schreibserialisierung: `ble.transport.CirqaDeferredWriteQueue` verwaltet wartende Writes FIFO und gibt den nächsten erst frei, wenn kein Schreibcallback mehr aussteht; Protokolltags, Callbackbehandlung und GATT-Aufruf bleiben in `CirqaMlHandshakeProbe`.
 
