@@ -29,6 +29,7 @@ import de.pulselibre.ui.main.DailyHistoryFreshnessViewController
 import de.pulselibre.ui.main.UnknownFieldsRefreshController
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
+import de.pulselibre.ui.main.MainConnectionModeController
 import de.pulselibre.ui.main.MainActionButtonBuilder
 import de.pulselibre.ui.main.MainScreenViewFactory
 import de.pulselibre.ui.main.MainHeaderScaffoldBuilder
@@ -59,6 +60,51 @@ class MainActivity : AppCompatActivity() {
     }
     /** One long-lived helper for the 1-second change poll instead of opening/closing the database every second (#114). */
     private val pollDatabase by lazy { CirqaDatabase(applicationContext) }
+    private val mainConnectionModeController by lazy(LazyThreadSafetyMode.NONE) {
+        MainConnectionModeController(
+            chooseAction = { appVisible ->
+                if (!::adapter.isInitialized || destroyed) {
+                    MainConnectionModePolicy.Action.NONE
+                } else {
+                    val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+                    MainConnectionModePolicy.action(
+                        appVisible = appVisible,
+                        overviewSelected = selectedMainTab == 0,
+                        backgroundDetectionEnabled = BackgroundActivityDetection.isEnabled(this),
+                        resumeAfterSync = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false),
+                        recordingRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false),
+                        stopRequested = prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false),
+                        activityWatchRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false),
+                        visibleRealtimeRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false),
+                    )
+                }
+            },
+            canConnect = {
+                ActivityCompat.checkSelfPermission(this, permissions().last()) == PackageManager.PERMISSION_GRANTED &&
+                    adapter.isEnabled
+            },
+            isServiceAlive = { AutoStartRecording.isServiceAlive(this) },
+            stopService = {
+                try {
+                    startService(Intent(this, CirqaContinuousRecordingService::class.java)
+                        .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+                } catch (_: Exception) { }
+            },
+            startService = { action, foreground ->
+                try {
+                    val serviceAction = when (action) {
+                        MainConnectionModePolicy.Action.VISIBLE_REALTIME -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
+                        MainConnectionModePolicy.Action.ACTIVITY_WATCH -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
+                        MainConnectionModePolicy.Action.NONE, MainConnectionModePolicy.Action.STOP -> return@MainConnectionModeController
+                    }
+                    val intent = Intent(this, CirqaContinuousRecordingService::class.java).setAction(serviceAction)
+                    if (foreground) androidx.core.content.ContextCompat.startForegroundService(this, intent) else startService(intent)
+                } catch (_: Exception) {
+                    // Permission and Bluetooth remain user-controlled; a later resume retries.
+                }
+            },
+        )
+    }
     private var dashboardRefresh: (() -> Unit)? = null
     private var connectionIndicatorRefresh: (() -> Unit)? = null
     private var cirqaLink = CirqaLinkStatus.Result(CirqaLinkStatus.Kind.UNAVAILABLE, false, "")
@@ -245,46 +291,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyConnectionMode(appVisible: Boolean) {
-        if (!::adapter.isInitialized || destroyed) return
-        val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
-        val action = MainConnectionModePolicy.action(
-            appVisible = appVisible,
-            overviewSelected = selectedMainTab == 0,
-            backgroundDetectionEnabled = BackgroundActivityDetection.isEnabled(this),
-            resumeAfterSync = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false),
-            recordingRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false),
-            stopRequested = prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false),
-            activityWatchRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false),
-            visibleRealtimeRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false),
-        )
-        if (action == MainConnectionModePolicy.Action.NONE) return
-        if (action == MainConnectionModePolicy.Action.STOP) {
-            if (AutoStartRecording.isServiceAlive(this)) {
-                try {
-                    startService(Intent(this, CirqaContinuousRecordingService::class.java)
-                        .setAction(CirqaContinuousRecordingService.ACTION_STOP))
-                }
-                catch (_: Exception) { }
-            }
-            return
-        }
-        if (ActivityCompat.checkSelfPermission(this, permissions().last()) != PackageManager.PERMISSION_GRANTED ||
-            !adapter.isEnabled) return
-        try {
-            val serviceAction = when (action) {
-                MainConnectionModePolicy.Action.VISIBLE_REALTIME -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
-                MainConnectionModePolicy.Action.ACTIVITY_WATCH -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
-                MainConnectionModePolicy.Action.NONE, MainConnectionModePolicy.Action.STOP -> return
-            }
-            val serviceIntent = Intent(this, CirqaContinuousRecordingService::class.java).setAction(serviceAction)
-            if (AutoStartRecording.isServiceAlive(this)) {
-                startService(serviceIntent)
-            } else if (appVisible) {
-                androidx.core.content.ContextCompat.startForegroundService(this, serviceIntent)
-            }
-        } catch (_: Exception) {
-            // Permission and Bluetooth remain user-controlled; a later resume retries.
-        }
+        mainConnectionModeController.apply(appVisible)
     }
 
     private lateinit var adapter: BluetoothAdapter
