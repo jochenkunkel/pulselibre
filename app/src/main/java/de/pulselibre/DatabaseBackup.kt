@@ -19,7 +19,6 @@ import java.time.Instant
 import java.util.UUID
 import java.util.Base64
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
@@ -151,6 +150,15 @@ object DatabaseBackup {
     private val jsonLinesWriter = de.pulselibre.backup.BackupJsonLinesWriter()
     private val fitReferenceValidator by lazy {
         de.pulselibre.backup.BackupFitReferenceValidator(::parseReading, ::parseFitSource, ::parseFitProvenance)
+    }
+    private val archiveExtractor by lazy {
+        de.pulselibre.backup.BackupArchiveExtractor(
+            allowedEntries = BACKUP_V14_ENTRIES,
+            manifestEntry = MANIFEST_ENTRY,
+            maxEntryBytes = MAX_ENTRY_BYTES,
+            maxUncompressedBytes = MAX_UNCOMPRESSED_BYTES,
+            maxManifestBytes = MAX_MANIFEST_BYTES.toLong()
+        )
     }
     private val restoreLock = Any()
     internal enum class RestorePhase { DATABASE, GPS, SETTINGS }
@@ -1146,38 +1154,8 @@ object DatabaseBackup {
         .put("bytes", value.bytes)
         .put("sha256", value.sha256)
 
-    private fun extractArchive(source: InputStream, directory: File): Map<String, File> {
-        val allowed = BACKUP_V14_ENTRIES + MANIFEST_ENTRY
-        val files = linkedMapOf<String, File>()
-        var totalBytes = 0L
-        ZipInputStream(BufferedInputStream(source)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                require(!entry.isDirectory && entry.name in allowed) { "Backup enthält einen unbekannten Dateieintrag" }
-                require(entry.name !in files) { "Backup enthält doppelte Dateieinträge" }
-                val target = File(directory, entry.name)
-                var entryBytes = 0L
-                FileOutputStream(target).use { out ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val count = zip.read(buffer)
-                        if (count < 0) break
-                        entryBytes += count
-                        totalBytes += count
-                        require(entryBytes <= MAX_ENTRY_BYTES && totalBytes <= MAX_UNCOMPRESSED_BYTES) {
-                            "Backup ist zu groß"
-                        }
-                        out.write(buffer, 0, count)
-                    }
-                }
-                zip.closeEntry()
-                files[entry.name] = target
-            }
-        }
-        require(MANIFEST_ENTRY in files) { "Backup-Manifest fehlt" }
-        require(files.getValue(MANIFEST_ENTRY).length() <= MAX_MANIFEST_BYTES) { "Backup-Manifest ist zu groß" }
-        return files
-    }
+    private fun extractArchive(source: InputStream, directory: File): Map<String, File> =
+        archiveExtractor.extract(source, directory)
 
     /** Generic row encoding for additive audit tables (no blobs, no guessed semantics). */
     private fun encodeAuditRow(rows: Cursor): String {
