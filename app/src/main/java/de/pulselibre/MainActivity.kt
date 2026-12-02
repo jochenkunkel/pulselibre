@@ -21,6 +21,7 @@ import androidx.core.content.edit
 import de.pulselibre.ble.scan.CirqaPassiveScanController
 import de.pulselibre.ui.device.CirqaRecorderControlsView
 import de.pulselibre.ui.device.DeviceGroupBuilder
+import de.pulselibre.ui.device.DeviceScanRowBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
@@ -1626,18 +1627,7 @@ class MainActivity : AppCompatActivity() {
         if (!found.add(address)) return
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density + 0.5f).toInt()
-        val item = TextView(this).apply {
-            text = details
-            textSize = 14f
-            setTextColor(AppPalette.of(this@MainActivity).ink)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply {
-                setColor(AppPalette.of(this@MainActivity).card)
-                cornerRadius = dp(16).toFloat()
-            }
-            contentDescription = details
-            isClickable = false
-        }
+        val item = DeviceScanRowBuilder(this, AppPalette.of(this), ::dp).build(details)
         deviceRows[address] = item
         devices.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
