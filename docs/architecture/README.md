@@ -10,8 +10,9 @@ erstellt; Scroll- und UI-Zustand bleiben erhalten. BLE-, Berechtigungs- und
 Synchronisierungsabläufe verbleiben vorerst in `MainActivity` und werden in
 getrennten, kleinen Schritten untersucht.
 
-- Tab-Strip und Navigation: `MainNavigationView`
-- Sichtbarkeit und Eintrittsaktionen der Haupttabs: `MainTabController`
+- Tab-Strip und Navigation: `ui.main.MainNavigationView`
+- Sichtbarkeit und Eintrittsaktionen der Haupttabs: `ui.main.MainTabController`
+- Dashboard- und Verlauf-Refresh: `ui.main.MainDashboardPollingController` (1-s-Ereignisabfrage, begrenzte UI-Aktualisierung)
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 

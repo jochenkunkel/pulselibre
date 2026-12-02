@@ -119,7 +119,7 @@ class PersonalSettingsDialogTest {
             var sw: androidx.appcompat.widget.SwitchCompat? = null
             instrumentation.runOnMainSync { sw = settings.window!!.decorView.findViewWithTag("settings_auto_start") }
             assertFalse("Standard muss aus sein", sw!!.isChecked)
-            instrumentation.runOnMainSync { sw!!.isChecked = true }
+            instrumentation.runOnMainSync { checkNotNull(sw).isChecked = true }
             DialogTestSupport.clickText(settings, "Speichern")
             Thread.sleep(500)
             assertTrue(store.getBoolean("auto_start_on_app_launch", false))

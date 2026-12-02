@@ -2,6 +2,7 @@ package de.pulselibre
 
 import android.view.View
 import android.view.ViewGroup
+import de.pulselibre.ui.main.MainNavigationView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*

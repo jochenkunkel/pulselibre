@@ -19,6 +19,9 @@ import android.graphics.drawable.LayerDrawable
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
+import de.pulselibre.ui.main.MainDashboardPollingController
+import de.pulselibre.ui.main.MainNavigationView
+import de.pulselibre.ui.main.MainTabController
 import de.pulselibre.ui.settings.PersonalSettings
 
 class MainActivity : AppCompatActivity() {
@@ -63,16 +66,9 @@ class MainActivity : AppCompatActivity() {
     private var deviceMetadataProbe: DeviceMetadataProbe? = null
     private var lastDeviceMetadataVisitAt = 0L
     private lateinit var mainTabController: MainTabController
-    private var dashboardVisible = true
-    private var historyVisible = false
-    private var devicesVisible = false
+    private lateinit var mainDashboardPollingController: MainDashboardPollingController
     private var debugDevicesVisible = false
     private var recorderRefresh: (() -> Unit)? = null
-    private var dashboardPolling = false
-    private var dashboardLastEventId = -1L
-    private var dashboardLastRefreshAt = 0L
-    private var historyLastEventId = -1L
-    private var historyLastRefreshAt = 0L
     private val dashboardWorker = DashboardWorkerWatch.newDashboardWorker()
     private var historicalDownloadProbe: CirqaMlHandshakeProbe? = null
     private var historicalSyncStatusView: TextView? = null
@@ -83,80 +79,11 @@ class MainActivity : AppCompatActivity() {
     private var automaticHistoricalSyncActive = false
     private var manualHistoricalSyncActive = false
 
-    private var pollInFlight = false
-    private var readingDashboard = false
-    private var pendingDashboard: ((CirqaDashboardReader.Summary) -> Unit)? = null
-
     private fun readDashboard(includeTotals: Boolean = false, show: (CirqaDashboardReader.Summary) -> Unit) {
-        if (dashboardWorker.isShutdown) return
-        if (!includeTotals && readingDashboard) {
-            pendingDashboard = show
-            return
-        }
-        if (!includeTotals) readingDashboard = true
-        dashboardWorker.execute {
-            val summary = try { CirqaDashboardReader(applicationContext).read(includeTotals = includeTotals) }
-                catch (_: android.database.sqlite.SQLiteException) { null }
-            handler.post {
-                if (!includeTotals) readingDashboard = false
-                if (!isFinishing && !isDestroyed) {
-                    if (summary != null) show(summary)
-                    if (!includeTotals) {
-                        val pending = pendingDashboard
-                        pendingDashboard = null
-                        if (pending != null) readDashboard(show = pending)
-                    }
-                }
-            }
-        }
+        mainDashboardPollingController.readDashboard(includeTotals, show)
     }
-
-    private val dashboardPoll = object : Runnable {
-        override fun run() {
-            if (!dashboardPolling || destroyed) return
-            connectionIndicatorRefresh?.invoke()
-            recorderRefresh?.invoke()
-            if ((dashboardVisible || historyVisible) && !pollInFlight) {
-                pollInFlight = true
-                dashboardWorker.execute {
-                    val latest = try { pollDatabase.latestEventId() }
-                        catch (_: android.database.sqlite.SQLiteException) { null }
-                    handler.post {
-                        pollInFlight = false
-                        if (dashboardPolling && !destroyed && latest != null) {
-                            val now = android.os.SystemClock.elapsedRealtime()
-                            // Live data arrives about every second: rebuilding every second kept the screen busy (battery,
-                            // TalkBack focus, uiautomator never idle). New data refreshes after a short minimum interval.
-                            if (dashboardVisible && LiveRefreshPolicy.due(latest != dashboardLastEventId,
-                                    now - dashboardLastRefreshAt, LiveRefreshPolicy.DASHBOARD_MIN_MS)) {
-                                dashboardLastEventId = latest
-                                dashboardLastRefreshAt = now
-                                dashboardRefresh?.invoke()
-                            }
-                            if (historyVisible && LiveRefreshPolicy.due(latest != historyLastEventId,
-                                    now - historyLastRefreshAt, LiveRefreshPolicy.HISTORY_MIN_MS)) {
-                                historyLastEventId = latest
-                                historyLastRefreshAt = now
-                                historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
-                            }
-                        }
-                    }
-                }
-            }
-            if (dashboardPolling && !destroyed) handler.postDelayed(this, 1000L)
-        }
-    }
-    private fun startDashboardPolling() {
-        if (dashboardPolling) return
-        dashboardPolling = true
-        dashboardLastEventId = -1L
-        dashboardLastRefreshAt = 0L
-        handler.post(dashboardPoll)
-    }
-    private fun stopDashboardPolling() {
-        dashboardPolling = false
-        handler.removeCallbacks(dashboardPoll)
-    }
+    private fun startDashboardPolling() = mainDashboardPollingController.start()
+    private fun stopDashboardPolling() = mainDashboardPollingController.stop()
     /**
      * Recover archived FIT originals, backfill verified files, and re-index
      * unknown fields on app entry (#149/#150/#204/#637). Work is bounded,
@@ -375,6 +302,24 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        mainDashboardPollingController = MainDashboardPollingController(
+            context = applicationContext,
+            handler = handler,
+            worker = dashboardWorker,
+            latestEventId = { pollDatabase.latestEventId() },
+            isFinishing = { isFinishing },
+            isDestroyed = { isDestroyed },
+            isPollingStopped = { destroyed },
+            isDashboardVisible = { selectedMainTab == 0 },
+            isHistoryVisible = { selectedMainTab == 1 },
+            onPollingTick = {
+                connectionIndicatorRefresh?.invoke()
+                recorderRefresh?.invoke()
+            },
+            onDashboardRefresh = { dashboardRefresh?.invoke() },
+            onHistoryRefresh = { historyRefresh?.invoke() },
+            onDailyFreshnessRefresh = { refreshDailyFreshness?.invoke() },
+        )
         builtNarrow = resources.configuration.screenWidthDp < 340
         val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
         adapter = manager.adapter
@@ -445,8 +390,7 @@ class MainActivity : AppCompatActivity() {
                     onSaved = {
                         applyConnectionMode(activityInForeground)
                         refreshBodyCardRef?.invoke()
-                        dashboardLastEventId = -1L
-                        dashboardLastRefreshAt = 0L
+                        mainDashboardPollingController.resetDashboardRefreshWindow()
                     },
                     onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
                 )
@@ -817,8 +761,7 @@ class MainActivity : AppCompatActivity() {
                 onSaved = {
                     applyConnectionMode(activityInForeground)
                     refreshBodyCard()
-                    dashboardLastEventId = -1L
-                    dashboardLastRefreshAt = 0L
+                    mainDashboardPollingController.resetDashboardRefreshWindow()
                 },
                 onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
             )
@@ -1257,7 +1200,7 @@ class MainActivity : AppCompatActivity() {
             setTextIsSelectable(true)
         }
         debugView(output)
-        val nav = MainNavigationView(this) { selectMainTab(it) }
+        val nav = MainNavigationView(this, MainActivity::class.java) { selectMainTab(it) }
         mainTabController = MainTabController(
             navigation = nav,
             overviewViews = overview,
@@ -1274,12 +1217,8 @@ class MainActivity : AppCompatActivity() {
             callbacks = object : MainTabController.Callbacks {
                 override fun onTabSelected(index: Int) {
                     selectedMainTab = index
-                    dashboardVisible = index == 0
-                    historyVisible = index == 1
-                    devicesVisible = index == 2
-                    if (dashboardVisible || historyVisible) {
-                        dashboardLastEventId = -1L
-                        dashboardLastRefreshAt = 0L
+                    if (index == 0 || index == 1) {
+                        mainDashboardPollingController.resetDashboardRefreshWindow()
                     }
                 }
 
