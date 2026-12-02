@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.fit.FitTimestampReconstruction
 import java.security.MessageDigest
 
 /**
@@ -12,9 +13,6 @@ import java.security.MessageDigest
  * retained without guessing a meaning.
  */
 object FitHistoricalObservations {
-    private const val FIT_EPOCH_UNIX_SECONDS = 631_065_600L
-    private const val MIN_ABSOLUTE_FIT_TIME = 0x1000_0000L
-    private const val INVALID_FIT_TIME = 0xffff_ffffL
     const val MAX_OBSERVATIONS = 50_000
     const val DECODER_VERSION = "10"
     /** Review candidates evolve independently from the trusted observation decoder. */
@@ -443,10 +441,7 @@ object FitHistoricalObservations {
             val compressedTimestamp = if (compressed) {
                 val old = previousFitTimestamp ?: return null
                 val delta = headerByte and 0x1f
-                var reconstructed = (old and -32L) + delta
-                if (reconstructed < old) reconstructed += 32
-                if (reconstructed >= INVALID_FIT_TIME) return null
-                reconstructed
+                FitTimestampReconstruction.compressed(old, delta) ?: return null
             } else null
             val directTimestamp = if (!compressed) {
                 val timestampField = definition.fields.firstOrNull { it.number == 253 }
@@ -456,27 +451,25 @@ object FitHistoricalObservations {
                 }
             } else null
             // A relative FIT clock must not reuse an older absolute clock as its anchor.
-            if (directTimestamp != null && directTimestamp < MIN_ABSOLUTE_FIT_TIME) {
+            if (directTimestamp != null && directTimestamp < FitTimestampReconstruction.MIN_ABSOLUTE_FIT_TIME) {
                 previousFitTimestamp = null
             }
-            val timestamp16 = if (!compressed && (directTimestamp == null || directTimestamp == INVALID_FIT_TIME))
+            val timestamp16 = if (!compressed && (directTimestamp == null || directTimestamp == FitTimestampReconstruction.INVALID_FIT_TIME))
                 reconstructMonitoringTimestamp16(definition, fieldBytes, file, previousFitTimestamp)
             else null
             val fitTimestamp = compressedTimestamp
-                ?: directTimestamp?.takeIf { it != INVALID_FIT_TIME }
+                ?: directTimestamp?.takeIf { it != FitTimestampReconstruction.INVALID_FIT_TIME }
                 ?: timestamp16
             val timestampOrigin = when {
                 compressedTimestamp != null -> TimestampOrigin.RECONSTRUCTED_COMPRESSED
                 timestamp16 != null -> TimestampOrigin.RECONSTRUCTED_TS16
-                directTimestamp != null && directTimestamp in MIN_ABSOLUTE_FIT_TIME until INVALID_FIT_TIME -> TimestampOrigin.DIRECT
+                directTimestamp != null && FitTimestampReconstruction.isAbsolute(directTimestamp) -> TimestampOrigin.DIRECT
                 else -> TimestampOrigin.UNKNOWN
             }
-            if (fitTimestamp != null && fitTimestamp in MIN_ABSOLUTE_FIT_TIME until INVALID_FIT_TIME) {
+            if (fitTimestamp != null && FitTimestampReconstruction.isAbsolute(fitTimestamp)) {
                 previousFitTimestamp = fitTimestamp
             }
-            val timestampMillis = fitTimestamp
-                ?.takeIf { it in MIN_ABSOLUTE_FIT_TIME until INVALID_FIT_TIME }
-                ?.let { (it + FIT_EPOCH_UNIX_SECONDS) * 1_000L }
+            val timestampMillis = fitTimestamp?.let(FitTimestampReconstruction::toEpochMillis)
 
             decodedRecordOrdinal++
             if (decodedRecordOrdinal > MAX_OBSERVATIONS) return null
@@ -583,7 +576,7 @@ object FitHistoricalObservations {
                 val stressTimeRelative = definition.globalNumber == GLOBAL_STRESS_LEVEL &&
                     definition.fields.firstOrNull { it.number == 1 && it.size == 4 && it.baseType and 0x1f == 6 }
                         ?.let { field -> fieldBytes[field]?.let { readU32(file, it, definition.bigEndian) } }
-                        ?.let { it < MIN_ABSOLUTE_FIT_TIME } == true
+                        ?.let { it < FitTimestampReconstruction.MIN_ABSOLUTE_FIT_TIME } == true
                 val candidateTime = if (definition.globalNumber == GLOBAL_STRESS_LEVEL) {
                     if (stressTimeRelative) null else stressTime?.first
                 } else timestampMillis
@@ -1052,8 +1045,7 @@ object FitHistoricalObservations {
         val offset = fieldBytes[field] ?: return null
         val raw = readSupportedUnsigned(file, offset, field, definition.bigEndian, 4) ?: return null
         if (raw == invalidSentinel(field)) return null
-        return (previous + ((raw - (previous and 0xffffL)) and 0xffffL))
-            .takeIf { it < INVALID_FIT_TIME }
+        return FitTimestampReconstruction.timestamp16(previous, raw)
     }
 
     private fun readSupportedUnsigned(
@@ -1135,8 +1127,7 @@ object FitHistoricalObservations {
         if (field.baseType and 0x1f != 6) return null
         val offset = fieldBytes[field] ?: return null
         val seconds = readU32(file, offset, definition.bigEndian)
-        if (seconds !in MIN_ABSOLUTE_FIT_TIME until INVALID_FIT_TIME) return null
-        return (seconds + FIT_EPOCH_UNIX_SECONDS) * 1_000L to TimestampOrigin.DIRECT
+        return FitTimestampReconstruction.toEpochMillis(seconds)?.let { it to TimestampOrigin.DIRECT }
     }
 
     private fun readUnsigned32(

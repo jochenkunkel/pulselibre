@@ -30,6 +30,7 @@ getrennten, kleinen Schritten untersucht.
 - Pinned Header und Downloadzeile: `ui.main.MainHeaderScrollController` bindet Scroll-/Layoutänderungen an Headerdarstellung und Downloadzeilen-Pinning; `MainHeaderScrollPolicy` berechnet die dazugehörigen visuellen Werte.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
+- FIT-Zeitrekonstruktion: `fit.FitTimestampReconstruction` kapselt die reine Rekonstruktion komprimierter und 16-Bit-Zeitstempel sowie die FIT-Epoch-Umrechnung; Feld-/Byte-Parsing und die Zuordnung zur FIT-Nachricht bleiben im `FitHistoricalObservations`-Decoder.
 
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)
