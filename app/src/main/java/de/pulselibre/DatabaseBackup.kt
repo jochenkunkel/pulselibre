@@ -148,6 +148,7 @@ class PreparedDatabaseRestore internal constructor(
 /** Versioned, checksummed archive for both local SQLite stores. The archive is not encrypted. */
 object DatabaseBackup {
     private val jsonLinesWriter = de.pulselibre.backup.BackupJsonLinesWriter()
+    private val coreJsonLinesCodec = de.pulselibre.backup.BackupCoreJsonLinesCodec()
     private val jsonLinesValidator by lazy {
         de.pulselibre.backup.BackupJsonLinesValidator(::validateBackupJsonLine)
     }
@@ -1540,27 +1541,9 @@ object DatabaseBackup {
         }
     }
 
-    private fun parseReading(line: String): RawExportRecord {
-        val item = JSONObject(line)
-        val record = RawExportRecord(
-            deviceId = item.getString("device_id"), metric = item.getString("metric"),
-            measuredAtEpochMillis = item.getLong("measured_at_ms"), value = item.getDouble("value"),
-            unit = item.getString("unit"), sampleId = item.optString("sample_id").ifEmpty { null },
-            receivedAtEpochMillis = if (!item.has("received_at_ms") || item.isNull("received_at_ms")) null
-                else item.getLong("received_at_ms")
-        )
-        require(CirqaDatabase.isValidStoredReading(record)) { "Ungültiger Messwert im Backup" }
-        return record
-    }
+    private fun parseReading(line: String): RawExportRecord = coreJsonLinesCodec.parseReading(line)
 
-    private fun parseCursor(line: String): LocalSyncCursor {
-        val item = JSONObject(line)
-        val cursor = LocalSyncCursor(item.getString("device_id"), item.getLong("last_committed_ms"))
-        require(cursor.deviceId.isNotBlank() && cursor.lastCommittedEpochMillis >= 0) {
-            "Ungültiger Synchronisationsstand im Backup"
-        }
-        return cursor
-    }
+    private fun parseCursor(line: String): LocalSyncCursor = coreJsonLinesCodec.parseCursor(line)
 
     private fun parseFitSource(line: String): StoredFitSource {
         val item = JSONObject(line)
@@ -1840,20 +1823,9 @@ object DatabaseBackup {
         return item
     }
 
-    private fun encodeReading(record: RawExportRecord): String = JSONObject()
-        .put("device_id", record.deviceId)
-        .put("metric", record.metric)
-        .put("measured_at_ms", record.measuredAtEpochMillis)
-        .put("value", record.value)
-        .put("unit", record.unit)
-        .put("sample_id", record.sampleId ?: "")
-        .put("received_at_ms", record.receivedAtEpochMillis ?: JSONObject.NULL)
-        .toString()
+    private fun encodeReading(record: RawExportRecord): String = coreJsonLinesCodec.encodeReading(record)
 
-    private fun encodeCursor(cursor: LocalSyncCursor): String = JSONObject()
-        .put("device_id", cursor.deviceId)
-        .put("last_committed_ms", cursor.lastCommittedEpochMillis)
-        .toString()
+    private fun encodeCursor(cursor: LocalSyncCursor): String = coreJsonLinesCodec.encodeCursor(cursor)
 
     private fun encodeFitSource(source: StoredFitSource): String = JSONObject()
         .put("sha256", source.sha256)
