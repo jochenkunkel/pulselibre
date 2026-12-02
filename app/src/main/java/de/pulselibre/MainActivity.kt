@@ -41,6 +41,7 @@ import de.pulselibre.ui.main.MainNavigationView
 import de.pulselibre.ui.main.MainTabContentBuilder
 import de.pulselibre.ui.main.MainTabController
 import de.pulselibre.ui.main.MainHeaderWearStateController
+import de.pulselibre.ui.main.MainHeaderStatusViewController
 import de.pulselibre.ui.main.HistorySyncStatusViewBuilder
 import de.pulselibre.ui.settings.PersonalSettings
 import de.pulselibre.positiontracking.PositionTrackFollowAction
@@ -115,7 +116,7 @@ class MainActivity : AppCompatActivity() {
     private var activitiesRefresh: (() -> Unit)? = null
     private var logoRef: PulseLogoView? = null
     private var lastBandActivityRunning = false
-    private var statusButtonRef: WearableStatusControl? = null
+    private var headerStatusController: MainHeaderStatusViewController? = null
     /** #801: scrolls the device tab to the band-activity controls (end and save behind a confirmation). */
     private var showActivityControls: (() -> Unit)? = null
     private val historyDownloadHeaderController = HistoryDownloadHeaderController()
@@ -323,7 +324,7 @@ class MainActivity : AppCompatActivity() {
      */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        statusButtonRef?.compact = newConfig.screenWidthDp < 420
+        headerStatusController?.setCompact(newConfig.screenWidthDp < 420)
         if ((newConfig.screenWidthDp < 340) != builtNarrow) recreate()
     }
 
@@ -390,9 +391,10 @@ class MainActivity : AppCompatActivity() {
         logoRef = logo
         // #649: one combined control with three touch areas: band/connection, band battery, settings.
         var wearInputs: WearableStatusReader.Inputs? = null
-        val statusButton = WearableStatusControl(this).apply {
-            compact = resources.configuration.screenWidthDp < 420
-            settingsZone.setOnClickListener {
+        val statusController = MainHeaderStatusViewController(
+            context = this,
+            resolveWearState = ::headerWearState,
+            onSettingsRequested = {
                 PersonalSettings.show(
                     context = this@MainActivity,
                     onSaved = {
@@ -403,25 +405,9 @@ class MainActivity : AppCompatActivity() {
                     onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
                 )
             }
-            statusZone.setOnClickListener {
-                val now = System.currentTimeMillis()
-                val state = headerWearState(cirqaLink.online, wearInputs, now)
-                DialogProbe.track(androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle(R.string.wear_status_title)
-                    .setMessage(WearableStatus.statusDetails(Strings.of(this@MainActivity), cirqaLink, state))
-                    .setPositiveButton(R.string.action_close, null)
-                    .create()).show()
-            }
-            batteryZone.setOnClickListener {
-                val reading = wearInputs?.battery
-                val shown = WearableStatus.battery(cirqaLink.online, reading, System.currentTimeMillis())
-                DialogProbe.track(androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle(R.string.wear_battery_title)
-                    .setMessage(WearableStatus.batteryDetails(Strings.of(this@MainActivity), reading, shown))
-                    .setPositiveButton(R.string.action_close, null)
-                    .create()).show()
-            }
-        }
+        ).apply { setCompact(resources.configuration.screenWidthDp < 420) }
+        headerStatusController = statusController
+        val statusButton = statusController.view
         var wearInputsAt = 0L
         var wearInputsLoading = false
         fun refreshAvatarConnectionBorder() {
@@ -466,13 +452,8 @@ class MainActivity : AppCompatActivity() {
                 }.start()
             }
             val inputs = wearInputs
-            val state = headerWearState(link.online, inputs, now)
-            val battery = WearableStatus.battery(link.online, inputs?.battery, now)
-            val strings = Strings.of(this)
-            statusButton.show(state, battery, WearableStatus.statusZoneDescription(strings, link, state),
-                WearableStatus.batteryZoneDescription(strings, battery), getString(R.string.wear_zone_settings_cd))
+            statusController.render(link, inputs, now)
         }
-        statusButtonRef = statusButton
         connectionIndicatorRefresh = {
             refreshAvatarConnectionBorder()
             // Band status can change independently of this screen (button, band, reconnect, or recorder).
@@ -484,7 +465,7 @@ class MainActivity : AppCompatActivity() {
                 handler.postDelayed({ if (!destroyed) maybeStartAutomaticHistoricalSync() }, AFTER_ACTIVITY_DOWNLOAD_MS)
             }
             lastBandActivityRunning = running
-            statusButtonRef?.drawing?.activityRunning = running
+            statusController.view.drawing.activityRunning = running
             logoRef?.let { l ->
                 if (l.activityRunning != running) {
                     l.activityRunning = running
@@ -1579,6 +1560,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { pollDatabase.close() }
         dashboardRefresh = null
         connectionIndicatorRefresh = null
+        headerStatusController = null
         destroyed = true
         headerDownloadStatus?.show(HistorySyncProgress.IDLE)
         headerDownloadStatus = null
