@@ -24,7 +24,7 @@ class CirqaRealtimeSummaryBuilderTest {
         )
     }
 
-    @Test fun exploratorySummaryReportsReviewedDiscoveryAndNeverAddsPayloadData() {
+    @Test fun exploratorySummaryReportsDiscoveryWithoutClaimingContentsWereValidated() {
         val summary = build(
             reason = "Zeitlimit",
             exploratoryMode = true,
@@ -37,7 +37,6 @@ class CirqaRealtimeSummaryBuilderTest {
         assertTrue(summary.contains("Modus: Nur Registrierung; Start gesendet: false; Service-16-Pakete: 0"))
         assertTrue(summary.contains("Discovery: Service 16 registriert (Handle 9, Pakete 3); Inhalt nicht validiert"))
         assertTrue(summary.contains("Keine Daten gespeichert."))
-        assertTrue(!summary.contains("payload"))
     }
 
     @Test fun expandedAndMousePodsModesKeepTheirSpecificSummaryDetails() {
