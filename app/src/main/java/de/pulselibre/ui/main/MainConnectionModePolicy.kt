@@ -2,7 +2,7 @@ package de.pulselibre.ui.main
 
 import de.pulselibre.BackgroundActivityDetection
 
-/** Chooses the requested CIRQA connection mode; Android permissions and service commands stay with the host Activity. */
+/** Chooses the requested CIRQA connection mode; Android effects are applied by [MainConnectionModeController]. */
 internal object MainConnectionModePolicy {
     enum class Action { NONE, STOP, VISIBLE_REALTIME, ACTIVITY_WATCH }
 
