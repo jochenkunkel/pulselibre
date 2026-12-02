@@ -30,6 +30,7 @@ import de.pulselibre.ui.main.MainDashboardPollingController
 import de.pulselibre.ui.main.MainNavigationView
 import de.pulselibre.ui.main.MainTabContentBuilder
 import de.pulselibre.ui.main.MainTabController
+import de.pulselibre.ui.main.HistorySyncStatusViewBuilder
 import de.pulselibre.ui.settings.PersonalSettings
 
 class MainActivity : AppCompatActivity() {
@@ -673,37 +674,18 @@ class MainActivity : AppCompatActivity() {
                 isFocusable = true
                 setOnClickListener { action() }
             }
-        val historicalSyncStatus = text(
+        val historicalSyncStatus = HistorySyncStatusViewBuilder(
+            context = this,
+            palette = palette,
             // The last terminal report survives the screen, so an interrupted run stays visible as incomplete.
-            getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE).getString("last_report", null)
+            initialText = getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE).getString("last_report", null)
                 ?.let { SyncReportSummary.display(Strings.of(this), it) }
-                ?: getString(R.string.main_hist_status_none), 13f, muted
-        ).apply {
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            // inner box inside the history tile: sub-group look (FoldTiles.Level.SUB)
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(palette.tinted); cornerRadius = dp(14).toFloat(); setStroke(dp(1), palette.track) }
-            contentDescription = text.toString()
-        }
+                ?: getString(R.string.main_hist_status_none),
+            dp = ::dp,
+        ).build()
         historicalSyncStatusView = historicalSyncStatus
         val syncProgress = HistorySyncProgressView(this)
         syncProgressView = syncProgress
-        // The report is a technical diagnostic string: show a short preview, expand on tap (#172: no reverse-engineering wall for normal users).
-        historicalSyncStatus.maxLines = 4
-        historicalSyncStatus.ellipsize = android.text.TextUtils.TruncateAt.END
-        historicalSyncStatus.isClickable = true
-        historicalSyncStatus.isFocusable = true
-        historicalSyncStatus.setOnClickListener {
-            val expanded = historicalSyncStatus.maxLines == Int.MAX_VALUE
-            historicalSyncStatus.maxLines = if (expanded) 4 else Int.MAX_VALUE
-            historicalSyncStatus.ellipsize = if (expanded) android.text.TextUtils.TruncateAt.END else null
-        }
-        androidx.core.view.ViewCompat.setAccessibilityDelegate(historicalSyncStatus, object : androidx.core.view.AccessibilityDelegateCompat() {
-            override fun onInitializeAccessibilityNodeInfo(host: android.view.View, info: androidx.core.view.accessibility.AccessibilityNodeInfoCompat) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(
-                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_CLICK, getString(R.string.main_hist_status_toggle)))
-            }
-        })
         // Modern device overview FIRST (connection, battery, facts); the technical download block follows (#159, #172).
         val deviceOverview = DeviceOverviewView(this)
         deviceGroups.beginGroup("band", getString(R.string.dev_group_band), true)
