@@ -20,6 +20,7 @@ getrennten, kleinen Schritten untersucht.
 - Gruppierter Geräte-Tab-Aufbau: `ui.device.DeviceGroupBuilder` platziert Geräteansichten in gespeicherte `FoldTiles`-Gruppen und gibt deren sichtbare Wurzelansichten sowie Top-Level-Gruppeninhalte an den Tabcontroller weiter.
 - Header-Zustand des historischen Downloads: `ui.main.HistoryDownloadHeaderController` bindet Fortschrittsmeldungen an die aktuelle Download-Generation und den gültigen Retry-Versuch; Android-Handler und Ansicht bleiben bei `MainActivity`.
 - CIRQA-Verbindungsmodus: `ui.main.MainConnectionModePolicy` entscheidet anhand von Sichtbarkeit, ausgewähltem Tab, Aufzeichnungszustand und der Aktivitätswache zwischen sichtbarer Echtzeit, Wache, Stop und unverändertem Zustand; Berechtigungsprüfung und Service-Aufruf bleiben in `MainActivity`.
+- Pinned Header und Downloadzeile: `ui.main.MainHeaderScrollController` bindet Scroll-/Layoutänderungen an Headerdarstellung und Downloadzeilen-Pinning; `MainHeaderScrollPolicy` berechnet die dazugehörigen visuellen Werte.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 

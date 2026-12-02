@@ -24,6 +24,7 @@ import de.pulselibre.ui.device.DeviceGroupBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
+import de.pulselibre.ui.main.MainHeaderScrollController
 import de.pulselibre.ui.main.MainDashboardPollingController
 import de.pulselibre.ui.main.MainNavigationView
 import de.pulselibre.ui.main.MainTabContentBuilder
@@ -71,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     private var deviceMetadataProbe: DeviceMetadataProbe? = null
     private var lastDeviceMetadataVisitAt = 0L
     private lateinit var mainTabController: MainTabController
+    private lateinit var mainHeaderScrollController: MainHeaderScrollController
     private lateinit var mainDashboardPollingController: MainDashboardPollingController
     private var debugDevicesVisible = false
     private var recorderRefresh: (() -> Unit)? = null
@@ -537,27 +539,17 @@ class MainActivity : AppCompatActivity() {
         body.addView(downloadHeader, android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.TOP))
         screen.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         // Pinned title bar: transparent over the backdrop, opaque page colour once the backdrop slid underneath it.
-        fun updateTitleBar(y: Int) {
-            val start = (header.height - headerRow.height - dp(40)).coerceAtLeast(0)
-            val t = ((y - start).toFloat() / dp(40)).coerceIn(0f, 1f)
-            headerRow.setBackgroundColor(Color.argb((255 * t).toInt(), Color.red(palette.background), Color.green(palette.background), Color.blue(palette.background)))
-            headerRow.elevation = if (t > 0.5f) dp(2).toFloat() else 0f
-            val onPage = t > 0.5f && !palette.dark
-            brand.onPage(onPage, palette)
-            statusButton.drawing.onPage = onPage
-            val naturalTop = downloadSpace.top - y
-            downloadHeader.translationY = maxOf(headerRow.bottom, naturalTop).toFloat()
-            downloadHeader.setBackgroundColor(if (y > 0 && naturalTop <= headerRow.bottom) 0xFF20142F.toInt() else Color.TRANSPARENT)
-        }
-        scroll.setOnScrollChangeListener { _, _, y, _, _ -> updateTitleBar(y) }
-        header.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTitleBar(scroll.scrollY) }
-        headerRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val reserved = (headerRow.height - header.paddingTop).coerceAtLeast(0)
-            if (titleSpace.layoutParams.height != reserved) {
-                titleSpace.layoutParams = titleSpace.layoutParams.apply { height = reserved }
-            }
-            updateTitleBar(scroll.scrollY)
-        }
+        mainHeaderScrollController = MainHeaderScrollController(
+            header = header,
+            headerRow = headerRow,
+            titleSpace = titleSpace,
+            brand = brand,
+            palette = palette,
+            statusButton = statusButton,
+            downloadSpace = downloadSpace,
+            downloadHeader = downloadHeader,
+            dp = ::dp,
+        ).also { it.attach(scroll) }
 
         val tabContent = MainTabContentBuilder(root, ::dp)
         val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
@@ -1020,7 +1012,7 @@ class MainActivity : AppCompatActivity() {
             groupPreferences = groupPrefs,
             isDebugDevicesVisible = { debugDevicesVisible },
             scroll = scroll,
-            updateTitleBar = ::updateTitleBar,
+            updateTitleBar = mainHeaderScrollController::updateTitleBar,
             callbacks = object : MainTabController.Callbacks {
                 override fun onTabSelected(index: Int) {
                     selectedMainTab = index
