@@ -42,10 +42,15 @@ class CirqaRecorderControlsViewTest {
         var stops = 0
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val view = CirqaRecorderControlsView(context, { starts++ }, { stops++ })
-            assertNotNull(view.findViewWithTag<TextView>("cirqa_recorder_start").compoundDrawablesRelative[0])
-            assertNotNull(view.findViewWithTag<TextView>("cirqa_recorder_stop").compoundDrawablesRelative[0])
-            view.findViewWithTag<TextView>("cirqa_recorder_start").performClick()
-            view.findViewWithTag<TextView>("cirqa_recorder_stop").performClick()
+            val start = view.findViewWithTag<TextView>("cirqa_recorder_start")
+            val stop = view.findViewWithTag<TextView>("cirqa_recorder_stop")
+            assertNotNull(start.compoundDrawablesRelative[0])
+            assertNotNull(stop.compoundDrawablesRelative[0])
+            assertTrue(start.isEnabled)
+            start.performClick()
+            view.showRunning(true)
+            assertTrue(stop.isEnabled)
+            stop.performClick()
         }
         assertEquals(1, starts)
         assertEquals(1, stops)
