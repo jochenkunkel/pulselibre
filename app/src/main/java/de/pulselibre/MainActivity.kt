@@ -25,6 +25,7 @@ import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
 import de.pulselibre.ui.main.MainActionButtonBuilder
+import de.pulselibre.ui.main.MainScreenViewFactory
 import de.pulselibre.ui.main.MainDashboardTeaserBuilder
 import de.pulselibre.ui.main.MainHeaderScrollController
 import de.pulselibre.ui.main.MainDashboardPollingController
@@ -350,28 +351,11 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         val palette = AppPalette.of(this)
-        val violet = palette.accent
         val ink = palette.ink
         val muted = palette.muted
         val surface = palette.background
         fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
-        fun rounded(color: Int, radius: Int = 20) = GradientDrawable().apply {
-            setColor(color); cornerRadius = dp(radius).toFloat()
-        }
-        fun text(value: String, size: Float, color: Int = ink, bold: Boolean = false) =
-            TextView(this).apply {
-                this.text = value
-                textSize = size
-                setTextColor(color)
-                if (bold) setTypeface(null, Typeface.BOLD)
-                includeFontPadding = false
-            }
-        fun card(): LinearLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = rounded(palette.card)
-            elevation = dp(1).toFloat()
-        }
+        val mainScreenViews = MainScreenViewFactory(this, palette, ::dp)
         val screen = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(surface)
@@ -587,7 +571,7 @@ class MainActivity : AppCompatActivity() {
         bodyBatteryAvatar = profileCard.avatar
         bodyStressLevelBar = profileCard.stress
         refreshBodyCardRef = profileCard.refresh
-        tabContent.addOverview(text(getString(R.string.nav_overview), DesignTokens.TAB_TITLE_SP, ink, true).apply {
+        tabContent.addOverview(mainScreenViews.text(getString(R.string.nav_overview), DesignTokens.TAB_TITLE_SP, ink, true).apply {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
         }, DesignTokens.GROUP_GAP_DP)
         tabContent.addOverview(bodyCard, DesignTokens.GROUP_GAP_DP)
@@ -601,7 +585,7 @@ class MainActivity : AppCompatActivity() {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(DesignTokens.BRAND_PURPLE) }
                 importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) })
-            addView(text(getString(R.string.main_health_heading), DesignTokens.GROUP_TITLE_SP, ink, true).apply {
+            addView(mainScreenViews.text(getString(R.string.main_health_heading), DesignTokens.GROUP_TITLE_SP, ink, true).apply {
                 DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, ink)
             })
         }, 6)
@@ -639,7 +623,7 @@ class MainActivity : AppCompatActivity() {
         tabContent.addActivity(activitiesView)
         activitiesRefresh = { activitiesView.refresh() }
         activitiesRelease = { activitiesView.releaseMaps() }
-        val deviceHeading = text(getString(R.string.main_device_heading), DesignTokens.TAB_TITLE_SP, ink, true).apply {
+        val deviceHeading = mainScreenViews.text(getString(R.string.main_device_heading), DesignTokens.TAB_TITLE_SP, ink, true).apply {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
         }
         deviceGroups.add(deviceHeading)
@@ -650,8 +634,8 @@ class MainActivity : AppCompatActivity() {
         // #172: no visible test lab tab; a 3 s long press on the CIRQA heading opens it (also as TalkBack custom action).
         // Not a security barrier: the lab stays read-only/safe by default. The former inline debug panel is no longer reachable.
         attachHiddenLongPress(deviceHeading, 3000L, getString(R.string.main_open_testlab)) { DiagnosticsSheet.show(this) }
-        debugView(text("Garmin CIRQA · Passive Diagnose ohne Verbindungsaufbau", 13f, muted))
-        status = text(getString(R.string.main_status_ready), 14f, muted)
+        debugView(mainScreenViews.text("Garmin CIRQA · Passive Diagnose ohne Verbindungsaufbau", 13f, muted))
+        status = mainScreenViews.text(getString(R.string.main_status_ready), 14f, muted)
         debugView(status)
         val actionButtonBuilder = MainActionButtonBuilder(this, palette, ::dp)
         fun actionButton(label: String, primary: Boolean = true, icon: PlIcon? = null, action: () -> Unit) =
@@ -689,7 +673,7 @@ class MainActivity : AppCompatActivity() {
         }
         unknownFieldsView.onStatusChanged = { refreshUnknownFields() }
         deviceGroups.beginGroup("history", getString(R.string.main_hist_heading), true)
-        deviceGroups.add(text(
+        deviceGroups.add(mainScreenViews.text(
             getString(R.string.main_hist_info),
             13f, muted
         ), 4)
@@ -745,7 +729,7 @@ class MainActivity : AppCompatActivity() {
         }, 4)
         deviceGroups.add(syncProgress, 4)
         // #637: how current is the band's daily history (stress/SpO2/breathing), independent of the last report.
-        val dailyFreshness = text(getString(R.string.daily_fresh_none), 13f, muted).apply {
+        val dailyFreshness = mainScreenViews.text(getString(R.string.daily_fresh_none), 13f, muted).apply {
             setPadding(0, dp(8), 0, dp(8)) // the group tile provides the side padding
         }
         deviceGroups.add(dailyFreshness, 4)
@@ -761,7 +745,7 @@ class MainActivity : AppCompatActivity() {
         refreshDailyFreshness?.invoke()
         deviceGroups.add(historicalSyncStatus, 4)
         // Activity state from the last download; ending and saving requires confirmation.
-        val bandActivityText = text(getString(R.string.band_activity_running), 14f, ink, true).apply {
+        val bandActivityText = mainScreenViews.text(getString(R.string.band_activity_running), 14f, ink, true).apply {
             setPadding(0, dp(12), 0, dp(4)) // the group tile provides the side padding
             tag = "band_activity_state"
         }
@@ -856,17 +840,17 @@ class MainActivity : AppCompatActivity() {
             endActivityButton.isEnabled = enabled
             endActivityButton.alpha = if (enabled) 1f else 0.48f
             endActivityButton.setTextColor(if (enabled) Color.WHITE else muted)
-            endActivityButton.background = rounded(if (enabled) palette.primary else palette.card, 14)
+            endActivityButton.background = mainScreenViews.rounded(if (enabled) palette.primary else palette.card, 14)
         }
         refreshBandActivity?.invoke()
-        cirqaCard = text("CIRQA Smart Band", 15f, ink, true).apply {
+        cirqaCard = mainScreenViews.text("CIRQA Smart Band", 15f, ink, true).apply {
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = rounded(palette.card)
+            background = mainScreenViews.rounded(palette.card)
         }
         debugView(cirqaCard)
-        cirqaEvidenceView = text(cirqaScanEvidence.summary(), 13f, muted).apply {
+        cirqaEvidenceView = mainScreenViews.text(cirqaScanEvidence.summary(), 13f, muted).apply {
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = rounded(palette.card)
+            background = mainScreenViews.rounded(palette.card)
         }
         debugView(cirqaEvidenceView)
         // The control view owns labels/icons and running-state presentation; Activity owns actions.
@@ -913,7 +897,7 @@ class MainActivity : AppCompatActivity() {
         deviceGroups.add(recorderControls, 0)
         // #792: the former main tab "Daten" (export, backup, restore, reset) lives here now
         deviceGroups.beginGroup("data", getString(R.string.dev_group_data), false)
-        deviceGroups.add(text(getString(R.string.dev_group_data_info), 13f, muted), 4)
+        deviceGroups.add(mainScreenViews.text(getString(R.string.dev_group_data_info), 13f, muted), 4)
         deviceGroups.add(actionButton(getString(R.string.dev_group_data_open), true, PlIcon.DATA) {
             startActivity(Intent(this, ExportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }, 12)
@@ -934,7 +918,7 @@ class MainActivity : AppCompatActivity() {
         debugView(disabledFileSyncV2)
         devices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         debugView(devices)
-        output = text("Keine Geräte verbunden.", 13f, muted).apply {
+        output = mainScreenViews.text("Keine Geräte verbunden.", 13f, muted).apply {
             setTextIsSelectable(true)
         }
         debugView(output)

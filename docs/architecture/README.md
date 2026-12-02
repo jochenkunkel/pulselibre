@@ -23,6 +23,7 @@ getrennten, kleinen Schritten untersucht.
 - Dashboard-Navigationskarten: `ui.main.MainDashboardTeaserBuilder` baut die Links zu Analysen und Tagesansicht und leitet Klicks über Callbacks an die Activity weiter.
 - Historischer Sync-Status: `ui.main.HistorySyncStatusViewBuilder` baut die kompakte, erweiterbare Statusansicht und deren Accessibility-Aktion.
 - Main-Screen-Aktionsbuttons: `ui.main.MainActionButtonBuilder` hält Primär-/Sekundärdarstellung einheitlich und übergibt die jeweilige Aktion zurück an den Screen-Owner.
+- Main-Screen-Text und Hintergründe: `ui.main.MainScreenViewFactory` bündelt die geteilten TextView-Stile und gerundeten Kartenhintergründe mit denselben dp-Maßen.
 - Pinned Header und Downloadzeile: `ui.main.MainHeaderScrollController` bindet Scroll-/Layoutänderungen an Headerdarstellung und Downloadzeilen-Pinning; `MainHeaderScrollPolicy` berechnet die dazugehörigen visuellen Werte.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
