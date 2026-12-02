@@ -53,6 +53,7 @@ getrennten, kleinen Schritten untersucht.
 - FIT-Profilfeld-Registry: `fit.FitProfileFieldRegistry` verwaltet skalare Garmin-Feldnamen, Metrics, skalierungsbehaftete Record-/Monitoring-Zuordnungen und Null-/Statusregeln; FIT-Definitionen, Bytes und Import bleiben im Decoder.
 - GATT-Schreibserialisierung: `ble.transport.CirqaDeferredWriteQueue` verwaltet wartende Writes FIFO und gibt den nächsten erst frei, wenn kein Schreibcallback mehr aussteht; Protokolltags, Callbackbehandlung und GATT-Aufruf bleiben in `CirqaMlHandshakeProbe`.
 - GATT-Sync-Schreibbeobachtung: `ble.sync.CirqaSyncWriteObserver` verwaltet die Sync-Ledger-/Timing-Übergänge bei angenommenen, abgelehnten und fehlgeschlagenen Callback-Schreibvorgängen; die GATT-Aktion und BLE-Serialisierung bleiben bei `CirqaMlHandshakeProbe`.
+- Echtzeit-Diagnosebericht: `ble.report.CirqaRealtimeSummaryBuilder` formatiert bereits erfasste Herzfrequenz-, Schritt-, Discovery- und GATT-Trace-Werte; Erfassung, Protokollablauf und Transport bleiben bei `CirqaMlHandshakeProbe`.
 
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)
