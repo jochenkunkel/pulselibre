@@ -26,6 +26,7 @@ import de.pulselibre.ui.device.DeviceScanRowBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.BandActivityControlsView
 import de.pulselibre.ui.main.DailyHistoryFreshnessViewController
+import de.pulselibre.ui.main.UnknownFieldsRefreshController
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
 import de.pulselibre.ui.main.MainActionButtonBuilder
@@ -649,18 +650,14 @@ class MainActivity : AppCompatActivity() {
         deviceOverviewRef = deviceOverview
         // #204 phase B: discreet hint for not-yet-decoded FIT fields (only when the stored inventory has entries).
         val unknownFieldsView = UnknownFieldsView(this) // #812: shown inside "Historische Gerätedaten" (added below)
-        fun refreshUnknownFields() {
-            Thread {
-                val summary = try {
-                    CirqaDatabase(applicationContext).use { UnknownFieldsSummary.summarize(Strings.of(this), it.storedFitUnmappedFields()) }
-                } catch (_: Exception) { UnknownFieldsSummary.summarize(Strings.of(this), emptyList()) }
-                runOnUiThread {
-                    if (destroyed) return@runOnUiThread
-                    unknownFieldsView.show(summary)
-                    (unknownFieldsView.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = if (summary.isEmpty) 0 else dp(8)
-                }
-            }.start()
-        }
+        val unknownFieldsController = UnknownFieldsRefreshController(
+            context = this,
+            view = unknownFieldsView,
+            dp = ::dp,
+            isDestroyed = { destroyed },
+            dispatchToMain = { action -> runOnUiThread(action) },
+        )
+        val refreshUnknownFields = unknownFieldsController::refresh
         unknownFieldsView.onStatusChanged = { refreshUnknownFields() }
         deviceGroups.beginGroup("history", getString(R.string.main_hist_heading), true)
         deviceGroups.add(mainScreenViews.text(
