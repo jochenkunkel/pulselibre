@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.ui.main.MainNavigationView
+import de.pulselibre.ui.testlab.TestLaboratoryStatusViewBuilder
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -42,6 +43,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
     private val preferences by lazy { getSharedPreferences("cirqa_test_laboratory", MODE_PRIVATE) }
     private val records = CirqaTestLaboratory.initialRecords().associateBy { it.test }.toMutableMap()
     private val statusViews = mutableMapOf<CirqaTestLaboratory.TestId, TextView>()
+    private val statusViewBuilder by lazy { TestLaboratoryStatusViewBuilder(this) }
     private lateinit var adapter: BluetoothAdapter
     private lateinit var statusOutput: TextView
     private lateinit var scanOutput: TextView
@@ -418,12 +420,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
     }
 
     private fun addRecordView(card: LinearLayout, test: CirqaTestLaboratory.TestId) {
-        val text = TextView(this).apply {
-            textSize = 12f
-            setTextColor(AppPalette.of(this@CirqaTestLaboratoryActivity).muted)
-            setPadding(0, 12, 0, 0)
-            isFocusable = true
-        }
+        val text = statusViewBuilder.create()
         statusViews[test] = text
         card.addView(text)
     }
@@ -482,12 +479,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
     private fun refreshRecordView(test: CirqaTestLaboratory.TestId) {
         val record = records[test] ?: return
         val view = statusViews[test] ?: return
-        val time = record.checkedAtEpochMillis?.let {
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
-                .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))
-        } ?: "–"
-        view.text = "Status: ${record.verdict.label} · ${record.evidence.label}\nZeit: $time\n${record.safeSummary}"
-        view.contentDescription = "${test.label}. ${view.text}"
+        statusViewBuilder.render(view, record)
     }
 
     private fun requiredPermissions(needsScan: Boolean): Array<String> = if (Build.VERSION.SDK_INT >= 31) {

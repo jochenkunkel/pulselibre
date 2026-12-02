@@ -28,6 +28,9 @@ class CirqaTestLaboratoryActivityTest {
                 assertTrue(labels.any { it.contains("Historischer Downloadstatus") })
                 assertTrue(labels.any { it.contains("begrenzten Einmaltransfer: unbewiesen") })
                 assertTrue(labels.any { it.contains("Offline-FIT") || it.contains("FIT-Datei") })
+                val statusRow = views.filterIsInstance<TextView>().first { it.text.startsWith("Status:") }
+                assertTrue(statusRow.isFocusable)
+                assertTrue(statusRow.contentDescription.startsWith("Android-Bluetoothstatus."))
                 assertTrue(views.filterIsInstance<TextView>().none {
                     it.text.toString().contains("Dateiliste anfragen") ||
                         it.text.toString().contains("Datei herunterladen") ||
