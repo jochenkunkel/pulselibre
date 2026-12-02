@@ -33,6 +33,7 @@ getrennten, kleinen Schritten untersucht.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 - FIT-Zeitrekonstruktion: `fit.FitTimestampReconstruction` kapselt die reine Rekonstruktion komprimierter und 16-Bit-Zeitstempel sowie die FIT-Epoch-Umrechnung; Feld-/Byte-Parsing und die Zuordnung zur FIT-Nachricht bleiben im `FitHistoricalObservations`-Decoder.
+- FIT-Wertleser: `fit.FitFieldValueReader` kapselt typ-/größen-/endiangerechtes Lesen unterstützter FIT-Skalare, Sentinelwerte und Endian-Konvertierung; Profilzuordnung und Record-Struktur bleiben im Decoder.
 - FIT-Review-Kandidatenfelder: `fit.FitReviewCandidateFieldRegistry` hält die expliziten Profilfelddefinitionen für SpO₂- und Stress-Kandidaten; ihre wertbasierte Dekodierung und die Review-only-Ergebnisbildung bleiben im `FitHistoricalObservations`-Decoder.
 - Backup-JSONL-Schreiben: `backup.BackupJsonLinesWriter` streamt validierte UTF-8-Datensätze mit Größenlimits und SHA-256 in einen ZIP-Eintrag; Eintragsreihenfolge, Manifest und Restore-Validierung verbleiben in `DatabaseBackup`.
 - Backup-JSONL-Lesen: `backup.BackupJsonLinesValidator` streamt Zeilen mit UTF-8-/Anzahl-Limits und delegiert die versions-/eintragsspezifische Typvalidierung über einen Callback an `DatabaseBackup`.
