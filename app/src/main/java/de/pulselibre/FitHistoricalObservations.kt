@@ -1,10 +1,10 @@
 package de.pulselibre
 
-import de.pulselibre.fit.FitTimestampReconstruction
-import de.pulselibre.fit.FitReviewCandidateFieldRegistry
 import de.pulselibre.fit.FitFieldValueReader
-import de.pulselibre.fit.FitUnknownFieldClassifier
 import de.pulselibre.fit.FitProfileFieldRegistry
+import de.pulselibre.fit.FitReviewCandidateFieldRegistry
+import de.pulselibre.fit.FitTimestampReconstruction
+import de.pulselibre.fit.FitUnknownFieldClassifier
 import java.security.MessageDigest
 
 /**
