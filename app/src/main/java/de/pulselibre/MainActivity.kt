@@ -21,6 +21,7 @@ import androidx.core.content.edit
 import de.pulselibre.ble.scan.CirqaPassiveScanController
 import de.pulselibre.ui.device.CirqaRecorderControlsView
 import de.pulselibre.ui.main.BodyProfileCardBuilder
+import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainDashboardPollingController
 import de.pulselibre.ui.main.MainNavigationView
 import de.pulselibre.ui.main.MainTabController
@@ -53,8 +54,7 @@ class MainActivity : AppCompatActivity() {
     private var statusButtonRef: WearableStatusControl? = null
     /** #801: scrolls the device tab to the band-activity controls (end and save behind a confirmation). */
     private var showActivityControls: (() -> Unit)? = null
-    /** #803/8: generation of the current logical history download. */
-    private var downloadGeneration = 0
+    private val historyDownloadHeaderController = HistoryDownloadHeaderController()
     /** #803/9: a short retry holds the recording paused; if the screen dies before it runs, the recording restarts. */
     private var pausedRetryPending = false
     private var activitiesRelease: (() -> Unit)? = null
@@ -76,8 +76,6 @@ class MainActivity : AppCompatActivity() {
     private var historicalSyncStatusView: TextView? = null
     private var syncProgressView: HistorySyncProgressView? = null
     private var headerDownloadStatus: HistoryDownloadHeaderView? = null
-    private var headerDownloadGeneration: Int? = null
-    private var headerDownloadAttempt = 0
     private var automaticHistoricalSyncActive = false
     private var manualHistoricalSyncActive = false
 
@@ -1276,14 +1274,14 @@ class MainActivity : AppCompatActivity() {
         recordingPaused: Boolean = false,
         onResult: (String) -> Unit
     ) {
-        // #803/8: every new logical download gets a generation; a delayed retry of an older one is dropped
-        val gen = if (attempt == 1) ++downloadGeneration else downloadGeneration
+        val gen = historyDownloadHeaderController.beginAttempt(attempt)
         fun updateHeader(p: HistorySyncProgress, begin: Boolean = false) = runOnUiThread {
-            if (destroyed || gen != downloadGeneration) return@runOnUiThread
-            if (begin) { headerDownloadGeneration = gen; headerDownloadAttempt = attempt }
-            if (headerDownloadGeneration != gen || headerDownloadAttempt != attempt) return@runOnUiThread
+            if (destroyed) return@runOnUiThread
+            if (begin) {
+                if (!historyDownloadHeaderController.beginHeader(gen, attempt)) return@runOnUiThread
+            } else if (!historyDownloadHeaderController.accepts(gen, attempt)) return@runOnUiThread
             headerDownloadStatus?.show(p)
-            if (!p.isRunning) headerDownloadGeneration = null
+            if (!p.isRunning) historyDownloadHeaderController.finishHeader(gen, attempt)
         }
         updateHeader(HistorySyncProgress(HistorySyncStage.CONNECTING), begin = true)
         pauseRecordingForSync(recordingPaused, onBusy = {
@@ -1328,7 +1326,7 @@ class MainActivity : AppCompatActivity() {
                     pausedRetryPending = false
                     when {
                         destroyed -> { onResult(message); if (paused && keepPaused) restartRecordingAfterSync() }
-                        gen != downloadGeneration -> {
+                        !historyDownloadHeaderController.isCurrent(gen) -> {
                             // #803/8: another download started meanwhile and owns the band and the probe
                             syncLog("retry dropped: newer download")
                             if (paused && keepPaused) restartRecordingAfterSync()
@@ -1774,7 +1772,7 @@ class MainActivity : AppCompatActivity() {
         destroyed = true
         headerDownloadStatus?.show(HistorySyncProgress.IDLE)
         headerDownloadStatus = null
-        headerDownloadGeneration = null
+        historyDownloadHeaderController.resetHeader()
         handler.removeCallbacksAndMessages(null)
         passiveScanController.close()
         // End a running download through its regular terminal path: report "incomplete", release the partial file,
