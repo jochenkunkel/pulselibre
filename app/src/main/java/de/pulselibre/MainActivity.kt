@@ -19,6 +19,7 @@ import android.graphics.drawable.LayerDrawable
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
+import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.MainDashboardPollingController
 import de.pulselibre.ui.main.MainNavigationView
 import de.pulselibre.ui.main.MainTabController
@@ -588,184 +589,36 @@ class MainActivity : AppCompatActivity() {
             historyViews.add(view)
             view.visibility = android.view.View.GONE
         }
-        // Compact personal body card: user-entered profile, not measured BLE data.
-        // Large fonts / narrow screens: drop the pictogram and use a smaller title so words never break.
-        val largeText = resources.configuration.screenWidthDp < 340 || resources.configuration.fontScale >= 1.3f
-        val heroText = DesignTokens.heroText(palette.dark)
-        val heroSecondary = DesignTokens.heroSecondary(palette.dark)
-        val heroAccent = DesignTokens.heroAccent(palette.dark)
-        val bodyCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(6), dp(16), dp(8))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, DesignTokens.heroColors(palette.dark)).apply {
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), DesignTokens.heroStroke(palette.dark))
-            }
-            elevation = dp(2).toFloat()
-        }
-        val bodyHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-        }
-        if (!largeText) bodyHeader.addView(android.widget.ImageView(this).apply {
-            setImageDrawable(PlIcon.drawable(this@MainActivity, PlIcon.PROFILE, 22, android.graphics.Color.WHITE))
-            scaleType = android.widget.ImageView.ScaleType.CENTER
-            background = rounded(DesignTokens.BRAND_PURPLE, 11)
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) })
-        val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleColumn.addView(text(getString(R.string.main_profile_title), DesignTokens.GROUP_TITLE_SP, heroText, true).apply {
-            DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, heroText)
-        })
-        titleColumn.addView(text(getString(R.string.main_profile_tap_edit), 13f, heroSecondary).apply { setPadding(0, dp(2), 0, 0); maxLines = 2 })
-        bodyHeader.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
-        val healthInfo = android.widget.FrameLayout(this).apply {
-            addView(PlIcon.view(this@MainActivity, PlIcon.INFO, 22), android.widget.FrameLayout.LayoutParams(dp(22), dp(22), android.view.Gravity.CENTER))
-            contentDescription = getString(R.string.main_data_info_cd)
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
+        val profileCard = BodyProfileCardBuilder(
+            context = this,
+            palette = palette,
+            onShowDataInfo = {
                 readDashboard(includeTotals = true) { summary ->
-                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle(R.string.main_data_dialog_title)
-                    .setMessage(getString(R.string.main_data_dialog_message, summary.samples, summary.bytes / 1024))
-                    .setPositiveButton(R.string.action_close, null)
-                    .show()
+                    androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle(R.string.main_data_dialog_title)
+                        .setMessage(getString(R.string.main_data_dialog_message, summary.samples, summary.bytes / 1024))
+                        .setPositiveButton(R.string.action_close, null)
+                        .show()
                 }
-            }
-        }
-        bodyHeader.addView(healthInfo, LinearLayout.LayoutParams(dp(48), dp(48))) // 48 dp touch target (AccessibilityAuditTest)
-        bodyCard.addView(bodyHeader)
-
-        // Narrow screens or large system fonts: avatar centred above the values (never cut off, never wrapped per character).
-        val compactProfile = resources.configuration.screenWidthDp < 340 || resources.configuration.fontScale >= 1.3f
-        val bodyRow = LinearLayout(this).apply {
-            tag = "body_profile_values_row"
-            orientation = if (compactProfile) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            gravity = if (compactProfile) android.view.Gravity.CENTER_HORIZONTAL else android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 0)
-        }
-        // owner 29.11.: about 40 % lower – values in a 2 × 2 grid next to a smaller avatar
-        val avatarSize = if (compactProfile) 72 else 68   // the profile is only background information: keep the card small
-        val bodyFigure = BodyProfileBatteryView(this, avatarSize, heroText, heroAccent)
-        bodyBatteryAvatar = bodyFigure
-        bodyRow.addView(bodyFigure, LinearLayout.LayoutParams(if (compactProfile) -2 else dp(avatarSize), -2).apply {
-            if (compactProfile) bottomMargin = dp(6) else marginEnd = dp(14)
-        })
-        val bodyValues = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        bodyRow.addView(bodyValues, if (compactProfile) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
-        bodyCard.addView(bodyRow)
-        val bodyStress = StressLevelBarView(this, heroText, heroSecondary, heroAccent)
-        bodyStressLevelBar = bodyStress
-        bodyCard.addView(bodyStress, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(8)
-        })
-        fun refreshBodyCard() {
-            val p = getSharedPreferences(SpO2DisplaySettings.STORE, MODE_PRIVATE)
-            bodyValues.removeAllViews()
-            var pairRow: LinearLayout? = null
-            bodyFigure.avatar.contentDescription = getString(R.string.main_body_figure_cd)
-            val heightText = p.getString("height_cm", "").orEmpty()
-            val weightText = p.getString("weight_kg", "").orEmpty()
-            // Age is derived from the birth date for today; a legacy stored age is only a fallback (#117).
-            val age = AgeCalculator.currentAge(p.getString("birth_date", ""), p.getString("age_years", ""), java.time.LocalDate.now())
-            val bmi = Bmi.assess(weightText.replace(',', '.').toDoubleOrNull(), heightText.replace(',', '.').toDoubleOrNull(), age)
-            val bmiFormat = java.text.NumberFormat.getNumberInstance(resources.configuration.locales[0]).apply { maximumFractionDigits = 1; minimumFractionDigits = 1 }
-            val bmiTone = when (bmi.category?.tone) {
-                Bmi.Tone.GREEN -> DesignTokens.MINT
-                Bmi.Tone.YELLOW -> android.graphics.Color.rgb(240, 196, 40)
-                Bmi.Tone.RED -> android.graphics.Color.rgb(255, 107, 120)
-                null -> heroSecondary
-            }
-            fun add(icon: PlIcon, title: String, value: String, valueColor: Int = heroText, extra: String? = null, tagName: String? = null, description: String? = null, onClick: (() -> Unit)? = null) {
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                }
-                // fixed columns: icon | label | value, identical edges in all four rows
-                row.addView(android.widget.ImageView(this).apply {
-                    setImageDrawable(PlIcon.drawable(this@MainActivity, icon, 20, heroAccent))
-                    scaleType = android.widget.ImageView.ScaleType.CENTER
-                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(dp(22), dp(22)))
-                if (!compactProfile) {
-                    // grid cell: icon | label over value (BMI category under the value), two cells per line
-                    val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-                    stack.addView(text(title, 11f, heroSecondary)); stack.addView(text(value, 15f, valueColor, true).apply { maxLines = 1 })
-                    if (extra != null) {
-                        val span = android.text.SpannableString(extra)
-                        if (extra.startsWith("●")) span.setSpan(android.text.style.ForegroundColorSpan(bmiTone), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        stack.addView(text("", 11f, heroSecondary).apply { this.text = span; contentDescription = extra.removePrefix("● "); maxLines = 1 })
-                    }
-                    row.addView(stack, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
-                    if (onClick != null) {
-                        row.isClickable = true; row.isFocusable = true; row.setOnClickListener { onClick() }
-                        row.minimumHeight = dp(48)
-                        if (tagName != null) row.tag = tagName
-                        if (description != null) row.contentDescription = description
-                    }
-                    val line = pairRow ?: LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-                        .also { bodyValues.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) }); pairRow = it }
-                    line.addView(row, LinearLayout.LayoutParams(0, -2, 1f))
-                    if (line.childCount == 2) pairRow = null
-                    return
-                }
-                if (compactProfile) {
-                    val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-                    stack.addView(text(title, 12f, heroSecondary)); stack.addView(text(value, 15f, valueColor, true))
-                    row.addView(stack, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
-                } else {
-                    row.addView(text(title, 12f, heroSecondary), LinearLayout.LayoutParams(dp(58), -2).apply { marginStart = dp(4) })
-                    row.addView(text(value, 15f, valueColor, true), LinearLayout.LayoutParams(0, -2, 1f))
-                }
-                if (extra != null) bodyValues.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(0) })
-                else bodyValues.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) })
-                if (extra != null) {
-                    val dotColor = bmiTone
-                    val span = android.text.SpannableString(extra)
-                    if (extra.startsWith("●")) span.setSpan(android.text.style.ForegroundColorSpan(dotColor), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    bodyValues.addView(text("", 11f, heroSecondary).apply { this.text = span; contentDescription = extra.removePrefix("● ") },
-                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2); bottomMargin = dp(0); marginStart = dp(if (compactProfile) 28 else 84) })
-                }
-                if (onClick != null) {
-                    row.isClickable = true; row.isFocusable = true; row.setOnClickListener { onClick() }
-                    row.minimumHeight = dp(48) // touch target (AccessibilityAuditTest); was 34 dp
-                    if (tagName != null) row.tag = tagName
-                    if (description != null) row.contentDescription = description
-                }
-            }
-            add(PlIcon.HEIGHT, getString(R.string.main_body_height), if (heightText.isBlank()) "–" else "$heightText cm")
-            add(PlIcon.WEIGHT, getString(R.string.main_body_weight), if (weightText.isBlank()) "–" else "$weightText kg", tagName = "body_weight_row",
-                description = getString(R.string.main_body_weight_cd, if (weightText.isBlank()) getString(R.string.main_body_weight_unset) else getString(R.string.main_body_weight_kg_words, weightText))) { showQuickWeight { refreshBodyCard() } }
-            add(PlIcon.AGE, getString(R.string.main_body_age), age?.let { getString(R.string.main_body_age_years, it) } ?: "–")
-            // BMI: value + written category (colour is never the only signal); tap explains reference and limits.
-            add(PlIcon.BMI, getString(R.string.main_body_bmi), bmi.value?.let { bmiFormat.format(it) + " kg/m²" } ?: "–", heroText,
-                extra = bmi.category?.let { "● " + DomainText.tr(this, it.label) } ?: bmi.note?.let { DomainText.tr(this, it) }) { showBmiInfo(bmi) }
-            bodyCard.contentDescription = getString(R.string.main_body_card_cd) +
-                (0 until bodyValues.childCount).joinToString(", ") { i ->
-                    fun collect(v: android.view.View): String = when (v) {
-                        is TextView -> v.text.toString()
-                        is android.view.ViewGroup -> (0 until v.childCount).joinToString(" ") { collect(v.getChildAt(it)) }
-                        else -> ""
-                    }
-                    collect(bodyValues.getChildAt(i))
-                }
-        }
-        refreshBodyCard()
-        refreshBodyCardRef = ::refreshBodyCard
-        bodyCard.isClickable = true
-        bodyCard.isFocusable = true
-        bodyCard.setOnClickListener {
-            PersonalSettings.show(
-                context = this,
-                onSaved = {
-                    applyConnectionMode(activityInForeground)
-                    refreshBodyCard()
-                    mainDashboardPollingController.resetDashboardRefreshWindow()
-                },
-                onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
-            )
-        }
+            },
+            onOpenSettings = { refresh ->
+                PersonalSettings.show(
+                    context = this@MainActivity,
+                    onSaved = {
+                        applyConnectionMode(activityInForeground)
+                        refresh()
+                        mainDashboardPollingController.resetDashboardRefreshWindow()
+                    },
+                    onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
+                )
+            },
+            showQuickWeight = { onSaved -> showQuickWeight(onSaved) },
+            showBmiInfo = ::showBmiInfo,
+        ).build()
+        val bodyCard = profileCard.view
+        bodyBatteryAvatar = profileCard.avatar
+        bodyStressLevelBar = profileCard.stress
+        refreshBodyCardRef = profileCard.refresh
         overviewView(text(getString(R.string.nav_overview), DesignTokens.TAB_TITLE_SP, ink, true).apply {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
         }, DesignTokens.GROUP_GAP_DP)

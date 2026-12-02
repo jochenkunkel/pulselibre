@@ -532,7 +532,7 @@ class ExportActivity : AppCompatActivity() {
         dataPanel.addView(databaseProgress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(12) })
         dataPanel.addView(databaseFeedback, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         // Screen readers hear each step as it changes.
-        androidx.core.view.ViewCompat.setAccessibilityLiveRegion(databaseFeedback, androidx.core.view.ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
+        databaseFeedback.accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         updateLabels()
         screen.addView(MainNavigationView(this, MainActivity::class.java, 4))
         setContentView(screen)

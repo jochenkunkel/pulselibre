@@ -13,6 +13,7 @@ getrennten, kleinen Schritten untersucht.
 - Tab-Strip und Navigation: `ui.main.MainNavigationView`
 - Sichtbarkeit und Eintrittsaktionen der Haupttabs: `ui.main.MainTabController`
 - Dashboard- und Verlauf-Refresh: `ui.main.MainDashboardPollingController` (1-s-Ereignisabfrage, begrenzte UI-Aktualisierung)
+- Körperprofilkarte: `ui.main.BodyProfileCardBuilder` baut die Ansicht und liefert Refresh-/Dialogaktionen an die Activity zurück.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
 
