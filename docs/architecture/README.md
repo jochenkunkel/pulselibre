@@ -21,7 +21,7 @@ getrennten, kleinen Schritten untersucht.
 - Passive BLE-Scan-Zeilen: `ui.device.DeviceScanRowBuilder` rendert formatierte Anzeigenbeschreibungen als zugängliche Diagnosezeilen; Evidence-Erfassung und Zeilenverwaltung bleiben bei `MainActivity`.
 - CIRQA-Verbindungsstatuskarte: `ui.device.CirqaConnectionCardTextBuilder` rendert Pairing-, Scan-, GATT- und Linkstatus in der bestehenden Reihenfolge; Zustandsabfragen und Kartenaktualisierung bleiben bei `MainActivity`.
 - Header-Zustand des historischen Downloads: `ui.main.HistoryDownloadHeaderController` bindet Fortschrittsmeldungen an die aktuelle Download-Generation und den gültigen Retry-Versuch; Android-Handler und Ansicht bleiben bei `MainActivity`.
-- CIRQA-Verbindungsmodus: `ui.main.MainConnectionModePolicy` entscheidet anhand von Sichtbarkeit, ausgewähltem Tab, Aufzeichnungszustand und der Aktivitätswache zwischen sichtbarer Echtzeit, Wache, Stop und unverändertem Zustand; Berechtigungsprüfung und Service-Aufruf bleiben in `MainActivity`.
+- CIRQA-Verbindungsmodus: `ui.main.MainConnectionModePolicy` entscheidet anhand von Sichtbarkeit, ausgewähltem Tab, Aufzeichnungszustand und der Aktivitätswache zwischen sichtbarer Echtzeit, Wache, Stop und unverändertem Zustand; `ui.main.MainConnectionModeController` koordiniert Stop-/Start-Dispatch und führt die Berechtigungs- und Service-Callbacks der Activity in stabiler Reihenfolge aus.
 - Header-Tragezustand: `ui.main.MainHeaderWearStateController` leitet den Status aus Puls-/Atemevidenz ab, überbrückt kurze Evidenzlücken und begrenzt die Statusabfrage im abgenommenen Zustand; Datenbank-/Bluetooth-Abfrage und UI-Aufruf bleiben in `MainActivity`.
 - Dashboard-Navigationskarten: `ui.main.MainDashboardTeaserBuilder` baut die Links zu Analysen und Tagesansicht und leitet Klicks über Callbacks an die Activity weiter.
 - Historischer Sync-Status: `ui.main.HistorySyncStatusViewBuilder` baut die kompakte, erweiterbare Statusansicht und deren Accessibility-Aktion.
@@ -53,6 +53,7 @@ getrennten, kleinen Schritten untersucht.
 - FIT-Profilfeld-Registry: `fit.FitProfileFieldRegistry` verwaltet skalare Garmin-Feldnamen, Metrics, skalierungsbehaftete Record-/Monitoring-Zuordnungen und Null-/Statusregeln; FIT-Definitionen, Bytes und Import bleiben im Decoder.
 - GATT-Schreibserialisierung: `ble.transport.CirqaDeferredWriteQueue` verwaltet wartende Writes FIFO und gibt den nächsten erst frei, wenn kein Schreibcallback mehr aussteht; Protokolltags, Callbackbehandlung und GATT-Aufruf bleiben in `CirqaMlHandshakeProbe`.
 - GATT-Sync-Schreibbeobachtung: `ble.sync.CirqaSyncWriteObserver` verwaltet die Sync-Ledger-/Timing-Übergänge bei angenommenen, abgelehnten und fehlgeschlagenen Callback-Schreibvorgängen; die GATT-Aktion und BLE-Serialisierung bleiben bei `CirqaMlHandshakeProbe`.
+- Legacy-Handshake-Bericht: `ble.report.CirqaLegacyHandshakeReportBuilder` formatiert 5007-/5031-Status, bestätigte Bootstrap-Schritte und den begrenzten Diagnoseabschluss; Request-Freigaben, Antwortklassifikation und GATT-Trace bleiben bei `CirqaMlHandshakeProbe`.
 
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)

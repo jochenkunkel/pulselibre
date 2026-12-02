@@ -2,6 +2,7 @@ package de.pulselibre
 
 import de.pulselibre.ble.sync.CirqaSyncWriteObserver
 import de.pulselibre.ble.sync.CirqaSyncWriteTag
+import de.pulselibre.ble.report.CirqaLegacyHandshakeReportBuilder
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
@@ -3430,20 +3431,32 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         private const val ITEM_LIST_SUCCESS_STATUS = CirqaFileAccessListRequest.ITEM_LIST_SUCCESS_STATUS
     }
 
-    private fun legacy5007Report(reason: String): String =
-        "PulseLibre · CIRQA ${if (legacy5031TestMode) "GFDI-5031-Einzeltest" else "GFDI-5007-Einzeltest"}\n" +
-            "Ergebnis: $reason\n" +
-            (if (bootstrapAckMode) "Vorbedingung: 5024-ACK gesendet=${bootstrapAckSent}; GATT bestätigt=$bootstrapAckConfirmed; 5050-Hostantwort bestätigt=$configurationResponseConfirmed; 5000-ACK für 5050 empfangen=$configurationAckReceived.\n" else "") +
-            "5007-Request gesendet: $legacy5007RequestSent (höchstens ein Versuch)\n" +
-            (if (legacy5031TestMode) "5031-Request gesendet: $legacy5031RequestSent (höchstens ein leerer Request); Status=${legacy5031Response.responseStatus ?: "unbekannt"}; erkannte Dateitypen=${legacy5031Response.fileTypes?.joinToString { "${it.type}/${it.subtype}:${it.name}" }?.take(512) ?: "keine"}; 5002=NICHT GESENDET.\n" else "") +
-            "Connect-Kandidat: Typ 5007, Body 03, GFDI/CRC/COBS offline geprüft.\n" +
-            "GFDI-Handle: ${historyHandle ?: "unbekannt"}; RX=$selectedRxUuid; TX=$selectedTxUuid; " +
-            "TX-Properties=$selectedTxProperties.\n" +
-            "Antwort: ${legacy5007Response.responseType?.toString() ?: "keine klassifizierte Antwort"}; " +
-            "Status=${legacy5007Response.responseStatus?.toString() ?: "unbekannt"}; " +
-            "CRC-validierte Ergebnisframes=${if (legacy5007Response.responseType == null) 0 else 1}.\n" +
-            txTrace.summary() + "\n" +
-            "Keine Folgekommandos, Rohframes, Dateiinhalte oder Messwerte erfasst."
+    private fun legacy5007Report(reason: String): String = CirqaLegacyHandshakeReportBuilder.build(
+        legacy5031TestMode = legacy5031TestMode,
+        reason = reason,
+        bootstrapPrerequisiteLine = if (bootstrapAckMode) {
+            "Vorbedingung: 5024-ACK gesendet=$bootstrapAckSent; GATT bestätigt=$bootstrapAckConfirmed; " +
+                "5050-Hostantwort bestätigt=$configurationResponseConfirmed; 5000-ACK für 5050 empfangen=$configurationAckReceived."
+        } else {
+            null
+        },
+        legacy5007RequestSent = legacy5007RequestSent,
+        legacy5031RequestDetails = if (legacy5031TestMode) {
+            "5031-Request gesendet: $legacy5031RequestSent (höchstens ein leerer Request); " +
+                "Status=${legacy5031Response.responseStatus ?: "unbekannt"}; " +
+                "erkannte Dateitypen=${legacy5031Response.fileTypes?.joinToString { "${it.type}/${it.subtype}:${it.name}" }?.take(512) ?: "keine"}; " +
+                "5002=NICHT GESENDET."
+        } else {
+            null
+        },
+        handle = historyHandle?.toString() ?: "unbekannt",
+        rxUuid = selectedRxUuid,
+        txUuid = selectedTxUuid,
+        txProperties = selectedTxProperties,
+        responseType = legacy5007Response.responseType?.toString(),
+        responseStatus = legacy5007Response.responseStatus?.toString(),
+        writeTrace = txTrace.summary(),
+    )
 
     private fun historyReport(reason: String): String =
         "PulseLibre · CIRQA Historien-Diagnose (Phase 1)\n" +
