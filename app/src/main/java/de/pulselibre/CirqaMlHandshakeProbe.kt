@@ -770,6 +770,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private fun mark(value: String) { phase = value }
 
     @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION") // Keep explicit LE transport, PHY, and callback handler on API 26+.
     fun start(closeAll: Boolean, result: (String) -> Unit) {
         if (active) { result("ML-Test läuft bereits."); return }
         val device = try {
@@ -934,9 +935,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     }
                     val (rx, selectedTx) = selected.second
                     tx = selectedTx
-                    selectedRxUuid = rx?.uuid?.toString() ?: "nicht ermittelt"
-                    selectedTxUuid = tx?.uuid?.toString() ?: "nicht ermittelt"
-                    selectedTxProperties = tx?.properties ?: 0
+                    selectedRxUuid = rx.uuid.toString()
+                    selectedTxUuid = selectedTx.uuid.toString()
+                    selectedTxProperties = selectedTx.properties
                     mark("ML RX/TX gefunden; CCCD wird aktiviert")
                     val descriptor = rx.getDescriptor(cccd)
                     if (descriptor == null) { finish("Garmin ML CCCD fehlt; kein Handshake gesendet.", g); return }
@@ -2158,7 +2159,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                             is GarminRealtime.Reading.Respiration -> GarminRealtime.RESPIRATION_SERVICE
                             is GarminRealtime.Reading.Calories -> GarminRealtime.CALORIES_SERVICE
                             is GarminRealtime.Reading.Intensity -> GarminRealtime.INTENSITY_SERVICE
-                            else -> -1
                         }] = reading
                     }
                 }

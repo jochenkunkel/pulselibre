@@ -81,7 +81,10 @@ object SeriesAnalysis {
         val mean = if (weight > 0) validPoints.sumOf { it.value!! * it.count } / weight else null
         val aggregated = validPoints.any { it.count > 1 }
         // Standard deviation only from single stored values; a bucketed series would understate it, so it is not reported.
-        val sd = if (!aggregated && validPoints.size >= 2 && mean != null) sqrt(validPoints.sumOf { (it.value!! - mean) * (it.value!! - mean) } / (validPoints.size - 1)) else null
+        val standardDeviationValues = validPoints.mapNotNull { it.value }
+        val sd = if (!aggregated && standardDeviationValues.size >= 2 && mean != null) {
+            sqrt(standardDeviationValues.sumOf { (it - mean) * (it - mean) } / (standardDeviationValues.size - 1))
+        } else null
         val minimum = validPoints.minOfOrNull { it.low ?: it.value!! }
         val maximum = validPoints.maxOfOrNull { it.high ?: it.value!! }
         val state = when {

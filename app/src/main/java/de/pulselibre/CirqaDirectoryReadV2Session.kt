@@ -116,7 +116,7 @@ class CirqaDirectoryReadV2Session(val token: Any = Any()) {
 
         // Duplicate chunk (retry): same offset/payload as the last accepted one,
         // with CRC computed from the accumulator before that chunk. Verify without appending.
-        val isDuplicate = chunk.offset == lastOffset.toLong() && chunk.payload.contentEquals(lastPayload)
+        val isDuplicate = chunk.offset == lastOffset && chunk.payload.contentEquals(lastPayload)
         val verifyBase = if (isDuplicate) prevCrc else crc
         val updated = CirqaLegacyCrc16.compute(chunk.payload, verifyBase)
         if (updated != chunk.crc16) return fail("crc-error", Result.CRC_ERROR)

@@ -59,7 +59,7 @@ internal class HistoryDensityChartView(
         return Color.HSVToColor(alpha, floatArrayOf(hue, 0.78f, if (palette.dark) 0.95f else 0.82f))
     }
 
-    private fun y(v: Int): Float = (bottom - (bottom - top) * ((v - axis.minimum).toFloat() / axis.span)).toFloat()
+    private fun y(v: Int): Float = bottom - (bottom - top) * ((v - axis.minimum).toFloat() / axis.span)
 
     override fun onDraw(canvas: Canvas) {
         val n = density.columns.size.takeIf { it > 0 } ?: return

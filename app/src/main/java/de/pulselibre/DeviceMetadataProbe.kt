@@ -47,6 +47,7 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
 
     data class ProbeResult(val values: List<LiveDeviceMetadata>, val summary: String)
 
+    @Suppress("DEPRECATION") // Keep explicit LE transport, PHY, and callback handler on API 26+.
     fun start(result: (ProbeResult) -> Unit) {
         if (active) { result(ProbeResult(emptyList(), "Metadaten-Abfrage läuft bereits.")); return }
         val device: BluetoothDevice = try {

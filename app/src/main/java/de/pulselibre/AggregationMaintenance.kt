@@ -252,6 +252,10 @@ object AggregationMaintenance {
                                           settings: AggregationPreferences.Settings, maxDays: Int = 4,
                                           protectedIntervals: List<Pair<Long, Long>> = emptyList()): SelectiveRetentionReport {
         require(maxDays in 1..16)
+        // Expired fine buckets are not part of the configured replacement set.
+        // Prune them through their own raw/parent verification before the stricter
+        // whole-day proof checks that every remaining enabled tier is represented.
+        FineObservationRollups.pruneExpired(db, nowMs, settings.tiers)
         if (settings.rawDays == 0) return SelectiveRetentionReport(0, 0, 0, emptyMap())
         val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
             .minusDays(settings.rawDays.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()

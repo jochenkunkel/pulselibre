@@ -86,7 +86,11 @@ internal object CommunicationTrace {
         if (trace == null) { append("Wird geladen …"); return@buildString }
         appendLine("Notifications im Zeitfenster: ${trace.total} (${trace.totalBytes} Bytes)")
         if (trace.total == 0L) { append("Im Zeitfenster lief kein Sync, der Notifications archiviert hat."); return@buildString }
-        val start = when (state) { is State.Recording -> state.startMs; is State.Finished -> state.startMs; else -> 0L }
+        val start = when (state) {
+            State.Idle -> 0L
+            is State.Recording -> state.startMs
+            is State.Finished -> state.startMs
+        }
         trace.entries.forEach { e ->
             append("+%.1f s · %d B · Kanal 0x%02X".format(java.util.Locale.GERMANY, (e.atMs - start) / 1000.0, e.bytes, e.channel.coerceAtLeast(0)))
             e.payload?.let { append(" · ").append(BleSafetyPolicy.safeHex(it)).append(if (e.bytes > it.size) " …" else "") }

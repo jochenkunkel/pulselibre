@@ -466,9 +466,9 @@ class HistoryOverviewView(
                     }
                     chartHost.addView(densityView, android.widget.FrameLayout.LayoutParams(-1, dp(210)))
                 }
-                densityView?.colorSafe = safe
+                densityView.colorSafe = safe
                 densityLegend.text = HistoryDensityDetail.legend(Strings.of(context), safe)
-                scatter.visibility = View.GONE; densityView?.visibility = View.VISIBLE
+                scatter.visibility = View.GONE; densityView.visibility = View.VISIBLE
                 scatterLegend.visibility = View.GONE; densityLegend.visibility = View.VISIBLE
             }
             densityMode.setOnClickListener { showDensity(false) }

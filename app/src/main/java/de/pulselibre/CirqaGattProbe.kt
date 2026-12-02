@@ -24,6 +24,7 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
     private var onResult: ((String) -> Unit)? = null
 
     @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION") // Keep explicit LE transport selection on API 26+.
     fun start(callback: (String) -> Unit) {
         if (active) { callback("GATT-Test läuft bereits."); return }
         val device: BluetoothDevice = try {
