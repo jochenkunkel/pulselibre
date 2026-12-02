@@ -221,7 +221,17 @@ class AvatarEditorActivity : AppCompatActivity() {
                     }
                 }.show()
         }
-        if (savedInstanceState == null) choosePicture()
+        if (savedInstanceState == null) {
+            val existing = AvatarStore.read(this)
+            if (existing == null) {
+                choosePicture()
+            } else {
+                // A saved avatar can be inspected, rotated or replaced without picking again.
+                crop.bitmap = existing
+                saveButton.isEnabled = true
+                saveButton.alpha = 1f
+            }
+        }
     }
 
     private fun choosePicture() = picker.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
