@@ -20,6 +20,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import de.pulselibre.ble.scan.CirqaPassiveScanController
 import de.pulselibre.ui.device.CirqaRecorderControlsView
+import de.pulselibre.ui.device.DeviceGroupBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainDashboardPollingController
@@ -557,40 +558,12 @@ class MainActivity : AppCompatActivity() {
         val analysisViews = mutableListOf<android.view.View>()
         val activityViews = mutableListOf<android.view.View>()
         val deviceGroupBodies = mutableListOf<LinearLayout>()
+        val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
+        val deviceGroups = DeviceGroupBuilder(this, root, deviceViews, deviceGroupBodies, groupPrefs)
         fun overviewView(view: android.view.View, margin: Int = 12) {
             root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
             overview.add(view)
         }
-        // #792: device tab in collapsible groups; while a group is open for building, views go into its body
-        var deviceGroupBody: LinearLayout? = null
-        fun deviceView(view: android.view.View, margin: Int = 12) {
-            (deviceGroupBody ?: root).addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
-            deviceViews.add(view)
-            view.visibility = android.view.View.GONE
-        }
-        val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
-        /** [host]: where the group goes (default the tab root); owner 29.11.: the recording sits under the connection hero. */
-        fun beginDeviceGroup(key: String, title: String, openByDefault: Boolean, host: LinearLayout? = null) {
-            // owner 30.11.: one tile per group (sub-group tile when hosted inside another section) – styling in FoldTiles
-            deviceGroupBody = null
-            val level = if (host == null) FoldTiles.Level.GROUP else FoldTiles.Level.SUB
-            val tile = FoldTiles.create(this, key, title, openByDefault, level, "device_group_$key", groupPrefs)
-            tile.body.tag = "device_group_body_$key"
-            if (host == null) deviceView(tile.root, 12)
-            else { host.addView(tile.root, FoldTiles.params(this, level)); deviceViews.add(tile.root); tile.root.visibility = android.view.View.GONE }
-            deviceGroupBody = tile.body
-            // the body itself follows the tab; its own open/closed state is kept separately
-            deviceGroupBodies.add(tile.body)
-        }
-        /** Nested sub-group tile inside the current group; following [deviceView]s go into it until the next group. */
-        fun beginDeviceSubgroup(key: String, title: String, openByDefault: Boolean) {
-            val parent = deviceGroupBody ?: return
-            val tile = FoldTiles.create(this, key, title, openByDefault, FoldTiles.Level.SUB, "device_group_$key", groupPrefs)
-            parent.addView(tile.root, FoldTiles.params(this, FoldTiles.Level.SUB))
-            deviceViews.add(tile.root); tile.root.visibility = android.view.View.GONE
-            deviceGroupBody = tile.body
-        }
-        fun endDeviceGroup() { deviceGroupBody = null }
         fun analysisView(view: android.view.View, margin: Int = 12) {
             root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(margin) })
             analysisViews.add(view)
@@ -714,10 +687,10 @@ class MainActivity : AppCompatActivity() {
         val deviceHeading = text(getString(R.string.main_device_heading), DesignTokens.TAB_TITLE_SP, ink, true).apply {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
         }
-        deviceView(deviceHeading)
+        deviceGroups.add(deviceHeading)
         val debugDeviceViews = mutableListOf<android.view.View>()
         fun debugView(view: android.view.View, margin: Int = 12) {
-            deviceView(view, margin)
+            deviceGroups.add(view, margin)
             debugDeviceViews.add(view)
         }
         // #172: no visible test lab tab; a 3 s long press on the CIRQA heading opens it (also as TalkBack custom action).
@@ -781,8 +754,8 @@ class MainActivity : AppCompatActivity() {
         })
         // Modern device overview FIRST (connection, battery, facts); the technical download block follows (#159, #172).
         val deviceOverview = DeviceOverviewView(this)
-        beginDeviceGroup("band", getString(R.string.dev_group_band), true)
-        deviceView(deviceOverview, 8)
+        deviceGroups.beginGroup("band", getString(R.string.dev_group_band), true)
+        deviceGroups.add(deviceOverview, 8)
         deviceOverviewRef = deviceOverview
         // #204 phase B: discreet hint for not-yet-decoded FIT fields (only when the stored inventory has entries).
         val unknownFieldsView = UnknownFieldsView(this) // #812: shown inside "Historische Gerätedaten" (added below)
@@ -799,13 +772,13 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
         unknownFieldsView.onStatusChanged = { refreshUnknownFields() }
-        beginDeviceGroup("history", getString(R.string.main_hist_heading), true)
-        deviceView(text(
+        deviceGroups.beginGroup("history", getString(R.string.main_hist_heading), true)
+        deviceGroups.add(text(
             getString(R.string.main_hist_info),
             13f, muted
         ), 4)
-        deviceView(unknownFieldsView, 0)
-        deviceView(actionButton(getString(R.string.main_hist_button), true, PlIcon.HISTORY) {
+        deviceGroups.add(unknownFieldsView, 0)
+        deviceGroups.add(actionButton(getString(R.string.main_hist_button), true, PlIcon.HISTORY) {
             if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) {
                 historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
                 return@actionButton
@@ -854,12 +827,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 .show()
         }, 4)
-        deviceView(syncProgress, 4)
+        deviceGroups.add(syncProgress, 4)
         // #637: how current is the band's daily history (stress/SpO2/breathing), independent of the last report.
         val dailyFreshness = text(getString(R.string.daily_fresh_none), 13f, muted).apply {
             setPadding(0, dp(8), 0, dp(8)) // the group tile provides the side padding
         }
-        deviceView(dailyFreshness, 4)
+        deviceGroups.add(dailyFreshness, 4)
         refreshDailyFreshness = {
             Thread {
                 val latest = DailyHistoryFreshness.latest(applicationContext)
@@ -870,7 +843,7 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
         refreshDailyFreshness?.invoke()
-        deviceView(historicalSyncStatus, 4)
+        deviceGroups.add(historicalSyncStatus, 4)
         // Activity state from the last download; ending and saving requires confirmation.
         val bandActivityText = text(getString(R.string.band_activity_running), 14f, ink, true).apply {
             setPadding(0, dp(12), 0, dp(4)) // the group tile provides the side padding
@@ -940,7 +913,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 .show()
         }
-        deviceView(bandActivityText, 4)
+        deviceGroups.add(bandActivityText, 4)
         showActivityControls = {
             root.findViewWithTag<android.view.View>("device_group_body_history")?.let { body ->
                 if (body.visibility != android.view.View.VISIBLE) root.findViewWithTag<android.view.View>("device_group_history")?.performClick()
@@ -951,7 +924,7 @@ class MainActivity : AppCompatActivity() {
                 scroll.smoothScrollTo(0, (r.top - dp(96)).coerceAtLeast(0))
             }
         }
-        deviceView(endActivityButton, 4)
+        deviceGroups.add(endActivityButton, 4)
         refreshBandActivity = {
             val active = BandActivityStore.isActiveNow(this)
             if (!active) endingBandActivity = false
@@ -1020,16 +993,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
-        beginDeviceGroup("recording", getString(R.string.dev_group_recording), true, deviceOverview.recordingSlot)
-        deviceView(recorderControls, 0)
+        deviceGroups.beginGroup("recording", getString(R.string.dev_group_recording), true, deviceOverview.recordingSlot)
+        deviceGroups.add(recorderControls, 0)
         // #792: the former main tab "Daten" (export, backup, restore, reset) lives here now
-        beginDeviceGroup("data", getString(R.string.dev_group_data), false)
-        deviceView(text(getString(R.string.dev_group_data_info), 13f, muted), 4)
-        deviceView(actionButton(getString(R.string.dev_group_data_open), true, PlIcon.DATA) {
+        deviceGroups.beginGroup("data", getString(R.string.dev_group_data), false)
+        deviceGroups.add(text(getString(R.string.dev_group_data_info), 13f, muted), 4)
+        deviceGroups.add(actionButton(getString(R.string.dev_group_data_open), true, PlIcon.DATA) {
             startActivity(Intent(this, ExportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }, 12)
         // Position-track export now lives in ExportActivity between CSV and local database.
-        endDeviceGroup()
+        deviceGroups.endGroup()
         recorderRefresh = {
             val running = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
             recorderControls.showRunning(running)
