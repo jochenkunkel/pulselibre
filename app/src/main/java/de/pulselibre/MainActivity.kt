@@ -26,6 +26,7 @@ import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
 import de.pulselibre.ui.main.MainActionButtonBuilder
 import de.pulselibre.ui.main.MainScreenViewFactory
+import de.pulselibre.ui.main.QuickWeightDialogBuilder
 import de.pulselibre.ui.main.MainDashboardTeaserBuilder
 import de.pulselibre.ui.main.MainHeaderScrollController
 import de.pulselibre.ui.main.MainDashboardPollingController
@@ -1555,74 +1556,21 @@ class MainActivity : AppCompatActivity() {
 
 
 
-    /** Weight quick edit (#118): tap on the weight value; − / + change in 0.1 kg steps, cancel changes nothing. */
+    /** Weight quick edit (#118): storage and profile refresh stay owned by the Activity. */
     private fun showQuickWeight(onSaved: () -> Unit) {
-        val p = getSharedPreferences(SpO2DisplaySettings.STORE, MODE_PRIVATE)
-        val d = resources.displayMetrics.density
-        val palette = AppPalette.of(this)
-        val input = android.widget.EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setSingleLine(true)
-            gravity = android.view.Gravity.CENTER
-            textSize = 26f
-            setText(p.getString("weight_kg", "").orEmpty().replace('.', ','))
-            setSelectAllOnFocus(true)
-            hint = "kg"
-            contentDescription = getString(R.string.main_weight_input_cd)
-        }
-        fun stepButton(label: String, delta: Double, description: String) = TextView(this).apply {
-            text = label; textSize = 26f; gravity = android.view.Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            background = GradientDrawable().apply { setColor(DesignTokens.BRAND_PURPLE); cornerRadius = 14 * d }
-            contentDescription = description
-            isClickable = true; isFocusable = true
-            setOnClickListener { input.setText(WeightStepper.format(WeightStepper.step(input.text.toString(), delta), resources.configuration.locales[0])); input.setSelection(input.text.length) }
-            // press-and-hold repeats the step
-            val repeat = object : Runnable {
-                override fun run() { performClick(); postDelayed(this, 120L) }
-            }
-            setOnLongClickListener { post(repeat); true }
-            setOnTouchListener { v, e ->
-                if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) v.removeCallbacks(repeat)
-                false
-            }
-        }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-        row.addView(stepButton("−", -WeightStepper.STEP_KG, getString(R.string.main_weight_minus_cd)).apply { tag = "weight_minus" },
-            LinearLayout.LayoutParams((56 * d).toInt(), (56 * d).toInt()))
-        row.addView(input, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = (8 * d).toInt(); marginEnd = (8 * d).toInt() })
-        row.addView(stepButton("+", WeightStepper.STEP_KG, getString(R.string.main_weight_plus_cd)).apply { tag = "weight_plus" },
-            LinearLayout.LayoutParams((56 * d).toInt(), (56 * d).toInt()))
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), 0)
-            addView(row, LinearLayout.LayoutParams(-1, -2))
-            addView(TextView(this@MainActivity).apply {
-                text = getString(R.string.main_weight_step); textSize = 12f; setTextColor(palette.muted)
-                gravity = android.view.Gravity.CENTER; setPadding(0, (8 * d).toInt(), 0, 0)
-            })
-        }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.main_weight_title)
-            .setView(box)
-            .setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.action_save, null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val value = WeightStepper.parse(input.text.toString())
-                if (value == null || value !in WeightStepper.MIN_KG..WeightStepper.MAX_KG) {
-                    Toast.makeText(this, R.string.main_weight_invalid, Toast.LENGTH_LONG).show()
-                } else {
-                    // stored with one decimal and a dot, like the settings field
-                    p.edit().putString("weight_kg", String.format(java.util.Locale.ROOT, "%.1f", value).removeSuffix(".0")).apply()
-                    onSaved()
-                    dialog.dismiss()
-                }
-            }
-            input.requestFocus()
-        }
-        DialogProbe.track(dialog).show()
+        val preferences = getSharedPreferences(SpO2DisplaySettings.STORE, MODE_PRIVATE)
+        QuickWeightDialogBuilder(
+            context = this,
+            initialValue = preferences.getString("weight_kg", "").orEmpty(),
+            onSave = { value ->
+                // Stored with one decimal and a dot, like the settings field.
+                preferences.edit().putString(
+                    "weight_kg",
+                    String.format(java.util.Locale.ROOT, "%.1f", value).removeSuffix(".0"),
+                ).apply()
+                onSaved()
+            },
+        ).show()
     }
 
     private fun showBmiInfo(bmi: Bmi.Assessment) {
