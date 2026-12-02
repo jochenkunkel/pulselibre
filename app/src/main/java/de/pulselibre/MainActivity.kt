@@ -24,6 +24,7 @@ import de.pulselibre.ui.device.DeviceGroupBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
+import de.pulselibre.ui.main.MainDashboardTeaserBuilder
 import de.pulselibre.ui.main.MainHeaderScrollController
 import de.pulselibre.ui.main.MainDashboardPollingController
 import de.pulselibre.ui.main.MainNavigationView
@@ -615,40 +616,14 @@ class MainActivity : AppCompatActivity() {
         updateCirqaDashboard()
         dashboardRefresh = { updateCirqaDashboard() }
         tabContent.addOverview(cirqaDashboard)
-        // #227: compact teaser; the scientific views live in the main tab "Analysen" (no duplicated calculations).
-        tabContent.addOverview(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            tag = "analysen_teaser"
-            minimumHeight = dp(56)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = rounded(palette.card)
-            isClickable = true; isFocusable = true
-            contentDescription = getString(R.string.main_trend_link_cd)
-            addView(PlIcon.view(this@MainActivity, PlIcon.FITNESS, 24, palette.accent), LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(12) })
-            val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            texts.addView(text(getString(R.string.main_trend_link_title), DesignTokens.GROUP_TITLE_SP, ink, true).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
-            texts.addView(text(getString(R.string.main_trend_link_text), 12f, muted).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
-            addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-            setOnClickListener { selectMainTab(MainNavigationView.ANALYSEN) }
-        }, 12)
-        // #263: unified 24-hour view (heart rate + step counter on one axis).
-        tabContent.addOverview(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            tag = "day_timeline_teaser"
-            minimumHeight = dp(56)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = rounded(palette.card)
-            isClickable = true; isFocusable = true
-            contentDescription = getString(R.string.main_day_link_cd)
-            addView(PlIcon.view(this@MainActivity, PlIcon.ACTIVITY_CALENDAR, 24, palette.accent), LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(12) })
-            val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            texts.addView(text(getString(R.string.main_day_link_title), DesignTokens.GROUP_TITLE_SP, ink, true).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
-            texts.addView(text(getString(R.string.main_day_link_text), 12f, muted).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO })
-            addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-            setOnClickListener { showDayTimeline(this@MainActivity, dashboardWorker) }
-        }, 12)
+        // #227/#263: compact links to analysis and the unified 24-hour view.
+        MainDashboardTeaserBuilder(
+            context = this,
+            palette = palette,
+            dp = ::dp,
+            onOpenAnalyses = { selectMainTab(MainNavigationView.ANALYSEN) },
+            onOpenDayTimeline = { showDayTimeline(this@MainActivity, dashboardWorker) },
+        ).build().forEach { tabContent.addOverview(it, DesignTokens.GROUP_GAP_DP) }
         val cirqaHistory = HistoryOverviewView(this) { range, offset -> CirqaHistoryReader(this).read(range, offset = offset) }
         historyRefresh = { cirqaHistory.refresh() }
         cirqaHistory.refresh()
