@@ -22,6 +22,7 @@ getrennten, kleinen Schritten untersucht.
 - CIRQA-Verbindungsstatuskarte: `ui.device.CirqaConnectionCardTextBuilder` rendert Pairing-, Scan-, GATT- und Linkstatus in der bestehenden Reihenfolge; Zustandsabfragen und Kartenaktualisierung bleiben bei `MainActivity`.
 - Header-Zustand des historischen Downloads: `ui.main.HistoryDownloadHeaderController` bindet Fortschrittsmeldungen an die aktuelle Download-Generation und den gültigen Retry-Versuch; Android-Handler und Ansicht bleiben bei `MainActivity`.
 - CIRQA-Verbindungsmodus: `ui.main.MainConnectionModePolicy` entscheidet anhand von Sichtbarkeit, ausgewähltem Tab, Aufzeichnungszustand und der Aktivitätswache zwischen sichtbarer Echtzeit, Wache, Stop und unverändertem Zustand; Berechtigungsprüfung und Service-Aufruf bleiben in `MainActivity`.
+- Header-Tragezustand: `ui.main.MainHeaderWearStateController` leitet den Status aus Puls-/Atemevidenz ab, überbrückt kurze Evidenzlücken und begrenzt die Statusabfrage im abgenommenen Zustand; Datenbank-/Bluetooth-Abfrage und UI-Aufruf bleiben in `MainActivity`.
 - Dashboard-Navigationskarten: `ui.main.MainDashboardTeaserBuilder` baut die Links zu Analysen und Tagesansicht und leitet Klicks über Callbacks an die Activity weiter.
 - Historischer Sync-Status: `ui.main.HistorySyncStatusViewBuilder` baut die kompakte, erweiterbare Statusansicht und deren Accessibility-Aktion.
 - Main-Screen-Aktionsbuttons: `ui.main.MainActionButtonBuilder` hält Primär-/Sekundärdarstellung einheitlich und übergibt die jeweilige Aktion zurück an den Screen-Owner.
