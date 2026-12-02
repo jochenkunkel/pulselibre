@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.fit.FitDefinitionMessageReader
 import de.pulselibre.fit.FitFieldValueReader
 import de.pulselibre.fit.FitProfileFieldRegistry
 import de.pulselibre.fit.FitReviewCandidateFieldRegistry
@@ -7,6 +8,10 @@ import de.pulselibre.fit.FitReviewCandidateProjector
 import de.pulselibre.fit.FitTimestampReconstruction
 import de.pulselibre.fit.FitUnknownFieldClassifier
 import java.security.MessageDigest
+
+private typealias DeveloperFieldDefinition = FitDefinitionMessageReader.DeveloperFieldDefinition
+private typealias FieldDefinition = FitDefinitionMessageReader.FieldDefinition
+private typealias Definition = FitDefinitionMessageReader.Definition
 
 /**
  * Offline FIT reader. Profile mappings add semantic observations, while every
@@ -226,15 +231,6 @@ object FitHistoricalObservations {
         val developerIndex: Int?, val kind: UnknownKind
     )
     private data class UnknownCounts(var definitions: Int = 0, var occurrences: Int = 0)
-    private data class DeveloperFieldDefinition(val number: Int, val size: Int, val index: Int)
-    private data class FieldDefinition(val number: Int, val size: Int, val baseType: Int)
-    private data class Definition(
-        val globalNumber: Int,
-        val bigEndian: Boolean,
-        val fields: List<FieldDefinition>,
-        val developerFields: List<DeveloperFieldDefinition>
-    )
-
     /**
      * Decodes only Garmin FIT Profile fields with explicit mappings below.
      * Malformed file structure returns null. Invalid/sentinel fields are omitted.
@@ -310,48 +306,15 @@ object FitHistoricalObservations {
             val compressed = headerByte and 0x80 != 0
 
             if (!compressed && headerByte and 0x40 != 0) {
-                // FIT definition message. Reserved bits/bytes must be zero.
-                if (headerByte and 0x10 != 0 || !requireBytes(5)) return null
-                val localType = headerByte and 0x0f
-                val reserved = u8(cursor++)
-                val architecture = u8(cursor++)
-                if (reserved != 0 || architecture !in 0..1) return null
-                val globalNumber = FitFieldValueReader.readU16(file, cursor, architecture == 1)
-                cursor += 2
-                val fieldCount = u8(cursor++)
-                if (!requireBytes(fieldCount * 3)) return null
-                val fields = ArrayList<FieldDefinition>(fieldCount)
-                repeat(fieldCount) {
-                    val fieldNumber = u8(cursor++)
-                    val size = u8(cursor++)
-                    val baseType = u8(cursor++)
-                    if (size == 0) return null
-                    fields += FieldDefinition(fieldNumber, size, baseType)
-                }
-                val developerFields = mutableListOf<DeveloperFieldDefinition>()
-                if (headerByte and 0x20 != 0) {
-                    if (!requireBytes(1)) return null
-                    val developerCount = u8(cursor++)
-                    if (!requireBytes(developerCount * 3)) return null
-                    repeat(developerCount) {
-                        val number = u8(cursor)
-                        val size = u8(cursor + 1)
-                        val index = u8(cursor + 2)
-                        if (size == 0) return null
-                        developerFields += DeveloperFieldDefinition(number, size, index)
-                        cursor += 3
-                    }
-                }
-                definitions[localType] = Definition(
-                    globalNumber, bigEndian = architecture == 1,
-                    fields = fields, developerFields = developerFields
-                )
-                for (field in fields) {
-                    val key = classify(globalNumber, field)
+                val parsed = FitDefinitionMessageReader.read(file, recordHeaderOffset, dataEnd) ?: return null
+                cursor = parsed.nextCursor
+                definitions[parsed.localType] = parsed.definition
+                for (field in parsed.definition.fields) {
+                    val key = classify(parsed.definition.globalNumber, field)
                     if (key != null && !track(key, definition = true)) return null
                 }
-                for (field in developerFields) {
-                    val key = UnknownKey(globalNumber, field.number, null, field.size, field.index,
+                for (field in parsed.definition.developerFields) {
+                    val key = UnknownKey(parsed.definition.globalNumber, field.number, null, field.size, field.index,
                         UnknownKind.DEVELOPER_FIELD)
                     if (!track(key, definition = true)) return null
                 }
