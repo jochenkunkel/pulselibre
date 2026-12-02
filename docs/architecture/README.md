@@ -22,6 +22,7 @@ getrennten, kleinen Schritten untersucht.
 - CIRQA-Verbindungsmodus: `ui.main.MainConnectionModePolicy` entscheidet anhand von Sichtbarkeit, ausgewähltem Tab, Aufzeichnungszustand und der Aktivitätswache zwischen sichtbarer Echtzeit, Wache, Stop und unverändertem Zustand; Berechtigungsprüfung und Service-Aufruf bleiben in `MainActivity`.
 - Dashboard-Navigationskarten: `ui.main.MainDashboardTeaserBuilder` baut die Links zu Analysen und Tagesansicht und leitet Klicks über Callbacks an die Activity weiter.
 - Historischer Sync-Status: `ui.main.HistorySyncStatusViewBuilder` baut die kompakte, erweiterbare Statusansicht und deren Accessibility-Aktion.
+- Main-Screen-Aktionsbuttons: `ui.main.MainActionButtonBuilder` hält Primär-/Sekundärdarstellung einheitlich und übergibt die jeweilige Aktion zurück an den Screen-Owner.
 - Pinned Header und Downloadzeile: `ui.main.MainHeaderScrollController` bindet Scroll-/Layoutänderungen an Headerdarstellung und Downloadzeilen-Pinning; `MainHeaderScrollPolicy` berechnet die dazugehörigen visuellen Werte.
 - Lifecycle, Aufbau der Bildschirmbereiche und App-Koordination: `MainActivity`
 - Persönliche Einstellungen: `ui.settings.PersonalSettings`; Android-Berechtigungsaktionen werden über Callbacks an die Activity übergeben.
