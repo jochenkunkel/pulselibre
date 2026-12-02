@@ -39,6 +39,9 @@ import de.pulselibre.ui.main.MainTabController
 import de.pulselibre.ui.main.MainHeaderWearStateController
 import de.pulselibre.ui.main.HistorySyncStatusViewBuilder
 import de.pulselibre.ui.settings.PersonalSettings
+import de.pulselibre.positiontracking.PositionTrackFollowAction
+import de.pulselibre.positiontracking.PositionTrackFollowPolicy
+import de.pulselibre.positiontracking.PositionTracking
 
 class MainActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(AppLanguageSettings.wrap(newBase))
@@ -1201,13 +1204,25 @@ class MainActivity : AppCompatActivity() {
      */
     /** #788: follow the band – track while it reports an unfinished activity, stop once it is saved or gone. */
     private fun syncPositionTrackWithBand() {
-        if (!de.pulselibre.positiontracking.PositionTracking.isEnabled(this)) { stopPositionTrack(); return }
+        val enabled = PositionTracking.isEnabled(this)
         val active = BandActivityStore.isActiveNow(this)
-        val tracking = de.pulselibre.positiontracking.PositionTracking.liveSession(this) != null
-        if (active && !tracking) {
-            if (hasLocationPermission()) startPositionTrack()
-            else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 13)
-        } else if (!active && tracking) stopPositionTrack()
+        val tracking = PositionTracking.liveSession(this) != null
+        when (PositionTrackFollowPolicy.decide(
+            trackingEnabled = enabled,
+            bandActivityActive = active,
+            trackRunning = tracking,
+            hasLocationPermission = hasLocationPermission()
+        )) {
+            PositionTrackFollowAction.NO_OP -> Unit
+            PositionTrackFollowAction.REQUEST_LOCATION_PERMISSION ->
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                    13
+                )
+            PositionTrackFollowAction.START -> startPositionTrack()
+            PositionTrackFollowAction.STOP -> stopPositionTrack()
+        }
     }
 
     /**
