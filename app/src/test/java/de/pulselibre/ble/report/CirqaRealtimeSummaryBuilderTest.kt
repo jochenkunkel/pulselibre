@@ -40,6 +40,23 @@ class CirqaRealtimeSummaryBuilderTest {
         assertTrue(!summary.contains("payload"))
     }
 
+    @Test fun expandedAndMousePodsModesKeepTheirSpecificSummaryDetails() {
+        val mousePods = build(
+            exploratoryMode = true,
+            mousePodsMode = true,
+            motionStartIssued = true,
+            motionPackets = 4,
+        )
+        val expanded = build(
+            expandedMode = true,
+            extraReadings = listOf(GarminRealtime.Reading.Calories(total = 900, active = 100)),
+            rejectedServices = listOf(7, 8),
+        )
+
+        assertTrue(mousePods.contains("Modus: MousePods Start 0x01; Start gesendet: true; Service-16-Pakete: 4"))
+        assertTrue(expanded.contains("Weitere Werte: Calories(total=900, active=100); abgelehnte Dienste: 7, 8"))
+    }
+
     private fun build(
         reason: String = "test",
         heartRate: GarminRealtime.Reading.HeartRate? = null,
