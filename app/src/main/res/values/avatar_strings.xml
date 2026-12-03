@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="avatar_editor_title">Edit profile picture</string>
+    <string name="avatar_editor_description">Choose a picture and move or zoom it until it fits the circular frame.</string>
+    <string name="avatar_choose">Choose another picture</string>
+    <string name="avatar_zoom">Zoom</string>
+    <string name="avatar_zoom_out">−</string>
+    <string name="avatar_zoom_in">+</string>
+    <string name="avatar_rotate">Rotate 90°</string>
+    <string name="avatar_reset">Reset</string>
+    <string name="avatar_preview">Profile picture preview</string>
+    <string name="avatar_save">Save picture</string>
+    <string name="avatar_remove">Remove picture</string>
+    <string name="avatar_remove_confirm">Remove your custom profile picture and show the default avatar?</string>
+    <string name="avatar_no_image">No picture selected.</string>
+    <string name="avatar_file_hint">JPG, PNG, WebP · Max. 10 MB · Stored only on this device</string>
+    <string name="avatar_processing">Processing picture…</string>
+    <string name="avatar_error_reading">Could not read the selected picture.</string>
+    <string name="avatar_error_saving">Could not save your profile picture.</string>
+    <string name="avatar_settings_button">Choose or edit profile picture</string>
+    <string name="avatar_custom_description">Your custom profile picture</string>
+</resources>

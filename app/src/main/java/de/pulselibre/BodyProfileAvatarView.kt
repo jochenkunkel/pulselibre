@@ -8,6 +8,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.Bitmap
+import de.pulselibre.avatar.AvatarStore
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
@@ -60,6 +62,8 @@ internal class BodyProfileAvatarView(context: Context) : View(context) {
 
     override fun onDetachedFromWindow() {
         levelAnimator?.cancel()
+        customAvatar?.recycle()
+        customAvatar = null
         super.onDetachedFromWindow()
     }
 
@@ -71,6 +75,26 @@ internal class BodyProfileAvatarView(context: Context) : View(context) {
     }
 
     private var cache: android.graphics.Bitmap? = null
+    private var customAvatar: Bitmap? = null
+    private val customPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    /** Explicit reload after returning from the editor; avoids filesystem reads during animation frames. */
+    fun reloadAvatar() {
+        val updated = AvatarStore.read(context)
+        customAvatar?.recycle()
+        customAvatar = updated
+        contentDescription = if (updated != null) {
+            context.getString(R.string.avatar_custom_description)
+        } else {
+            "Illustration einer Person mit Basecap und violettem Hoodie"
+        }
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        reloadAvatar()
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -80,10 +104,25 @@ internal class BodyProfileAvatarView(context: Context) : View(context) {
     /** The illustration is static: render it once per size and just blit it afterwards (no gradient/path work per frame). */
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
-        val bmp = cache ?: android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888).also {
-            drawIllustration(Canvas(it)); cache = it
+        val custom = customAvatar
+        if (custom != null) {
+            val size = minOf(width, height).toFloat()
+            val clipRadius = size / 2f - size * 0.045f
+            canvas.save()
+            clip.reset()
+            clip.addCircle(width / 2f, height / 2f, clipRadius, Path.Direction.CW)
+            canvas.clipPath(clip)
+            val bounds = RectF(width / 2f - clipRadius, height / 2f - clipRadius,
+                width / 2f + clipRadius, height / 2f + clipRadius)
+            canvas.drawBitmap(custom, null, bounds, customPaint)
+            canvas.restore()
+        } else {
+            val bmp = cache ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                drawIllustration(Canvas(it)); cache = it
+            }
+            canvas.drawBitmap(bmp, 0f, 0f, null)
         }
-        canvas.drawBitmap(bmp, 0f, 0f, null)
+        // Keep the existing Body Battery ring unchanged around both avatar types.
         drawBodyBatteryRing(canvas)
     }
 
