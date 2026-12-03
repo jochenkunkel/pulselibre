@@ -1067,6 +1067,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Only called by Activity resume/start. Never prompts for permissions or schedules background work. */
     private fun maybeStartAutomaticHistoricalSync() {
+        if (ExplicitAppExit.isRequested(this)) return
         val statusView = historicalSyncStatusView ?: return
         if (!HistorySyncExclusion.canStartAutomatic(manualHistoricalSyncActive) || automaticHistoricalSyncActive || destroyed ||
             ActivityCompat.checkSelfPermission(
@@ -1197,6 +1198,7 @@ class MainActivity : AppCompatActivity() {
      */
     /** #788: follow the band – track while it reports an unfinished activity, stop once it is saved or gone. */
     private fun syncPositionTrackWithBand() {
+        if (ExplicitAppExit.isRequested(this)) return
         val enabled = PositionTracking.isEnabled(this)
         val active = BandActivityStore.isActiveNow(this)
         val tracking = PositionTracking.liveSession(this) != null
@@ -1387,6 +1389,7 @@ class MainActivity : AppCompatActivity() {
      * beyond the approved status query, no pairing, reset, or CLOSE_ALL.
      */
     private fun maybeProbeDeviceMetadata() {
+        if (ExplicitAppExit.isRequested(this)) return
         val now = System.currentTimeMillis()
         if (now - lastDeviceMetadataVisitAt < 10_000L) return // ignore rapid tab re-taps
         lastDeviceMetadataVisitAt = now
@@ -1465,6 +1468,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startScan() {
+        if (ExplicitAppExit.isRequested(this)) return
         if (!ensurePermissions()) return
         if (!adapter.isEnabled) { status.text = getString(R.string.main_bt_off_msg); return }
         if (scanning) return
