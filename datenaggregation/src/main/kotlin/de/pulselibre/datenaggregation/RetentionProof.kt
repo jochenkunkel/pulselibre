@@ -68,3 +68,63 @@ object RetentionProof {
         return Result(identities, null)
     }
 }
+
+/** A stored coarser bucket and every child bucket persisted wholly inside it. */
+data class ReplacementCandidate(
+    val resolution: Resolution,
+    val parent: Bucket,
+    val children: List<Bucket>
+)
+
+/** Pure proof that expired child rollups can be retired without losing statistics. */
+object ReplacementProof {
+    enum class Blocker {
+        CHILD_DISABLED_OR_UNLIMITED, CHILD_NOT_EXPIRED, NO_LONGER_LIVED_TIER,
+        INCOMPLETE_COVERAGE
+    }
+
+    data class Result(val children: List<Bucket>, val blocker: Blocker?) {
+        val eligible: Boolean get() = blocker == null && children.isNotEmpty()
+    }
+
+    /**
+     * The persistence adapter supplies candidate rows from SQLite. This method owns
+     * the domain decision: only an expired child tier with an enabled, longer-lived
+     * replacement and exact complete child coverage is eligible for deletion.
+     */
+    fun verifyExpiredChildren(
+        childTier: Resolution,
+        child: Bucket,
+        now: Instant,
+        policy: Map<Resolution, Retention>,
+        candidates: List<ReplacementCandidate>
+    ): Result {
+        fun blocked(reason: Blocker) = Result(emptyList(), reason)
+        val childRule = policy[childTier] ?: return blocked(Blocker.CHILD_DISABLED_OR_UNLIMITED)
+        val childRetention = childRule.keepFor
+        if (!childRule.enabled || childRetention == null)
+            return blocked(Blocker.CHILD_DISABLED_OR_UNLIMITED)
+        val childCutoff = now.minus(childRetention)
+        if (child.end > childCutoff) return blocked(Blocker.CHILD_NOT_EXPIRED)
+
+        val allowed = RetentionPolicy.longerLivedReplacements(childTier, policy).toSet()
+        if (allowed.isEmpty()) return blocked(Blocker.NO_LONGER_LIVED_TIER)
+        for (candidate in candidates) {
+            if (candidate.resolution !in allowed) continue
+            val parentRule = policy[candidate.resolution] ?: continue
+            if (!parentRule.enabled || parentRule.keepFor?.let { candidate.parent.end <= now.minus(it) } == true)
+                continue
+            val parent = candidate.parent
+            if (parent.start >= parent.end || child.start < parent.start || child.end > parent.end)
+                continue
+            val children = candidate.children.sortedBy { it.start }
+            if (children.isEmpty()) continue
+            if (children.none { it == child }) continue
+            if (children.any { it.end > childCutoff }) continue
+            if (children.any { it.start < parent.start || it.end > parent.end || it.start >= it.end }) continue
+            if (children.zipWithNext().any { (left, right) -> left.end > right.start }) continue
+            if (AggregationEngine.coversExactly(parent, children)) return Result(children, null)
+        }
+        return blocked(Blocker.INCOMPLETE_COVERAGE)
+    }
+}
