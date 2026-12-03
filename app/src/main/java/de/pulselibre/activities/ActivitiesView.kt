@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import de.pulselibre.AppPalette
+import de.pulselibre.ActivityDataDeletion
 import de.pulselibre.CirqaDatabase
 import de.pulselibre.FoldTiles
 import de.pulselibre.DesignTokens
@@ -453,7 +454,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         refresh()
     }
 
-    /** #792: deletes the phone track and the user's type; band health values stay stored, the entry is only hidden. */
+    /** Removes the activity FIT source, its measurements and phone track after source ownership is proven. */
     private fun confirmDelete(item: Loaded) {
         val e = item.entry
         if (ActivitySavedStore.isSaved(context, e.key)) {
@@ -473,7 +474,22 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     private fun deleteNow(item: Loaded) {
         val e = item.entry
         Thread {
-            try { e.track?.let { t -> PositionTrackStore(context).use { it.deleteSession(t.id) } } } catch (_: Exception) {}
+            val result = if (e.band != null) try {
+                CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
+            } catch (_: Exception) { ActivityDataDeletion.Result.SOURCE_NOT_UNIQUE }
+            else ActivityDataDeletion.Result.DELETED
+            if (result != ActivityDataDeletion.Result.DELETED && result != ActivityDataDeletion.Result.ALREADY_DELETED) {
+                val message = if (result == ActivityDataDeletion.Result.AGGREGATE_REQUIRES_REBUILD)
+                    R.string.act_delete_aggregate_blocked else R.string.act_delete_source_unverified
+                main.post { android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show() }
+                return@Thread
+            }
+            try {
+                e.track?.let { t -> PositionTrackStore(context).use { it.deleteSession(t.id) } }
+            } catch (_: Exception) {
+                main.post { android.widget.Toast.makeText(context, R.string.act_delete_track_failed, android.widget.Toast.LENGTH_LONG).show(); refresh() }
+                return@Thread
+            }
             ActivityTypeStore.remove(context, e.key, *listOfNotNull(e.track?.let { "gps:${it.startMs}" }).toTypedArray())
             ActivityHiddenStore.hide(context, e.key)
             try { SportRecognizer.forget(context, e.key) } catch (_: Exception) {}

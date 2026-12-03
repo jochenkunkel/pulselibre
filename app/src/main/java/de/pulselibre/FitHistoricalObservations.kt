@@ -1,6 +1,18 @@
 package de.pulselibre
 
+import de.pulselibre.fit.FitDataMessageReader
+import de.pulselibre.fit.FitDefinitionMessageReader
+import de.pulselibre.fit.FitFieldValueReader
+import de.pulselibre.fit.FitProfileFieldRegistry
+import de.pulselibre.fit.FitReviewCandidateFieldRegistry
+import de.pulselibre.fit.FitReviewCandidateProjector
+import de.pulselibre.fit.FitTimestampReconstruction
+import de.pulselibre.fit.FitUnknownFieldClassifier
 import java.security.MessageDigest
+
+private typealias DeveloperFieldDefinition = FitDefinitionMessageReader.DeveloperFieldDefinition
+private typealias FieldDefinition = FitDefinitionMessageReader.FieldDefinition
+private typealias Definition = FitDefinitionMessageReader.Definition
 
 /**
  * Offline FIT reader. Profile mappings add semantic observations, while every
@@ -12,9 +24,6 @@ import java.security.MessageDigest
  * retained without guessing a meaning.
  */
 object FitHistoricalObservations {
-    private const val FIT_EPOCH_UNIX_SECONDS = 631_065_600L
-    private const val MIN_ABSOLUTE_FIT_TIME = 0x1000_0000L
-    private const val INVALID_FIT_TIME = 0xffff_ffffL
     const val MAX_OBSERVATIONS = 50_000
     const val DECODER_VERSION = "10"
     /** Review candidates evolve independently from the trusted observation decoder. */
@@ -77,47 +86,14 @@ object FitHistoricalObservations {
         SLEEP_DISRUPTION_OVERNIGHT_SEVERITY("profile_code"),
     }
 
-    /** #150: plain numeric Garmin profile 21.222.0 fields: message, field, profile name, base type, scale, unit, metric. */
-    private data class ProfileScalar(
-        val global: Int, val field: Int, val name: String, val baseType: Int, val scale: Double, val metric: Metric
-    )
-
-    private val PROFILE_SCALARS = listOf(
-        ProfileScalar(371, 0, "hrv_value", 0x84, 128.0, Metric.HRV),
-        ProfileScalar(370, 0, "hrv_weekly_average", 0x84, 128.0, Metric.HRV_WEEKLY_AVERAGE),
-        ProfileScalar(370, 1, "hrv_last_night_average", 0x84, 128.0, Metric.HRV_LAST_NIGHT_AVERAGE),
-        ProfileScalar(370, 2, "hrv_last_night_5_min_high", 0x84, 128.0, Metric.HRV_LAST_NIGHT_5_MIN_HIGH),
-        ProfileScalar(211, 0, "resting_heart_rate", 0x02, 1.0, Metric.RESTING_HEART_RATE),
-        ProfileScalar(211, 1, "current_day_resting_heart_rate", 0x02, 1.0, Metric.CURRENT_DAY_RESTING_HEART_RATE),
-        ProfileScalar(55, 19, "active_calories", 0x84, 1.0, Metric.ACTIVE_CALORIES),
-        ProfileScalar(55, 4, "active_time", 0x86, 1000.0, Metric.ACTIVE_TIME),
-        ProfileScalar(55, 33, "moderate_activity_minutes", 0x84, 1.0, Metric.MODERATE_ACTIVITY_MINUTES),
-        ProfileScalar(55, 34, "vigorous_activity_minutes", 0x84, 1.0, Metric.VIGOROUS_ACTIVITY_MINUTES),
-        ProfileScalar(18, 16, "session_avg_heart_rate", 0x02, 1.0, Metric.ACTIVITY_AVG_HEART_RATE),
-        ProfileScalar(18, 17, "session_max_heart_rate", 0x02, 1.0, Metric.ACTIVITY_MAX_HEART_RATE),
-        ProfileScalar(18, 11, "session_total_calories", 0x84, 1.0, Metric.ACTIVITY_CALORIES),
-        ProfileScalar(18, 7, "session_total_elapsed_time", 0x86, 1000.0, Metric.ACTIVITY_DURATION),
-        ProfileScalar(18, 5, "session_sport", 0x00, 1.0, Metric.ACTIVITY_SPORT),
-        ProfileScalar(18, 6, "session_sub_sport", 0x00, 1.0, Metric.ACTIVITY_SUB_SPORT),
-        ProfileScalar(470, 0, "sleep_disruption_severity", 0x00, 1.0, Metric.SLEEP_DISRUPTION_SEVERITY),
-        ProfileScalar(471, 0, "sleep_disruption_overnight_severity", 0x00, 1.0, Metric.SLEEP_DISRUPTION_OVERNIGHT_SEVERITY)
-    )
-    private val PROFILE_SCALAR_METRICS = PROFILE_SCALARS.associate { it.name to it.metric }
-
-    private val ZERO_IS_STATUS = setOf(
-        Metric.HRV, Metric.HRV_WEEKLY_AVERAGE, Metric.HRV_LAST_NIGHT_AVERAGE, Metric.HRV_LAST_NIGHT_5_MIN_HIGH,
-        Metric.RESTING_HEART_RATE, Metric.CURRENT_DAY_RESTING_HEART_RATE,
-        Metric.ACTIVITY_AVG_HEART_RATE, Metric.ACTIVITY_MAX_HEART_RATE
-    )
-
     /** Stored (lowercase) metric keys of the #150 profile scalars; restore/validation must accept them. */
-    val PROFILE_SCALAR_METRIC_KEYS: Set<String> get() = PROFILE_SCALAR_CANDIDATES.values.toSet()
+    val PROFILE_SCALAR_METRIC_KEYS: Set<String> get() = FitProfileFieldRegistry.metricKeys
 
     /** Review-candidate name -> stored metric key for the #150 profile scalars. */
-    val PROFILE_SCALAR_CANDIDATES: Map<String, String> get() = PROFILE_SCALARS.associate { it.name to it.metric.name.lowercase() }
+    val PROFILE_SCALAR_CANDIDATES: Map<String, String> get() = FitProfileFieldRegistry.candidates
 
     /** Metric for a #150 profile-scalar review candidate name, or null. Shared with the SQLite committer. */
-    fun profileScalarMetric(profileFieldName: String): Metric? = PROFILE_SCALAR_METRICS[profileFieldName]
+    fun profileScalarMetric(profileFieldName: String): Metric? = FitProfileFieldRegistry.profileScalarMetric(profileFieldName)
 
     enum class Quality { PROFILE_VALID, MISSING_TIMESTAMP, OUTSIDE_DISPLAY_RANGE }
     enum class TimestampOrigin { DIRECT, RECONSTRUCTED_TS16, RECONSTRUCTED_COMPRESSED, UNKNOWN }
@@ -256,22 +232,6 @@ object FitHistoricalObservations {
         val developerIndex: Int?, val kind: UnknownKind
     )
     private data class UnknownCounts(var definitions: Int = 0, var occurrences: Int = 0)
-    private data class DeveloperFieldDefinition(val number: Int, val size: Int, val index: Int)
-    private data class FieldDefinition(val number: Int, val size: Int, val baseType: Int)
-    private data class CandidateField(
-        val number: Int,
-        val name: String,
-        val baseType: Int,
-        val invalid: Long,
-        val unit: String
-    )
-    private data class Definition(
-        val globalNumber: Int,
-        val bigEndian: Boolean,
-        val fields: List<FieldDefinition>,
-        val developerFields: List<DeveloperFieldDefinition>
-    )
-
     /**
      * Decodes only Garmin FIT Profile fields with explicit mappings below.
      * Malformed file structure returns null. Invalid/sentinel fields are omitted.
@@ -308,42 +268,19 @@ object FitHistoricalObservations {
             return true
         }
         fun classify(global: Int, field: FieldDefinition): UnknownKey? {
-            if (field.number == 253) {
-                // A valid FIT timestamp is a uint32. In particular, compressed
-                // timestamp headers may only reconstruct this field when its
-                // definition has the expected encoding.
-                return if (field.baseType and 0x1f == 6 && field.size == 4) null
-                else UnknownKey(
-                    global, field.number, field.baseType, field.size, null,
-                    UnknownKind.INCOMPATIBLE_KNOWN_FIELD
-                )
+            val kind = FitUnknownFieldClassifier.classify(
+                globalMessageNumber = global,
+                fieldNumber = field.number,
+                baseType = field.baseType,
+                size = field.size,
+                mappedBaseType = FitProfileFieldRegistry.mapping(global, field.number)?.baseType
+            ) ?: return null
+            val unknownKind = when (kind) {
+                FitUnknownFieldClassifier.Kind.INCOMPATIBLE_KNOWN_FIELD -> UnknownKind.INCOMPATIBLE_KNOWN_FIELD
+                FitUnknownFieldClassifier.Kind.UNKNOWN_STANDARD_FIELD -> UnknownKind.UNKNOWN_STANDARD_FIELD
+                FitUnknownFieldClassifier.Kind.UNKNOWN_MESSAGE -> UnknownKind.UNKNOWN_MESSAGE
             }
-            val mapped = mapping(global, field.number)
-            if (mapped != null) {
-                val size = when (mapped.baseType) { 2 -> 1; 4 -> 2; 6 -> 4; else -> -1 }
-                return if (field.baseType and 0x1f != mapped.baseType || field.size != size)
-                    UnknownKey(global, field.number, field.baseType, field.size, null,
-                        UnknownKind.INCOMPATIBLE_KNOWN_FIELD) else null
-            }
-            if (global == GLOBAL_SKIN_TEMP_OVERNIGHT) {
-                val expectedBaseType = when (field.number) {
-                    0 -> 6 // local_timestamp: uint32
-                    1, 2, 4 -> 8 // profile float32; F4 unit/sentinel semantics stay unpromoted
-                    else -> null
-                }
-                if (expectedBaseType != null) {
-                    return if (field.baseType and 0x1f != expectedBaseType || field.size != 4)
-                        UnknownKey(global, field.number, field.baseType, field.size, null,
-                            UnknownKind.INCOMPATIBLE_KNOWN_FIELD) else null
-                }
-            }
-            if (global == GLOBAL_DEVICE_INFO && field.number in setOf(1, 2, 4, 5, 10, 11, 32)) return null
-            val kind = if (global in setOf(
-                    GLOBAL_RECORD, GLOBAL_MONITORING, GLOBAL_DEVICE_INFO,
-                    GLOBAL_SKIN_TEMP_OVERNIGHT
-                ))
-                UnknownKind.UNKNOWN_STANDARD_FIELD else UnknownKind.UNKNOWN_MESSAGE
-            return UnknownKey(global, field.number, field.baseType, field.size, null, kind)
+            return UnknownKey(global, field.number, field.baseType, field.size, null, unknownKind)
         }
         var cursor = header.headerSize
         var previousFitTimestamp: Long? = null
@@ -370,113 +307,70 @@ object FitHistoricalObservations {
             val compressed = headerByte and 0x80 != 0
 
             if (!compressed && headerByte and 0x40 != 0) {
-                // FIT definition message. Reserved bits/bytes must be zero.
-                if (headerByte and 0x10 != 0 || !requireBytes(5)) return null
-                val localType = headerByte and 0x0f
-                val reserved = u8(cursor++)
-                val architecture = u8(cursor++)
-                if (reserved != 0 || architecture !in 0..1) return null
-                val globalNumber = readU16(file, cursor, architecture == 1)
-                cursor += 2
-                val fieldCount = u8(cursor++)
-                if (!requireBytes(fieldCount * 3)) return null
-                val fields = ArrayList<FieldDefinition>(fieldCount)
-                repeat(fieldCount) {
-                    val fieldNumber = u8(cursor++)
-                    val size = u8(cursor++)
-                    val baseType = u8(cursor++)
-                    if (size == 0) return null
-                    fields += FieldDefinition(fieldNumber, size, baseType)
-                }
-                val developerFields = mutableListOf<DeveloperFieldDefinition>()
-                if (headerByte and 0x20 != 0) {
-                    if (!requireBytes(1)) return null
-                    val developerCount = u8(cursor++)
-                    if (!requireBytes(developerCount * 3)) return null
-                    repeat(developerCount) {
-                        val number = u8(cursor)
-                        val size = u8(cursor + 1)
-                        val index = u8(cursor + 2)
-                        if (size == 0) return null
-                        developerFields += DeveloperFieldDefinition(number, size, index)
-                        cursor += 3
-                    }
-                }
-                definitions[localType] = Definition(
-                    globalNumber, bigEndian = architecture == 1,
-                    fields = fields, developerFields = developerFields
-                )
-                for (field in fields) {
-                    val key = classify(globalNumber, field)
+                val parsed = FitDefinitionMessageReader.read(file, recordHeaderOffset, dataEnd) ?: return null
+                cursor = parsed.nextCursor
+                definitions[parsed.localType] = parsed.definition
+                for (field in parsed.definition.fields) {
+                    val key = classify(parsed.definition.globalNumber, field)
                     if (key != null && !track(key, definition = true)) return null
                 }
-                for (field in developerFields) {
-                    val key = UnknownKey(globalNumber, field.number, null, field.size, field.index,
+                for (field in parsed.definition.developerFields) {
+                    val key = UnknownKey(parsed.definition.globalNumber, field.number, null, field.size, field.index,
                         UnknownKind.DEVELOPER_FIELD)
                     if (!track(key, definition = true)) return null
                 }
                 continue
             }
-            if (!compressed && headerByte and 0x30 != 0) return null
-
-            val localType = if (compressed) (headerByte ushr 5) and 0x03
-                else headerByte and 0x0f
-            val definition = definitions[localType] ?: return null
-            val fieldBytes = LinkedHashMap<FieldDefinition, Int>()
+            val parsed = FitDataMessageReader.read(file, recordHeaderOffset, dataEnd, definitions) ?: return null
+            cursor = parsed.nextCursor
+            val localType = parsed.localType
+            val definition = parsed.definition
+            val fieldBytes = parsed.fieldOffsets
             for (field in definition.fields) {
-                if (!requireBytes(field.size)) return null
-                fieldBytes[field] = cursor
                 val key = classify(definition.globalNumber, field)
                 if (key != null && !track(key, definition = false)) return null
-                cursor += field.size
             }
-            val developerFieldBytes = LinkedHashMap<DeveloperFieldDefinition, Int>()
+            val developerFieldBytes = parsed.developerFieldOffsets
             for (field in definition.developerFields) {
-                if (!requireBytes(field.size)) return null
-                developerFieldBytes[field] = cursor
                 val key = UnknownKey(definition.globalNumber, field.number, null, field.size,
                     field.index, UnknownKind.DEVELOPER_FIELD)
                 if (!track(key, definition = false)) return null
-                cursor += field.size
             }
 
             val compressedTimestamp = if (compressed) {
                 val old = previousFitTimestamp ?: return null
                 val delta = headerByte and 0x1f
-                var reconstructed = (old and -32L) + delta
-                if (reconstructed < old) reconstructed += 32
-                if (reconstructed >= INVALID_FIT_TIME) return null
-                reconstructed
+                FitTimestampReconstruction.compressed(old, delta) ?: return null
             } else null
             val directTimestamp = if (!compressed) {
                 val timestampField = definition.fields.firstOrNull { it.number == 253 }
                 val offset = timestampField?.let(fieldBytes::get)
                 offset?.let {
-                    readUnsigned32(file, it, timestampField.size, definition.bigEndian, timestampField)
+                    FitFieldValueReader.readUnsigned32(
+                        file, it, timestampField.size, definition.bigEndian, timestampField.baseType
+                    )
                 }
             } else null
             // A relative FIT clock must not reuse an older absolute clock as its anchor.
-            if (directTimestamp != null && directTimestamp < MIN_ABSOLUTE_FIT_TIME) {
+            if (directTimestamp != null && directTimestamp < FitTimestampReconstruction.MIN_ABSOLUTE_FIT_TIME) {
                 previousFitTimestamp = null
             }
-            val timestamp16 = if (!compressed && (directTimestamp == null || directTimestamp == INVALID_FIT_TIME))
+            val timestamp16 = if (!compressed && (directTimestamp == null || directTimestamp == FitTimestampReconstruction.INVALID_FIT_TIME))
                 reconstructMonitoringTimestamp16(definition, fieldBytes, file, previousFitTimestamp)
             else null
             val fitTimestamp = compressedTimestamp
-                ?: directTimestamp?.takeIf { it != INVALID_FIT_TIME }
+                ?: directTimestamp?.takeIf { it != FitTimestampReconstruction.INVALID_FIT_TIME }
                 ?: timestamp16
             val timestampOrigin = when {
                 compressedTimestamp != null -> TimestampOrigin.RECONSTRUCTED_COMPRESSED
                 timestamp16 != null -> TimestampOrigin.RECONSTRUCTED_TS16
-                directTimestamp != null && directTimestamp in MIN_ABSOLUTE_FIT_TIME until INVALID_FIT_TIME -> TimestampOrigin.DIRECT
+                directTimestamp != null && FitTimestampReconstruction.isAbsolute(directTimestamp) -> TimestampOrigin.DIRECT
                 else -> TimestampOrigin.UNKNOWN
             }
-            if (fitTimestamp != null && fitTimestamp in MIN_ABSOLUTE_FIT_TIME until INVALID_FIT_TIME) {
+            if (fitTimestamp != null && FitTimestampReconstruction.isAbsolute(fitTimestamp)) {
                 previousFitTimestamp = fitTimestamp
             }
-            val timestampMillis = fitTimestamp
-                ?.takeIf { it in MIN_ABSOLUTE_FIT_TIME until INVALID_FIT_TIME }
-                ?.let { (it + FIT_EPOCH_UNIX_SECONDS) * 1_000L }
+            val timestampMillis = fitTimestamp?.let(FitTimestampReconstruction::toEpochMillis)
 
             decodedRecordOrdinal++
             if (decodedRecordOrdinal > MAX_OBSERVATIONS) return null
@@ -539,9 +433,11 @@ object FitHistoricalObservations {
                 fun fieldValue(number: Int, baseType: Int): Long? {
                     val field = definition.fields.firstOrNull { it.number == number } ?: return null
                     val offset = fieldBytes[field] ?: return null
-                    val raw = readSupportedUnsigned(file, offset, field, definition.bigEndian, baseType)
+                    val raw = FitFieldValueReader.readSupportedUnsigned(
+                        file, offset, field.baseType, field.size, definition.bigEndian, baseType
+                    )
                         ?: return null
-                    return raw.takeUnless { it == invalidSentinel(field) }
+                    return raw.takeUnless { it == FitFieldValueReader.invalidSentinel(field.baseType) }
                 }
                 val batteryLevel = fieldValue(32, baseType = 2)
                     ?.takeIf { it in 0L..100L }?.toInt()
@@ -571,19 +467,13 @@ object FitHistoricalObservations {
                 else stressRecordOrdinal++
                 val ordinal = if (definition.globalNumber == GLOBAL_SPO2_DATA)
                     spo2RecordOrdinal else stressRecordOrdinal
-                val candidateFields = if (definition.globalNumber == GLOBAL_SPO2_DATA)
-                    listOf(
-                        CandidateField(0, "reading_spo2", 2, 0xff, "percent"),
-                        CandidateField(1, "reading_confidence", 2, 0xff, "profile_code"),
-                        CandidateField(2, "spo2_measurement_mode", 0, 0xff, "profile_code")
-                    )
-                else listOf(CandidateField(0, "stress_level_value", 0x83, 0x7fff, "profile_raw"))
+                val candidateFields = FitReviewCandidateFieldRegistry.fieldsFor(definition.globalNumber)
                 val stressTime = if (definition.globalNumber == GLOBAL_STRESS_LEVEL)
                     fitDateTimeMillis(definition, fieldBytes, file) else null
                 val stressTimeRelative = definition.globalNumber == GLOBAL_STRESS_LEVEL &&
                     definition.fields.firstOrNull { it.number == 1 && it.size == 4 && it.baseType and 0x1f == 6 }
-                        ?.let { field -> fieldBytes[field]?.let { readU32(file, it, definition.bigEndian) } }
-                        ?.let { it < MIN_ABSOLUTE_FIT_TIME } == true
+                        ?.let { field -> fieldBytes[field]?.let { FitFieldValueReader.readU32(file, it, definition.bigEndian) } }
+                        ?.let { it < FitTimestampReconstruction.MIN_ABSOLUTE_FIT_TIME } == true
                 val candidateTime = if (definition.globalNumber == GLOBAL_STRESS_LEVEL) {
                     if (stressTimeRelative) null else stressTime?.first
                 } else timestampMillis
@@ -594,7 +484,9 @@ object FitHistoricalObservations {
                     val field = definition.fields.firstOrNull { it.number == candidateField.number }
                         ?: continue
                     val offset = fieldBytes[field] ?: continue
-                    val raw = readCandidateValue(file, offset, field, definition.bigEndian, candidateField.baseType)
+                    val raw = FitFieldValueReader.readCandidateValue(
+                        file, offset, field.baseType, field.size, definition.bigEndian, candidateField.baseType
+                    )
                     when {
                         raw == null -> {
                             unsupportedFields++
@@ -635,7 +527,9 @@ object FitHistoricalObservations {
                 val field = definition.fields.firstOrNull { it.number == 0 }
                 val offset = field?.let(fieldBytes::get)
                 if (field != null && offset != null) {
-                    val raw = readSupportedSigned16(file, offset, field, definition.bigEndian)
+                    val raw = FitFieldValueReader.readSupportedSigned16(
+                        file, offset, field.baseType, field.size, definition.bigEndian
+                    )
                     when {
                         raw == null -> {
                             unsupportedFields++
@@ -681,7 +575,9 @@ object FitHistoricalObservations {
                 )) {
                     val field = definition.fields.firstOrNull { it.number == fieldNumber } ?: continue
                     val offset = fieldBytes[field] ?: continue
-                    val rawBits = readCandidateUnsigned32(file, offset, field, definition.bigEndian)
+                    val rawBits = FitFieldValueReader.readCandidateUnsigned32(
+                        file, offset, field.baseType, field.size, definition.bigEndian
+                    )
                     when {
                         rawBits == null -> {
                             unsupportedFields++
@@ -724,17 +620,19 @@ object FitHistoricalObservations {
 
             // #150: plain numeric profile fields (HRV, resting heart rate, activity counters). Wrong base type ->
             // unsupported; FIT invalid value -> sentinel; never guessed. Raw bytes stay in decodedFields.
-            for (spec in PROFILE_SCALARS) {
+            for (spec in FitProfileFieldRegistry.scalars) {
                 if (definition.globalNumber != spec.global) continue
                 val field = definition.fields.firstOrNull { it.number == spec.field } ?: continue
                 val offset = fieldBytes[field] ?: continue
-                val raw = readCandidateValue(file, offset, field, definition.bigEndian, expectedBaseType = spec.baseType)
+                val raw = FitFieldValueReader.readCandidateValue(
+                    file, offset, field.baseType, field.size, definition.bigEndian, expectedBaseType = spec.baseType
+                )
                 when {
                     raw == null -> {
                         unsupportedFields++
                         trackExcluded(spec.global, spec.field, null, spec.name, ExclusionReason.UNSUPPORTED_ENCODING)
                     }
-                    raw == invalidSentinel(field) -> {
+                    raw == FitFieldValueReader.invalidSentinel(field.baseType) -> {
                         invalidMeasurementFields++
                         trackExcluded(spec.global, spec.field, null, spec.name, ExclusionReason.INVALID_SENTINEL)
                     }
@@ -763,13 +661,15 @@ object FitHistoricalObservations {
                 val field = definition.fields.firstOrNull { it.number == 0 }
                 val offset = field?.let(fieldBytes::get)
                 if (field != null && offset != null) {
-                    val raw = readCandidateValue(file, offset, field, definition.bigEndian, expectedBaseType = 0)
+                    val raw = FitFieldValueReader.readCandidateValue(
+                        file, offset, field.baseType, field.size, definition.bigEndian, expectedBaseType = 0
+                    )
                     when {
                         raw == null -> {
                             unsupportedFields++
                             trackExcluded(GLOBAL_SLEEP_LEVEL, 0, null, "sleep_level", ExclusionReason.UNSUPPORTED_ENCODING)
                         }
-                        raw == invalidSentinel(field) -> {
+                        raw == FitFieldValueReader.invalidSentinel(field.baseType) -> {
                             invalidMeasurementFields++
                             trackExcluded(GLOBAL_SLEEP_LEVEL, 0, null, "sleep_level", ExclusionReason.INVALID_SENTINEL)
                         }
@@ -799,15 +699,19 @@ object FitHistoricalObservations {
                 val activity = definition.fields.firstOrNull { it.number == 5 }
                     ?.let(fieldBytes::get)?.let { offset ->
                         definition.fields.first { it.number == 5 }.let { field ->
-                            readCandidateValue(file, offset, field, definition.bigEndian, expectedBaseType = 0)
+                            FitFieldValueReader.readCandidateValue(
+                                file, offset, field.baseType, field.size, definition.bigEndian, expectedBaseType = 0
+                            )
                         }
                     }
                 val cyclesField = definition.fields.firstOrNull { it.number == 3 }
                 val cyclesOffset = cyclesField?.let(fieldBytes::get)
                 if (cyclesField != null && cyclesOffset != null) {
-                    val cycles = readCandidateValue(file, cyclesOffset, cyclesField,
-                        definition.bigEndian, expectedBaseType = 6)
-                    if (cycles != null && cycles != invalidSentinel(cyclesField)) {
+                    val cycles = FitFieldValueReader.readCandidateValue(
+                        file, cyclesOffset, cyclesField.baseType, cyclesField.size,
+                        definition.bigEndian, expectedBaseType = 6
+                    )
+                    if (cycles != null && cycles != FitFieldValueReader.invalidSentinel(cyclesField.baseType)) {
                         if (reviewCandidates.size >= MAX_OBSERVATIONS) return null
                         reviewCandidates += ReviewCandidate(
                             profileFieldName = "monitoring_cycles",
@@ -834,7 +738,9 @@ object FitHistoricalObservations {
                 // activity_type = bits 0-4, intensity = bits 5-7. 0xFF is the byte invalid value.
                 definition.fields.firstOrNull { it.number == 24 && it.size == 1 }?.let { field24 ->
                     val offset24 = fieldBytes[field24] ?: return@let
-                    val raw = readCandidateValue(file, offset24, field24, definition.bigEndian, expectedBaseType = 13)
+                    val raw = FitFieldValueReader.readCandidateValue(
+                        file, offset24, field24.baseType, field24.size, definition.bigEndian, expectedBaseType = 13
+                    )
                     when {
                         raw == null -> {
                             unsupportedFields++
@@ -884,8 +790,10 @@ object FitHistoricalObservations {
             if (definition.globalNumber == GLOBAL_RECORD || definition.globalNumber == GLOBAL_MONITORING) {
                 recordOrdinal++
                 for ((field, offset) in fieldBytes) {
-                    val mapped = mapping(definition.globalNumber, field.number) ?: continue
-                    val raw = readSupportedUnsigned(file, offset, field, definition.bigEndian, mapped.baseType)
+                    val mapped = FitProfileFieldRegistry.mapping(definition.globalNumber, field.number) ?: continue
+                    val raw = FitFieldValueReader.readSupportedUnsigned(
+                        file, offset, field.baseType, field.size, definition.bigEndian, mapped.baseType
+                    )
                     if (raw == null) {
                         unsupportedFields++
                         trackExcluded(
@@ -894,7 +802,7 @@ object FitHistoricalObservations {
                         )
                         continue
                     }
-                    if (raw == invalidSentinel(field)) {
+                    if (raw == FitFieldValueReader.invalidSentinel(field.baseType)) {
                         invalidMeasurementFields++
                         trackExcluded(
                             definition.globalNumber, field.number, mapped.metric, null,
@@ -931,58 +839,9 @@ object FitHistoricalObservations {
             }
         }
 
-        // These profile-confirmed fields now enter the canonical FIT observation
-        // stream. Keep decodedFields as the lossless source of raw bytes and never
-        // turn unknown time/status values into measurements.
-        val canonicalized = reviewCandidates.mapNotNull { candidate ->
-            val metric = when (candidate.profileFieldName) {
-                "stress_level_value" -> Metric.STRESS
-                "respiration_rate" -> Metric.RESPIRATION
-                "reading_spo2" -> Metric.SPO2
-                "reading_confidence" -> Metric.SPO2_CONFIDENCE
-                "spo2_measurement_mode" -> Metric.SPO2_MEASUREMENT_MODE
-                "sleep_level" -> Metric.SLEEP_LEVEL
-                "average_deviation" -> Metric.SKIN_TEMPERATURE_DEVIATION
-                "average_7_day_deviation" -> Metric.SKIN_TEMPERATURE_7_DAY_DEVIATION
-                "monitoring_cycles" -> Metric.MONITORING_CYCLES
-                "monitoring_activity_type" -> Metric.MONITORING_ACTIVITY_TYPE
-                MonitoringActivityIntensity.ACTIVITY_TYPE -> Metric.MONITORING_CURRENT_ACTIVITY_TYPE
-                MonitoringActivityIntensity.INTENSITY -> Metric.MONITORING_INTENSITY_CODE
-                else -> PROFILE_SCALAR_METRICS[candidate.profileFieldName]
-            } ?: return@mapNotNull null
-            // Monitoring field 3 "cycles" has profile scale 2 (the steps/strokes subfields
-            // are not applied here: no step count is derived from cycles).
-            val value = if (metric == Metric.MONITORING_CYCLES) candidate.value / 2.0 else candidate.value
-            // #696: status codes are not measurements; they stay as review candidates and raw
-            // decoded fields. Stress: 1–100 only (0, -1, -2 are status). Respiration: positive
-            // only (0 is kept as status, never "apnoea"; -100/-200/-300 are status). SpO2: only
-            // the physical percent bounds, no medical threshold (0xFF was excluded above).
-            // Confidence/mode/sleep level/activity type stay raw profile codes.
-            if ((metric == Metric.STRESS && value !in 1.0..100.0) ||
-                (metric == Metric.RESPIRATION && value <= 0.0) ||
-                (metric == Metric.SPO2 && value !in 1.0..100.0) ||
-                (metric == Metric.MONITORING_ACTIVITY_TYPE && value >= 255.0) ||
-                // #150: 0 is not a heart-rate variability or resting heart rate; counters stay >= 0.
-                (metric in ZERO_IS_STATUS && value <= 0.0) ||
-                (metric in PROFILE_SCALAR_METRICS.values && value < 0.0)) return@mapNotNull null
-            val quality = if (candidate.timestampEpochMillis == null)
-                Quality.MISSING_TIMESTAMP else Quality.PROFILE_VALID
-            val semanticKey = "${metric.name}:${candidate.timestampEpochMillis ?: "missing"}:${value.toBits()}"
-            Observation(
-                metric = metric,
-                timestampEpochMillis = candidate.timestampEpochMillis,
-                value = value,
-                unit = metric.unit,
-                sourceFileSha256 = candidate.sourceFileSha256,
-                recordOrdinal = candidate.recordOrdinal,
-                globalMessageNumber = candidate.globalMessageNumber,
-                fieldNumber = candidate.fieldNumber,
-                quality = quality,
-                timestampOrigin = candidate.timestampOrigin,
-                idempotencyKey = candidate.idempotencyKey,
-                duplicateFingerprint = sha256(semanticKey.toByteArray())
-            )
-        }
+        // Keep decodedFields lossless; only the explicit projector turns candidate fields
+        // with accepted metric semantics into canonical observations.
+        val canonicalized = FitReviewCandidateProjector.project(reviewCandidates)
         if (observations.size + canonicalized.size > MAX_OBSERVATIONS) return null
         observations += canonicalized
         return Result(observations, recordOrdinal, unsupportedFields, deviceMetadata,
@@ -1010,32 +869,6 @@ object FitHistoricalObservations {
      */
     private const val MAX_UNKNOWN_FIELD_SIGNATURES = 4_096
 
-    private data class Mapping(
-        val metric: Metric,
-        val baseType: Int,
-        val divisor: Double = 1.0,
-        val multiplier: Double = 1.0
-    ) {
-        fun scale(raw: Long): Double = raw.toDouble() * multiplier / divisor
-    }
-
-    private fun mapping(global: Int, field: Int): Mapping? = when (global) {
-        GLOBAL_RECORD -> when (field) {
-            3 -> Mapping(Metric.HEART_RATE, baseType = 2) // uint8, bpm
-            4 -> Mapping(Metric.CADENCE, baseType = 2) // uint8, rpm; not step cadence
-            5 -> Mapping(Metric.DISTANCE, baseType = 6, divisor = 100.0) // uint32, m
-            6 -> Mapping(Metric.SPEED, baseType = 4, divisor = 1_000.0) // uint16, m/s
-            7 -> Mapping(Metric.POWER, baseType = 4) // uint16, W
-            73 -> Mapping(Metric.SPEED, baseType = 6, divisor = 1_000.0) // enhanced_speed
-            else -> null
-        }
-        GLOBAL_MONITORING -> when (field) {
-            27 -> Mapping(Metric.HEART_RATE, baseType = 2) // uint8, bpm
-            else -> null
-        }
-        else -> null
-    }
-
     /**
      * Monitoring messages may carry `timestamp_16` (field 26, uint16) instead of a full timestamp. The FIT profile
      * defines the full value as the most recent full timestamp plus the 16-bit difference (mod 2^16). Without an
@@ -1050,79 +883,11 @@ object FitHistoricalObservations {
         if (definition.globalNumber != GLOBAL_MONITORING || previous == null) return null
         val field = definition.fields.firstOrNull { it.number == 26 && it.size == 2 } ?: return null
         val offset = fieldBytes[field] ?: return null
-        val raw = readSupportedUnsigned(file, offset, field, definition.bigEndian, 4) ?: return null
-        if (raw == invalidSentinel(field)) return null
-        return (previous + ((raw - (previous and 0xffffL)) and 0xffffL))
-            .takeIf { it < INVALID_FIT_TIME }
-    }
-
-    private fun readSupportedUnsigned(
-        file: ByteArray,
-        offset: Int,
-        field: FieldDefinition,
-        bigEndian: Boolean,
-        expectedBaseType: Int
-    ): Long? {
-        val base = field.baseType and 0x1f
-        if (base != expectedBaseType) return null
-        val expectedSize = when (base) {
-            2 -> 1 // uint8
-            4 -> 2 // uint16
-            6 -> 4 // uint32
-            else -> return null
-        }
-        if (field.size != expectedSize) return null
-        return when (expectedSize) {
-            1 -> (file[offset].toInt() and 0xff).toLong()
-            2 -> readU16(file, offset, bigEndian).toLong()
-            else -> readU32(file, offset, bigEndian)
-        }
-    }
-
-    private fun readSupportedSigned16(
-        file: ByteArray,
-        offset: Int,
-        field: FieldDefinition,
-        bigEndian: Boolean
-    ): Int? {
-        if (field.baseType and 0x1f != 3 || field.size != 2) return null
-        val raw = readU16(file, offset, bigEndian)
-        return if (raw and 0x8000 != 0) raw - 0x1_0000 else raw
-    }
-
-    private fun readCandidateValue(
-        file: ByteArray,
-        offset: Int,
-        field: FieldDefinition,
-        bigEndian: Boolean,
-        expectedBaseType: Int
-    ): Long? {
-        val base = field.baseType and 0x1f
-        val expected = expectedBaseType and 0x1f
-        // #707 real-file check: the CIRQA band writes the profile enum 269/2 (spo2 mode) as uint8 (0x02). A one-byte
-        // enum and a uint8 carry the same value (the Garmin SDK reads both), so a single byte may use either type.
-        val oneByteCodes = setOf(0, 2)
-        if (base != expected && !(base in oneByteCodes && expected in oneByteCodes)) return null
-        return when (base) {
-            0, 2, 13 -> if (field.size == 1) (file[offset].toInt() and 0xff).toLong() else null // enum, uint8, byte
-            3 -> if (field.size == 2) {
-                val raw = readU16(file, offset, bigEndian)
-                (if (raw and 0x8000 != 0) raw - 0x1_0000 else raw).toLong()
-            } else null
-            4 -> if (field.size == 2) readU16(file, offset, bigEndian).toLong() else null
-            6 -> if (field.size == 4) readU32(file, offset, bigEndian) else null
-            else -> null
-        }
-    }
-
-    private fun readCandidateUnsigned32(
-        file: ByteArray,
-        offset: Int,
-        field: FieldDefinition,
-        bigEndian: Boolean
-    ): Long? {
-        if (field.baseType and 0x1f != 8 || field.size != 4) return null
-        return readU32(file, offset, bigEndian)
+        val raw = FitFieldValueReader.readSupportedUnsigned(
+            file, offset, field.baseType, field.size, definition.bigEndian, 4
+        ) ?: return null
+        if (raw == FitFieldValueReader.invalidSentinel(field.baseType)) return null
+        return FitTimestampReconstruction.timestamp16(previous, raw)
     }
 
     /** Stress level field 1 is the record's own FIT timestamp, not message field 253. */
@@ -1134,50 +899,13 @@ object FitHistoricalObservations {
         val field = definition.fields.firstOrNull { it.number == 1 && it.size == 4 } ?: return null
         if (field.baseType and 0x1f != 6) return null
         val offset = fieldBytes[field] ?: return null
-        val seconds = readU32(file, offset, definition.bigEndian)
-        if (seconds !in MIN_ABSOLUTE_FIT_TIME until INVALID_FIT_TIME) return null
-        return (seconds + FIT_EPOCH_UNIX_SECONDS) * 1_000L to TimestampOrigin.DIRECT
-    }
-
-    private fun readUnsigned32(
-        file: ByteArray,
-        offset: Int,
-        size: Int,
-        bigEndian: Boolean,
-        field: FieldDefinition
-    ): Long? {
-        if (size != 4 || field.baseType and 0x1f != 6) return null
-        return readU32(file, offset, bigEndian)
-    }
-
-    private fun invalidSentinel(field: FieldDefinition): Long = when (field.baseType and 0x1f) {
-        // FIT base types: enum (0) and uint8 (2) both use 0xFF as invalid. 27.11.2026: a sleep_disruption_severity
-        // record without severity came out as 255 because enum was missing here (Garmin SDK: no value).
-        0, 2 -> 0xffL
-        4 -> 0xffffL
-        6 -> 0xffff_ffffL
-        else -> Long.MIN_VALUE
-    }
-
-    private fun readU16(bytes: ByteArray, offset: Int, bigEndian: Boolean): Int {
-        val a = bytes[offset].toInt() and 0xff
-        val b = bytes[offset + 1].toInt() and 0xff
-        return if (bigEndian) (a shl 8) or b else a or (b shl 8)
-    }
-
-    private fun readU32(bytes: ByteArray, offset: Int, bigEndian: Boolean): Long {
-        var value = 0L
-        if (bigEndian) {
-            for (i in 0..3) value = (value shl 8) or (bytes[offset + i].toLong() and 0xff)
-        } else {
-            for (i in 3 downTo 0) value = (value shl 8) or (bytes[offset + i].toLong() and 0xff)
-        }
-        return value
+        val seconds = FitFieldValueReader.readU32(file, offset, definition.bigEndian)
+        return FitTimestampReconstruction.toEpochMillis(seconds)?.let { it to TimestampOrigin.DIRECT }
     }
 
     private fun sha256(value: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(value)
-            .lowerHex()
+        MessageDigest.getInstance("SHA-256").digest(value).lowerHex()
+
 }
 
 /**

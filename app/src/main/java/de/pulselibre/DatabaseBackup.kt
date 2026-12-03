@@ -7,26 +7,22 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
-import java.io.BufferedWriter
 import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.OutputStreamWriter
 import java.security.DigestInputStream
-import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 import java.util.Base64
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
-private const val BACKUP_VERSION = 14
+internal const val BACKUP_VERSION = 18 // FIT compaction certificates, sleep retention cutoff, and deleted activity FIT sources
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
  * lines; real data (all FIT field generations, original files) passed it, every backup failed and left a 0-byte file.
@@ -35,7 +31,7 @@ private const val BACKUP_VERSION = 14
 internal const val MAX_ARCHIVE_BYTES = 512L * 1024L * 1024L
 internal const val MAX_UNCOMPRESSED_BYTES = 2L * 1024L * 1024L * 1024L
 internal const val MAX_ENTRY_BYTES = 1536L * 1024L * 1024L
-private const val MAX_LINE_BYTES = 2 * 1024 * 1024
+internal const val MAX_LINE_BYTES = 2 * 1024 * 1024
 internal const val MAX_RECORDS = 20_000_000L
 /** Headroom kept free when writing or extracting an archive in the app cache. */
 private const val MIN_FREE_BYTES = 64L * 1024L * 1024L
@@ -151,6 +147,24 @@ class PreparedDatabaseRestore internal constructor(
 
 /** Versioned, checksummed archive for both local SQLite stores. The archive is not encrypted. */
 object DatabaseBackup {
+    private val jsonLinesWriter = de.pulselibre.backup.BackupJsonLinesWriter()
+    private val coreJsonLinesCodec = de.pulselibre.backup.BackupCoreJsonLinesCodec()
+    private val deviceMetadataCodec = de.pulselibre.backup.BackupDeviceMetadataCodec()
+    private val jsonLinesValidator by lazy {
+        de.pulselibre.backup.BackupJsonLinesValidator(::validateBackupJsonLine)
+    }
+    private val fitReferenceValidator by lazy {
+        de.pulselibre.backup.BackupFitReferenceValidator(::parseReading, ::parseFitSource, ::parseFitProvenance)
+    }
+    private val archiveExtractor by lazy {
+        de.pulselibre.backup.BackupArchiveExtractor(
+            allowedEntries = BACKUP_V14_ENTRIES,
+            manifestEntry = MANIFEST_ENTRY,
+            maxEntryBytes = MAX_ENTRY_BYTES,
+            maxUncompressedBytes = MAX_UNCOMPRESSED_BYTES,
+            maxManifestBytes = MAX_MANIFEST_BYTES.toLong()
+        )
+    }
     private val restoreLock = Any()
     internal enum class RestorePhase { DATABASE, GPS, SETTINGS }
     internal class SimulatedRestoreProcessAbort : RuntimeException()
@@ -225,7 +239,7 @@ object DatabaseBackup {
                 11 -> BACKUP_V11_ENTRIES
                 12 -> BACKUP_V12_ENTRIES
                 13 -> BACKUP_V13_ENTRIES
-                BACKUP_VERSION -> BACKUP_V14_ENTRIES
+                14, 15, 16, 17, BACKUP_VERSION -> BACKUP_V14_ENTRIES
                 else -> throw IllegalArgumentException("Backup-Version wird nicht unterstützt")
             }
             require(extracted.keys == dataEntries + MANIFEST_ENTRY) {
@@ -640,7 +654,6 @@ object DatabaseBackup {
             return deletion.deletedFiles
         } finally {
             // A failed/partial reset must not leave in-memory views pointed at rows that were already replaced.
-            HistoryDataCache.invalidate()
             TrendCache.invalidate()
         }
     }
@@ -1051,13 +1064,13 @@ object DatabaseBackup {
                                FROM main.live_device_metadata ORDER BY observed_at_ms, field_key, id""", null
                         ).use { rows ->
                             while (rows.moveToNext()) {
-                                val item = JSONObject()
-                                    .put("field_key", rows.getString(0))
-                                    .put("value_text", rows.getString(1))
-                                    .put("source", rows.getString(3))
-                                    .put("observed_at_ms", rows.getLong(4))
-                                if (rows.isNull(2)) item.put("unit", JSONObject.NULL) else item.put("unit", rows.getString(2))
-                                emit(item.toString())
+                                emit(deviceMetadataCodec.encodeLiveMetadata(LiveDeviceMetadata(
+                                    fieldKey = rows.getString(0),
+                                    valueText = rows.getString(1),
+                                    unit = if (rows.isNull(2)) null else rows.getString(2),
+                                    source = rows.getString(3),
+                                    observedAtMs = rows.getLong(4)
+                                )))
                             }
                         }
                     }
@@ -1137,66 +1150,16 @@ object DatabaseBackup {
         )
     }
 
-    private data class JsonLinesMetadata(val records: Long, val bytes: Long, val sha256: String)
+    private fun writeJsonLines(zip: ZipOutputStream, name: String, produce: ((String) -> Unit) -> Unit) =
+        jsonLinesWriter.write(zip, name, produce)
 
-    private fun writeJsonLines(zip: ZipOutputStream, name: String, produce: ((String) -> Unit) -> Unit): JsonLinesMetadata {
-        zip.putNextEntry(ZipEntry(name))
-        val digest = MessageDigest.getInstance("SHA-256")
-        val writer = BufferedWriter(OutputStreamWriter(DigestOutputStream(zip, digest), Charsets.UTF_8))
-        var records = 0L
-        var bytes = 0L
-        produce { line ->
-            require(line.isNotBlank() && '\n' !in line && '\r' !in line) { "Ungültige JSONL-Daten" }
-            val lineBytes = line.toByteArray(Charsets.UTF_8).size
-            require(lineBytes <= MAX_LINE_BYTES) { "Ein Datensatz überschreitet das Größenlimit" }
-            records++
-            bytes += lineBytes + 1
-            require(records <= MAX_RECORDS && bytes <= MAX_ENTRY_BYTES) { "Datenbankbackup überschreitet das Größenlimit" }
-            writer.write(line)
-            writer.newLine()
-        }
-        writer.flush()
-        zip.closeEntry()
-        return JsonLinesMetadata(records, bytes, digest.digest().toHex())
-    }
-
-    private fun entryMetadata(value: JsonLinesMetadata) = JSONObject()
+    private fun entryMetadata(value: de.pulselibre.backup.BackupJsonLinesMetadata) = JSONObject()
         .put("records", value.records)
         .put("bytes", value.bytes)
         .put("sha256", value.sha256)
 
-    private fun extractArchive(source: InputStream, directory: File): Map<String, File> {
-        val allowed = BACKUP_V14_ENTRIES + MANIFEST_ENTRY
-        val files = linkedMapOf<String, File>()
-        var totalBytes = 0L
-        ZipInputStream(BufferedInputStream(source)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                require(!entry.isDirectory && entry.name in allowed) { "Backup enthält einen unbekannten Dateieintrag" }
-                require(entry.name !in files) { "Backup enthält doppelte Dateieinträge" }
-                val target = File(directory, entry.name)
-                var entryBytes = 0L
-                FileOutputStream(target).use { out ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val count = zip.read(buffer)
-                        if (count < 0) break
-                        entryBytes += count
-                        totalBytes += count
-                        require(entryBytes <= MAX_ENTRY_BYTES && totalBytes <= MAX_UNCOMPRESSED_BYTES) {
-                            "Backup ist zu groß"
-                        }
-                        out.write(buffer, 0, count)
-                    }
-                }
-                zip.closeEntry()
-                files[entry.name] = target
-            }
-        }
-        require(MANIFEST_ENTRY in files) { "Backup-Manifest fehlt" }
-        require(files.getValue(MANIFEST_ENTRY).length() <= MAX_MANIFEST_BYTES) { "Backup-Manifest ist zu groß" }
-        return files
-    }
+    private fun extractArchive(source: InputStream, directory: File): Map<String, File> =
+        archiveExtractor.extract(source, directory)
 
     /** Generic row encoding for additive audit tables (no blobs, no guessed semantics). */
     private fun encodeAuditRow(rows: Cursor): String {
@@ -1232,43 +1195,36 @@ object DatabaseBackup {
     }
 
     private fun validateJsonLines(name: String, file: File): Long {
-        var count = 0L
-        file.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.forEach { line ->
-                require(line.isNotBlank() && line.toByteArray(Charsets.UTF_8).size <= MAX_LINE_BYTES) {
-                    "Ungültige oder zu große Zeile in $name"
-                }
-                when (name) {
-                    EVENTS_ENTRY -> require(CirqaDatabase.isValidStoredLine(line)) { "Ungültiger Ereigniseintrag im Backup" }
-                    READINGS_ENTRY -> parseReading(line)
-                    CURSORS_ENTRY -> parseCursor(line)
-                    FIT_SOURCES_ENTRY -> parseFitSource(line)
-                    FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
-                    CANONICAL_READINGS_ENTRY -> parseReading(line)
-                    CANONICAL_CURSORS_ENTRY -> parseCursor(line)
-                    CANONICAL_FIT_SOURCES_ENTRY -> parseFitSource(line)
-                    CANONICAL_FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
-                    CANONICAL_DEVICE_METADATA_ENTRY -> parseDeviceMetadata(line)
-                    RAW_DEVICE_METADATA_ENTRY -> parseRawDeviceMetadata(line)
-                    CANONICAL_UNMAPPED_FIT_FIELDS_ENTRY -> parseUnmappedFitField(line)
-                    CANONICAL_FIT_GENERATIONS_ENTRY -> parseFitGeneration(line)
-                    CANONICAL_FIT_GENERATION_OBSERVATIONS_ENTRY -> parseFitGenerationObservation(line)
-                    CANONICAL_FIT_GENERATION_FIELDS_ENTRY -> parseFitGenerationField(line)
-                    CANONICAL_ACTIVE_FIT_GENERATIONS_ENTRY -> parseActiveFitGeneration(line)
-                    CANONICAL_FIT_REVIEW_CANDIDATES_ENTRY,
-                    LEGACY_FIT_REVIEW_CANDIDATES_ENTRY -> parseFitReviewCandidate(line)
-                    LIVE_DEVICE_METADATA_ENTRY -> parseLiveDeviceMetadata(line)
-                    IMPORT_RUNS_ENTRY, IMPORT_ERRORS_ENTRY, OBSERVATION_STATUS_EVENTS_ENTRY -> JSONObject(line)
-                    AppSettingsBackup.ENTRY -> AppSettingsBackup.parse(line)
-                    de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
-                    RollupBackup.ENTRY -> RollupBackup.parse(line)
-                    DownloadedFileArchive.BACKUP_ENTRY -> DownloadedFileArchive.parse(line)
-                }
-                count++
-                require(count <= MAX_RECORDS) { "Zu viele Einträge in $name" }
-            }
+        return jsonLinesValidator.validate(name, file)
+    }
+
+    private fun validateBackupJsonLine(name: String, line: String) {
+        when (name) {
+            EVENTS_ENTRY -> require(CirqaDatabase.isValidStoredLine(line)) { "Ungültiger Ereigniseintrag im Backup" }
+            READINGS_ENTRY -> parseReading(line)
+            CURSORS_ENTRY -> parseCursor(line)
+            FIT_SOURCES_ENTRY -> parseFitSource(line)
+            FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
+            CANONICAL_READINGS_ENTRY -> parseReading(line)
+            CANONICAL_CURSORS_ENTRY -> parseCursor(line)
+            CANONICAL_FIT_SOURCES_ENTRY -> parseFitSource(line)
+            CANONICAL_FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
+            CANONICAL_DEVICE_METADATA_ENTRY -> parseDeviceMetadata(line)
+            RAW_DEVICE_METADATA_ENTRY -> parseRawDeviceMetadata(line)
+            CANONICAL_UNMAPPED_FIT_FIELDS_ENTRY -> parseUnmappedFitField(line)
+            CANONICAL_FIT_GENERATIONS_ENTRY -> parseFitGeneration(line)
+            CANONICAL_FIT_GENERATION_OBSERVATIONS_ENTRY -> parseFitGenerationObservation(line)
+            CANONICAL_FIT_GENERATION_FIELDS_ENTRY -> parseFitGenerationField(line)
+            CANONICAL_ACTIVE_FIT_GENERATIONS_ENTRY -> parseActiveFitGeneration(line)
+            CANONICAL_FIT_REVIEW_CANDIDATES_ENTRY,
+            LEGACY_FIT_REVIEW_CANDIDATES_ENTRY -> parseFitReviewCandidate(line)
+            LIVE_DEVICE_METADATA_ENTRY -> parseLiveDeviceMetadata(line)
+            IMPORT_RUNS_ENTRY, IMPORT_ERRORS_ENTRY, OBSERVATION_STATUS_EVENTS_ENTRY -> JSONObject(line)
+            AppSettingsBackup.ENTRY -> AppSettingsBackup.parse(line)
+            de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
+            RollupBackup.ENTRY -> RollupBackup.parse(line)
+            DownloadedFileArchive.BACKUP_ENTRY -> DownloadedFileArchive.parse(line)
         }
-        return count
     }
 
     /** Validate source/reading foreign-key relationships before restore confirmation. */
@@ -1277,72 +1233,7 @@ object DatabaseBackup {
         readingsEntry: String,
         sourcesEntry: String,
         provenanceEntry: String
-    ) {
-        val stagingFile = File(directory, ".fit-reference-validation.db")
-        val db = SQLiteDatabase.openOrCreateDatabase(stagingFile, null)
-        try {
-            db.setForeignKeyConstraintsEnabled(true)
-            db.execSQL(
-                """CREATE TABLE sources (
-                   source_sha256 TEXT PRIMARY KEY NOT NULL
-                )"""
-            )
-            db.execSQL(
-                """CREATE TABLE readings (
-                   device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
-                   sample_id TEXT NOT NULL, PRIMARY KEY(device_id, metric, measured_at_ms, sample_id)
-                )"""
-            )
-            db.execSQL(
-                """CREATE TABLE provenance (
-                   sample_id TEXT PRIMARY KEY NOT NULL, device_id TEXT NOT NULL, metric TEXT NOT NULL,
-                   measured_at_ms INTEGER NOT NULL, source_sha256 TEXT NOT NULL,
-                   FOREIGN KEY(source_sha256) REFERENCES sources(source_sha256),
-                   FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
-                       REFERENCES readings(device_id, metric, measured_at_ms, sample_id)
-                )"""
-            )
-            db.beginTransaction()
-            try {
-                File(directory, sourcesEntry).bufferedReader(Charsets.UTF_8).useLines { lines ->
-                    lines.forEach { line ->
-                        val source = parseFitSource(line)
-                        db.execSQL("INSERT INTO sources(source_sha256) VALUES(?)", arrayOf(source.sha256))
-                    }
-                }
-                File(directory, readingsEntry).bufferedReader(Charsets.UTF_8).useLines { lines ->
-                    lines.forEach { line ->
-                        val reading = parseReading(line)
-                        db.execSQL(
-                            """INSERT INTO readings(device_id, metric, measured_at_ms, sample_id)
-                               VALUES(?, ?, ?, ?)""",
-                            arrayOf<Any?>(reading.deviceId, reading.metric, reading.measuredAtEpochMillis,
-                                reading.sampleId ?: "")
-                        )
-                    }
-                }
-                File(directory, provenanceEntry).bufferedReader(Charsets.UTF_8).useLines { lines ->
-                    lines.forEach { line ->
-                        val item = parseFitProvenance(line)
-                        db.execSQL(
-                            """INSERT INTO provenance
-                               (sample_id, device_id, metric, measured_at_ms, source_sha256)
-                               VALUES(?, ?, ?, ?, ?)""",
-                            arrayOf<Any?>(item.sampleId, item.deviceId, item.metric, item.measuredAtEpochMillis,
-                                item.sourceSha256)
-                        )
-                    }
-                }
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
-            }
-        } finally {
-            db.close()
-            stagingFile.delete()
-            File(stagingFile.path + "-journal").delete()
-        }
-    }
+    ) = fitReferenceValidator.validate(directory, readingsEntry, sourcesEntry, provenanceEntry)
 
     private fun validateDeviceMetadataReferences(directory: File) {
         val stagingFile = File(directory, ".device-metadata-reference-validation.db")
@@ -1650,27 +1541,9 @@ object DatabaseBackup {
         }
     }
 
-    private fun parseReading(line: String): RawExportRecord {
-        val item = JSONObject(line)
-        val record = RawExportRecord(
-            deviceId = item.getString("device_id"), metric = item.getString("metric"),
-            measuredAtEpochMillis = item.getLong("measured_at_ms"), value = item.getDouble("value"),
-            unit = item.getString("unit"), sampleId = item.optString("sample_id").ifEmpty { null },
-            receivedAtEpochMillis = if (!item.has("received_at_ms") || item.isNull("received_at_ms")) null
-                else item.getLong("received_at_ms")
-        )
-        require(CirqaDatabase.isValidStoredReading(record)) { "Ungültiger Messwert im Backup" }
-        return record
-    }
+    private fun parseReading(line: String): RawExportRecord = coreJsonLinesCodec.parseReading(line)
 
-    private fun parseCursor(line: String): LocalSyncCursor {
-        val item = JSONObject(line)
-        val cursor = LocalSyncCursor(item.getString("device_id"), item.getLong("last_committed_ms"))
-        require(cursor.deviceId.isNotBlank() && cursor.lastCommittedEpochMillis >= 0) {
-            "Ungültiger Synchronisationsstand im Backup"
-        }
-        return cursor
-    }
+    private fun parseCursor(line: String): LocalSyncCursor = coreJsonLinesCodec.parseCursor(line)
 
     private fun parseFitSource(line: String): StoredFitSource {
         val item = JSONObject(line)
@@ -1851,67 +1724,19 @@ object DatabaseBackup {
         return provenance
     }
 
-    private fun parseDeviceMetadata(line: String): FitHistoricalObservations.DeviceMetadata {
-        val item = JSONObject(line)
-        val metadata = FitHistoricalObservations.DeviceMetadata(
-            sourceFileSha256 = item.getString("source_sha256"),
-            recordOrdinal = item.getInt("record_ordinal"),
-            timestampEpochMillis = if (!item.has("observed_at_ms") || item.isNull("observed_at_ms"))
-                null else item.getLong("observed_at_ms"),
-            deviceTypeCode = if (!item.has("device_type_code") || item.isNull("device_type_code"))
-                null else item.getInt("device_type_code"),
-            manufacturerCode = if (!item.has("manufacturer_code") || item.isNull("manufacturer_code"))
-                null else item.getInt("manufacturer_code"),
-            productCode = if (!item.has("product_code") || item.isNull("product_code"))
-                null else item.getInt("product_code"),
-            softwareVersion = if (!item.has("software_version") || item.isNull("software_version"))
-                null else item.getDouble("software_version"),
-            batteryVoltageVolts = if (!item.has("battery_voltage_volts") || item.isNull("battery_voltage_volts"))
-                null else item.getDouble("battery_voltage_volts"),
-            batteryStatusCode = if (!item.has("battery_status_code") || item.isNull("battery_status_code"))
-                null else item.getInt("battery_status_code"),
-            batteryLevelPercent = if (!item.has("battery_level_percent") || item.isNull("battery_level_percent"))
-                null else item.getInt("battery_level_percent")
-        )
-        require(CirqaDatabase.isValidDeviceMetadata(metadata)) { "Ungültige FIT-Gerätemetadaten im Backup" }
-        return metadata
-    }
-
-    private fun parseLiveDeviceMetadata(line: String): LiveDeviceMetadata {
-        val item = JSONObject(line)
-        val value = LiveDeviceMetadata(
-            fieldKey = item.getString("field_key"),
-            valueText = item.getString("value_text"),
-            unit = if (!item.has("unit") || item.isNull("unit")) null else item.getString("unit"),
-            source = item.getString("source"),
-            observedAtMs = item.getLong("observed_at_ms")
-        )
-        require(value.fieldKey.length in 1..64 && value.valueText.length in 1..256 &&
-            (value.unit == null || value.unit.length in 1..16) &&
-            value.source.length in 1..32 && value.observedAtMs >= 0) {
-            "Ungültiger Live-Gerätemetadatenwert im Backup"
+    private fun parseDeviceMetadata(line: String): FitHistoricalObservations.DeviceMetadata =
+        deviceMetadataCodec.parseFitMetadata(line).also { metadata ->
+            require(CirqaDatabase.isValidDeviceMetadata(metadata)) { "Ungültige FIT-Gerätemetadaten im Backup" }
         }
-        return value
-    }
 
-    private fun parseRawDeviceMetadata(line: String): RawDeviceMetadataRecord {
-        val item = JSONObject(line)
-        val metadata = RawDeviceMetadataRecord(
-            sourceSha256 = item.getString("source_sha256"),
-            fileBytes = item.getLong("file_bytes"),
-            verifiedAtEpochMillis = item.getLong("verified_at_ms"),
-            parserVersion = item.getString("parser_version"),
-            softwareVersion = if (!item.has("software_version") || item.isNull("software_version"))
-                null else item.getString("software_version"),
-            massStorageMode = if (!item.has("mass_storage_mode") || item.isNull("mass_storage_mode"))
-                null else item.getBoolean("mass_storage_mode"),
-            transferDirectionElementCount = item.getInt("transfer_direction_count")
-        )
-        require(CirqaDatabase.isValidRawDeviceMetadata(metadata)) {
-            "Ungültige Raw-Gerätemetadaten im Backup"
+    private fun parseLiveDeviceMetadata(line: String): LiveDeviceMetadata = deviceMetadataCodec.parseLiveMetadata(line)
+
+    private fun parseRawDeviceMetadata(line: String): RawDeviceMetadataRecord =
+        deviceMetadataCodec.parseRawMetadata(line).also { metadata ->
+            require(CirqaDatabase.isValidRawDeviceMetadata(metadata)) {
+                "Ungültige Raw-Gerätemetadaten im Backup"
+            }
         }
-        return metadata
-    }
 
     private fun parseUnmappedFitField(line: String): StoredFitUnmappedField {
         val json = JSONObject(line)
@@ -1950,20 +1775,9 @@ object DatabaseBackup {
         return item
     }
 
-    private fun encodeReading(record: RawExportRecord): String = JSONObject()
-        .put("device_id", record.deviceId)
-        .put("metric", record.metric)
-        .put("measured_at_ms", record.measuredAtEpochMillis)
-        .put("value", record.value)
-        .put("unit", record.unit)
-        .put("sample_id", record.sampleId ?: "")
-        .put("received_at_ms", record.receivedAtEpochMillis ?: JSONObject.NULL)
-        .toString()
+    private fun encodeReading(record: RawExportRecord): String = coreJsonLinesCodec.encodeReading(record)
 
-    private fun encodeCursor(cursor: LocalSyncCursor): String = JSONObject()
-        .put("device_id", cursor.deviceId)
-        .put("last_committed_ms", cursor.lastCommittedEpochMillis)
-        .toString()
+    private fun encodeCursor(cursor: LocalSyncCursor): String = coreJsonLinesCodec.encodeCursor(cursor)
 
     private fun encodeFitSource(source: StoredFitSource): String = JSONObject()
         .put("sha256", source.sha256)
@@ -2050,28 +1864,11 @@ object DatabaseBackup {
         .put("decoder_version", value.decoderVersion)
         .toString()
 
-    private fun encodeDeviceMetadata(value: FitHistoricalObservations.DeviceMetadata): String = JSONObject()
-        .put("source_sha256", value.sourceFileSha256)
-        .put("record_ordinal", value.recordOrdinal)
-        .put("observed_at_ms", value.timestampEpochMillis ?: JSONObject.NULL)
-        .put("device_type_code", value.deviceTypeCode ?: JSONObject.NULL)
-        .put("manufacturer_code", value.manufacturerCode ?: JSONObject.NULL)
-        .put("product_code", value.productCode ?: JSONObject.NULL)
-        .put("software_version", value.softwareVersion ?: JSONObject.NULL)
-        .put("battery_voltage_volts", value.batteryVoltageVolts ?: JSONObject.NULL)
-        .put("battery_status_code", value.batteryStatusCode ?: JSONObject.NULL)
-        .put("battery_level_percent", value.batteryLevelPercent ?: JSONObject.NULL)
-        .toString()
+    private fun encodeDeviceMetadata(value: FitHistoricalObservations.DeviceMetadata): String =
+        deviceMetadataCodec.encodeFitMetadata(value)
 
-    private fun encodeRawDeviceMetadata(value: RawDeviceMetadataRecord): String = JSONObject()
-        .put("source_sha256", value.sourceSha256)
-        .put("file_bytes", value.fileBytes)
-        .put("verified_at_ms", value.verifiedAtEpochMillis)
-        .put("parser_version", value.parserVersion)
-        .put("software_version", value.softwareVersion ?: JSONObject.NULL)
-        .put("mass_storage_mode", value.massStorageMode ?: JSONObject.NULL)
-        .put("transfer_direction_count", value.transferDirectionElementCount)
-        .toString()
+    private fun encodeRawDeviceMetadata(value: RawDeviceMetadataRecord): String =
+        deviceMetadataCodec.encodeRawMetadata(value)
 
     private fun encodeUnmappedFitField(value: StoredFitUnmappedField): String = JSONObject()
         .put("source_sha256", value.sourceSha256)

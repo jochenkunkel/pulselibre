@@ -45,4 +45,15 @@ class ObservationRollupsTest {
         val r = ObservationRollups.aggregate("d", "active_calories", "kcal", v, 1, berlin, ms(2026, 11, 21, 0))
         assertEquals(7.0, r[0].lastValue, 0.0) // highest sample id at the latest time, as in verify()
     }
+
+    @Test fun partialFineCoverageDoesNotHideCoarseHistory() {
+        val coarse = ObservationRollups.Rollup("d", "heart_rate", "bpm", 1, 0, 3600000,
+            2, 150.0, 70.0, 80.0, 1000, 400000, 80.0)
+        val a = ObservationRollups.Rollup("d", "heart_rate", "bpm", 0, 0, 300000,
+            1, 70.0, 70.0, 70.0, 1000, 1000, 70.0, 5)
+        val b = a.copy(startMs = 300000, endMs = 600000, sum = 80.0, min = 80.0,
+            max = 80.0, firstMs = 400000, lastMs = 400000, lastValue = 80.0)
+        assertEquals(listOf(coarse), ObservationRollups.selectDisplay(listOf(coarse, a), 0, 3600000))
+        assertEquals(listOf(a,b), ObservationRollups.selectDisplay(listOf(coarse, a,b), 0, 3600000))
+    }
 }

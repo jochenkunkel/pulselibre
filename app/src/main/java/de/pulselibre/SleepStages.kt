@@ -7,8 +7,8 @@ import android.view.View
 
 /**
  * Sleep stages from the band (FIT 275/0 `sleep_level`, canonical since #696). Owner decision 26.11.2026 for #329: show
- * WHEN the band reported which stage, but no sleep duration or "hours slept" – the intervals between the events are not
- * validated yet. Profile codes: 0 unmeasurable, 1 awake, 2 light, 3 deep, 4 REM.
+ * WHEN the band reported which stage. Treat reports as state transitions, carrying the stage until the next report;
+ * do not infer a stage after the final report or calculate validated sleep duration. Profile codes: 0 unmeasurable, 1 awake, 2 light, 3 deep, 4 REM.
  */
 internal object SleepStages {
     const val METRIC = "sleep_level"
@@ -16,8 +16,6 @@ internal object SleepStages {
     const val WINDOW_MS = 8L * 24L * 3_600_000L
     private const val CACHE_MS = 60_000L
 
-    /** Longest span one reported stage may fill; a longer silence is shown as a gap, not as that stage (#762). */
-    const val MAX_SEGMENT_MS = 2L * 3_600_000L
     /** Silence that separates two nights. */
     const val NIGHT_BREAK_MS = 4L * 3_600_000L
 
@@ -35,15 +33,15 @@ internal object SleepStages {
 
     /**
      * Each stage report starts an interval that lasts until the next report. Same timestamp twice: the later report wins.
-     * Code 0 (unmeasurable), spans longer than [maxSegmentMs] and the time after the last report stay empty; the last
+     * Code 0 (unmeasurable) and the time after the last report stay empty; the last
      * report only closes the previous interval, because no end of sleep is reported. Equal neighbours are merged.
      */
-    fun segments(events: List<Event>, maxSegmentMs: Long = MAX_SEGMENT_MS): List<Segment> {
+    fun segments(events: List<Event>): List<Segment> {
         val dedup = events.sortedBy { it.atMs }.groupBy { it.atMs }.map { it.value.last() }
         val out = ArrayList<Segment>()
         for (i in 0 until dedup.size - 1) {
             val a = dedup[i]; val b = dedup[i + 1]
-            if (a.code !in LEGEND_ORDER || b.atMs - a.atMs > maxSegmentMs) continue
+            if (a.code !in LEGEND_ORDER || b.atMs <= a.atMs) continue
             val prev = out.lastOrNull()
             if (prev != null && prev.code == a.code && prev.endMs == a.atMs) out[out.lastIndex] = prev.copy(endMs = b.atMs)
             else out.add(Segment(a.atMs, b.atMs, a.code))

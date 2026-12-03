@@ -156,7 +156,7 @@ class DownloadedFileArchiveTest {
             val zip = ByteArrayOutputStream()
             DatabaseBackup.write(context, zip)
             DatabaseBackup.prepareRestore(context, ByteArrayInputStream(zip.toByteArray())).use {
-                assertEquals(14, it.version)
+                assertEquals(BACKUP_VERSION, it.version)
                 DatabaseBackup.restore(context, it)
             }
             CirqaDatabase(context).use { database ->

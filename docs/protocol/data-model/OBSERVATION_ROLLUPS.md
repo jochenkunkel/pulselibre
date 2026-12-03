@@ -1,35 +1,80 @@
-# Messwert-Verdichtung (#810, Schritt 3 – additiv)
+# Messwert-Verdichtung (#810, #859)
 
-Owner-Freigabe 29.11.2026 für Schritt 3 und 4. **Schritt 3 löscht nichts.** Löschen (Schritt 4) erst nach Vorlage und Freigabe des konkreten Löschplans.
+Die fachliche Zeit-/Retentionlogik liegt im JVM-Modul `:datenaggregation`;
+SQLite und App-Wartung binden es über Adapter an. Siehe auch
+[Modulbeschreibung](../../architecture/DATENAGGREGATION.md).
 
-## Tabelle `observation_rollups` (in `cirqa_events.db`, keine dritte Datenbank)
-Je Gerät, Metrik, Einheit, Stufe (1 h / 3 h / 24 h) und Bucket: Anzahl, Summe, Min, Max, erster/letzter Zeitpunkt, letzter Wert, Aggregationsversion, Berechnungszeit. Mittelwert = Summe / Anzahl (nie Mittel von Mitteln).
+## Auflösungen und Einstellungen
 
-## Buckets
-Lokale Uhrzeit (Zeitzone des Telefons): 1 h = volle Stunden, 3 h = 00–03, 03–06 … 21–24, Tag = Kalendertag. Sommerzeit: der Tag hat 23 bzw. 25 h, der 3-h-Bucket über die Umstellung 2 bzw. 4 h. Nur abgeschlossene Buckets werden geschrieben.
+FIT- und Live-Serien bleiben getrennt. Pro Gerät, Metrik, Einheit und Bucket
+werden Anzahl, Summe, Minimum, Maximum und letzter Messwert mit Zeitpunkt
+gespeichert. Gauges zeigen gewichtete Mittelwerte (`sum / count`). Bei
+kumulativen Zählern ist der letzte Stand maßgeblich; Codes und Ereignisse
+werden nicht gemittelt.
 
-## Metriken
-- **Messgrößen (GAUGE):** Puls, SpO₂, Atmung, Stress, HRV, Ruhepuls, Geschwindigkeit, Hauttemperatur-Abweichung – Min/Max/Mittel/Anzahl.
-- **Zähler (COUNTER):** Distanz, aktive Zeit, aktive Kalorien, Zyklen, Intensitätsminuten – vom Band kumulativ je Tag gemeldet; aussagekräftig ist der **letzte Wert** je Bucket (keine Summe von Zählerständen).
-- **Nicht verdichtet:** Codes und Ereignisse (Schlafphasen, Aktivitäts-/Intensitätscodes, SpO₂-Modus/Konfidenz, Aktivitätszusammenfassungen) – bleiben roh.
+Die fünf unabhängig konfigurierbaren Stufen sind 5 Minuten, 15 Minuten, 1
+Stunde, 3 Stunden und lokaler Kalendertag. Neue Installationen starten mit
+Rohdaten 3 Tage, danach 10/15/30/365 Tage für diese Stufen und unbegrenzten
+Tageswerten. Vorhandene Installationen behalten ihre bisherige Roh-/Stunden-/
+3-Stunden-Entscheidung; neue Stufen werden sicher initialisiert. `0` bei der
+Aufbewahrung bedeutet unbegrenzt, ein ausgeschalteter Schalter bedeutet
+hingegen deaktivierte Aggregation. Bereits gespeicherte Stufen werden beim
+Ausschalten nicht still entfernt.
 
-## Job
-App-Wartung beim Start (nach dem FIT-Backfill). Ein lokaler Tag wird neu berechnet, wenn er noch keine Rollups hat, ein Wert danach empfangen wurde (verspäteter Import, Re-Import) oder die Aggregationsversion wechselt; heute wird bei jedem Lauf für die abgeschlossenen Stunden aktualisiert. Je Tag eine Transaktion. `ObservationRollups.verify` vergleicht jeden Bucket mit den Rohwerten.
+Buckets folgen der Telefonzeitzone. Ein Tag ist daher 23, 24 oder 25 Stunden;
+ein 3-Stunden-Bucket kann bei der Zeitumstellung 2 oder 4 Stunden dauern.
+Unvollständige Buckets werden nicht geschrieben. Der gewichtete Tageswert
+wird aus den Messwerten, nicht aus einem Mittel der Bucket-Mittel gebildet.
 
-## Noch nicht enthalten
-- Live-Ereignisse (`events`) werden noch nicht verdichtet.
-- Rollups sind abgeleitet und nicht im Backup; nach einer Wiederherstellung werden sie neu berechnet. Bevor Rohwerte gelöscht werden (Schritt 4), müssen sie ins Backup.
-- Anzeige (Verlauf/Export) nutzt die Rollups noch nicht (Schritt 5).
+## Historische Berechnung
 
-## Befund für Schritt 4
-Jeder FIT-Messwert liegt dreifach vor: `observations`, `fit_generation_observations` (Teil des Generations-Digests) und `fit_observation_provenance`. Ein Löschen nur in `observations` würde bei einer Neuprojektion aus den Generationen wieder aufgefüllt. Ein wirksamer Löschplan muss alle drei konsistent behandeln (inkl. Backup-Prüfung) – Entscheidung im Löschplan.
+Die App-Wartung aktualisiert jüngste Buckets und arbeitet historische Tage
+inkrementell über einen Datenbankcheckpoint ab. FIT-Import und Wartung teilen
+den restore-aware Writer-Lease. Jede Tagesberechnung wird transaktional
+gespeichert; verspätete Importe setzen betroffene Checkpoints zurück. Der
+Wartungslauf ist begrenzt und beim nächsten Start fortsetzbar.
 
-## Schritt 4: Verdichten (Owner-Freigabe 29.11.2026, Fristen konfigurierbar)
-Konfiguration → „Langzeit-Verdichtung“: Einzelwerte behalten (unbegrenzt / 7 / 14 / 30 / 90 Tage; **Standard unbegrenzt**, Umstellen nur mit Bestätigungsdialog), Stundenwerte (30 / 90 / 180 Tage / unbegrenzt; Standard 30), 3-Stunden-Werte (1 / 2 Jahre / unbegrenzt; Standard 1 Jahr). Tageswerte bleiben immer.
+## Sichere Retention
 
-Ablauf in der App-Wartung (`ObservationRollups.thin`): Grenze = Beginn des lokalen Tages vor der Frist. Gelöscht wird nur, wenn jeder betroffene Tag aktuelle Tages-Rollups hat **und** `verify` für den Zeitraum keine Abweichung findet. Dann in einer Transaktion: Rohwerte der verdichteten Metriken aus `observations` (Herkunft und Qualität folgen per Kaskade) und aus `fit_generation_observations` (Generationen bekommen neue Anzahl und Digest, wie bei verworfenen Rohfeldern); je FIT-Quelle wird die Grenze in `observation_thinning` vermerkt, global in `observation_rollup_state`.
+Rohdaten werden nur für vollständig abgeschlossene lokale Tage betrachtet.
+Der aktuelle selektive FIT-Pfad akzeptiert ausschließlich belegte normale
+Monitoringreihen aus einer engen Metrik-Allowlist. Er verlangt vollständige
+FIT-Quellen-, aktive Generation- und Provenienzzuordnung sowie exakt passende
+Aggregate jeder aktiv aufbewahrten Stufe und ein permanentes Tagesaggregat.
+Rohmessungen, Generationen und Provenienzprojektionen werden innerhalb einer
+Transaktion entfernt; ein unabhängiges Tombstone-Zertifikat bewahrt Quell-
+und Sample-Identitäten sowie den Nachweis der Tagesstatistik. Das
+Wiederherstellen prüft dieses Zertifikat gegen Backup und Tagesbucket.
 
-- Re-Import/neue Decodergeneration: Werte vor der Grenze werden beim Import herausgefiltert (kein Wiederauffüllen, kein Konflikt). Verspätet eintreffende Werte für bereits verdichtete Tage werden dadurch ebenfalls verworfen.
-- Bereits verdichtete Tage werden vom Rollup-Job nicht neu berechnet.
-- Backup v14 enthält `observation_rollups.jsonl` (Rollups, Grenzen je Quelle, globale Grenze); Wiederherstellung ersetzt sie. Ältere Backups (≤ v13) bleiben lesbar.
-- Test: `ObservationThinningTest`.
+Unbekannte oder nicht vollständige Reihen, Tage ohne sichere
+Ersatzabdeckung, aktivitätsexklusive Daten und nicht unterstützte Metriken
+werden übersprungen. Der selektive FIT-Pfad verschiebt keinen globalen
+Thinning-Cutoff. Derselbe FIT-Import wird über Quelle und exakten
+Sample-Digest auch bei einer neueren Decoder-Generation nicht unbemerkt
+wiederhergestellt. Der frühere pauschale FIT-Löschpfad bleibt geschlossen.
+
+Live-Rohdaten dürfen bei einer ausdrücklich konfigurierten endlichen
+Rohdatenfrist nur als zusammenhängender Präfix entfernt werden, wenn jede
+Messung vor der Grenze durch geprüfte Live-Rollups vertreten ist, die
+Projektion vollständig verarbeitet wurde und alle Tagesabdeckungen stimmen.
+Die Grenze stoppt vor jedem lokalen Tag, der eine gespeicherte GPS-Sitzung,
+eine aus FIT-Aktivitätsdauer abgeleitete Aktivität oder einen gespeicherten
+Band-Aktivitätszeitraum berührt. Fehlende Zeitstempel, unbekannte Felder,
+unlesbare Werte oder nicht passende Ereignis- und Projektionszeiten sperren
+die Bereinigung. Wird eine Aktivität nachträglich in einem bereits
+verdichteten Präfix entdeckt, bleibt die Grenze unverändert.
+Der Wartungsstatus speichert getrennt von Messdaten die Zahl entfernter
+Live-Ereignisse, erkannte geschützte Zeitfenster und einen typisierten Grund,
+wenn eine Bereinigung wartet oder begrenzt ist.
+
+Nach der Verdichtung zeigen Verlauf, Export und Tagesdetails die vorhandenen
+Aggregate als Aggregate. Die Tagesdetails nennen Anzahl und Intervallauflösung;
+sie erfinden keine Einzelmessungszeitpunkte und weisen verlorene Invalid- und
+Duplikatkennzeichnungen aus. Das Backup bewahrt Rollups und den zugehörigen
+Cutoff zusammen mit der Datenbank.
+
+Backupformat v18 enthält FIT-Deckungszertifikate sowie den Schlaf-Cutoff und
+Kennzeichnungen gelöschter Aktivitäten. Backups der Versionen 14 bis 17
+bleiben für ihre damaligen Datensätze lesbar. Ein altes selektives
+FIT-Tombstone ohne Zertifikat wird beim Restore ausdrücklich abgelehnt, weil
+seine Ersatzdeckung nicht verifiziert werden kann.

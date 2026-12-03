@@ -105,6 +105,9 @@
     <string name="main_profile_title">Mi perfil corporal</string>
     <string name="main_profile_tap_edit">Toca para editar</string>
     <string name="main_data_info_cd">Información sobre las mediciones recibidas y el almacenamiento local</string>
+    <string name="main_measurement_missing">sin medición</string>
+    <string name="main_stress_scale_accessibility">Estrés: %1$d de 100, escala del dispositivo</string>
+    <string name="main_stress_missing_accessibility">Estrés: sin medición, escala del dispositivo de 0 a 100</string>
     <string name="main_data_dialog_title">Tus datos de medición</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_data_dialog_message">%1$d mediciones recibidas\nProtocolo original: %2$d KiB\n\nTus valores permanecen en este dispositivo. Sin nube.\nHora de medición = hora de recepción. Sin diagnóstico médico.</string>
@@ -340,6 +343,7 @@
     <string name="hv_mode_cd">Vista %1$s</string>
     <string name="hv_density_title">%1$s · ventana de tiempo</string>
     <string name="hv_failed">No se pudo cargar el historial local.</string>
+    <string name="hv_retry">Intentar de nuevo</string>
     <string name="hv_no_norm">No hay una norma validada para mediciones individuales.</string>
     <string name="hv_basis_phone_legend">Eje de tiempo: hora del teléfono · punto: mediana · anillo: media (con varios valores) · línea vertical: mín–máx · línea continua: media · huecos: sin datos</string>
     <string name="hv_basis_phone_info">Marca de tiempo = recepción en el teléfono.</string>
@@ -888,6 +892,9 @@
     <string name="dd_minutes">Minutos con recepción válida: %1$d de %2$d</string>
     <string name="dd_status">Estado de los datos: %1$s</string>
     <string name="dd_chart_note">Gráfico: mínimo, máximo y último valor por minuto de recepción.</string>
+    <string name="dd_aggregate_count">Valores resumidos: %1$d</string>
+    <string name="dd_aggregate_note">Los agregados guardados cubren estos intervalos (minutos): %1$s. Las lecturas individuales, las marcas de valores no válidos y el recuento de duplicados ya no están disponibles.</string>
+    <string name="dd_aggregate_period">Intervalo agregado %1$s–%2$s · %3$d %4$s</string>
     <string name="dd_last_today">Última recepción hoy %1$s</string>
     <string name="dd_goal">Último objetivo de pasos del dispositivo: %1$s</string>
     <string name="dd_scale">Escala · %1$s–%2$s %3$s</string>
@@ -1239,7 +1246,10 @@
     <string name="act_delete">Eliminar</string>
     <string name="act_share_failed">No se pudo crear la imagen.</string>
     <string name="act_delete_title">¿Eliminar actividad?</string>
-    <string name="act_delete_message_band">Se eliminan la ruta GPS del móvil y el tipo elegido, y la actividad desaparece de esta lista. Los valores de salud de la pulsera (pulso, calorías, archivo FIT) se conservan.</string>
+    <string name="act_delete_message_band">La actividad, incluidas sus mediciones FIT, la ruta GPS y el tipo elegido, se eliminará permanentemente. No se puede deshacer.</string>
+    <string name="act_delete_source_unverified">No se pudieron asociar los datos a un único archivo FIT de actividad. No se eliminó nada.</string>
+    <string name="act_delete_aggregate_blocked">Los resúmenes aún contienen valores de esta actividad. No se puede eliminar de forma segura; no se modificó ningún dato.</string>
+    <string name="act_delete_track_failed">No se pudo eliminar la ruta GPS. Inténtalo de nuevo.</string>
     <string name="act_delete_message_track">Se eliminan la ruta GPS del móvil y el tipo elegido. No se puede deshacer.</string>
     <string name="act_delete_running">Esta ruta todavía se está grabando. Finaliza primero la actividad.</string>
     <string name="band_activity_ending_live">Finalizando la actividad en la pulsera … la grabación en directo continúa; el archivo de la actividad llega con la próxima descarga.</string>
@@ -1304,15 +1314,18 @@
     <string name="dev_stats_title">Recepción y almacenamiento</string>
     <string name="dev_meta_more">Más valores de la pulsera (%1$d)</string>
     <string name="rollup_heading">Compactación a largo plazo</string>
-    <string name="rollup_info">Los valores antiguos se guardan como resúmenes (por hora, por 3 horas, por día) en lugar de cada valor individual. Las actividades y fases de sueño se conservan completas. Los valores diarios nunca se eliminan. Los valores eliminados no se pueden recuperar. También se aplica a los valores recibidos en directo por Bluetooth; de los intervalos latido a latido se conserva la VFC (RMSSD/SDNN cada 5 minutos). Los valores en directo eliminados no se pueden recuperar.</string>
+    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan con una cobertura de sustitución completa. La retención de datos originales solo abarca valores FIT diarios atribuidos de forma inequívoca (pulso, pulso en reposo, contadores de actividad, estrés, SpO₂, respiración, HRV y desviaciones de temperatura) con cobertura completa en cada nivel activado y conservado. Los archivos y las mediciones propias de actividades, los datos en directo, del sueño, GPS y FIT sin clasificar siguen protegidos.</string>
     <string name="rollup_unlimited">Sin límite</string>
     <string name="rollup_raw">Conservar valores individuales</string>
+    <string name="rollup_sleep">Conservar el gráfico de fases del sueño</string>
+    <string name="rollup_sleep_confirm_title">¿Reducir la retención de fases del sueño?</string>
+    <string name="rollup_sleep_confirm_msg">Las fases del sueño anteriores a %1$s se eliminarán de la base de datos local y ya no aparecerán en el gráfico. Aumentar el plazo más adelante no restaurará las fases eliminadas.</string>
     <string name="rollup_hour">Conservar valores por hora</string>
     <string name="rollup_three">Conservar valores de 3 horas</string>
     <string name="rollup_day_note">Los valores diarios se conservan siempre.</string>
-    <string name="rollup_confirm_title">¿Borrar valores individuales antiguos?</string>
-    <string name="rollup_confirm_msg">Los valores individuales con más de %1$s se eliminarán definitivamente; solo quedan sus resúmenes. Haz antes una copia de seguridad.</string>
-    <string name="rollup_confirm_ok">Sí, compactar</string>
+    <string name="rollup_confirm_title">¿Cambiar la conservación de datos originales?</string>
+    <string name="rollup_confirm_msg">¿Establecer la duración deseada en %1$s? Las mediciones originales se conservarán hasta que sea posible eliminarlas de forma segura.</string>
+    <string name="rollup_confirm_ok">Guardar ajuste</string>
     <plurals name="rollup_days">
         <item quantity="one">%d día</item>
         <item quantity="many">%d días</item>
@@ -1444,4 +1457,26 @@
     <string name="prof_oxygen_label">SpO₂</string>
     <string name="prof_oxygen_context">SpO₂: mediciones de la pulsera durante la actividad; calidad del sensor no validada.</string>
     <string name="prof_missing">Sin mediciones para: %1$s</string>
+    <string name="aggregation_859_five">5 minutos</string>
+    <string name="aggregation_859_fifteen">15 minutos</string>
+    <string name="aggregation_859_day">Agregados diarios</string>
+    <string name="aggregation_859_keep">Conservar agregados</string>
+    <string name="aggregation_859_enabled">Activado</string>
+    <string name="aggregation_859_status_never">El mantenimiento aún no se ha ejecutado.</string>
+    <string name="aggregation_859_status_no_success">Aún no hay ejecuciones correctas</string>
+    <string name="aggregation_859_status_running">en curso</string>
+    <string name="aggregation_859_status_partial">completado con tareas omitidas</string>
+    <string name="aggregation_859_status_interrupted">interrumpido (sin finalizar desde hace más de 24 horas)</string>
+    <string name="aggregation_859_status_complete">completado</string>
+    <string name="aggregation_859_status_summary">Última ejecución %1$s: %2$s. Filas FIT originales eliminadas: %3$d; días-serie comprobados: %4$d, omitidos: %5$d; errores: %6$d.</string>
+    <string name="aggregation_859_status_last_success">Última ejecución sin errores: %1$s</string>
+    <string name="aggregation_859_status_last_error">Último error: %1$s</string>
+    <string name="aggregation_859_status_blockers">Motivos que impidieron la retención: %1$s</string>
+    <string name="aggregation_859_live_summary">Eventos de medición en directo eliminados: %1$d; intervalos de actividad/GPS protegidos: %2$d; estado: %3$s.</string>
+    <string name="aggregation_859_live_no_blocker">sin bloqueo</string>
+    <string name="aggregation_859_live_activity_blocker">limitado para proteger un intervalo de actividad/GPS</string>
+    <string name="aggregation_859_live_projection_blocker">esperando la proyección de datos en directo</string>
+    <string name="aggregation_859_live_coverage_blocker">cobertura incompleta de agregados diarios</string>
+    <string name="aggregation_859_live_verification_blocker">falló la verificación de agregados</string>
+    <string name="aggregation_859_live_payload_blocker">una lectura no se puede representar con seguridad</string>
 </resources>

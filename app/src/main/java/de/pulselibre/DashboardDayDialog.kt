@@ -126,14 +126,20 @@ internal fun showDashboardDay(
                 }
                 overview.text = buildString {
                     if (points.size < 2) append(activity.getString(R.string.dd_no_course)).append("\n")
-                    append(activity.getString(R.string.dd_basis, zone.id)).append("\n").append(activity.getString(R.string.dd_valid, series.count))
-                    append(" · ").append(activity.getString(R.string.dd_invalid, series.invalid))
-                    if (series.duplicate > 0) append(" · ").append(activity.getString(R.string.dd_duplicates, series.duplicate))
-                    append("\n").append(activity.getString(R.string.dd_minutes, series.minutesObserved, series.availableMinutes))
+                    append(activity.getString(R.string.dd_basis, zone.id)).append("\n")
+                    if (series.aggregateResolutionsMinutes.isEmpty()) {
+                        append(activity.getString(R.string.dd_valid, series.count))
+                        append(" · ").append(activity.getString(R.string.dd_invalid, series.invalid))
+                        if (series.duplicate > 0) append(" · ").append(activity.getString(R.string.dd_duplicates, series.duplicate))
+                        append("\n").append(activity.getString(R.string.dd_minutes, series.minutesObserved, series.availableMinutes))
+                    } else {
+                        append(activity.getString(R.string.dd_aggregate_count, series.count)).append("\n")
+                        append(activity.getString(R.string.dd_aggregate_note, series.aggregateResolutionsMinutes.joinToString(", ")))
+                    }
                     val quality = DayDataQuality.assess(points.map { it.time }, day, now)
                     if (points.isNotEmpty()) append("\n" + quality.summary(strings))
                     append("\n").append(activity.getString(R.string.dd_status, activity.getString(MetricAvailability.of(metric, quality, series.count).labelRes)))
-                    if (series.count > points.size) {
+                    if (series.aggregateResolutionsMinutes.isEmpty() && series.count > points.size) {
                         append("\n").append(activity.getString(R.string.dd_chart_note))
                     }
                     append(context)
@@ -145,7 +151,12 @@ internal fun showDashboardDay(
                 }
                 if (points.isEmpty()) return@runOnUiThread
                 var index = points.lastIndex
-                labelLatest(selected, points.last(), suffix, timeFormat)
+                fun labelPoint(pointIndex: Int) {
+                    val period = series.aggregatePeriods.getOrNull(pointIndex)
+                    if (period == null) labelLatest(selected, points[pointIndex], suffix, timeFormat)
+                    else labelAggregate(activity, selected, points[pointIndex], period.first, period.second, suffix, timeFormat)
+                }
+                labelPoint(index)
                 if (points.size == 1) return@runOnUiThread
                 val fixedScale = metric == DashboardMeasurement.STRESS || metric == DashboardMeasurement.BODY_BATTERY
                 val chart = DayChart(activity, day, points, series.goal,
@@ -157,7 +168,7 @@ internal fun showDashboardDay(
                 fun select(pointIndex: Int) {
                     index = pointIndex
                     chart.selected = index
-                    labelLatest(selected, points[index], suffix, timeFormat)
+                    labelPoint(index)
                     previous.isEnabled = index > 0
                     next.isEnabled = index < points.lastIndex
                 }
@@ -187,6 +198,12 @@ internal fun showDashboardDay(
 
 private fun labelLatest(label: TextView, point: DayObservation, unit: String, time: DateTimeFormatter) {
     label.text = "${time.format(point.time)} · ${point.value} $unit"
+}
+
+private fun labelAggregate(activity: MainActivity, label: TextView, point: DayObservation,
+                           start: Instant, end: Instant, unit: String, time: DateTimeFormatter) {
+    label.text = activity.getString(R.string.dd_aggregate_period,
+        time.format(start), time.format(end), point.value, unit)
 }
 
 internal class DayChart(

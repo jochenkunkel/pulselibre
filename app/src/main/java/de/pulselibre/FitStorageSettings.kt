@@ -58,11 +58,17 @@ object RollupRetentionSettings {
     val THREE_CHOICES = listOf(365, 730, 0)
     private fun prefs(context: Context) = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
 
-    fun retention(context: Context) = ObservationRollups.Retention(
-        prefs(context).getInt(KEY_RAW, 0), prefs(context).getInt(KEY_HOUR, 30), prefs(context).getInt(KEY_THREE, 365))
+    fun retention(context: Context): ObservationRollups.Retention {
+        val settings = AggregationPreferences.read(context)
+        fun days(tier: de.pulselibre.datenaggregation.Resolution): Int =
+            settings.tiers.getValue(tier).keepFor?.toDays()?.toInt() ?: 0
+        return ObservationRollups.Retention(settings.rawDays,
+            days(de.pulselibre.datenaggregation.Resolution.HOUR),
+            days(de.pulselibre.datenaggregation.Resolution.THREE_HOURS))
+    }
 
     fun save(context: Context, r: ObservationRollups.Retention) =
-        prefs(context).edit().putInt(KEY_RAW, r.rawDays).putInt(KEY_HOUR, r.hourDays).putInt(KEY_THREE, r.threeHourDays).apply()
+        AggregationPreferences.saveLegacyRetention(context, r.rawDays, r.hourDays, r.threeHourDays)
 }
 
 /**

@@ -1,5 +1,6 @@
-package de.pulselibre
+package de.pulselibre.ui.settings
 
+import de.pulselibre.*
 import android.content.Context
 import android.graphics.Color
 import android.text.InputType
@@ -12,7 +13,11 @@ import androidx.appcompat.app.AlertDialog
 object PersonalSettings {
     private const val STORE = SpO2DisplaySettings.STORE
     private fun prefs(context: Context) = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-    fun show(context: Context, onSaved: () -> Unit = {}) {
+    fun show(
+        context: Context,
+        onSaved: () -> Unit = {},
+        onRequestBackgroundLocation: (() -> Unit)? = null,
+    ) {
         val p = prefs(context)
         val scroll = ScrollView(context)
         val layout = LinearLayout(context).apply {
@@ -196,7 +201,7 @@ object PersonalSettings {
             setPadding(0, dp(6), 0, 0)
             tag = "settings_gps_bg_hint"
         })
-        if (bgMissing && context is MainActivity) layout.addView(TextView(context).apply {
+        if (bgMissing && onRequestBackgroundLocation != null) layout.addView(TextView(context).apply {
             text = context.getString(R.string.pos_bg_setup)
             setTextColor(palette.accent); textSize = 15f; setTypeface(null, android.graphics.Typeface.BOLD)
             minimumHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL
@@ -204,7 +209,7 @@ object PersonalSettings {
             setOnClickListener {
                 de.pulselibre.positiontracking.PositionTracking.setEnabled(context, true)
                 gpsTrack.isChecked = true
-                context.askBackgroundLocationAgain()
+                onRequestBackgroundLocation()
             }
         })
 
@@ -321,6 +326,48 @@ object PersonalSettings {
 
         // #810 (owner 29.11.2026): long-term compaction, configurable retention
         heading(PlIcon.CALENDAR, context.getString(R.string.rollup_heading), context.getString(R.string.rollup_info))
+        val maintenanceSnapshot = AggregationMaintenanceDiagnostics.read(context)
+        val maintenanceStatus = if (maintenanceSnapshot.status == "never") {
+            context.getString(R.string.aggregation_859_status_never)
+        } else {
+            val stateLabel = context.getString(when (maintenanceSnapshot.status) {
+                "running" -> R.string.aggregation_859_status_running
+                "partial" -> R.string.aggregation_859_status_partial
+                "interrupted" -> R.string.aggregation_859_status_interrupted
+                else -> R.string.aggregation_859_status_complete
+            })
+            val timestamp = if (maintenanceSnapshot.finishedAtMs > 0) {
+                android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(maintenanceSnapshot.finishedAtMs)) + " " +
+                    android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(maintenanceSnapshot.finishedAtMs))
+            } else "—"
+            val lastSuccessful = if (maintenanceSnapshot.lastSuccessfulAtMs > 0) {
+                android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(maintenanceSnapshot.lastSuccessfulAtMs)) + " " +
+                    android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(maintenanceSnapshot.lastSuccessfulAtMs))
+            } else context.getString(R.string.aggregation_859_status_no_success)
+            val liveBlocker = context.getString(when (maintenanceSnapshot.liveBlocker) {
+                "activity-window" -> R.string.aggregation_859_live_activity_blocker
+                "projection-pending" -> R.string.aggregation_859_live_projection_blocker
+                "missing-rollup" -> R.string.aggregation_859_live_coverage_blocker
+                "rollup-verification" -> R.string.aggregation_859_live_verification_blocker
+                "unrepresentable-reading" -> R.string.aggregation_859_live_payload_blocker
+                else -> R.string.aggregation_859_live_no_blocker
+            })
+            context.getString(R.string.aggregation_859_status_summary, timestamp, stateLabel,
+                maintenanceSnapshot.fitDeleted, maintenanceSnapshot.examinedDays,
+                maintenanceSnapshot.skippedDays, maintenanceSnapshot.failures) + buildString {
+                append("\n").append(context.getString(R.string.aggregation_859_status_last_success, lastSuccessful))
+                if (maintenanceSnapshot.lastFailure.isNotBlank()) append("\n")
+                    .append(context.getString(R.string.aggregation_859_status_last_error, maintenanceSnapshot.lastFailure))
+                if (maintenanceSnapshot.blockers.isNotBlank()) append("\n")
+                    .append(context.getString(R.string.aggregation_859_status_blockers, maintenanceSnapshot.blockers))
+                append("\n").append(context.getString(R.string.aggregation_859_live_summary,
+                    maintenanceSnapshot.liveDeleted, maintenanceSnapshot.liveProtectedWindows, liveBlocker))
+            }
+        }
+        layout.addView(TextView(context).apply {
+            text = maintenanceStatus; textSize = 12f; setTextColor(palette.muted)
+            setPadding(0, dp(4), 0, dp(8)); tag = "aggregation_859_maintenance_status"
+        })
         val retention = RollupRetentionSettings.retention(context)
         fun daysLabel(days: Int) = when {
             days == 0 -> context.getString(R.string.rollup_unlimited)
@@ -335,34 +382,91 @@ object PersonalSettings {
                 layout.addView(this)
             }
         }
-        val rawChoice = retentionChoice(R.string.rollup_raw, RollupRetentionSettings.RAW_CHOICES, retention.rawDays, "rollup_raw")
-        val hourChoice = retentionChoice(R.string.rollup_hour, RollupRetentionSettings.HOUR_CHOICES, retention.hourDays, "rollup_hour")
-        val threeChoice = retentionChoice(R.string.rollup_three, RollupRetentionSettings.THREE_CHOICES, retention.threeHourDays, "rollup_three")
-        layout.addView(TextView(context).apply { text = context.getString(R.string.rollup_day_note); textSize = 12f; setTextColor(palette.muted) })
-        fun saveRetention() = RollupRetentionSettings.save(context, ObservationRollups.Retention(
-            RollupRetentionSettings.RAW_CHOICES[rawChoice.selectedItemPosition], RollupRetentionSettings.HOUR_CHOICES[hourChoice.selectedItemPosition],
-            RollupRetentionSettings.THREE_CHOICES[threeChoice.selectedItemPosition]))
+        val rawOptions = (RollupRetentionSettings.RAW_CHOICES + 3 + retention.rawDays).distinct().sorted()
+        val rawChoice = retentionChoice(R.string.rollup_raw, rawOptions, retention.rawDays, "rollup_raw")
+        fun saveRetention() = AggregationPreferences.save(context, AggregationPreferences.read(context)
+            .copy(rawDays = rawOptions[rawChoice.selectedItemPosition]))
         var rawShown = retention.rawDays
         rawChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
-                val days = RollupRetentionSettings.RAW_CHOICES[position]
+                val days = rawOptions[position]
                 if (days == rawShown) return
                 // switching from "keep" to a limit deletes old single values: explicit confirmation (irreversible)
                 if (days != 0 && (rawShown == 0 || days < rawShown)) {
                     AlertDialog.Builder(context).setTitle(R.string.rollup_confirm_title)
                         .setMessage(context.getString(R.string.rollup_confirm_msg, daysLabel(days)))
-                        .setNegativeButton(R.string.action_cancel) { _, _ -> rawChoice.setSelection(RollupRetentionSettings.RAW_CHOICES.indexOf(rawShown)) }
+                        .setNegativeButton(R.string.action_cancel) { _, _ -> rawChoice.setSelection(rawOptions.indexOf(rawShown)) }
                         .setPositiveButton(R.string.rollup_confirm_ok) { _, _ -> rawShown = days; saveRetention() }
                         .setCancelable(false).show()
                 } else { rawShown = days; saveRetention() }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-        val simpleListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) = saveRetention()
+        val sleepDays = AggregationPreferences.read(context).sleepDays
+        val sleepOptions = (listOf(0, 7, 14, 30, 90, 180, 365, 730) + sleepDays).distinct().sorted()
+        val sleepChoice = retentionChoice(R.string.rollup_sleep, sleepOptions, sleepDays, "rollup_sleep")
+        var sleepShown = sleepDays
+        sleepChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                val days = sleepOptions[position]
+                if (days == sleepShown) return
+                if (days != 0 && (sleepShown == 0 || days < sleepShown)) {
+                    AlertDialog.Builder(context).setTitle(R.string.rollup_sleep_confirm_title)
+                        .setMessage(context.getString(R.string.rollup_sleep_confirm_msg, daysLabel(days)))
+                        .setNegativeButton(R.string.action_cancel) { _, _ -> sleepChoice.setSelection(sleepOptions.indexOf(sleepShown)) }
+                        .setPositiveButton(R.string.rollup_confirm_ok) { _, _ ->
+                            sleepShown = days
+                            AggregationPreferences.save(context, AggregationPreferences.read(context).copy(sleepDays = days))
+                        }
+                        .setCancelable(false).show()
+                } else {
+                    sleepShown = days
+                    AggregationPreferences.save(context, AggregationPreferences.read(context).copy(sleepDays = days))
+                }
+            }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-        hourChoice.onItemSelectedListener = simpleListener; threeChoice.onItemSelectedListener = simpleListener
+        // #859: independent controls for all five tiers. Changes are non-destructive;
+        // already stored aggregates are not erased when a tier is disabled.
+        val fineChoices = listOf(0, 3, 7, 10, 15, 30, 90, 180, 365, 730)
+        for ((tier, label) in listOf(
+            de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES to R.string.aggregation_859_five,
+            de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES to R.string.aggregation_859_fifteen,
+            de.pulselibre.datenaggregation.Resolution.HOUR to R.string.rollup_hour,
+            de.pulselibre.datenaggregation.Resolution.THREE_HOURS to R.string.rollup_three,
+            de.pulselibre.datenaggregation.Resolution.DAY to R.string.aggregation_859_day)) {
+            val current = AggregationPreferences.read(context).tiers.getValue(tier)
+            val title = TextView(context).apply {
+                text = context.getString(label)
+                textSize = 14f
+                setTextColor(palette.muted)
+                setPadding(0, dp(12), 0, 0)
+            }
+            layout.addView(title)
+            val toggle = android.widget.CheckBox(context).apply {
+                text = context.getString(R.string.aggregation_859_enabled)
+                isChecked = current.enabled
+                layout.addView(this)
+            }
+            val selectedDays = current.keepFor?.toDays()?.toInt() ?: 0
+            val durations = (fineChoices + selectedDays).distinct().sorted()
+            val duration = retentionChoice(R.string.aggregation_859_keep, durations, selectedDays,
+                "aggregation_859_${tier.name}")
+            fun persistFine() {
+                val previous = AggregationPreferences.read(context)
+                val days = durations[duration.selectedItemPosition]
+                val rule = de.pulselibre.datenaggregation.Retention(toggle.isChecked,
+                    if (days == 0) null else java.time.Duration.ofDays(days.toLong()))
+                AggregationPreferences.save(context, previous.copy(
+                    tiers = previous.tiers + (tier to rule)))
+            }
+            toggle.setOnCheckedChangeListener { _, _ -> persistFine() }
+            duration.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?,
+                                            position: Int, id: Long) = persistFine()
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
         // #810 (owner 30.11.): how long connection diagnostics (attempts, reconnects, sessions) are kept
         val diagChoice = retentionChoice(R.string.diag_events_keep, DiagnosticEventRetention.CHOICES, DiagnosticEventRetention.days(context), "diag_events_keep")
         diagChoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {

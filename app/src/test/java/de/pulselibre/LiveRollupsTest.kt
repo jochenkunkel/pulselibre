@@ -45,7 +45,7 @@ class LiveRollupsTest {
             add(Triple("steps", "steps", v(day + 9 * hour + 1800_000, 1500.0)))
             add(Triple("bpm", "bpm", v(day + 9 * hour, 60.0)))
             add(Triple("bpm", "bpm", v(day + 9 * hour + 60_000, 80.0)))
-            add(Triple("goal", "steps", v(day + 9 * hour, 8000.0))) // not rolled up
+            add(Triple("goal", "steps", v(day + 9 * hour, 8000.0)))
             (0 until 60).forEach { add(Triple("rr_ms", "ms", v(day + 9 * hour + it * 4_000L, if (it % 2 == 0) 800.0 else 820.0))) }
         }
         val r = LiveRollups.compute(rows, zone, now)
@@ -53,8 +53,8 @@ class LiveRollupsTest {
         assertEquals(1500.0, steps.lastValue, 0.0)
         val bpm = r.single { it.metric == "bpm" && it.tierHours == 24 }
         assertEquals(70.0, bpm.mean, 1e-9); assertEquals(60.0, bpm.min, 0.0); assertEquals(80.0, bpm.max, 0.0)
-        assertNull(r.firstOrNull { it.metric == "goal" })
-        assertNull(r.firstOrNull { it.metric == "rr_ms" }) // never averaged
+        assertEquals(8000.0, r.single { it.metric == "goal" && it.tierHours == 1 }.lastValue, 0.0)
+        assertEquals(810.0, r.single { it.metric == "rr_ms" && it.tierHours == 1 }.mean, 1e-9)
         assertEquals(20.0, r.single { it.metric == LiveRollups.RMSSD && it.tierHours == 1 }.lastValue, 1e-9)
         assertTrue(r.all { it.deviceId == LiveReadingFields.DEVICE_ID })
     }

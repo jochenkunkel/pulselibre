@@ -2,6 +2,7 @@ package de.pulselibre
 
 import android.view.View
 import android.view.ViewGroup
+import de.pulselibre.ui.main.MainNavigationView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
@@ -50,6 +51,26 @@ class MainNavigationViewTest {
                 val views = all(activity.findViewById(android.R.id.content))
                 assertTrue(views.single { it.tag == "navigation_item_Verlauf" }.isSelected)
                 assertFalse(views.single { it.tag == "navigation_item_Übersicht" }.isSelected)
+                views.single { it.tag == "navigation_item_Aktivitäten" }.performClick()
+            }
+            scenario.onActivity { activity ->
+                val views = all(activity.findViewById(android.R.id.content))
+                assertTrue(views.single { it.tag == "navigation_item_Aktivitäten" }.isSelected)
+                assertTrue(views.single { it.tag == "activities_view" }.isShown)
+                assertFalse(views.single { it.tag == "analysen_view" }.isShown)
+                views.single { it.tag == "navigation_item_Gerät" }.performClick()
+            }
+            scenario.onActivity { activity ->
+                val views = all(activity.findViewById(android.R.id.content))
+                assertTrue(views.single { it.tag == "navigation_item_Gerät" }.isSelected)
+                assertTrue(views.single { it.tag == "device_group_band" }.isShown)
+                assertFalse(views.single { it.tag == "activities_view" }.isShown)
+                views.single { it.tag == "navigation_item_Verlauf" }.performClick()
+            }
+            scenario.onActivity { activity ->
+                val views = all(activity.findViewById(android.R.id.content))
+                assertTrue(views.single { it.tag == "navigation_item_Verlauf" }.isSelected)
+                assertFalse(views.single { it.tag == "device_group_band" }.isShown)
             }
         }
     }
