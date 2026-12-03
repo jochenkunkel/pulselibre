@@ -56,7 +56,6 @@ class CirqaPassiveScanController(
     @MainThread
     @SuppressLint("MissingPermission")
     fun start(prepareUi: () -> Unit): StartResult {
-        // Scan controller has no Context; its caller (MainActivity) enforces the explicit exit gate.
         if (lifecycle.isClosed) return StartResult.CLOSED
         if (lifecycle.isScanning) return StartResult.ALREADY_SCANNING
         val scanner = adapter.bluetoothLeScanner ?: return StartResult.SCANNER_UNAVAILABLE
