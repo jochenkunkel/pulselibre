@@ -47,6 +47,10 @@ class PositionTrackingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (de.pulselibre.ExplicitAppExit.isRequested(this)) {
+            stopTracking()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_STOP -> { stopTracking(); return START_NOT_STICKY }
             ACTION_START -> startTracking()
@@ -60,6 +64,7 @@ class PositionTrackingService : Service() {
 
     @SuppressLint("MissingPermission") // granted() is checked at the start of this function
     private fun startTracking() {
+        if (de.pulselibre.ExplicitAppExit.isRequested(this)) { stopSelf(); return }
         if (sessionId != null) return
         if (de.pulselibre.RestoreQuiescenceGate.isExclusive()) { stopSelf(); return }
         if (!PositionTracking.isEnabled(this) || !granted()) { stopSelf(); return }

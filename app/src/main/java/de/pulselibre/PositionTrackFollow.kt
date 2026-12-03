@@ -11,6 +11,7 @@ import de.pulselibre.positiontracking.PositionTrackingService
  */
 object PositionTrackFollow {
     fun follow(context: Context, active: Boolean) {
+        if (ExplicitAppExit.isRequested(context)) return
         val tracking = PositionTracking.liveSession(context) != null
         // #803/1: with the option off, a running track is stopped, never started
         if (!PositionTracking.isEnabled(context)) {
