@@ -20,6 +20,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import de.pulselibre.AppPalette
 import de.pulselibre.R
 import java.util.concurrent.Executors
@@ -174,8 +176,10 @@ class AvatarEditorActivity : AppCompatActivity() {
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(18), dp(10), dp(18), dp(12))
+            tag = "avatar_editor_actions"
         }
         val cancel = button(R.string.action_cancel)
+        cancel.tag = "avatar_cancel"
         saveButton = button(R.string.avatar_save, primary = true).apply {
             isEnabled = false
             alpha = 0.5f
@@ -187,6 +191,12 @@ class AvatarEditorActivity : AppCompatActivity() {
         bottom.addView(saveButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         root.addView(bottom)
         setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val navigationBarBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            bottom.setPadding(dp(18), dp(10), dp(18), dp(12) + navigationBarBottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
 
         crop.onChanged = {
             slider.progress = ((crop.zoom - 1f) * 100).toInt().coerceIn(0, 400)
