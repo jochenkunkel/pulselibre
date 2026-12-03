@@ -664,11 +664,14 @@ class ExportActivity : AppCompatActivity() {
         dailyBackupRunButton.isEnabled = permission
         val lines = mutableListOf<String>()
         val workManager = androidx.work.WorkManager.getInstance(this)
-        val running = workManager.getWorkInfosForUniqueWork(DailyBackupScheduler.MANUAL_WORK).get()
-            .any { it.state == androidx.work.WorkInfo.State.RUNNING || it.state == androidx.work.WorkInfo.State.ENQUEUED }
-        val scheduledRunning = workManager.getWorkInfosForUniqueWork(DailyBackupScheduler.SCHEDULED_WORK).get()
-            .any { it.state == androidx.work.WorkInfo.State.RUNNING }
-        if (running || scheduledRunning) lines += getString(R.string.ex_daily_status_running)
+        workManager.getWorkInfosForUniqueWorkLiveData(DailyBackupScheduler.MANUAL_WORK)
+            .observe(this) { infos ->
+                val active = infos.any { it.state == androidx.work.WorkInfo.State.RUNNING ||
+                    it.state == androidx.work.WorkInfo.State.ENQUEUED }
+                if (active) dailyBackupStatus.text = listOf(
+                    getString(R.string.ex_daily_status_running), dailyBackupStatus.text.toString()
+                ).filter { it.isNotBlank() }.joinToString("\n")
+            }
         state.lastErrorCode?.let { code ->
             val resource = when (code) {
                 "permission" -> R.string.ex_daily_error_permission
