@@ -24,9 +24,11 @@ object ExplicitAppExit {
      * Only a deliberate launcher entry may re-enable BLE work.
      * A service restart, implicit activity launch, or task recreation is not a launcher entry.
      */
+    fun isDeliberateLauncherEntry(action: String?, categories: Set<String>?, recreated: Boolean): Boolean =
+        !recreated && action == Intent.ACTION_MAIN && categories?.contains(Intent.CATEGORY_LAUNCHER) == true
+
     fun resumeFromLauncher(context: Context, intent: Intent?, savedInstanceState: android.os.Bundle?) {
-        if (savedInstanceState != null || intent?.action != Intent.ACTION_MAIN ||
-            intent.categories?.contains(Intent.CATEGORY_LAUNCHER) != true) return
+        if (!isDeliberateLauncherEntry(intent?.action, intent?.categories, savedInstanceState != null)) return
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_EXITED, false).commit()
     }
