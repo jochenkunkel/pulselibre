@@ -249,9 +249,8 @@ class HistoryOverviewViewTest {
         }
         assertTrue("first async history query starts", firstStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
         InstrumentationRegistry.getInstrumentation().runOnMainSync { view.refresh() }
-        assertEquals("same-range polling coalesces behind the active query", 2, calls.get())
+        assertEquals("same-range polling does not start or cancel another query", 2, calls.get())
         releaseFirst.countDown()
-        assertTrue("one fresh query follows the active query", secondStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
         val deadline = System.currentTimeMillis() + 5000
         var rendered = false
         while (System.currentTimeMillis() < deadline && !rendered) {
@@ -260,7 +259,19 @@ class HistoryOverviewViewTest {
                 rendered = descendants(view).singleOrNull { it.tag == "history_loading" } == null
             }
         }
-        assertTrue("latest history result renders after the coalesced refresh", rendered)
+        assertTrue("active history result renders", rendered)
+        assertEquals("no redundant query immediately follows the active request", 2, calls.get())
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { view.refresh() }
+        assertTrue("a later poll may refresh the now-idle view", secondStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val refreshedDeadline = System.currentTimeMillis() + 5000
+        var refreshed = false
+        while (System.currentTimeMillis() < refreshedDeadline && !refreshed) {
+            Thread.sleep(25)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                refreshed = descendants(view).singleOrNull { it.tag == "history_loading" } == null
+            }
+        }
+        assertTrue("later refresh renders", refreshed)
         assertEquals(3, calls.get())
     }
 

@@ -58,7 +58,6 @@ class HistoryOverviewView(
     private var activeLoadRange: HistoryRange? = null
     private var activeLoadOffset: Int? = null
     private var requestInFlight = false
-    private var refreshPending = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var attached = true
 
@@ -69,7 +68,6 @@ class HistoryOverviewView(
         if (requestInFlight) {
             if (activeLoadRange == range && activeLoadOffset == offset) {
                 // Live polling must not keep cancelling an expensive range query before it can finish.
-                refreshPending = true
                 return
             }
             currentLoad?.cancel(true)
@@ -78,7 +76,6 @@ class HistoryOverviewView(
         activeLoadRange = range
         activeLoadOffset = offset
         requestInFlight = true
-        refreshPending = false
         showLoading()
         currentLoad = worker.submit {
             val snapshot = try { load(range, offset) } catch (_: Exception) { null }
@@ -90,10 +87,6 @@ class HistoryOverviewView(
                 activeLoadOffset = null
                 if (!attached) return@post
                 if (snapshot == null) showFailure() else render(snapshot)
-                if (refreshPending) {
-                    refreshPending = false
-                    refresh()
-                }
             }
         }
     }
