@@ -150,6 +150,76 @@ class HistoryOverviewViewTest {
         assertTrue("loading must not run on the main thread", loadThreads.none { it })
     }
 
+    @Test fun quickHistoryQueryKeepsTheCenteredLoadingStateVisibleForAtLeastThreeSeconds() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        val queryFinished = java.util.concurrent.CountDownLatch(1)
+        lateinit var view: HistoryOverviewView
+        var startedAt = 0L
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range ->
+                queryFinished.countDown()
+                HistorySnapshot(range, range.startAt(now), now, emptyList(), emptyList())
+            }
+            startedAt = android.os.SystemClock.elapsedRealtime()
+            view.refresh()
+            assertNotNull("loading state starts with the query", descendants(view).singleOrNull { it.tag == "history_loading" })
+        }
+        assertTrue("fast query completes", queryFinished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        Thread.sleep(2_000)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertNotNull("minimum loading time prevents a flash", descendants(view).singleOrNull { it.tag == "history_loading" })
+        }
+        val deadline = startedAt + 5_000
+        var finished = false
+        while (android.os.SystemClock.elapsedRealtime() < deadline && !finished) {
+            Thread.sleep(25)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                finished = descendants(view).none { it.tag == "history_loading" } &&
+                    descendants(view).any { it.tag == "history_range_row" }
+            }
+        }
+        assertTrue("loading ends after the minimum duration", finished)
+        assertTrue("overlay was visible for at least three seconds",
+            android.os.SystemClock.elapsedRealtime() - startedAt >= 3_000)
+    }
+
+    @Test fun slowHistoryQueryKeepsTheOverlayUntilTheDatabaseReadFinishes() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        val queryStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseQuery = java.util.concurrent.CountDownLatch(1)
+        lateinit var view: HistoryOverviewView
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range ->
+                queryStarted.countDown()
+                releaseQuery.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                HistorySnapshot(range, range.startAt(now), now, emptyList(), emptyList())
+            }
+            view.refresh()
+        }
+        try {
+            assertTrue("database read starts in the background", queryStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            Thread.sleep(3_200)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                assertNotNull("overlay stays visible while the query is still running",
+                    descendants(view).singleOrNull { it.tag == "history_loading" })
+            }
+        } finally {
+            releaseQuery.countDown()
+        }
+        val deadline = System.currentTimeMillis() + 5_000
+        var finished = false
+        while (System.currentTimeMillis() < deadline && !finished) {
+            Thread.sleep(25)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                finished = descendants(view).none { it.tag == "history_loading" } &&
+                    descendants(view).any { it.tag == "history_range_row" }
+            }
+        }
+        assertTrue("overlay closes after the database read completes", finished)
+    }
+
     @Test fun windowNavigationStepsBackAndForthAndDisablesTheNewestEnd() {
         val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
         val now = Instant.parse("2026-11-18T12:00:00Z")
