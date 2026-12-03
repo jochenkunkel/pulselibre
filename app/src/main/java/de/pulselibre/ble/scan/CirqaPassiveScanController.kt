@@ -7,6 +7,7 @@ import android.bluetooth.le.ScanResult
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.MainThread
+import de.pulselibre.BleCapture
 import de.pulselibre.BleEvent
 import de.pulselibre.BleSafetyPolicy
 import de.pulselibre.BleSessionState
@@ -32,14 +33,17 @@ class CirqaPassiveScanController(
 
     private val callback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            onMainThread {
-                if (lifecycle.acceptsResults()) listener.onResult(result)
-            }
+            onMainThread { deliverResult(result) }
+        }
+
+        override fun onBatchScanResults(results: MutableList<ScanResult>) {
+            onMainThread { results.forEach(::deliverResult) }
         }
 
         override fun onScanFailed(errorCode: Int) {
             onMainThread {
                 if (lifecycle.isClosed) return@onMainThread
+                BleCapture.record(BleCapture.Kind.ERROR, status = errorCode)
                 if (lifecycle.isScanning) stopPlatformScan()
                 lifecycle.fail()
                 clearTimeout()
@@ -117,6 +121,13 @@ class CirqaPassiveScanController(
 
     private fun onMainThread(action: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) action() else handler.post(action)
+    }
+
+    private fun deliverResult(result: ScanResult) {
+        if (!lifecycle.acceptsResults()) return
+        // Record only that an app-requested result arrived; never copy address, name, RSSI or payload.
+        BleCapture.record(BleCapture.Kind.SCAN_RESULT)
+        listener.onResult(result)
     }
 }
 
