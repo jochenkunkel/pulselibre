@@ -18,7 +18,7 @@ Backups use the versioned archive and per-entry manifest checksums implemented b
 | `activity_places_v2` | Optional cached place labels associated with an activity | `band:<id>` / `gps:<id>` keys; values remain subject to the archive's normal size and checksum validation. |
 | `activity_groups`, `analysis_groups`, `device_groups` | User-facing section expanded/collapsed state | Bounded preference keys; these stores contain presentation state only. |
 | `activity_multi_profile` | Selected metric series in an activity chart | Per-activity `StringSet`; set values are sorted in the archive and restored to the same activity key. |
-| `position_tracking` | Whether to record GPS during a band activity | Only `enabled` is portable. `active_session` and background-permission prompt state remain device-local. |
+| `position_tracking` | Whether to record GPS during a band activity | Only `enabled` is portable. `active_session` and background-permission prompt state remain device-local and are preserved on the current device during settings-only restore. |
 | `sport_recognition` | Whether learning is enabled | Only `learning_enabled` is portable. Runtime/session keys are excluded. |
 | `daily_backup` | Daily local backup enabled state, destination URI, local time, retention mode and count | These user choices are portable. Persisted SAF grants and managed/pending document URIs, run status, and schedule timestamps are device-local and excluded; after restore, scheduling resumes only if the destination grant is still valid. |
 

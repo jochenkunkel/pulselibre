@@ -184,7 +184,20 @@ internal object AppSettingsBackup {
         values.forEach(::validateValue)
         require(stores.all { it in STORES })
         for (store in stores) {
-            val edit = context.getSharedPreferences(store, Context.MODE_PRIVATE).edit().clear()
+            val preferences = context.getSharedPreferences(store, Context.MODE_PRIVATE)
+            val localValues = preferences.all.filterKeys { EXCLUDED_KEYS[store]?.contains(it) == true }
+            val edit = preferences.edit().clear()
+            localValues.forEach { (key, value) ->
+                when (value) {
+                    is String -> edit.putString(key, value)
+                    is Int -> edit.putInt(key, value)
+                    is Long -> edit.putLong(key, value)
+                    is Float -> edit.putFloat(key, value)
+                    is Boolean -> edit.putBoolean(key, value)
+                    is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
+                    else -> throw IllegalStateException("Unsupported local preference value in $store/$key")
+                }
+            }
             values.filter { it.store == store }.forEach { v ->
                 when (val x = v.value) {
                     is String -> edit.putString(v.key, x); is Int -> edit.putInt(v.key, x); is Long -> edit.putLong(v.key, x)

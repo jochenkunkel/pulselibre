@@ -88,11 +88,14 @@ class AppSettingsBackupTest {
             assertFalse(lines.any { it.contains("active_session") || it.contains("bg_location_asked") ||
                 it.contains("spo2_device_validation_recorded") })
 
-            context.getSharedPreferences("position_tracking", 0).edit().putBoolean("enabled", false).commit()
+            context.getSharedPreferences("position_tracking", 0).edit()
+                .putBoolean("enabled", false).putLong("active_session", 2468L)
+                .putBoolean("bg_location_asked", true).commit()
             context.getSharedPreferences("activity_multi_profile", 0).edit().clear().commit()
             AppSettingsBackup.restore(context, AppSettingsBackup.validateAll(lines.asSequence()))
             assertTrue(context.getSharedPreferences("position_tracking", 0).getBoolean("enabled", false))
-            assertFalse(context.getSharedPreferences("position_tracking", 0).contains("active_session"))
+            assertEquals(2468L, context.getSharedPreferences("position_tracking", 0).getLong("active_session", -1L))
+            assertTrue(context.getSharedPreferences("position_tracking", 0).getBoolean("bg_location_asked", false))
             assertEquals(setOf("heart_rate", "speed"), context.getSharedPreferences("activity_multi_profile", 0)
                 .getStringSet("band:123456", emptySet()))
         } finally {
@@ -171,6 +174,24 @@ class AppSettingsBackupTest {
             try { AppSettingsBackup.parse(line); fail("accepted daily backup setting: $line") }
             catch (_: IllegalArgumentException) { }
         }
+    }
+
+    @Test fun deviceLocalPositionSessionSurvivesSettingsRestoreWithoutBecomingPortable() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "local-position-settings-").toFile()
+        val context = isolated(root)
+        try {
+            val position = context.getSharedPreferences("position_tracking", 0)
+            position.edit().putBoolean("enabled", true).commit()
+            val lines = mutableListOf<String>()
+            AppSettingsBackup.export(context, lines::add)
+            assertFalse(lines.any { it.contains("active_session") || it.contains("bg_location_asked") })
+
+            position.edit().putLong("active_session", 123L).putBoolean("bg_location_asked", true).commit()
+            AppSettingsBackup.restore(context, AppSettingsBackup.validateAll(lines.asSequence()))
+            assertTrue(position.getBoolean("enabled", false))
+            assertEquals(123L, position.getLong("active_session", -1L))
+            assertTrue(position.getBoolean("bg_location_asked", false))
+        } finally { cleanup(); base.deleteSharedPreferences(prefix + "position_tracking"); root.deleteRecursively() }
     }
 
     @Test fun sportLearningModelAndSwitchSurviveFullBackupRoundTrip() {
