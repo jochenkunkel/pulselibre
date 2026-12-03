@@ -55,22 +55,45 @@ class HistoryOverviewView(
 
     private var generation = 0
     private var currentLoad: Future<*>? = null
+    private var activeLoadRange: HistoryRange? = null
+    private var activeLoadOffset: Int? = null
+    private var requestInFlight = false
+    private var refreshPending = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var attached = true
 
     /** Loads off the UI thread; only the newest request may render (#79). */
     fun refresh() {
-        val token = ++generation
         val range = selectedRange
         val offset = selectedOffset
-        currentLoad?.cancel(true)
+        if (requestInFlight) {
+            if (activeLoadRange == range && activeLoadOffset == offset) {
+                // Live polling must not keep cancelling an expensive range query before it can finish.
+                refreshPending = true
+                return
+            }
+            currentLoad?.cancel(true)
+        }
+        val token = ++generation
+        activeLoadRange = range
+        activeLoadOffset = offset
+        requestInFlight = true
+        refreshPending = false
         showLoading()
         currentLoad = worker.submit {
             val snapshot = try { load(range, offset) } catch (_: Exception) { null }
             if (Thread.currentThread().isInterrupted) return@submit
             mainHandler.post {
-                if (token != generation || !attached) return@post
+                if (token != generation) return@post
+                requestInFlight = false
+                activeLoadRange = null
+                activeLoadOffset = null
+                if (!attached) return@post
                 if (snapshot == null) showFailure() else render(snapshot)
+                if (refreshPending) {
+                    refreshPending = false
+                    refresh()
+                }
             }
         }
     }
@@ -142,13 +165,34 @@ class HistoryOverviewView(
     }
 
     private fun showLoading() {
-        // Keep the previous charts visible; only mark the selection and the pending state immediately.
+        // Keep the previous charts visible; update the pending range immediately.
         for (i in 0 until childCount) {
             val v = getChildAt(i)
-            if (v is TextView && v.tag == "history_loading") return
+            if (v is TextView && v.tag == "history_loading") {
+                v.text = context.getString(R.string.hv_loading, DomainText.tr(context, selectedRange.label))
+                return
+            }
         }
         addView(label(context.getString(R.string.hv_loading, DomainText.tr(context, selectedRange.label)), 12f, palette.muted).apply { tag = "history_loading" },
             0, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+    }
+
+    private fun updateRangeSelection() {
+        for (i in 0 until childCount) {
+            val row = getChildAt(i) as? LinearLayout ?: continue
+            if (row.tag != "history_range_row") continue
+            for (j in 0 until row.childCount) {
+                val button = row.getChildAt(j) as? TextView ?: continue
+                val range = HistoryRange.entries.firstOrNull { button.tag == "history_range_${it.name}" } ?: continue
+                val selected = range == selectedRange
+                button.isSelected = selected
+                button.setTextColor(if (selected) palette.card else palette.accent)
+                button.contentDescription = DomainText.tr(context, range.label).let {
+                    if (selected) context.getString(R.string.hv_range_selected_cd, it) else it
+                }
+                (button.background as? GradientDrawable)?.setColor(if (selected) palette.primary else palette.tinted)
+            }
+        }
     }
 
     private fun render(snapshot: HistorySnapshot) {
@@ -161,6 +205,7 @@ class HistoryOverviewView(
         val rangeRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
+            tag = "history_range_row"
         }
         HistoryRange.entries.forEach { range ->
             val selected = range == selectedRange
@@ -171,6 +216,7 @@ class HistoryOverviewView(
                 isClickable = true
                 isFocusable = true
                 isSelected = selected
+                tag = "history_range_${range.name}"
                 contentDescription = DomainText.tr(context, range.label).let { if (selected) context.getString(R.string.hv_range_selected_cd, it) else it }
                 background = GradientDrawable().apply {
                     setColor(if (selected) palette.primary else palette.tinted)
@@ -180,6 +226,7 @@ class HistoryOverviewView(
                     if (selectedRange != range) {
                         selectedRange = range
                         selectedOffset = 0 // a new range starts at the newest window
+                        updateRangeSelection()
                         showLoading()
                         refresh()
                     }

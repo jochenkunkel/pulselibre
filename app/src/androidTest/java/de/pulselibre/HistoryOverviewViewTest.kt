@@ -190,6 +190,80 @@ class HistoryOverviewViewTest {
         assertTrue(requests.contains(HistoryRange.DAY to 1))
     }
 
+    @Test fun rangeSelectionUpdatesItsPendingLabelAndSelectedButtonImmediately() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        val loadStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseLoad = java.util.concurrent.CountDownLatch(1)
+        lateinit var view: HistoryOverviewView
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range ->
+                if (range == HistoryRange.WEEK) {
+                    loadStarted.countDown()
+                    releaseLoad.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                val end = range.windowEnd(now, 0)
+                HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList())
+            }
+            view.refreshSynchronously()
+            descendants(view).single { it.tag == "history_range_WEEK" }.performClick()
+        }
+        try {
+            assertTrue("worker starts the requested range load", loadStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val loading = descendants(view).single { it.tag == "history_loading" } as TextView
+                val week = descendants(view).single { it.tag == "history_range_WEEK" } as TextView
+                val day = descendants(view).single { it.tag == "history_range_DAY" } as TextView
+                assertTrue(loading.text.contains("7 Tage"))
+                assertTrue("new range is selected while it loads", week.isSelected)
+                assertFalse("old range is no longer selected", day.isSelected)
+                assertTrue(week.contentDescription.contains(week.text.toString()))
+            }
+        } finally {
+            releaseLoad.countDown()
+        }
+    }
+
+    @Test fun sameRangeLiveRefreshDoesNotCancelAnInFlightHistoryLoad() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val firstStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val secondStarted = java.util.concurrent.CountDownLatch(1)
+        lateinit var view: HistoryOverviewView
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range ->
+                when (calls.incrementAndGet()) {
+                    2 -> {
+                        firstStarted.countDown()
+                        releaseFirst.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    }
+                    3 -> secondStarted.countDown()
+                }
+                val end = range.windowEnd(now, 0)
+                HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList())
+            }
+            view.refreshSynchronously()
+            view.refresh()
+        }
+        assertTrue("first async history query starts", firstStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { view.refresh() }
+        assertEquals("same-range polling coalesces behind the active query", 2, calls.get())
+        releaseFirst.countDown()
+        assertTrue("one fresh query follows the active query", secondStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val deadline = System.currentTimeMillis() + 5000
+        var rendered = false
+        while (System.currentTimeMillis() < deadline && !rendered) {
+            Thread.sleep(25)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                rendered = descendants(view).singleOrNull { it.tag == "history_loading" } == null
+            }
+        }
+        assertTrue("latest history result renders after the coalesced refresh", rendered)
+        assertEquals(3, calls.get())
+    }
+
     @Test fun databaseLoadFailureIsNotShownAsAnEmptyHistory() {
         val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
