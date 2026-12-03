@@ -6,6 +6,8 @@ import java.time.ZoneId
 import de.pulselibre.datenaggregation.AggregationEngine
 import de.pulselibre.datenaggregation.Bucket
 import de.pulselibre.datenaggregation.Resolution
+import de.pulselibre.datenaggregation.DisplayCandidate
+import de.pulselibre.datenaggregation.ResolutionSelector
 import de.pulselibre.datenaggregation.Sample
 
 /**
@@ -374,26 +376,33 @@ object ObservationRollups {
 
     /** Refine a coarse bucket only if a finer non-overlapping partition proves the same coverage. */
     internal fun selectDisplay(rows: List<Rollup>, from: Long, until: Long, rawCutoff: Long = until): List<Rollup> {
-        fun overlaps(a: Rollup, b: Rollup) = a.startMs < b.endMs && b.startMs < a.endMs
-        val result = mutableListOf<Rollup>()
-        for (series in rows.groupBy { Triple(it.deviceId, it.metric, it.unit) }.values) {
-            val ordered = series.filter { it.endMs <= rawCutoff && it.endMs > from && it.startMs < until }
-                .sortedWith(compareByDescending<Rollup> { it.resolutionMinutes }.thenBy { it.startMs })
-            fun refine(parent: Rollup): List<Rollup> {
-                val inner = ordered.filter { it.resolutionMinutes < parent.resolutionMinutes &&
-                    it.startMs >= parent.startMs && it.endMs <= parent.endMs }
-                for (tier in inner.map { it.resolutionMinutes }.distinct().sorted()) {
-                    val parts = inner.filter { it.resolutionMinutes == tier }.sortedBy { it.startMs }
-                    if (!AggregationEngine.coversExactly(parent.statistics(), parts.map { it.statistics() })) continue
-                    return parts.flatMap(::refine)
-                }
-                return listOf(parent)
-            }
-            val anchors = mutableListOf<Rollup>()
-            for (r in ordered) if (anchors.none { overlaps(r, it) }) anchors += r
-            result += anchors.flatMap(::refine)
+        fun resolution(minutes: Int): Resolution = when (minutes) {
+            5 -> Resolution.FIVE_MINUTES
+            15 -> Resolution.FIFTEEN_MINUTES
+            60 -> Resolution.HOUR
+            180 -> Resolution.THREE_HOURS
+            1440 -> Resolution.DAY
+            else -> error("Unknown rollup resolution: $minutes minutes")
         }
-        return result.sortedBy { it.startMs }
+        fun seriesKey(row: Rollup): String = buildString {
+            for (part in listOf(row.deviceId, row.metric, row.unit)) append(part.length).append(':').append(part)
+        }
+        val indexed = rows.mapIndexed { index, row ->
+            index.toString() to DisplayCandidate(
+                id = index.toString(),
+                seriesKey = seriesKey(row),
+                resolution = resolution(row.resolutionMinutes),
+                bucket = row.statistics()
+            )
+        }
+        val selected = ResolutionSelector.selectFinestComplete(
+            candidates = indexed.map { it.second },
+            from = Instant.ofEpochMilli(from),
+            until = Instant.ofEpochMilli(until),
+            rawCutoff = Instant.ofEpochMilli(rawCutoff)
+        ).mapTo(HashSet()) { it.id }
+        return indexed.filter { it.first in selected }.map { rows[it.first.toInt()] }
+            .sortedBy { it.startMs }
     }
 
     /**

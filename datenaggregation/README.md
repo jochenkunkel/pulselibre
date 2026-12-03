@@ -11,21 +11,23 @@ Independent JVM calculation core for PulseLibre aggregation. No Android or datab
 - `AggregationEngine.counterSnapshots` keeps the last cumulative-counter reading per bucket.
 - `AggregationEngine.coversExactly` checks whether stored child buckets preserve a parent aggregate.
 - `RetentionPolicy.longerLivedReplacements` selects enabled coarser tiers whose retention strictly outlives a child tier.
+- `ResolutionSelector.selectFinestComplete` chooses the finest persisted resolution per series only when finer buckets exactly preserve the coarser statistics and coverage.
 - `RetentionProof.verify` returns either the complete identities eligible for deletion or a fail-closed blocker.
 - `ReplacementProof.verifyExpiredChildren` decides whether SQLite-supplied parent/child bucket candidates prove an expired child tier is fully and exactly represented by a longer-lived tier.
 
 ## Current app integration
 
 The Android persistence adapters call this module's engine for both existing coarse FIT/live rollups and the additive
-5 min/15 min FIT/live tables. `RollupRetentionProof` reads candidate rows from SQLite and passes them to
+5 min/15 min FIT/live tables. History/export display selection also delegates its pure finest-complete-resolution decision to
+`ResolutionSelector`; the adapter still owns source-key construction, SQLite reads, retention coverage filtering, and result mapping. `RollupRetentionProof` reads candidate rows from SQLite and passes them to
 `ReplacementProof`; the module makes the pure retention decision, while the adapter still owns SQL candidate
 selection and the surrounding prune transaction. `ObservationRollups` and `LiveRollups` retain the existing SQLite
 schema and backup contract; `FineObservationRollups` owns the separate `tier_minutes` schema and bounded backfill.
 UI/settings and diagnostic orchestration remain in the app. Keeping those adapters outside the core avoids Android/database
 dependencies and keeps stored formats stable during the staged migration.
 
-This is a partial extraction, not completion of #859. The module owns pure replacement-tier policy and exact
-stored-coverage decisions, while the SQLite adapter supplies candidate rows and performs pruning transactions.
+This is a partial extraction, not completion of #859. The module owns pure replacement-tier policy, exact
+stored-coverage decisions, and finest-complete-resolution selection, while the SQLite adapter supplies candidate rows and performs pruning transactions.
 Remaining work includes moving adapter contracts behind a stable module API, schema/version migration and all-tier persistence, counter-specific
 domain policy, safe activity/sleep ownership, complete setting UI and migration, diagnostics, and export/chart coverage.
 Raw deletion remains limited to separately verified existing paths; this module does not authorize or trigger it.
