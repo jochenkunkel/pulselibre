@@ -4,7 +4,9 @@ import android.database.sqlite.SQLiteDatabase
 import java.time.Instant
 import java.time.ZoneId
 import de.pulselibre.datenaggregation.AggregationEngine
+import de.pulselibre.datenaggregation.AggregationMetricPolicy
 import de.pulselibre.datenaggregation.Bucket
+import de.pulselibre.datenaggregation.MetricKind
 import de.pulselibre.datenaggregation.Resolution
 import de.pulselibre.datenaggregation.DisplayCandidate
 import de.pulselibre.datenaggregation.ResolutionSelector
@@ -29,13 +31,12 @@ object ObservationRollups {
     enum class Kind { GAUGE, COUNTER }
 
     /** Metrics that are rolled up; everything else (codes, events, activity summaries) stays raw only. */
-    val KINDS: Map<String, Kind> = mapOf(
-        "heart_rate" to Kind.GAUGE, "spo2" to Kind.GAUGE, "respiration" to Kind.GAUGE, "stress" to Kind.GAUGE,
-        "hrv" to Kind.GAUGE, "resting_heart_rate" to Kind.GAUGE, "current_day_resting_heart_rate" to Kind.GAUGE,
-        "speed" to Kind.GAUGE, "skin_temperature_deviation" to Kind.GAUGE, "skin_temperature_7_day_deviation" to Kind.GAUGE,
-        "distance" to Kind.COUNTER, "active_time" to Kind.COUNTER, "active_calories" to Kind.COUNTER,
-        "monitoring_cycles" to Kind.COUNTER, "moderate_activity_minutes" to Kind.COUNTER, "vigorous_activity_minutes" to Kind.COUNTER
-    )
+    val KINDS: Map<String, Kind> = AggregationMetricPolicy.fit.mapValues { (_, kind) ->
+        when (kind) {
+            MetricKind.GAUGE -> Kind.GAUGE
+            MetricKind.COUNTER -> Kind.COUNTER
+        }
+    }
 
     /** Start of the local bucket of [tierHours] that contains [ms]. */
     fun bucketStart(ms: Long, tierHours: Int, zone: ZoneId): Long {

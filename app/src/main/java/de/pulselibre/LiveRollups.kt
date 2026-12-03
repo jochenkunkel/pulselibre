@@ -1,6 +1,8 @@
 package de.pulselibre
 
 import android.database.sqlite.SQLiteDatabase
+import de.pulselibre.datenaggregation.AggregationMetricPolicy
+import de.pulselibre.datenaggregation.MetricKind
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -25,13 +27,12 @@ object LiveRollups {
 
     enum class Kind { GAUGE, COUNTER }
 
-    val KINDS: Map<String, Kind> = mapOf(
-        "bpm" to Kind.GAUGE, "resting_bpm" to Kind.GAUGE, "spo2_percent" to Kind.GAUGE, "stress" to Kind.GAUGE,
-        "breaths_per_min" to Kind.GAUGE, "body_battery" to Kind.GAUGE,
-        "rr_ms" to Kind.GAUGE, "goal" to Kind.COUNTER,
-        "steps" to Kind.COUNTER, "total" to Kind.COUNTER, "active" to Kind.COUNTER,
-        "moderate" to Kind.COUNTER, "vigorous" to Kind.COUNTER
-    )
+    val KINDS: Map<String, Kind> = AggregationMetricPolicy.live.mapValues { (_, kind) ->
+        when (kind) {
+            MetricKind.GAUGE -> Kind.GAUGE
+            MetricKind.COUNTER -> Kind.COUNTER
+        }
+    }
     const val RR_METRIC = "rr_ms"
     const val RMSSD = "hrv_rmssd_live"
     const val SDNN = "hrv_sdnn_live"
