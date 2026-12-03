@@ -1614,7 +1614,7 @@ class MainActivity : AppCompatActivity() {
         headerDownloadStatus = null
         historyDownloadHeaderController.resetHeader()
         handler.removeCallbacksAndMessages(null)
-        passiveScanController.close()
+        if (::passiveScanController.isInitialized) passiveScanController.close()
         // End a running download through its regular terminal path: report "incomplete", release the partial file,
         // close GATT; recordHistoricalSyncResult still persists the report although this screen is gone.
         historicalDownloadProbe?.abort("Download abgebrochen: Ansicht geschlossen.") // German diagnostic report, like all sync reports
