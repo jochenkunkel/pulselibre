@@ -20,6 +20,7 @@ class HistoryDensityDetailTest {
         val points = pts(*((0 until 10).map { it to 62 } + (10 until 16).map { it to 101 }).toTypedArray())
         val col = density(points).columns[0]
         val text = HistoryDensityDetail.describe(GermanStrings, col, points, "bpm", zone, isLast = false)
+        assertEquals(text, HistoryDensityDetail.describe(GermanStrings, col, "bpm", zone))
         assertTrue(text, text.contains("Stichprobe: 16 Werte"))
         assertTrue(text, text.contains("Häufigstes Intervall: 60–<70 bpm (63 % der 16 Werte"))
         assertTrue(text, text.contains("Beobachtet: 62–101 bpm"))

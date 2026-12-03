@@ -49,15 +49,25 @@ object LiveReadingFields {
 
     data class Row(val metric: String, val value: Double, val unit: String, val timeMs: Long, val sampleId: String)
 
+    fun isReading(item: JSONObject): Boolean = item.optInt("schema") == 1 && item.optString("type") == "reading"
+
+    fun receivedAtMs(item: JSONObject): Long? =
+        try { Instant.parse(item.getString("received_at_utc")).toEpochMilli() } catch (_: Exception) { null }
+
     /** True for a reading whose reception time cannot be parsed (counted as unreadable, A6-8). */
     fun hasUnreadableTime(item: JSONObject): Boolean =
-        item.optInt("schema") == 1 && item.optString("type") == "reading" &&
-            try { Instant.parse(item.getString("received_at_utc")); false } catch (_: Exception) { true }
+        isReading(item) && receivedAtMs(item) == null
 
     /** Pure mapping of one stored reading event to measurement rows; unreadable or foreign items give an empty list. */
     fun rows(eventId: Long, item: JSONObject): List<Row> {
-        if (item.optInt("schema") != 1 || item.optString("type") != "reading") return emptyList()
-        val time = try { Instant.parse(item.getString("received_at_utc")).toEpochMilli() } catch (_: Exception) { return emptyList() }
+        if (!isReading(item)) return emptyList()
+        val time = receivedAtMs(item) ?: return emptyList()
+        return rows(eventId, item, time)
+    }
+
+    /** Same mapping when the caller already parsed the event timestamp. */
+    fun rows(eventId: Long, item: JSONObject, time: Long): List<Row> {
+        if (!isReading(item)) return emptyList()
         if (time < 0) return emptyList()
         return FIELDS[item.optInt("service", -1)].orEmpty().mapNotNull { (key, unit) ->
             if (!item.has(key) || item.isNull(key)) return@mapNotNull null
@@ -96,6 +106,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         /** Layout version of the derived table, kept in `unified_state` under [SCHEMA_KEY]. */
         const val SCHEMA_VERSION = "4"
         private const val SCHEMA_KEY = "schema"
+        private const val LIVE_REFRESH_BATCH_SIZE = 2_000
 
         /**
          * One refresh at a time per process. Several screens refresh from their own threads and connections; run in
@@ -197,15 +208,17 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
                VALUES('live', ?, ?, ?, ?, ?, ?, ?)""")
         while (cursor < maxId) {
             val batch = ArrayList<Pair<Long, String>>()
-            db.rawQuery("SELECT id, payload_json FROM events WHERE kind = 'reading' AND id > ? ORDER BY id LIMIT 500",
+            db.rawQuery("SELECT id, payload_json FROM events WHERE kind = 'reading' AND id > ? ORDER BY id LIMIT $LIVE_REFRESH_BATCH_SIZE",
                 arrayOf(cursor.toString())).use { rows -> while (rows.moveToNext()) batch += rows.getLong(0) to rows.getString(1) }
             if (batch.isEmpty()) { cursor = maxId; break }
             db.beginTransaction()
             try {
                 for ((id, json) in batch) {
                     val item = try { JSONObject(json) } catch (_: Exception) { unreadable++; continue }
-                    if (LiveReadingFields.hasUnreadableTime(item)) { unreadable++; continue }
-                    for (row in LiveReadingFields.rows(id, item)) {
+                    if (!LiveReadingFields.isReading(item)) continue
+                    val receivedAtMs = LiveReadingFields.receivedAtMs(item)
+                    if (receivedAtMs == null) { unreadable++; continue }
+                    for (row in LiveReadingFields.rows(id, item, receivedAtMs)) {
                         insert.clearBindings()
                         insert.bindString(1, LiveReadingFields.DEVICE_ID); insert.bindString(2, row.metric)
                         insert.bindLong(3, row.timeMs); insert.bindDouble(4, row.value); insert.bindString(5, row.unit)
@@ -259,6 +272,61 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
             (metrics.toList() + listOf(startMs.toString(), endMs.toString())).toTypedArray()
         ).use { c -> while (c.moveToNext()) out.add(Triple(c.getString(0), c.getLong(1), c.getDouble(2))) }
         return out
+    }
+
+    /**
+     * Exact chart statistics for one history window, grouped in SQLite by time slot and displayed integer value.
+     * This keeps chart memory bounded by slots × possible values instead of materializing every raw observation.
+     */
+    internal fun historyChartSeries(
+        startMs: Long,
+        endMs: Long,
+        resolution: HistoryResolution,
+        additionalRows: List<HistoryChartAggregation.CountRow> = emptyList()
+    ): Map<String, HistoryChartSeries> {
+        if (endMs <= startMs) return emptyMap()
+        val spanMs = endMs - startMs
+        val slotMs = resolution.duration.toMillis()
+        val slotCount = ((spanMs + slotMs - 1L) / slotMs).coerceAtLeast(1L)
+        val predicates = HistoryMetricCatalog.SPECS.flatMap { spec ->
+            spec.metrics.sorted().map { metric -> "(metric = ? AND value >= ? AND value <= ?)" }
+        }
+        val sql = """SELECT metric,
+                    CASE WHEN measured_at_ms = ? THEN ?
+                         ELSE CAST((measured_at_ms - ?) / ? AS INTEGER) END AS slot,
+                    CAST(ROUND(value) AS INTEGER) AS displayed_value, COUNT(*)
+                 FROM unified_measurements
+                 WHERE measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
+                   AND (${predicates.joinToString(" OR ")})
+                 GROUP BY metric, slot, displayed_value
+                 ORDER BY metric, slot, displayed_value"""
+        val args = ArrayList<String>(4 + 2 + predicates.size * 3).apply {
+            add(endMs.toString()); add((slotCount - 1L).toString()); add(startMs.toString()); add(slotMs.toString())
+            add(startMs.toString()); add(endMs.toString())
+            HistoryMetricCatalog.SPECS.forEach { spec ->
+                spec.metrics.sorted().forEach { metric ->
+                    add(metric); add(spec.minValid.toString()); add(spec.maxValid.toString())
+                }
+            }
+        }
+        val counts = ArrayList<HistoryChartAggregation.CountRow>()
+        db.rawQuery(sql, args.toTypedArray()).use { c ->
+            while (c.moveToNext()) counts += HistoryChartAggregation.CountRow(c.getString(0), c.getInt(1), c.getInt(2), c.getInt(3))
+        }
+        counts += additionalRows
+        return HistoryChartAggregation.build(counts, java.time.Instant.ofEpochMilli(startMs),
+            java.time.Instant.ofEpochMilli(endMs), resolution)
+    }
+
+    /** Valid rows for one chart metric and source, used to retain the heart-rate time-basis explanation. */
+    internal fun historyMetricCount(metric: String, origin: MeasurementOrigin, startMs: Long, endMs: Long): Int {
+        val spec = HistoryMetricCatalog.specFor(metric) ?: return 0
+        return db.rawQuery(
+            """SELECT COUNT(*) FROM unified_measurements
+               WHERE origin = ? AND metric = ? AND measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
+                 AND value >= ? AND value <= ?""",
+            arrayOf(origin.code, metric, startMs.toString(), endMs.toString(), spec.minValid.toString(), spec.maxValid.toString())
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
     }
 
     fun bandKindCounts(metric: String, startMs: Long, endMs: Long): Map<BandRecordKind, Int> {

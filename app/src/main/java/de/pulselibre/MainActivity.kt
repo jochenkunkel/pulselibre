@@ -591,7 +591,6 @@ class MainActivity : AppCompatActivity() {
         ).build().forEach { tabContent.addOverview(it, DesignTokens.GROUP_GAP_DP) }
         val cirqaHistory = HistoryOverviewView(this) { range, offset -> CirqaHistoryReader(this).read(range, offset = offset) }
         historyRefresh = { cirqaHistory.refresh() }
-        cirqaHistory.refresh()
         tabContent.addHistory(cirqaHistory)
         // #227: main tab "Analysen" with the five module groups; hosts the single trend block.
         lateinit var analysenView: AnalysenView
