@@ -14,6 +14,8 @@ import androidx.core.view.ViewCompat
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Future
+import kotlin.math.PI
+import kotlin.math.sin
 
 /** Local-only summaries of stored observations; no missing windows are filled or connected. */
 class HistoryOverviewView(
@@ -27,8 +29,6 @@ class HistoryOverviewView(
     private var selectedRange = HistoryRange.DAY
     /** 0 = newest window; n = n windows (of the selected range) back (#110). */
     private var selectedOffset = 0
-
-    init { orientation = VERTICAL }
 
     /** Which clock a series' time axis follows; the two are never merged into one series (#334). */
     internal enum class TimeBasis(val legend: String, val info: String, val emptyText: String) {
@@ -50,6 +50,7 @@ class HistoryOverviewView(
         const val CHART_PREFS = "history_charts"
         const val HISTORY_LAYOUT_KEY = "history_layout_v1"
         const val ALL_DATA_KEY = "all_data"
+        const val MIN_LOADING_VISIBLE_MS = 3_000L
         val worker: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
     }
 
@@ -60,6 +61,43 @@ class HistoryOverviewView(
     private var requestInFlight = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var attached = true
+    private var loadingOverlayVisible = false
+    private var loadingStartedAtElapsedMs: Long? = null
+    private var loadingPulsePhase = 0f
+    private var loadingPulseAnimator: android.animation.ValueAnimator? = null
+    private var loadingLabelText = ""
+    private val loadingVisibleRect = android.graphics.Rect()
+    private val loadingScreenLocation = IntArray(2)
+    private val loadingPanelRect = RectF()
+    private val loadingLogo = PulseLogoView(context, outline = false).apply { activityRunning = true }
+    private val loadingLogoSize = dp(154)
+    private val loadingScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = palette.background
+        alpha = 224
+    }
+    private val loadingCardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.card }
+    private val loadingCardStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = palette.tinted
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1).toFloat()
+    }
+    private val loadingTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = palette.ink
+        textAlign = Paint.Align.CENTER
+        textSize = 18f * resources.displayMetrics.scaledDensity
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+
+    init {
+        orientation = VERTICAL
+        // The first History request has no chart content yet; leave enough area for its centered overlay.
+        minimumHeight = dp(360)
+        loadingLogo.measure(
+            MeasureSpec.makeMeasureSpec(loadingLogoSize, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(loadingLogoSize, MeasureSpec.EXACTLY)
+        )
+        loadingLogo.layout(0, 0, loadingLogoSize, loadingLogoSize)
+    }
 
     /** Loads off the UI thread; only the newest request may render (#79). */
     fun refresh() {
@@ -81,25 +119,130 @@ class HistoryOverviewView(
             val snapshot = try { load(range, offset) } catch (_: Exception) { null }
             if (Thread.currentThread().isInterrupted) return@submit
             mainHandler.post {
-                if (token != generation) return@post
-                requestInFlight = false
-                activeLoadRange = null
-                activeLoadOffset = null
-                if (!attached) return@post
-                if (snapshot == null) showFailure() else render(snapshot)
+                finishLoadAfterMinimumVisibleTime(token, snapshot)
             }
         }
+    }
+
+    private fun finishLoadAfterMinimumVisibleTime(token: Int, snapshot: HistorySnapshot?) {
+        if (token != generation) return
+        if (!attached) {
+            requestInFlight = false
+            activeLoadRange = null
+            activeLoadOffset = null
+            return
+        }
+        val startedAt = loadingStartedAtElapsedMs ?: android.os.SystemClock.elapsedRealtime()
+        val remaining = MIN_LOADING_VISIBLE_MS - (android.os.SystemClock.elapsedRealtime() - startedAt)
+        if (remaining > 0) {
+            mainHandler.postDelayed({
+                if (token == generation) finishLoadNow(snapshot)
+            }, remaining)
+        } else {
+            finishLoadNow(snapshot)
+        }
+    }
+
+    private fun finishLoadNow(snapshot: HistorySnapshot?) {
+        requestInFlight = false
+        activeLoadRange = null
+        activeLoadOffset = null
+        currentLoad = null
+        if (!attached) return
+        if (snapshot == null) showFailure() else render(snapshot)
     }
 
     /** Same result as [refresh] but on the caller's thread; for deterministic tests only. */
     internal fun refreshSynchronously() {
         generation++
+        currentLoad?.cancel(true)
+        requestInFlight = false
+        activeLoadRange = null
+        activeLoadOffset = null
         val snapshot = try { load(selectedRange, selectedOffset) } catch (_: Exception) { null }
         if (snapshot == null) showFailure() else render(snapshot)
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); attached = true }
-    override fun onDetachedFromWindow() { attached = false; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        attached = false
+        generation++
+        currentLoad?.cancel(true)
+        currentLoad = null
+        requestInFlight = false
+        activeLoadRange = null
+        activeLoadOffset = null
+        hideLoadingOverlay()
+        super.onDetachedFromWindow()
+    }
+
+    /** Draw above the complete History tab while leaving its range and date controls interactive. */
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (!loadingOverlayVisible || width <= 0 || height <= 0) return
+
+        val visible = getGlobalVisibleRect(loadingVisibleRect)
+        getLocationOnScreen(loadingScreenLocation)
+        val top = if (visible) (loadingVisibleRect.top - loadingScreenLocation[1]).coerceIn(0, height) else 0
+        val bottom = if (visible) (loadingVisibleRect.bottom - loadingScreenLocation[1]).coerceIn(0, height) else height
+        if (bottom <= top) return
+
+        val save = canvas.save()
+        canvas.clipRect(0f, top.toFloat(), width.toFloat(), bottom.toFloat())
+        canvas.drawRect(0f, top.toFloat(), width.toFloat(), bottom.toFloat(), loadingScrimPaint)
+        val centerX = width / 2f
+        val centerY = (top + bottom) / 2f
+        val panelWidth = (width - dp(32)).coerceAtMost(dp(340)).coerceAtLeast(dp(220)).toFloat()
+        val panelHeight = dp(286).toFloat()
+        loadingPanelRect.set(centerX - panelWidth / 2f, centerY - panelHeight / 2f,
+            centerX + panelWidth / 2f, centerY + panelHeight / 2f)
+        val radius = dp(24).toFloat()
+        canvas.drawRoundRect(loadingPanelRect, radius, radius, loadingCardPaint)
+        canvas.drawRoundRect(loadingPanelRect, radius, radius, loadingCardStrokePaint)
+
+        val pulse = (sin(loadingPulsePhase * 2f * PI.toFloat()) + 1f) / 2f
+        val logoCenterY = centerY - dp(18)
+        val scale = 0.96f + 0.07f * pulse
+        loadingLogo.alpha = 0.82f + 0.18f * pulse
+        canvas.save()
+        canvas.translate(centerX, logoCenterY)
+        canvas.scale(scale, scale)
+        canvas.translate(-loadingLogoSize / 2f, -loadingLogoSize / 2f)
+        loadingLogo.draw(canvas)
+        canvas.restore()
+
+        canvas.drawText(loadingLabelText, centerX, centerY + dp(100), loadingTextPaint)
+        canvas.restoreToCount(save)
+    }
+
+    private fun startLoadingPulse() {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+        loadingPulseAnimator?.cancel()
+        loadingPulseAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1_400L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            addUpdateListener {
+                loadingPulsePhase = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun hideLoadingOverlay() {
+        loadingOverlayVisible = false
+        loadingStartedAtElapsedMs = null
+        loadingPulseAnimator?.cancel()
+        loadingPulseAnimator = null
+        loadingPulsePhase = 0f
+        loadingLogo.alpha = 1f
+        contentDescription = null
+        for (i in childCount - 1 downTo 0) {
+            if (getChildAt(i).tag == "history_loading") removeViewAt(i)
+        }
+        invalidate()
+    }
 
     /** Previous/next window of the selected range; limited to the locally cached 30 days. */
     private fun addWindowNavigation(snapshot: HistorySnapshot) {
@@ -119,7 +262,6 @@ class HistoryOverviewView(
                 background = GradientDrawable().apply { setColor(palette.tinted); cornerRadius = dp(12).toFloat() }
                 if (enabled) setOnClickListener {
                     selectedOffset = target
-                    showLoading()
                     refresh()
                 }
             }
@@ -147,7 +289,7 @@ class HistoryOverviewView(
                 val current = snapshot.end.atZone(zone).toLocalDate()
                 android.app.DatePickerDialog(context, { _, y, m, d ->
                     selectedOffset = selectedRange.offsetForDate(java.time.LocalDate.of(y, m + 1, d), today)
-                    showLoading(); refresh()
+                    refresh()
                 }, current.year, current.monthValue - 1, current.dayOfMonth).apply {
                     datePicker.maxDate = System.currentTimeMillis()
                     datePicker.minDate = System.currentTimeMillis() - java.time.Duration.ofDays(29).toMillis()
@@ -158,16 +300,27 @@ class HistoryOverviewView(
     }
 
     private fun showLoading() {
-        // Keep the previous charts visible; update the pending range immediately.
+        // All History database reads enter through refresh(), so every query gets the same overlay and timing gate.
+        loadingLabelText = context.getString(R.string.hv_loading, DomainText.tr(context, selectedRange.label))
+        if (!loadingOverlayVisible) {
+            loadingOverlayVisible = true
+            loadingStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
+            startLoadingPulse()
+            announceForAccessibility(loadingLabelText)
+        }
+        contentDescription = loadingLabelText
+        // Keep a live text node for accessibility and status checks; the centered overlay is drawn above it.
         for (i in 0 until childCount) {
             val v = getChildAt(i)
             if (v is TextView && v.tag == "history_loading") {
-                v.text = context.getString(R.string.hv_loading, DomainText.tr(context, selectedRange.label))
+                v.text = loadingLabelText
+                invalidate()
                 return
             }
         }
-        addView(label(context.getString(R.string.hv_loading, DomainText.tr(context, selectedRange.label)), 12f, palette.muted).apply { tag = "history_loading" },
+        addView(label(loadingLabelText, 12f, palette.muted).apply { tag = "history_loading" },
             0, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        invalidate()
     }
 
     private fun updateRangeSelection() {
@@ -189,6 +342,7 @@ class HistoryOverviewView(
     }
 
     private fun render(snapshot: HistorySnapshot) {
+        hideLoadingOverlay()
         removeAllViews()
         addView(label(context.getString(R.string.nav_history), DesignTokens.TAB_TITLE_SP, palette.ink, true).apply {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, palette.ink)
@@ -220,7 +374,6 @@ class HistoryOverviewView(
                         selectedRange = range
                         selectedOffset = 0 // a new range starts at the newest window
                         updateRangeSelection()
-                        showLoading()
                         refresh()
                     }
                 }
@@ -611,6 +764,7 @@ class HistoryOverviewView(
         }
 
     private fun showFailure() {
+        hideLoadingOverlay()
         removeAllViews()
         addView(label(context.getString(R.string.hv_failed), 14f, palette.muted),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
