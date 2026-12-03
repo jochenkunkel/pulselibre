@@ -45,4 +45,19 @@ class RetentionProofTest {
         assertEquals(RetentionProof.Blocker.DUPLICATE_IDENTITY,prove(rows=listOf(samples[0],samples[1].copy(identity="a"))).blocker)
         assertEquals(RetentionProof.Blocker.NOT_EXPIRED,prove(cutoff=end.minusSeconds(1)).blocker)
     }
+
+    @Test fun alreadyExpiredTierDoesNotNeedReplacementButStaleRowsStillBlock() {
+        val nowInsideChildWindow = end.plusSeconds(8 * 86400)
+        val expiredFiveMinutePolicy = policies + (Resolution.FIVE_MINUTES to Retention(true, java.time.Duration.ofDays(7)))
+        val expiredFiveMinuteRows = stored - Resolution.FIVE_MINUTES
+        val eligible = RetentionProof.verify(samples,start,end,nowInsideChildWindow,zone,end,
+            expiredFiveMinutePolicy,expiredFiveMinuteRows)
+        assertTrue(eligible.eligible)
+        assertEquals(setOf("a","b"),eligible.identities)
+
+        val stale = stored.filterKeys { it != Resolution.FIVE_MINUTES && it != Resolution.FIFTEEN_MINUTES }
+        val staleResult = RetentionProof.verify(samples,start,end,nowInsideChildWindow,zone,end,
+            expiredFiveMinutePolicy,stale)
+        assertEquals(RetentionProof.Blocker.MISSING_REPLACEMENT,staleResult.blocker)
+    }
 }
