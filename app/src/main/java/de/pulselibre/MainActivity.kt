@@ -277,6 +277,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (ExplicitAppExit.isRequested(this)) { finishAffinity(); return }
+        // A newly saved local avatar must appear immediately when returning from the editor.
+        bodyBatteryAvatar?.avatar?.reloadAvatar()
         activityInForeground = true
         startDashboardPolling()
         connectionIndicatorRefresh?.invoke()
@@ -409,6 +411,8 @@ class MainActivity : AppCompatActivity() {
                     onSaved = {
                         applyConnectionMode(activityInForeground)
                         refreshBodyCardRef?.invoke()
+                        // Profile deletion also removes the custom avatar; refresh without restarting.
+                        bodyBatteryAvatar?.avatar?.reloadAvatar()
                         mainDashboardPollingController.resetDashboardRefreshWindow()
                     },
                     onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },

@@ -2,6 +2,9 @@ package de.pulselibre.ui.settings
 
 import de.pulselibre.*
 import android.content.Context
+import android.content.Intent
+import de.pulselibre.avatar.AvatarEditorActivity
+import de.pulselibre.avatar.AvatarStore
 import android.graphics.Color
 import android.text.InputType
 import android.view.Gravity
@@ -100,6 +103,18 @@ object PersonalSettings {
         }
 
         heading(PlIcon.IDENTITY, context.getString(R.string.profile_heading), context.getString(R.string.profile_info))
+        // Image selection and crop are isolated in their own Activity. No storage permission or server.
+        layout.addView(Button(context).apply {
+            text = context.getString(R.string.avatar_settings_button)
+            isAllCaps = false
+            minimumHeight = dp(48)
+            setTextColor(palette.accent)
+            tag = "settings_avatar_upload"
+            contentDescription = context.getString(R.string.avatar_settings_button)
+            setOnClickListener {
+                context.startActivity(Intent(context, AvatarEditorActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(-1, dp(52)))
         val name = field(context.getString(R.string.profile_display_name), "display_name")
         // Stored values stay the German originals (older versions and the avatar logic rely on them); only the labels are localized.
         val genderOptions = listOf("Keine Angabe" to context.getString(R.string.gender_none), "Männlich" to context.getString(R.string.gender_male),
@@ -616,6 +631,10 @@ object PersonalSettings {
                                 val edit = p.edit()
                                 p.all.keys.filter { it !in SpO2DisplaySettings.PRESERVED_KEYS }.forEach { edit.remove(it) }
                                 edit.apply()
+                                // Custom image is private profile data and must be removed with the profile.
+                                if (!AvatarStore.remove(context)) {
+                                    Toast.makeText(context, R.string.avatar_error_saving, Toast.LENGTH_LONG).show()
+                                }
                                 onSaved()
                                 dialog.dismiss()
                             }.create()).show()
