@@ -153,9 +153,26 @@ internal object DailyBackupFiles {
             .getOrDefault(false)
     }
 
-    internal fun displayName(context: Context, uri: Uri): String? =
-        context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
-            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    internal fun displayName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(
+            documentUriForQuery(uri),
+            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    }.getOrNull()
+
+    /**
+     * A SAF tree URI grants access to a directory, but is not itself a document URI
+     * and cannot be queried on Android providers such as ExternalStorageProvider.
+     * Convert tree roots to the corresponding document URI before querying metadata.
+     */
+    internal fun documentUriForQuery(uri: Uri): Uri = if (DocumentsContract.isTreeUri(uri)) {
+        DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
+    } else {
+        uri
+    }
 
     private fun rootDocumentUri(tree: Uri): Uri? = runCatching {
         DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
