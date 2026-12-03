@@ -62,6 +62,11 @@ object RetentionProof {
             // as missing ones because chart selection could show both versions.
             if (available.sortedBy { it.start }.zipWithNext().any { (a,b) -> a.end > b.start })
                 return blocked(Blocker.MISSING_REPLACEMENT)
+            // An enabled but expired tier no longer promises stored coverage. Its rows may
+            // already have been pruned independently; requiring them here would prevent
+            // raw deletion forever even when every still-retained tier proves replacement.
+            // Conversely, any stale row in an expired tier is rejected above by the
+            // expected-size check so it cannot surface as an obsolete display candidate.
             if (available.size != expected.size || expected.any { e -> available.none { a -> a.start == e.start && a.end == e.end &&
                     AggregationEngine.coversExactly(a, listOf(e)) } }) return blocked(Blocker.MISSING_REPLACEMENT)
         }
