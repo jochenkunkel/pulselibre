@@ -44,4 +44,23 @@ class BleCaptureTest {
         assertEquals(BleCapture.MAX_EVENTS, BleCapture.snapshot(t0 + BleCapture.MAX_DURATION_MS)!!.events.size)
         assertFalse(BleCapture.isRecording(t0 + BleCapture.MAX_DURATION_MS))
     }
+
+    @Test fun byteBudgetCountsMetadataAndStoredPayloadAndRejectsNegativeSizes() {
+        val t0 = 5_000L
+        BleCapture.start(BleCapture.Profile.HISTORY_ALL, BleCapture.Level.PAYLOAD, nowMs = t0)
+        BleCapture.record(BleCapture.Kind.NOTIFICATION, size = BleCapture.MAX_BYTES - 1,
+            payload = byteArrayOf(0x5a), nowMs = t0 + 1)
+        BleCapture.record(BleCapture.Kind.NOTIFICATION, size = 1, nowMs = t0 + 2)
+
+        val snapshot = BleCapture.snapshot(t0 + 3)!!
+        assertEquals(1, snapshot.events.size)
+        assertEquals(1, snapshot.events.single().payload!!.size)
+        assertEquals(1, snapshot.dropped)
+
+        BleCapture.start(BleCapture.Profile.HISTORY_ALL, BleCapture.Level.PAYLOAD, nowMs = t0 + 10)
+        BleCapture.record(BleCapture.Kind.NOTIFICATION, size = -1, payload = byteArrayOf(1), nowMs = t0 + 11)
+        val negativeSize = BleCapture.snapshot(t0 + 12)!!.events.single()
+        assertEquals(0, negativeSize.size)
+        assertEquals(1, negativeSize.payload!!.size)
+    }
 }
