@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.EditText
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
@@ -23,6 +24,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.text.DateFormat
+import java.util.Date
 import java.util.concurrent.Executors
 
 /** User-initiated local CSV export. Never transmits measurements over the network. */
@@ -39,6 +43,14 @@ class ExportActivity : AppCompatActivity() {
     private lateinit var throughTimeButton: TextView
     private lateinit var feedback: TextView
     private lateinit var databaseFeedback: TextView
+    private lateinit var dailyBackupToggle: androidx.appcompat.widget.SwitchCompat
+    private lateinit var dailyBackupFolderButton: TextView
+    private lateinit var dailyBackupTimeButton: TextView
+    private lateinit var dailyBackupModeButton: TextView
+    private lateinit var dailyBackupKeepButton: TextView
+    private lateinit var dailyBackupRunButton: TextView
+    private lateinit var dailyBackupStatus: TextView
+    private var suppressDailyToggle = false
     /** Bar and step text while a backup is created, checked or restored (null phase = hidden). */
     private lateinit var databaseProgress: android.widget.ProgressBar
     @Volatile private var progressShownKey: String? = null
@@ -108,6 +120,22 @@ class ExportActivity : AppCompatActivity() {
                     runOnUiThread { hideProgress(); databaseFeedback.text = getString(R.string.ex_backup_failed) + "\n" + getString(R.string.ex_backup_reason, "OutOfMemoryError") }
                 }
             }
+        }
+    }
+
+    private val chooseDailyBackupFolder = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            DailyBackupPreferences.saveTreeUri(this, uri)
+            DailyBackupScheduler.refresh(this, replacePending = true)
+            renderDailyBackup()
+        } catch (_: SecurityException) {
+            DailyBackupPreferences.recordError(this, "permission")
+            renderDailyBackup()
         }
     }
 
@@ -461,6 +489,101 @@ class ExportActivity : AppCompatActivity() {
         ) {
             createDatabaseBackup.launch("pulselibre_backup_${LocalDate.now()}.zip")
         })
+        dataPanel.addView(label(getString(R.string.ex_daily_title), DesignTokens.GROUP_TITLE_SP, ink, true),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18); bottomMargin = dp(4) })
+        dailyBackupToggle = androidx.appcompat.widget.SwitchCompat(this).apply {
+            text = getString(R.string.ex_daily_enabled)
+            textSize = 14f
+            setTextColor(ink)
+            minHeight = dp(52)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnCheckedChangeListener { _, enabled ->
+                if (suppressDailyToggle) return@setOnCheckedChangeListener
+                val current = DailyBackupPreferences.read(this@ExportActivity)
+                if (enabled && (current.treeUri == null ||
+                        !DailyBackupPreferences.hasPersistedWritePermission(this@ExportActivity, current.treeUri))) {
+                    suppressDailyToggle = true
+                    isChecked = false
+                    suppressDailyToggle = false
+                    DailyBackupPreferences.recordError(this@ExportActivity,
+                        if (current.treeUri == null) "folder" else "permission")
+                    renderDailyBackup()
+                    chooseDailyBackupFolder.launch(null)
+                    return@setOnCheckedChangeListener
+                }
+                DailyBackupPreferences.saveSettings(this@ExportActivity, current.settings.copy(enabled = enabled))
+                DailyBackupScheduler.refresh(this@ExportActivity, replacePending = true)
+                renderDailyBackup()
+            }
+        }
+        dataPanel.addView(dailyBackupToggle)
+        dailyBackupFolderButton = databaseAction("", getString(R.string.ex_daily_folder), palette.accent) {
+            chooseDailyBackupFolder.launch(null)
+        }
+        dataPanel.addView(dailyBackupFolderButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        dailyBackupTimeButton = databaseAction("", getString(R.string.ex_daily_time), palette.accent) {
+            val current = DailyBackupPreferences.read(this@ExportActivity).settings
+            TimePickerDialog(this@ExportActivity, { _, hour, minute ->
+                val latest = DailyBackupPreferences.read(this@ExportActivity).settings
+                DailyBackupPreferences.saveSettings(this@ExportActivity, latest.copy(hour = hour, minute = minute))
+                DailyBackupScheduler.refresh(this@ExportActivity, replacePending = true)
+                renderDailyBackup()
+            }, current.hour, current.minute, true).show()
+        }
+        dataPanel.addView(dailyBackupTimeButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        dailyBackupModeButton = databaseAction("", getString(R.string.ex_daily_mode), palette.accent) {
+            val modes = arrayOf(getString(R.string.ex_daily_mode_overwrite), getString(R.string.ex_daily_mode_continuous))
+            AlertDialog.Builder(this@ExportActivity).setTitle(R.string.ex_daily_mode)
+                .setItems(modes) { _, which ->
+                    val latest = DailyBackupPreferences.read(this@ExportActivity).settings
+                    val mode = if (which == 0) DailyBackupPolicy.Mode.OVERWRITE else DailyBackupPolicy.Mode.CONTINUOUS
+                    DailyBackupPreferences.saveSettings(this@ExportActivity, latest.copy(mode = mode))
+                    DailyBackupScheduler.refresh(this@ExportActivity, replacePending = true)
+                    renderDailyBackup()
+                }.setNegativeButton(R.string.action_cancel, null).show()
+        }
+        dataPanel.addView(dailyBackupModeButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        dailyBackupKeepButton = databaseAction("", getString(R.string.ex_daily_keep), palette.accent) {
+            val input = EditText(this@ExportActivity).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setText(DailyBackupPreferences.read(this@ExportActivity).settings.keepCount.toString())
+                selectAll()
+            }
+            AlertDialog.Builder(this@ExportActivity).setTitle(R.string.ex_daily_keep)
+                .setView(input).setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    val count = input.text.toString().toIntOrNull()
+                    if (count == null || count !in DailyBackupPolicy.MIN_KEEP_COUNT..DailyBackupPolicy.MAX_KEEP_COUNT) {
+                        android.widget.Toast.makeText(this@ExportActivity, R.string.ex_daily_keep_invalid,
+                            android.widget.Toast.LENGTH_LONG).show()
+                    } else {
+                        val latest = DailyBackupPreferences.read(this@ExportActivity).settings
+                        DailyBackupPreferences.saveSettings(this@ExportActivity, latest.copy(keepCount = count))
+                        DailyBackupScheduler.refresh(this@ExportActivity, replacePending = true)
+                        renderDailyBackup()
+                    }
+                }.show()
+        }
+        dataPanel.addView(dailyBackupKeepButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        dailyBackupRunButton = databaseAction("", getString(R.string.ex_daily_run_now), palette.primary) {
+            runCatching { DailyBackupScheduler.enqueueManual(this@ExportActivity) }
+                .onFailure { DailyBackupPreferences.recordError(this@ExportActivity, "folder") }
+            renderDailyBackup()
+        }
+        dataPanel.addView(dailyBackupRunButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        dailyBackupStatus = label("", 12f, muted).apply {
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        dataPanel.addView(dailyBackupStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        dataPanel.addView(label(getString(R.string.ex_daily_note), 12f, muted),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(8) })
+        renderDailyBackup()
+        androidx.work.WorkManager.getInstance(this)
+            .getWorkInfosForUniqueWorkLiveData(DailyBackupScheduler.SCHEDULED_WORK)
+            .observe(this) { renderDailyBackup() }
+        androidx.work.WorkManager.getInstance(this)
+            .getWorkInfosForUniqueWorkLiveData(DailyBackupScheduler.MANUAL_WORK)
+            .observe(this) { renderDailyBackup() }
         dataPanel.addView(databaseAction(
             getString(R.string.ex_btn_fit), getString(R.string.ex_btn_fit_cd), palette.accent
         ) {
@@ -510,6 +633,65 @@ class ExportActivity : AppCompatActivity() {
         updateLabels()
         screen.addView(MainNavigationView(this, MainActivity::class.java, 4))
         setContentView(screen)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::dailyBackupStatus.isInitialized) renderDailyBackup()
+    }
+
+    private fun renderDailyBackup() {
+        if (!::dailyBackupStatus.isInitialized) return
+        val state = DailyBackupPreferences.read(this)
+        suppressDailyToggle = true
+        dailyBackupToggle.isChecked = state.settings.enabled
+        suppressDailyToggle = false
+        val tree = state.treeUri
+        val permission = tree != null && DailyBackupPreferences.hasPersistedWritePermission(this, tree)
+        val folderName = tree?.let { DailyBackupFiles.displayName(this, it) ?: it.lastPathSegment }
+            ?: getString(R.string.ex_daily_choose_folder)
+        dailyBackupFolderButton.text = "${getString(R.string.ex_daily_folder)}: $folderName"
+        dailyBackupFolderButton.contentDescription = dailyBackupFolderButton.text
+        val time = state.settings.localTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+        dailyBackupTimeButton.text = "${getString(R.string.ex_daily_time)}: $time"
+        dailyBackupModeButton.text = "${getString(R.string.ex_daily_mode)}: " + getString(
+            if (state.settings.mode == DailyBackupPolicy.Mode.OVERWRITE)
+                R.string.ex_daily_mode_overwrite else R.string.ex_daily_mode_continuous)
+        dailyBackupKeepButton.visibility = if (state.settings.mode == DailyBackupPolicy.Mode.CONTINUOUS)
+            android.view.View.VISIBLE else android.view.View.GONE
+        dailyBackupKeepButton.text = "${getString(R.string.ex_daily_keep)}: ${state.settings.keepCount}"
+        dailyBackupRunButton.text = getString(R.string.ex_daily_run_now)
+        dailyBackupRunButton.isEnabled = permission
+        val lines = mutableListOf<String>()
+        val workManager = androidx.work.WorkManager.getInstance(this)
+        val running = workManager.getWorkInfosForUniqueWork(DailyBackupScheduler.MANUAL_WORK).get()
+            .any { it.state == androidx.work.WorkInfo.State.RUNNING || it.state == androidx.work.WorkInfo.State.ENQUEUED }
+        val scheduledRunning = workManager.getWorkInfosForUniqueWork(DailyBackupScheduler.SCHEDULED_WORK).get()
+            .any { it.state == androidx.work.WorkInfo.State.RUNNING }
+        if (running || scheduledRunning) lines += getString(R.string.ex_daily_status_running)
+        state.lastErrorCode?.let { code ->
+            val resource = when (code) {
+                "permission" -> R.string.ex_daily_error_permission
+                "folder" -> R.string.ex_daily_error_folder
+                "storage" -> R.string.ex_daily_error_storage
+                "validation" -> R.string.ex_daily_error_validation
+                "busy" -> R.string.ex_daily_error_busy
+                else -> R.string.ex_daily_error_unknown
+            }
+            lines += getString(resource)
+        }
+        state.lastSuccessMs?.let {
+            lines += getString(R.string.ex_daily_status_success,
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)))
+        }
+        if (state.lastSuccessMs == null && state.lastErrorCode == null) {
+            lines += getString(R.string.ex_daily_status_never)
+        }
+        state.nextRunMs?.let {
+            lines += getString(R.string.ex_daily_status_next,
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)))
+        }
+        dailyBackupStatus.text = lines.joinToString("\n")
     }
 
     private fun confirmRestore(plan: PreparedDatabaseRestore) {
@@ -595,6 +777,7 @@ class ExportActivity : AppCompatActivity() {
                 }
                 val settingsRestored = (plan.containsSettings || plan.containsAvatar) && includeSettings
                 DatabaseBackup.restore(this, plan, progressSink(), includeData, includeSettings)
+                if (settingsRestored) DailyBackupScheduler.refresh(this, replacePending = true)
                 runOnUiThread {
                     hideProgress()
                     databaseFeedback.text = getString(if (includeData) R.string.ex_restore_done else R.string.ex_restore_settings_done)

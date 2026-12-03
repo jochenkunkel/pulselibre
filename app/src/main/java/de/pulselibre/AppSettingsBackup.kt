@@ -13,7 +13,7 @@ internal object AppSettingsBackup {
     const val ENTRY = "app_settings.jsonl"
     val LEGACY_STORES = listOf("local_personal_profile", "app_appearance", "activity_detection", "recording_settings", "dashboard_display",
         "activity_types", "activity_hidden", "activity_saved", "history_charts", "activity_places_v2")
-    val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition")
+    val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition", "daily_backup")
     val STORES = LEGACY_STORES + NEW_STORES
     /** Persistent stores explicitly classified as runtime, diagnostics, test-lab, cache, or device/session state. */
     val NON_PORTABLE_STORES = setOf(
@@ -39,7 +39,9 @@ internal object AppSettingsBackup {
         "recording_settings" to setOf("auto_start_on_app_launch"),
         "dashboard_display" to setOf("layout_v1"),
         "position_tracking" to setOf("enabled"),
-        "sport_recognition" to setOf("learning_enabled")
+        "sport_recognition" to setOf("learning_enabled"),
+        // SAF grants and managed document IDs are device-local and never portable.
+        "daily_backup" to setOf("enabled", "tree_uri", "hour", "minute", "mode", "keep_count")
     )
     private val EXACT_TYPES = mapOf(
         "local_personal_profile" to buildMap {
@@ -57,7 +59,9 @@ internal object AppSettingsBackup {
         "dashboard_display" to mapOf("layout_v1" to "string"),
         "history_charts" to mapOf("history_layout_v1" to "string"),
         "position_tracking" to mapOf("enabled" to "boolean"),
-        "sport_recognition" to mapOf("learning_enabled" to "boolean")
+        "sport_recognition" to mapOf("learning_enabled" to "boolean"),
+        "daily_backup" to mapOf("enabled" to "boolean", "tree_uri" to "string", "hour" to "int",
+            "minute" to "int", "mode" to "string", "keep_count" to "int")
     )
     private val STORE_NAME = Regex("[a-z0-9_]{1,64}")
     private val KEY = Regex("[A-Za-z0-9_.:-]{1,64}")
@@ -77,7 +81,8 @@ internal object AppSettingsBackup {
     private val EXCLUDED_KEYS = mapOf(
         "local_personal_profile" to setOf("spo2_device_validation_recorded"),
         "dashboard_display" to setOf("pulse_context"), // removed legacy derived state
-        "position_tracking" to setOf("active_session", "bg_location_asked")
+        "position_tracking" to setOf("active_session", "bg_location_asked"),
+        "daily_backup" to setOf("managed_uris", "managed_tree_uri", "pending_uri", "last_success_ms", "last_error_code", "next_run_ms")
     )
     private const val MAX_STRING = 16 * 1024
     // Activity type/place histories grow with use. Keep a generous finite bound and a byte bound on both paths.
@@ -102,6 +107,7 @@ internal object AppSettingsBackup {
                     else -> throw ExportException(ExportFailure.UNSUPPORTED_VALUE)
                 }
                 if (type != expectedType(store, key)) throw ExportException(ExportFailure.INVALID_VALUE)
+                if (store == "daily_backup") validateDailyBackupValue(key, value)
                 if (!KEY.matches(key) || (value is String && value.length > MAX_STRING) ||
                     (value is Set<*> && (value.size > MAX_VALUES || value.any { it !is String || it.length > MAX_STRING }))) {
                     throw ExportException(ExportFailure.INVALID_VALUE)
@@ -152,7 +158,7 @@ internal object AppSettingsBackup {
             else -> throw IllegalArgumentException("Unbekannter Einstellungstyp im Backup")
         }
         if (store in STORES) require(expectedType(store, key) == typeName(value)) { "Einstellungstyp passt nicht zum Einstellungsnamen" }
-        return Value(store, key, value)
+        return Value(store, key, value).also(::validateValue)
     }
 
     fun validateAll(lines: Sequence<String>): List<Value> {
@@ -202,6 +208,20 @@ internal object AppSettingsBackup {
         }
         require(value.store !in STORES || expectedType(value.store, value.key) == typeName(value.value)) {
             "Einstellungstyp passt nicht zum Einstellungsnamen"
+        }
+        if (value.store == "daily_backup") validateDailyBackupValue(value.key, value.value)
+    }
+
+    private fun validateDailyBackupValue(key: String, value: Any) {
+        when (key) {
+            "enabled" -> require(value is Boolean)
+            "tree_uri" -> require(value is String && value.length <= MAX_STRING &&
+                (value.isEmpty() || value.startsWith("content://")))
+            "hour" -> require(value is Int && value in 0..23)
+            "minute" -> require(value is Int && value in 0..59)
+            "mode" -> require(value is String && value in DailyBackupPolicy.Mode.entries.map { it.name })
+            "keep_count" -> require(value is Int && value in DailyBackupPolicy.MIN_KEEP_COUNT..DailyBackupPolicy.MAX_KEEP_COUNT)
+            else -> throw IllegalArgumentException("Nicht portabler täglicher Backup-Wert")
         }
     }
 
