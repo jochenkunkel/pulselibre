@@ -78,12 +78,15 @@ class CirqaDashboardReaderTest {
 
     @Test fun activeEnergyReadsOnlyTodaysMonotonicService8Counter() {
         val db = SQLiteDatabase.create(null)
-        db.execSQL("CREATE TABLE events (service INTEGER, kind TEXT, dashboard_time TEXT, payload_json TEXT)")
+        db.execSQL("""CREATE TABLE events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            service INTEGER, kind TEXT, dashboard_time TEXT, payload_json TEXT)""")
         val zone = ZoneId.of("UTC")
         val now = Instant.parse("2026-12-03T12:00:00Z")
         fun add(time: Instant, active: Int) {
             val payload = """{"schema":1,"type":"reading","received_at_utc":"$time","service":8,"total":1200,"active":$active}"""
-            db.execSQL("INSERT INTO events VALUES (8,'reading',?,?)", arrayOf(CirqaDatabase.timeKey(time), payload))
+            db.execSQL("""INSERT INTO events(service,kind,dashboard_time,payload_json)
+                VALUES (8,'reading',?,?)""", arrayOf(CirqaDatabase.timeKey(time), payload))
         }
         try {
             add(Instant.parse("2026-12-03T08:00:00Z"), 240)
