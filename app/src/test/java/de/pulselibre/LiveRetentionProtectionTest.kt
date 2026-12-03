@@ -66,4 +66,20 @@ class LiveRetentionProtectionTest {
             LiveRetentionProtection.Status(20L, BandActivityStore.READY)
         )))
     }
+
+    @Test fun onlyFreshCurrentlyRunningStatusKeepsAnOpenIntervalProtected() {
+        val now = at("2026-12-03", 12)
+        val start = now - 60 * 60_000L
+        assertEquals(null, LiveRetentionProtection.currentStatusInterval(listOf(
+            LiveRetentionProtection.Status(start, 3),
+            LiveRetentionProtection.Status(now, BandActivityStore.READY)
+        ), now))
+        assertEquals(start to Long.MAX_VALUE, LiveRetentionProtection.currentStatusInterval(listOf(
+            LiveRetentionProtection.Status(start, 3),
+            LiveRetentionProtection.Status(now - 5 * 60_000L, 3)
+        ), now))
+        assertEquals(null, LiveRetentionProtection.currentStatusInterval(listOf(
+            LiveRetentionProtection.Status(now - BandActivityStore.MAX_AGE_MS - 1, 3)
+        ), now))
+    }
 }

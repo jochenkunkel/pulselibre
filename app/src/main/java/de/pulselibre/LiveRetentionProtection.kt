@@ -25,6 +25,14 @@ internal object LiveRetentionProtection {
         return result
     }
 
+    /** A status history protects an activity only while the latest report still says it is running. */
+    internal fun currentStatusInterval(statuses: List<Status>, nowMs: Long): Pair<Long, Long>? {
+        val ordered = statuses.sortedBy { it.atMs }
+        val latest = ordered.lastOrNull() ?: return null
+        if (!BandActivityStore.isActive(latest.code, latest.atMs, nowMs)) return null
+        return intervals(ordered).lastOrNull { it.second == Long.MAX_VALUE }
+    }
+
     /**
      * The old live cutoff is a contiguous prefix. Stop it before the first protected local calendar day. If an
      * activity is discovered inside an already-thinned prefix, fail closed and do not advance the cutoff further.
@@ -54,7 +62,8 @@ internal object LiveRetentionProtection {
     fun fromDatabase(
         db: SQLiteDatabase,
         gpsIntervals: List<Pair<Long, Long>>,
-        zone: ZoneId
+        zone: ZoneId,
+        nowMs: Long = System.currentTimeMillis()
     ): List<Pair<Long, Long>> {
         val result = gpsIntervals.toMutableList()
         db.rawQuery("SELECT measured_at_ms, value FROM observations WHERE metric='activity_duration'", null).use { c ->
@@ -85,7 +94,7 @@ internal object LiveRetentionProtection {
                     add(Status(at, code ?: Int.MIN_VALUE))
                 }
             } }
-        result += intervals(statuses)
+        currentStatusInterval(statuses, nowMs)?.let(result::add)
         return result
     }
 

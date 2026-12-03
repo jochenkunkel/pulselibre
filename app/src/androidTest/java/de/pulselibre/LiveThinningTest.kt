@@ -105,9 +105,13 @@ class LiveThinningTest {
                 assertTrue(protected.any { it.first == 0L && it.second == Long.MAX_VALUE })
                 assertEquals(0, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365), protected))
                 assertEquals(121L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
+                // Invalid status timestamps fail closed. Once that malformed record is removed and the saved
+                // activity is deleted, completed status history alone must not pin live retention forever.
+                w.delete("events", "kind='band_activity' AND received_at_utc='invalid-time'", null)
                 w.delete("observations", "metric='activity_duration'", null)
-                w.delete("events", "kind='band_activity'", null)
-                assertEquals(120, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365), emptyList()))
+                val completedStatusHistory = LiveRetentionProtection.fromDatabase(w, emptyList(), zone, now)
+                assertTrue(completedStatusHistory.isEmpty())
+                assertEquals(120, LiveRollups.thin(w, zone, now, ObservationRollups.Retention(7, 30, 365), completedStatusHistory))
                 assertEquals(1L, w.count("SELECT COUNT(*) FROM events WHERE kind = 'reading'"))
                 assertEquals(0L, w.count("SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND measured_at_ms < $now - 86400000"))
                 UnifiedMeasurements(w).refresh()
