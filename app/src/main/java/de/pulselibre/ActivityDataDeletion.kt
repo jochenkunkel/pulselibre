@@ -47,9 +47,17 @@ internal object ActivityDataDeletion {
         }
         val durationRows = db.rawQuery("SELECT COUNT(*) FROM observations WHERE metric='activity_duration' AND measured_at_ms=?",
             arrayOf(sessionStartMs.toString())).use { it.moveToFirst(); it.getLong(0) }
-        if (durationRows != 1L || sources.isEmpty()) return Result.SOURCE_NOT_UNIQUE
-        if (sources.size != 1) return Result.SOURCE_NOT_UNIQUE
+        if (durationRows == 0L || sources.size != 1) return Result.SOURCE_NOT_UNIQUE
         val sha = sources.single()
+        // Older/restored stores can contain more than one session-duration row for the same
+        // activity start. This is safe only when every such row has exact provenance to the
+        // single candidate source. Keep refusing partial or mixed ownership.
+        val linkedDurationRows = db.rawQuery("""SELECT COUNT(*) FROM observations o
+            JOIN fit_observation_provenance p ON p.device_id=o.device_id AND p.metric=o.metric
+              AND p.measured_at_ms=o.measured_at_ms AND p.sample_id=o.sample_id
+            WHERE o.metric='activity_duration' AND o.measured_at_ms=? AND p.source_sha256=?""",
+            arrayOf(sessionStartMs.toString(), sha)).use { it.moveToFirst(); it.getLong(0) }
+        if (linkedDurationRows != durationRows) return Result.SOURCE_NOT_UNIQUE
         if (isDeleted(db, sha)) return Result.ALREADY_DELETED
         if (FitSelectiveRetention.sourceFileType(db, sha) != 4) return Result.NOT_ACTIVITY_FIT
         val sessionsInSource = db.rawQuery("""SELECT COUNT(DISTINCT o.measured_at_ms) FROM observations o
