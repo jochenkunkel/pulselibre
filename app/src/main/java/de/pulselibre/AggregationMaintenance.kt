@@ -16,6 +16,16 @@ object AggregationMaintenance {
         de.pulselibre.positiontracking.PositionTrackStore(context).use { store ->
             store.sessions().map { it.startMs to (it.endMs ?: Long.MAX_VALUE) }
         }
+
+    internal fun protectedLiveActivityIntervals(context: Context, db: SQLiteDatabase,
+                                                zone: ZoneId, nowMs: Long): List<Pair<Long, Long>> {
+        val intervals = LiveRetentionProtection.fromDatabase(db, protectedGpsIntervals(context), zone).toMutableList()
+        val activityPrefs = context.getSharedPreferences(BandActivityStore.PREFS, Context.MODE_PRIVATE)
+        if (BandActivityStore.isActiveNow(context, nowMs)) {
+            intervals += BandActivityStore.atMs(activityPrefs) to Long.MAX_VALUE
+        }
+        return intervals
+    }
     private const val CHECKPOINT = "aggregation_backfill_state"
 
     // Keep progress with the database, not with the installation's preferences.
@@ -252,6 +262,10 @@ object AggregationMaintenance {
                                           settings: AggregationPreferences.Settings, maxDays: Int = 4,
                                           protectedIntervals: List<Pair<Long, Long>> = emptyList()): SelectiveRetentionReport {
         require(maxDays in 1..16)
+        // Expired fine buckets are not part of the configured replacement set.
+        // Prune them through their own raw/parent verification before the stricter
+        // whole-day proof checks that every remaining enabled tier is represented.
+        FineObservationRollups.pruneExpired(db, nowMs, settings.tiers)
         if (settings.rawDays == 0) return SelectiveRetentionReport(0, 0, 0, emptyMap())
         val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
             .minusDays(settings.rawDays.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -337,6 +351,21 @@ object AggregationMaintenance {
                         val report = applySelectiveRetentionWithReport(db, zone, now, settings,
                             protectedIntervals = protectedGpsIntervals(app))
                         AggregationMaintenanceDiagnostics.recordSelectiveRetention(app, report)
+                        if (!RestoreQuiescenceGate.isExclusive()) {
+                            FineObservationRollups.refreshRecent(db, zone, now, settings, live = true)
+                            runHistoricalPass(app, db, zone, now, live = true) {
+                                Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                            }
+                            FineObservationRollups.pruneExpired(db, now, settings.tiers, live = true)
+                            LiveRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
+                                Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                            }
+                            val liveReport = LiveRollups.thinWithReport(db, zone, now,
+                                ObservationRollups.Retention(settings.rawDays, 0, 0),
+                                protectedLiveActivityIntervals(app, db, zone, now))
+                            AggregationMaintenanceDiagnostics.recordLiveRetention(app, liveReport)
+                            ObservationRollups.pruneExpired(db, now, settings, live = true)
+                        }
                     }
                 }
             } catch (e: Exception) {

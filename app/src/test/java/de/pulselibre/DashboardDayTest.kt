@@ -10,6 +10,30 @@ import org.junit.Test
 class DashboardDayTest {
     private val berlin = ZoneId.of("Europe/Berlin")
 
+    @Test fun liveRollupProjectionKeepsAggregateResolutionAndCounterLastValue() {
+        val start = Instant.parse("2026-11-18T10:00:00Z").toEpochMilli()
+        val rows = listOf(
+            ObservationRollups.Rollup("CIRQA", "bpm", "bpm", 1, start, start + 3_600_000L,
+                12, 840.0, 60.0, 90.0, start, start + 3_000_000L, 80.0),
+            ObservationRollups.Rollup("CIRQA", "steps", "steps", 1, start, start + 3_600_000L,
+                3, 300.0, 50.0, 150.0, start, start + 3_000_000L, 150.0),
+            ObservationRollups.Rollup("CIRQA", "goal", "steps", 1, start, start + 3_600_000L,
+                2, 20_000.0, 10_000.0, 10_000.0, start, start + 3_000_000L, 10_000.0)
+        )
+
+        val pulse = DashboardDayRollupProjection.project(DashboardMeasurement.PULSE, rows)
+        val steps = DashboardDayRollupProjection.project(DashboardMeasurement.STEPS, rows)
+
+        assertNotNull(pulse)
+        assertEquals(12, pulse!!.count)
+        assertEquals(70L, pulse.points.single().value)
+        assertEquals(listOf(60), pulse.aggregateResolutionsMinutes)
+        assertEquals(Instant.ofEpochMilli(start) to Instant.ofEpochMilli(start + 3_600_000L), pulse.aggregatePeriods.single())
+        assertNotNull(steps)
+        assertEquals(150L, steps!!.points.single().value)
+        assertEquals(10_000L, steps.goal)
+    }
+
     @Test fun springAndAutumnUseActualElapsedTime() {
         val spring = DashboardDay(LocalDate.of(2026, 3, 29), berlin)
         val autumn = DashboardDay(LocalDate.of(2026, 10, 25), berlin)

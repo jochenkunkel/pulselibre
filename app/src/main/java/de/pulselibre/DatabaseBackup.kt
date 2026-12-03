@@ -22,7 +22,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
-private const val BACKUP_VERSION = 18 // FIT compaction certificates, sleep retention cutoff, and deleted activity FIT sources
+internal const val BACKUP_VERSION = 18 // FIT compaction certificates, sleep retention cutoff, and deleted activity FIT sources
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
  * lines; real data (all FIT field generations, original files) passed it, every backup failed and left a 0-byte file.
@@ -654,7 +654,6 @@ object DatabaseBackup {
             return deletion.deletedFiles
         } finally {
             // A failed/partial reset must not leave in-memory views pointed at rows that were already replaced.
-            HistoryDataCache.invalidate()
             TrendCache.invalidate()
         }
     }

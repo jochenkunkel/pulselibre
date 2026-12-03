@@ -120,16 +120,19 @@ class CirqaDatabase(private val contextRef: Context) :
     /** Preserve every received file before any semantic filtering. */
     fun archiveDownloadedFile(bytes: ByteArray, reference: ByteArray, label: String, at: Long): Boolean {
         return synchronized(downloadedFileArchiveLock) {
-            // A user-deleted activity source remains tombstoned so a late download cannot restore its raw original.
             val incomingSha = DownloadedFileArchive.sha256(bytes)
-            if (ActivityDataDeletion.isDeleted(writableDatabase, incomingSha)) return@synchronized true
             // This private, fsync'd content-addressed copy is a recovery journal for the
-            // SQLite archive transaction. If a competing helper holds the DB lock, the
-            // exact source bytes survive and archiveExistingDownloads() retries later.
+            // SQLite archive transaction. Save it before opening SQLite: a corrupt or
+            // temporarily unavailable database must not discard the only exact source.
             val pending = CirqaVerifiedRawFileStore(
                 java.io.File(contextRef.filesDir, "downloaded_originals_pending")
             ).saveExact(bytes, bytes.size.toLong())
             val db = writableDatabase
+            // A user-deleted activity source remains tombstoned so a late download cannot restore its raw original.
+            if (ActivityDataDeletion.isDeleted(db, incomingSha)) {
+                pending.file.delete()
+                return@synchronized true
+            }
             var contentAlreadyPresent = false
             db.beginTransaction()
             try {

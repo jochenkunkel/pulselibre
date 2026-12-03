@@ -2,6 +2,11 @@ package de.pulselibre
 
 import de.pulselibre.ble.sync.CirqaSyncWriteObserver
 import de.pulselibre.ble.sync.CirqaSyncWriteTag
+import de.pulselibre.ble.report.CirqaLegacyHandshakeReportBuilder
+import de.pulselibre.ble.report.CirqaLegacyHistoryDownloadReportBuilder
+import de.pulselibre.ble.report.CirqaLegacyHistoryDownloadReportData
+import de.pulselibre.ble.report.CirqaRealtimeSummaryBuilder
+import de.pulselibre.ble.storage.CirqaLegacyFitFileStore
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
@@ -10,8 +15,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import de.pulselibre.ble.transport.CirqaDeferredWriteQueue
-import java.io.File
-import java.io.FileOutputStream
 import java.util.UUID
 
 /**
@@ -254,7 +257,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var legacyHistoryReportCompletedFiles = 0
     private var legacyHistoryReportStoredBytes = 0
     private var legacyHistoryDirectoryEntryDiagnostics = "keine"
-    private var legacyHistoryOutputDirectory: File? = null
+    private val legacyFitFileStore = CirqaLegacyFitFileStore(context.filesDir)
     private var rawCaptureMode = false
     private var bootstrapAckMode = false
     private var configurationTestMode = false
@@ -767,6 +770,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private fun mark(value: String) { phase = value }
 
     @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION") // Keep explicit LE transport, PHY, and callback handler on API 26+.
     fun start(closeAll: Boolean, result: (String) -> Unit) {
         if (active) { result("ML-Test läuft bereits."); return }
         val device = try {
@@ -821,7 +825,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         legacyHistoryReportCompletedFiles = 0
         legacyHistoryReportStoredBytes = 0
         legacyHistoryDirectoryEntryDiagnostics = "keine"
-        legacyHistoryOutputDirectory = null
+        legacyFitFileStore.beginSession()
         bootstrapAckSent = false
         configurationResponseQueued = false
         configurationAckReceived = false
@@ -931,9 +935,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     }
                     val (rx, selectedTx) = selected.second
                     tx = selectedTx
-                    selectedRxUuid = rx?.uuid?.toString() ?: "nicht ermittelt"
-                    selectedTxUuid = tx?.uuid?.toString() ?: "nicht ermittelt"
-                    selectedTxProperties = tx?.properties ?: 0
+                    selectedRxUuid = rx.uuid.toString()
+                    selectedTxUuid = selectedTx.uuid.toString()
+                    selectedTxProperties = selectedTx.properties
                     mark("ML RX/TX gefunden; CCCD wird aktiviert")
                     val descriptor = rx.getDescriptor(cccd)
                     if (descriptor == null) { finish("Garmin ML CCCD fehlt; kein Handshake gesendet.", g); return }
@@ -2155,7 +2159,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                             is GarminRealtime.Reading.Respiration -> GarminRealtime.RESPIRATION_SERVICE
                             is GarminRealtime.Reading.Calories -> GarminRealtime.CALORIES_SERVICE
                             is GarminRealtime.Reading.Intensity -> GarminRealtime.INTENSITY_SERVICE
-                            else -> -1
                         }] = reading
                     }
                 }
@@ -3367,55 +3370,30 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     private fun persistVerifiedLegacyFit(index: Int, bytes: ByteArray): Boolean {
-        return try {
-            val parent = File(context.filesDir, "cirqa_fit_history")
-            if (!parent.exists() && !parent.mkdirs()) return false
-            val directory = legacyHistoryOutputDirectory ?: File(
-                parent, "session_${System.currentTimeMillis()}"
-            ).also {
-                if (!it.mkdir()) return false
-                legacyHistoryOutputDirectory = it
-            }
-            val target = File(directory, "fit_index_${index}.fit")
-            if (target.exists()) return false
-            val temporary = File.createTempFile("fit_${index}_", ".part", directory)
-            try {
-                FileOutputStream(temporary).use { stream ->
-                    stream.write(bytes)
-                    stream.fd.sync()
-                }
-                if (!temporary.renameTo(target)) return false
-                true
-            } finally {
-                if (temporary.exists()) temporary.delete()
-            }
-        } catch (_: Exception) {
-            false
-        }
+        return legacyFitFileStore.persist(index, bytes)
     }
 
-    private fun legacyHistoryDownloadReport(reason: String): String =
-        "PulseLibre · CIRQA Legacy-Verzeichnis-/FIT-Einzeltest\n" +
-            "Ergebnis: $reason\n" +
-            "Bootstrap: 5024-ACK=${bootstrapAckConfirmed}; 5050-Antwort=${configurationResponseConfirmed}; 5050-ACK=${configurationAckReceived}.\n" +
-            "5007/5031 wurden in diesem Lauf nicht wiederholt; verwendet wurden nur die zuvor CRC-validierten 5031-Typen. " +
-            "Der geschlossene 5007-Gate 5/5 blieb unverändert.\n" +
-            "5002-Indizes angefordert: ${legacyRequestedIndices.joinToString().ifEmpty { "keine" }}; Retry=0.\n" +
-            "Directory-Einträge=${legacyHistoryReportDirectoryEntries}; geeignete FITs=${legacyHistoryReportEligibleFiles}; " +
-            "wegen Limits/Filter übersprungen=${legacyHistoryReportSkippedFiles}.\n" +
-            "Directory-Eintrag-Metadaten (ohne Zeitstempel, Identifierbytes oder Rohdaten): $legacyHistoryDirectoryEntryDiagnostics.\n" +
-            "Vollständig validierte und lokal gespeicherte FIT-Dateien=${legacyDownloadedIndices.joinToString().ifEmpty { "keine" }}; " +
-            "Dateien=${legacyHistoryReportCompletedFiles}; Bytes=$legacyHistoryReportStoredBytes; " +
-            "Privater App-Speicher=${legacyHistoryOutputDirectory?.name ?: "kein FIT gespeichert"}.\n" +
-            "Grenzen: max. Directory ${CirqaLegacyDownloadLimits.MAX_DIRECTORY_BYTES} B; " +
-            "max. ${CirqaLegacyDownloadLimits.MAX_FIT_FILES} Dateien, je ${CirqaLegacyDownloadLimits.MAX_FIT_FILE_BYTES} B, " +
-            "gesamt ${CirqaLegacyDownloadLimits.MAX_TOTAL_FIT_BYTES} B; Laufzeit höchstens 5 min.\n" +
-            "Nur lesbare, als FIT (type 128) und in der gespeicherten 5031-Liste unterstützte Einträge. " +
-            "Unkomprimierte 5004-Chunks nur nach CRC/Offset-Validierung positiv bestätigt.\n" +
-            "Kein 5008/Archive/Erase/SetFlags, CLOSE_ALL, Retry oder sonstiges Sync-Folgekommando. " +
-            "Dateiinhalte/Messwerte nicht in Bericht oder SQLite übernommen.\n" +
-            "GFDI-Handle=${historyHandle ?: "unbekannt"}; RX=$selectedRxUuid; TX=$selectedTxUuid.\n" +
-            txTrace.summary()
+    private fun legacyHistoryDownloadReport(reason: String): String = CirqaLegacyHistoryDownloadReportBuilder.build(
+        CirqaLegacyHistoryDownloadReportData(
+            reason = reason,
+            bootstrapAckConfirmed = bootstrapAckConfirmed,
+            configurationResponseConfirmed = configurationResponseConfirmed,
+            configurationAckReceived = configurationAckReceived,
+            requestedIndices = legacyRequestedIndices,
+            directoryEntries = legacyHistoryReportDirectoryEntries,
+            eligibleFiles = legacyHistoryReportEligibleFiles,
+            skippedFiles = legacyHistoryReportSkippedFiles,
+            directoryEntryDiagnostics = legacyHistoryDirectoryEntryDiagnostics,
+            downloadedIndices = legacyDownloadedIndices,
+            completedFiles = legacyHistoryReportCompletedFiles,
+            storedBytes = legacyHistoryReportStoredBytes,
+            privateOutputDirectoryName = legacyFitFileStore.outputDirectoryName,
+            handle = historyHandle?.toString() ?: "unbekannt",
+            rxUuid = selectedRxUuid,
+            txUuid = selectedTxUuid,
+            writeTrace = txTrace.summary(),
+        ),
+    )
 
     companion object {
         /** #791: a subscription answer without a following state means "no activity" only after this quiet time. */
@@ -3430,20 +3408,32 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         private const val ITEM_LIST_SUCCESS_STATUS = CirqaFileAccessListRequest.ITEM_LIST_SUCCESS_STATUS
     }
 
-    private fun legacy5007Report(reason: String): String =
-        "PulseLibre · CIRQA ${if (legacy5031TestMode) "GFDI-5031-Einzeltest" else "GFDI-5007-Einzeltest"}\n" +
-            "Ergebnis: $reason\n" +
-            (if (bootstrapAckMode) "Vorbedingung: 5024-ACK gesendet=${bootstrapAckSent}; GATT bestätigt=$bootstrapAckConfirmed; 5050-Hostantwort bestätigt=$configurationResponseConfirmed; 5000-ACK für 5050 empfangen=$configurationAckReceived.\n" else "") +
-            "5007-Request gesendet: $legacy5007RequestSent (höchstens ein Versuch)\n" +
-            (if (legacy5031TestMode) "5031-Request gesendet: $legacy5031RequestSent (höchstens ein leerer Request); Status=${legacy5031Response.responseStatus ?: "unbekannt"}; erkannte Dateitypen=${legacy5031Response.fileTypes?.joinToString { "${it.type}/${it.subtype}:${it.name}" }?.take(512) ?: "keine"}; 5002=NICHT GESENDET.\n" else "") +
-            "Connect-Kandidat: Typ 5007, Body 03, GFDI/CRC/COBS offline geprüft.\n" +
-            "GFDI-Handle: ${historyHandle ?: "unbekannt"}; RX=$selectedRxUuid; TX=$selectedTxUuid; " +
-            "TX-Properties=$selectedTxProperties.\n" +
-            "Antwort: ${legacy5007Response.responseType?.toString() ?: "keine klassifizierte Antwort"}; " +
-            "Status=${legacy5007Response.responseStatus?.toString() ?: "unbekannt"}; " +
-            "CRC-validierte Ergebnisframes=${if (legacy5007Response.responseType == null) 0 else 1}.\n" +
-            txTrace.summary() + "\n" +
-            "Keine Folgekommandos, Rohframes, Dateiinhalte oder Messwerte erfasst."
+    private fun legacy5007Report(reason: String): String = CirqaLegacyHandshakeReportBuilder.build(
+        legacy5031TestMode = legacy5031TestMode,
+        reason = reason,
+        bootstrapPrerequisiteLine = if (bootstrapAckMode) {
+            "Vorbedingung: 5024-ACK gesendet=$bootstrapAckSent; GATT bestätigt=$bootstrapAckConfirmed; " +
+                "5050-Hostantwort bestätigt=$configurationResponseConfirmed; 5000-ACK für 5050 empfangen=$configurationAckReceived."
+        } else {
+            null
+        },
+        legacy5007RequestSent = legacy5007RequestSent,
+        legacy5031RequestDetails = if (legacy5031TestMode) {
+            "5031-Request gesendet: $legacy5031RequestSent (höchstens ein leerer Request); " +
+                "Status=${legacy5031Response.responseStatus ?: "unbekannt"}; " +
+                "erkannte Dateitypen=${legacy5031Response.fileTypes?.joinToString { "${it.type}/${it.subtype}:${it.name}" }?.take(512) ?: "keine"}; " +
+                "5002=NICHT GESENDET."
+        } else {
+            null
+        },
+        handle = historyHandle?.toString() ?: "unbekannt",
+        rxUuid = selectedRxUuid,
+        txUuid = selectedTxUuid,
+        txProperties = selectedTxProperties,
+        responseType = legacy5007Response.responseType?.toString(),
+        responseStatus = legacy5007Response.responseStatus?.toString(),
+        writeTrace = txTrace.summary(),
+    )
 
     private fun historyReport(reason: String): String =
         "PulseLibre · CIRQA Historien-Diagnose (Phase 1)\n" +
@@ -3474,17 +3464,26 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         else
             "Keine Dateiübertragung, kein SetFlags, kein CLOSE_ALL, keine Rohframes oder Geräteadressen im Standardbericht.")
 
-    private fun realtimeSummary(reason: String): String =
-        "CIRQA Echtzeit-Test: $reason. " +
-        "Puls: ${heartRate?.bpm?.toString() ?: "nicht empfangen"}; " +
-        "Ruhepuls: ${heartRate?.restingBpm?.toString() ?: "unbekannt"}; " +
-        "Schritte: ${steps?.count?.toString() ?: "nicht empfangen"}; " +
-        "Ziel: ${steps?.goal?.toString() ?: "unbekannt"}; " +
-        "gültige Messpakete: $realtimeFrames; " +
-        (if (exploratoryMode) "Modus: ${if (mousePodsMode) "MousePods Start 0x01" else "Nur Registrierung"}; Start gesendet: $motionStartIssued; Service-16-Pakete: $motionPackets; Discovery: ${GarminServiceDiscovery.describe(exploratoryAccepted, rejectedServices, exploratoryFrames)}; " else if (expandedMode) "Weitere Werte: ${extraReadings.values.joinToString()}; abgelehnte Dienste: ${rejectedServices.joinToString()}; " else "") +
-        "Phase: $phase. Keine Daten gespeichert.\n" +
-        "GATT-Merkmale: RX=$selectedRxUuid; TX=$selectedTxUuid; TX-Properties=$selectedTxProperties; MTU nicht aktiv ausgehandelt.\n" +
-        txTrace.summary()
+    private fun realtimeSummary(reason: String): String = CirqaRealtimeSummaryBuilder.build(
+        reason = reason,
+        heartRate = heartRate,
+        steps = steps,
+        realtimeFrames = realtimeFrames,
+        exploratoryMode = exploratoryMode,
+        mousePodsMode = mousePodsMode,
+        motionStartIssued = motionStartIssued,
+        motionPackets = motionPackets,
+        exploratoryAccepted = exploratoryAccepted,
+        rejectedServices = rejectedServices,
+        exploratoryFrames = exploratoryFrames,
+        expandedMode = expandedMode,
+        extraReadings = extraReadings.values,
+        phase = phase,
+        rxUuid = selectedRxUuid,
+        txUuid = selectedTxUuid,
+        txProperties = selectedTxProperties,
+        writeTrace = txTrace.summary(),
+    )
 
     /** Redacted integrity summary of the received MLR transfer. */
     private fun mlrValidation(): CirqaSyncFileCompletion.Result {

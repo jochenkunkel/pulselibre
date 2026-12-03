@@ -258,7 +258,7 @@ object ObservationRollups {
         try {
             // Disabled tiers are retained. Never erase a historical bucket on
             // a partial replay (only replace rebuilt statistics).
-            val insert = db.compileStatement("""INSERT INTO $TABLE (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
+            val insert = db.compileStatement("""INSERT OR REPLACE INTO $TABLE (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
                 value_count, value_sum, value_min, value_max, first_ms, last_ms, last_value, aggregation_version, computed_at_ms)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             for ((key, values) in series) for (tier in tiers) {

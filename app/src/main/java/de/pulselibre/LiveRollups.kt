@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  */
 object LiveRollups {
     const val TABLE = "live_rollups"
-    const val AGGREGATION_VERSION = 1
+    const val AGGREGATION_VERSION = 2 // Includes goal and raw RR intervals for complete day-detail replacement.
     private const val ORIGIN = "live"
 
     enum class Kind { GAUGE, COUNTER }
@@ -28,6 +28,7 @@ object LiveRollups {
     val KINDS: Map<String, Kind> = mapOf(
         "bpm" to Kind.GAUGE, "resting_bpm" to Kind.GAUGE, "spo2_percent" to Kind.GAUGE, "stress" to Kind.GAUGE,
         "breaths_per_min" to Kind.GAUGE, "body_battery" to Kind.GAUGE,
+        "rr_ms" to Kind.GAUGE, "goal" to Kind.COUNTER,
         "steps" to Kind.COUNTER, "total" to Kind.COUNTER, "active" to Kind.COUNTER,
         "moderate" to Kind.COUNTER, "vigorous" to Kind.COUNTER
     )
@@ -59,7 +60,7 @@ object LiveRollups {
                 Hrv(start + HRV_WINDOW_MS, rmssd, sdnn, values.size)
             }
 
-    /** Series of one local day, keyed by (metric, unit): gauges/counters as stored, RR replaced by the HRV series. */
+    /** Series of one local day, keyed by (metric, unit): original RR values and derived HRV remain distinct. */
     fun series(rows: List<Triple<String, String, ObservationRollups.Value>>): Map<Pair<String, String>, List<ObservationRollups.Value>> {
         val out = HashMap<Pair<String, String>, MutableList<ObservationRollups.Value>>()
         for ((metric, unit, v) in rows) if (metric in KINDS) out.getOrPut(metric to unit) { mutableListOf() } += v
@@ -160,6 +161,10 @@ object LiveRollups {
                 value_count, value_sum, value_min, value_max, first_ms, last_ms, last_value, aggregation_version, computed_at_ms)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             for (r in rollups) {
+                // A schema/version refresh recomputes from complete raw inputs. Remove only the stale exact bucket in
+                // this transaction so the overlap guard below does not preserve the old version forever.
+                db.delete(TABLE, "device_id=? AND metric=? AND unit=? AND tier_hours=? AND bucket_start_ms=? AND aggregation_version<?",
+                    arrayOf(r.deviceId, r.metric, r.unit, r.tierHours.toString(), r.startMs.toString(), AGGREGATION_VERSION.toString()))
                 if (!ObservationRollups.mayReplace(db, TABLE, r)) continue
                 insert.clearBindings()
                 insert.bindString(1, r.deviceId); insert.bindString(2, r.metric); insert.bindString(3, r.unit)
@@ -185,17 +190,20 @@ object LiveRollups {
             val end = ObservationRollups.bucketEnd(day, 24, zone)
             val expected = compute(dayRows(db, day, end), zone, nowMs).associateBy { Triple(it.metric, it.tierHours, it.startMs) }
             val stored = HashMap<Triple<String, Int, Long>, DoubleArray>()
-            db.rawQuery("""SELECT metric, tier_hours, bucket_start_ms, value_count, value_sum, value_min, value_max, last_value FROM $TABLE
+            db.rawQuery("""SELECT metric, tier_hours, bucket_start_ms, value_count, value_sum, value_min, value_max, last_value, first_ms, last_ms FROM $TABLE
                            WHERE bucket_start_ms >= ? AND bucket_start_ms < ?""", arrayOf(day.toString(), end.toString())).use { c ->
                 while (c.moveToNext()) stored[Triple(c.getString(0), c.getInt(1), c.getLong(2))] =
-                    doubleArrayOf(c.getLong(3).toDouble(), c.getDouble(4), c.getDouble(5), c.getDouble(6), c.getDouble(7))
+                    doubleArrayOf(c.getLong(3).toDouble(), c.getDouble(4), c.getDouble(5), c.getDouble(6), c.getDouble(7),
+                        c.getLong(8).toDouble(), c.getLong(9).toDouble())
             }
             for ((k, r) in expected) {
                 val s = stored[k]
                 val ok = s != null && s[0] == r.count.toDouble() && s[2] == r.min && s[3] == r.max && s[4] == r.lastValue &&
-                    abs(s[1] - r.sum) <= 1e-6 * maxOf(1.0, abs(r.sum))
+                    abs(s[1] - r.sum) <= 1e-6 * maxOf(1.0, abs(r.sum)) &&
+                    s[5] == r.firstMs.toDouble() && s[6] == r.lastMs.toDouble()
                 if (!ok) bad += "${k.first}/${k.second}h@${k.third}"
             }
+            for (k in stored.keys - expected.keys) bad += "${k.first}/${k.second}h@${k.third}:orphan"
             day = end
         }
         return bad
@@ -247,41 +255,55 @@ object LiveRollups {
      * only when every affected day has rollups, [verify] finds no difference and the projection has passed the cutoff.
      * Fine rollups older than their retention go too. Returns the number of removed reading events.
      */
-    fun thin(db: SQLiteDatabase, zone: ZoneId, nowMs: Long, retention: ObservationRollups.Retention): Int {
+    fun thin(db: SQLiteDatabase, zone: ZoneId, nowMs: Long, retention: ObservationRollups.Retention,
+             protectedIntervals: List<Pair<Long, Long>>): Int =
+        thinWithReport(db, zone, nowMs, retention, protectedIntervals).deletedEvents
+
+    data class LiveRetentionReport(val deletedEvents: Int, val protectedWindows: Int, val blocker: String?)
+
+    fun thinWithReport(db: SQLiteDatabase, zone: ZoneId, nowMs: Long, retention: ObservationRollups.Retention,
+                       protectedIntervals: List<Pair<Long, Long>>): LiveRetentionReport {
         ensureSchema(db)
         var removed = 0
         val previous = liveCutoff(db)
-        // #859: event readings can belong to ongoing/historical activities.
-        // Do not destructively thin until protected intervals are excluded
-        // and independently verified. Existing aggregate expiry still runs.
-        val allowUnprotectedLiveDeletion = false
-        if (allowUnprotectedLiveDeletion && retention.rawDays > 0) {
-            val cutoff = ObservationRollups.bucketStart(nowMs - retention.rawDays * 86_400_000L, 24, zone)
-            if (cutoff > previous) {
-                UnifiedMeasurements(db).refresh()
-                update(db, zone, nowMs)
-                val cutoffIso = java.time.Instant.ofEpochMilli(cutoff).toString()
-                // every reading before the cutoff must already be projected (cursor beyond its id)
-                val newestOld = db.rawQuery("SELECT COALESCE(MAX(id), 0) FROM events WHERE kind = 'reading' AND received_at_utc < ?",
-                    arrayOf(cutoffIso)).use { it.moveToFirst(); it.getLong(0) }
-                val cursor = db.rawQuery("SELECT value FROM unified_state WHERE key = 'live_event_id'", null)
-                    .use { if (it.moveToFirst()) it.getString(0).toLongOrNull() ?: 0L else 0L }
-                val from = if (previous > 0) previous else firstLiveDay(db, zone) ?: cutoff
-                val missingDays = daysWithoutRollups(db, zone, from, cutoff)
-                val bad = verify(db, zone, from, cutoff, nowMs)
-                if (cursor >= newestOld && bad.isEmpty() && missingDays == 0) {
-                    db.beginTransaction()
-                    try {
-                        removed = db.delete("events", "kind = 'reading' AND received_at_utc < ?", arrayOf(cutoffIso))
-                        db.delete("unified_measurements", "origin = '$ORIGIN' AND measured_at_ms < ?", arrayOf(cutoff.toString()))
-                        setCutoff(db, cutoff)
-                        db.setTransactionSuccessful()
-                    } finally { db.endTransaction() }
-                }
-            }
+        if (retention.rawDays == 0) return LiveRetentionReport(0, 0, null)
+        val proposedCutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            .minusDays(retention.rawDays.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+        if (proposedCutoff <= previous) return LiveRetentionReport(0, 0, null)
+        val protectedWindows = protectedIntervals.count { (start, end) -> start < proposedCutoff && end > previous }
+        val cutoff = LiveRetentionProtection.safeCutoff(previous, proposedCutoff, zone, protectedIntervals)
+        if (cutoff <= previous) return LiveRetentionReport(0, protectedWindows, "activity-window")
+        UnifiedMeasurements(db).refresh()
+        update(db, zone, nowMs)
+        val cutoffKey = CirqaDatabase.timeKey(java.time.Instant.ofEpochMilli(cutoff))
+        // Every reading before the cutoff must already be projected (cursor beyond its id).
+        val newestOld = db.rawQuery("SELECT COALESCE(MAX(id), 0) FROM events WHERE kind = 'reading' AND dashboard_time < ?",
+            arrayOf(cutoffKey)).use { it.moveToFirst(); it.getLong(0) }
+        val cursor = db.rawQuery("SELECT value FROM unified_state WHERE key = 'live_event_id'", null)
+            .use { if (it.moveToFirst()) it.getString(0).toLongOrNull() ?: 0L else 0L }
+        val from = if (previous > 0) previous else firstLiveDay(db, zone) ?: cutoff
+        val missingDays = daysWithoutRollups(db, zone, from, cutoff)
+        val bad = verify(db, zone, from, cutoff, nowMs)
+        val representable = LiveRetentionProtection.allEventsRepresentableBefore(db, cutoff)
+        var blocker = when {
+            cursor < newestOld -> "projection-pending"
+            missingDays > 0 -> "missing-rollup"
+            bad.isNotEmpty() -> "rollup-verification"
+            !representable -> "unrepresentable-reading"
+            else -> null
         }
+        if (blocker == null) {
+            db.beginTransaction()
+            try {
+                removed = db.delete("events", "kind = 'reading' AND dashboard_time < ?", arrayOf(cutoffKey))
+                db.delete("unified_measurements", "origin = '$ORIGIN' AND measured_at_ms < ?", arrayOf(cutoff.toString()))
+                setCutoff(db, cutoff)
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+        if (blocker == null && cutoff < proposedCutoff) blocker = "activity-window"
         // Derived expiry is performed by policy-aware verified maintenance.
-        return removed
+        return LiveRetentionReport(removed, protectedWindows, blocker)
     }
 
     private fun firstLiveDay(db: SQLiteDatabase, zone: ZoneId): Long? =

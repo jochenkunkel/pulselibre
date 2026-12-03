@@ -1,9 +1,10 @@
 package de.pulselibre
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -28,11 +29,12 @@ class CirqaRfcommTransport {
     @Volatile private var timedOut = false
 
     @SuppressLint("MissingPermission")
-    fun accept(expectedAddress: String?): Result {
+    fun accept(context: Context, expectedAddress: String?): Result {
         if (!CirqaRfcommGate.RELEASED_FOR_DEVICE_TEST) return Result.GateBlocked
         if (expectedAddress.isNullOrBlank()) return Result.Failed("no-expected-address")
         timedOut = false
-        val adapter = BluetoothAdapter.getDefaultAdapter() ?: return Result.Failed("no-adapter")
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: return Result.Failed("no-adapter")
         if (!adapter.isEnabled) return Result.Failed("adapter-off")
         val server = try {
             adapter.listenUsingRfcommWithServiceRecord(

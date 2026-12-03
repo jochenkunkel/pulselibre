@@ -343,6 +343,7 @@
     <string name="hv_mode_cd">Darstellung %1$s</string>
     <string name="hv_density_title">%1$s · Zeitfenster</string>
     <string name="hv_failed">Der lokale Verlauf konnte nicht geladen werden.</string>
+    <string name="hv_retry">Erneut versuchen</string>
     <string name="hv_no_norm">Keine validierte Norm für Einzelmesswerte.</string>
     <string name="hv_basis_phone_legend">Zeitachse: Telefonzeit · Punkt: Median · Ring: Mittelwert (bei mehreren Werten) · Senkrechte Linie: Min–Max · Verbundene Linie: Mittelwert · Lücken: keine Messdaten</string>
     <string name="hv_basis_phone_info">Zeitstempel = Empfang auf dem Telefon.</string>
@@ -891,6 +892,9 @@
     <string name="dd_minutes">Minuten mit gültigem Empfang: %1$d von %2$d</string>
     <string name="dd_status">Datenstatus: %1$s</string>
     <string name="dd_chart_note">Diagramm: Minimum, Maximum und letzter Wert je Empfangsminute.</string>
+    <string name="dd_aggregate_count">Zusammengefasste Werte: %1$d</string>
+    <string name="dd_aggregate_note">Gespeicherte Aggregate umfassen diese Intervalllängen (Minuten): %1$s. Einzelmessungen, ungültige Kennzeichnungen und Duplikatzahlen sind nicht mehr verfügbar.</string>
+    <string name="dd_aggregate_period">Zusammengefasstes Intervall %1$s–%2$s · %3$d %4$s</string>
     <string name="dd_last_today">Letzter Empfang heute %1$s</string>
     <string name="dd_goal">Letztes Geräte-Schrittziel: %1$s</string>
     <string name="dd_scale">Skala · %1$s–%2$s %3$s</string>
@@ -1457,4 +1461,11 @@
     <string name="aggregation_859_status_last_success">Letzter fehlerfreier Lauf: %1$s</string>
     <string name="aggregation_859_status_last_error">Letzter Fehler: %1$s</string>
     <string name="aggregation_859_status_blockers">Bereinigungsgründe: %1$s</string>
+    <string name="aggregation_859_live_summary">Entfernte Live-Messereignisse: %1$d; geschützte Aktivitäts-/GPS-Zeiträume: %2$d; Status: %3$s.</string>
+    <string name="aggregation_859_live_no_blocker">kein Hindernis</string>
+    <string name="aggregation_859_live_activity_blocker">zum Schutz eines Aktivitäts-/GPS-Zeitraums begrenzt</string>
+    <string name="aggregation_859_live_projection_blocker">wartet auf die Live-Projektion</string>
+    <string name="aggregation_859_live_coverage_blocker">Tagesaggregate sind unvollständig</string>
+    <string name="aggregation_859_live_verification_blocker">Rollup-Prüfung fehlgeschlagen</string>
+    <string name="aggregation_859_live_payload_blocker">eine Messung ist nicht verlustsicher abbildbar</string>
 </resources>

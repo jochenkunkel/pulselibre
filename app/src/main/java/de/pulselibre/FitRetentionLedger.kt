@@ -97,7 +97,7 @@ internal object FitRetentionLedger {
             }
         }
         missingSources.forEach { (rowId, source) ->
-            db.execSQL("UPDATE $TABLE SET source_sha256=? WHERE rowid=?", arrayOf(source, rowId))
+            db.execSQL("UPDATE $TABLE SET source_sha256=? WHERE rowid=?", arrayOf<Any>(source, rowId))
         }
         check(!db.rawQuery("SELECT 1 FROM $TABLE WHERE source_sha256 IS NULL OR length(source_sha256) != 64 LIMIT 1", null)
             .use { it.moveToFirst() }) { "FIT retention ledger contains an invalid source identity" }

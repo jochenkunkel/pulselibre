@@ -85,4 +85,26 @@ class HistorySeriesTest {
         assertEquals(end, buckets.single().end)
         assertEquals(75.0, buckets.single().median, 0.0)
     }
+
+    @Test fun sqlGroupedHistoryRetainsExactBucketAndDensityStatistics() {
+        val start = end.minusSeconds(3600)
+        val resolution = HistoryResolution.FIFTEEN_MINUTES
+        val points = listOf(
+            HistoryPoint(start, 60), HistoryPoint(start.plusSeconds(30), 100),
+            HistoryPoint(start.plusSeconds(60), 80), HistoryPoint(start.plusSeconds(60), 80),
+            HistoryPoint(start.plusSeconds(900), 70), HistoryPoint(end, 75)
+        )
+        val compact = HistoryChartAggregation.build(listOf(
+            HistoryChartAggregation.CountRow("bpm", 0, 60, 1),
+            HistoryChartAggregation.CountRow("bpm", 0, 80, 2),
+            HistoryChartAggregation.CountRow("bpm", 0, 100, 1),
+            HistoryChartAggregation.CountRow("bpm", 1, 70, 1),
+            HistoryChartAggregation.CountRow("bpm", 3, 75, 1)
+        ), start, end, resolution).getValue("heart_rate")
+
+        assertEquals(aggregateHistoryPoints(points, start, end, resolution), compact.buckets)
+        val axis = AxisScale(50, 110)
+        assertEquals(aggregateHistoryDensity(points, start, end, resolution, axis, 10),
+            aggregateHistoryDensityFromCounts(compact.valuesBySlot, start, end, resolution, axis, 10))
+    }
 }

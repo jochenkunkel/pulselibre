@@ -1,13 +1,14 @@
 package de.pulselibre
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
+import android.os.Build
 import android.os.Looper
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
@@ -35,15 +36,16 @@ class CirqaRfcommRunner {
             return
         }
         stopped.set(false)
+        val appContext = context.applicationContext
         connected = false
         sdpSeen = ""
-        registerSdpReceiver(context, expectedAddress, result)
+        registerSdpReceiver(appContext, expectedAddress, result)
         Thread {
             var report = "RFCOMM: kein Ergebnis."
             val acceptCancel = Runnable { transport.timeout() }
             main.postDelayed(acceptCancel, CirqaRfcommSpec.ACCEPT_TIMEOUT_MS)
             try {
-                report = when (val connected = transport.accept(expectedAddress)) {
+                report = when (val connected = transport.accept(appContext, expectedAddress)) {
                     CirqaRfcommTransport.Result.GateBlocked -> "RFCOMM: Gate gesperrt."
                     is CirqaRfcommTransport.Result.Failed ->
                         "RFCOMM: Verbindung abgelehnt (${connected.reason})."
@@ -62,7 +64,7 @@ class CirqaRfcommRunner {
                 val sdpSuffix = if (sdpSeen.isEmpty()) "" else " sdp=[${sdpSeen.take(160)}]"
                 val finalReport = report + sdpSuffix
                 main.post {
-                    sdpReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+                    sdpReceiver?.let { runCatching { appContext.unregisterReceiver(it) } }
                     sdpReceiver = null
                     result(finalReport)
                 }
@@ -70,16 +72,28 @@ class CirqaRfcommRunner {
         }.apply { isDaemon = true; name = "cirqa-rfcomm" }.start()
         // Give the acceptor thread time to register the SPP server socket, then
         // ask the paired device (read-only SDP) to initiate the RFCOMM link.
-        main.postDelayed({ requestSdp(expectedAddress, result) }, 1_000L)
+        main.postDelayed({ requestSdp(appContext, expectedAddress, result) }, 1_000L)
     }
 
     private fun registerSdpReceiver(context: Context, address: String, progress: (String) -> Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
-                val device: BluetoothDevice? = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                }
                 if (device?.address?.equals(address, ignoreCase = true) != true) return
-                val uuids = intent.getParcelableArrayExtra(BluetoothDevice.EXTRA_UUID)
-                    ?.mapNotNull { (it as? ParcelUuid)?.uuid?.toString() } ?: emptyList()
+                val uuidValues = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayExtra(BluetoothDevice.EXTRA_UUID, ParcelUuid::class.java)
+                        ?.map { it.uuid.toString() }
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayExtra(BluetoothDevice.EXTRA_UUID)
+                        ?.mapNotNull { (it as? ParcelUuid)?.uuid?.toString() }
+                }
+                val uuids = uuidValues.orEmpty()
                 sdpSeen = uuids.joinToString(",")
                 val offersSpp = uuids.any {
                     it.equals(CirqaRfcommSpec.SERVICE_UUID.toString(), ignoreCase = true)
@@ -97,10 +111,11 @@ class CirqaRfcommRunner {
     }
 
     @SuppressLint("MissingPermission")
-    private fun requestSdp(address: String, progress: (String) -> Unit) {
+    private fun requestSdp(context: Context, address: String, progress: (String) -> Unit) {
         if (stopped.get() || connected) return
         try {
-            val device = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(address)
+            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            val device = adapter?.getRemoteDevice(address)
             if (device == null) {
                 main.post { progress("RFCOMM: kein Bluetooth-Adapter für SDP.") }
                 return

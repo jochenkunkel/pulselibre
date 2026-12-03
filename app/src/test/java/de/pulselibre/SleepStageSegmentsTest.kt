@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-/** #762: stage reports become bounded intervals; nothing is invented. */
+/** Sleep stage reports are state transitions; the last report has no inferred end. */
 class SleepStageSegmentsTest {
     private val berlin = ZoneId.of("Europe/Berlin")
     private fun at(y: Int, m: Int, d: Int, h: Int, min: Int = 0) = ZonedDateTime.of(y, m, d, h, min, 0, 0, berlin).toInstant().toEpochMilli()
@@ -35,10 +35,16 @@ class SleepStageSegmentsTest {
         assertEquals(listOf(Segment(0, 60_000, LIGHT)), s)   // DEEP has no end: not drawn
     }
 
-    @Test fun unknownStagesAndLongSilencesStayGaps() {
+    @Test fun unknownStagesStayGapsButLongReportedStagesArePreserved() {
         val h = 3_600_000L
         val s = SleepStages.segments(listOf(Event(0, LIGHT), Event(h, 0), Event(2 * h, 9), Event(3 * h, DEEP), Event(6 * h, REM), Event(7 * h, AWAKE)))
-        assertEquals(listOf(Segment(0, h, LIGHT), Segment(6 * h, 7 * h, REM)), s)
+        assertEquals(listOf(Segment(0, h, LIGHT), Segment(3 * h, 6 * h, DEEP), Segment(6 * h, 7 * h, REM)), s)
+    }
+
+    @Test fun twoHoursEightMinutesOfDeepSleepIsNotDiscarded() {
+        val start = at(2026, 12, 3, 2, 12)
+        val end = at(2026, 12, 3, 4, 20)
+        assertEquals(listOf(Segment(start, end, DEEP)), SleepStages.segments(listOf(Event(start, DEEP), Event(end, LIGHT))))
     }
 
     @Test fun duplicateTimestampsKeepTheLaterReportAndEqualNeighboursMerge() {
@@ -64,7 +70,7 @@ class SleepStageSegmentsTest {
     @Test fun dstNightKeepsTrueDurations() {
         // 25.10.2026 02:00-03:00 occurs twice in Berlin; intervals use instants, so the night is 1 h longer
         val start = at(2026, 10, 25, 0); val end = at(2026, 10, 25, 4)
-        val s = SleepStages.segments(listOf(Event(start, LIGHT), Event(end, AWAKE)), maxSegmentMs = 6 * 3_600_000L)
+        val s = SleepStages.segments(listOf(Event(start, LIGHT), Event(end, AWAKE)))
         assertEquals(5 * 3_600_000L, s.single().endMs - s.single().startMs)
     }
 

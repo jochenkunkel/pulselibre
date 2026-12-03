@@ -24,8 +24,12 @@ import de.pulselibre.ui.device.CirqaConnectionCardTextBuilder
 import de.pulselibre.ui.device.DeviceGroupBuilder
 import de.pulselibre.ui.device.DeviceScanRowBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
+import de.pulselibre.ui.main.BandActivityControlsView
+import de.pulselibre.ui.main.DailyHistoryFreshnessViewController
+import de.pulselibre.ui.main.UnknownFieldsRefreshController
 import de.pulselibre.ui.main.HistoryDownloadHeaderController
 import de.pulselibre.ui.main.MainConnectionModePolicy
+import de.pulselibre.ui.main.MainConnectionModeController
 import de.pulselibre.ui.main.MainActionButtonBuilder
 import de.pulselibre.ui.main.MainScreenViewFactory
 import de.pulselibre.ui.main.MainHeaderScaffoldBuilder
@@ -37,6 +41,7 @@ import de.pulselibre.ui.main.MainNavigationView
 import de.pulselibre.ui.main.MainTabContentBuilder
 import de.pulselibre.ui.main.MainTabController
 import de.pulselibre.ui.main.MainHeaderWearStateController
+import de.pulselibre.ui.main.MainHeaderStatusViewController
 import de.pulselibre.ui.main.HistorySyncStatusViewBuilder
 import de.pulselibre.ui.settings.PersonalSettings
 import de.pulselibre.positiontracking.PositionTrackFollowAction
@@ -55,6 +60,51 @@ class MainActivity : AppCompatActivity() {
     }
     /** One long-lived helper for the 1-second change poll instead of opening/closing the database every second (#114). */
     private val pollDatabase by lazy { CirqaDatabase(applicationContext) }
+    private val mainConnectionModeController by lazy(LazyThreadSafetyMode.NONE) {
+        MainConnectionModeController(
+            chooseAction = { appVisible ->
+                if (!::adapter.isInitialized || destroyed) {
+                    MainConnectionModePolicy.Action.NONE
+                } else {
+                    val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+                    MainConnectionModePolicy.action(
+                        appVisible = appVisible,
+                        overviewSelected = selectedMainTab == 0,
+                        backgroundDetectionEnabled = BackgroundActivityDetection.isEnabled(this),
+                        resumeAfterSync = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false),
+                        recordingRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false),
+                        stopRequested = prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false),
+                        activityWatchRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false),
+                        visibleRealtimeRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false),
+                    )
+                }
+            },
+            canConnect = {
+                ActivityCompat.checkSelfPermission(this, permissions().last()) == PackageManager.PERMISSION_GRANTED &&
+                    adapter.isEnabled
+            },
+            isServiceAlive = { AutoStartRecording.isServiceAlive(this) },
+            stopService = {
+                try {
+                    startService(Intent(this, CirqaContinuousRecordingService::class.java)
+                        .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+                } catch (_: Exception) { }
+            },
+            startService = { action, foreground ->
+                try {
+                    val serviceAction = when (action) {
+                        MainConnectionModePolicy.Action.VISIBLE_REALTIME -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
+                        MainConnectionModePolicy.Action.ACTIVITY_WATCH -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
+                        MainConnectionModePolicy.Action.NONE, MainConnectionModePolicy.Action.STOP -> return@MainConnectionModeController
+                    }
+                    val intent = Intent(this, CirqaContinuousRecordingService::class.java).setAction(serviceAction)
+                    if (foreground) androidx.core.content.ContextCompat.startForegroundService(this, intent) else startService(intent)
+                } catch (_: Exception) {
+                    // Permission and Bluetooth remain user-controlled; a later resume retries.
+                }
+            },
+        )
+    }
     private var dashboardRefresh: (() -> Unit)? = null
     private var connectionIndicatorRefresh: (() -> Unit)? = null
     private var cirqaLink = CirqaLinkStatus.Result(CirqaLinkStatus.Kind.UNAVAILABLE, false, "")
@@ -66,7 +116,7 @@ class MainActivity : AppCompatActivity() {
     private var activitiesRefresh: (() -> Unit)? = null
     private var logoRef: PulseLogoView? = null
     private var lastBandActivityRunning = false
-    private var statusButtonRef: WearableStatusControl? = null
+    private var headerStatusController: MainHeaderStatusViewController? = null
     /** #801: scrolls the device tab to the band-activity controls (end and save behind a confirmation). */
     private var showActivityControls: (() -> Unit)? = null
     private val historyDownloadHeaderController = HistoryDownloadHeaderController()
@@ -183,11 +233,16 @@ class MainActivity : AppCompatActivity() {
                             Thread.currentThread().isInterrupted
                         }
                         // #810 L3: old live readings only with a configured retention (default: keep everything)
-                        val liveThinned = LiveRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
-                            System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
+                        val liveMaintenanceNow = System.currentTimeMillis()
+                        val liveZone = java.time.ZoneId.systemDefault()
+                        val liveReport = LiveRollups.thinWithReport(database.writableDatabase, liveZone,
+                            liveMaintenanceNow, RollupRetentionSettings.retention(applicationContext),
+                            AggregationMaintenance.protectedLiveActivityIntervals(applicationContext,
+                                database.writableDatabase, liveZone, liveMaintenanceNow))
+                        AggregationMaintenanceDiagnostics.recordLiveRetention(applicationContext, liveReport)
                         ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext), live = true)
-                        if (liveThinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                        if (liveReport.deletedEvents > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "Live-rollups", e) }
                     // #810 (owner 30.11.): connection diagnostics only for the configured time (default 7 days)
                     try {
@@ -243,46 +298,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyConnectionMode(appVisible: Boolean) {
-        if (!::adapter.isInitialized || destroyed) return
-        val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
-        val action = MainConnectionModePolicy.action(
-            appVisible = appVisible,
-            overviewSelected = selectedMainTab == 0,
-            backgroundDetectionEnabled = BackgroundActivityDetection.isEnabled(this),
-            resumeAfterSync = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false),
-            recordingRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false),
-            stopRequested = prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false),
-            activityWatchRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false),
-            visibleRealtimeRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false),
-        )
-        if (action == MainConnectionModePolicy.Action.NONE) return
-        if (action == MainConnectionModePolicy.Action.STOP) {
-            if (AutoStartRecording.isServiceAlive(this)) {
-                try {
-                    startService(Intent(this, CirqaContinuousRecordingService::class.java)
-                        .setAction(CirqaContinuousRecordingService.ACTION_STOP))
-                }
-                catch (_: Exception) { }
-            }
-            return
-        }
-        if (ActivityCompat.checkSelfPermission(this, permissions().last()) != PackageManager.PERMISSION_GRANTED ||
-            !adapter.isEnabled) return
-        try {
-            val serviceAction = when (action) {
-                MainConnectionModePolicy.Action.VISIBLE_REALTIME -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
-                MainConnectionModePolicy.Action.ACTIVITY_WATCH -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
-                MainConnectionModePolicy.Action.NONE, MainConnectionModePolicy.Action.STOP -> return
-            }
-            val serviceIntent = Intent(this, CirqaContinuousRecordingService::class.java).setAction(serviceAction)
-            if (AutoStartRecording.isServiceAlive(this)) {
-                startService(serviceIntent)
-            } else if (appVisible) {
-                androidx.core.content.ContextCompat.startForegroundService(this, serviceIntent)
-            }
-        } catch (_: Exception) {
-            // Permission and Bluetooth remain user-controlled; a later resume retries.
-        }
+        mainConnectionModeController.apply(appVisible)
     }
 
     private lateinit var adapter: BluetoothAdapter
@@ -315,7 +331,7 @@ class MainActivity : AppCompatActivity() {
      */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        statusButtonRef?.compact = newConfig.screenWidthDp < 420
+        headerStatusController?.setCompact(newConfig.screenWidthDp < 420)
         if ((newConfig.screenWidthDp < 340) != builtNarrow) recreate()
     }
 
@@ -382,9 +398,10 @@ class MainActivity : AppCompatActivity() {
         logoRef = logo
         // #649: one combined control with three touch areas: band/connection, band battery, settings.
         var wearInputs: WearableStatusReader.Inputs? = null
-        val statusButton = WearableStatusControl(this).apply {
-            compact = resources.configuration.screenWidthDp < 420
-            settingsZone.setOnClickListener {
+        val statusController = MainHeaderStatusViewController(
+            context = this,
+            resolveWearState = ::headerWearState,
+            onSettingsRequested = {
                 PersonalSettings.show(
                     context = this@MainActivity,
                     onSaved = {
@@ -397,25 +414,9 @@ class MainActivity : AppCompatActivity() {
                     onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
                 )
             }
-            statusZone.setOnClickListener {
-                val now = System.currentTimeMillis()
-                val state = headerWearState(cirqaLink.online, wearInputs, now)
-                DialogProbe.track(androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle(R.string.wear_status_title)
-                    .setMessage(WearableStatus.statusDetails(Strings.of(this@MainActivity), cirqaLink, state))
-                    .setPositiveButton(R.string.action_close, null)
-                    .create()).show()
-            }
-            batteryZone.setOnClickListener {
-                val reading = wearInputs?.battery
-                val shown = WearableStatus.battery(cirqaLink.online, reading, System.currentTimeMillis())
-                DialogProbe.track(androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle(R.string.wear_battery_title)
-                    .setMessage(WearableStatus.batteryDetails(Strings.of(this@MainActivity), reading, shown))
-                    .setPositiveButton(R.string.action_close, null)
-                    .create()).show()
-            }
-        }
+        ).apply { setCompact(resources.configuration.screenWidthDp < 420) }
+        headerStatusController = statusController
+        val statusButton = statusController.view
         var wearInputsAt = 0L
         var wearInputsLoading = false
         fun refreshAvatarConnectionBorder() {
@@ -460,13 +461,8 @@ class MainActivity : AppCompatActivity() {
                 }.start()
             }
             val inputs = wearInputs
-            val state = headerWearState(link.online, inputs, now)
-            val battery = WearableStatus.battery(link.online, inputs?.battery, now)
-            val strings = Strings.of(this)
-            statusButton.show(state, battery, WearableStatus.statusZoneDescription(strings, link, state),
-                WearableStatus.batteryZoneDescription(strings, battery), getString(R.string.wear_zone_settings_cd))
+            statusController.render(link, inputs, now)
         }
-        statusButtonRef = statusButton
         connectionIndicatorRefresh = {
             refreshAvatarConnectionBorder()
             // Band status can change independently of this screen (button, band, reconnect, or recorder).
@@ -478,7 +474,7 @@ class MainActivity : AppCompatActivity() {
                 handler.postDelayed({ if (!destroyed) maybeStartAutomaticHistoricalSync() }, AFTER_ACTIVITY_DOWNLOAD_MS)
             }
             lastBandActivityRunning = running
-            statusButtonRef?.drawing?.activityRunning = running
+            statusController.view.drawing.activityRunning = running
             logoRef?.let { l ->
                 if (l.activityRunning != running) {
                     l.activityRunning = running
@@ -604,7 +600,6 @@ class MainActivity : AppCompatActivity() {
         ).build().forEach { tabContent.addOverview(it, DesignTokens.GROUP_GAP_DP) }
         val cirqaHistory = HistoryOverviewView(this) { range, offset -> CirqaHistoryReader(this).read(range, offset = offset) }
         historyRefresh = { cirqaHistory.refresh() }
-        cirqaHistory.refresh()
         tabContent.addHistory(cirqaHistory)
         // #227: main tab "Analysen" with the five module groups; hosts the single trend block.
         lateinit var analysenView: AnalysenView
@@ -651,18 +646,14 @@ class MainActivity : AppCompatActivity() {
         deviceOverviewRef = deviceOverview
         // #204 phase B: discreet hint for not-yet-decoded FIT fields (only when the stored inventory has entries).
         val unknownFieldsView = UnknownFieldsView(this) // #812: shown inside "Historische Gerätedaten" (added below)
-        fun refreshUnknownFields() {
-            Thread {
-                val summary = try {
-                    CirqaDatabase(applicationContext).use { UnknownFieldsSummary.summarize(Strings.of(this), it.storedFitUnmappedFields()) }
-                } catch (_: Exception) { UnknownFieldsSummary.summarize(Strings.of(this), emptyList()) }
-                runOnUiThread {
-                    if (destroyed) return@runOnUiThread
-                    unknownFieldsView.show(summary)
-                    (unknownFieldsView.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = if (summary.isEmpty) 0 else dp(8)
-                }
-            }.start()
-        }
+        val unknownFieldsController = UnknownFieldsRefreshController(
+            context = this,
+            view = unknownFieldsView,
+            dp = ::dp,
+            isDestroyed = { destroyed },
+            dispatchToMain = { action -> runOnUiThread(action) },
+        )
+        val refreshUnknownFields = unknownFieldsController::refresh
         unknownFieldsView.onStatusChanged = { refreshUnknownFields() }
         deviceGroups.beginGroup("history", getString(R.string.main_hist_heading), true)
         deviceGroups.add(mainScreenViews.text(
@@ -720,91 +711,91 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }, 4)
         deviceGroups.add(syncProgress, 4)
-        // #637: how current is the band's daily history (stress/SpO2/breathing), independent of the last report.
-        val dailyFreshness = mainScreenViews.text(getString(R.string.daily_fresh_none), 13f, muted).apply {
-            setPadding(0, dp(8), 0, dp(8)) // the group tile provides the side padding
-        }
-        deviceGroups.add(dailyFreshness, 4)
-        refreshDailyFreshness = {
-            Thread {
-                val latest = DailyHistoryFreshness.latest(applicationContext)
-                runOnUiThread {
-                    if (!destroyed) dailyFreshness.text = DailyHistoryFreshness.text(Strings.of(this), latest,
-                        System.currentTimeMillis(), java.time.ZoneId.systemDefault(), resources.configuration.locales[0])
-                }
-            }.start()
-        }
+        // #637: freshness of daily history is independent of the last download report.
+        val dailyFreshnessController = DailyHistoryFreshnessViewController(
+            context = this,
+            palette = palette,
+            mutedColor = muted,
+            dp = ::dp,
+            isDestroyed = { destroyed },
+            dispatchToMain = { action -> runOnUiThread(action) },
+        )
+        deviceGroups.add(dailyFreshnessController.view, 4)
+        refreshDailyFreshness = dailyFreshnessController::refresh
         refreshDailyFreshness?.invoke()
         deviceGroups.add(historicalSyncStatus, 4)
-        // Activity state from the last download; ending and saving requires confirmation.
-        val bandActivityText = mainScreenViews.text(getString(R.string.band_activity_running), 14f, ink, true).apply {
-            setPadding(0, dp(12), 0, dp(4)) // the group tile provides the side padding
-            tag = "band_activity_state"
-        }
-        val endActivityButton = actionButton(getString(R.string.band_activity_end_button), true, PlIcon.HISTORY) {
-            if (!ActivityEndButtonPolicy.isEnabled(
-                    activityRunning = BandActivityStore.isActiveNow(this@MainActivity),
-                    endInProgress = endingBandActivity,
-                    manualSync = manualHistoricalSyncActive,
-                    automaticSync = automaticHistoricalSyncActive
-                )) return@actionButton
-            if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive) || manualHistoricalSyncActive) {
-                historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
-                return@actionButton
-            }
-            if (!ensureSyncPermissions()) return@actionButton
-            if (scanning) stopScan()
-            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle(R.string.band_activity_end_title)
-                .setMessage(R.string.band_activity_end_message)
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.band_activity_end_ok) { _, _ ->
-                    // The band can stop independently while the confirmation dialog is open.
-                    if (!BandActivityStore.isActiveNow(this@MainActivity) || endingBandActivity ||
-                        manualHistoricalSyncActive || automaticHistoricalSyncActive) {
-                        refreshBandActivity?.invoke()
-                        return@setPositiveButton
-                    }
-                    // #791 (owner 29.11.): with the live recording running, end over its channel – no pause, no
-                    // download, the UI follows the band's live states; the activity file comes with the next download.
-                    if (AutoStartRecording.isServiceAlive(this@MainActivity) &&
-                        RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))) {
-                        try {
-                            startService(Intent(this@MainActivity, CirqaContinuousRecordingService::class.java)
-                                .setAction(CirqaContinuousRecordingService.ACTION_END_ACTIVITY))
-                            endingBandActivity = true
+        val bandActivityControls = BandActivityControlsView(
+            context = this,
+            palette = palette,
+            mutedColor = muted,
+            dp = ::dp,
+            onEndRequested = endAction@{
+                if (!ActivityEndButtonPolicy.isEnabled(
+                        activityRunning = BandActivityStore.isActiveNow(this@MainActivity),
+                        endInProgress = endingBandActivity,
+                        manualSync = manualHistoricalSyncActive,
+                        automaticSync = automaticHistoricalSyncActive
+                    )) return@endAction
+                if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive) || manualHistoricalSyncActive) {
+                    historicalSyncStatus.text = getString(R.string.main_auto_sync_running)
+                    return@endAction
+                }
+                if (!ensureSyncPermissions()) return@endAction
+                if (scanning) stopScan()
+                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.band_activity_end_title)
+                    .setMessage(R.string.band_activity_end_message)
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .setPositiveButton(R.string.band_activity_end_ok) { _, _ ->
+                        // The band can stop independently while the confirmation dialog is open.
+                        if (!BandActivityStore.isActiveNow(this@MainActivity) || endingBandActivity ||
+                            manualHistoricalSyncActive || automaticHistoricalSyncActive) {
                             refreshBandActivity?.invoke()
-                            historicalSyncStatus.text = getString(R.string.band_activity_ending_live)
                             return@setPositiveButton
-                        } catch (_: Exception) { /* fall back to the download path below */ }
-                    }
-                    if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) return@setPositiveButton
-                    manualHistoricalSyncActive = true
-                    endingBandActivity = true
-                    refreshBandActivity?.invoke()
-                    historicalSyncStatus.text = getString(R.string.band_activity_ending)
-                    syncProgress.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
-                    val prefs = getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE)
-                    prefs.edit().putLong("last_attempt", System.currentTimeMillis()).commit()
-                    deviceMetadataProbe?.close()
-                    deviceMetadataProbe = null
-                    runHistoricalDownload(progress = { progress -> if (!destroyed) syncProgress.show(progress) }, endActivity = true) { message ->
-                        runOnUiThread {
-                            manualHistoricalSyncActive = false
-                            // Keep the live-command guard through retries after the end command was sent.
-                            if (!message.contains("activityEnd=requested")) endingBandActivity = false
-                            recordHistoricalSyncResult(prefs, message)
-                            if (!destroyed) {
+                        }
+                        // #791 (owner 29.11.): with the live recording running, end over its channel – no pause, no
+                        // download, the UI follows the band's live states; the activity file comes with the next download.
+                        if (AutoStartRecording.isServiceAlive(this@MainActivity) &&
+                            RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))) {
+                            try {
+                                startService(Intent(this@MainActivity, CirqaContinuousRecordingService::class.java)
+                                    .setAction(CirqaContinuousRecordingService.ACTION_END_ACTIVITY))
+                                endingBandActivity = true
                                 refreshBandActivity?.invoke()
-                                historicalSyncStatus.text = SyncReportSummary.display(Strings.of(this@MainActivity), SyncReportStore.forStorage(message))
-                                syncProgress.show(HistorySyncProgress.fromReport(message))
-                                historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
+                                historicalSyncStatus.text = getString(R.string.band_activity_ending_live)
+                                return@setPositiveButton
+                            } catch (_: Exception) { /* fall back to the download path below */ }
+                        }
+                        if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) return@setPositiveButton
+                        manualHistoricalSyncActive = true
+                        endingBandActivity = true
+                        refreshBandActivity?.invoke()
+                        historicalSyncStatus.text = getString(R.string.band_activity_ending)
+                        syncProgress.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
+                        val prefs = getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE)
+                        prefs.edit().putLong("last_attempt", System.currentTimeMillis()).commit()
+                        deviceMetadataProbe?.close()
+                        deviceMetadataProbe = null
+                        runHistoricalDownload(progress = { progress -> if (!destroyed) syncProgress.show(progress) }, endActivity = true) { message ->
+                            runOnUiThread {
+                                manualHistoricalSyncActive = false
+                                // Keep the live-command guard through retries after the end command was sent.
+                                if (!message.contains("activityEnd=requested")) endingBandActivity = false
+                                recordHistoricalSyncResult(prefs, message)
+                                if (!destroyed) {
+                                    refreshBandActivity?.invoke()
+                                    historicalSyncStatus.text = SyncReportSummary.display(Strings.of(this@MainActivity), SyncReportStore.forStorage(message))
+                                    syncProgress.show(HistorySyncProgress.fromReport(message))
+                                    historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
+                                }
                             }
                         }
                     }
-                }
-                .show()
-        }
+                    .show()
+            },
+        )
+        val bandActivityText = bandActivityControls.activityStatus
+        val endActivityButton = bandActivityControls.endAction
         deviceGroups.add(bandActivityText, 4)
         showActivityControls = {
             root.findViewWithTag<android.view.View>("device_group_body_history")?.let { body ->
@@ -820,19 +811,12 @@ class MainActivity : AppCompatActivity() {
         refreshBandActivity = {
             val active = BandActivityStore.isActiveNow(this)
             if (!active) endingBandActivity = false
-            bandActivityText.visibility = if (active) android.view.View.VISIBLE else android.view.View.GONE
-            // Unknown, absent, or stale state is conservatively disabled; keep the action visible for clarity.
-            endActivityButton.visibility = android.view.View.VISIBLE
-            val enabled = ActivityEndButtonPolicy.isEnabled(
+            bandActivityControls.render(
                 activityRunning = active,
                 endInProgress = endingBandActivity,
                 manualSync = manualHistoricalSyncActive,
-                automaticSync = automaticHistoricalSyncActive
+                automaticSync = automaticHistoricalSyncActive,
             )
-            endActivityButton.isEnabled = enabled
-            endActivityButton.alpha = if (enabled) 1f else 0.48f
-            endActivityButton.setTextColor(if (enabled) Color.WHITE else muted)
-            endActivityButton.background = mainScreenViews.rounded(if (enabled) palette.primary else palette.card, 14)
         }
         refreshBandActivity?.invoke()
         cirqaCard = mainScreenViews.text("CIRQA Smart Band", 15f, ink, true).apply {
@@ -1584,6 +1568,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { pollDatabase.close() }
         dashboardRefresh = null
         connectionIndicatorRefresh = null
+        headerStatusController = null
         destroyed = true
         headerDownloadStatus?.show(HistorySyncProgress.IDLE)
         headerDownloadStatus = null

@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.Future
 
 /** Local-only summaries of stored observations; no missing windows are filled or connected. */
 class HistoryOverviewView(
@@ -53,18 +54,38 @@ class HistoryOverviewView(
     }
 
     private var generation = 0
+    private var currentLoad: Future<*>? = null
+    private var activeLoadRange: HistoryRange? = null
+    private var activeLoadOffset: Int? = null
+    private var requestInFlight = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var attached = true
 
     /** Loads off the UI thread; only the newest request may render (#79). */
     fun refresh() {
-        val token = ++generation
         val range = selectedRange
         val offset = selectedOffset
-        worker.execute {
+        if (requestInFlight) {
+            if (activeLoadRange == range && activeLoadOffset == offset) {
+                // Live polling must not keep cancelling an expensive range query before it can finish.
+                return
+            }
+            currentLoad?.cancel(true)
+        }
+        val token = ++generation
+        activeLoadRange = range
+        activeLoadOffset = offset
+        requestInFlight = true
+        showLoading()
+        currentLoad = worker.submit {
             val snapshot = try { load(range, offset) } catch (_: Exception) { null }
+            if (Thread.currentThread().isInterrupted) return@submit
             mainHandler.post {
-                if (token != generation || !attached) return@post
+                if (token != generation) return@post
+                requestInFlight = false
+                activeLoadRange = null
+                activeLoadOffset = null
+                if (!attached) return@post
                 if (snapshot == null) showFailure() else render(snapshot)
             }
         }
@@ -137,13 +158,34 @@ class HistoryOverviewView(
     }
 
     private fun showLoading() {
-        // Keep the previous charts visible; only mark the selection and the pending state immediately.
+        // Keep the previous charts visible; update the pending range immediately.
         for (i in 0 until childCount) {
             val v = getChildAt(i)
-            if (v is TextView && v.tag == "history_loading") return
+            if (v is TextView && v.tag == "history_loading") {
+                v.text = context.getString(R.string.hv_loading, DomainText.tr(context, selectedRange.label))
+                return
+            }
         }
         addView(label(context.getString(R.string.hv_loading, DomainText.tr(context, selectedRange.label)), 12f, palette.muted).apply { tag = "history_loading" },
             0, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+    }
+
+    private fun updateRangeSelection() {
+        for (i in 0 until childCount) {
+            val row = getChildAt(i) as? LinearLayout ?: continue
+            if (row.tag != "history_range_row") continue
+            for (j in 0 until row.childCount) {
+                val button = row.getChildAt(j) as? TextView ?: continue
+                val range = HistoryRange.entries.firstOrNull { button.tag == "history_range_${it.name}" } ?: continue
+                val selected = range == selectedRange
+                button.isSelected = selected
+                button.setTextColor(if (selected) palette.card else palette.accent)
+                button.contentDescription = DomainText.tr(context, range.label).let {
+                    if (selected) context.getString(R.string.hv_range_selected_cd, it) else it
+                }
+                (button.background as? GradientDrawable)?.setColor(if (selected) palette.primary else palette.tinted)
+            }
+        }
     }
 
     private fun render(snapshot: HistorySnapshot) {
@@ -156,6 +198,7 @@ class HistoryOverviewView(
         val rangeRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
+            tag = "history_range_row"
         }
         HistoryRange.entries.forEach { range ->
             val selected = range == selectedRange
@@ -166,6 +209,7 @@ class HistoryOverviewView(
                 isClickable = true
                 isFocusable = true
                 isSelected = selected
+                tag = "history_range_${range.name}"
                 contentDescription = DomainText.tr(context, range.label).let { if (selected) context.getString(R.string.hv_range_selected_cd, it) else it }
                 background = GradientDrawable().apply {
                     setColor(if (selected) palette.primary else palette.tinted)
@@ -175,6 +219,7 @@ class HistoryOverviewView(
                     if (selectedRange != range) {
                         selectedRange = range
                         selectedOffset = 0 // a new range starts at the newest window
+                        updateRangeSelection()
                         showLoading()
                         refresh()
                     }
@@ -199,8 +244,9 @@ class HistoryOverviewView(
             if (e.key == ALL_DATA_KEY) { allDataCard(snapshot); return@forEach }
             val spec = HistoryMetricCatalog.SPECS.firstOrNull { it.key == e.key } ?: return@forEach
             val points = seriesFor(spec, snapshot)
-            if (points.isEmpty() && !spec.alwaysShown) return@forEach
-            addView(specCard(spec, points, snapshot, resolution), LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            val chartSeries = snapshot.chartSeries?.get(spec.key)
+            if ((chartSeries?.count ?: points.size) == 0 && !spec.alwaysShown) return@forEach
+            addView(specCard(spec, points, chartSeries, snapshot, resolution), LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         }
         if (entries.none { it.visible }) addView(label(context.getString(R.string.hv_all_hidden), 13f, palette.muted), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         addView(label(context.getString(R.string.hv_customize), 13f, palette.accent, true).apply {
@@ -360,6 +406,8 @@ class HistoryOverviewView(
         title: String,
         unit: String,
         points: List<HistoryPoint>,
+        pointCount: Int,
+        chartSeries: HistoryChartSeries?,
         snapshot: HistorySnapshot,
         hardMaximum: Int,
         accent: Int,
@@ -371,7 +419,7 @@ class HistoryOverviewView(
         /** #764: fold toggle shown in the heading; null = not collapsible. */
         onCollapse: (() -> Unit)? = null
     ): LinearLayout {
-        val buckets = aggregateHistoryPoints(points, snapshot.start, snapshot.end, resolution)
+        val buckets = chartSeries?.buckets ?: aggregateHistoryPoints(points, snapshot.start, snapshot.end, resolution)
         // Fit the vertical range to the observed data (e.g. SpO₂ 89–100 % no longer squeezed into the top of 0–100).
         val scale = if (buckets.isEmpty()) AxisScale(0, hardMaximum)
             else AxisScale.forData(buckets.minOf { it.minimum }, buckets.maxOf { it.maximum }, 0, hardMaximum,
@@ -405,12 +453,13 @@ class HistoryOverviewView(
         }
         heading.addView(infoButton, LayoutParams(dp(48), dp(48)))
         card.addView(heading)
-        card.addView(label(context.getString(R.string.hv_card_summary, points.size, buckets.size, DomainText.tr(context, resolution.label), scale.minimum.toString(), scale.maximum.toString(), unit),
+        card.addView(label(context.getString(R.string.hv_card_summary, pointCount, buckets.size, DomainText.tr(context, resolution.label), scale.minimum.toString(), scale.maximum.toString(), unit),
             12f, palette.muted), LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        if (points.isNotEmpty()) sourceNote?.let { note ->
+        val hasPoints = pointCount > 0
+        if (hasPoints) sourceNote?.let { note ->
             card.addView(label(note, 12f, palette.ink).apply { tag = "history_source_note" }, LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
-        if (points.isEmpty()) {
+        if (!hasPoints) {
             card.addView(label(DomainText.tr(context, basis.emptyText), 14f, palette.muted),
                 LayoutParams(-1, -2).apply { topMargin = dp(18); bottomMargin = dp(18) })
             emptyNote?.let { note ->
@@ -424,7 +473,7 @@ class HistoryOverviewView(
                 LayoutParams(-1, -2).apply { topMargin = dp(8) })
         } else {
             // #219: switch between the existing points view and the density ("Verteilung") view.
-            val scatter = HistoryScatterChartView(context, buckets, points.size, snapshot.start, snapshot.end,
+            val scatter = HistoryScatterChartView(context, buckets, pointCount, snapshot.start, snapshot.end,
                 scale, accent, snapshot.range, resolution)
             val scatterLegend = label(
                 DomainText.tr(context, basis.legend), 11f, palette.muted
@@ -457,18 +506,22 @@ class HistoryOverviewView(
                 styleMode(pointsMode, false); styleMode(densityMode, !safe); styleMode(safeMode, safe)
                 if (densityView == null) {
                     val binWidth = (scale.span / 20).coerceAtLeast(1)
-                    val density = aggregateHistoryDensity(points, snapshot.start, snapshot.end, resolution, scale, binWidth)
+                    val density = chartSeries?.let {
+                        aggregateHistoryDensityFromCounts(it.valuesBySlot, snapshot.start, snapshot.end, resolution, scale, binWidth)
+                    } ?: aggregateHistoryDensity(points, snapshot.start, snapshot.end, resolution, scale, binWidth)
                     densityView = HistoryDensityChartView(context, density, scale, zone) { index ->
                         val column = density.columns[index]
                         androidx.appcompat.app.AlertDialog.Builder(context).setTitle(context.getString(R.string.hv_density_title, DomainText.tr(context, title)))
-                            .setMessage(HistoryDensityDetail.describe(Strings.of(context), column, points, unit, zone, index == density.columns.lastIndex, context.resources.configuration.locales[0]))
+                            .setMessage(if (chartSeries == null) HistoryDensityDetail.describe(Strings.of(context), column, points, unit, zone,
+                                index == density.columns.lastIndex, context.resources.configuration.locales[0])
+                                else HistoryDensityDetail.describe(Strings.of(context), column, unit, zone, context.resources.configuration.locales[0]))
                             .setPositiveButton(context.getString(R.string.action_close), null).show()
                     }
                     chartHost.addView(densityView, android.widget.FrameLayout.LayoutParams(-1, dp(210)))
                 }
-                densityView?.colorSafe = safe
+                densityView.colorSafe = safe
                 densityLegend.text = HistoryDensityDetail.legend(Strings.of(context), safe)
-                scatter.visibility = View.GONE; densityView?.visibility = View.VISIBLE
+                scatter.visibility = View.GONE; densityView.visibility = View.VISIBLE
                 scatterLegend.visibility = View.GONE; densityLegend.visibility = View.VISIBLE
             }
             densityMode.setOnClickListener { showDensity(false) }
@@ -496,28 +549,32 @@ class HistoryOverviewView(
         }
 
     /** A chart card or, folded, only its heading; folding never re-reads data and builds the chart only when shown. */
-    private fun specCard(spec: HistoryMetricCatalog.Spec, points: List<HistoryPoint>, snapshot: HistorySnapshot,
+    private fun specCard(spec: HistoryMetricCatalog.Spec, points: List<HistoryPoint>, chartSeries: HistoryChartSeries?, snapshot: HistorySnapshot,
                          resolution: HistoryResolution): View {
+        val count = chartSeries?.count ?: points.size
         lateinit var current: View
         val toggle = {
             val now = !isExpanded(spec)
             try { chartPrefs.edit().putBoolean("expanded_${spec.key}", now).apply() } catch (_: Exception) {}
             val index = indexOfChild(current)
             val params = current.layoutParams
-            current = specCard(spec, points, snapshot, resolution)
+            current = specCard(spec, points, chartSeries, snapshot, resolution)
             if (index >= 0) { removeViewAt(index); addView(current, index, params) }
             current.findViewWithTag<View>("history_fold_${spec.title}")?.let { it.post { it.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED) } }
             Unit
         }
         current = if (isExpanded(spec)) {
-            val bandOnly = snapshot.unified == null && spec.key == "heart_rate" && snapshot.heartRate.isEmpty() &&
+            val bandOnly = if (chartSeries != null) {
+                spec.key == "heart_rate" && (snapshot.liveHeartRateCount ?: 0) == 0 &&
+                    ((snapshot.fitHeartRateCount ?: 0) > 0 || snapshot.fitReadFailed)
+            } else snapshot.unified == null && spec.key == "heart_rate" && snapshot.heartRate.isEmpty() &&
                 (snapshot.fitAvailable || snapshot.fitHeartRate.isNotEmpty() || snapshot.fitReadFailed)
-            metricCard(spec.title, spec.unit, points, snapshot, spec.hardMaximum, accentFor(spec), resolution,
+            metricCard(spec.title, spec.unit, points, count, chartSeries, snapshot, spec.hardMaximum, accentFor(spec), resolution,
                 if (bandOnly) TimeBasis.DEVICE_MEASURED else TimeBasis.COMBINED,
-                if (spec.key == "heart_rate") fitEmptyNote(snapshot) else null,
+                if (spec.key == "heart_rate" && (chartSeries == null || (snapshot.fitHeartRateCount ?: 0) == 0)) fitEmptyNote(snapshot) else null,
                 if (spec.key == "heart_rate" && snapshot.fitKinds.isNotEmpty()) FitKindText.note(Strings.of(context), snapshot.fitKinds, snapshot.fitDuplicates) else null,
                 toggle)
-        } else collapsedCard(spec, points.size, toggle)
+        } else collapsedCard(spec, count, toggle)
         return current
     }
 
@@ -555,7 +612,16 @@ class HistoryOverviewView(
 
     private fun showFailure() {
         removeAllViews()
-        addView(label(context.getString(R.string.hv_failed), 14f, palette.muted))
+        addView(label(context.getString(R.string.hv_failed), 14f, palette.muted),
+            LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        addView(label(context.getString(R.string.hv_retry), 14f, palette.accent, true).apply {
+            tag = "history_retry"
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { refresh() }
+        }, LayoutParams(-1, -2))
     }
 
     private fun showMetricInfo(title: String, unit: String, basis: TimeBasis = TimeBasis.PHONE_RECEIVED) {

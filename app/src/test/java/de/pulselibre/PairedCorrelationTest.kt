@@ -30,7 +30,10 @@ class PairedCorrelationTest {
         val y = days(120) { x[start.plusDays(it.toLong())]!! * 0.8 + rnd.nextGaussian() * 0.3 }
         val r = PairedCorrelation.analyze(x, y, 0)
         assertEquals(Verdict.EXPLORATORY_ASSOCIATION, r.verdict)
-        assertTrue(r.rho!! > 0.8); assertTrue(r.ciLow!! > 0.6 && r.ciLow!! < r.rho!!)
+        val rho = requireNotNull(r.rho)
+        val ciLow = requireNotNull(r.ciLow)
+        assertTrue(rho > 0.8)
+        assertTrue(ciLow > 0.6 && ciLow < rho)
     }
     @Test fun lagOneFindsNextDayRelationAndLagZeroDoesNot() {
         val rnd = Random(11)

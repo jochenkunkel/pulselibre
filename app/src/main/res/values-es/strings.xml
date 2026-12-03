@@ -343,6 +343,7 @@
     <string name="hv_mode_cd">Vista %1$s</string>
     <string name="hv_density_title">%1$s · ventana de tiempo</string>
     <string name="hv_failed">No se pudo cargar el historial local.</string>
+    <string name="hv_retry">Intentar de nuevo</string>
     <string name="hv_no_norm">No hay una norma validada para mediciones individuales.</string>
     <string name="hv_basis_phone_legend">Eje de tiempo: hora del teléfono · punto: mediana · anillo: media (con varios valores) · línea vertical: mín–máx · línea continua: media · huecos: sin datos</string>
     <string name="hv_basis_phone_info">Marca de tiempo = recepción en el teléfono.</string>
@@ -891,6 +892,9 @@
     <string name="dd_minutes">Minutos con recepción válida: %1$d de %2$d</string>
     <string name="dd_status">Estado de los datos: %1$s</string>
     <string name="dd_chart_note">Gráfico: mínimo, máximo y último valor por minuto de recepción.</string>
+    <string name="dd_aggregate_count">Valores resumidos: %1$d</string>
+    <string name="dd_aggregate_note">Los agregados guardados cubren estos intervalos (minutos): %1$s. Las lecturas individuales, las marcas de valores no válidos y el recuento de duplicados ya no están disponibles.</string>
+    <string name="dd_aggregate_period">Intervalo agregado %1$s–%2$s · %3$d %4$s</string>
     <string name="dd_last_today">Última recepción hoy %1$s</string>
     <string name="dd_goal">Último objetivo de pasos del dispositivo: %1$s</string>
     <string name="dd_scale">Escala · %1$s–%2$s %3$s</string>
@@ -1468,4 +1472,11 @@
     <string name="aggregation_859_status_last_success">Última ejecución sin errores: %1$s</string>
     <string name="aggregation_859_status_last_error">Último error: %1$s</string>
     <string name="aggregation_859_status_blockers">Motivos que impidieron la retención: %1$s</string>
+    <string name="aggregation_859_live_summary">Eventos de medición en directo eliminados: %1$d; intervalos de actividad/GPS protegidos: %2$d; estado: %3$s.</string>
+    <string name="aggregation_859_live_no_blocker">sin bloqueo</string>
+    <string name="aggregation_859_live_activity_blocker">limitado para proteger un intervalo de actividad/GPS</string>
+    <string name="aggregation_859_live_projection_blocker">esperando la proyección de datos en directo</string>
+    <string name="aggregation_859_live_coverage_blocker">cobertura incompleta de agregados diarios</string>
+    <string name="aggregation_859_live_verification_blocker">falló la verificación de agregados</string>
+    <string name="aggregation_859_live_payload_blocker">una lectura no se puede representar con seguridad</string>
 </resources>

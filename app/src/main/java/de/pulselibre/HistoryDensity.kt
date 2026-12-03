@@ -29,7 +29,9 @@ data class HistoryDensityColumn(
     val end: Instant,
     val sampleCount: Int,
     val excludedOutsideAxis: Int,
-    val bins: List<HistoryDensityBin>
+    val bins: List<HistoryDensityBin>,
+    /** Exact rounded values and counts for this slot; also supports detail text without retaining raw timestamps. */
+    val values: List<HistoryValueCount> = emptyList()
 )
 
 data class HistoryDensity(
@@ -72,11 +74,13 @@ fun aggregateHistoryDensity(
 
     val counts = Array(slotCount) { IntArray(binCount) }
     val excluded = IntArray(slotCount)
+    val values = Array(slotCount) { java.util.TreeMap<Int, Int>() }
     points.forEach { point ->
         if (point.receivedAt < start || point.receivedAt > end) return@forEach
         val offsetMillis = Duration.between(start, point.receivedAt).toMillis()
         val slotIndex = if (point.receivedAt == end) slotCount - 1
         else (offsetMillis / slotMillis).toInt().coerceIn(0, slotCount - 1)
+        values[slotIndex][point.value] = (values[slotIndex][point.value] ?: 0) + 1
         if (point.value < axis.minimum || point.value > axis.maximum) {
             excluded[slotIndex]++
         } else {
@@ -122,7 +126,63 @@ fun aggregateHistoryDensity(
                 intensity = if (reference == 0.0) 0.0 else (probability / reference).coerceIn(0.0, 1.0)
             )
         }
-        HistoryDensityColumn(columnStart, columnEnd, samples, excluded[slot], bins)
+        HistoryDensityColumn(columnStart, columnEnd, samples, excluded[slot], bins,
+            values[slot].map { HistoryValueCount(it.key, it.value) })
+    }
+    return HistoryDensity(columns, reference)
+}
+
+/** Builds the same density model from SQL-grouped value frequencies, with memory bounded by time slots × value range. */
+fun aggregateHistoryDensityFromCounts(
+    valuesBySlot: List<List<HistoryValueCount>>,
+    start: Instant,
+    end: Instant,
+    resolution: HistoryResolution,
+    axis: AxisScale,
+    valueBinWidth: Int
+): HistoryDensity {
+    require(end > start) { "History range must be positive" }
+    require(resolution.duration.toMillis() > 0L && axis.maximum > axis.minimum && valueBinWidth > 0)
+    val spanMillis = Duration.between(start, end).toMillis()
+    val slotMillis = resolution.duration.toMillis()
+    val slotCountLong = (spanMillis + slotMillis - 1L) / slotMillis
+    require(slotCountLong in 1L..MAX_TIME_SLOTS.toLong()) { "Too many history time slots" }
+    val slotCount = slotCountLong.toInt()
+    require(valuesBySlot.size == slotCount) { "History histogram does not match the selected time window" }
+    val valueSpan = axis.maximum.toLong() - axis.minimum.toLong()
+    val binCountLong = (valueSpan + valueBinWidth - 1L) / valueBinWidth
+    require(binCountLong in 1L..MAX_VALUE_BINS.toLong()) { "Too many history value bins" }
+    val binCount = binCountLong.toInt()
+    val counts = Array(slotCount) { IntArray(binCount) }
+    val excluded = IntArray(slotCount)
+    for (slot in 0 until slotCount) for (value in valuesBySlot[slot]) {
+        if (value.value < axis.minimum || value.value > axis.maximum) excluded[slot] += value.count
+        else {
+            val index = if (value.value == axis.maximum) binCount - 1
+                else ((value.value.toLong() - axis.minimum.toLong()) / valueBinWidth).toInt().coerceIn(0, binCount - 1)
+            counts[slot][index] += value.count
+        }
+    }
+    val sampleCounts = IntArray(slotCount) { counts[it].sum() }
+    val probabilities = buildList {
+        for (slot in 0 until slotCount) for (count in counts[slot]) {
+            if (count > 0 && sampleCounts[slot] > 0) add(count.toDouble() / sampleCounts[slot])
+        }
+    }.sorted()
+    val reference = if (probabilities.isEmpty()) 0.0 else probabilities[(kotlin.math.ceil(probabilities.size * 0.95).toInt() - 1).coerceAtLeast(0)]
+    val columns = List(slotCount) { slot ->
+        val columnStart = start.plusMillis(slot.toLong() * slotMillis)
+        val columnEnd = minOf(end, columnStart.plusMillis(slotMillis))
+        val samples = sampleCounts[slot]
+        val bins = List(binCount) { bin ->
+            val lower = axis.minimum.toLong() + bin.toLong() * valueBinWidth
+            val upper = minOf(axis.maximum.toLong(), lower + valueBinWidth)
+            val count = counts[slot][bin]
+            val probability = if (samples == 0) 0.0 else count.toDouble() / samples
+            HistoryDensityBin(lower.toInt(), upper.toInt(), bin == binCount - 1, count, probability,
+                if (reference == 0.0) 0.0 else (probability / reference).coerceIn(0.0, 1.0))
+        }
+        HistoryDensityColumn(columnStart, columnEnd, samples, excluded[slot], bins, valuesBySlot[slot])
     }
     return HistoryDensity(columns, reference)
 }
