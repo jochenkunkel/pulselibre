@@ -584,7 +584,7 @@
     <string name="ex_backup_cancelled">Sauvegarde annulée.</string>
     <string name="ex_backup_running">Création de la sauvegarde …</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_backup_done">Sauvegarde enregistrée : %1$d événements, %2$d mesures historiques, %3$d sources FIT historiques/%4$d lignes de provenance ; %5$d mesures canoniques, %6$d sources FIT canoniques/%7$d lignes de provenance et %8$d lignes de métadonnées FIT, %9$d lignes de métadonnées XML brutes dérivées. Les contenus originaux archivés disponibles sont inclus et peuvent contenir des identifiants sensibles.</string>
+    <string name="ex_backup_done">Sauvegarde enregistrée : %1$d événements, %2$d mesures historiques, %3$d sources FIT historiques/%4$d lignes de provenance ; %5$d mesures canoniques, %6$d sources FIT canoniques/%7$d lignes de provenance et %8$d lignes de métadonnées FIT, %9$d lignes de métadonnées XML brutes. Modèle sportif : %10$d octets. Avatar : %11$d octets (0 signifie aucun avatar enregistré). Les originaux inclus peuvent contenir des identifiants sensibles.</string>
     <string name="ex_backup_failed_removed">Échec de la sauvegarde. Le fichier cible vide a été supprimé.</string>
     <string name="ex_backup_reason">Cause : %1$s</string>
     <string name="ex_settings_backup_unsupported">Un réglage ne peut pas être sauvegardé en toute sécurité. Vérifiez les réglages enregistrés et réessayez.</string>
@@ -660,7 +660,10 @@
     <string name="ex_progress_restore">Restauration des données (peut prendre une minute) …</string>
     <string name="ex_progress_settings">Restauration des paramètres …</string>
     <string name="ex_progress_keep_open">Ne fermez pas l’application pendant ce temps.</string>
-    <string name="ex_restore_settings_replaced">La sauvegarde contient aussi vos paramètres personnels (%1$d valeurs : profil, thème, langue, etc.). Vous pouvez restaurer uniquement les paramètres ou les paramètres avec les données de santé.</string>
+    <string name="ex_restore_settings_replaced">La sauvegarde contient aussi vos paramètres personnels (%1$d valeurs : profil, thème, langue, etc.). %2$s Vous pouvez restaurer uniquement les paramètres ou les paramètres avec les données de santé.</string>
+    <string name="ex_restore_model_replace">Le modèle d’apprentissage sportif enregistré (%1$d octets) remplacera le modèle actuel.</string>
+    <string name="ex_restore_model_clear">Cette sauvegarde ne contient aucun modèle sportif appris ; la restauration des paramètres effacera le modèle actuel.</string>
+    <string name="ex_restore_model_kept">Cette ancienne sauvegarde ne contient pas d’entrée de modèle sportif ; la restauration des paramètres conservera le modèle actuel.</string>
     <string name="ex_restore_settings_kept">Cette ancienne sauvegarde ne contient aucun paramètre ; vos paramètres actuels sont conservés.</string>
     <string name="ex_restore_all">Paramètres et données de santé</string>
     <string name="ex_restore_settings_only">Paramètres uniquement</string>
@@ -1479,4 +1482,7 @@
     <string name="aggregation_859_live_coverage_blocker">couverture des agrégats journaliers incomplète</string>
     <string name="aggregation_859_live_verification_blocker">échec de vérification des agrégats</string>
     <string name="aggregation_859_live_payload_blocker">une mesure ne peut pas être représentée sans perte</string>
+    <string name="ex_restore_avatar_replace">L’avatar enregistré (%1$d octets) remplacera l’avatar actuel.</string>
+    <string name="ex_restore_avatar_clear">Cette sauvegarde ne contient aucun avatar ; la restauration supprimera l’avatar actuel.</string>
+    <string name="ex_restore_avatar_kept">Cette ancienne sauvegarde ne contient pas d’avatar ; l’avatar actuel sera conservé.</string>
 </resources>

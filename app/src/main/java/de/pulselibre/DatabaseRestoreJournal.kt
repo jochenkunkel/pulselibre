@@ -11,6 +11,20 @@ internal object DatabaseRestoreJournal {
     private const val MARKER_NAME = ".restore-pending"
     private const val MARKER_CONTENT = "de.pulselibre.restore-pending.v1\n"
 
+    /** Restores the optional avatar from the verified rollback state. */
+    fun restoreAvatarBeforeImage(context: Context, bytes: ByteArray?) {
+        val avatar = File(context.filesDir, "profile_avatar.webp")
+        if (bytes == null) {
+            check(!avatar.exists() || avatar.delete()) { "Profilbild-Rücksicherung konnte nicht entfernt werden" }
+        } else {
+            val temporary = File(context.filesDir, "profile_avatar.rollback.tmp")
+            try {
+                FileOutputStream(temporary).use { it.write(bytes); it.fd.sync() }
+                check(temporary.renameTo(avatar)) { "Profilbild-Rücksicherung fehlgeschlagen" }
+            } finally { temporary.delete() }
+        }
+    }
+
     /** Writes and validates the complete before-image, then atomically publishes the pending marker. */
     fun begin(context: Context): File {
         val directory = context.filesDir
@@ -45,6 +59,10 @@ internal object DatabaseRestoreJournal {
             temporary.delete()
         }
     }
+
+    /** Captures the current optional avatar for immediate rollback; the durable backup is in the restore archive. */
+    fun captureAvatarBeforeImage(context: Context): ByteArray? =
+        File(context.filesDir, "profile_avatar.webp").takeIf { it.isFile }?.readBytes()
 
     /** Returns the verified marker's snapshot, or null when no interrupted restore is pending. */
     fun pendingSnapshot(context: Context): File? {

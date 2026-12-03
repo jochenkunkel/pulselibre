@@ -31,6 +31,7 @@ object SportRecognizer {
     private const val PREFS = "sport_recognition"
     private const val KEY_ENABLED = "learning_enabled"
     private const val MODEL_FILE = "sport_model_v5.bin"
+    private const val MODEL_MAX_BYTES = 4 * 1024 * 1024
     private const val WINDOW_S = 30.0
     private var learner: SportRecognition.Learner? = null
     private val io = Any()
@@ -39,6 +40,64 @@ object SportRecognizer {
     fun setEnabled(c: Context, on: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, on).apply()
 
     private fun file(c: Context) = File(c.applicationContext.noBackupFilesDir, MODEL_FILE)
+
+    /** Export the authoritative cached model, or strictly validate and copy the on-disk model. */
+    internal fun exportModelBytes(c: Context): ByteArray? = synchronized(io) {
+        val source = file(c)
+        val current = learner
+        // A model that was loaded as empty after an earlier parse failure must not silently become an "empty" backup.
+        // Validate the persisted file even when the process cache exists; explicit training may have repaired it since.
+        val persisted = if (source.isFile) {
+            require(source.length() in 1..MODEL_MAX_BYTES.toLong()) { "Sportmodell fehlt oder ist zu groß" }
+            source.readBytes().also(::validateModelBytes)
+        } else null
+        if (current == null) {
+            if (persisted == null) return@synchronized null
+            // Normalize supported older on-disk model versions to the current wire version in the backup.
+            val loaded = SportRecognition.Learner().also { SportRecognition.load(source.toPath(), it) }
+            encodeCurrentModel(c, loaded)
+        } else {
+            encodeCurrentModel(c, current)
+        }
+    }
+
+    private fun encodeCurrentModel(c: Context, model: SportRecognition.Learner): ByteArray {
+        val temp = File.createTempFile("sport-backup-", ".bin", c.cacheDir)
+        try {
+            SportRecognition.save(temp.toPath(), model)
+            require(temp.length() in 1..MODEL_MAX_BYTES.toLong()) { "Sportmodell überschreitet das Backup-Limit" }
+            return temp.readBytes()
+        } finally { temp.delete() }
+    }
+
+    /** Parse/validate without mutating the process learner or installed model. */
+    internal fun validateModelBytes(bytes: ByteArray) {
+        require(bytes.isNotEmpty() && bytes.size <= MODEL_MAX_BYTES) { "Ungültige Sportmodellgröße" }
+        val temp = java.nio.file.Files.createTempFile("pulselibre-sport-model-", ".bin")
+        try {
+            java.nio.file.Files.write(temp, bytes)
+            SportRecognition.load(temp, SportRecognition.Learner())
+        } finally { java.nio.file.Files.deleteIfExists(temp) }
+    }
+
+    /** Replace or clear model state only after the new model has been fully validated and staged. */
+    internal fun restoreModelBytes(c: Context, bytes: ByteArray?) = synchronized(io) {
+        val destination = file(c)
+        if (bytes == null) {
+            check(!destination.exists() || destination.delete()) { "Sportmodell konnte nicht entfernt werden" }
+            learner = null
+            return@synchronized
+        }
+        validateModelBytes(bytes)
+        val temp = java.nio.file.Files.createTempFile(destination.parentFile!!.toPath(), "sport-restore-", ".bin")
+        try {
+            java.nio.file.Files.write(temp, bytes)
+            val restored = SportRecognition.Learner().also { SportRecognition.load(temp, it) }
+            java.nio.file.Files.move(temp, destination.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            learner = restored
+        } finally { java.nio.file.Files.deleteIfExists(temp) }
+    }
 
     @WorkerThread
     private fun model(c: Context): SportRecognition.Learner = synchronized(io) {

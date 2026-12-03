@@ -406,7 +406,7 @@ class DatabaseBackupTest {
 
             val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(bytes.toByteArray()))
             try {
-                assertEquals(18, plan.version)
+                assertEquals(BACKUP_VERSION, plan.version)
                 assertEquals(3L, plan.canonicalReadings)
                 assertEquals(1L, plan.canonicalDeviceMetadata)
                 assertEquals(1L, plan.rawDeviceMetadata)
@@ -918,6 +918,75 @@ class DatabaseBackupTest {
         }
     }
 
+    @Test fun avatarSurvivesVersion20BackupRestoreAndEmptyMarkerRemovesIt() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "backup-avatar-roundtrip-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            val bitmap = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+                .apply { eraseColor(android.graphics.Color.MAGENTA) }
+            assertTrue(de.pulselibre.avatar.AvatarStore.save(context, bitmap))
+            bitmap.recycle()
+            val original = File(context.filesDir, "profile_avatar.webp").readBytes()
+
+            val archive = ByteArrayOutputStream()
+            val report = DatabaseBackup.write(context, archive)
+            assertEquals(original.size.toLong(), report.avatarBytes)
+
+            assertTrue(de.pulselibre.avatar.AvatarStore.remove(context))
+            val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive.toByteArray()))
+            plan.use {
+                assertTrue(it.containsAvatar)
+                assertEquals(original.size.toLong(), it.avatarBytes)
+                DatabaseBackup.restore(context, it, includeData = false, includeSettings = true)
+            }
+            assertArrayEquals(original, File(context.filesDir, "profile_avatar.webp").readBytes())
+
+            val replacement = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+                .apply { eraseColor(android.graphics.Color.YELLOW) }
+            assertTrue(de.pulselibre.avatar.AvatarStore.save(context, replacement))
+            replacement.recycle()
+            val current = File(context.filesDir, "profile_avatar.webp").readBytes()
+            val rollbackPlan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive.toByteArray()))
+            rollbackPlan.use {
+                try {
+                    DatabaseBackup.restoreWithInjectedFailure(context, it, DatabaseBackup.RestorePhase.SETTINGS,
+                        includeData = false)
+                    fail("injected avatar restore failure must roll back")
+                } catch (_: IllegalStateException) { }
+            }
+            assertArrayEquals(current, File(context.filesDir, "profile_avatar.webp").readBytes())
+
+            assertTrue(de.pulselibre.avatar.AvatarStore.remove(context))
+            val empty = ByteArrayOutputStream()
+            DatabaseBackup.write(context, empty)
+            val emptyPlan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(empty.toByteArray()))
+            emptyPlan.use { DatabaseBackup.restore(context, it, includeData = false, includeSettings = true) }
+            assertFalse(File(context.filesDir, "profile_avatar.webp").exists())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun version19BackupHasNoAvatarAndLeavesCurrentAvatarUntouched() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "backup-avatar-v19-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            val bitmap = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+                .apply { eraseColor(android.graphics.Color.CYAN) }
+            assertTrue(de.pulselibre.avatar.AvatarStore.save(context, bitmap))
+            bitmap.recycle()
+            val original = File(context.filesDir, "profile_avatar.webp").readBytes()
+            val currentArchive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val archive = downgradeV20ArchiveToV19(currentArchive)
+            val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive))
+            plan.use {
+                assertFalse(it.containsAvatar)
+                DatabaseBackup.restore(context, it, includeData = false, includeSettings = true)
+            }
+            assertArrayEquals(original, File(context.filesDir, "profile_avatar.webp").readBytes())
+        } finally { root.deleteRecursively() }
+    }
+
     /** Empty archive of a given legacy version; v7 deliberately has no live metadata entry. */
     private fun emptyVersionedBackup(version: Int): ByteArray {
         val dataEntries = mutableListOf(
@@ -936,6 +1005,16 @@ class DatabaseBackupTest {
         )
         if (version >= 9) dataEntries += "downloaded_file_archive.jsonl"
         if (version >= 10) dataEntries += "canonical_fit_generation_fields.jsonl"
+        if (version >= 11) dataEntries += listOf(
+            "import_runs.jsonl", "import_errors.jsonl", "observation_status_events.jsonl"
+        )
+        if (version >= 12) dataEntries += "app_settings.jsonl"
+        if (version >= 13) dataEntries += "position_tracks.jsonl"
+        if (version >= 14) dataEntries += "observation_rollups.jsonl"
+        if (version >= 19) dataEntries += "sport_model.jsonl"
+        if (version >= 20) {
+            dataEntries += AvatarBackup.ENTRY
+        }
         val emptySha = MessageDigest.getInstance("SHA-256").digest(byteArrayOf())
             .joinToString("") { "%02x".format(it.toInt() and 255) }
         val entries = JSONObject()
@@ -955,6 +1034,30 @@ class DatabaseBackupTest {
                     zip.putNextEntry(ZipEntry(name))
                     if (name == "manifest.json") zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
+                }
+            }
+        }.toByteArray()
+    }
+
+    private fun downgradeV20ArchiveToV19(archive: ByteArray): ByteArray {
+        val entries = linkedMapOf<String, ByteArray>()
+        java.util.zip.ZipInputStream(ByteArrayInputStream(archive)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entries[entry.name] = zip.readBytes()
+                zip.closeEntry()
+            }
+        }
+        val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
+        val metadata = manifest.getJSONObject("entries")
+        metadata.remove(AvatarBackup.ENTRY)
+        manifest.put("version", 19).put("entries", metadata)
+        entries.remove(AvatarBackup.ENTRY)
+        entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
+        return ByteArrayOutputStream().also { output ->
+            ZipOutputStream(output).use { zip ->
+                entries.forEach { (name, bytes) ->
+                    zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
                 }
             }
         }.toByteArray()

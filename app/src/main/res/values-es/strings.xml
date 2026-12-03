@@ -584,7 +584,7 @@
     <string name="ex_backup_cancelled">Copia de seguridad cancelada.</string>
     <string name="ex_backup_running">Creando la copia de seguridad …</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_backup_done">Copia de seguridad guardada: %1$d eventos, %2$d mediciones históricas, %3$d fuentes FIT históricas/%4$d filas de procedencia; %5$d mediciones canónicas, %6$d fuentes FIT canónicas/%7$d filas de procedencia y %8$d filas de metadatos FIT, %9$d filas de metadatos XML sin procesar derivadas. Se incluyen los contenidos originales archivados disponibles, que pueden contener identificadores sensibles.</string>
+    <string name="ex_backup_done">Copia guardada: %1$d eventos, %2$d lecturas históricas, %3$d fuentes FIT históricas/%4$d filas de procedencia; %5$d lecturas canónicas, %6$d fuentes FIT canónicas/%7$d filas de procedencia y %8$d filas de metadatos FIT, %9$d filas de metadatos XML sin procesar. Modelo deportivo: %10$d bytes. Avatar: %11$d bytes (0 significa que no hay avatar guardado). Los originales incluidos pueden contener identificadores sensibles.</string>
     <string name="ex_backup_failed_removed">La copia de seguridad falló. Se eliminó el archivo de destino vacío.</string>
     <string name="ex_backup_reason">Causa: %1$s</string>
     <string name="ex_settings_backup_unsupported">Un ajuste no se puede guardar de forma segura. Revisa los ajustes guardados e inténtalo de nuevo.</string>
@@ -660,7 +660,10 @@
     <string name="ex_progress_restore">Restaurando los datos (puede tardar un minuto) …</string>
     <string name="ex_progress_settings">Restaurando los ajustes …</string>
     <string name="ex_progress_keep_open">No cierres la app mientras tanto.</string>
-    <string name="ex_restore_settings_replaced">La copia también contiene tus ajustes personales (%1$d valores: perfil, tema, idioma y más). Puedes restaurar solo los ajustes o los ajustes junto con los datos de salud.</string>
+    <string name="ex_restore_settings_replaced">La copia también contiene tus ajustes personales (%1$d valores: perfil, tema, idioma y más). %2$s Puedes restaurar solo los ajustes o los ajustes junto con los datos de salud.</string>
+    <string name="ex_restore_model_replace">El modelo de aprendizaje deportivo guardado (%1$d bytes) reemplazará el modelo actual.</string>
+    <string name="ex_restore_model_clear">Esta copia no contiene un modelo deportivo aprendido; al restaurar la configuración se borrará el modelo actual.</string>
+    <string name="ex_restore_model_kept">Esta copia antigua no incluye una entrada de modelo deportivo; al restaurar la configuración se conservará el modelo actual.</string>
     <string name="ex_restore_settings_kept">Esta copia antigua no contiene ajustes; se conservan tus ajustes actuales.</string>
     <string name="ex_restore_all">Ajustes y datos de salud</string>
     <string name="ex_restore_settings_only">Solo ajustes</string>
@@ -1479,4 +1482,7 @@
     <string name="aggregation_859_live_coverage_blocker">cobertura incompleta de agregados diarios</string>
     <string name="aggregation_859_live_verification_blocker">falló la verificación de agregados</string>
     <string name="aggregation_859_live_payload_blocker">una lectura no se puede representar con seguridad</string>
+    <string name="ex_restore_avatar_replace">El avatar guardado (%1$d bytes) reemplazará el actual.</string>
+    <string name="ex_restore_avatar_clear">Esta copia no contiene avatar; al restaurar la configuración se quitará el actual.</string>
+    <string name="ex_restore_avatar_kept">Esta copia antigua no contiene avatar; se conservará el actual.</string>
 </resources>
