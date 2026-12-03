@@ -85,7 +85,7 @@ class ExportActivity : AppCompatActivity() {
                     val report = output.use { DatabaseBackup.write(this, it, progressSink()) }
                     runOnUiThread {
                         hideProgress()
-                        databaseFeedback.text = getString(R.string.ex_backup_done, report.events, report.legacyReadings, report.fitSources, report.fitProvenance, report.canonicalReadings, report.canonicalFitSources, report.canonicalFitProvenance, report.canonicalDeviceMetadata, report.rawDeviceMetadata)
+                        databaseFeedback.text = getString(R.string.ex_backup_done, report.events, report.legacyReadings, report.fitSources, report.fitProvenance, report.canonicalReadings, report.canonicalFitSources, report.canonicalFitProvenance, report.canonicalDeviceMetadata, report.rawDeviceMetadata, report.sportModelBytes, report.avatarBytes)
                     }
                 } catch (e: Exception) {
                     // The picker already created the target file: never leave a 0-byte "backup" behind.
@@ -518,7 +518,16 @@ class ExportActivity : AppCompatActivity() {
             .setMessage(
                 getString(R.string.ex_restore_msg, plan.createdAt, plan.events, plan.legacyReadings, plan.syncCursors, plan.fitSources, plan.fitProvenance,
                     plan.canonicalReadings, plan.canonicalFitSources, plan.canonicalFitProvenance, plan.canonicalDeviceMetadata, plan.rawDeviceMetadata,
-                    if (plan.containsSettings) getString(R.string.ex_restore_settings_replaced, plan.appSettings)
+                    if (plan.containsSettings || plan.containsAvatar) getString(R.string.ex_restore_settings_replaced, plan.appSettings,
+                        when {
+                            !plan.containsSportModel -> getString(R.string.ex_restore_model_kept)
+                            plan.sportModelBytes == 0L -> getString(R.string.ex_restore_model_clear)
+                            else -> getString(R.string.ex_restore_model_replace, plan.sportModelBytes)
+                        }) + " " + when {
+                            !plan.containsAvatar -> getString(R.string.ex_restore_avatar_kept)
+                            plan.avatarBytes == 0L -> getString(R.string.ex_restore_avatar_clear)
+                            else -> getString(R.string.ex_restore_avatar_replace, plan.avatarBytes)
+                        }
                     else getString(R.string.ex_restore_settings_kept)) + "\n\n" + getString(R.string.ex_restore_originals_note)
             )
             .setNegativeButton(getString(R.string.action_cancel)) { _, _ ->
@@ -526,9 +535,13 @@ class ExportActivity : AppCompatActivity() {
                 databaseFeedback.text = getString(R.string.ex_restore_cancelled)
             }
             // owner 29.11.2026: a third dialog button fell below the screen edge (long message) – the choice is a list now
-            .setPositiveButton(getString(if (plan.containsSettings) R.string.ex_restore_choose else R.string.ex_replace)) { _, _ ->
-                if (!plan.containsSettings) {
+            .setPositiveButton(getString(if (plan.containsSettings || plan.containsAvatar) R.string.ex_restore_choose else R.string.ex_replace)) { _, _ ->
+                if (!plan.containsSettings && !plan.containsAvatar) {
                     stopRecorderThen(onCancel = { plan.close() }) { stopped, token -> runRestore(plan, includeData = true, restartRecorder = stopped, quiescenceToken = token) }
+                    return@setPositiveButton
+                }
+                if (!plan.containsSettings) {
+                    runRestore(plan, includeData = false, includeSettings = true)
                     return@setPositiveButton
                 }
                 AlertDialog.Builder(this@ExportActivity)
@@ -580,7 +593,7 @@ class ExportActivity : AppCompatActivity() {
                         "Hintergrundschreiber haben Schreibvorgänge nicht rechtzeitig beendet"
                     }
                 }
-                val settingsRestored = plan.containsSettings && includeSettings
+                val settingsRestored = (plan.containsSettings || plan.containsAvatar) && includeSettings
                 DatabaseBackup.restore(this, plan, progressSink(), includeData, includeSettings)
                 runOnUiThread {
                     hideProgress()

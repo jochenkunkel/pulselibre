@@ -22,7 +22,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
-internal const val BACKUP_VERSION = 18 // FIT compaction certificates, sleep retention cutoff, and deleted activity FIT sources
+internal const val BACKUP_VERSION = 20 // settings, versioned Sport Intelligence model, and private avatar
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
  * lines; real data (all FIT field generations, original files) passed it, every backup failed and left a 0-byte file.
@@ -58,6 +58,7 @@ private const val LIVE_DEVICE_METADATA_ENTRY = "live_device_metadata.jsonl"
 private const val IMPORT_RUNS_ENTRY = "import_runs.jsonl"
 private const val IMPORT_ERRORS_ENTRY = "import_errors.jsonl"
 private const val OBSERVATION_STATUS_EVENTS_ENTRY = "observation_status_events.jsonl"
+private const val SPORT_MODEL_ENTRY = "sport_model.jsonl"
 private const val MANIFEST_ENTRY = "manifest.json"
 private val BACKUP_V1_ENTRIES = setOf(EVENTS_ENTRY, READINGS_ENTRY, CURSORS_ENTRY)
 private val BACKUP_V2_ENTRIES =
@@ -90,6 +91,8 @@ private val BACKUP_V12_ENTRIES = BACKUP_V11_ENTRIES + AppSettingsBackup.ENTRY
 private val BACKUP_V13_ENTRIES = BACKUP_V12_ENTRIES + de.pulselibre.positiontracking.PositionTrackBackup.ENTRY
 /** v14: rollups and thinning state (#810 step 4) – the only record of thinned days. */
 private val BACKUP_V14_ENTRIES = BACKUP_V13_ENTRIES + RollupBackup.ENTRY
+private val BACKUP_V19_ENTRIES = BACKUP_V14_ENTRIES + SportModelBackup.ENTRY
+private val BACKUP_V20_ENTRIES = BACKUP_V19_ENTRIES + AvatarBackup.ENTRY
 
 data class DatabaseBackupReport(
     val createdAt: String,
@@ -110,7 +113,9 @@ data class DatabaseBackupReport(
     val canonicalActiveFitGenerations: Long = 0,
     val canonicalFitReviewCandidates: Long = 0,
     val legacyFitReviewCandidates: Long = 0,
-    val liveDeviceMetadata: Long = 0
+    val liveDeviceMetadata: Long = 0,
+    val sportModelBytes: Long = 0,
+    val avatarBytes: Long = 0
 )
 
 /** A validated backup staged privately before any local database can be changed. */
@@ -137,10 +142,16 @@ class PreparedDatabaseRestore internal constructor(
     val legacyFitReviewCandidates: Long,
     val liveDeviceMetadata: Long,
     /** Personal settings in the backup (v12+); 0 for older backups, whose restore leaves the settings as they are. */
-    val appSettings: Long = 0
+    val appSettings: Long = 0,
+    val sportModelBytes: Long = 0,
+    val avatarBytes: Long = 0
 ) : Closeable {
     /** True for v12+ backups: their restore replaces the personal settings (even an empty set means "defaults"). */
     val containsSettings: Boolean get() = version >= 12
+    /** True for v19+ backups: a present marker means restore the model or explicitly clear it. */
+    val containsSportModel: Boolean get() = version >= 19
+    /** True for v20+ backups: a present marker restores the avatar or explicitly removes it. */
+    val containsAvatar: Boolean get() = version >= 20
 
     override fun close() { directory.deleteRecursively() }
 }
@@ -158,7 +169,7 @@ object DatabaseBackup {
     }
     private val archiveExtractor by lazy {
         de.pulselibre.backup.BackupArchiveExtractor(
-            allowedEntries = BACKUP_V14_ENTRIES,
+            allowedEntries = BACKUP_V20_ENTRIES,
             manifestEntry = MANIFEST_ENTRY,
             maxEntryBytes = MAX_ENTRY_BYTES,
             maxUncompressedBytes = MAX_UNCOMPRESSED_BYTES,
@@ -171,6 +182,8 @@ object DatabaseBackup {
 
     private data class RestorePayload(
         val settings: List<AppSettingsBackup.Value>?,
+        val sportModel: SportModelBackup.Model?,
+        val avatar: AvatarBackup.Image?,
         val rollups: List<RollupBackup.Line>,
         val positionTracks: List<de.pulselibre.positiontracking.PositionTrackBackup.Line>?
     )
@@ -239,7 +252,9 @@ object DatabaseBackup {
                 11 -> BACKUP_V11_ENTRIES
                 12 -> BACKUP_V12_ENTRIES
                 13 -> BACKUP_V13_ENTRIES
-                14, 15, 16, 17, BACKUP_VERSION -> BACKUP_V14_ENTRIES
+                14, 15, 16, 17, 18 -> BACKUP_V14_ENTRIES
+                19 -> BACKUP_V19_ENTRIES
+                BACKUP_VERSION -> BACKUP_V20_ENTRIES
                 else -> throw IllegalArgumentException("Backup-Version wird nicht unterstützt")
             }
             require(extracted.keys == dataEntries + MANIFEST_ENTRY) {
@@ -266,6 +281,12 @@ object DatabaseBackup {
             progress.update(BackupProgress.Phase.REFERENCES, 0, 1)
             if (version >= 12) {
                 File(directory, AppSettingsBackup.ENTRY).useLines { AppSettingsBackup.validateAll(it) }
+            }
+            if (version >= 19) {
+                File(directory, SportModelBackup.ENTRY).useLines { SportModelBackup.validateAll(it) }
+            }
+            if (version >= 20) {
+                File(directory, AvatarBackup.ENTRY).useLines { AvatarBackup.validateAll(it) }
             }
             if (version >= 13) {
                 File(directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY).useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) }
@@ -326,7 +347,9 @@ object DatabaseBackup {
                     recordCounts[CANONICAL_FIT_REVIEW_CANDIDATES_ENTRY] ?: 0,
                 legacyFitReviewCandidates = recordCounts[LEGACY_FIT_REVIEW_CANDIDATES_ENTRY] ?: 0,
                 liveDeviceMetadata = recordCounts[LIVE_DEVICE_METADATA_ENTRY] ?: 0,
-                appSettings = recordCounts[AppSettingsBackup.ENTRY] ?: 0
+                appSettings = recordCounts[AppSettingsBackup.ENTRY] ?: 0,
+                sportModelBytes = if (version >= 19) File(directory, SportModelBackup.ENTRY).useLines { SportModelBackup.validateAll(it).bytes?.size?.toLong() ?: 0L } else 0L,
+                avatarBytes = if (version >= 20) File(directory, AvatarBackup.ENTRY).useLines { AvatarBackup.validateAll(it).bytes?.size?.toLong() ?: 0L } else 0L
             )
         } catch (error: Exception) {
             directory.deleteRecursively()
@@ -371,10 +394,11 @@ object DatabaseBackup {
         phaseHook: ((RestorePhase) -> Unit)?
     ) {
         synchronized(restoreLock) {
-        require(includeData || (includeSettings && plan.containsSettings)) { "Dieses Backup enthält keine Einstellungen" }
+        require(includeData || (includeSettings && (plan.containsSettings || plan.containsAvatar))) { "Dieses Backup enthält keine Einstellungen" }
         try {
             recoverPendingRestore(context)
             val payload = validateRestorePayload(plan, includeData, includeSettings)
+            val avatarBefore = DatabaseRestoreJournal.captureAvatarBeforeImage(context)
             val rollback = DatabaseRestoreJournal.begin(context)
             try {
                 applyRestore(context, plan, payload, progress, includeData, phaseHook)
@@ -384,6 +408,7 @@ object DatabaseBackup {
             } catch (failure: Exception) {
                 try {
                     restoreSnapshot(context, rollback)
+                    DatabaseRestoreJournal.restoreAvatarBeforeImage(context, avatarBefore)
                     DatabaseRestoreJournal.complete(context)
                 } catch (rollbackFailure: Exception) {
                     failure.addSuppressed(rollbackFailure)
@@ -413,13 +438,17 @@ object DatabaseBackup {
         val rollbackPlan = FileInputStream(snapshot).use { prepareRestore(context, it) }
         rollbackPlan.use {
             val payload = validateRestorePayload(it, includeData = true, includeSettings = true)
-                applyRestore(context, it, payload, BackupProgress.NONE, includeData = true, phaseHook = null)
+            applyRestore(context, it, payload, BackupProgress.NONE, includeData = true, phaseHook = null)
         }
     }
 
     private fun validateRestorePayload(plan: PreparedDatabaseRestore, includeData: Boolean, includeSettings: Boolean) = RestorePayload(
         settings = if (includeSettings && plan.version >= 12) File(plan.directory, AppSettingsBackup.ENTRY)
             .useLines { AppSettingsBackup.validateAll(it) } else null,
+        sportModel = if (includeSettings && plan.version >= 19) File(plan.directory, SportModelBackup.ENTRY)
+            .useLines { SportModelBackup.validateAll(it) } else null,
+        avatar = if (includeSettings && plan.version >= 20) File(plan.directory, AvatarBackup.ENTRY)
+            .useLines { AvatarBackup.validateAll(it) } else null,
         rollups = if (includeData && plan.version >= 14) File(plan.directory, RollupBackup.ENTRY)
             .useLines { RollupBackup.validateAll(it) } else emptyList(),
         positionTracks = if (includeData && plan.version >= 13) File(plan.directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY)
@@ -445,7 +474,10 @@ object DatabaseBackup {
         }
         payload.settings?.let { settings ->
             progress.update(BackupProgress.Phase.SETTINGS, 0, 0)
-            AppSettingsBackup.restore(context, settings)
+            AppSettingsBackup.restore(context, settings,
+                if (plan.version >= 19) AppSettingsBackup.STORES else AppSettingsBackup.LEGACY_STORES)
+            payload.sportModel?.let { SportModelBackup.restore(context, it) }
+            payload.avatar?.let { AvatarBackup.restore(context, it) }
             phaseHook?.invoke(RestorePhase.SETTINGS)
         }
     }
@@ -661,7 +693,7 @@ object DatabaseBackup {
     private fun writeArchive(context: Context, target: File, progress: BackupProgress): DatabaseBackupReport {
         val now = Instant.now().toString()
         val metadata = JSONObject()
-        val entriesTotal = BACKUP_V14_ENTRIES.size
+        val entriesTotal = BACKUP_V20_ENTRIES.size
         var eventCount = 0L
         var readingCount = 0L
         var cursorCount = 0L
@@ -680,6 +712,8 @@ object DatabaseBackup {
         var canonicalFitReviewCandidateCount = 0L
         var legacyFitReviewCandidateCount = 0L
         var liveDeviceMetadataCount = 0L
+        var sportModelBytes = 0L
+        var avatarBytes = 0L
         ZipOutputStream(BufferedOutputStream(FileOutputStream(target))).use { zip ->
             CirqaDatabase(context).use { database ->
                 database.ensureHistoricalStoreCopied()
@@ -1106,6 +1140,16 @@ object DatabaseBackup {
                     val settings = writeJsonLines(zip, AppSettingsBackup.ENTRY) { emit -> AppSettingsBackup.export(context, emit) }
                     metadata.put(AppSettingsBackup.ENTRY, entryMetadata(settings))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
+                    val sportModel = writeJsonLines(zip, SportModelBackup.ENTRY) { emit ->
+                        sportModelBytes = SportModelBackup.export(context, emit).toLong()
+                    }
+                    metadata.put(SportModelBackup.ENTRY, entryMetadata(sportModel))
+                    progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
+                    val avatar = writeJsonLines(zip, AvatarBackup.ENTRY) { emit ->
+                        avatarBytes = AvatarBackup.export(context, emit).toLong()
+                    }
+                    metadata.put(AvatarBackup.ENTRY, entryMetadata(avatar))
+                    progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
                     val tracks = writeJsonLines(zip, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY) { emit ->
                         de.pulselibre.positiontracking.PositionTrackBackup.export(context, emit) }
                     metadata.put(de.pulselibre.positiontracking.PositionTrackBackup.ENTRY, entryMetadata(tracks))
@@ -1121,7 +1165,7 @@ object DatabaseBackup {
                             generations.bytes + generationObservations.bytes + activeGenerations.bytes +
                             generationFields.bytes + reviewCandidates.bytes + legacyReviewCandidates.bytes +
                             liveMetadata.bytes + originalFiles.bytes + importRuns.bytes +
-                            importErrors.bytes + statusEvents.bytes + settings.bytes + tracks.bytes + rollups.bytes <= MAX_UNCOMPRESSED_BYTES
+                            importErrors.bytes + statusEvents.bytes + settings.bytes + sportModel.bytes + avatar.bytes + tracks.bytes + rollups.bytes <= MAX_UNCOMPRESSED_BYTES
                     ) {
                         "Lokale Datenbank ist zu groß für ein Backup"
                     }
@@ -1146,7 +1190,7 @@ object DatabaseBackup {
             canonicalFitGenerationCount, canonicalFitGenerationObservationCount,
             canonicalFitGenerationFieldCount,
             canonicalActiveFitGenerationCount, canonicalFitReviewCandidateCount,
-            legacyFitReviewCandidateCount, liveDeviceMetadataCount
+            legacyFitReviewCandidateCount, liveDeviceMetadataCount, sportModelBytes, avatarBytes
         )
     }
 
@@ -1221,6 +1265,7 @@ object DatabaseBackup {
             LIVE_DEVICE_METADATA_ENTRY -> parseLiveDeviceMetadata(line)
             IMPORT_RUNS_ENTRY, IMPORT_ERRORS_ENTRY, OBSERVATION_STATUS_EVENTS_ENTRY -> JSONObject(line)
             AppSettingsBackup.ENTRY -> AppSettingsBackup.parse(line)
+            SportModelBackup.ENTRY -> SportModelBackup.parse(line)
             de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
             RollupBackup.ENTRY -> RollupBackup.parse(line)
             DownloadedFileArchive.BACKUP_ENTRY -> DownloadedFileArchive.parse(line)

@@ -4,22 +4,81 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * Personal configuration in the backup (owner request 26.11.2026, backup v12): profile (name, birth date, sex, height,
- * weight, goals, wrist, units, resting pulse, note, SpO₂ thresholds), theme and language, activity detection, recording
- * auto-start and the dashboard layout. Only these user stores are written; technical state (BLE attempt gates,
- * recorder flags, diagnostics) never is, so a restore cannot revive a stale protocol state.
+ * Portable user configuration and saved activity presentation state. Each known store/key is allowlisted below; runtime,
+ * diagnostic, credential-like and device/session state is excluded so restore cannot revive stale protocol state.
  *
  * One JSON line per value: `{"store":…, "key":…, "type":"string|int|long|float|boolean", "value":…}`.
  */
 internal object AppSettingsBackup {
     const val ENTRY = "app_settings.jsonl"
-    val STORES = listOf("local_personal_profile", "app_appearance", "activity_detection", "recording_settings", "dashboard_display",
-        // #792: the user's own activity types (key = "band:<start ms>" or "gps:<start ms>")
-        "activity_types", "activity_hidden", "activity_saved",
-        // Verlauf: folded charts and the user's section layout; place names already looked up (no second request)
-        "history_charts", "activity_places_v2")
+    val LEGACY_STORES = listOf("local_personal_profile", "app_appearance", "activity_detection", "recording_settings", "dashboard_display",
+        "activity_types", "activity_hidden", "activity_saved", "history_charts", "activity_places_v2")
+    val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition")
+    val STORES = LEGACY_STORES + NEW_STORES
+    /** Persistent stores explicitly classified as runtime, diagnostics, test-lab, cache, or device/session state. */
+    val NON_PORTABLE_STORES = setOf(
+        "aggregation_maintenance_diagnostics", "band_activity", "bluetooth_permission", "cirqa_5030_only",
+        "cirqa_directory_after_chain", "cirqa_directory_read_v2", "cirqa_file_access", "cirqa_file_flags",
+        "cirqa_historical_sync_v1", "cirqa_item_list_repeatability", "cirqa_next_transaction_probe",
+        "cirqa_recorder_state", "cirqa_sync_attempt", "cirqa_targeted_pull_manifest_v1", "cirqa_test_laboratory",
+        "communication_trace", "dashboard_diagnostics", "historical_sync_energy_policy", "storage_maintenance"
+    )
+    private val PROFILE_KEYS = setOf(
+        // Current and legacy profile fields.
+        "display_name", "gender", "birth_date", "age_years", "birth_year", "height_cm", "weight_kg", "step_goal",
+        "wrist", "units", "sleep_goal_hours", "resting_hr", "profile_note",
+        // Durable user choices colocated in the profile store.
+        "spo2_display_green_from", "spo2_display_red_below", "fit_parser_fields_store", "fit_originals_keep",
+        "rollup_raw_days", "rollup_hour_days", "rollup_3h_days", "sleep_diagram_retention_days",
+        "aggregation_859_raw_days", "aggregation_859_initialized", "diagnostic_event_days", "place_names_enabled"
+    )
+    private val EXACT_KEYS = mapOf(
+        "local_personal_profile" to PROFILE_KEYS,
+        "app_appearance" to setOf("theme", "language"),
+        "activity_detection" to setOf("rest_below", "sport_above", "window_minutes", "detect_when_app_not_visible"),
+        "recording_settings" to setOf("auto_start_on_app_launch"),
+        "dashboard_display" to setOf("layout_v1"),
+        "position_tracking" to setOf("enabled"),
+        "sport_recognition" to setOf("learning_enabled")
+    )
+    private val EXACT_TYPES = mapOf(
+        "local_personal_profile" to buildMap {
+            (setOf("display_name", "gender", "birth_date", "age_years", "birth_year", "height_cm", "weight_kg", "step_goal",
+                "wrist", "units", "sleep_goal_hours", "resting_hr", "profile_note") + setOf("fit_parser_fields_store", "fit_originals_keep",
+                "place_names_enabled")).forEach { put(it, if (it in setOf("fit_parser_fields_store", "fit_originals_keep", "place_names_enabled")) "boolean" else "string") }
+            (setOf("spo2_display_green_from", "spo2_display_red_below", "rollup_raw_days", "rollup_hour_days", "rollup_3h_days",
+                "sleep_diagram_retention_days", "aggregation_859_raw_days", "diagnostic_event_days")).forEach { put(it, "int") }
+            put("aggregation_859_initialized", "boolean")
+        },
+        "app_appearance" to mapOf("theme" to "string", "language" to "string"),
+        "activity_detection" to mapOf("rest_below" to "int", "sport_above" to "int", "window_minutes" to "int",
+            "detect_when_app_not_visible" to "boolean"),
+        "recording_settings" to mapOf("auto_start_on_app_launch" to "boolean"),
+        "dashboard_display" to mapOf("layout_v1" to "string"),
+        "history_charts" to mapOf("history_layout_v1" to "string"),
+        "position_tracking" to mapOf("enabled" to "boolean"),
+        "sport_recognition" to mapOf("learning_enabled" to "boolean")
+    )
     private val STORE_NAME = Regex("[a-z0-9_]{1,64}")
     private val KEY = Regex("[A-Za-z0-9_.:-]{1,64}")
+    private val DYNAMIC_KEY_RULES: Map<String, Regex> = mapOf(
+        "local_personal_profile" to Regex("aggregation_859_(5m|15m|1h|3h|day)_(enabled|days)"),
+        "activity_types" to Regex("(band|gps):[0-9]{1,16}"),
+        "activity_hidden" to Regex("(band|gps):[0-9]{1,16}"),
+        "activity_saved" to Regex("(band|gps):[0-9]{1,16}"),
+        "activity_places_v2" to Regex("(band|gps):[0-9]{1,16}"),
+        "history_charts" to Regex("(history_layout_v1|expanded_[a-z0-9_]{1,48})"),
+        "activity_multi_profile" to Regex("(band|gps):[0-9]{1,16}"),
+        // These stores contain only persisted fold/open state for user-facing groups.
+        "activity_groups" to KEY,
+        "analysis_groups" to KEY,
+        "device_groups" to KEY
+    )
+    private val EXCLUDED_KEYS = mapOf(
+        "local_personal_profile" to setOf("spo2_device_validation_recorded"),
+        "dashboard_display" to setOf("pulse_context"), // removed legacy derived state
+        "position_tracking" to setOf("active_session", "bg_location_asked")
+    )
     private const val MAX_STRING = 16 * 1024
     // Activity type/place histories grow with use. Keep a generous finite bound and a byte bound on both paths.
     internal const val MAX_VALUES = 100_000
@@ -35,15 +94,24 @@ internal object AppSettingsBackup {
         var bytes = 0L
         for (store in STORES) {
             context.getSharedPreferences(store, Context.MODE_PRIVATE).all.toSortedMap().forEach { (key, value) ->
+                if (EXCLUDED_KEYS[store]?.contains(key) == true) return@forEach
+                if (!isPortableKey(store, key)) throw ExportException(ExportFailure.INVALID_VALUE)
                 val type = when (value) {
                     is String -> "string"; is Int -> "int"; is Long -> "long"; is Float -> "float"; is Boolean -> "boolean"
+                    is Set<*> -> "string_set"
                     else -> throw ExportException(ExportFailure.UNSUPPORTED_VALUE)
                 }
-                if (!KEY.matches(key) || (value is String && value.length > MAX_STRING)) {
+                if (type != expectedType(store, key)) throw ExportException(ExportFailure.INVALID_VALUE)
+                if (!KEY.matches(key) || (value is String && value.length > MAX_STRING) ||
+                    (value is Set<*> && (value.size > MAX_VALUES || value.any { it !is String || it.length > MAX_STRING }))) {
                     throw ExportException(ExportFailure.INVALID_VALUE)
                 }
                 val line = JSONObject().put("store", store).put("key", key).put("type", type)
-                    .put("value", if (value is Float) value.toDouble() else value).toString()
+                    .put("value", when (value) {
+                        is Float -> value.toDouble()
+                        is Set<*> -> org.json.JSONArray(value.filterIsInstance<String>().sorted())
+                        else -> value
+                    }).toString()
                 records++
                 bytes += line.toByteArray(Charsets.UTF_8).size + 1L
                 if (records > MAX_VALUES || bytes > MAX_TOTAL_BYTES) throw ExportException(ExportFailure.LIMIT_EXCEEDED)
@@ -62,6 +130,7 @@ internal object AppSettingsBackup {
         require(STORE_NAME.matches(store)) { "Ungültiger Einstellungsbereich im Backup" }
         val key = o.getString("key")
         require(KEY.matches(key)) { "Ungültiger Einstellungsname im Backup" }
+        require(isPortableKey(store, key)) { "Nicht portabler Einstellungswert im Backup" }
         val value: Any = when (o.getString("type")) {
             "string" -> o.get("value").let { require(it is String && it.length <= MAX_STRING) { "Ungültiger Einstellungswert" }; it }
             "int" -> o.get("value").let { require(it is Int) { "Ungültiger Einstellungswert" }; it }
@@ -71,8 +140,18 @@ internal object AppSettingsBackup {
                 it.toDouble().toFloat().also { value -> require(value.isFinite()) { "Ungültiger Einstellungswert" } }
             }
             "boolean" -> o.get("value").let { require(it is Boolean) { "Ungültiger Einstellungswert" }; it }
+            "string_set" -> o.get("value").let { raw ->
+                require(raw is org.json.JSONArray && raw.length() <= MAX_VALUES) { "Ungültiger Einstellungswert" }
+                buildSet {
+                    for (i in 0 until raw.length()) {
+                        val item = raw.get(i)
+                        require(item is String && item.length <= MAX_STRING && add(item)) { "Ungültiger Einstellungswert" }
+                    }
+                }
+            }
             else -> throw IllegalArgumentException("Unbekannter Einstellungstyp im Backup")
         }
+        if (store in STORES) require(expectedType(store, key) == typeName(value)) { "Einstellungstyp passt nicht zum Einstellungsnamen" }
         return Value(store, key, value)
     }
 
@@ -92,17 +171,19 @@ internal object AppSettingsBackup {
     }
 
     /**
-     * Replaces the five stores with the backup's values (stores missing in the backup are emptied, i.e. defaults).
+     * Replaces the selected stores with the backup's values (stores missing in the backup are emptied, i.e. defaults).
      * The caller applies theme and language on the main thread afterwards (AppAppearance.apply, activity recreate).
      */
-    fun restore(context: Context, values: List<Value>) {
+    fun restore(context: Context, values: List<Value>, stores: List<String> = STORES) {
         values.forEach(::validateValue)
-        for (store in STORES) {
+        require(stores.all { it in STORES })
+        for (store in stores) {
             val edit = context.getSharedPreferences(store, Context.MODE_PRIVATE).edit().clear()
             values.filter { it.store == store }.forEach { v ->
                 when (val x = v.value) {
                     is String -> edit.putString(v.key, x); is Int -> edit.putInt(v.key, x); is Long -> edit.putLong(v.key, x)
                     is Float -> edit.putFloat(v.key, x); is Boolean -> edit.putBoolean(v.key, x)
+                    is Set<*> -> edit.putStringSet(v.key, x.filterIsInstance<String>().toSet())
                 }
             }
             check(edit.commit()) { "Einstellungen konnten nicht gespeichert werden ($store)" }
@@ -111,11 +192,37 @@ internal object AppSettingsBackup {
 
     private fun validateValue(value: Value) {
         require(STORE_NAME.matches(value.store) && KEY.matches(value.key)) { "Ungültiger Einstellungsname im Backup" }
+        require(isPortableKey(value.store, value.key)) { "Nicht portabler Einstellungswert im Backup" }
         when (val item = value.value) {
             is String -> require(item.length <= MAX_STRING) { "Ungültiger Einstellungswert" }
+            is Set<*> -> require(item.size <= MAX_VALUES && item.all { it is String && it.length <= MAX_STRING }) { "Ungültiger Einstellungswert" }
             is Int, is Long, is Boolean -> Unit
             is Float -> require(item.isFinite()) { "Ungültiger Einstellungswert" }
             else -> throw IllegalArgumentException("Unbekannter Einstellungstyp im Backup")
         }
+        require(value.store !in STORES || expectedType(value.store, value.key) == typeName(value.value)) {
+            "Einstellungstyp passt nicht zum Einstellungsnamen"
+        }
+    }
+
+    private fun isPortableKey(store: String, key: String): Boolean = store !in STORES ||
+        EXACT_KEYS[store]?.contains(key) == true || DYNAMIC_KEY_RULES[store]?.matches(key) == true
+
+    private fun expectedType(store: String, key: String): String? {
+        if (!isPortableKey(store, key)) return null
+        EXACT_TYPES[store]?.get(key)?.let { return it }
+        if (store == "local_personal_profile") return if (key.endsWith("_enabled")) "boolean" else "int"
+        return when (store) {
+            "activity_types", "activity_saved", "activity_places_v2" -> "string"
+            "activity_hidden", "activity_groups", "analysis_groups", "device_groups" -> "boolean"
+            "history_charts" -> if (key == "history_layout_v1") "string" else "boolean"
+            "activity_multi_profile" -> "string_set"
+            else -> null
+        }
+    }
+
+    private fun typeName(value: Any): String = when (value) {
+        is String -> "string"; is Int -> "int"; is Long -> "long"; is Float -> "float"; is Boolean -> "boolean"
+        is Set<*> -> "string_set"; else -> "unsupported"
     }
 }

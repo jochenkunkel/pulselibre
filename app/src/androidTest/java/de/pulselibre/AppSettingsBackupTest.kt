@@ -21,6 +21,8 @@ import java.nio.file.Files
 import java.util.UUID
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
+import de.pulselibre.activities.SportRecognizer
+import de.pulselibre.activities.recognition.SportRecognition
 
 /** Owner request 26.11.2026: personal settings travel with the backup (v12) and come back on restore. */
 @RunWith(AndroidJUnit4::class)
@@ -33,6 +35,7 @@ class AppSettingsBackupTest {
         override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = root
         override fun getCacheDir(): File = File(root, "cache").apply { mkdirs() }
+        override fun getNoBackupFilesDir(): File = File(root, "no-backup").apply { mkdirs() }
         override fun getDatabasePath(name: String): File = File(root, name)
         override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = base.getSharedPreferences(prefix + name, mode)
         override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
@@ -64,6 +67,180 @@ class AppSettingsBackupTest {
         } finally { cleanup(); root.deleteRecursively() }
     }
 
+    @Test fun userOptionsAndStringSetsRoundTripButDeviceSessionIdsDoNot() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "portable-settings-").toFile()
+        val context = isolated(root)
+        try {
+            context.getSharedPreferences(SpO2DisplaySettings.STORE, 0).edit()
+                .putBoolean("spo2_device_validation_recorded", false).commit()
+            context.getSharedPreferences("position_tracking", 0).edit()
+                .putBoolean("enabled", true).putLong("active_session", 987654321L)
+                .putBoolean("bg_location_asked", true).commit()
+            context.getSharedPreferences("sport_recognition", 0).edit().putBoolean("learning_enabled", true).commit()
+            context.getSharedPreferences("activity_multi_profile", 0).edit()
+                .putStringSet("band:123456", setOf("heart_rate", "speed")).commit()
+
+            val lines = mutableListOf<String>()
+            AppSettingsBackup.export(context, lines::add)
+            assertTrue(lines.any { it.contains("\"store\":\"position_tracking\"") && it.contains("\"key\":\"enabled\"") })
+            assertTrue(lines.any { it.contains("\"store\":\"sport_recognition\"") && it.contains("\"key\":\"learning_enabled\"") })
+            assertTrue(lines.any { it.contains("\"type\":\"string_set\"") })
+            assertFalse(lines.any { it.contains("active_session") || it.contains("bg_location_asked") ||
+                it.contains("spo2_device_validation_recorded") })
+
+            context.getSharedPreferences("position_tracking", 0).edit().putBoolean("enabled", false).commit()
+            context.getSharedPreferences("activity_multi_profile", 0).edit().clear().commit()
+            AppSettingsBackup.restore(context, AppSettingsBackup.validateAll(lines.asSequence()))
+            assertTrue(context.getSharedPreferences("position_tracking", 0).getBoolean("enabled", false))
+            assertFalse(context.getSharedPreferences("position_tracking", 0).contains("active_session"))
+            assertEquals(setOf("heart_rate", "speed"), context.getSharedPreferences("activity_multi_profile", 0)
+                .getStringSet("band:123456", emptySet()))
+        } finally {
+            cleanup()
+            listOf("position_tracking", "sport_recognition", "activity_multi_profile").forEach { base.deleteSharedPreferences(prefix + it) }
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun documentedPreferenceCoverageIsPortableAndDeviceValidationIsExcluded() {
+        val portable = listOf(
+            listOf("local_personal_profile", "display_name", "string", "\"Ada\""),
+            listOf("local_personal_profile", "birth_date", "string", "\"1990-01-02\""),
+            listOf("local_personal_profile", "aggregation_859_5m_enabled", "boolean", "true"),
+            listOf("local_personal_profile", "aggregation_859_day_days", "int", "0"),
+            listOf("local_personal_profile", "diagnostic_event_days", "int", "7"),
+            listOf("activity_detection", "detect_when_app_not_visible", "boolean", "true"),
+            listOf("recording_settings", "auto_start_on_app_launch", "boolean", "true"),
+            listOf("position_tracking", "enabled", "boolean", "true"),
+            listOf("sport_recognition", "learning_enabled", "boolean", "true"),
+            listOf("history_charts", "history_layout_v1", "string", "\"layout\""),
+            listOf("activity_groups", "week_2026-W49", "boolean", "true"),
+            listOf("device_groups", "band_status", "boolean", "true")
+        )
+        portable.forEach { (store, key, type, value) ->
+            val line = """{"store":"$store","key":"$key","type":"$type","value":$value}"""
+            assertEquals("$store/$key", key, AppSettingsBackup.parse(line).key)
+        }
+        try {
+            AppSettingsBackup.parse("""{"store":"local_personal_profile","key":"display_name","type":"boolean","value":true}""")
+            fail("wrong SharedPreferences value type accepted")
+        } catch (_: IllegalArgumentException) { }
+        try {
+            AppSettingsBackup.parse("""{"store":"local_personal_profile","key":"spo2_device_validation_recorded","type":"boolean","value":true}""")
+            fail("device validation state must not travel between phones")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun sportLearningModelAndSwitchSurviveFullBackupRoundTrip() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "sport-model-backup-").toFile()
+        val context = isolated(root)
+        val modelFile = File(context.noBackupFilesDir, "sport_model_v5.bin")
+        try {
+            val vector = SportRecognition.Vector()
+                .put(SportRecognition.Feature.SPEED_MEDIAN, 2.2)
+                .put(SportRecognition.Feature.STEP_RATE, 82.0)
+                .put(SportRecognition.Feature.HR_ABOVE_REST, 45.0)
+                .put(SportRecognition.Feature.LOG_DURATION, 7.0)
+            val learner = SportRecognition.Learner()
+            learner.confirm("band:123456", 1, vector)
+            SportRecognition.save(modelFile.toPath(), learner)
+            context.getSharedPreferences("sport_recognition", 0).edit().putBoolean("learning_enabled", true).commit()
+
+            val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive))
+            plan.use {
+                assertTrue(it.sportModelBytes > 0)
+                modelFile.delete()
+                SportRecognizer.restoreModelBytes(context, null)
+                DatabaseBackup.restore(context, it)
+            }
+            assertTrue(modelFile.isFile)
+            assertTrue(SportRecognizer.isEnabled(context))
+            assertEquals(1, SportRecognizer.referenceCount(context))
+        } finally {
+            try { SportRecognizer.restoreModelBytes(context, null) } catch (_: Exception) { }
+            cleanup()
+            base.deleteSharedPreferences(prefix + "sport_recognition")
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun absentModelIsExplicitAndRestoreRollbackPreservesTheCurrentModel() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "sport-model-absence-").toFile()
+        val context = isolated(root)
+        val modelFile = File(context.noBackupFilesDir, "sport_model_v5.bin")
+        try {
+            SportRecognizer.restoreModelBytes(context, null)
+            val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive))
+            plan.use {
+                assertEquals(0L, it.sportModelBytes)
+                val learner = SportRecognition.Learner().apply {
+                    confirm("band:123456", 2, SportRecognition.Vector()
+                        .put(SportRecognition.Feature.SPEED_MEDIAN, 4.1)
+                        .put(SportRecognition.Feature.STEP_RATE, 91.0)
+                        .put(SportRecognition.Feature.HR_ABOVE_REST, 52.0)
+                        .put(SportRecognition.Feature.LOG_DURATION, 7.5))
+                }
+                val staged = File(context.cacheDir, "replacement-sport-model.bin")
+                try {
+                    SportRecognition.save(staged.toPath(), learner)
+                    SportRecognizer.restoreModelBytes(context, staged.readBytes())
+                } finally { staged.delete() }
+
+                DatabaseBackup.restore(context, it, includeData = false)
+                assertFalse(modelFile.exists())
+                assertEquals(0, SportRecognizer.referenceCount(context))
+
+                val current = SportRecognition.Learner().apply {
+                    confirm("gps:123456", 1, SportRecognition.Vector()
+                        .put(SportRecognition.Feature.SPEED_MEDIAN, 1.5)
+                        .put(SportRecognition.Feature.STEP_RATE, 72.0)
+                        .put(SportRecognition.Feature.HR_ABOVE_REST, 30.0)
+                        .put(SportRecognition.Feature.LOG_DURATION, 6.5))
+                }
+                val currentFile = File(context.cacheDir, "current-sport-model.bin")
+                try {
+                    SportRecognition.save(currentFile.toPath(), current)
+                    SportRecognizer.restoreModelBytes(context, currentFile.readBytes())
+                } finally { currentFile.delete() }
+                try {
+                    DatabaseBackup.restoreWithInjectedFailure(context, it, DatabaseBackup.RestorePhase.SETTINGS,
+                        includeData = false)
+                    fail("injected failure should roll the model replacement back")
+                } catch (_: IllegalStateException) { }
+                assertTrue(modelFile.isFile)
+                assertEquals(1, SportRecognizer.referenceCount(context))
+            }
+        } finally {
+            try { SportRecognizer.restoreModelBytes(context, null) } catch (_: Exception) { }
+            cleanup()
+            base.deleteSharedPreferences(prefix + "sport_recognition")
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun corruptPersistedModelCannotBeSilentlyBackedUpAsEmpty() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "sport-model-corrupt-").toFile()
+        val context = isolated(root)
+        val modelFile = File(context.noBackupFilesDir, "sport_model_v5.bin")
+        try {
+            SportRecognizer.restoreModelBytes(context, null)
+            modelFile.writeBytes(byteArrayOf(0x50, 0x4c, 0x53, 0x52, 0x00))
+            // This simulates the runtime's fail-closed in-memory fallback after a corrupt model is encountered.
+            assertEquals(0, SportRecognizer.referenceCount(context))
+            try {
+                DatabaseBackup.write(context, ByteArrayOutputStream())
+                fail("corrupt saved references must not be reported as a successful empty-model backup")
+            } catch (_: Exception) { }
+        } finally {
+            try { SportRecognizer.restoreModelBytes(context, null) } catch (_: Exception) { }
+            cleanup()
+            base.deleteSharedPreferences(prefix + "sport_recognition")
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun profileThemeLanguageAndLayoutSurviveBackupAndRestore() {
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "settings-backup-").toFile()
         val context = isolated(root)
@@ -75,9 +252,8 @@ class AppSettingsBackupTest {
                 .putBoolean("spo2_device_validation_recorded", true).commit()
             context.getSharedPreferences("app_appearance", 0).edit().putString("theme", "dark").putString("language", "fr").commit()
             context.getSharedPreferences("activity_detection", 0).edit().putInt("window_minutes", 7).commit()
-            context.getSharedPreferences("recording_settings", 0).edit().putBoolean("auto_start", true).commit()
-            context.getSharedPreferences("dashboard_display", 0).edit().putString("layout", "pulse,spo2").putLong("t", 1L shl 40)
-                .putFloat("f", 1.25f).commit()
+            context.getSharedPreferences("recording_settings", 0).edit().putBoolean("auto_start_on_app_launch", true).commit()
+            context.getSharedPreferences("dashboard_display", 0).edit().putString("layout_v1", "pulse,spo2").commit()
             // Technical state is not personal configuration and must not travel with the backup.
             context.getSharedPreferences(CirqaSyncAttemptGate.PREFS_NAME, 0).edit().putBoolean("attempted", true).commit()
 
@@ -91,7 +267,7 @@ class AppSettingsBackupTest {
 
             val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup))
             assertTrue(plan.containsSettings)
-            assertEquals(13L, plan.appSettings)
+            assertEquals(10L, plan.appSettings)
             plan.use { DatabaseBackup.restore(context, it) }
 
             val profile = context.getSharedPreferences("local_personal_profile", 0)
@@ -99,16 +275,14 @@ class AppSettingsBackupTest {
             assertEquals("1980-05-04", profile.getString("birth_date", null))
             assertEquals("81.5", profile.getString("weight_kg", null))
             assertEquals(94, profile.getInt("spo2_display_green_from", 0))
-            assertTrue(profile.getBoolean("spo2_device_validation_recorded", false))
+            assertFalse(profile.contains("spo2_device_validation_recorded"))
             assertNull("key added after the backup is gone", profile.getString("profile_note", null))
             assertEquals("dark", context.getSharedPreferences("app_appearance", 0).getString("theme", null))
             assertEquals(AppLanguage.FRENCH, AppLanguageSettings.preference(context))
             assertEquals(7, context.getSharedPreferences("activity_detection", 0).getInt("window_minutes", 0))
-            assertTrue(context.getSharedPreferences("recording_settings", 0).getBoolean("auto_start", false))
+            assertTrue(context.getSharedPreferences("recording_settings", 0).getBoolean("auto_start_on_app_launch", false))
             val layout = context.getSharedPreferences("dashboard_display", 0)
-            assertEquals("pulse,spo2", layout.getString("layout", null))
-            assertEquals(1L shl 40, layout.getLong("t", 0))
-            assertEquals(1.25f, layout.getFloat("f", 0f), 0f)
+            assertEquals("pulse,spo2", layout.getString("layout_v1", null))
         } finally {
             cleanup(); base.deleteSharedPreferences(prefix + CirqaSyncAttemptGate.PREFS_NAME); root.deleteRecursively()
         }
@@ -212,13 +386,13 @@ class AppSettingsBackupTest {
         val context = isolated(root)
         try {
             assertTrue(context.getSharedPreferences("activity_saved", Context.MODE_PRIVATE).edit()
-                .putStringSet("unsupported_set", setOf("value")).commit())
+                .putStringSet("band:123456", setOf("value")).commit())
             val emitted = mutableListOf<String>()
             try {
                 AppSettingsBackup.export(context, emitted::add)
                 fail("unsupported preferences were silently omitted")
             } catch (failure: AppSettingsBackup.ExportException) {
-                assertEquals(AppSettingsBackup.ExportFailure.UNSUPPORTED_VALUE, failure.failure)
+                assertEquals(AppSettingsBackup.ExportFailure.INVALID_VALUE, failure.failure)
                 assertNull(failure.message)
             }
         } finally { cleanup(); root.deleteRecursively() }

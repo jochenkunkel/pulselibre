@@ -584,7 +584,7 @@
     <string name="ex_backup_cancelled">Backup abgebrochen.</string>
     <string name="ex_backup_running">Backup wird erstellt …</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_backup_done">Backup gespeichert: %1$d Ereignisse, %2$d historische Messwerte, %3$d historische FIT-Quellen/%4$d Herkunftszeilen; %5$d kanonische Messwerte, %6$d kanonische FIT-Quellen/%7$d Herkunftszeilen und %8$d FIT-Metadatenzeilen, %9$d abgeleitete Raw-XML-Metadatenzeilen. Vorhandene archivierte Originalinhalte sind enthalten und können sensible Kennungen enthalten.</string>
+    <string name="ex_backup_done">Backup gespeichert: %1$d Ereignisse, %2$d historische Messungen, %3$d historische FIT-Quellen/%4$d Provenienzzeilen; %5$d kanonische Messungen, %6$d kanonische FIT-Quellen/%7$d Provenienzzeilen und %8$d FIT-Metadatenzeilen, %9$d abgeleitete Roh-XML-Metadatenzeilen. Sportmodell: %10$d Byte. Profilbild: %11$d Byte (0 bedeutet kein gespeichertes Bild). Enthaltene Originaldateien können sensible Kennungen enthalten.</string>
     <string name="ex_backup_failed_removed">Backup fehlgeschlagen. Die leere Zieldatei wurde wieder gelöscht.</string>
     <string name="ex_backup_reason">Ursache: %1$s</string>
     <string name="ex_settings_backup_unsupported">Eine Einstellung kann nicht sicher gesichert werden. Prüfe die gespeicherten Einstellungen und versuche es erneut.</string>
@@ -660,7 +660,10 @@
     <string name="ex_progress_restore">Daten werden eingespielt (kann eine Minute dauern) …</string>
     <string name="ex_progress_settings">Einstellungen werden übernommen …</string>
     <string name="ex_progress_keep_open">Bitte die App währenddessen nicht schließen.</string>
-    <string name="ex_restore_settings_replaced">Das Backup enthält auch deine persönlichen Einstellungen (%1$d Werte: Profil, Design, Sprache und mehr). Du kannst nur die Einstellungen oder die Einstellungen zusammen mit den Gesundheitsdaten wiederherstellen.</string>
+    <string name="ex_restore_settings_replaced">Das Backup enthält auch deine persönlichen Einstellungen (%1$d Werte: Profil, Design, Sprache und mehr). %2$s Du kannst nur die Einstellungen oder die Einstellungen zusammen mit den Gesundheitsdaten wiederherstellen.</string>
+    <string name="ex_restore_model_replace">Das gespeicherte Sportlernmodell (%1$d Byte) ersetzt das aktuelle Modell.</string>
+    <string name="ex_restore_model_clear">Dieses Backup enthält kein gelerntes Sportmodell; beim Wiederherstellen der Einstellungen wird das aktuelle Modell gelöscht.</string>
+    <string name="ex_restore_model_kept">Dieses ältere Backup enthält keinen Sportmodell-Eintrag; beim Wiederherstellen der Einstellungen bleibt das aktuelle Modell erhalten.</string>
     <string name="ex_restore_settings_kept">Dieses ältere Backup enthält keine Einstellungen; deine aktuellen Einstellungen bleiben erhalten.</string>
     <string name="ex_restore_all">Einstellungen und Gesundheitsdaten</string>
     <string name="ex_restore_settings_only">Nur Einstellungen</string>
@@ -1468,4 +1471,7 @@
     <string name="aggregation_859_live_coverage_blocker">Tagesaggregate sind unvollständig</string>
     <string name="aggregation_859_live_verification_blocker">Rollup-Prüfung fehlgeschlagen</string>
     <string name="aggregation_859_live_payload_blocker">eine Messung ist nicht verlustsicher abbildbar</string>
+    <string name="ex_restore_avatar_replace">Das gespeicherte Profilbild (%1$d Byte) ersetzt das aktuelle Bild.</string>
+    <string name="ex_restore_avatar_clear">Dieses Backup enthält kein Profilbild; beim Wiederherstellen der Einstellungen wird das aktuelle Bild entfernt.</string>
+    <string name="ex_restore_avatar_kept">Dieses ältere Backup enthält keinen Bildeintrag; das aktuelle Profilbild bleibt erhalten.</string>
 </resources>

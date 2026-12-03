@@ -584,7 +584,7 @@
     <string name="ex_backup_cancelled">Backup cancelled.</string>
     <string name="ex_backup_running">Creating backup …</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
-    <string name="ex_backup_done">Backup saved: %1$d events, %2$d historical readings, %3$d historical FIT sources/%4$d provenance rows; %5$d canonical readings, %6$d canonical FIT sources/%7$d provenance rows and %8$d FIT metadata rows, %9$d derived raw XML metadata rows. Available archived original contents are included and may contain sensitive identifiers.</string>
+    <string name="ex_backup_done">Backup saved: %1$d events, %2$d historical readings, %3$d historical FIT sources/%4$d provenance rows; %5$d canonical readings, %6$d canonical FIT sources/%7$d provenance rows and %8$d FIT metadata rows, %9$d derived raw XML metadata rows. Sport learning model: %10$d bytes. Profile avatar: %11$d bytes (0 means no saved avatar). Available archived original contents are included and may contain sensitive identifiers.</string>
     <string name="ex_backup_failed_removed">Backup failed. The empty target file was deleted again.</string>
     <string name="ex_backup_reason">Cause: %1$s</string>
     <string name="ex_settings_backup_unsupported">A setting cannot be included safely. Review the saved settings and try again.</string>
@@ -660,7 +660,10 @@
     <string name="ex_progress_restore">Restoring the data (may take a minute) …</string>
     <string name="ex_progress_settings">Restoring the settings …</string>
     <string name="ex_progress_keep_open">Do not close the app meanwhile.</string>
-    <string name="ex_restore_settings_replaced">The backup also contains your personal settings (%1$d values: profile, theme, language and more). You can restore only the settings or the settings together with the health data.</string>
+    <string name="ex_restore_settings_replaced">The backup also contains your personal settings (%1$d values: profile, theme, language and more). %2$s You can restore only the settings or the settings together with the health data.</string>
+    <string name="ex_restore_model_replace">The saved sport-learning model (%1$d bytes) will replace the current model.</string>
+    <string name="ex_restore_model_clear">This backup records no learned sport model; restoring settings will clear the current model.</string>
+    <string name="ex_restore_model_kept">This older backup has no sport-model entry; restoring settings will keep the current model.</string>
     <string name="ex_restore_settings_kept">This older backup contains no settings; your current settings are kept.</string>
     <string name="ex_restore_all">Settings and health data</string>
     <string name="ex_restore_settings_only">Settings only</string>
@@ -1468,4 +1471,7 @@
     <string name="aggregation_859_live_coverage_blocker">daily rollup coverage is incomplete</string>
     <string name="aggregation_859_live_verification_blocker">rollup verification failed</string>
     <string name="aggregation_859_live_payload_blocker">a reading cannot be represented safely</string>
+    <string name="ex_restore_avatar_replace">The saved profile avatar (%1$d bytes) will replace the current avatar.</string>
+    <string name="ex_restore_avatar_clear">This backup records no profile avatar; restoring settings will remove the current avatar.</string>
+    <string name="ex_restore_avatar_kept">This older backup has no avatar entry; restoring settings will keep the current avatar.</string>
 </resources>
