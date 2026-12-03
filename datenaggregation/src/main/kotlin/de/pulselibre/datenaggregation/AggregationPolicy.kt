@@ -12,6 +12,37 @@ enum class Resolution(val minutes: Int) {
     FIVE_MINUTES(5), FIFTEEN_MINUTES(15), HOUR(60), THREE_HOURS(180), DAY(0)
 }
 
+/**
+ * Module-owned rules for retiring an expired child tier. Persistence adapters
+ * still prove exact stored coverage and perform the transaction; this policy
+ * only chooses which enabled, longer-lived tier can replace the child.
+ */
+object RetentionPolicy {
+    /** Candidate replacement tiers, ordered from finest to coarsest. */
+    fun replacementTiers(child: Resolution): List<Resolution> = when (child) {
+        Resolution.FIVE_MINUTES -> listOf(Resolution.FIFTEEN_MINUTES, Resolution.HOUR,
+            Resolution.THREE_HOURS, Resolution.DAY)
+        Resolution.FIFTEEN_MINUTES -> listOf(Resolution.HOUR, Resolution.THREE_HOURS, Resolution.DAY)
+        Resolution.HOUR -> listOf(Resolution.THREE_HOURS, Resolution.DAY)
+        Resolution.THREE_HOURS -> listOf(Resolution.DAY)
+        Resolution.DAY -> emptyList()
+    }
+
+    /**
+     * Returns enabled tiers whose retention strictly outlives the child.
+     * Unlimited retention is represented by `keepFor == null`.
+     */
+    fun longerLivedReplacements(child: Resolution, tiers: Map<Resolution, Retention>): List<Resolution> {
+        val childRule = tiers[child] ?: return emptyList()
+        if (!childRule.enabled) return emptyList()
+        val childRetention = childRule.keepFor ?: return emptyList()
+        return replacementTiers(child).filter { candidate ->
+            val rule = tiers[candidate] ?: return@filter false
+            rule.enabled && (rule.keepFor == null || rule.keepFor > childRetention)
+        }
+    }
+}
+
 /** The raw value is always collected; the number of days it is retained is configurable. */
 data class AggregationPolicy(
     val rawRetention: Duration = Duration.ofDays(3),

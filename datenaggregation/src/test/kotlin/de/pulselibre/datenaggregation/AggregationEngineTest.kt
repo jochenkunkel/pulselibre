@@ -28,6 +28,21 @@ class AggregationEngineTest {
         assertTrue(disabled.activeAt(Resolution.HOUR, Duration.ZERO))
     }
 
+    @Test fun retentionReplacementPolicyUsesOnlyEnabledLongerLivedTiers() {
+        val defaults = AggregationPolicy.defaults()
+        assertEquals(listOf(Resolution.FIFTEEN_MINUTES, Resolution.HOUR, Resolution.THREE_HOURS,
+            Resolution.DAY), RetentionPolicy.longerLivedReplacements(Resolution.FIVE_MINUTES, defaults))
+
+        val changed = defaults + (Resolution.FIFTEEN_MINUTES to Retention(false, Duration.ofDays(15))) +
+            (Resolution.HOUR to Retention(true, Duration.ofDays(5))) +
+            (Resolution.THREE_HOURS to Retention(true, Duration.ofDays(10)))
+        assertEquals(listOf(Resolution.DAY),
+            RetentionPolicy.longerLivedReplacements(Resolution.FIVE_MINUTES, changed))
+        assertTrue(RetentionPolicy.longerLivedReplacements(Resolution.DAY, defaults).isEmpty())
+        assertTrue(RetentionPolicy.longerLivedReplacements(Resolution.DAY,
+            defaults + (Resolution.DAY to Retention(false, null))).isEmpty())
+    }
+
     @Test fun weightedMeanAndIncompleteBucket() {
         val start = Instant.parse("2026-12-01T10:00:00Z")
         val samples = listOf(Sample(start, 60.0), Sample(start.plusSeconds(5), 120.0),
