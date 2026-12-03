@@ -19,7 +19,7 @@ internal object AppSettingsBackup {
     val NON_PORTABLE_STORES = setOf(
         "aggregation_maintenance_diagnostics", "band_activity", "bluetooth_permission", "cirqa_5030_only",
         "cirqa_directory_after_chain", "cirqa_directory_read_v2", "cirqa_file_access", "cirqa_file_flags",
-        "cirqa_historical_sync_v1", "cirqa_item_list_repeatability", "cirqa_next_transaction_probe",
+        "cirqa_historical_sync_v1", "cirqa_item_list_repeatability", "cirqa_next_transaction_probe", "explicit_app_exit",
         "cirqa_recorder_state", "cirqa_sync_attempt", "cirqa_targeted_pull_manifest_v1", "cirqa_test_laboratory",
         "communication_trace", "dashboard_diagnostics", "historical_sync_energy_policy", "storage_maintenance"
     )
