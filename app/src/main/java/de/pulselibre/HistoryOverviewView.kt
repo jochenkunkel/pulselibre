@@ -10,7 +10,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.view.ViewCompat
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Future
@@ -84,7 +83,9 @@ class HistoryOverviewView(
     private val loadingTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = palette.ink
         textAlign = Paint.Align.CENTER
-        textSize = 18f * resources.displayMetrics.scaledDensity
+        textSize = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_SP, 18f, resources.displayMetrics
+        )
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
@@ -237,7 +238,6 @@ class HistoryOverviewView(
         loadingPulseAnimator = null
         loadingPulsePhase = 0f
         loadingLogo.alpha = 1f
-        contentDescription = null
         for (i in childCount - 1 downTo 0) {
             if (getChildAt(i).tag == "history_loading") removeViewAt(i)
         }
@@ -306,9 +306,7 @@ class HistoryOverviewView(
             loadingOverlayVisible = true
             loadingStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
             startLoadingPulse()
-            announceForAccessibility(loadingLabelText)
         }
-        contentDescription = loadingLabelText
         // Keep a live text node for accessibility and status checks; the centered overlay is drawn above it.
         for (i in 0 until childCount) {
             val v = getChildAt(i)
@@ -318,7 +316,11 @@ class HistoryOverviewView(
                 return
             }
         }
-        addView(label(loadingLabelText, 12f, palette.muted).apply { tag = "history_loading" },
+        addView(label(loadingLabelText, 12f, palette.muted).apply {
+            tag = "history_loading"
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        },
             0, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         invalidate()
     }
