@@ -30,6 +30,8 @@ class BodyProfileCardBuilderTest {
                 },
                 showQuickWeight = { onSaved -> onSaved() },
                 showBmiInfo = {},
+
+                showEnergyInfo = { _ -> },
             ).build()
             rowExists.set(card.view.findViewWithTag<View>("body_weight_row") != null)
             card.view.performClick()
@@ -52,6 +54,8 @@ class BodyProfileCardBuilderTest {
                 onOpenSettings = {},
                 showQuickWeight = {},
                 showBmiInfo = {},
+
+                showEnergyInfo = { _ -> },
             ).build()
             val valuesRow = card.view.findViewWithTag<View>("body_profile_values_row") as LinearLayout
             rowOrientation.set(valuesRow.orientation == LinearLayout.VERTICAL)
