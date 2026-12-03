@@ -343,6 +343,7 @@
     <string name="hv_mode_cd">View %1$s</string>
     <string name="hv_density_title">%1$s · time window</string>
     <string name="hv_failed">The local history could not be loaded.</string>
+    <string name="hv_retry">Try again</string>
     <string name="hv_no_norm">No validated norm for single measurements.</string>
     <string name="hv_basis_phone_legend">Time axis: phone time · dot: median · ring: mean (for several values) · vertical line: min–max · connected line: mean · gaps: no data</string>
     <string name="hv_basis_phone_info">Timestamp = reception on the phone.</string>

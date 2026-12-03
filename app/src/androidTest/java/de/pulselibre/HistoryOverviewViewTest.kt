@@ -137,10 +137,17 @@ class HistoryOverviewViewTest {
             view.refresh(); view.refresh()
         }
         val deadline = System.currentTimeMillis() + 5000
-        while (System.currentTimeMillis() < deadline && view.childCount == 0) Thread.sleep(50)
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        assertTrue("view must have rendered", view.childCount > 0)
-        assertTrue("loading must not run on the main thread", loadThreads.isNotEmpty() && loadThreads.none { it })
+        var rendered = false
+        while (System.currentTimeMillis() < deadline && !rendered) {
+            Thread.sleep(50)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                rendered = descendants(view).none { it.tag == "history_loading" } &&
+                    descendants(view).any { it.tag == "history_range_row" }
+            }
+        }
+        assertTrue("view must render after loading finishes", rendered)
+        assertEquals("same-range refreshes share the active load", 1, loadThreads.size)
+        assertTrue("loading must not run on the main thread", loadThreads.none { it })
     }
 
     @Test fun windowNavigationStepsBackAndForthAndDisablesTheNewestEnd() {
@@ -160,5 +167,174 @@ class HistoryOverviewViewTest {
             assertTrue(descendants(view).single { it.tag == "history_window_title" }.contentDescription.contains("Aktuell"))
             assertEquals(listOf(0), requested)
         }
+    }
+
+    @Test fun previousDayNavigationShowsLoadingAndRendersTheRequestedWindow() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        val requests = java.util.concurrent.CopyOnWriteArrayList<Pair<HistoryRange, Int>>()
+        lateinit var view: HistoryOverviewView
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range, offset ->
+                requests += range to offset
+                val end = range.windowEnd(now, offset)
+                HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList())
+            }
+            view.refreshSynchronously()
+            descendants(view).single { it.tag == "history_window_previous" }.performClick()
+            assertNotNull("pending navigation is visible immediately", descendants(view).singleOrNull { it.tag == "history_loading" })
+        }
+        val deadline = System.currentTimeMillis() + 5000
+        var rendered = false
+        while (System.currentTimeMillis() < deadline && !rendered) {
+            Thread.sleep(25)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                rendered = descendants(view).singleOrNull { it.tag == "history_loading" } == null &&
+                    descendants(view).singleOrNull { it.tag == "history_window_title" }?.contentDescription?.contains("17.11.") == true
+            }
+        }
+        assertTrue("previous day's window must replace the old chart", rendered)
+        assertTrue(requests.contains(HistoryRange.DAY to 1))
+    }
+
+    @Test fun rangeSelectionUpdatesItsPendingLabelAndSelectedButtonImmediately() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        val loadStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseLoad = java.util.concurrent.CountDownLatch(1)
+        lateinit var view: HistoryOverviewView
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range ->
+                if (range == HistoryRange.WEEK) {
+                    loadStarted.countDown()
+                    releaseLoad.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                val end = range.windowEnd(now, 0)
+                HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList())
+            }
+            view.refreshSynchronously()
+            descendants(view).single { it.tag == "history_range_WEEK" }.performClick()
+        }
+        try {
+            assertTrue("worker starts the requested range load", loadStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val loading = descendants(view).single { it.tag == "history_loading" } as TextView
+                val week = descendants(view).single { it.tag == "history_range_WEEK" } as TextView
+                val day = descendants(view).single { it.tag == "history_range_DAY" } as TextView
+                assertTrue(loading.text.contains("7 Tage"))
+                assertTrue("new range is selected while it loads", week.isSelected)
+                assertFalse("old range is no longer selected", day.isSelected)
+                assertTrue(week.contentDescription.contains(week.text.toString()))
+            }
+        } finally {
+            releaseLoad.countDown()
+        }
+    }
+
+    @Test fun sameRangeLiveRefreshDoesNotCancelAnInFlightHistoryLoad() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val firstStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val secondStarted = java.util.concurrent.CountDownLatch(1)
+        lateinit var view: HistoryOverviewView
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range ->
+                when (calls.incrementAndGet()) {
+                    2 -> {
+                        firstStarted.countDown()
+                        releaseFirst.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    }
+                    3 -> secondStarted.countDown()
+                }
+                val end = range.windowEnd(now, 0)
+                HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList())
+            }
+            view.refreshSynchronously()
+            view.refresh()
+        }
+        assertTrue("first async history query starts", firstStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { view.refresh() }
+        assertEquals("same-range polling does not start or cancel another query", 2, calls.get())
+        releaseFirst.countDown()
+        val deadline = System.currentTimeMillis() + 5000
+        var rendered = false
+        while (System.currentTimeMillis() < deadline && !rendered) {
+            Thread.sleep(25)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                rendered = descendants(view).singleOrNull { it.tag == "history_loading" } == null
+            }
+        }
+        assertTrue("active history result renders", rendered)
+        assertEquals("no redundant query immediately follows the active request", 2, calls.get())
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { view.refresh() }
+        assertTrue("a later poll may refresh the now-idle view", secondStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val refreshedDeadline = System.currentTimeMillis() + 5000
+        var refreshed = false
+        while (System.currentTimeMillis() < refreshedDeadline && !refreshed) {
+            Thread.sleep(25)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                refreshed = descendants(view).singleOrNull { it.tag == "history_loading" } == null
+            }
+        }
+        assertTrue("later refresh renders", refreshed)
+        assertEquals(3, calls.get())
+    }
+
+    @Test fun databaseLoadFailureIsNotShownAsAnEmptyHistory() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = HistoryOverviewView(context) { _, _ -> error("synthetic database failure") }
+            view.refreshSynchronously()
+            assertTrue(containsText(view, context.getString(R.string.hv_failed)))
+            assertNotNull(descendants(view).singleOrNull { it.tag == "history_retry" })
+            assertFalse(containsText(view, context.getString(R.string.hv_basis_phone_empty)))
+        }
+    }
+
+    @Test fun compactSqlHistogramRendersSpO2WithoutIndividualPointObjects() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val end = Instant.parse("2026-11-17T12:00:00Z")
+        val start = HistoryRange.DAY.startAt(end)
+        val compact = HistoryChartAggregation.build(listOf(
+            HistoryChartAggregation.CountRow("spo2_percent", 12, 97, 8)
+        ), start, end, HistoryResolution.forRange(HistoryRange.DAY))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = HistoryOverviewView(context) { range ->
+                HistorySnapshot(range, start, end, emptyList(), emptyList(), unified = emptyMap(), chartSeries = compact)
+            }
+            view.refreshSynchronously()
+            val chart = descendants(view).single { it.tag == "history_series_Sauerstoffsättigung · SpO₂" }
+            assertTrue(descendants(chart).any { it.contentDescription?.startsWith("8 gespeicherte Messwerte") == true })
+        }
+    }
+
+    @Test fun compactSevenDayChartRenderingStaysResponsiveAtLargeCounts() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val end = Instant.parse("2026-11-17T12:00:00Z")
+        val start = HistoryRange.WEEK.startAt(end)
+        val rows = (0 until 28).flatMap { slot ->
+            listOf(
+                HistoryChartAggregation.CountRow("bpm", slot, 75, 1_800),
+                HistoryChartAggregation.CountRow("spo2_percent", slot, 97, 1_800)
+            )
+        }
+        val compact = HistoryChartAggregation.build(rows, start, end, HistoryResolution.forRange(HistoryRange.WEEK))
+        lateinit var view: HistoryOverviewView
+        var elapsedMs = 0L
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range ->
+                HistorySnapshot(range, start, end, emptyList(), emptyList(), unified = emptyMap(), chartSeries = compact)
+            }
+            val began = android.os.SystemClock.elapsedRealtime()
+            view.refreshSynchronously()
+            elapsedMs = android.os.SystemClock.elapsedRealtime() - began
+            assertTrue("compact chart data should render under 3 seconds: ${elapsedMs}ms", elapsedMs < 3_000)
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(0,
+            android.os.Bundle().apply { putString("history_render_ms", "${elapsedMs}ms") })
+        android.util.Log.i("HistoryPerformanceTest", "seven_day_render elapsed_ms=$elapsedMs")
+        assertTrue(descendants(view).any { it.tag == "history_series_Sauerstoffsättigung · SpO₂" })
     }
 }

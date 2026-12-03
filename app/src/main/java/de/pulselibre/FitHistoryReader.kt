@@ -7,7 +7,7 @@ import java.time.Instant
  * Read-only projection of band-measured heart rate from FIT imports for the "Verlauf" tab (#334).
  *
  * Points keep the band's MEASUREMENT time (`observations.measured_at_ms`). They are never combined with the
- * phone-reception series from [HistoryDataCache]; the two clocks mean different things. Only observations
+ * phone-reception series; the two clocks mean different things. Only observations
  * with FIT provenance count, so legacy or live rows in the same table cannot leak into this series.
  */
 internal object FitHistoryMapping {
@@ -69,16 +69,30 @@ class FitHistoryReader(private val context: Context) {
 
     /** Band values of [series] in [start, end): only the canonical FIT metric, unit and measurement range (#696). */
     internal fun read(series: BandSeries, start: Instant, end: Instant): Window = unified { u ->
-        val rows = u.points(MeasurementOrigin.BAND, series.metric, start.toEpochMilli(), end.toEpochMilli(), FitHistoryMapping.MAX_POINTS + 1)
+        read(u, series, start, end)
+    }
+
+    /** Window metadata without constructing up to 150,000 points when the history screen uses SQL histograms. */
+    internal fun summary(unified: UnifiedMeasurements, start: Instant, end: Instant): Window =
+        summary(unified, BandSeries.HEART_RATE, start, end)
+
+    private fun summary(unified: UnifiedMeasurements, series: BandSeries, start: Instant, end: Instant): Window =
+        Window(emptyList(), unified.exists(MeasurementOrigin.BAND, series.metric), false,
+            unified.latest(MeasurementOrigin.BAND, series.metric, Long.MAX_VALUE / 4)?.let { Instant.ofEpochMilli(it) },
+            unified.bandKindCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()),
+            unified.bandDuplicateCount(series.metric, start.toEpochMilli(), end.toEpochMilli()))
+
+    private fun read(unified: UnifiedMeasurements, series: BandSeries, start: Instant, end: Instant): Window = run {
+        val rows = unified.points(MeasurementOrigin.BAND, series.metric, start.toEpochMilli(), end.toEpochMilli(), FitHistoryMapping.MAX_POINTS + 1)
         val truncated = rows.size > FitHistoryMapping.MAX_POINTS
         val points = rows.asSequence().take(FitHistoryMapping.MAX_POINTS)
             .filter { it.third == series.unit && it.second.isFinite() && it.second > 0 }
             .mapNotNull { (t, v, _) -> Math.round(v).takeIf { it in series.range }?.let { HistoryPoint(Instant.ofEpochMilli(t), it.toInt()) } }
             .toList()
-        Window(points, u.exists(MeasurementOrigin.BAND, series.metric), truncated,
-            u.latest(MeasurementOrigin.BAND, series.metric, Long.MAX_VALUE / 4)?.let { Instant.ofEpochMilli(it) },
-            u.bandKindCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()),
-            u.bandDuplicateCount(series.metric, start.toEpochMilli(), end.toEpochMilli()))
+        Window(points, unified.exists(MeasurementOrigin.BAND, series.metric), truncated,
+            unified.latest(MeasurementOrigin.BAND, series.metric, Long.MAX_VALUE / 4)?.let { Instant.ofEpochMilli(it) },
+            unified.bandKindCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()),
+            unified.bandDuplicateCount(series.metric, start.toEpochMilli(), end.toEpochMilli()))
     }
 
     /** Measurement time of the newest band heart-rate observation not after [notAfter], or null when there is none. */
