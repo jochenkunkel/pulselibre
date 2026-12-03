@@ -9,7 +9,7 @@ import java.time.ZoneId
  * Read-only view of the canonical CIRQA SQLite database. Never modifies the running
  * collection or invents missing readings. Reads stored SQLite events only.
  */
-internal class CirqaDashboardReader(private val context: Context) {
+class CirqaDashboardReader(private val context: Context) {
     data class Sample(val value: String, val receivedAt: Instant)
     data class Summary(
         val metrics: List<DashboardMetric>,
@@ -17,8 +17,7 @@ internal class CirqaDashboardReader(private val context: Context) {
         val bytes: Long,
         val activity: StepActivityEstimate,
         val bodyBattery: Int? = null,
-        val stress: Int? = null,
-        val energyForecast: EnergyLevelForecast.Result? = null,
+        val stress: Int? = null
     )
 
     fun read(now: Instant = Instant.now(), includeTotals: Boolean = true): Summary {
@@ -88,75 +87,6 @@ internal class CirqaDashboardReader(private val context: Context) {
             ?.let(DashboardMeasurement.BODY_BATTERY::value)?.toInt()
         val stress = latest[DashboardMeasurement.STRESS.service]?.second
             ?.let(DashboardMeasurement.STRESS::value)?.toInt()
-        val energySettings = EnergyLevelPreferences.read(context)
-        val nowLocal = now.atZone(zone)
-        val profile = EnergyLevelPreferences.profile(context, nowLocal.toLocalDate())
-        val energyForecast = when {
-            !energySettings.enabled -> EnergyLevelForecast.Result(EnergyLevelForecast.Status.UNAVAILABLE, null,
-                EnergyLevelForecast.Quality.NONE, reason = "display_disabled")
-            !energySettings.goalEnabled -> EnergyLevelForecast.Result(EnergyLevelForecast.Status.UNAVAILABLE, null,
-                EnergyLevelForecast.Quality.NONE, reason = "goal_disabled")
-            EnergyLevelForecast.bmrKcal(profile) == null ->
-                EnergyLevelForecast.calculate(profile, energySettings, nowLocal, null, emptyMap())
-            else -> {
-            val candidates = ArrayList<EnergyLevelForecast.ActiveEnergy>()
-            val rangeStart = nowLocal.toLocalDate().minusDays(EnergyLevelForecast.CALIBRATION_WINDOW_DAYS.toLong())
-                .atStartOfDay(zone).toInstant().toEpochMilli()
-            val todayStart = nowLocal.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-            val energyData = try {
-                CirqaDatabase(context).use { db ->
-                    val sql = db.readableDatabase
-                    val rows = MonitoringDailyTotals.readActiveCalories(sql, rangeStart, now.toEpochMilli())
-                    val live = readLiveActiveEnergy(sql, todayStart, now, zone)
-                    rows to live
-                }
-            } catch (_: Exception) { emptyList<MonitoringDailyTotals.Sample>() to null }
-            val energyRows = energyData.first
-            energyData.second?.let(candidates::add)
-            val totalsByDay = MonitoringDailyTotals.totals(energyRows, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
-            val daily = totalsByDay.filterKeys { it.isBefore(nowLocal.toLocalDate()) }
-                .filter { (day, total) ->
-                    total.monotonic && energyRows.asSequence().filter { MonitoringDailyTotals.dayOf(it.timeMs, zone) == day }
-                        .maxOfOrNull { it.timeMs }?.let { closingMs ->
-                            val closing = java.time.Instant.ofEpochMilli(closingMs).atZone(zone)
-                            closing.toLocalDate() == day.plusDays(1) && closing.toLocalTime() == java.time.LocalTime.MIDNIGHT
-                        } == true
-                }.mapValues { it.value.total }
-            val todaySamples = energyRows.filter { MonitoringDailyTotals.dayOf(it.timeMs, zone) == nowLocal.toLocalDate() }
-            val fitToday = totalsByDay[nowLocal.toLocalDate()]?.takeIf { it.monotonic }
-            val fitAt = todaySamples.maxOfOrNull { it.timeMs }
-            if (fitToday != null && fitAt != null) candidates += EnergyLevelForecast.ActiveEnergy(
-                fitToday.total, java.time.Instant.ofEpochMilli(fitAt).atZone(zone), "Band-Historie")
-            val chosen = candidates.maxByOrNull { it.measuredAt.toInstant() }
-            EnergyLevelForecast.calculate(profile, energySettings, nowLocal, chosen, daily)
-            }
-        }
-        return Summary(result, totals.first, totals.second, activity, bodyBattery, stress, energyForecast)
-    }
-
-    /** Service 8 is a daily counter too; accept it only when today's valid observations stay monotonic. */
-    internal fun readLiveActiveEnergy(
-        db: android.database.sqlite.SQLiteDatabase,
-        dayStartMs: Long,
-        now: Instant,
-        zone: ZoneId,
-    ): EnergyLevelForecast.ActiveEnergy? {
-        val rows = ArrayList<Pair<Instant, Double>>()
-        db.rawQuery("""SELECT payload_json FROM events WHERE service = 8 AND kind = 'reading'
-            AND dashboard_time BETWEEN ? AND ? ORDER BY id""",
-            arrayOf(CirqaDatabase.timeKey(Instant.ofEpochMilli(dayStartMs)), CirqaDatabase.timeKey(now))).use { cursor ->
-            while (cursor.moveToNext()) {
-                val json = try { JSONObject(cursor.getString(0)) } catch (_: Exception) { continue }
-                if (json.optString("type") != "reading" || json.optInt("schema") != 1) continue
-                val at = try { Instant.parse(json.getString("received_at_utc")) } catch (_: Exception) { continue }
-                if (at.isAfter(now) || at.atZone(zone).toLocalDate() != now.atZone(zone).toLocalDate()) continue
-                val active = DashboardMeasurement.CALORIES_ACTIVE.value(json)?.toDouble() ?: continue
-                rows += at to active
-            }
-        }
-        val ordered = rows.distinct().sortedBy { it.first }
-        if (ordered.isEmpty() || ordered.zipWithNext().any { (a, b) -> b.second < a.second }) return null
-        val (at, kcal) = ordered.last()
-        return EnergyLevelForecast.ActiveEnergy(kcal, at.atZone(zone), "live")
+        return Summary(result, totals.first, totals.second, activity, bodyBattery, stress)
     }
 }

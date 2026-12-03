@@ -128,7 +128,6 @@ class MainActivity : AppCompatActivity() {
     private var refreshBodyCardRef: (() -> Unit)? = null
     private var bodyBatteryAvatar: BodyProfileBatteryView? = null
     private var bodyStressLevelBar: StressLevelBarView? = null
-    private var bodyEnergyLevelBar: EnergyLevelBarView? = null
     private var deviceStatsLoadedAt = 0L
     /** One bounded, read-only metadata query per visit to the "Geräte" tab (#142/#159). */
     private var deviceMetadataProbe: DeviceMetadataProbe? = null
@@ -552,26 +551,17 @@ class MainActivity : AppCompatActivity() {
                     onSaved = {
                         applyConnectionMode(activityInForeground)
                         refresh()
-                        dashboardRefresh?.invoke()
                         mainDashboardPollingController.resetDashboardRefreshWindow()
                     },
                     onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
                 )
             },
-            showQuickWeight = { onSaved -> showQuickWeight { onSaved(); dashboardRefresh?.invoke() } },
+            showQuickWeight = { onSaved -> showQuickWeight(onSaved) },
             showBmiInfo = ::showBmiInfo,
-            showEnergyInfo = { message ->
-                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle(R.string.energy_title)
-                    .setMessage(message)
-                    .setPositiveButton(R.string.action_close, null)
-                    .show()
-            },
         ).build()
         val bodyCard = profileCard.view
         bodyBatteryAvatar = profileCard.avatar
         bodyStressLevelBar = profileCard.stress
-        bodyEnergyLevelBar = profileCard.energy
         refreshBodyCardRef = profileCard.refresh
         tabContent.addOverview(mainScreenViews.text(getString(R.string.nav_overview), DesignTokens.TAB_TITLE_SP, ink, true).apply {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
@@ -599,7 +589,6 @@ class MainActivity : AppCompatActivity() {
                 cirqaDashboard.render(summary.metrics, summary.activity)
                 bodyBatteryAvatar?.setBodyBattery(summary.bodyBattery)
                 bodyStressLevelBar?.setStress(summary.stress)
-                bodyEnergyLevelBar?.setForecast(summary.energyForecast)
             }
         }
         updateCirqaDashboard()

@@ -30,9 +30,7 @@ internal object AppSettingsBackup {
         // Durable user choices colocated in the profile store.
         "spo2_display_green_from", "spo2_display_red_below", "fit_parser_fields_store", "fit_originals_keep",
         "rollup_raw_days", "rollup_hour_days", "rollup_3h_days", "sleep_diagram_retention_days",
-        "aggregation_859_raw_days", "aggregation_859_initialized", "diagnostic_event_days", "place_names_enabled",
-        "energy_level_enabled", "energy_goal_enabled", "energy_target_deficit_kcal", "energy_activity_level",
-        "energy_auto_calibration", "energy_intake_kcal", "energy_formula_parameter"
+        "aggregation_859_raw_days", "aggregation_859_initialized", "diagnostic_event_days", "place_names_enabled"
     )
     private val EXACT_KEYS = mapOf(
         "local_personal_profile" to PROFILE_KEYS,
@@ -51,10 +49,8 @@ internal object AppSettingsBackup {
                 "wrist", "units", "sleep_goal_hours", "resting_hr", "profile_note") + setOf("fit_parser_fields_store", "fit_originals_keep",
                 "place_names_enabled")).forEach { put(it, if (it in setOf("fit_parser_fields_store", "fit_originals_keep", "place_names_enabled")) "boolean" else "string") }
             (setOf("spo2_display_green_from", "spo2_display_red_below", "rollup_raw_days", "rollup_hour_days", "rollup_3h_days",
-                "sleep_diagram_retention_days", "aggregation_859_raw_days", "diagnostic_event_days", "energy_target_deficit_kcal")).forEach { put(it, "int") }
+                "sleep_diagram_retention_days", "aggregation_859_raw_days", "diagnostic_event_days")).forEach { put(it, "int") }
             put("aggregation_859_initialized", "boolean")
-            setOf("energy_level_enabled", "energy_goal_enabled", "energy_auto_calibration").forEach { put(it, "boolean") }
-            setOf("energy_activity_level", "energy_intake_kcal", "energy_formula_parameter").forEach { put(it, "string") }
         },
         "app_appearance" to mapOf("theme" to "string", "language" to "string"),
         "activity_detection" to mapOf("rest_below" to "int", "sport_above" to "int", "window_minutes" to "int",

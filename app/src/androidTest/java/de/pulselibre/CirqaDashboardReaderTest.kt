@@ -76,30 +76,6 @@ class CirqaDashboardReaderTest {
         }
     }
 
-    @Test fun activeEnergyReadsOnlyTodaysMonotonicService8Counter() {
-        val db = SQLiteDatabase.create(null)
-        db.execSQL("CREATE TABLE events (service INTEGER, kind TEXT, dashboard_time TEXT, payload_json TEXT)")
-        val zone = ZoneId.of("UTC")
-        val now = Instant.parse("2026-12-03T12:00:00Z")
-        fun add(time: Instant, active: Int) {
-            val payload = """{"schema":1,"type":"reading","received_at_utc":"$time","service":8,"total":1200,"active":$active}"""
-            db.execSQL("INSERT INTO events VALUES (8,'reading',?,?)", arrayOf(CirqaDatabase.timeKey(time), payload))
-        }
-        try {
-            add(Instant.parse("2026-12-03T08:00:00Z"), 240)
-            add(Instant.parse("2026-12-03T11:00:00Z"), 510)
-            val reader = CirqaDashboardReader(ApplicationProvider.getApplicationContext<Context>())
-            val latest = reader.readLiveActiveEnergy(db, Instant.parse("2026-12-03T00:00:00Z").toEpochMilli(), now, zone)
-            assertEquals(510.0, latest!!.kcal, 0.001)
-            assertEquals("live", latest.source)
-
-            add(Instant.parse("2026-12-03T11:30:00Z"), 20) // a mid-day reset makes the counter unusable
-            assertNull(reader.readLiveActiveEnergy(db, Instant.parse("2026-12-03T00:00:00Z").toEpochMilli(), now, zone))
-        } finally {
-            db.close()
-        }
-    }
-
     private fun isolatedContext(base: Context, root: File) = object : ContextWrapper(base) {
         override fun getFilesDir(): File = root
         override fun getDatabasePath(name: String): File = File(root, name)

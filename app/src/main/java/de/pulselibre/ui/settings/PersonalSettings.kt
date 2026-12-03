@@ -167,50 +167,6 @@ object PersonalSettings {
             Triple(context.getString(R.string.body_step_goal), "step_goal", null), Triple(context.getString(R.string.body_sleep_goal), "sleep_goal_hours", null), decimal = true)
         val resting = field(context.getString(R.string.body_resting_hr), "resting_hr", true)
 
-        heading(PlIcon.CALORIES, context.getString(R.string.energy_title), context.getString(R.string.energy_info_intro))
-        val energyPreferences = EnergyLevelPreferences.read(context)
-        fun energySwitch(label: String, tagName: String, checked: Boolean) = androidx.appcompat.widget.SwitchCompat(context).apply {
-            text = label
-            isChecked = checked
-            tag = tagName
-            setTextColor(palette.ink)
-            minimumHeight = dp(48)
-            contentDescription = label
-            layout.addView(this, LinearLayout.LayoutParams(-1, -2))
-        }
-        val energyDisplay = energySwitch(context.getString(R.string.energy_setting_display), "settings_energy_display", energyPreferences.enabled)
-        val energyGoal = energySwitch(context.getString(R.string.energy_setting_goal), "settings_energy_goal", energyPreferences.goalEnabled)
-        val formulaParameters = listOf(
-            "UNSET" to context.getString(R.string.energy_formula_unset),
-            "MALE" to context.getString(R.string.energy_formula_male),
-            "FEMALE" to context.getString(R.string.energy_formula_female),
-        )
-        val energyFormula = choice(context.getString(R.string.energy_setting_formula), EnergyLevelPreferences.FORMULA, formulaParameters)
-        layout.addView(TextView(context).apply {
-            text = context.getString(R.string.energy_setting_formula_note)
-            textSize = 12f
-            setTextColor(palette.muted)
-            setPadding(0, dp(2), 0, dp(4))
-        })
-        val energyDeficit = field(context.getString(R.string.energy_setting_deficit), EnergyLevelPreferences.DEFICIT, true)
-            .apply { setText(energyPreferences.targetDeficitKcal.toString()); hint = context.getString(R.string.energy_kcal_hint) }
-        val activityLevels = listOf(
-            EnergyLevelForecast.ActivityLevel.MODERATE.name to context.getString(R.string.energy_activity_moderate),
-            EnergyLevelForecast.ActivityLevel.LOW.name to context.getString(R.string.energy_activity_low),
-            EnergyLevelForecast.ActivityLevel.LIGHT.name to context.getString(R.string.energy_activity_light),
-            EnergyLevelForecast.ActivityLevel.HIGH.name to context.getString(R.string.energy_activity_high),
-        )
-        val energyActivity = choice(context.getString(R.string.energy_setting_activity), EnergyLevelPreferences.ACTIVITY, activityLevels)
-        val energyCalibration = energySwitch(context.getString(R.string.energy_setting_calibration), "settings_energy_calibration", energyPreferences.autoCalibration)
-        layout.addView(TextView(context).apply {
-            text = context.getString(R.string.energy_setting_calibration_note)
-            textSize = 12f
-            setTextColor(palette.muted)
-            setPadding(0, dp(2), 0, dp(4))
-        })
-        val energyIntake = field(context.getString(R.string.energy_setting_intake), EnergyLevelPreferences.INTAKE, true)
-            .apply { hint = context.getString(R.string.energy_setting_intake_hint) }
-
         heading(PlIcon.CIRQA_BAND, context.getString(R.string.other_heading))
         val wristOptions = listOf("Nicht angegeben" to context.getString(R.string.wear_none),
             "Links" to context.getString(R.string.wear_left), "Rechts" to context.getString(R.string.wear_right))
@@ -692,8 +648,6 @@ object PersonalSettings {
                 if (!intValue(height, 50, 250) || !decimalValue(weight, 15.0, 400.0) ||
                     !intValue(stepGoal, 100, 100000) || !decimalValue(sleepGoal, 1.0, 16.0) ||
                     !intValue(resting, 25, 220) ||
-                    !intValue(energyDeficit, EnergyLevelForecast.MIN_DEFICIT_KCAL, EnergyLevelForecast.MAX_DEFICIT_KCAL) ||
-                    !intValue(energyIntake, 800, 8_000) ||
                     restSteps.text.toString().toIntOrNull()?.let { it !in 0..99 } != false ||
                     sportSteps.text.toString().toIntOrNull()?.let { it !in 1..300 } != false ||
                     activityWindow.text.toString().toIntOrNull()?.let { it !in 2..15 } != false ||
@@ -732,14 +686,6 @@ object PersonalSettings {
                 save("sleep_goal_hours", sleepGoal.text.toString().trim().replace(',', '.'))
                 save("resting_hr", resting.text.toString().trim())
                 save("profile_note", notes.text.toString().trim().take(300))
-                edit.putBoolean(EnergyLevelPreferences.DISPLAY, energyDisplay.isChecked)
-                edit.putBoolean(EnergyLevelPreferences.GOAL, energyGoal.isChecked)
-                save(EnergyLevelPreferences.FORMULA, formulaParameters[energyFormula.selectedItemPosition].first)
-                edit.putInt(EnergyLevelPreferences.DEFICIT, energyDeficit.text.toString().toIntOrNull()
-                    ?: EnergyLevelForecast.DEFAULT_DEFICIT_KCAL)
-                save(EnergyLevelPreferences.ACTIVITY, activityLevels[energyActivity.selectedItemPosition].first)
-                edit.putBoolean(EnergyLevelPreferences.CALIBRATION, energyCalibration.isChecked)
-                save(EnergyLevelPreferences.INTAKE, energyIntake.text.toString().trim())
                 edit.apply()
                 onSaved()
                 Toast.makeText(context, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show()

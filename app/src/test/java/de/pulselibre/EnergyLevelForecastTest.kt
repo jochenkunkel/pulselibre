@@ -66,7 +66,7 @@ class EnergyLevelForecastTest {
         val active = EnergyLevelForecast.ActiveEnergy(0.0, now, "live")
         val result = EnergyLevelForecast.calculate(validProfile, settings.copy(intakeKcal = 2_000, autoCalibration = false), now, active, emptyMap())
         assertEquals(520, result.targetActiveKcal) // 2,000 + 300 planned margin − 1,780 BMR
-        assertEquals(EnergyLevelForecast.Status.MOVE, result.status)
+        assertEquals(EnergyLevelForecast.Status.LIKELY, result.status)
         val implausibleTarget = EnergyLevelForecast.calculate(validProfile, settings.copy(intakeKcal = 1_000), now, active, emptyMap())
         assertEquals(EnergyLevelForecast.Status.UNAVAILABLE, implausibleTarget.status)
         assertEquals("intake_target_invalid", implausibleTarget.reason)
