@@ -64,14 +64,16 @@ internal object BleCapture {
         nowMs: Long = System.currentTimeMillis()
     ) = synchronized(lock) {
         if (!active(nowMs) || !accepts(profile!!, kind)) return@synchronized
-        if (events.size >= MAX_EVENTS || bytes + size.coerceAtLeast(0) > MAX_BYTES) {
+        val safeSize = size.coerceAtLeast(0)
+        val safePayload = if (level == Level.PAYLOAD && payload != null) payload.copyOfRange(0, minOf(payload.size, BleSafetyPolicy.maximumDiagnosticBytes)) else null
+        val storedBytes = safeSize.toLong() + (safePayload?.size ?: 0)
+        if (events.size >= MAX_EVENTS || bytes.toLong() + storedBytes > MAX_BYTES) {
             dropped++
             return@synchronized
         }
-        val safePayload = if (level == Level.PAYLOAD && payload != null) payload.copyOfRange(0, minOf(payload.size, BleSafetyPolicy.maximumDiagnosticBytes)) else null
-        val event = Event(nowMs, kind, size.coerceAtLeast(0), status, channel, safePayload)
+        val event = Event(nowMs, kind, safeSize, status, channel, safePayload)
         events.addLast(event)
-        bytes += event.size
+        bytes += storedBytes.toInt()
         lastAtMs = nowMs
     }
 
