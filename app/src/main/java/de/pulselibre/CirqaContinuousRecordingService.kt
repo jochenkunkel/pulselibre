@@ -34,6 +34,7 @@ class CirqaContinuousRecordingService : Service() {
         /** #791: end the running band activity over the recorder's channel (user-confirmed in the app). */
         const val ACTION_END_ACTIVITY = "de.pulslibre.END_BAND_ACTIVITY"
         const val ACTION_STOP = "de.pulslibre.STOP_OVERNIGHT"
+        const val ACTION_EXIT = "de.pulslibre.EXPLICIT_APP_EXIT"
         const val PREFS = "cirqa_recorder_state"
         const val KEY_RUNNING = "running"
         const val KEY_ACTIVITY_WATCH = "activity_watch"
@@ -108,6 +109,21 @@ class CirqaContinuousRecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_EXIT || ExplicitAppExit.isRequested(this)) {
+            restartAfterStop = false
+            requestedActivityWatchOnly = false
+            requestedVisibleRealtimeOnly = false
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().apply {
+                putBoolean(KEY_RESUME_AFTER_SYNC, false)
+                putBoolean(KEY_ACTIVITY_WATCH, false)
+                putBoolean(KEY_VISIBLE_REALTIME, false)
+                putBoolean(KEY_STOP_REQUESTED, true)
+                putBoolean(KEY_RUNNING, false)
+                commit()
+            }
+            stopCollection("explicit_app_exit")
+            return START_NOT_STICKY
+        }
         if (intent == null) {
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
             val watchAgain = BackgroundActivityDetection.shouldResumeWatcher(
@@ -208,6 +224,11 @@ class CirqaContinuousRecordingService : Service() {
         if (requestedActivityWatchOnly || requestedVisibleRealtimeOnly) START_STICKY else START_NOT_STICKY
 
     private fun startCollection(): Int {
+        if (ExplicitAppExit.isRequested(this)) {
+            restartAfterStop = false
+            stopCollection("explicit_app_exit")
+            return START_NOT_STICKY
+        }
         if (writerLease == null) {
             writerLease = RestoreQuiescenceGate.beginWriter()
             if (writerLease == null) {
@@ -305,7 +326,7 @@ class CirqaContinuousRecordingService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun sample() {
-        if (!running) return
+        if (!running || ExplicitAppExit.isRequested(this)) return
         attempts++
         attemptsSinceReading++
         val token = attemptGate.start()
@@ -383,13 +404,13 @@ class CirqaContinuousRecordingService : Service() {
     }
 
     private fun scheduleReconnect(token: Int, reason: String) {
-        if (!attemptGate.canRetry(token)) return
+        if (ExplicitAppExit.isRequested(this) || !attemptGate.canRetry(token)) return
         // Bounded backoff: 2, 4, 8, 16, 32, then 60 seconds, counted since the last reading (not since service start).
         val delayMs = RecorderBackoff.delayMs(attemptsSinceReading.coerceAtLeast(1))
         updateNotification(getString(R.string.svc_reconnect, delayMs / 1000))
         write("reconnect_scheduled", mapOf("reason" to reason, "delay_ms" to delayMs))
         handler.postDelayed({
-            if (attemptGate.canRetry(token)) sample()
+            if (!ExplicitAppExit.isRequested(this) && attemptGate.canRetry(token)) sample()
         }, delayMs)
     }
 
@@ -423,7 +444,7 @@ class CirqaContinuousRecordingService : Service() {
     }
 
     private fun publishStopAfterWriterDrain() {
-        if (restartAfterStop && !RestoreQuiescenceGate.isExclusive()) {
+        if (restartAfterStop && !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
             restartAfterStop = false
             stopPending = false
             requestedActivityWatchOnly = getSharedPreferences(PREFS, MODE_PRIVATE)
