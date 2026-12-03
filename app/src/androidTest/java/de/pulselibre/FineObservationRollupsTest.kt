@@ -14,8 +14,8 @@ class FineObservationRollupsTest {
         val db = SQLiteDatabase.create(null)
         try {
             ObservationRollups.ensureSchema(db)
-            db.execSQL("CREATE TABLE observations (device_id TEXT, metric TEXT, unit TEXT, measured_at_ms INTEGER, value REAL)")
-            db.execSQL("INSERT INTO observations VALUES ('band','heart_rate','bpm',1000,70), ('band','heart_rate','bpm',301000,80)")
+            db.execSQL("CREATE TABLE observations (device_id TEXT, metric TEXT, unit TEXT, measured_at_ms INTEGER, value REAL, sample_id TEXT NOT NULL DEFAULT '')")
+            db.execSQL("INSERT INTO observations VALUES ('band','heart_rate','bpm',1000,70,''), ('band','heart_rate','bpm',301000,80,'')")
             FineObservationRollups.recompute(db, ZoneId.of("UTC"), 0, 600000, 600000, setOf(Resolution.FIVE_MINUTES))
             db.execSQL("DELETE FROM observations WHERE measured_at_ms=301000")
             val policy = mapOf(Resolution.FIVE_MINUTES to de.pulselibre.datenaggregation.Retention(true, java.time.Duration.ofDays(1)))
@@ -61,9 +61,9 @@ class FineObservationRollupsTest {
         try {
             ObservationRollups.ensureSchema(db)
             db.execSQL("""CREATE TABLE observations (device_id TEXT, metric TEXT, unit TEXT,
-                measured_at_ms INTEGER, value REAL)""")
+                measured_at_ms INTEGER, value REAL, sample_id TEXT NOT NULL DEFAULT '')""")
             db.execSQL("INSERT INTO ${ObservationRollups.STATE_TABLE}(key,value) VALUES ('raw_cutoff_ms',120000)")
-            db.execSQL("INSERT INTO observations VALUES ('band','heart_rate','bpm',240000,70), ('band','heart_rate','bpm',360000,80)")
+            db.execSQL("INSERT INTO observations VALUES ('band','heart_rate','bpm',240000,70,''), ('band','heart_rate','bpm',360000,80,'')")
             FineObservationRollups.backfillDay(db, ZoneId.of("UTC"), 0, 86_400_000,
                 setOf(Resolution.FIVE_MINUTES))
             val stored = FineObservationRollups.read(db, 0, 86_400_000, Resolution.FIVE_MINUTES)
@@ -104,7 +104,8 @@ class FineObservationRollupsTest {
             FineObservationRollups.ensureSchema(db)
             db.execSQL("""CREATE TABLE observations (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
-                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
+                sample_id TEXT NOT NULL DEFAULT '')""")
             db.execSQL("""INSERT INTO observation_fine_rollups
                 (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
                  value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
@@ -132,7 +133,8 @@ class FineObservationRollupsTest {
             FineObservationRollups.ensureSchema(db)
             db.execSQL("""CREATE TABLE observations (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
-                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
+                sample_id TEXT NOT NULL DEFAULT '')""")
             db.execSQL("""INSERT INTO observation_fine_rollups
                 (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
                  value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)
@@ -157,7 +159,8 @@ class FineObservationRollupsTest {
             FineObservationRollups.ensureSchema(db)
             db.execSQL("""CREATE TABLE observations (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
-                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
+                sample_id TEXT NOT NULL DEFAULT '')""")
             db.execSQL("""INSERT INTO observations
                 (device_id,metric,unit,measured_at_ms,value)
                 VALUES ('band','heart_rate','bpm',60000,70)""")
@@ -212,7 +215,8 @@ class FineObservationRollupsTest {
             FineObservationRollups.ensureSchema(db)
             db.execSQL("""CREATE TABLE observations (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
-                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL)""")
+                measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
+                sample_id TEXT NOT NULL DEFAULT '')""")
             db.execSQL("""INSERT INTO observation_fine_rollups
                 (device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
                  value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version)

@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.Context
+import android.os.Build
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.work.Worker
@@ -146,6 +147,7 @@ internal object DailyBackupFiles {
     }
 
     private fun isChildOfTree(context: Context, tree: Uri, uri: Uri): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         val root = rootDocumentUri(tree) ?: return false
         return runCatching { DocumentsContract.isChildDocument(context.contentResolver, root, uri) }
             .getOrDefault(false)
