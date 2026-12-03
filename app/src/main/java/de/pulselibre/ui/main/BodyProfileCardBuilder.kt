@@ -18,6 +18,7 @@ import de.pulselibre.Bmi
 import de.pulselibre.BodyProfileBatteryView
 import de.pulselibre.DesignTokens
 import de.pulselibre.DomainText
+import de.pulselibre.EnergyLevelBarView
 import de.pulselibre.PlIcon
 import de.pulselibre.R
 import de.pulselibre.StressLevelBarView
@@ -33,11 +34,13 @@ internal class BodyProfileCardBuilder(
     private val onOpenSettings: (refresh: () -> Unit) -> Unit,
     private val showQuickWeight: (onSaved: () -> Unit) -> Unit,
     private val showBmiInfo: (Bmi.Assessment) -> Unit,
+    private val showEnergyInfo: (String) -> Unit,
 ) {
     data class Result(
         val view: LinearLayout,
         val avatar: BodyProfileBatteryView,
         val stress: StressLevelBarView,
+        val energy: EnergyLevelBarView,
         val refresh: () -> Unit,
     )
 
@@ -115,6 +118,9 @@ internal class BodyProfileCardBuilder(
         bodyCard.addView(bodyRow)
         val bodyStress = StressLevelBarView(context, heroText, heroSecondary, heroAccent)
         bodyCard.addView(bodyStress, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val bodyEnergy = EnergyLevelBarView(context, heroText, heroSecondary, heroAccent)
+        bodyEnergy.onInfoClick { showEnergyInfo(bodyEnergy.explanation()) }
+        bodyCard.addView(bodyEnergy, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
 
         fun refreshBodyCard() {
             val preferences = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
@@ -253,6 +259,6 @@ internal class BodyProfileCardBuilder(
         bodyCard.isClickable = true
         bodyCard.isFocusable = true
         bodyCard.setOnClickListener { onOpenSettings(::refreshBodyCard) }
-        return Result(bodyCard, bodyFigure, bodyStress, ::refreshBodyCard)
+        return Result(bodyCard, bodyFigure, bodyStress, bodyEnergy, ::refreshBodyCard)
     }
 }
