@@ -1,7 +1,8 @@
 package de.pulselibre
 
 import android.database.sqlite.SQLiteDatabase
-import de.pulselibre.datenaggregation.AggregationEngine
+import de.pulselibre.datenaggregation.ReplacementCandidate
+import de.pulselibre.datenaggregation.ReplacementProof
 import de.pulselibre.datenaggregation.Resolution
 import de.pulselibre.datenaggregation.Retention
 import de.pulselibre.datenaggregation.RetentionPolicy
@@ -25,15 +26,9 @@ internal object RollupRetentionProof {
         childTier: Resolution, child: Bucket, nowMs: Long,
         policy: Map<Resolution, Retention>, live: Boolean
     ): List<Bucket> {
-        val childRule = policy[childTier] ?: return emptyList()
-        val childRetention = childRule.keepFor ?: return emptyList()
-        if (!childRule.enabled) return emptyList()
-        val childUntil = nowMs - childRetention.toMillis()
-        if (child.end > childUntil) return emptyList()
-
         val parents = RetentionPolicy.longerLivedReplacements(childTier, policy)
+        if (parents.isEmpty()) return emptyList()
         for (parentTier in parents) {
-            val parentRule = policy.getValue(parentTier)
             val parentTable = table(parentTier, live)
             val parentColumn = tierColumn(parentTier)
             val parentRows = db.rawQuery(
@@ -45,10 +40,6 @@ internal object RollupRetentionProof {
                 buildList { while (cursor.moveToNext()) add(read(cursor)) }
             }
             for (parent in parentRows) {
-                if (parent.start > child.start || parent.end < child.end) continue
-                val parentRetention = parentRule.keepFor
-                if (parentRetention != null && parent.end <= nowMs - parentRetention.toMillis()) continue
-
                 val childTable = table(childTier, live)
                 val childColumn = tierColumn(childTier)
                 val siblings = db.rawQuery(
@@ -57,7 +48,7 @@ internal object RollupRetentionProof {
                          AND bucket_start_ms>=? AND bucket_end_ms<=? ORDER BY bucket_start_ms""",
                     arrayOf(device, metric, unit, tierValue(childTier).toString(), parent.start.toString(), parent.end.toString())
                 ).use { cursor -> buildList { while (cursor.moveToNext()) add(read(cursor)) } }
-                if (siblings.isEmpty() || siblings.any { it.end > childUntil }) continue
+                if (siblings.isEmpty()) continue
 
                 // Refuse malformed/overlapping persisted intervals that cross the parent boundary.
                 val crossing = db.rawQuery(
@@ -67,7 +58,14 @@ internal object RollupRetentionProof {
                         parent.start.toString(), parent.end.toString())
                 ).use { it.moveToFirst() }
                 if (crossing) continue
-                if (AggregationEngine.coversExactly(parent.statistics(), siblings.map { it.statistics() })) return siblings
+                val proof = ReplacementProof.verifyExpiredChildren(
+                    childTier = childTier,
+                    child = child.statistics(),
+                    now = Instant.ofEpochMilli(nowMs),
+                    policy = policy,
+                    candidates = listOf(ReplacementCandidate(parentTier, parent.statistics(), siblings.map { it.statistics() }))
+                )
+                if (proof.eligible) return siblings
             }
         }
         return emptyList()
