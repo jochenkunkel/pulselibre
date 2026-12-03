@@ -3,7 +3,7 @@ package de.pulselibre
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Assert.assertFalse
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,7 +20,8 @@ class DailyBackupFilesTest {
         val document = DailyBackupFiles.documentUriForQuery(tree)
 
         assertTrue(DocumentsContract.isTreeUri(tree))
-        assertFalse(DocumentsContract.isTreeUri(document))
+        assertTrue(DocumentsContract.isDocumentUri(
+            InstrumentationRegistry.getInstrumentation().targetContext, document))
         assertEquals("primary:PulseLibre", DocumentsContract.getDocumentId(document))
     }
 
