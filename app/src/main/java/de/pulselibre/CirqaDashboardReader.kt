@@ -143,7 +143,7 @@ internal class CirqaDashboardReader(private val context: Context) {
     ): EnergyLevelForecast.ActiveEnergy? {
         val rows = ArrayList<Pair<Instant, Double>>()
         db.rawQuery("""SELECT payload_json FROM events WHERE service = 8 AND kind = 'reading'
-            AND dashboard_time BETWEEN ? AND ? ORDER BY id""",
+            AND dashboard_time BETWEEN ? AND ? ORDER BY dashboard_time""",
             arrayOf(CirqaDatabase.timeKey(Instant.ofEpochMilli(dayStartMs)), CirqaDatabase.timeKey(now))).use { cursor ->
             while (cursor.moveToNext()) {
                 val json = try { JSONObject(cursor.getString(0)) } catch (_: Exception) { continue }

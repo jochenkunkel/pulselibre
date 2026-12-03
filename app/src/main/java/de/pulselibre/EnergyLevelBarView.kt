@@ -61,7 +61,7 @@ internal class EnergyLevelBarView(
             isClickable = true
             addView(PlIcon.view(context, PlIcon.INFO, 18, secondaryColor), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
             setOnClickListener { infoClick?.invoke() }
-        }, LayoutParams(dp(40), dp(40)))
+        }, LayoutParams(dp(48), dp(48)))
         addView(heading, LayoutParams(-1, -2))
         addView(scale, LayoutParams(-1, dp(12)).apply { topMargin = dp(2) })
         val labels = LinearLayout(context).apply { orientation = HORIZONTAL }
