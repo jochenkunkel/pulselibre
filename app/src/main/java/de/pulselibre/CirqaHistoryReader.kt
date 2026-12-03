@@ -5,7 +5,10 @@ import java.time.Instant
 
 /** Read-only history projection. SQL emits bounded time/value histograms instead of materializing raw chart points. */
 class CirqaHistoryReader(private val context: Context) {
-    fun read(range: HistoryRange, now: Instant = Instant.now(), offset: Int = 0): HistorySnapshot {
+    fun read(range: HistoryRange, now: Instant = Instant.now(), offset: Int = 0): HistorySnapshot =
+        CirqaSqliteBusyRetry.runPatiently { readOnce(range, now, offset) }
+
+    private fun readOnce(range: HistoryRange, now: Instant, offset: Int): HistorySnapshot {
         val windowEnd = range.windowEnd(now, offset.coerceIn(0, range.maxOffset()))
         val start = range.startAt(windowEnd)
         val startMs = start.toEpochMilli()
