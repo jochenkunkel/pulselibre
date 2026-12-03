@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class WearableBatteryColorTest {
@@ -18,8 +19,8 @@ class WearableBatteryColorTest {
     @Test fun intermediateColorIsInterpolated() {
         val color = WearableStatusButton.batteryLevelColor(20, false, neutral)
         assertEquals(0xFF, (color ushr 24) and 0xFF)
-        assert(color != WearableStatusButton.batteryLevelColor(29, false, neutral))
-        assert(color != WearableStatusButton.batteryLevelColor(11, false, neutral))
+        assertNotEquals(color, WearableStatusButton.batteryLevelColor(29, false, neutral))
+        assertNotEquals(color, WearableStatusButton.batteryLevelColor(11, false, neutral))
     }
 
     @Test fun missingInvalidOrStaleBatteryIsNeutral() {
