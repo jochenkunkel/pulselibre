@@ -37,12 +37,15 @@ class AvatarModuleTest {
 
     @Test fun cropCoordinatesNeverRevealOutsideEdges() {
         val source = stripedSource()
-        assertEquals(120f to 0f,
-            AvatarImageProcessor.clampOffsets(source, 240, 1f, 0, 1000f, -300f))
-        assertEquals(-120f to 0f,
-            AvatarImageProcessor.clampOffsets(source, 240, 1f, 0, -1000f, 200f))
-        assertEquals(0f to -120f,
-            AvatarImageProcessor.clampOffsets(source, 240, 1f, 90, 1000f, -1000f))
+        AvatarImageProcessor.clampOffsets(source, 240, 1f, 0, 1000f, -300f).let { (x, y) ->
+            assertEquals(120f, x, 0.001f); assertEquals(0f, y, 0.001f)
+        }
+        AvatarImageProcessor.clampOffsets(source, 240, 1f, 0, -1000f, 200f).let { (x, y) ->
+            assertEquals(-120f, x, 0.001f); assertEquals(0f, y, 0.001f)
+        }
+        AvatarImageProcessor.clampOffsets(source, 240, 1f, 90, 1000f, -1000f).let { (x, y) ->
+            assertEquals(0f, x, 0.001f); assertEquals(-120f, y, 0.001f)
+        }
         source.recycle()
     }
 
