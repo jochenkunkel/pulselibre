@@ -11,7 +11,8 @@ internal object EnergyLevelForecast {
     const val MIN_CALIBRATION_DAYS = 7
     const val CALIBRATION_WINDOW_DAYS = 14
     const val MAX_SAMPLE_AGE_HOURS = 8L
-    const val DEFAULT_DEFICIT_KCAL = 300
+    /** Do not assign a deficit by default; the user may explicitly choose a planning margin. */
+    const val DEFAULT_DEFICIT_KCAL = 0
     const val MIN_DEFICIT_KCAL = 0
     const val MAX_DEFICIT_KCAL = 750
     const val LIKELY_SCORE_THRESHOLD = 55
