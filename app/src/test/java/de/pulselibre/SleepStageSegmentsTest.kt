@@ -70,7 +70,7 @@ class SleepStageSegmentsTest {
     @Test fun dstNightKeepsTrueDurations() {
         // 25.10.2026 02:00-03:00 occurs twice in Berlin; intervals use instants, so the night is 1 h longer
         val start = at(2026, 10, 25, 0); val end = at(2026, 10, 25, 4)
-        val s = SleepStages.segments(listOf(Event(start, LIGHT), Event(end, AWAKE))
+        val s = SleepStages.segments(listOf(Event(start, LIGHT), Event(end, AWAKE)))
         assertEquals(5 * 3_600_000L, s.single().endMs - s.single().startMs)
     }
 
