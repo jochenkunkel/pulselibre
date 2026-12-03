@@ -654,7 +654,6 @@ object DatabaseBackup {
             return deletion.deletedFiles
         } finally {
             // A failed/partial reset must not leave in-memory views pointed at rows that were already replaced.
-            HistoryDataCache.invalidate()
             TrendCache.invalidate()
         }
     }

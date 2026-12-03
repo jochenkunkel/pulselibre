@@ -343,6 +343,7 @@
     <string name="hv_mode_cd">Affichage %1$s</string>
     <string name="hv_density_title">%1$s · fenêtre temporelle</string>
     <string name="hv_failed">L’historique local n’a pas pu être chargé.</string>
+    <string name="hv_retry">Réessayer</string>
     <string name="hv_no_norm">Aucune norme validée pour les mesures isolées.</string>
     <string name="hv_basis_phone_legend">Axe du temps : heure du téléphone · point : médiane · anneau : moyenne (si plusieurs valeurs) · ligne verticale : min–max · ligne continue : moyenne · vides : pas de données</string>
     <string name="hv_basis_phone_info">Horodatage = réception sur le téléphone.</string>

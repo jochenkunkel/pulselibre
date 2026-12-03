@@ -594,7 +594,6 @@ class ExportActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 runOnUiThread { hideProgress(); databaseFeedback.text = getString(R.string.ex_restore_failed) }
             } finally {
-                if (includeData) HistoryDataCache.invalidate()
                 plan.close()
                 CirqaBleSessionGate.release(gate)
                 if (quiescenceToken != null) RestoreQuiescenceGate.release(quiescenceToken)

@@ -343,6 +343,7 @@
     <string name="hv_mode_cd">Vista %1$s</string>
     <string name="hv_density_title">%1$s · ventana de tiempo</string>
     <string name="hv_failed">No se pudo cargar el historial local.</string>
+    <string name="hv_retry">Intentar de nuevo</string>
     <string name="hv_no_norm">No hay una norma validada para mediciones individuales.</string>
     <string name="hv_basis_phone_legend">Eje de tiempo: hora del teléfono · punto: mediana · anillo: media (con varios valores) · línea vertical: mín–máx · línea continua: media · huecos: sin datos</string>
     <string name="hv_basis_phone_info">Marca de tiempo = recepción en el teléfono.</string>

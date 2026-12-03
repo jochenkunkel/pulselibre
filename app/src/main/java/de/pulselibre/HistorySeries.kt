@@ -61,7 +61,12 @@ data class HistorySnapshot(
     /** #763: one series per [HistoryMetricCatalog] spec, live and band merged; null = not read (fall back to the fields above). */
     val unified: Map<String, List<HistoryPoint>>? = null,
     /** #810 step 5: before this time the window shows rollup means (single values were compacted); null = all raw. */
-    val compactedBefore: Instant? = null
+    val compactedBefore: Instant? = null,
+    /** Bounded time/value histograms used by production history reads; null keeps compatibility with point fixtures. */
+    val chartSeries: Map<String, HistoryChartSeries>? = null,
+    /** Valid heart-rate source counts for compact charts, preserving the mixed-vs-band-only time-basis note. */
+    val liveHeartRateCount: Int? = null,
+    val fitHeartRateCount: Int? = null
 )
 
 /** Fixed display resolutions sized to keep selected ranges readable on a phone chart. */
@@ -108,6 +113,69 @@ data class HistoryBucket(
     val count: Int,
     val mean: Double = 0.0
 )
+
+/** Count of one displayed integer value inside a time slot. Values are rounded exactly as chart points are today. */
+data class HistoryValueCount(val value: Int, val count: Int)
+
+/** Compact chart data. It preserves exact displayed-value medians and distributions without retaining every sample. */
+data class HistoryChartSeries(
+    val count: Int,
+    val buckets: List<HistoryBucket>,
+    val valuesBySlot: List<List<HistoryValueCount>>
+)
+
+/** Converts SQL-grouped value frequencies into the same exact bucket statistics as [aggregateHistoryPoints]. */
+internal object HistoryChartAggregation {
+    data class CountRow(val metric: String, val slot: Int, val value: Int, val count: Int)
+
+    fun build(
+        rows: List<CountRow>,
+        start: Instant,
+        end: Instant,
+        resolution: HistoryResolution
+    ): Map<String, HistoryChartSeries> {
+        if (end <= start) return emptyMap()
+        val spanMs = Duration.between(start, end).toMillis()
+        val slotMs = resolution.duration.toMillis()
+        val slotCount = ((spanMs + slotMs - 1L) / slotMs).coerceAtLeast(1L).toInt()
+        val frequencies = HistoryMetricCatalog.SPECS.associate { spec ->
+            spec.key to List(slotCount) { java.util.TreeMap<Int, Int>() }
+        }
+        for (row in rows) {
+            if (row.slot !in 0 until slotCount || row.count <= 0) continue
+            val spec = HistoryMetricCatalog.specFor(row.metric) ?: continue
+            val counts = frequencies[spec.key]?.get(row.slot) ?: continue
+            counts[row.value] = (counts[row.value] ?: 0) + row.count
+        }
+        return frequencies.mapNotNull { (key, slots) ->
+            val valuesBySlot = slots.map { slot -> slot.map { HistoryValueCount(it.key, it.value) } }
+            val buckets = valuesBySlot.mapIndexedNotNull { index, counts ->
+                val count = counts.sumOf { it.count }
+                if (count == 0) return@mapIndexedNotNull null
+                val firstRank = (count - 1) / 2
+                val secondRank = count / 2
+                var cumulative = 0
+                var firstMedian: Int? = null
+                var secondMedian: Int? = null
+                var sum = 0L
+                for (item in counts) {
+                    sum += item.value.toLong() * item.count
+                    val next = cumulative + item.count
+                    if (firstMedian == null && firstRank < next) firstMedian = item.value
+                    if (secondMedian == null && secondRank < next) secondMedian = item.value
+                    cumulative = next
+                }
+                val bucketStart = start.plusMillis(index.toLong() * slotMs)
+                val bucketEnd = minOf(end, bucketStart.plusMillis(slotMs))
+                HistoryBucket(bucketStart, bucketEnd, counts.first().value,
+                    ((firstMedian ?: counts.first().value).toDouble() + (secondMedian ?: counts.last().value)) / 2.0,
+                    counts.last().value, count, sum.toDouble() / count)
+            }
+            val total = buckets.sumOf { it.count }
+            if (total == 0) null else key to HistoryChartSeries(total, buckets, valuesBySlot)
+        }.toMap()
+    }
+}
 
 /**
  * Groups in-range stored reception snapshots into fixed elapsed-time windows.

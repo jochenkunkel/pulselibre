@@ -161,4 +161,88 @@ class HistoryOverviewViewTest {
             assertEquals(listOf(0), requested)
         }
     }
+
+    @Test fun previousDayNavigationShowsLoadingAndRendersTheRequestedWindow() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        val requests = java.util.concurrent.CopyOnWriteArrayList<Pair<HistoryRange, Int>>()
+        lateinit var view: HistoryOverviewView
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range, offset ->
+                requests += range to offset
+                val end = range.windowEnd(now, offset)
+                HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList())
+            }
+            view.refreshSynchronously()
+            descendants(view).single { it.tag == "history_window_previous" }.performClick()
+            assertNotNull("pending navigation is visible immediately", descendants(view).singleOrNull { it.tag == "history_loading" })
+        }
+        val deadline = System.currentTimeMillis() + 5000
+        var rendered = false
+        while (System.currentTimeMillis() < deadline && !rendered) {
+            Thread.sleep(25)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                rendered = descendants(view).singleOrNull { it.tag == "history_loading" } == null &&
+                    descendants(view).singleOrNull { it.tag == "history_window_title" }?.contentDescription?.contains("17.11.") == true
+            }
+        }
+        assertTrue("previous day's window must replace the old chart", rendered)
+        assertTrue(requests.contains(HistoryRange.DAY to 1))
+    }
+
+    @Test fun databaseLoadFailureIsNotShownAsAnEmptyHistory() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = HistoryOverviewView(context) { _, _ -> error("synthetic database failure") }
+            view.refreshSynchronously()
+            assertTrue(containsText(view, context.getString(R.string.hv_failed)))
+            assertNotNull(descendants(view).singleOrNull { it.tag == "history_retry" })
+            assertFalse(containsText(view, context.getString(R.string.hv_basis_phone_empty)))
+        }
+    }
+
+    @Test fun compactSqlHistogramRendersSpO2WithoutIndividualPointObjects() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val end = Instant.parse("2026-11-17T12:00:00Z")
+        val start = HistoryRange.DAY.startAt(end)
+        val compact = HistoryChartAggregation.build(listOf(
+            HistoryChartAggregation.CountRow("spo2_percent", 12, 97, 8)
+        ), start, end, HistoryResolution.forRange(HistoryRange.DAY))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = HistoryOverviewView(context) { range ->
+                HistorySnapshot(range, start, end, emptyList(), emptyList(), unified = emptyMap(), chartSeries = compact)
+            }
+            view.refreshSynchronously()
+            val chart = descendants(view).single { it.tag == "history_series_Sauerstoffsättigung · SpO₂" }
+            assertTrue(descendants(chart).any { it.contentDescription?.startsWith("8 gespeicherte Messwerte") == true })
+        }
+    }
+
+    @Test fun compactSevenDayChartRenderingStaysResponsiveAtLargeCounts() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val end = Instant.parse("2026-11-17T12:00:00Z")
+        val start = HistoryRange.WEEK.startAt(end)
+        val rows = (0 until 28).flatMap { slot ->
+            listOf(
+                HistoryChartAggregation.CountRow("bpm", slot, 75, 1_800),
+                HistoryChartAggregation.CountRow("spo2_percent", slot, 97, 1_800)
+            )
+        }
+        val compact = HistoryChartAggregation.build(rows, start, end, HistoryResolution.forRange(HistoryRange.WEEK))
+        lateinit var view: HistoryOverviewView
+        var elapsedMs = 0L
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range ->
+                HistorySnapshot(range, start, end, emptyList(), emptyList(), unified = emptyMap(), chartSeries = compact)
+            }
+            val began = android.os.SystemClock.elapsedRealtime()
+            view.refreshSynchronously()
+            elapsedMs = android.os.SystemClock.elapsedRealtime() - began
+            assertTrue("compact chart data should render under 3 seconds: ${elapsedMs}ms", elapsedMs < 3_000)
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(0,
+            android.os.Bundle().apply { putString("history_render_ms", "${elapsedMs}ms") })
+        android.util.Log.i("HistoryPerformanceTest", "seven_day_render elapsed_ms=$elapsedMs")
+        assertTrue(descendants(view).any { it.tag == "history_series_Sauerstoffsättigung · SpO₂" })
+    }
 }
