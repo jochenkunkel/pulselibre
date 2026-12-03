@@ -6,6 +6,7 @@ import java.time.ZoneId
 import de.pulselibre.datenaggregation.AggregationEngine
 import de.pulselibre.datenaggregation.Bucket
 import de.pulselibre.datenaggregation.Resolution
+import de.pulselibre.datenaggregation.Sample
 
 /**
  * #810 step 3 (owner approval 29.11.2026): rollups of the measurement values in 1 h, 3 h and 1 day buckets, additive only –
@@ -59,18 +60,23 @@ object ObservationRollups {
                       val resolutionMinutes: Int = tierHours * 60) {
         val mean get() = sum / count
         fun statistics() = Bucket(Instant.ofEpochMilli(startMs), Instant.ofEpochMilli(endMs), count,
-            sum, min, max, Instant.ofEpochMilli(lastMs), lastValue)
+            sum, min, max, Instant.ofEpochMilli(lastMs), lastValue, Instant.ofEpochMilli(firstMs))
     }
 
     /** Pure aggregation of one series into the buckets of one tier; only buckets ending at or before [completeBeforeMs]. */
-    fun aggregate(deviceId: String, metric: String, unit: String, values: List<Value>, tierHours: Int, zone: ZoneId, completeBeforeMs: Long): List<Rollup> =
-        values.filter { it.value.isFinite() }.groupBy { bucketStart(it.ms, tierHours, zone) }.mapNotNull { (start, vs) ->
-            val end = bucketEnd(start, tierHours, zone)
-            if (end > completeBeforeMs) return@mapNotNull null
-            val sorted = vs.sortedWith(compareBy<Value>({ it.ms }, { it.sampleId }))
-            Rollup(deviceId, metric, unit, tierHours, start, end, sorted.size.toLong(), sorted.sumOf { it.value },
-                sorted.minOf { it.value }, sorted.maxOf { it.value }, sorted.first().ms, sorted.last().ms, sorted.last().value)
-        }.sortedBy { it.startMs }
+    fun aggregate(deviceId: String, metric: String, unit: String, values: List<Value>, tierHours: Int, zone: ZoneId, completeBeforeMs: Long): List<Rollup> {
+        val tier = resolution(tierHours)
+        return AggregationEngine.aggregate(
+            values.asSequence().filter { it.value.isFinite() }
+                .map { Sample(Instant.ofEpochMilli(it.ms), it.value, it.sampleId) }.toList(),
+            tier, zone, Instant.ofEpochMilli(completeBeforeMs)
+        ).map { bucket ->
+            val start = bucket.start.toEpochMilli()
+            val end = bucket.end.toEpochMilli()
+            Rollup(deviceId, metric, unit, tierHours, start, end, bucket.count, bucket.sum,
+                bucket.minimum, bucket.maximum, bucket.firstTime.toEpochMilli(), bucket.lastTime.toEpochMilli(), bucket.lastValue)
+        }
+    }
 
     fun ensureSchema(db: SQLiteDatabase) {
         FitRetentionLedger.ensureSchema(db)

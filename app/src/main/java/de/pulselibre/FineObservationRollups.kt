@@ -269,11 +269,11 @@ object FineObservationRollups {
                 val rows = LiveRollups.dayRows(db, earliestBucketStart, toMs)
                 for ((key, values) in LiveRollups.series(rows)) {
                     data[Triple(LiveReadingFields.DEVICE_ID, key.first, key.second)] = values
-                        .filter { it.value.isFinite() }.map { Sample(Instant.ofEpochMilli(it.ms), it.value) }.toMutableList()
+                        .filter { it.value.isFinite() }.map { Sample(Instant.ofEpochMilli(it.ms), it.value, it.sampleId) }.toMutableList()
                 }
             } else {
                 val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
-                db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value
+                db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value, sample_id
             FROM observations WHERE metric IN ($metrics)
             AND measured_at_ms >= ? AND measured_at_ms < ?""",
                 arrayOf(earliestBucketStart.toString(), toMs.toString())).use { c ->
@@ -282,7 +282,7 @@ object FineObservationRollups {
                     if (value.isFinite()) {
                         val key = Triple(c.getString(0), c.getString(1), c.getString(2))
                         data.getOrPut(key) { mutableListOf() } +=
-                            Sample(Instant.ofEpochMilli(c.getLong(3)), value)
+                            Sample(Instant.ofEpochMilli(c.getLong(3)), value, c.getString(5))
                     }
                 }
             }
