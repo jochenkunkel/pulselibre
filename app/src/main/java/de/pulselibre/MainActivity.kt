@@ -63,7 +63,7 @@ class MainActivity : AppCompatActivity() {
     private val mainConnectionModeController by lazy(LazyThreadSafetyMode.NONE) {
         MainConnectionModeController(
             chooseAction = { appVisible ->
-                if (!::adapter.isInitialized || destroyed) {
+                if (ExplicitAppExit.isRequested(this) || !::adapter.isInitialized || destroyed) {
                     MainConnectionModePolicy.Action.NONE
                 } else {
                     val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
@@ -276,6 +276,7 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onResume() {
         super.onResume()
+        if (ExplicitAppExit.isRequested(this)) { finishAffinity(); return }
         activityInForeground = true
         startDashboardPolling()
         connectionIndicatorRefresh?.invoke()
@@ -296,6 +297,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyConnectionMode(appVisible: Boolean) {
+        if (ExplicitAppExit.isRequested(this)) return
         mainConnectionModeController.apply(appVisible)
     }
 
@@ -335,6 +337,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ExplicitAppExit.resumeFromLauncher(this, intent, savedInstanceState)
+        if (ExplicitAppExit.isRequested(this)) { finishAffinity(); return }
         mainDashboardPollingController = MainDashboardPollingController(
             context = applicationContext,
             handler = handler,
@@ -875,6 +879,10 @@ class MainActivity : AppCompatActivity() {
         }, 12)
         // Position-track export now lives in ExportActivity between CSV and local database.
         deviceGroups.endGroup()
+        // #942: explicit exit is available only in the Device tab; task removal remains unchanged.
+        deviceGroups.add(actionButton("App vollständig beenden", false) {
+            confirmExplicitExit()
+        }, 12)
         recorderRefresh = {
             val running = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
             recorderControls.showRunning(running)
@@ -971,6 +979,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun autoStartRecordingIfEnabled() {
+        if (ExplicitAppExit.isRequested(this)) return
         val granted = permissions().all { ActivityCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
         // A fresh heartbeat of a killed process must not block the start (#212): require the service to be alive too.
         val running = AutoStartRecording.isAlreadyRunning(
@@ -1300,6 +1309,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun restartRecordingAfterSync() {
+        if (ExplicitAppExit.isRequested(this)) return
         val alive = AutoStartRecording.isServiceAlive(this)
         syncLog("restart recording: alreadyRunning=$alive")
         if (alive) return
@@ -1556,9 +1566,43 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(R.string.action_close, null).show()
     }
 
+    private fun confirmExplicitExit() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("App vollständig beenden")
+            .setMessage("Alle Bluetooth-Verbindungen, Aufzeichnungen, Hintergrundüberwachung und Standortaufzeichnungen werden beendet. Erst beim nächsten Öffnen der App dürfen sie wieder starten.")
+            .setNegativeButton("Abbrechen", null)
+            .setPositiveButton("Beenden") { _, _ -> performExplicitExit() }
+            .show()
+    }
+
+    private fun performExplicitExit() {
+        if (!ExplicitAppExit.request(this)) {
+            Toast.makeText(this, "Beenden fehlgeschlagen: Sperre konnte nicht gespeichert werden.", Toast.LENGTH_LONG).show()
+            return
+        }
+        // Block new starts before stopping the asynchronous BLE and location services.
+        pausedRetryPending = false
+        stopDashboardPolling()
+        handler.removeCallbacksAndMessages(null)
+        if (::passiveScanController.isInitialized) passiveScanController.stop()
+        historicalDownloadProbe?.abort("Download abgebrochen: App vollständig beendet.")
+        historicalDownloadProbe = null
+        deviceMetadataProbe?.close()
+        deviceMetadataProbe = null
+        try {
+            startService(Intent(this, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_EXIT))
+        } catch (_: Exception) { /* Services also check the durable exit gate. */ }
+        try {
+            startService(Intent(this, de.pulselibre.positiontracking.PositionTrackingService::class.java)
+                .setAction(de.pulselibre.positiontracking.PositionTrackingService.ACTION_STOP))
+        } catch (_: Exception) { }
+        finishAffinity()
+    }
+
     override fun onDestroy() {
         // #803/9: removeCallbacksAndMessages below drops a pending short retry; the paused recording must not stay off
-        if (pausedRetryPending) { pausedRetryPending = false; try { restartRecordingAfterSync() } catch (_: Exception) {} }
+        if (pausedRetryPending && !ExplicitAppExit.isRequested(this)) { pausedRetryPending = false; try { restartRecordingAfterSync() } catch (_: Exception) {} }
         dashboardWorker.shutdownNow()
         stopDashboardPolling()
         runCatching { pollDatabase.close() }
