@@ -772,6 +772,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION") // Keep explicit LE transport, PHY, and callback handler on API 26+.
     fun start(closeAll: Boolean, result: (String) -> Unit) {
+        if (ExplicitAppExit.isRequested(context)) { result("App wurde vollständig beendet."); return }
         if (active) { result("ML-Test läuft bereits."); return }
         val device = try {
             adapter.bondedDevices.orEmpty().firstOrNull {
@@ -2386,6 +2387,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         endActivity: Boolean = false,
         result: (String) -> Unit
     ) {
+        if (ExplicitAppExit.isRequested(context)) { result("App wurde vollständig beendet."); return }
         if ((requireDeviceTestGate &&
                 ((!stopBeforePull && !CirqaSyncAttemptGate.RELEASED_FOR_DEVICE_TEST) ||
                     (stopBeforePull && !nextTransactionProbe &&

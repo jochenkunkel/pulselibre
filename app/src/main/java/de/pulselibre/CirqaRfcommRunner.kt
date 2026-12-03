@@ -31,6 +31,7 @@ class CirqaRfcommRunner {
     fun stop() { stopped.set(true); transport.cancel() }
 
     fun start(context: Context, expectedAddress: String, result: (String) -> Unit) {
+        if (ExplicitAppExit.isRequested(context)) { result("App wurde vollständig beendet."); return }
         if (!CirqaRfcommGate.RELEASED_FOR_DEVICE_TEST) {
             result("RFCOMM gesperrt: keine Freigabe.")
             return
