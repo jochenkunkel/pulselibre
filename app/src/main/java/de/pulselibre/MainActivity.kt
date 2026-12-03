@@ -233,11 +233,16 @@ class MainActivity : AppCompatActivity() {
                             Thread.currentThread().isInterrupted
                         }
                         // #810 L3: old live readings only with a configured retention (default: keep everything)
-                        val liveThinned = LiveRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
-                            System.currentTimeMillis(), RollupRetentionSettings.retention(applicationContext))
+                        val liveMaintenanceNow = System.currentTimeMillis()
+                        val liveZone = java.time.ZoneId.systemDefault()
+                        val liveReport = LiveRollups.thinWithReport(database.writableDatabase, liveZone,
+                            liveMaintenanceNow, RollupRetentionSettings.retention(applicationContext),
+                            AggregationMaintenance.protectedLiveActivityIntervals(applicationContext,
+                                database.writableDatabase, liveZone, liveMaintenanceNow))
+                        AggregationMaintenanceDiagnostics.recordLiveRetention(applicationContext, liveReport)
                         ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext), live = true)
-                        if (liveThinned > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
+                        if (liveReport.deletedEvents > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "Live-rollups", e) }
                     // #810 (owner 30.11.): connection diagnostics only for the configured time (default 7 days)
                     try {
