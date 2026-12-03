@@ -137,10 +137,17 @@ class HistoryOverviewViewTest {
             view.refresh(); view.refresh()
         }
         val deadline = System.currentTimeMillis() + 5000
-        while (System.currentTimeMillis() < deadline && view.childCount == 0) Thread.sleep(50)
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        assertTrue("view must have rendered", view.childCount > 0)
-        assertTrue("loading must not run on the main thread", loadThreads.isNotEmpty() && loadThreads.none { it })
+        var rendered = false
+        while (System.currentTimeMillis() < deadline && !rendered) {
+            Thread.sleep(50)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                rendered = descendants(view).none { it.tag == "history_loading" } &&
+                    descendants(view).any { it.tag == "history_range_row" }
+            }
+        }
+        assertTrue("view must render after loading finishes", rendered)
+        assertEquals("same-range refreshes share the active load", 1, loadThreads.size)
+        assertTrue("loading must not run on the main thread", loadThreads.none { it })
     }
 
     @Test fun windowNavigationStepsBackAndForthAndDisablesTheNewestEnd() {
