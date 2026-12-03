@@ -146,12 +146,7 @@ internal class WearableStatusButton(context: Context) : View(context) {
         // #801: one battery with the percentage inside; the fill colour shows the level (green / orange / red),
         // grey for a stale value, a dash without a value. The phone battery is never shown here.
         val percent = batteryPercent
-        val level = when {
-            percent == null || batteryStale -> muted
-            percent < WearableStatus.LOW_BATTERY_PERCENT -> LOW
-            percent < 50 -> MID
-            else -> HIGH
-        }
+        val level = batteryLevelColor(percent, batteryStale, muted)
         stroke(if (percent == null || batteryStale) muted else level, 1.7f)
         rect.set(58f, 14f, 92f, 34f); canvas.drawRoundRect(rect, 4f, 4f, paint)
         paint.style = Paint.Style.FILL; rect.set(93f, 20f, 96f, 28f); canvas.drawRoundRect(rect, 1f, 1f, paint)
@@ -193,6 +188,25 @@ internal class WearableStatusButton(context: Context) : View(context) {
     companion object {
         const val TAG = "wearable_status_button"
         private val INK = 0xFF31165B.toInt()
+        /**
+         * #934: Only the band battery display uses this palette. Missing or stale data stay neutral.
+         * 30% remains green; 29% starts yellow and 11% reaches orange; 10% and below are red.
+         */
+        internal fun batteryLevelColor(percent: Int?, stale: Boolean, neutral: Int): Int {
+            if (percent == null || percent !in 0..100 || stale) return neutral
+            if (percent <= 10) return LOW
+            if (percent >= 30) return HIGH
+            val fraction = (29 - percent) / 18f
+            val yellow = 0xFFFACC15.toInt()
+            val orange = MID
+            fun channel(shift: Int): Int {
+                val start = (yellow ushr shift) and 0xFF
+                val end = (orange ushr shift) and 0xFF
+                return (start + (end - start) * fraction).toInt().coerceIn(0, 255)
+            }
+            return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+        }
+
         private val HIGH = 0xFF16A34A.toInt()
         private val BOLT = 0xFFFFD43B.toInt() // yellow bolt reads on green, orange and red fills
         private val MID = 0xFFEA580C.toInt()
