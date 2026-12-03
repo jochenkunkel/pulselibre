@@ -4,8 +4,9 @@
 measurement rollups. It owns typed resolutions and retention policies,
 local-calendar bucket boundaries (including daylight-saving transitions),
 weighted gauge statistics, cumulative-counter snapshots, exact replacement
-coverage checks, and the core retention proof. SQLite and app lifecycle work
-remain in `app` adapters.
+coverage checks, replacement-tier selection, and the core retention proof.
+SQLite coverage queries and prune transactions remain in `app` adapters; the
+adapter delegates its pure longer-lived-tier choice to the module.
 
 ## Maintenance flow
 

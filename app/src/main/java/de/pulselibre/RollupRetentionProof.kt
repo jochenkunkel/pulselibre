@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import de.pulselibre.datenaggregation.AggregationEngine
 import de.pulselibre.datenaggregation.Resolution
 import de.pulselibre.datenaggregation.Retention
+import de.pulselibre.datenaggregation.RetentionPolicy
 import java.time.Instant
 
 /** Proves that an expired aggregate tier has a complete, longer-lived coarser replacement. */
@@ -30,12 +31,7 @@ internal object RollupRetentionProof {
         val childUntil = nowMs - childRetention.toMillis()
         if (child.end > childUntil) return emptyList()
 
-        val parents = parentTiers(childTier).filter { parentTier ->
-            val rule = policy[parentTier]
-            val parentRetention = rule?.keepFor
-            rule != null && rule.enabled &&
-                (parentRetention == null || parentRetention > childRetention)
-        }
+        val parents = RetentionPolicy.longerLivedReplacements(childTier, policy)
         for (parentTier in parents) {
             val parentRule = policy.getValue(parentTier)
             val parentTable = table(parentTier, live)
@@ -75,14 +71,6 @@ internal object RollupRetentionProof {
             }
         }
         return emptyList()
-    }
-
-    private fun parentTiers(tier: Resolution): List<Resolution> = when (tier) {
-        Resolution.FIVE_MINUTES -> listOf(Resolution.FIFTEEN_MINUTES, Resolution.HOUR, Resolution.THREE_HOURS, Resolution.DAY)
-        Resolution.FIFTEEN_MINUTES -> listOf(Resolution.HOUR, Resolution.THREE_HOURS, Resolution.DAY)
-        Resolution.HOUR -> listOf(Resolution.THREE_HOURS, Resolution.DAY)
-        Resolution.THREE_HOURS -> listOf(Resolution.DAY)
-        Resolution.DAY -> emptyList()
     }
 
     private fun table(tier: Resolution, live: Boolean): String = when (tier) {

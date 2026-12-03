@@ -10,6 +10,7 @@ Independent JVM calculation core for PulseLibre aggregation. No Android or datab
 - `AggregationEngine.aggregate` calculates deterministic count, sum, min, max, first/last timestamp, and last value.
 - `AggregationEngine.counterSnapshots` keeps the last cumulative-counter reading per bucket.
 - `AggregationEngine.coversExactly` checks whether stored child buckets preserve a parent aggregate.
+- `RetentionPolicy.longerLivedReplacements` selects enabled coarser tiers whose retention strictly outlives a child tier.
 - `RetentionProof.verify` returns either the complete identities eligible for deletion or a fail-closed blocker.
 
 ## Current app integration
@@ -20,7 +21,8 @@ contract; `FineObservationRollups` owns the separate `tier_minutes` schema and b
 diagnostic orchestration remain in the app. Keeping those adapters outside the core avoids Android/database
 dependencies and keeps stored formats stable during the staged migration.
 
-This is a partial extraction, not completion of #859. Remaining work includes moving adapter contracts and verified
-retention decisions behind a stable module API, schema/version migration and all-tier persistence, counter-specific
+This is a partial extraction, not completion of #859. The module owns pure replacement-tier policy, while the SQLite
+adapter still verifies stored coverage and performs pruning transactions. Remaining work includes moving adapter
+contracts and verified retention decisions behind a stable module API, schema/version migration and all-tier persistence, counter-specific
 domain policy, safe activity/sleep ownership, complete setting UI and migration, diagnostics, and export/chart coverage.
 Raw deletion remains limited to separately verified existing paths; this module does not authorize or trigger it.
