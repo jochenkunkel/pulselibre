@@ -1,10 +1,13 @@
 # Datenaggregation
 
 `datenaggregation` is the Android-free calculation module for FIT and live
-measurement rollups. It owns typed resolutions and retention policies,
+measurement rollups. It owns typed resolutions and raw/per-tier retention policies
+(`null` means unlimited),
 local-calendar bucket boundaries (including daylight-saving transitions),
 weighted gauge statistics, cumulative-counter snapshots, exact replacement
 coverage checks, replacement-tier selection, and the core retention proof.
+It also owns the source-specific FIT/live metric allowlists and gauge/counter
+classification; unknown metrics remain excluded by default.
 SQLite coverage queries and prune transactions remain in `app` adapters; the
 adapter delegates its pure longer-lived-tier choice to the module.
 

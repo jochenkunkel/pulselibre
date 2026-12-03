@@ -45,13 +45,16 @@ object RetentionPolicy {
 
 /** The raw value is always collected; the number of days it is retained is configurable. */
 data class AggregationPolicy(
-    val rawRetention: Duration = Duration.ofDays(3),
+    /** `null` means raw observations are kept without a time limit. */
+    val rawRetention: Duration? = Duration.ofDays(3),
     val tiers: Map<Resolution, Retention> = defaults()
 ) {
     init {
-        require(!rawRetention.isNegative && !rawRetention.isZero)
+        require(rawRetention == null || (!rawRetention.isNegative && !rawRetention.isZero))
         require(tiers.keys == Resolution.entries.toSet()) { "Every resolution needs an explicit policy" }
     }
+
+    fun retainsRaw(age: Duration): Boolean = rawRetention?.let { age < it } ?: true
 
     fun activeAt(resolution: Resolution, age: Duration): Boolean =
         tiers.getValue(resolution).keeps(age)
