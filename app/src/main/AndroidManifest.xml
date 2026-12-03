@@ -20,6 +20,13 @@
     <application android:name=".PulseLibreApplication" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="false" android:label="PulseLibre" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/full_backup_content" android:theme="@style/Theme.PulseLibre" android:supportsRtl="true" android:localeConfig="@xml/locales_config">
         <service android:name=".positiontracking.PositionTrackingService" android:exported="false" android:foregroundServiceType="location" android:label="@string/pos_channel"/>
         <service android:name=".CirqaContinuousRecordingService" android:exported="false" android:foregroundServiceType="connectedDevice" android:label="@string/svc_channel"/>
+        <receiver android:name=".DailyBackupClockReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.DATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
         <!-- #792: shares only generated activity images (cache/activity_share), read-only grant per share -->
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.share"

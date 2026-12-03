@@ -20,6 +20,7 @@ Backups use the versioned archive and per-entry manifest checksums implemented b
 | `activity_multi_profile` | Selected metric series in an activity chart | Per-activity `StringSet`; set values are sorted in the archive and restored to the same activity key. |
 | `position_tracking` | Whether to record GPS during a band activity | Only `enabled` is portable. `active_session` and background-permission prompt state remain device-local. |
 | `sport_recognition` | Whether learning is enabled | Only `learning_enabled` is portable. Runtime/session keys are excluded. |
+| `daily_backup` | Daily local backup enabled state, destination URI, local time, retention mode and count | These user choices are portable. Persisted SAF grants and managed/pending document URIs, run status, and schedule timestamps are device-local and excluded; after restore, scheduling resumes only if the destination grant is still valid. |
 
 ## File-backed learning data
 

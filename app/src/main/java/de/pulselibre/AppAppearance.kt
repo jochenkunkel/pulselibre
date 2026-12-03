@@ -32,6 +32,7 @@ class PulseLibreApplication : Application() {
         // A previous process may have stopped between the database, GPS and settings restore phases.
         DatabaseBackup.recoverPendingRestore(this)
         AppAppearance.apply(AppAppearance.preference(this))
+        DailyBackupScheduler.refresh(this)
     }
 }
 

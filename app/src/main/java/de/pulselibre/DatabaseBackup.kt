@@ -190,35 +190,43 @@ object DatabaseBackup {
 
     /** Stream a consistent snapshot into a temporary archive, then copy it to the chosen SAF file. */
     fun write(context: Context, destination: OutputStream, progress: BackupProgress = BackupProgress.NONE): DatabaseBackupReport {
-        // The archive is built in the cache first: say so clearly instead of failing halfway with a disk error.
-        val database = context.getDatabasePath("cirqa_measurements.db").length()
-        // Snapshot copy of the database plus the temporary archive both live in the cache.
-        require(context.cacheDir.usableSpace > 2 * database + MIN_FREE_BYTES) {
-            "Zu wenig freier Speicher für das temporäre Backup (frei ${context.cacheDir.usableSpace / 1_048_576} MiB)"
-        }
-        val temp = File.createTempFile("pulselibre-backup-", ".zip", context.cacheDir)
+        val writer = RestoreQuiescenceGate.beginWriter()
+            ?: throw IllegalStateException("Eine Wiederherstellung oder Datenlöschung läuft")
         try {
-            val report = writeArchive(context, temp, progress)
-            val size = temp.length().coerceAtLeast(1)
-            progress.update(BackupProgress.Phase.COPY, 0, 100)
-            BufferedInputStream(FileInputStream(temp)).use { source ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                var copied = 0L
-                var shown = 0
-                while (true) {
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    copied += count
-                    require(copied <= MAX_ARCHIVE_BYTES) { "Backup-Datei überschreitet das Größenlimit" }
-                    destination.write(buffer, 0, count)
-                    val percent = (copied * 100 / size).toInt()
-                    if (percent != shown) { shown = percent; progress.update(BackupProgress.Phase.COPY, percent, 100) }
+            synchronized(restoreLock) {
+                // The archive is built in the cache first: say so clearly instead of failing halfway with a disk error.
+                val database = context.getDatabasePath("cirqa_measurements.db").length()
+                // Snapshot copy of the database plus the temporary archive both live in the cache.
+                require(context.cacheDir.usableSpace > 2 * database + MIN_FREE_BYTES) {
+                    "Zu wenig freier Speicher für das temporäre Backup (frei ${context.cacheDir.usableSpace / 1_048_576} MiB)"
                 }
-                destination.flush()
+                val temp = File.createTempFile("pulselibre-backup-", ".zip", context.cacheDir)
+                try {
+                    val report = writeArchive(context, temp, progress)
+                    val size = temp.length().coerceAtLeast(1)
+                    progress.update(BackupProgress.Phase.COPY, 0, 100)
+                    BufferedInputStream(FileInputStream(temp)).use { source ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var copied = 0L
+                        var shown = 0
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            copied += count
+                            require(copied <= MAX_ARCHIVE_BYTES) { "Backup-Datei überschreitet das Größenlimit" }
+                            destination.write(buffer, 0, count)
+                            val percent = (copied * 100 / size).toInt()
+                            if (percent != shown) { shown = percent; progress.update(BackupProgress.Phase.COPY, percent, 100) }
+                        }
+                        destination.flush()
+                    }
+                    return report
+                } finally {
+                    temp.delete()
+                }
             }
-            return report
         } finally {
-            temp.delete()
+            writer.release()
         }
     }
 

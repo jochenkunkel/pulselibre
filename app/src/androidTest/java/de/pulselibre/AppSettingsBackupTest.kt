@@ -131,6 +131,48 @@ class AppSettingsBackupTest {
         } catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun dailyBackupChoicesRoundTripButDeviceDocumentIdsStayLocal() {
+        val context = isolated(Files.createTempDirectory(base.cacheDir.toPath(), "daily-backup-settings-").toFile())
+        try {
+            context.getSharedPreferences("daily_backup", 0).edit()
+                .putBoolean("enabled", true).putString("tree_uri", "content://provider/tree/primary%3APulseLibre")
+                .putInt("hour", 3).putInt("minute", 15).putString("mode", "CONTINUOUS").putInt("keep_count", 12)
+                .putStringSet("managed_uris", setOf("content://private/document/123"))
+                .putString("managed_tree_uri", "content://provider/tree/primary%3APulseLibre")
+                .putString("pending_uri", "content://private/document/pending")
+                .putLong("last_success_ms", 123L).putString("last_error_code", "storage").putLong("next_run_ms", 456L).commit()
+            val lines = mutableListOf<String>()
+            AppSettingsBackup.export(context, lines::add)
+            assertTrue(lines.any { it.contains("\"store\":\"daily_backup\"") && it.contains("\"key\":\"tree_uri\"") })
+            assertFalse(lines.any { it.contains("managed_uris") || it.contains("managed_tree_uri") || it.contains("pending_uri") ||
+                it.contains("last_success_ms") || it.contains("last_error_code") || it.contains("next_run_ms") || it.contains("document/123") })
+            context.getSharedPreferences("daily_backup", 0).edit().clear().commit()
+            AppSettingsBackup.restore(context, AppSettingsBackup.validateAll(lines.asSequence()))
+            val restored = context.getSharedPreferences("daily_backup", 0)
+            assertTrue(restored.getBoolean("enabled", false))
+            assertEquals(3, restored.getInt("hour", -1))
+            assertEquals(15, restored.getInt("minute", -1))
+            assertEquals("CONTINUOUS", restored.getString("mode", null))
+            assertEquals(12, restored.getInt("keep_count", -1))
+            assertFalse(restored.contains("managed_uris"))
+            assertFalse(restored.contains("pending_uri"))
+        } finally { cleanup(); context.filesDir.deleteRecursively() }
+    }
+
+    @Test fun dailyBackupSettingsRejectInvalidValues() {
+        val invalid = listOf(
+            """{"store":"daily_backup","key":"hour","type":"int","value":24}""",
+            """{"store":"daily_backup","key":"minute","type":"int","value":-1}""",
+            """{"store":"daily_backup","key":"mode","type":"string","value":"unknown"}""",
+            """{"store":"daily_backup","key":"keep_count","type":"int","value":0}""",
+            """{"store":"daily_backup","key":"managed_uris","type":"string_set","value":[]}"""
+        )
+        invalid.forEach { line ->
+            try { AppSettingsBackup.parse(line); fail("accepted daily backup setting: $line") }
+            catch (_: IllegalArgumentException) { }
+        }
+    }
+
     @Test fun sportLearningModelAndSwitchSurviveFullBackupRoundTrip() {
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "sport-model-backup-").toFile()
         val context = isolated(root)
