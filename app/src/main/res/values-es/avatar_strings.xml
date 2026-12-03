@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="avatar_editor_title">Editar foto de perfil</string>
+    <string name="avatar_editor_description">Elige una imagen y muévela o amplíala hasta que encaje en el marco circular.</string>
+    <string name="avatar_choose">Elegir otra imagen</string>
+    <string name="avatar_zoom">Zoom</string>
+    <string name="avatar_zoom_out">−</string>
+    <string name="avatar_zoom_in">+</string>
+    <string name="avatar_rotate">Girar 90°</string>
+    <string name="avatar_reset">Restablecer</string>
+    <string name="avatar_preview">Vista previa de la foto de perfil</string>
+    <string name="avatar_save">Guardar foto</string>
+    <string name="avatar_remove">Eliminar foto</string>
+    <string name="avatar_remove_confirm">¿Quieres eliminar tu foto de perfil personalizada y mostrar el avatar predeterminado?</string>
+    <string name="avatar_no_image">No se ha seleccionado ninguna imagen.</string>
+    <string name="avatar_file_hint">JPG, PNG, WebP · Máx. 10 MB · Solo se guarda en este dispositivo</string>
+    <string name="avatar_processing">Procesando imagen…</string>
+    <string name="avatar_error_reading">No se pudo leer la imagen seleccionada.</string>
+    <string name="avatar_error_saving">No se pudo guardar tu foto de perfil.</string>
+    <string name="avatar_settings_button">Elegir o editar la foto de perfil</string>
+    <string name="avatar_custom_description">Tu foto de perfil personalizada</string>
+</resources>
