@@ -42,6 +42,22 @@ class AggregationEngineTest {
         assertEquals(120.0, buckets.single().maximum, 0.00001)
     }
 
+    @Test fun tieBreakerIsStableAndFirstTimestampIsReturned() {
+        val start = Instant.parse("2026-12-01T10:00:00Z")
+        val values = listOf(
+            Sample(start.plusSeconds(60), 7.0, "c"),
+            Sample(start, 5.0, "b"),
+            Sample(start, 9.0, "a")
+        )
+        val bucket = AggregationEngine.aggregate(values, Resolution.HOUR, ZoneId.of("UTC"), start.plusSeconds(3600)).single()
+        assertEquals(start, bucket.firstTime)
+        assertEquals(start.plusSeconds(60), bucket.lastTime)
+        val tied = AggregationEngine.aggregate(listOf(
+            Sample(start, 5.0, "b"), Sample(start, 9.0, "a")
+        ), Resolution.HOUR, ZoneId.of("UTC"), start.plusSeconds(3600)).single()
+        assertEquals(5.0, tied.lastValue, 0.0)
+    }
+
     @Test fun daylightSavingDayIsNotAlways24Hours() {
         val zone = ZoneId.of("Europe/Berlin")
         val spring = AggregationEngine.bounds(Instant.parse("2026-03-29T12:00:00Z"), Resolution.DAY, zone)

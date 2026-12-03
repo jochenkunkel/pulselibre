@@ -4,7 +4,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.LocalDate
 
-data class Sample(val time: Instant, val value: Double) {
+data class Sample(val time: Instant, val value: Double, val tieBreaker: String = "") {
     init { require(value.isFinite()) }
 }
 
@@ -16,7 +16,9 @@ data class Bucket(
     val minimum: Double,
     val maximum: Double,
     val lastTime: Instant,
-    val lastValue: Double
+    val lastValue: Double,
+    /** Earliest sample timestamp, retained for adapters that persist first_ms. */
+    val firstTime: Instant = lastTime
 ) {
     val mean: Double get() = sum / count
 }
@@ -53,10 +55,12 @@ object AggregationEngine {
     ): List<Bucket> = grouped(samples, resolution, zone)
         .filterKeys { (_, end) -> !end.isAfter(watermark) }
         .map { (bounds, values) ->
-            val last = values.maxWith(compareBy<Sample> { it.time }.thenBy { it.value })
+            val ordered = values.sortedWith(sampleOrder)
+            val first = ordered.first()
+            val last = ordered.last()
             Bucket(bounds.first, bounds.second, values.size.toLong(),
-                values.sumOf { it.value }, values.minOf { it.value },
-                values.maxOf { it.value }, last.time, last.value)
+                ordered.sumOf { it.value }, values.minOf { it.value },
+                values.maxOf { it.value }, last.time, last.value, first.time)
         }.sortedBy { it.start }
 
     /**
@@ -70,8 +74,12 @@ object AggregationEngine {
         watermark: Instant
     ): List<Sample> = grouped(samples, resolution, zone)
         .filterKeys { (_, end) -> !end.isAfter(watermark) }
-        .values.map { values -> values.maxWith(compareBy<Sample> { it.time }.thenBy { it.value }) }
+        .values.map { values -> values.maxWith(sampleOrder) }
         .sortedBy { it.time }
+
+    private val sampleOrder = compareBy<Sample> { it.time }
+        .thenBy { it.tieBreaker }
+        .thenBy { it.value }
 
     private fun grouped(samples: List<Sample>, resolution: Resolution, zone: ZoneId):
         Map<Pair<Instant, Instant>, List<Sample>> {
