@@ -148,8 +148,8 @@ class MainActivity : AppCompatActivity() {
     private fun readDashboard(includeTotals: Boolean = false, show: (CirqaDashboardReader.Summary) -> Unit) {
         mainDashboardPollingController.readDashboard(includeTotals, show)
     }
-    private fun startDashboardPolling() = mainDashboardPollingController.start()
-    private fun stopDashboardPolling() = mainDashboardPollingController.stop()
+    private fun startDashboardPolling() { if (::mainDashboardPollingController.isInitialized) mainDashboardPollingController.start() }
+    private fun stopDashboardPolling() { if (::mainDashboardPollingController.isInitialized) mainDashboardPollingController.stop() }
     /**
      * Recover archived FIT originals, backfill verified files, and re-index
      * unknown fields on app entry (#149/#150/#204/#637). Work is bounded,
