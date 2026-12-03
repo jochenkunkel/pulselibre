@@ -51,6 +51,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
     private lateinit var liveOutput: TextView
     private lateinit var fitOutput: TextView
     private lateinit var storedReadingsOutput: TextView
+    private lateinit var bleCaptureOutput: TextView
     private lateinit var root: LinearLayout
     private lateinit var legacy5007Button: Button
     private lateinit var legacy5031Button: Button
@@ -113,6 +114,19 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
         }
     }
 
+    private val capturePicker = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/x-ndjson")
+    ) { uri ->
+        if (uri != null) try {
+            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                it.write(BleCapture.jsonLines())
+            } ?: error("No output stream")
+            Toast.makeText(this, "Lokaler Trace exportiert.", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Trace konnte nicht exportiert werden.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         adapter = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -172,6 +186,23 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
             13f
         ), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         addCard(legend)
+
+        val captureCard = card()
+        captureCard.addView(label("App-interner BLE-Trace", 16f, true))
+        bleCaptureOutput = label("Aus. Start zeichnet nur bereits anfallende App-Ereignisse auf; keine eigene Verbindung.")
+        captureCard.addView(bleCaptureOutput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        captureCard.addView(button("Metadaten-Trace starten") { chooseCaptureProfile() })
+        captureCard.addView(button("Trace stoppen und anzeigen") {
+            BleCapture.stop()
+            bleCaptureOutput.text = BleCapture.format()
+        })
+        captureCard.addView(button("Aktuellen Trace aktualisieren") {
+            bleCaptureOutput.text = BleCapture.format()
+        })
+        captureCard.addView(button("Trace lokal exportieren") {
+            capturePicker.launch("pulselibre-ble-trace.jsonl")
+        })
+        addCard(captureCard)
 
         val statusCard = card()
         statusCard.addView(label("Android- und Verbindungsstatus", 16f, true))
@@ -413,6 +444,19 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(MainNavigationView(this@CirqaTestLaboratoryActivity, MainActivity::class.java, 3))
         })
+    }
+
+    private fun chooseCaptureProfile() {
+        val profiles = BleCapture.Profile.values()
+        AlertDialog.Builder(this)
+            .setTitle("Trace-Profil · nur Metadaten")
+            .setItems(profiles.map { it.name }.toTypedArray()) { _, which ->
+                val profile = profiles[which]
+                BleCapture.start(profile, BleCapture.Level.METADATA)
+                bleCaptureOutput.text = "Profil ${profile.name} aktiv. Es wird keine Bluetooth-Aktion gestartet."
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
     }
 
     private fun addCard(card: LinearLayout) {
@@ -1430,6 +1474,7 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 if (!scanning || destroyed) return
+                BleCapture.record(BleCapture.Kind.SCAN_RESULT)
                 scanEvents++
                 if (rssiSamples.size < 500) rssiSamples += result.rssi
                 val matchesBond = bondedAddress != null &&

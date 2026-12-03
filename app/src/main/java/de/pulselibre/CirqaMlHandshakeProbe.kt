@@ -885,6 +885,14 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             gatt = device.connectGatt(context, false, object : BluetoothGattCallback() {
                 override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
                     if (callbackGeneration !== generation) { safeClose(g); return }
+                    when {
+                        state == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS ->
+                            BleCapture.record(BleCapture.Kind.CONNECT, status = status)
+                        state == BluetoothProfile.STATE_DISCONNECTED ->
+                            BleCapture.record(BleCapture.Kind.DISCONNECT, status = status)
+                        status != BluetoothGatt.GATT_SUCCESS ->
+                            BleCapture.record(BleCapture.Kind.ERROR, status = status)
+                    }
                     if (!active || terminationRequested) { safeClose(g); return }
                     if (status != BluetoothGatt.GATT_SUCCESS || state == BluetoothProfile.STATE_DISCONNECTED) {
                         val statusDescription = CirqaGattConnectionStatus.description(status)
@@ -901,6 +909,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 }
                 override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                     if (callbackGeneration !== generation) return
+                    BleCapture.record(BleCapture.Kind.SERVICE_DISCOVERY, status = status)
                     if (!active || terminationRequested) return
                     if (status != BluetoothGatt.GATT_SUCCESS) { finish("Dienstsuche fehlgeschlagen: $status", g); return }
                     val service = g.services.orEmpty().firstOrNull {
@@ -970,14 +979,18 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
                     if (callbackGeneration !== generation) return
                     @Suppress("DEPRECATION")
-                    receive(g, characteristic.value?.clone() ?: byteArrayOf())
+                    val value = characteristic.value?.clone() ?: byteArrayOf()
+                    BleCapture.record(BleCapture.Kind.NOTIFICATION, size = value.size, channel = value.firstOrNull()?.toInt())
+                    receive(g, value)
                 }
                 override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
                     if (callbackGeneration !== generation) return
+                    BleCapture.record(BleCapture.Kind.NOTIFICATION, size = value.size, channel = value.firstOrNull()?.toInt())
                     receive(g, value)
                 }
                 override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
                     if (callbackGeneration !== generation) return
+                    BleCapture.record(BleCapture.Kind.WRITE, status = status)
                     if (!active || terminationRequested) return
                     val completedSyncWrite = pendingSyncWriteTag
                     pendingSyncWriteTag = null
@@ -1644,6 +1657,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     @SuppressLint("MissingPermission")
     private fun send(g: BluetoothGatt, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
         if (!active || terminationRequested) return
+        BleCapture.record(BleCapture.Kind.WRITE, size = bytes.size)
         val char = tx ?: run { finish("ML-TX fehlt.", g); return }
         val mode = if (char.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
