@@ -20,12 +20,24 @@ class AggregationEngineTest {
     }
     @Test fun defaultsAndIndependentSwitches() {
         val policy = AggregationPolicy()
+        assertTrue(policy.retainsRaw(Duration.ofDays(2)))
+        assertFalse(policy.retainsRaw(Duration.ofDays(3)))
         assertTrue(policy.activeAt(Resolution.FIVE_MINUTES, Duration.ofDays(9)))
         assertFalse(policy.activeAt(Resolution.FIVE_MINUTES, Duration.ofDays(10)))
         assertTrue(policy.activeAt(Resolution.DAY, Duration.ofDays(9000)))
         val disabled = policy.copy(tiers = policy.tiers + (Resolution.FIVE_MINUTES to Retention(false, Duration.ofDays(10))))
         assertFalse(disabled.activeAt(Resolution.FIVE_MINUTES, Duration.ZERO))
         assertTrue(disabled.activeAt(Resolution.HOUR, Duration.ZERO))
+    }
+
+    @Test fun unlimitedRawRetentionIsDifferentFromDisabledAggregateTiers() {
+        val policy = AggregationPolicy(rawRetention = null)
+        assertTrue(policy.retainsRaw(Duration.ofDays(9000)))
+        assertTrue(policy.activeAt(Resolution.DAY, Duration.ofDays(9000)))
+        val noFine = policy.copy(tiers = policy.tiers + (Resolution.FIVE_MINUTES to
+            Retention(false, Duration.ofDays(10))))
+        assertTrue(noFine.retainsRaw(Duration.ofDays(9000)))
+        assertFalse(noFine.activeAt(Resolution.FIVE_MINUTES, Duration.ZERO))
     }
 
     @Test fun retentionReplacementPolicyUsesOnlyEnabledLongerLivedTiers() {

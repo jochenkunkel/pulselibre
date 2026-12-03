@@ -82,8 +82,8 @@ object AggregationPreferences {
         fun coarseKeepMs(): Map<Int, Long?> = listOf(Resolution.HOUR to 1, Resolution.THREE_HOURS to 3,
             Resolution.DAY to 24).associate { (tier, hours) -> hours to tiers.getValue(tier).keepFor?.toMillis() }
 
-        fun policyForFiniteRawRetention(): AggregationPolicy? =
-            rawKeepFor()?.let { AggregationPolicy(it, tiers) }
+        /** The module receives unlimited raw retention as `null`, never as a disabled rule. */
+        fun aggregationPolicy(): AggregationPolicy = AggregationPolicy(rawKeepFor(), tiers)
     }
 
     /**
