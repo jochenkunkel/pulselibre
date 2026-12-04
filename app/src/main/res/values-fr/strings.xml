@@ -135,12 +135,14 @@
     <string name="energy_missing_measurement">Aucune mesure récente et valide des calories actives du bracelet.</string>
     <string name="energy_missing_baseline">Référence de mouvement indisponible.</string>
     <string name="energy_missing_intake_target">L’apport choisi et la marge de planification sont inférieurs à l’énergie au repos ; aucun objectif de mouvement ne peut être évalué.</string>
-    <string name="energy_missing_profile">Renseignez l’âge, la taille, le poids et un paramètre de formule masculin ou féminin pour calculer l’énergie au repos.</string>
+    <string name="energy_missing_profile">Renseignez l’âge, la taille et le poids pour calculer l’énergie au repos.</string>
     <string name="energy_setting_display">Afficher la prévision du niveau d’énergie</string>
     <string name="energy_setting_goal">Activer l’objectif de mouvement</string>
     <string name="energy_setting_formula">Paramètre de formule de l’énergie au repos</string>
-    <string name="energy_setting_formula_note">Ce choix est indépendant du genre. Sans sélection, l’énergie au repos reste indisponible.</string>
-    <string name="energy_formula_unset">Non sélectionné</string>
+    <string name="energy_setting_formula_note">Ce choix est indépendant du genre. Sans sélection, la variante masculine est utilisée comme valeur par défaut signalée.</string>
+    <string name="energy_formula_default_marker">Formule par défaut (masculine)</string>
+    <string name="energy_info_formula_default">Aucun paramètre de formule n’est sélectionné. L’énergie au repos utilise par défaut la variante masculine de la formule de Mifflin–St Jeor (10 × poids + 6,25 × taille − 5 × âge + 5). Vous pouvez le modifier dans les réglages du profil.</string>
+    <string name="energy_formula_unset">Non sélectionné (par défaut : variante masculine)</string>
     <string name="energy_formula_male">Formule masculine (Mifflin–St Jeor)</string>
     <string name="energy_formula_female">Formule féminine (Mifflin–St Jeor)</string>
     <string name="energy_setting_deficit">Marge de planification quotidienne (kcal)</string>

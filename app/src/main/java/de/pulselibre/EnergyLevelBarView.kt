@@ -99,7 +99,9 @@ internal class EnergyLevelBarView(
             EnergyLevelForecast.Quality.LIMITED -> context.getString(R.string.energy_quality_limited)
             EnergyLevelForecast.Quality.NONE, null -> ""
         }
-        status.text = if (qualityText.isBlank()) statusText else "$statusText · $qualityText"
+        val parts = listOfNotNull(statusText, qualityText.takeIf { it.isNotBlank() },
+            context.getString(R.string.energy_formula_default_marker).takeIf { value?.formulaDefaulted == true })
+        status.text = parts.joinToString(" · ")
         scale.setScore(value?.score?.takeIf { value.status != EnergyLevelForecast.Status.UNAVAILABLE })
         contentDescription = context.getString(R.string.energy_accessibility, statusText, qualityText)
     }
@@ -135,6 +137,10 @@ internal class EnergyLevelBarView(
                 else context.getString(R.string.energy_info_assumed))
                 append("\n\n")
                 append(context.getString(R.string.energy_info_no_double_count))
+                if (current.formulaDefaulted) {
+                    append("\n\n")
+                    append(context.getString(R.string.energy_info_formula_default))
+                }
             }
             append("\n\n")
             append(context.getString(R.string.energy_info_limit))
