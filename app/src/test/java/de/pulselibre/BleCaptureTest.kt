@@ -118,20 +118,27 @@ class BleCaptureTest {
 
     @Test fun productSyncUuidCorrelatesTransportAndImportEventsWithoutDeviceIdentity() {
         val syncSessionId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
+        val transactionId = "c1bcad44-d8b5-4355-9d28-9a7ea956813c"
         BleCapture.start(BleCapture.Profile.HISTORY_ALL, nowMs = 30_000)
-        BleCapture.record(BleCapture.Kind.CONNECT, status = 0, syncSessionId = syncSessionId, nowMs = 30_001)
+        BleCapture.record(
+            BleCapture.Kind.CONNECT, status = 0, syncSessionId = syncSessionId,
+            transactionId = transactionId, nowMs = 30_001
+        )
         BleCapture.recordImportStage(
             BleCapture.ImportStage.SQLITE_COMMIT,
             BleCapture.ImportOutcome.SUCCEEDED,
             syncSessionId = syncSessionId,
+            transactionId = transactionId,
             nowMs = 30_002
         )
         BleCapture.record(BleCapture.Kind.ERROR, status = 5, nowMs = 30_003)
 
         val events = BleCapture.snapshot(30_004)!!.events
         assertEquals(listOf(syncSessionId, syncSessionId, null), events.map { it.syncSessionId })
+        assertEquals(listOf(transactionId, transactionId, null), events.map { it.transactionId })
         val jsonl = BleCapture.jsonLines(30_004)
         assertEquals(2, jsonl.lines().count { it.contains("\"syncSessionId\":\"$syncSessionId\"") })
+        assertEquals(2, jsonl.lines().count { it.contains("\"transactionId\":\"$transactionId\"") })
         assertFalse(jsonl.contains("deviceAddress"))
         assertFalse(jsonl.contains("serialNumber"))
         assertFalse(jsonl.contains("payloadHex"))
