@@ -449,7 +449,8 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
     private fun chooseCaptureProfile() {
         val profiles = BleCapture.Profile.values()
         AlertDialog.Builder(this)
-            .setTitle("Trace-Profil · nur Metadaten")
+            .setTitle(getString(R.string.capture_profile_picker_title))
+            .setMessage(getString(R.string.capture_profile_scope_note))
             .setItems(profiles.map { it.name }.toTypedArray()) { _, which ->
                 val profile = profiles[which]
                 BleCapture.start(profile, BleCapture.Level.METADATA)

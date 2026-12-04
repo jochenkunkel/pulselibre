@@ -1550,4 +1550,6 @@
     <string name="ex_restore_avatar_replace">The saved profile avatar (%1$d bytes) will replace the current avatar.</string>
     <string name="ex_restore_avatar_clear">This backup records no profile avatar; restoring settings will remove the current avatar.</string>
     <string name="ex_restore_avatar_kept">This older backup has no avatar entry; restoring settings will keep the current avatar.</string>
+    <string name="capture_profile_picker_title">Trace profile · metadata only</string>
+    <string name="capture_profile_scope_note">Profiles observe metadata from regular app actions already started separately; selecting one does not start a scan, sync, or Bluetooth operation. HISTORY_RANGE currently filters trace event types only. It does not select local files by time or request a server-side partial download.</string>
 </resources>
