@@ -5,10 +5,13 @@ import java.time.Instant
 
 /** Read-only history projection. SQL emits bounded time/value histograms instead of materializing raw chart points. */
 class CirqaHistoryReader(private val context: Context) {
-    fun read(range: HistoryRange, now: Instant = Instant.now(), offset: Int = 0): HistorySnapshot =
-        CirqaSqliteBusyRetry.runPatiently { readOnce(range, now, offset) }
+    /** [sections]: History layout keys currently shown; hidden charts and a hidden table are not queried. null = all. */
+    fun read(range: HistoryRange, now: Instant = Instant.now(), offset: Int = 0, sections: Set<String>? = null): HistorySnapshot =
+        CirqaSqliteBusyRetry.runPatiently { readOnce(range, now, offset, sections) }
 
-    private fun readOnce(range: HistoryRange, now: Instant, offset: Int): HistorySnapshot {
+    private fun readOnce(range: HistoryRange, now: Instant, offset: Int, sections: Set<String>?): HistorySnapshot {
+        val specs = HistoryMetricCatalog.specsFor(sections)
+        val metrics = specs.flatMap { it.metrics }.toSet()
         val windowEnd = range.windowEnd(now, offset.coerceIn(0, range.maxOffset()))
         val start = range.startAt(windowEnd)
         val startMs = start.toEpochMilli()
@@ -32,20 +35,20 @@ class CirqaHistoryReader(private val context: Context) {
                 else ((timeMs - startMs) / slotMs).toInt().coerceIn(0, (slotCount - 1L).toInt())
             val compactedRows = ArrayList<HistoryChartAggregation.CountRow>()
             ObservationRollups.forDisplay(db, startMs, endMs)
-                .filter { it.metric in HistoryMetricCatalog.ALL_METRICS && ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
+                .filter { it.metric in metrics && ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
                 .forEach { row ->
                     compactedRows += HistoryChartAggregation.CountRow(row.metric, slot((row.startMs + row.endMs) / 2),
                         kotlin.math.round(row.mean).toInt(), 1)
                 }
             LiveRollups.forDisplay(db, startMs, endMs)
-                .filter { it.metric in HistoryMetricCatalog.ALL_METRICS && LiveRollups.KINDS[it.metric] == LiveRollups.Kind.GAUGE }
+                .filter { it.metric in metrics && LiveRollups.KINDS[it.metric] == LiveRollups.Kind.GAUGE }
                 .forEach { row ->
                     compactedRows += HistoryChartAggregation.CountRow(row.metric, slot((row.startMs + row.endMs) / 2),
                         kotlin.math.round(row.mean).toInt(), 1)
                 }
-            val chartSeries = unified.historyChartSeries(startMs, endMs, resolution, compactedRows)
+            val chartSeries = unified.historyChartSeries(startMs, endMs, resolution, compactedRows, specs)
             val offset = java.time.ZoneId.systemDefault().rules.getOffset(windowEnd).totalSeconds * 1000L
-            val allData = unified.dailySummary(startMs, endMs, offset)
+            val allData = if (HistoryMetricCatalog.includesAllData(sections)) unified.dailySummary(startMs, endMs, offset) else emptyList()
             val liveHeartRateCount = unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs)
             val fitHeartRateCount = unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
             HistorySnapshot(range, start, windowEnd,

@@ -282,13 +282,14 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         startMs: Long,
         endMs: Long,
         resolution: HistoryResolution,
-        additionalRows: List<HistoryChartAggregation.CountRow> = emptyList()
+        additionalRows: List<HistoryChartAggregation.CountRow> = emptyList(),
+        specs: List<HistoryMetricCatalog.Spec> = HistoryMetricCatalog.SPECS
     ): Map<String, HistoryChartSeries> {
-        if (endMs <= startMs) return emptyMap()
+        if (endMs <= startMs || specs.isEmpty()) return emptyMap()
         val spanMs = endMs - startMs
         val slotMs = resolution.duration.toMillis()
         val slotCount = ((spanMs + slotMs - 1L) / slotMs).coerceAtLeast(1L)
-        val predicates = HistoryMetricCatalog.SPECS.flatMap { spec ->
+        val predicates = specs.flatMap { spec ->
             spec.metrics.sorted().map { metric -> "(metric = ? AND value >= ? AND value <= ?)" }
         }
         val sql = """SELECT metric,
@@ -303,7 +304,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         val args = ArrayList<String>(4 + 2 + predicates.size * 3).apply {
             add(endMs.toString()); add((slotCount - 1L).toString()); add(startMs.toString()); add(slotMs.toString())
             add(startMs.toString()); add(endMs.toString())
-            HistoryMetricCatalog.SPECS.forEach { spec ->
+            specs.forEach { spec ->
                 spec.metrics.sorted().forEach { metric ->
                     add(metric); add(spec.minValid.toString()); add(spec.maxValid.toString())
                 }

@@ -35,6 +35,14 @@ object HistoryMetricCatalog {
 
     val ALL_METRICS: Set<String> = SPECS.flatMap { it.metrics }.toSet()
 
+    /** Section key of the "all data" table in the History layout. */
+    const val ALL_DATA_SECTION = "all_data"
+
+    /** Chart specs the History screen shows; null = every spec (callers without a layout). */
+    fun specsFor(sections: Set<String>?): List<Spec> = if (sections == null) SPECS else SPECS.filter { it.key in sections }
+
+    fun includesAllData(sections: Set<String>?): Boolean = sections == null || ALL_DATA_SECTION in sections
+
     fun specFor(metric: String): Spec? = SPECS.firstOrNull { metric in it.metrics }
 
     /** Groups (metric, time, value) rows into one ascending, range-checked series per spec; one pass, no extra query. */

@@ -110,7 +110,8 @@ internal class MainDashboardPollingController(
                             if (isHistoryVisible() && LiveRefreshPolicy.due(
                                     latest != historyLastEventId,
                                     now - historyLastRefreshAt,
-                                    LiveRefreshPolicy.HISTORY_MIN_MS,
+                                    HistoryRefreshSettings.newDataMinutes(context) * 60_000L,
+                                    HistoryRefreshSettings.idleMinutes(context) * 60_000L,
                                 )) {
                                 historyLastEventId = latest
                                 historyLastRefreshAt = now
