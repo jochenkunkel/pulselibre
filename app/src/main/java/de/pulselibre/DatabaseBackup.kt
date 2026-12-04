@@ -193,6 +193,21 @@ object DatabaseBackup {
         val writer = RestoreQuiescenceGate.beginWriter()
             ?: throw IllegalStateException("Eine Wiederherstellung oder Datenlöschung läuft")
         try {
+            return writeSnapshot(context, destination, progress)
+        } finally {
+            writer.release()
+        }
+    }
+
+    /**
+     * #918: the before-image of a restore. The restore already holds the exclusive [RestoreQuiescenceGate] (taken by the
+     * UI before it quiesces writers), so taking a writer lease here would always fail and abort every confirmed restore.
+     * Only [DatabaseRestoreJournal] may call this, inside the restore's [restoreLock].
+     */
+    internal fun writeRestoreBeforeImage(context: Context, destination: OutputStream): DatabaseBackupReport =
+        writeSnapshot(context, destination, BackupProgress.NONE)
+
+    private fun writeSnapshot(context: Context, destination: OutputStream, progress: BackupProgress): DatabaseBackupReport {
             synchronized(restoreLock) {
                 // The archive is built in the cache first: say so clearly instead of failing halfway with a disk error.
                 val database = context.getDatabasePath("cirqa_measurements.db").length()
@@ -225,9 +240,6 @@ object DatabaseBackup {
                     temp.delete()
                 }
             }
-        } finally {
-            writer.release()
-        }
     }
 
     /** Read, bound, checksum and validate the complete archive before showing overwrite confirmation. */
