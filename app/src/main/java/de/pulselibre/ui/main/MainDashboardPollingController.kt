@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteException
 import android.os.Handler
 import android.os.SystemClock
 import de.pulselibre.CirqaDashboardReader
+import de.pulselibre.HistoryRefreshSettings
 import de.pulselibre.LiveRefreshPolicy
 import java.util.concurrent.ExecutorService
 
