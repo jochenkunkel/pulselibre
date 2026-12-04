@@ -51,6 +51,7 @@ class ExportActivity : AppCompatActivity() {
     private lateinit var dailyBackupRunButton: TextView
     private lateinit var dailyBackupStatus: TextView
     private var suppressDailyToggle = false
+    private var manualBackupWorkActive = false
     /** Bar and step text while a backup is created, checked or restored (null phase = hidden). */
     private lateinit var databaseProgress: android.widget.ProgressBar
     @Volatile private var progressShownKey: String? = null
@@ -578,12 +579,17 @@ class ExportActivity : AppCompatActivity() {
         dataPanel.addView(label(getString(R.string.ex_daily_note), 12f, muted),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(8) })
         renderDailyBackup()
-        androidx.work.WorkManager.getInstance(this)
+        val workManager = androidx.work.WorkManager.getInstance(this)
+        workManager
             .getWorkInfosForUniqueWorkLiveData(DailyBackupScheduler.SCHEDULED_WORK)
             .observe(this) { renderDailyBackup() }
-        androidx.work.WorkManager.getInstance(this)
+        workManager
             .getWorkInfosForUniqueWorkLiveData(DailyBackupScheduler.MANUAL_WORK)
-            .observe(this) { renderDailyBackup() }
+            .observe(this) { infos ->
+                manualBackupWorkActive = infos.any { it.state == androidx.work.WorkInfo.State.RUNNING ||
+                    it.state == androidx.work.WorkInfo.State.ENQUEUED }
+                renderDailyBackup()
+            }
         dataPanel.addView(databaseAction(
             getString(R.string.ex_btn_fit), getString(R.string.ex_btn_fit_cd), palette.accent
         ) {
@@ -661,17 +667,9 @@ class ExportActivity : AppCompatActivity() {
             android.view.View.VISIBLE else android.view.View.GONE
         dailyBackupKeepButton.text = "${getString(R.string.ex_daily_keep)}: ${state.settings.keepCount}"
         dailyBackupRunButton.text = getString(R.string.ex_daily_run_now)
-        dailyBackupRunButton.isEnabled = permission
+        dailyBackupRunButton.isEnabled = permission && !manualBackupWorkActive
         val lines = mutableListOf<String>()
-        val workManager = androidx.work.WorkManager.getInstance(this)
-        workManager.getWorkInfosForUniqueWorkLiveData(DailyBackupScheduler.MANUAL_WORK)
-            .observe(this) { infos ->
-                val active = infos.any { it.state == androidx.work.WorkInfo.State.RUNNING ||
-                    it.state == androidx.work.WorkInfo.State.ENQUEUED }
-                if (active) dailyBackupStatus.text = listOf(
-                    getString(R.string.ex_daily_status_running), dailyBackupStatus.text.toString()
-                ).filter { it.isNotBlank() }.joinToString("\n")
-            }
+        if (manualBackupWorkActive) lines += getString(R.string.ex_daily_status_running)
         state.lastErrorCode?.let { code ->
             val resource = when (code) {
                 "permission" -> R.string.ex_daily_error_permission
