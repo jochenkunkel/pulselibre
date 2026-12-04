@@ -1563,4 +1563,7 @@
     <string name="ex_restore_avatar_kept">Esta copia antigua no contiene avatar; se conservará el actual.</string>
     <string name="capture_profile_picker_title">Perfil de traza · solo metadatos</string>
     <string name="capture_profile_scope_note">Los perfiles observan metadatos de acciones normales de la aplicación que ya se iniciaron por separado. La selección no inicia un escaneo, una sincronización ni una operación Bluetooth. Actualmente HISTORY_RANGE solo filtra tipos de eventos de la traza. No selecciona archivos locales por fecha ni solicita una descarga parcial al servidor.</string>
+    <string name="history_refresh_new_data">Actualizar el historial con datos nuevos como máximo cada</string>
+    <string name="history_refresh_idle">Actualizar el historial sin datos nuevos cada</string>
+    <string name="history_refresh_minutes">%1$d min</string>
 </resources>

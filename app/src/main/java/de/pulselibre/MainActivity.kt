@@ -109,6 +109,7 @@ class MainActivity : AppCompatActivity() {
     private var connectionIndicatorRefresh: (() -> Unit)? = null
     private var cirqaLink = CirqaLinkStatus.Result(CirqaLinkStatus.Kind.UNAVAILABLE, false, "")
     private var historyRefresh: (() -> Unit)? = null
+    private var historyLiveRefresh: (() -> Unit)? = null
     private var refreshDailyFreshness: (() -> Unit)? = null
     private var refreshBandActivity: (() -> Unit)? = null
     /** A live end command stays guarded until the band reports a terminal/inactive state. */
@@ -357,7 +358,7 @@ class MainActivity : AppCompatActivity() {
                 recorderRefresh?.invoke()
             },
             onDashboardRefresh = { dashboardRefresh?.invoke() },
-            onHistoryRefresh = { historyRefresh?.invoke() },
+            onHistoryRefresh = { historyLiveRefresh?.invoke() },
             onDailyFreshnessRefresh = { refreshDailyFreshness?.invoke() },
         )
         builtNarrow = resources.configuration.screenWidthDp < 340
@@ -613,8 +614,12 @@ class MainActivity : AppCompatActivity() {
             onOpenAnalyses = { selectMainTab(MainNavigationView.ANALYSEN) },
             onOpenDayTimeline = { showDayTimeline(this@MainActivity, dashboardWorker) },
         ).build().forEach { tabContent.addOverview(it, DesignTokens.GROUP_GAP_DP) }
-        val cirqaHistory = HistoryOverviewView(this) { range, offset -> CirqaHistoryReader(this).read(range, offset = offset) }
-        historyRefresh = { cirqaHistory.refresh() }
+        val cirqaHistory = HistoryOverviewView(this) { range, offset, sections ->
+            CirqaHistoryReader(this).read(range, offset = offset, sections = sections)
+        }
+        // After imports/restores every window may change: reload, but silently. Live polling only touches the newest window.
+        historyRefresh = { cirqaHistory.refresh(silent = true) }
+        historyLiveRefresh = { cirqaHistory.refreshLive() }
         tabContent.addHistory(cirqaHistory)
         // #227: main tab "Analysen" with the five module groups; hosts the single trend block.
         lateinit var analysenView: AnalysenView

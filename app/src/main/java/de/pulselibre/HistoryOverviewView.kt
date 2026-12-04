@@ -19,10 +19,13 @@ import kotlin.math.sin
 /** Local-only summaries of stored observations; no missing windows are filled or connected. */
 class HistoryOverviewView(
     context: Context,
-    private val load: (HistoryRange, Int) -> HistorySnapshot
+    /** (range, window offset, shown layout sections) -> snapshot; hidden sections need not be loaded. */
+    private val load: (HistoryRange, Int, Set<String>) -> HistorySnapshot
 ) : LinearLayout(context) {
+    /** Loader with window navigation that always loads every section. */
+    constructor(context: Context, load: (HistoryRange, Int) -> HistorySnapshot) : this(context, { range, offset, _ -> load(range, offset) })
     /** Loader without window navigation (always the newest window). */
-    constructor(context: Context, load: (HistoryRange) -> HistorySnapshot) : this(context, { range, _ -> load(range) })
+    constructor(context: Context, load: (HistoryRange) -> HistorySnapshot) : this(context, { range, _, _ -> load(range) })
 
     private val palette = AppPalette.of(context)
     private var selectedRange = HistoryRange.DAY
@@ -48,7 +51,7 @@ class HistoryOverviewView(
     private companion object {
         const val CHART_PREFS = "history_charts"
         const val HISTORY_LAYOUT_KEY = "history_layout_v1"
-        const val ALL_DATA_KEY = "all_data"
+        const val ALL_DATA_KEY = HistoryMetricCatalog.ALL_DATA_SECTION
         const val MIN_LOADING_VISIBLE_MS = 3_000L
         val worker: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
     }
@@ -57,6 +60,7 @@ class HistoryOverviewView(
     private var currentLoad: Future<*>? = null
     private var activeLoadRange: HistoryRange? = null
     private var activeLoadOffset: Int? = null
+    private var activeLoadSections: Set<String>? = null
     private var requestInFlight = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var attached = true
@@ -100,12 +104,24 @@ class HistoryOverviewView(
         loadingLogo.layout(0, 0, loadingLogoSize, loadingLogoSize)
     }
 
-    /** Loads off the UI thread; only the newest request may render (#79). */
-    fun refresh() {
+    /**
+     * Live-data hook: only a window that reaches up to now can gain new values, so past windows are never reloaded.
+     * Runs silently (no loading overlay) and keeps the current charts until the new result is ready.
+     */
+    fun refreshLive() {
+        if (selectedOffset != 0) return
+        refresh(silent = true)
+    }
+
+    private fun visibleSections(): Set<String> = historyLayout().filter { it.visible }.map { it.key }.toSet()
+
+    /** Loads off the UI thread; only the newest request may render (#79). [silent]: no overlay, no minimum display time. */
+    fun refresh(silent: Boolean = false) {
         val range = selectedRange
         val offset = selectedOffset
+        val sections = visibleSections()
         if (requestInFlight) {
-            if (activeLoadRange == range && activeLoadOffset == offset) {
+            if (activeLoadRange == range && activeLoadOffset == offset && activeLoadSections == sections) {
                 // Live polling must not keep cancelling an expensive range query before it can finish.
                 return
             }
@@ -114,13 +130,15 @@ class HistoryOverviewView(
         val token = ++generation
         activeLoadRange = range
         activeLoadOffset = offset
+        activeLoadSections = sections
         requestInFlight = true
-        showLoading()
+        if (!silent) showLoading()
         currentLoad = worker.submit {
-            val snapshot = try { load(range, offset) } catch (_: Exception) { null }
+            val snapshot = try { load(range, offset, sections) } catch (_: Exception) { null }
             if (Thread.currentThread().isInterrupted) return@submit
             mainHandler.post {
-                finishLoadAfterMinimumVisibleTime(token, snapshot)
+                if (silent && !loadingOverlayVisible) { if (token == generation) finishLoadNow(snapshot) }
+                else finishLoadAfterMinimumVisibleTime(token, snapshot)
             }
         }
     }
@@ -160,7 +178,7 @@ class HistoryOverviewView(
         requestInFlight = false
         activeLoadRange = null
         activeLoadOffset = null
-        val snapshot = try { load(selectedRange, selectedOffset) } catch (_: Exception) { null }
+        val snapshot = try { load(selectedRange, selectedOffset, visibleSections()) } catch (_: Exception) { null }
         if (snapshot == null) showFailure() else render(snapshot)
     }
 
@@ -410,8 +428,9 @@ class HistoryOverviewView(
             contentDescription = context.getString(R.string.hv_customize_cd)
             setOnClickListener {
                 showDashboardCustomize(context, entries,
-                    onSave = { saved -> chartPrefs.edit().putString(HISTORY_LAYOUT_KEY, DashboardLayout.encode(saved)).apply(); render(snapshot) },
-                    onReset = { chartPrefs.edit().remove(HISTORY_LAYOUT_KEY).apply(); render(snapshot) },
+                    // Hidden sections are not loaded, so a newly shown one needs a fresh read instead of a re-render.
+                    onSave = { saved -> chartPrefs.edit().putString(HISTORY_LAYOUT_KEY, DashboardLayout.encode(saved)).commit(); refresh() },
+                    onReset = { chartPrefs.edit().remove(HISTORY_LAYOUT_KEY).commit(); refresh() },
                     title = R.string.hv_customize, note = context.getString(R.string.hv_customize_note), favorites = false,
                     nameOf = { key -> if (key == ALL_DATA_KEY) context.getString(R.string.ht_title)
                         else HistoryMetricCatalog.SPECS.firstOrNull { it.key == key }?.let { DomainText.tr(context, it.title) } ?: key })
