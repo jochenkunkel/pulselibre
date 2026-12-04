@@ -83,7 +83,13 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (!active) { safeClose(g); return }
+            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS)
+                BleCapture.record(BleCapture.Kind.CONNECT, status = status)
+            if (newState == BluetoothProfile.STATE_DISCONNECTED)
+                BleCapture.record(BleCapture.Kind.DISCONNECT, status = status)
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
+                if (status != BluetoothGatt.GATT_SUCCESS)
+                    BleCapture.record(BleCapture.Kind.ERROR, status = status)
                 finish("GATT beendet: Status $status, Zustand $newState")
                 return
             }
@@ -96,6 +102,7 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             if (!active) return
+            BleCapture.record(BleCapture.Kind.SERVICE_DISCOVERY, status = status)
             if (status != BluetoothGatt.GATT_SUCCESS) { finish("Dienstsuche fehlgeschlagen: $status"); return }
             val services = g.services.orEmpty()
             notes.add("Dienste=${services.size}")
@@ -134,6 +141,7 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             if (!active || descriptor.uuid != CCCD_UUID) return
+            BleCapture.record(BleCapture.Kind.WRITE, status = status)
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 notes.add("CCCD-Fehler $status; kein Status-Request gesendet.")
                 finish("GATT-Akku nicht verfügbar; Garmin-Status nicht abonnierbar.")
@@ -155,12 +163,15 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
 
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             if (!active) return
+            if (status != BluetoothGatt.GATT_SUCCESS)
+                BleCapture.record(BleCapture.Kind.ERROR, status = status)
             if (status != BluetoothGatt.GATT_SUCCESS) notes.add("ML-Schreibfehler $status")
         }
     }
 
     private fun onRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int, value: ByteArray) {
         if (!active) return
+        BleCapture.record(BleCapture.Kind.GATT_READ, size = value.size, status = status)
         readInFlight = false
         if (status == BluetoothGatt.GATT_SUCCESS) {
             val now = System.currentTimeMillis()
@@ -251,6 +262,7 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
     }
 
     private fun writeBytes(g: BluetoothGatt, char: BluetoothGattCharacteristic, bytes: ByteArray) {
+        BleCapture.record(BleCapture.Kind.WRITE, size = bytes.size)
         val mode = if (char.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         try {
@@ -269,6 +281,8 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
 
     private fun onNotification(g: BluetoothGatt, value: ByteArray) {
         if (!active || value.isEmpty()) return
+        BleCapture.record(BleCapture.Kind.NOTIFICATION, size = value.size,
+            channel = value.firstOrNull()?.toInt())
         if (!registered) {
             val response = GarminMlOffline.inspectRegisterResponse(value)
             if (response != null && response.serviceId == GarminMlHandshake.GFDI_SERVICE && response.accepted) {

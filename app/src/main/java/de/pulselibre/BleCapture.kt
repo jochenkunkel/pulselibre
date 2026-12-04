@@ -14,7 +14,7 @@ internal object BleCapture {
 
     enum class Profile { LIVE_ONLY, HISTORY_ALL, HISTORY_RANGE, DEVICE_METADATA, TRANSACTION_DIAGNOSTICS }
     enum class Level { METADATA, PAYLOAD }
-    enum class Kind { SCAN_RESULT, CONNECT, DISCONNECT, SERVICE_DISCOVERY, NOTIFICATION, WRITE, IMPORT_STAGE, ERROR }
+    enum class Kind { SCAN_RESULT, CONNECT, DISCONNECT, SERVICE_DISCOVERY, GATT_READ, NOTIFICATION, WRITE, IMPORT_STAGE, ERROR }
     enum class ImportStage { TRANSFER, INTEGRITY, PRIVATE_STORAGE, DECODE, SQLITE_COMMIT }
     enum class ImportOutcome { SUCCEEDED, FAILED, UNSUPPORTED, NOT_REACHED, NOT_APPLICABLE }
 
@@ -139,7 +139,7 @@ internal object BleCapture {
         Profile.HISTORY_ALL -> true
         // This is explicitly a trace filter; it does not change the remote request or local manifest.
         Profile.HISTORY_RANGE -> kind in setOf(Kind.CONNECT, Kind.DISCONNECT, Kind.SERVICE_DISCOVERY, Kind.NOTIFICATION, Kind.WRITE, Kind.IMPORT_STAGE, Kind.ERROR)
-        Profile.DEVICE_METADATA -> kind in setOf(Kind.CONNECT, Kind.DISCONNECT, Kind.SERVICE_DISCOVERY, Kind.ERROR)
+        Profile.DEVICE_METADATA -> kind in setOf(Kind.CONNECT, Kind.DISCONNECT, Kind.SERVICE_DISCOVERY, Kind.GATT_READ, Kind.NOTIFICATION, Kind.WRITE, Kind.ERROR)
         Profile.TRANSACTION_DIAGNOSTICS -> kind in setOf(Kind.CONNECT, Kind.DISCONNECT, Kind.SERVICE_DISCOVERY, Kind.WRITE, Kind.ERROR)
     }
 }
