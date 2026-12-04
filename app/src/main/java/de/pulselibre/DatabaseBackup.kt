@@ -1272,7 +1272,7 @@ object DatabaseBackup {
             LEGACY_FIT_REVIEW_CANDIDATES_ENTRY -> parseFitReviewCandidate(line)
             LIVE_DEVICE_METADATA_ENTRY -> parseLiveDeviceMetadata(line)
             IMPORT_RUNS_ENTRY, IMPORT_ERRORS_ENTRY, OBSERVATION_STATUS_EVENTS_ENTRY -> JSONObject(line)
-            AppSettingsBackup.ENTRY -> AppSettingsBackup.parse(line)
+            AppSettingsBackup.ENTRY -> AppSettingsBackup.validateLine(line)
             SportModelBackup.ENTRY -> SportModelBackup.parse(line)
             de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
             RollupBackup.ENTRY -> RollupBackup.parse(line)

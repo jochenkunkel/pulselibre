@@ -195,6 +195,8 @@ class AppSettingsBackupTest {
             assertTrue(lines.any { it.contains("display_name") })
 
             val older = lines + """{"store":"local_personal_profile","key":"fit_raw_fields_keep","type":"boolean","value":true}"""
+            // The archive validator checks every line on its own before validateAll; both must accept the retired entry.
+            older.forEach(AppSettingsBackup::validateLine)
             val values = AppSettingsBackup.validateAll(older.asSequence())
             assertFalse(values.any { it.key == "fit_raw_fields_keep" })
             AppSettingsBackup.restore(context, values)
@@ -206,6 +208,8 @@ class AppSettingsBackupTest {
                 """{"store":"local_personal_profile","key":"fit_raw_fields_keep","type":"boolean","value":1}"""
             ).forEach { line ->
                 try { AppSettingsBackup.validateAll(sequenceOf(line)); fail("accepted malformed retired setting: $line") }
+                catch (_: IllegalArgumentException) { }
+                try { AppSettingsBackup.validateLine(line); fail("line check accepted malformed retired setting: $line") }
                 catch (_: IllegalArgumentException) { }
             }
             try {
