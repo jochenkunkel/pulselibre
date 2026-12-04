@@ -186,7 +186,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var syncFlagsOk = 0
     private var syncFlagsFailed = 0
     private fun releaseFlag(): ByteArray? = if (CirqaFileAccessFlags.enabled(context)) CirqaFileAccessFlags.flag(context) else null
-    private fun deltaFlag(): ByteArray? = if (CirqaFileAccessFlags.deltaListAllowed(context)) CirqaFileAccessFlags.flag(context) else null
+    private fun deltaFlag(): ByteArray? = CirqaFileAccessFlags.deltaFlag(context)
     /** Rejected pull responses in a row (#637); reset by every accepted pull. */
     private var syncConsecutivePullRejections = 0
     private val syncFileStageCounts = CirqaSyncFileCompletion.StageCounts()

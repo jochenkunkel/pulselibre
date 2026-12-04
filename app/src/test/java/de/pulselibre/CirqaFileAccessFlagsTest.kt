@@ -40,6 +40,13 @@ class CirqaFileAccessFlagsTest {
         assertArrayEquals(CirqaFileAccessListRequest.smartRequest(), CirqaFileAccessListRequest.smartRequest(excludeFlag = null))
     }
 
+    @Test fun restoredOriginalsWithoutStoredBandFlagUseFullList() {
+        assertFalse(CirqaFileAccessFlags.canUseDeltaList(enabled = true, hasStoredFlag = false, hasVerifiedOriginals = true))
+        assertFalse(CirqaFileAccessFlags.canUseDeltaList(enabled = false, hasStoredFlag = true, hasVerifiedOriginals = true))
+        assertFalse(CirqaFileAccessFlags.canUseDeltaList(enabled = true, hasStoredFlag = true, hasVerifiedOriginals = false))
+        assertTrue(CirqaFileAccessFlags.canUseDeltaList(enabled = true, hasStoredFlag = true, hasVerifiedOriginals = true))
+    }
+
     @Test fun setFlagsResponseParsing() {
         fun response(inner: ByteArray) = CirqaFileAccessFlags.bytesField(43, CirqaFileAccessFlags.bytesField(16, inner))
         assertEquals(0L, CirqaFileAccessFlags.parseSetFlagsResult(response(byteArrayOf())))           // proto3 default
