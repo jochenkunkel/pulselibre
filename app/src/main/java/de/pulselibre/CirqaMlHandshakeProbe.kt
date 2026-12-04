@@ -130,6 +130,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var syncRequestMode = false
     private var syncStopBeforePullMode = false
     @Volatile private var syncSessionId: String? = null
+    @Volatile private var captureTransactionId: String? = null
     private val targetedPullManifest by lazy(LazyThreadSafetyMode.NONE) {
         CirqaTargetedPullManifest(CirqaTargetedPullManifestPreferences(context))
     }
@@ -1175,6 +1176,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             return
         }
         syncCurrentItem = item
+        captureTransactionId = UUID.randomUUID().toString()
         syncCurrentLocalItemId = queued.localId
         syncExpectedSize = item.dataSize
         mlrData.reset()
@@ -1280,6 +1282,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             "];")
             .take(1800)
         syncCurrentItem = null
+        captureTransactionId = null
         syncCurrentLocalItemId = null
         syncCurrentPullRequestId = null
         syncExpectedSize = 0L
@@ -2471,6 +2474,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         emitSyncProgress(HistorySyncStage.STARTED)
         syncStopBeforePullMode = stopBeforePull
         syncSessionId = UUID.randomUUID().toString()
+        captureTransactionId = null
         syncRepeatItemListsMode = stopBeforePull && repeatItemLists
         syncNextTransactionProbeMode = stopBeforePull && nextTransactionProbe
         syncNextTransactionFollowupSent = false
@@ -2550,6 +2554,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             emitSyncProgress(HistorySyncStage.FAILED)
             syncRequestMode = false
             syncSessionId = null
+            captureTransactionId = null
             syncStopBeforePullMode = false
             syncRepeatItemListsMode = false
             syncRepeatFirstItems = null
@@ -2877,6 +2882,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                                 // #637: one rejected file (e.g. result=3) no longer ends the whole run; the next listed
                                 // file is requested. Nothing of the rejected item was configured or transferred.
                                 syncCurrentItem = null
+                                captureTransactionId = null
                                 syncCurrentLocalItemId = null
                                 syncCurrentPullRequestId = null
                                 syncExpectedSize = 0L
@@ -3839,7 +3845,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         Handler(Looper.getMainLooper()).post { callback(progress) }
     }
 
-    /** Attach only this probe's random sync UUID; test-lab BLE sessions have no product-sync correlation. */
+    /** Attach this probe's random sync UUID and, during a file pull, its random per-file transaction UUID. */
     private fun recordCaptureEvent(
         kind: BleCapture.Kind,
         size: Int = 0,
@@ -3850,14 +3856,16 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         size = size,
         status = status,
         channel = channel,
-        syncSessionId = syncSessionId
+        syncSessionId = syncSessionId,
+        transactionId = captureTransactionId
     )
 
     private fun recordCaptureImportStage(stage: BleCapture.ImportStage, outcome: BleCapture.ImportOutcome) =
         BleCapture.recordImportStage(
             stage = stage,
             outcome = outcome,
-            syncSessionId = syncSessionId
+            syncSessionId = syncSessionId,
+            transactionId = captureTransactionId
         )
 
     private inline fun <T> measureSyncStage(
@@ -4072,6 +4080,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             itemListRepeatabilityFirstPage = null
             syncRequestMode = false
             syncSessionId = null
+            captureTransactionId = null
             syncStopBeforePullMode = false
             syncRepeatItemListsMode = false
             syncRepeatFirstItems = null
@@ -4220,6 +4229,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         callback = null
         session = null
         syncSessionId = null
+        captureTransactionId = null
         realtimeMode = false
         continuousRecordingMode = false
         activityWatcherMode = false
