@@ -1550,4 +1550,6 @@
     <string name="ex_restore_avatar_replace">Das gespeicherte Profilbild (%1$d Byte) ersetzt das aktuelle Bild.</string>
     <string name="ex_restore_avatar_clear">Dieses Backup enthält kein Profilbild; beim Wiederherstellen der Einstellungen wird das aktuelle Bild entfernt.</string>
     <string name="ex_restore_avatar_kept">Dieses ältere Backup enthält keinen Bildeintrag; das aktuelle Profilbild bleibt erhalten.</string>
+    <string name="capture_profile_picker_title">Trace-Profil · nur Metadaten</string>
+    <string name="capture_profile_scope_note">Profile beobachten Metadaten aus regulären App-Aktionen, die separat gestartet wurden. Die Auswahl startet keinen Scan, Sync oder Bluetooth-Vorgang. HISTORY_RANGE filtert derzeit nur Trace-Ereignistypen. Es wählt keine lokalen Dateien nach Zeitraum aus und fordert keinen serverseitigen Teilabruf an.</string>
 </resources>
