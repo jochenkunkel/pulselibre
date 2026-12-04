@@ -35,10 +35,27 @@ object CirqaFileAccessFlags {
     /** PulseLibre's flag as protobuf UUID message { msb fixed64 (1), lsb fixed64 (2) }; stable per installation. */
     fun flag(context: Context): ByteArray {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val stored = prefs.getString(KEY_UUID, null)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-        val uuid = stored ?: UUID.randomUUID().also { prefs.edit().putString(KEY_UUID, it.toString()).apply() }
+        val uuid = existingUuid(prefs.getString(KEY_UUID, null))
+            ?: UUID.randomUUID().also { prefs.edit().putString(KEY_UUID, it.toString()).apply() }
         return uuidMessage(uuid)
     }
+
+    /** Existing marker only; delta listing must not create a new band marker before the first full list. */
+    fun deltaFlag(context: Context): ByteArray? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val isEnabled = enabled(context)
+        val uuid = existingUuid(prefs.getString(KEY_UUID, null))
+        val hasVerifiedOriginals =
+            File(context.filesDir, "verified_fit").listFiles { f -> f.name.endsWith(".fit") }?.isNotEmpty() == true
+        if (!canUseDeltaList(isEnabled, uuid != null, hasVerifiedOriginals)) return null
+        return uuidMessage(requireNotNull(uuid))
+    }
+
+    internal fun canUseDeltaList(enabled: Boolean, hasStoredFlag: Boolean, hasVerifiedOriginals: Boolean): Boolean =
+        enabled && hasStoredFlag && hasVerifiedOriginals
+
+    private fun existingUuid(value: String?): UUID? =
+        value?.let { runCatching { UUID.fromString(it) }.getOrNull() }
 
     fun uuidMessage(uuid: UUID): ByteArray = fixed64Field(1, uuid.mostSignificantBits) + fixed64Field(2, uuid.leastSignificantBits)
 
@@ -46,9 +63,6 @@ object CirqaFileAccessFlags {
      * Delta listing is used only when the local originals exist: after a database reset the full list is requested,
      * so long-lived files (activities) that the band keeps despite the flag can be downloaded again.
      */
-    fun deltaListAllowed(context: Context): Boolean =
-        enabled(context) && (File(context.filesDir, "verified_fit").listFiles { f -> f.name.endsWith(".fit") }?.isNotEmpty() == true)
-
     /** Smart { file_access_service (43) = Service { set_flags_request (15) = { uid (1), flag (2) } } }. */
     fun setFlagsSmart(itemUid: ByteArray, flag: ByteArray): ByteArray =
         bytesField(43, bytesField(FIELD_SET_FLAGS_REQUEST, bytesField(1, itemUid) + bytesField(2, flag)))
