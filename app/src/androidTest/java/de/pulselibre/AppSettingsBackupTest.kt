@@ -182,6 +182,39 @@ class AppSettingsBackupTest {
         } finally { cleanup(); context.filesDir.deleteRecursively() }
     }
 
+    /** #918 (S10): a retired key left by an older build must neither block export nor reject older backups. */
+    @Test fun retiredFitRawFieldsKeyNeitherBlocksExportNorRestore() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "retired-settings-").toFile()
+        val context = isolated(root)
+        try {
+            val profile = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
+            profile.edit().putBoolean("fit_raw_fields_keep", true).putString("display_name", "Test").commit()
+            val lines = mutableListOf<String>()
+            AppSettingsBackup.export(context, lines::add)
+            assertFalse(lines.any { it.contains("fit_raw_fields_keep") })
+            assertTrue(lines.any { it.contains("display_name") })
+
+            val older = lines + """{"store":"local_personal_profile","key":"fit_raw_fields_keep","type":"boolean","value":true}"""
+            val values = AppSettingsBackup.validateAll(older.asSequence())
+            assertFalse(values.any { it.key == "fit_raw_fields_keep" })
+            AppSettingsBackup.restore(context, values)
+            assertFalse(profile.contains("fit_raw_fields_keep"))
+            assertEquals("Test", profile.getString("display_name", null))
+
+            listOf(
+                """{"store":"local_personal_profile","key":"fit_raw_fields_keep","type":"string","value":"true"}""",
+                """{"store":"local_personal_profile","key":"fit_raw_fields_keep","type":"boolean","value":1}"""
+            ).forEach { line ->
+                try { AppSettingsBackup.validateAll(sequenceOf(line)); fail("accepted malformed retired setting: $line") }
+                catch (_: IllegalArgumentException) { }
+            }
+            try {
+                AppSettingsBackup.validateAll(sequenceOf(older.last(), older.last()))
+                fail("accepted duplicate retired setting")
+            } catch (_: IllegalArgumentException) { }
+        } finally { cleanup(); root.deleteRecursively() }
+    }
+
     @Test fun dailyBackupSettingsRejectInvalidValues() {
         val invalid = listOf(
             """{"store":"daily_backup","key":"hour","type":"int","value":24}""",
