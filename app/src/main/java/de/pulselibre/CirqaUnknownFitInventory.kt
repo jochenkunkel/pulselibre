@@ -112,16 +112,15 @@ internal object CirqaUnknownFitInventory {
                     }
             ) { "Invalid FIT inventory source" }
             val fields = source.fields.map(::toStoredField)
-            store.commitFitFile(
-                sourceSha256 = source.sourceSha256,
-                fileBytes = source.fileBytes,
-                relativePath = "verified_fit/${source.sourceSha256}.fit",
-                validatedAtEpochMillis = validatedAtEpochMillis,
-                decoderVersion = FitHistoricalObservations.DECODER_VERSION,
-                profileVersion = FitHistoricalObservations.PROFILE_VERSION,
-                observations = emptyList(),
-                unmappedFields = fields
-            )
+            // Inventory only: never a commit with empty observations against the source's decoder generation.
+            if (!store.recordFitFieldInventory(
+                    sourceSha256 = source.sourceSha256,
+                    fileBytes = source.fileBytes,
+                    relativePath = "verified_fit/${source.sourceSha256}.fit",
+                    decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    fields = fields
+                )) continue
             persisted++
         }
         return persisted
