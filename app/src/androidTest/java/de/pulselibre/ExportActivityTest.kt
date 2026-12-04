@@ -90,6 +90,19 @@ class ExportActivityTest {
         }
     }
 
+    @Test fun restoreResultSurvivesTheRecreateThatAppliesRestoredSettings() {
+        ActivityScenario.launch(ExportActivity::class.java).use { scenario ->
+            val done = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.ex_restore_done)
+            scenario.onActivity { activity ->
+                (privateField(activity, "databaseFeedback") as TextView).text = done
+            }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                assertEquals(done, (privateField(activity, "databaseFeedback") as TextView).text.toString())
+            }
+        }
+    }
+
     private fun setPrivateField(target: Any, name: String, value: Any?) {
         target.javaClass.getDeclaredField(name).apply {
             isAccessible = true

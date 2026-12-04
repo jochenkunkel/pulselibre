@@ -276,9 +276,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    // A restore on the data screen replaces profile, settings and data this screen was built from.
+    private val builtForRestoreGeneration = RestoreGeneration.current()
+
     override fun onResume() {
         super.onResume()
         if (ExplicitAppExit.isRequested(this)) { finishAffinity(); return }
+        if (RestoreGeneration.changedSince(builtForRestoreGeneration)) { recreate(); return }
         // A newly saved local avatar must appear immediately when returning from the editor.
         bodyBatteryAvatar?.avatar?.reloadAvatar()
         activityInForeground = true
