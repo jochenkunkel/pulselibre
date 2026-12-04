@@ -17,6 +17,8 @@ internal object ActivityDataDeletion {
         MULTIPLE_FIT_SOURCES,
         PARTIAL_PROVENANCE,
         SOURCE_TYPE_UNVERIFIED,
+        /** Type not stored (parser fields off since #812) and the verified FIT original is missing or not checkable. */
+        SOURCE_ORIGINAL_UNAVAILABLE,
         NOT_ACTIVITY_FIT,
         MULTIPLE_ACTIVITIES_IN_SOURCE,
         MISSING_SOURCE_RECORD,
@@ -74,7 +76,9 @@ internal object ActivityDataDeletion {
             arrayOf(sessionStartMs.toString(), sha)).use { it.moveToFirst(); it.getLong(0) }
         if (linkedDurationRows != durationRows) return Result.PARTIAL_PROVENANCE
         if (isDeleted(db, sha)) return Result.ALREADY_DELETED
-        val sourceType = FitSelectiveRetention.sourceFileType(db, sha) ?: return Result.SOURCE_TYPE_UNVERIFIED
+        val verified = FitSelectiveRetention.verifiedSourceFileType(db, sha, FitStorageSettings.fitRoot(context))
+        val sourceType = verified.type ?: return if (verified.evidence == FitSelectiveRetention.TypeEvidence.ORIGINAL_UNAVAILABLE)
+            Result.SOURCE_ORIGINAL_UNAVAILABLE else Result.SOURCE_TYPE_UNVERIFIED
         if (sourceType != 4) return Result.NOT_ACTIVITY_FIT
         val sessionsInSource = db.rawQuery("""SELECT COUNT(DISTINCT o.measured_at_ms) FROM observations o
             JOIN fit_observation_provenance p ON p.device_id=o.device_id AND p.metric=o.metric

@@ -127,8 +127,54 @@ internal object FitSelectiveRetention {
             c.getInt(0) != 0 || c.getInt(1) != 1 || c.getBlob(2).size != 1) return@use null
         val type = c.getBlob(2)[0].toInt() and 0xff
         if (c.moveToNext()) return@use null
-        type
+        type.takeIf { it != INVALID_ENUM }
     }
+
+    /** FIT enum "invalid" (0xFF): never a verified file type. */
+    private const val INVALID_ENUM = 0xff
+
+    /** Where a verified file-id.type came from, or why none could be verified (diagnostics only, no values). */
+    enum class TypeEvidence { STORED_FIELD, VERIFIED_ORIGINAL, NO_ACTIVE_GENERATION, STORED_FIELD_INVALID, ORIGINAL_UNAVAILABLE, ORIGINAL_INVALID }
+    data class VerifiedFileType(val type: Int?, val evidence: TypeEvidence)
+
+    /** Same strict rule as the stored check, applied to decoded fields: exactly one valid uint8 enum file-id.type. */
+    internal fun fileTypeFromDecodedFields(fields: List<FitHistoricalObservations.DecodedField>): Int? {
+        val candidates = fields.filter { it.globalMessageNumber == 0 && it.fieldKind == "STANDARD" && it.fieldNumber == 0 }
+        val field = candidates.singleOrNull() ?: return null
+        if (field.baseTypeCode != 0 || field.fieldSize != 1 || field.rawBytes.size != 1) return null
+        return (field.rawBytes[0].toInt() and 0xff).takeIf { it != INVALID_ENUM }
+    }
+
+    /**
+     * #859: since #812 parser fields are stored only on request (default off), so most decoder generations carry no
+     * `fit_generation_fields` rows at all and the stored file-id.type is missing for a legitimate reason. Then the type is
+     * read from the archived original instead – only from `verified_fit/<sha>.fit` whose SHA-256 equals [source] – with
+     * the same strict rule. Present-but-invalid stored rows are never overridden. Requires an active decoder generation.
+     */
+    internal fun verifiedSourceFileType(db: SQLiteDatabase, source: String, fitRoot: java.io.File?): VerifiedFileType {
+        val active = db.rawQuery("SELECT COUNT(*) FROM fit_active_generations WHERE source_sha256=?", arrayOf(source))
+            .use { it.moveToFirst() && it.getInt(0) == 1 }
+        if (!active) return VerifiedFileType(null, TypeEvidence.NO_ACTIVE_GENERATION)
+        val storedRows = db.rawQuery("""SELECT COUNT(*) FROM fit_active_generations a
+            JOIN fit_generation_fields f ON f.generation_id=a.generation_id
+            WHERE a.source_sha256=? AND f.global_message_number=0 AND f.field_kind='STANDARD' AND f.field_number=0""",
+            arrayOf(source)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        if (storedRows > 0) {
+            val stored = sourceFileType(db, source)
+            return VerifiedFileType(stored, if (stored != null) TypeEvidence.STORED_FIELD else TypeEvidence.STORED_FIELD_INVALID)
+        }
+        if (fitRoot == null || !source.matches(Regex("[0-9a-f]{64}"))) return VerifiedFileType(null, TypeEvidence.ORIGINAL_UNAVAILABLE)
+        val file = java.io.File(fitRoot, "$source.fit")
+        val bytes = try { if (file.isFile && file.length() in 1..MAX_ORIGINAL_BYTES) file.readBytes() else null } catch (_: java.io.IOException) { null }
+            ?: return VerifiedFileType(null, TypeEvidence.ORIGINAL_UNAVAILABLE)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        if (digest != source) return VerifiedFileType(null, TypeEvidence.ORIGINAL_UNAVAILABLE)
+        val decoded = try { FitHistoricalObservations.decode(bytes) } catch (_: Exception) { null }
+        val type = decoded?.let { fileTypeFromDecodedFields(it.decodedFields) }
+        return VerifiedFileType(type, if (type != null) TypeEvidence.VERIFIED_ORIGINAL else TypeEvidence.ORIGINAL_INVALID)
+    }
+
+    private const val MAX_ORIGINAL_BYTES = 64L * 1024 * 1024
 
     fun isDailyHistorySource(db: SQLiteDatabase, source: String): Boolean =
         sourceFileType(db, source) in DAILY_HISTORY_FILE_TYPES

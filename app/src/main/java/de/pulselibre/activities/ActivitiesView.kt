@@ -485,6 +485,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                     ActivityDataDeletion.Result.MULTIPLE_FIT_SOURCES -> R.string.act_delete_multiple_sources
                     ActivityDataDeletion.Result.PARTIAL_PROVENANCE -> R.string.act_delete_partial_provenance
                     ActivityDataDeletion.Result.SOURCE_TYPE_UNVERIFIED -> R.string.act_delete_source_type_unverified
+                    ActivityDataDeletion.Result.SOURCE_ORIGINAL_UNAVAILABLE -> R.string.act_delete_source_original_unavailable
                     ActivityDataDeletion.Result.NOT_ACTIVITY_FIT -> R.string.act_delete_not_activity_fit
                     ActivityDataDeletion.Result.MULTIPLE_ACTIVITIES_IN_SOURCE -> R.string.act_delete_multiple_activities
                     ActivityDataDeletion.Result.MISSING_SOURCE_RECORD -> R.string.act_delete_source_record_missing
