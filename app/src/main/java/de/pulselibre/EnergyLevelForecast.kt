@@ -27,7 +27,7 @@ internal object EnergyLevelForecast {
         val ageYears: Int?,
         val heightCm: Double?,
         val weightKg: Double?,
-        /** Explicit Mifflin–St Jeor formula parameter (MALE/FEMALE); unset is deliberately unresolved. */
+        /** Mifflin–St Jeor formula parameter (MALE/FEMALE); unset uses the male variant as a marked default (#951). */
         val formulaParameter: String?,
     )
     data class Settings(
@@ -56,9 +56,14 @@ internal object EnergyLevelForecast {
         val measuredAt: ZonedDateTime? = null,
         val source: String? = null,
         val reason: String? = null,
+        /** true when no formula parameter was chosen and the male default (+5) was used; the UI marks this. */
+        val formulaDefaulted: Boolean = false,
     )
 
-    /** Mifflin–St Jeor; returns null instead of guessing when the required formula parameter/profile is missing. */
+    /** Owner decision #951 (2026-12-04): no validated neutral variant exists; an unset choice uses the male variant. */
+    fun usesDefaultFormula(profile: Profile): Boolean = profile.formulaParameter != "MALE" && profile.formulaParameter != "FEMALE"
+
+    /** Mifflin–St Jeor; returns null instead of guessing when age, height or weight is missing. */
     fun bmrKcal(profile: Profile): Double? {
         val age = profile.ageYears?.takeIf { it in 18..100 } ?: return null
         val height = profile.heightCm?.takeIf { it.isFinite() && it in 120.0..230.0 } ?: return null
@@ -66,7 +71,7 @@ internal object EnergyLevelForecast {
         val sexConstant = when (profile.formulaParameter) {
             "MALE" -> 5.0
             "FEMALE" -> -161.0
-            else -> return null
+            else -> 5.0 // default (#951); only replaces a missing formula choice, never missing body data
         }
         return (10.0 * weight + 6.25 * height - 5.0 * age + sexConstant).takeIf { it in 500.0..5000.0 }
     }
@@ -149,6 +154,7 @@ internal object EnergyLevelForecast {
             targetSource = if (intake != null) "intake" else "activity_level",
             measuredAt = active.measuredAt,
             source = active.source,
+            formulaDefaulted = usesDefaultFormula(profile),
         )
     }
 

@@ -135,12 +135,14 @@
     <string name="energy_missing_measurement">No hay una lectura reciente y válida de calorías activas de la pulsera.</string>
     <string name="energy_missing_baseline">No hay una referencia de movimiento disponible.</string>
     <string name="energy_missing_intake_target">La ingesta elegida más el margen de planificación está por debajo de la energía en reposo; no se puede evaluar un objetivo de movimiento.</string>
-    <string name="energy_missing_profile">Añade edad, altura, peso y un parámetro de fórmula masculino o femenino para calcular la energía en reposo.</string>
+    <string name="energy_missing_profile">Añade edad, altura y peso para calcular la energía en reposo.</string>
     <string name="energy_setting_display">Mostrar previsión del nivel de energía</string>
     <string name="energy_setting_goal">Activar objetivo de movimiento</string>
     <string name="energy_setting_formula">Parámetro de fórmula de energía en reposo</string>
-    <string name="energy_setting_formula_note">Esta elección es independiente del género. Sin selección, la energía en reposo no estará disponible.</string>
-    <string name="energy_formula_unset">Sin seleccionar</string>
+    <string name="energy_setting_formula_note">Esta elección es independiente del género. Sin selección se usa la variante masculina como valor predeterminado indicado.</string>
+    <string name="energy_formula_default_marker">Fórmula predeterminada (masculina)</string>
+    <string name="energy_info_formula_default">No hay ningún parámetro de fórmula seleccionado. La energía en reposo usa por defecto la variante masculina de la fórmula de Mifflin–St Jeor (10 × peso + 6,25 × altura − 5 × edad + 5). Puedes cambiarlo en los ajustes del perfil.</string>
+    <string name="energy_formula_unset">Sin seleccionar (predeterminado: variante masculina)</string>
     <string name="energy_formula_male">Fórmula masculina (Mifflin–St Jeor)</string>
     <string name="energy_formula_female">Fórmula femenina (Mifflin–St Jeor)</string>
     <string name="energy_setting_deficit">Margen diario de planificación (kcal)</string>
