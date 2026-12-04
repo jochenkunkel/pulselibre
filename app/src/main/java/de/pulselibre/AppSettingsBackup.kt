@@ -88,6 +88,14 @@ internal object AppSettingsBackup {
         "position_tracking" to setOf("active_session", "bg_location_asked"),
         "daily_backup" to setOf("managed_uris", "managed_tree_uri", "pending_uri", "last_success_ms", "last_error_code", "next_run_ms")
     )
+    /**
+     * Keys an older app version wrote that no current code reads (e.g. `fit_raw_fields_keep`, replaced by
+     * `fit_parser_fields_store` in #812). Export skips them so a stale value cannot block a backup; restore accepts
+     * them from older backups with the recorded type and drops them. Values are never written back.
+     */
+    private val RETIRED_KEYS = mapOf(
+        "local_personal_profile" to mapOf("fit_raw_fields_keep" to "boolean")
+    )
     private const val MAX_STRING = 16 * 1024
     // Activity type/place histories grow with use. Keep a generous finite bound and a byte bound on both paths.
     internal const val MAX_VALUES = 100_000
@@ -118,6 +126,7 @@ internal object AppSettingsBackup {
         for (store in STORES) {
             context.getSharedPreferences(store, Context.MODE_PRIVATE).all.toSortedMap().forEach { (key, value) ->
                 if (EXCLUDED_KEYS[store]?.contains(key) == true) return@forEach
+                if (RETIRED_KEYS[store]?.containsKey(key) == true) return@forEach
                 if (!isPortableKey(store, key)) throw ExportException(ExportFailure.INVALID_VALUE, store, key)
                 val type = when (value) {
                     is String -> "string"; is Int -> "int"; is Long -> "long"; is Float -> "float"; is Boolean -> "boolean"
@@ -185,6 +194,18 @@ internal object AppSettingsBackup {
         return Value(store, key, value).also(::validateValue)
     }
 
+    /** Returns the identity of a well-formed retired entry (to be dropped), or null for every other line. */
+    private fun retiredIdentity(line: String): Pair<String, String>? {
+        val o = JSONObject(line)
+        if (o.length() != 4) return null
+        val store = o.optString("store")
+        val key = o.optString("key")
+        val type = RETIRED_KEYS[store]?.get(key) ?: return null
+        require(o.optString("type") == type) { "Einstellungstyp passt nicht zum Einstellungsnamen" }
+        require(type != "boolean" || o.opt("value") is Boolean) { "Ungültiger Einstellungswert" }
+        return store to key
+    }
+
     fun validateAll(lines: Sequence<String>): List<Value> {
         var bytes = 0L
         val values = ArrayList<Value>()
@@ -193,6 +214,10 @@ internal object AppSettingsBackup {
             bytes += line.toByteArray(Charsets.UTF_8).size + 1L
             require(bytes <= MAX_TOTAL_BYTES) { "Einstellungssicherung überschreitet das Größenlimit" }
             require(values.size < MAX_VALUES) { "Zu viele Einstellungen im Backup" }
+            retiredIdentity(line)?.let { retired ->
+                require(identities.add(retired)) { "Doppelte Einstellung im Backup" }
+                return@forEach
+            }
             val value = parse(line)
             require(identities.add(value.store to value.key)) { "Doppelte Einstellung im Backup" }
             values += value
