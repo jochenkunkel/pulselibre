@@ -206,6 +206,11 @@ internal object AppSettingsBackup {
         return store to key
     }
 
+    /** Per-line archive check: well-formed retired entries are accepted (and later dropped); all others are parsed strictly. */
+    fun validateLine(line: String) {
+        if (retiredIdentity(line) == null) parse(line)
+    }
+
     fun validateAll(lines: Sequence<String>): List<Value> {
         var bytes = 0L
         val values = ArrayList<Value>()
