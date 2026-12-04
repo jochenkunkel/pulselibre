@@ -96,7 +96,21 @@ internal object AppSettingsBackup {
     data class Value(val store: String, val key: String, val value: Any)
 
     enum class ExportFailure { UNSUPPORTED_VALUE, INVALID_VALUE, LIMIT_EXCEEDED }
-    class ExportException(val failure: ExportFailure) : IllegalStateException()
+    class ExportException(
+        val failure: ExportFailure,
+        val store: String? = null,
+        val key: String? = null,
+        val actualType: String? = null,
+        val requiredType: String? = null
+    ) : IllegalStateException() {
+        // Technical identifiers only. Never include preference values in diagnostics.
+        fun diagnostic(): String = listOfNotNull(
+            store?.let { "store=$it" },
+            key?.let { "key=$it" },
+            actualType?.let { "actual=$it" },
+            requiredType?.let { "expected=$it" }
+        ).joinToString(", ")
+    }
 
     fun export(context: Context, emit: (String) -> Unit) {
         var records = 0
@@ -104,13 +118,13 @@ internal object AppSettingsBackup {
         for (store in STORES) {
             context.getSharedPreferences(store, Context.MODE_PRIVATE).all.toSortedMap().forEach { (key, value) ->
                 if (EXCLUDED_KEYS[store]?.contains(key) == true) return@forEach
-                if (!isPortableKey(store, key)) throw ExportException(ExportFailure.INVALID_VALUE)
+                if (!isPortableKey(store, key)) throw ExportException(ExportFailure.INVALID_VALUE, store, key)
                 val type = when (value) {
                     is String -> "string"; is Int -> "int"; is Long -> "long"; is Float -> "float"; is Boolean -> "boolean"
                     is Set<*> -> "string_set"
-                    else -> throw ExportException(ExportFailure.UNSUPPORTED_VALUE)
+                    else -> throw ExportException(ExportFailure.UNSUPPORTED_VALUE, store, key, value?.javaClass?.simpleName)
                 }
-                if (type != expectedType(store, key)) throw ExportException(ExportFailure.INVALID_VALUE)
+                if (type != expectedType(store, key)) throw ExportException(ExportFailure.INVALID_VALUE, store, key, type, expectedType(store, key))
                 if (store == "daily_backup") validateDailyBackupValue(key, value)
                 if (!KEY.matches(key) || (value is String && value.length > MAX_STRING) ||
                     (value is Set<*> && (value.size > MAX_VALUES || value.any { it !is String || it.length > MAX_STRING }))) {
