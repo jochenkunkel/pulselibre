@@ -111,10 +111,13 @@ class ExportActivity : AppCompatActivity() {
                         })
                         else -> BackupFailure.reason(e)
                     }
+                    // Expose technical identifiers for P0 diagnosis, never stored preference values.
+                    val diagnostic = (e as? AppSettingsBackup.ExportException)?.diagnostic().orEmpty()
+                    val detailedReason = if (diagnostic.isEmpty()) reason else "$reason ($diagnostic)"
                     runOnUiThread {
                         hideProgress()
                         databaseFeedback.text = getString(if (removed) R.string.ex_backup_failed_removed else R.string.ex_backup_failed) +
-                            "\n" + getString(R.string.ex_backup_reason, reason)
+                            "\n" + getString(R.string.ex_backup_reason, detailedReason)
                     }
                 } catch (e: OutOfMemoryError) {
                     runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
