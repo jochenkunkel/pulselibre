@@ -9,11 +9,15 @@ class BleCaptureTest {
         BleCapture.start(BleCapture.Profile.HISTORY_ALL, nowMs = t0)
         BleCapture.record(BleCapture.Kind.NOTIFICATION, 4, channel = 5, payload = byteArrayOf(1,2,3,4), nowMs = t0 + 1)
         val snapshot = BleCapture.snapshot(t0 + 2)!!
+        assertTrue(snapshot.captureId.matches(Regex("[0-9a-f-]{36}")))
         assertEquals(1, snapshot.events.size)
+        assertEquals(1L, snapshot.events.single().sequence)
         assertNull(snapshot.events.single().payload)
         assertTrue(BleCapture.format(t0 + 2).contains("keine eigene Verbindung"))
         val jsonl = BleCapture.jsonLines(t0 + 2)
         assertTrue(jsonl.lines().size >= 3)
+        assertTrue(jsonl.contains("\"captureId\":\"${snapshot.captureId}\""))
+        assertTrue(jsonl.contains("\"sequence\":1"))
         assertTrue(jsonl.contains("\"kind\":\"NOTIFICATION\""))
         assertFalse(jsonl.contains("\"payloadHex\""))
         BleCapture.stop()
@@ -27,6 +31,7 @@ class BleCaptureTest {
         BleCapture.record(BleCapture.Kind.SERVICE_DISCOVERY, nowMs = 12)
         BleCapture.record(BleCapture.Kind.GATT_READ, size = 8, status = 0, payload = byteArrayOf(1,2), nowMs = 13)
         BleCapture.record(BleCapture.Kind.WRITE, size = 3, status = 0, payload = byteArrayOf(3,4,5), nowMs = 14)
+        val firstCaptureId = BleCapture.snapshot(15)!!.captureId
         val events = BleCapture.snapshot(15)!!.events
         assertEquals(listOf(BleCapture.Kind.NOTIFICATION, BleCapture.Kind.SERVICE_DISCOVERY, BleCapture.Kind.GATT_READ,
             BleCapture.Kind.WRITE), events.map { it.kind })
@@ -34,6 +39,8 @@ class BleCaptureTest {
         assertEquals(listOf(null, null, null, null), events.map { it.payload })
 
         BleCapture.start(BleCapture.Profile.HISTORY_ALL, BleCapture.Level.PAYLOAD, nowMs = 20)
+        val secondCapture = BleCapture.snapshot(20)!!.captureId
+        assertNotEquals(firstCaptureId, secondCapture)
         val raw = byteArrayOf(0x11, 0x22)
         BleCapture.record(BleCapture.Kind.NOTIFICATION, 2, payload = raw, nowMs = 21)
         raw[0] = 0x55
@@ -94,6 +101,7 @@ class BleCaptureTest {
 
         val events = BleCapture.snapshot(t0 + 3)!!.events
         assertEquals(2, events.size)
+        assertEquals(listOf(1L, 2L), events.map { it.sequence })
         assertEquals(BleCapture.Kind.IMPORT_STAGE, events.first().kind)
         assertEquals(BleCapture.ImportStage.TRANSFER, events.first().importStage)
         assertEquals(BleCapture.ImportOutcome.SUCCEEDED, events.first().importOutcome)

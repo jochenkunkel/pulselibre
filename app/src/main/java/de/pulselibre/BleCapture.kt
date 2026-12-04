@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import java.util.ArrayDeque
+import java.util.UUID
 
 /**
  * Bounded, process-local observer for events already produced by normal app actions.
@@ -19,6 +20,7 @@ internal object BleCapture {
     enum class ImportOutcome { SUCCEEDED, FAILED, UNSUPPORTED, NOT_REACHED, NOT_APPLICABLE }
 
     data class Event(
+        val sequence: Long,
         val atMs: Long,
         val kind: Kind,
         val size: Int = 0,
@@ -29,13 +31,21 @@ internal object BleCapture {
         val payload: ByteArray? = null
     )
 
-    data class Snapshot(val profile: Profile, val startedAtMs: Long, val events: List<Event>, val dropped: Long)
+    data class Snapshot(
+        val captureId: String,
+        val profile: Profile,
+        val startedAtMs: Long,
+        val events: List<Event>,
+        val dropped: Long
+    )
 
     private val lock = Any()
     private val events = ArrayDeque<Event>()
     private var profile: Profile? = null
     private var level = Level.METADATA
     private var recording = false
+    private var captureId = ""
+    private var nextSequence = 1L
     private var startedAtMs = 0L
     private var lastAtMs = 0L
     private var bytes = 0
@@ -46,6 +56,8 @@ internal object BleCapture {
         this.profile = profile
         this.level = level
         recording = true
+        captureId = UUID.randomUUID().toString()
+        nextSequence = 1L
         startedAtMs = nowMs
         lastAtMs = nowMs
         bytes = 0
@@ -77,7 +89,7 @@ internal object BleCapture {
             dropped++
             return@synchronized
         }
-        val event = Event(nowMs, kind, safeSize, status, channel, importStage, importOutcome, safePayload)
+        val event = Event(nextSequence++, nowMs, kind, safeSize, status, channel, importStage, importOutcome, safePayload)
         events.addLast(event)
         bytes += storedBytes.toInt()
         lastAtMs = nowMs
@@ -89,15 +101,15 @@ internal object BleCapture {
     fun snapshot(nowMs: Long = System.currentTimeMillis()): Snapshot? = synchronized(lock) {
         val current = profile ?: return@synchronized null
         active(nowMs)
-        Snapshot(current, startedAtMs, events.map { it.copy(payload = it.payload?.clone()) }, dropped)
+        Snapshot(captureId, current, startedAtMs, events.map { it.copy(payload = it.payload?.clone()) }, dropped)
     }
 
     fun format(nowMs: Long = System.currentTimeMillis()): String = snapshot(nowMs)?.let { s ->
         buildString {
-            appendLine("Profil=${s.profile}; Ebene=${if (s.events.any { it.payload != null }) "Payload Opt-in" else "Metadaten"}")
+            appendLine("Capture=${s.captureId}; Profil=${s.profile}; Ebene=${if (s.events.any { it.payload != null }) "Payload Opt-in" else "Metadaten"}")
             appendLine("Ereignisse=${s.events.size}; verworfen=${s.dropped}; Fenster=${MAX_DURATION_MS / 60_000} min; keine eigene Verbindung")
             s.events.forEach { e ->
-                append("+${(e.atMs - s.startedAtMs).coerceAtLeast(0)}ms ${e.kind} bytes=${e.size}")
+                append("#${e.sequence} +${(e.atMs - s.startedAtMs).coerceAtLeast(0)}ms ${e.kind} bytes=${e.size}")
                 e.status?.let { append(" status=$it") }
                 e.channel?.let { append(" channel=0x%02X".format(it and 0xff)) }
                 e.importStage?.let { append(" stage=$it") }
@@ -111,9 +123,9 @@ internal object BleCapture {
     /** JSONL export; identifiers and payload are absent unless payload capture was explicitly selected. */
     fun jsonLines(nowMs: Long = System.currentTimeMillis()): String = snapshot(nowMs)?.let { s ->
         buildString {
-            appendLine("{\"type\":\"capture\",\"profile\":\"${s.profile}\",\"startedAtMs\":${s.startedAtMs},\"payloadOptIn\":${s.events.any { it.payload != null}}}")
+            appendLine("{\"type\":\"capture\",\"captureId\":\"${s.captureId}\",\"profile\":\"${s.profile}\",\"startedAtMs\":${s.startedAtMs},\"payloadOptIn\":${s.events.any { it.payload != null}}}")
             s.events.forEach { e ->
-                append("{\"type\":\"event\",\"atMs\":${e.atMs},\"kind\":\"${e.kind}\",\"size\":${e.size}")
+                append("{\"type\":\"event\",\"captureId\":\"${s.captureId}\",\"sequence\":${e.sequence},\"atMs\":${e.atMs},\"kind\":\"${e.kind}\",\"size\":${e.size}")
                 e.status?.let { append(",\"status\":$it") }
                 e.channel?.let { append(",\"channel\":${it and 0xff}") }
                 e.importStage?.let { append(",\"stage\":\"$it\"") }
