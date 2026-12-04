@@ -387,6 +387,7 @@ object DatabaseBackup {
                 /** false = only the health data (owner 29.11.2026); the phone keeps its own settings. */
                 includeSettings: Boolean = true) {
         restoreWithRecovery(context, plan, progress, includeData, includeSettings, null)
+        RestoreGeneration.completed()
     }
 
     internal fun restoreWithInjectedFailure(

@@ -43,6 +43,7 @@ class ExportActivity : AppCompatActivity() {
     private lateinit var throughTimeButton: TextView
     private lateinit var feedback: TextView
     private lateinit var databaseFeedback: TextView
+    private var restoredFeedback: CharSequence? = null
     private lateinit var dailyBackupToggle: androidx.appcompat.widget.SwitchCompat
     private lateinit var dailyBackupFolderButton: TextView
     private lateinit var dailyBackupTimeButton: TextView
@@ -629,7 +630,7 @@ class ExportActivity : AppCompatActivity() {
         dataPanel.addView(databaseAction(
             getString(R.string.ex_btn_reset), getString(R.string.ex_btn_reset_cd), Color.rgb(170, 52, 65)
         ) { confirmReset() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        databaseFeedback = label(getString(R.string.ex_prefs_kept), 12f, muted)
+        databaseFeedback = label(restoredFeedback?.toString() ?: getString(R.string.ex_prefs_kept), 12f, muted)
         databaseProgress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; visibility = android.view.View.GONE; tag = "database_progress"
             progressTintList = android.content.res.ColorStateList.valueOf(palette.accent)
@@ -954,6 +955,8 @@ class ExportActivity : AppCompatActivity() {
         outState.putString("export_through", through.toString())
         outState.putString("export_from_time", fromTime.toString())
         outState.putString("export_through_time", throughTime.toString())
+        // The restore result must survive the recreate() that applies restored theme and language.
+        if (::databaseFeedback.isInitialized) outState.putCharSequence("export_feedback", databaseFeedback.text)
         pendingWindow?.let {
             outState.putLong("export_pending_start", it.startInclusiveEpochMillis)
             outState.putLong("export_pending_end", it.endExclusiveEpochMillis)
@@ -971,6 +974,7 @@ class ExportActivity : AppCompatActivity() {
 
     private fun restoreSelection(state: Bundle?) {
         if (state == null) return
+        restoredFeedback = state.getCharSequence("export_feedback")
         from = state.getString("export_from")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: from
         through = state.getString("export_through")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: through
         fromTime = state.getString("export_from_time")?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: fromTime
