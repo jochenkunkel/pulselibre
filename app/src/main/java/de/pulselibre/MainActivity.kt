@@ -161,11 +161,14 @@ class MainActivity : AppCompatActivity() {
         // Never on the tile/dialog worker (they waited minutes behind this scan on the S10), and at most one per process.
         DashboardWorkerWatch.runMaintenanceOnce {
             AggregationMaintenanceDiagnostics.start(applicationContext)
+            // #859: name the failing step; the S10 only showed "FIT-inventory (SQLiteDatabaseLockedException)".
+            var stage = "FIT-import"
             try {
                 val fitRoot = java.io.File(applicationContext.filesDir, "verified_fit")
                 CirqaDatabase(applicationContext).use { database ->
                     val storeFields = FitStorageSettings.keepFields(applicationContext) // #812
                     database.storeFitParserFields = storeFields
+                    stage = "FIT-import"
                     database.archiveExistingDownloads()
                     database.recoverArchivedFitSources(fitRoot) {
                         Thread.currentThread().isInterrupted
@@ -250,6 +253,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         DiagnosticEventRetention.apply(database.writableDatabase, DiagnosticEventRetention.days(applicationContext), System.currentTimeMillis())
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "connection-diagnostics", e) }
+                    stage = "FIT-generations"
                     val removed = database.pruneSupersededFitGenerations() +
                         (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice
                     if (removed > 0) {
@@ -258,9 +262,12 @@ class MainActivity : AppCompatActivity() {
                     val recording = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
                     val maintenance = getSharedPreferences("storage_maintenance", MODE_PRIVATE)
                     if (!recording && maintenance.getBoolean("vacuum_pending", false)) {
-                        database.compact()
-                        maintenance.edit().putBoolean("vacuum_pending", false).apply()
+                        // VACUUM needs every other connection idle; when it stays locked it is deferred (flag kept).
+                        if (StorageCompaction.compactOrDefer { database.compact() }) {
+                            maintenance.edit().putBoolean("vacuum_pending", false).apply()
+                        }
                     }
+                    stage = "FIT-inventory"
                     CirqaUnknownFitInventory.scanAndPersist(
                         root = fitRoot,
                         store = database,
@@ -269,7 +276,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             } catch (e: Exception) {
-                AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "FIT-inventory", e)
+                AggregationMaintenanceDiagnostics.recordFailure(applicationContext, stage, e)
                 // Best-effort and repeatable; retry on a later app entry without logging data.
             } finally {
                 AggregationMaintenanceDiagnostics.finish(applicationContext)
