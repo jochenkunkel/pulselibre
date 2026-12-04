@@ -791,8 +791,13 @@ class ExportActivity : AppCompatActivity() {
                         recreate()
                     }
                 }
-            } catch (_: Exception) {
-                runOnUiThread { hideProgress(); databaseFeedback.text = getString(R.string.ex_restore_failed) }
+            } catch (e: Exception) {
+                // #918: show the technical cause (exception type and message, never stored values), as the check phase does.
+                val reason = BackupFailure.reason(e)
+                runOnUiThread {
+                    hideProgress()
+                    databaseFeedback.text = getString(R.string.ex_restore_failed) + "\n" + getString(R.string.ex_backup_reason, reason)
+                }
             } finally {
                 plan.close()
                 CirqaBleSessionGate.release(gate)
