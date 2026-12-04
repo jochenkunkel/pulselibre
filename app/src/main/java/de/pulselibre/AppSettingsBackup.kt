@@ -96,7 +96,7 @@ internal object AppSettingsBackup {
     data class Value(val store: String, val key: String, val value: Any)
 
     enum class ExportFailure { UNSUPPORTED_VALUE, INVALID_VALUE, LIMIT_EXCEEDED }
-    class ExportException(val failure: ExportFailure) : IllegalStateException()
+    class ExportException(val failure: ExportFailure, val store: String? = null) : IllegalStateException()
 
     fun export(context: Context, emit: (String) -> Unit) {
         var records = 0
@@ -104,17 +104,17 @@ internal object AppSettingsBackup {
         for (store in STORES) {
             context.getSharedPreferences(store, Context.MODE_PRIVATE).all.toSortedMap().forEach { (key, value) ->
                 if (EXCLUDED_KEYS[store]?.contains(key) == true) return@forEach
-                if (!isPortableKey(store, key)) throw ExportException(ExportFailure.INVALID_VALUE)
+                if (!isPortableKey(store, key)) throw ExportException(ExportFailure.INVALID_VALUE, store)
                 val type = when (value) {
                     is String -> "string"; is Int -> "int"; is Long -> "long"; is Float -> "float"; is Boolean -> "boolean"
                     is Set<*> -> "string_set"
-                    else -> throw ExportException(ExportFailure.UNSUPPORTED_VALUE)
+                    else -> throw ExportException(ExportFailure.UNSUPPORTED_VALUE, store)
                 }
-                if (type != expectedType(store, key)) throw ExportException(ExportFailure.INVALID_VALUE)
+                if (type != expectedType(store, key)) throw ExportException(ExportFailure.INVALID_VALUE, store)
                 if (store == "daily_backup") validateDailyBackupValue(key, value)
                 if (!KEY.matches(key) || (value is String && value.length > MAX_STRING) ||
                     (value is Set<*> && (value.size > MAX_VALUES || value.any { it !is String || it.length > MAX_STRING }))) {
-                    throw ExportException(ExportFailure.INVALID_VALUE)
+                    throw ExportException(ExportFailure.INVALID_VALUE, store)
                 }
                 val line = JSONObject().put("store", store).put("key", key).put("type", type)
                     .put("value", when (value) {
@@ -124,7 +124,7 @@ internal object AppSettingsBackup {
                     }).toString()
                 records++
                 bytes += line.toByteArray(Charsets.UTF_8).size + 1L
-                if (records > MAX_VALUES || bytes > MAX_TOTAL_BYTES) throw ExportException(ExportFailure.LIMIT_EXCEEDED)
+                if (records > MAX_VALUES || bytes > MAX_TOTAL_BYTES) throw ExportException(ExportFailure.LIMIT_EXCEEDED, store)
                 emit(line)
             }
         }
@@ -242,8 +242,12 @@ internal object AppSettingsBackup {
         }
     }
 
-    private fun isPortableKey(store: String, key: String): Boolean = store !in STORES ||
+    private fun isPortableKey(store: String, key: String): Boolean = if (store !in STORES) true else
         EXACT_KEYS[store]?.contains(key) == true || DYNAMIC_KEY_RULES[store]?.matches(key) == true
+
+    internal fun isPortableKeyForTest(store: String, key: String): Boolean = isPortableKey(store, key)
+
+    internal fun expectedTypeForTest(store: String, key: String): String? = expectedType(store, key)
 
     private fun expectedType(store: String, key: String): String? {
         if (!isPortableKey(store, key)) return null

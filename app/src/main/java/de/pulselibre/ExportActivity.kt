@@ -108,7 +108,7 @@ class ExportActivity : AppCompatActivity() {
                             AppSettingsBackup.ExportFailure.UNSUPPORTED_VALUE -> R.string.ex_settings_backup_unsupported
                             AppSettingsBackup.ExportFailure.INVALID_VALUE -> R.string.ex_settings_backup_invalid
                             AppSettingsBackup.ExportFailure.LIMIT_EXCEEDED -> R.string.ex_settings_backup_limit
-                        })
+                        }) + (e.store?.let { " ($it)" } ?: "")
                         else -> BackupFailure.reason(e)
                     }
                     runOnUiThread {
