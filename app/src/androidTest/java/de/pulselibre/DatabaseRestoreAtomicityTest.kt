@@ -13,6 +13,7 @@ import de.pulselibre.positiontracking.PositionTracking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
@@ -151,6 +152,25 @@ class DatabaseRestoreAtomicityTest {
 
             assertCurrentState(context)
             assertFalse(File(root, ".restore-pending").exists())
+        } finally { cleanup(root) }
+    }
+
+    /** #918 (S25): the UI holds the exclusive gate during a restore; the before-image must not need a writer lease. */
+    @Test fun restoreSucceedsWhileTheUiHoldsTheExclusiveQuiescenceGate() {
+        val (context, root) = isolated()
+        val token = Any()
+        try {
+            val target = prepareTarget(context)
+            prepareCurrentState(context)
+            assertTrue(RestoreQuiescenceGate.acquire(token))
+            try {
+                target.use { DatabaseBackup.restore(context, it) }
+                assertEquals("dark", context.getSharedPreferences("app_appearance", 0).getString("theme", null))
+                CirqaDatabase(context).use { db -> assertEquals(1, db.allLines().size) }
+                // Ordinary backups stay blocked while the restore owns the gate.
+                try { DatabaseBackup.write(context, ByteArrayOutputStream()); fail("backup ran during exclusive restore") }
+                catch (_: IllegalStateException) { }
+            } finally { RestoreQuiescenceGate.release(token) }
         } finally { cleanup(root) }
     }
 
