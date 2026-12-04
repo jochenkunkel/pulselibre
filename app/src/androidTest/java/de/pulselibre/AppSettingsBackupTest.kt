@@ -481,6 +481,40 @@ class AppSettingsBackupTest {
         } finally { cleanup(); root.deleteRecursively() }
     }
 
+    @Test fun invalidSettingsExportIdentifiesKeyWithoutExposingValue() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "settings-diagnostics-").toFile()
+        val context = isolated(root)
+        try {
+            context.getSharedPreferences("app_appearance", 0).edit()
+                .putString("legacy_secret_key", "PRIVATE_VALUE_DO_NOT_DISPLAY").commit()
+            try {
+                AppSettingsBackup.export(context) { }
+                fail("unknown key must fail the backup")
+            } catch (failure: AppSettingsBackup.ExportException) {
+                assertEquals(AppSettingsBackup.ExportFailure.INVALID_VALUE, failure.failure)
+                assertEquals("app_appearance", failure.store)
+                assertEquals("legacy_secret_key", failure.key)
+                assertFalse(failure.diagnostic().contains("PRIVATE_VALUE_DO_NOT_DISPLAY"))
+            }
+        } finally { cleanup(); root.deleteRecursively() }
+    }
+
+    @Test fun invalidDailyBackupHourIdentifiesItsKey() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "settings-daily-diagnostics-").toFile()
+        val context = isolated(root)
+        try {
+            context.getSharedPreferences("daily_backup", 0).edit().putInt("hour", 99).commit()
+            try {
+                AppSettingsBackup.export(context) { }
+                fail("invalid hour must fail the backup")
+            } catch (failure: AppSettingsBackup.ExportException) {
+                assertEquals(AppSettingsBackup.ExportFailure.INVALID_VALUE, failure.failure)
+                assertEquals("daily_backup", failure.store)
+                assertEquals("hour", failure.key)
+            }
+        } finally { cleanup(); root.deleteRecursively() }
+    }
+
     @Test fun failedPreferencesCommitIsReportedAndDoesNotClaimSuccess() {
         val name = prefix + "app_appearance"
         val real = base.getSharedPreferences(name, Context.MODE_PRIVATE)
