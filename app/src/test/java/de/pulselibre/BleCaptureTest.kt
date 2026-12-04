@@ -22,17 +22,39 @@ class BleCaptureTest {
     }
 
     @Test fun profileFiltersAndPayloadOptInAreExplicit() {
-        BleCapture.start(BleCapture.Profile.DEVICE_METADATA, BleCapture.Level.PAYLOAD, nowMs = 10)
+        BleCapture.start(BleCapture.Profile.DEVICE_METADATA, nowMs = 10)
         BleCapture.record(BleCapture.Kind.NOTIFICATION, 2, payload = byteArrayOf(0x11,0x22), nowMs = 11)
         BleCapture.record(BleCapture.Kind.SERVICE_DISCOVERY, nowMs = 12)
-        val events = BleCapture.snapshot(13)!!.events
-        assertEquals(listOf(BleCapture.Kind.SERVICE_DISCOVERY), events.map { it.kind })
+        BleCapture.record(BleCapture.Kind.GATT_READ, size = 8, status = 0, payload = byteArrayOf(1,2), nowMs = 13)
+        BleCapture.record(BleCapture.Kind.WRITE, size = 3, status = 0, payload = byteArrayOf(3,4,5), nowMs = 14)
+        val events = BleCapture.snapshot(15)!!.events
+        assertEquals(listOf(BleCapture.Kind.NOTIFICATION, BleCapture.Kind.SERVICE_DISCOVERY, BleCapture.Kind.GATT_READ,
+            BleCapture.Kind.WRITE), events.map { it.kind })
+        assertEquals(8, events[2].size)
+        assertEquals(listOf(null, null, null, null), events.map { it.payload })
 
         BleCapture.start(BleCapture.Profile.HISTORY_ALL, BleCapture.Level.PAYLOAD, nowMs = 20)
         val raw = byteArrayOf(0x11, 0x22)
         BleCapture.record(BleCapture.Kind.NOTIFICATION, 2, payload = raw, nowMs = 21)
         raw[0] = 0x55
         assertArrayEquals(byteArrayOf(0x11,0x22), BleCapture.snapshot(22)!!.events.single().payload)
+    }
+
+    @Test fun deviceMetadataProfileExportsOnlyAnonymousReadAndWriteMetadata() {
+        BleCapture.start(BleCapture.Profile.DEVICE_METADATA, nowMs = 100)
+        BleCapture.record(BleCapture.Kind.CONNECT, status = 0, nowMs = 101)
+        BleCapture.record(BleCapture.Kind.GATT_READ, size = 12, status = 0, nowMs = 102)
+        BleCapture.record(BleCapture.Kind.WRITE, size = 4, nowMs = 103)
+        BleCapture.record(BleCapture.Kind.NOTIFICATION, size = 7, channel = 0x39, payload = byteArrayOf(9), nowMs = 104)
+        BleCapture.record(BleCapture.Kind.ERROR, status = 5, payload = byteArrayOf(9), nowMs = 105)
+
+        val jsonl = BleCapture.jsonLines(105)
+        assertTrue(jsonl.contains("\"kind\":\"GATT_READ\",\"size\":12,\"status\":0"))
+        assertTrue(jsonl.contains("\"kind\":\"WRITE\",\"size\":4"))
+        assertTrue(jsonl.contains("\"kind\":\"NOTIFICATION\",\"size\":7,\"channel\":57"))
+        assertTrue(jsonl.contains("\"kind\":\"ERROR\",\"size\":0,\"status\":5"))
+        assertFalse(jsonl.contains("payloadHex"))
+        assertFalse(jsonl.contains("uuid"))
     }
 
     @Test fun boundsAndDurationFailClosed() {
