@@ -125,10 +125,16 @@ internal object AppSettingsBackup {
                     else -> throw ExportException(ExportFailure.UNSUPPORTED_VALUE, store, key, value?.javaClass?.simpleName)
                 }
                 if (type != expectedType(store, key)) throw ExportException(ExportFailure.INVALID_VALUE, store, key, type, expectedType(store, key))
-                if (store == "daily_backup") validateDailyBackupValue(key, value)
+                if (store == "daily_backup") {
+                    try {
+                        validateDailyBackupValue(key, value)
+                    } catch (_: IllegalArgumentException) {
+                        throw ExportException(ExportFailure.INVALID_VALUE, store, key, type, expectedType(store, key))
+                    }
+                }
                 if (!KEY.matches(key) || (value is String && value.length > MAX_STRING) ||
                     (value is Set<*> && (value.size > MAX_VALUES || value.any { it !is String || it.length > MAX_STRING }))) {
-                    throw ExportException(ExportFailure.INVALID_VALUE)
+                    throw ExportException(ExportFailure.INVALID_VALUE, store, key, type, expectedType(store, key))
                 }
                 val line = JSONObject().put("store", store).put("key", key).put("type", type)
                     .put("value", when (value) {
