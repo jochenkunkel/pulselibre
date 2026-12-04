@@ -28,6 +28,14 @@ private object CirqaProbeThread {
     val looper: Looper by lazy { HandlerThread("pulselibre-cirqa-probe").apply { start() }.looper }
 }
 
+private fun CirqaSyncFileCompletion.Stage.captureOutcome(): BleCapture.ImportOutcome = when (this) {
+    CirqaSyncFileCompletion.Stage.NOT_REACHED -> BleCapture.ImportOutcome.NOT_REACHED
+    CirqaSyncFileCompletion.Stage.SUCCEEDED -> BleCapture.ImportOutcome.SUCCEEDED
+    CirqaSyncFileCompletion.Stage.FAILED -> BleCapture.ImportOutcome.FAILED
+    CirqaSyncFileCompletion.Stage.UNSUPPORTED -> BleCapture.ImportOutcome.UNSUPPORTED
+    CirqaSyncFileCompletion.Stage.NOT_APPLICABLE -> BleCapture.ImportOutcome.NOT_APPLICABLE
+}
+
 private const val MLR_SERVICE_ID = 8216 // 0x2018, Connect MLRTransportPipe.ML_SERVICE_IDS
 
 class CirqaMlHandshakeProbe(private val context: Context, private val adapter: BluetoothAdapter) : RecorderLink {
@@ -1225,6 +1233,11 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 )
             )
         }
+        BleCapture.recordImportStage(BleCapture.ImportStage.TRANSFER, result.transfer.captureOutcome())
+        BleCapture.recordImportStage(BleCapture.ImportStage.INTEGRITY, result.integrity.captureOutcome())
+        BleCapture.recordImportStage(BleCapture.ImportStage.PRIVATE_STORAGE, result.privateStorage.captureOutcome())
+        BleCapture.recordImportStage(BleCapture.ImportStage.DECODE, result.decode.captureOutcome())
+        BleCapture.recordImportStage(BleCapture.ImportStage.SQLITE_COMMIT, result.sqliteCommit.captureOutcome())
         syncFileStageCounts.record(result)
         val successful = result.successfulForSync
         if (result.integrity == CirqaSyncFileCompletion.Stage.SUCCEEDED) {

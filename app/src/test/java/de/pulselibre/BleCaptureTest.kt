@@ -63,4 +63,26 @@ class BleCaptureTest {
         assertEquals(0, negativeSize.size)
         assertEquals(1, negativeSize.payload!!.size)
     }
+
+    @Test fun importStagesExportOnlyTypedStageAndOutcomeMetadata() {
+        val t0 = 8_000L
+        BleCapture.start(BleCapture.Profile.HISTORY_ALL, nowMs = t0)
+        BleCapture.recordImportStage(BleCapture.ImportStage.TRANSFER, BleCapture.ImportOutcome.SUCCEEDED, t0 + 1)
+        BleCapture.recordImportStage(BleCapture.ImportStage.SQLITE_COMMIT, BleCapture.ImportOutcome.NOT_REACHED, t0 + 2)
+
+        val events = BleCapture.snapshot(t0 + 3)!!.events
+        assertEquals(2, events.size)
+        assertEquals(BleCapture.Kind.IMPORT_STAGE, events.first().kind)
+        assertEquals(BleCapture.ImportStage.TRANSFER, events.first().importStage)
+        assertEquals(BleCapture.ImportOutcome.SUCCEEDED, events.first().importOutcome)
+        assertEquals(BleCapture.ImportStage.SQLITE_COMMIT, events.last().importStage)
+        assertEquals(BleCapture.ImportOutcome.NOT_REACHED, events.last().importOutcome)
+
+        val jsonl = BleCapture.jsonLines(t0 + 3)
+        assertTrue(jsonl.contains("\"stage\":\"TRANSFER\""))
+        assertTrue(jsonl.contains("\"outcome\":\"SUCCEEDED\""))
+        assertTrue(jsonl.contains("\"stage\":\"SQLITE_COMMIT\""))
+        assertFalse(jsonl.contains("payloadHex"))
+        assertFalse(jsonl.contains("itemUid"))
+    }
 }

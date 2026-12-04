@@ -15,6 +15,8 @@ internal object BleCapture {
     enum class Profile { LIVE_ONLY, HISTORY_ALL, HISTORY_RANGE, DEVICE_METADATA, TRANSACTION_DIAGNOSTICS }
     enum class Level { METADATA, PAYLOAD }
     enum class Kind { SCAN_RESULT, CONNECT, DISCONNECT, SERVICE_DISCOVERY, NOTIFICATION, WRITE, IMPORT_STAGE, ERROR }
+    enum class ImportStage { TRANSFER, INTEGRITY, PRIVATE_STORAGE, DECODE, SQLITE_COMMIT }
+    enum class ImportOutcome { SUCCEEDED, FAILED, UNSUPPORTED, NOT_REACHED, NOT_APPLICABLE }
 
     data class Event(
         val atMs: Long,
@@ -22,6 +24,8 @@ internal object BleCapture {
         val size: Int = 0,
         val status: Int? = null,
         val channel: Int? = null,
+        val importStage: ImportStage? = null,
+        val importOutcome: ImportOutcome? = null,
         val payload: ByteArray? = null
     )
 
@@ -60,6 +64,8 @@ internal object BleCapture {
         size: Int = 0,
         status: Int? = null,
         channel: Int? = null,
+        importStage: ImportStage? = null,
+        importOutcome: ImportOutcome? = null,
         payload: ByteArray? = null,
         nowMs: Long = System.currentTimeMillis()
     ) = synchronized(lock) {
@@ -71,11 +77,14 @@ internal object BleCapture {
             dropped++
             return@synchronized
         }
-        val event = Event(nowMs, kind, safeSize, status, channel, safePayload)
+        val event = Event(nowMs, kind, safeSize, status, channel, importStage, importOutcome, safePayload)
         events.addLast(event)
         bytes += storedBytes.toInt()
         lastAtMs = nowMs
     }
+
+    fun recordImportStage(stage: ImportStage, outcome: ImportOutcome, nowMs: Long = System.currentTimeMillis()) =
+        record(Kind.IMPORT_STAGE, importStage = stage, importOutcome = outcome, nowMs = nowMs)
 
     fun snapshot(nowMs: Long = System.currentTimeMillis()): Snapshot? = synchronized(lock) {
         val current = profile ?: return@synchronized null
@@ -91,6 +100,8 @@ internal object BleCapture {
                 append("+${(e.atMs - s.startedAtMs).coerceAtLeast(0)}ms ${e.kind} bytes=${e.size}")
                 e.status?.let { append(" status=$it") }
                 e.channel?.let { append(" channel=0x%02X".format(it and 0xff)) }
+                e.importStage?.let { append(" stage=$it") }
+                e.importOutcome?.let { append(" outcome=$it") }
                 e.payload?.let { append(" payload=${BleSafetyPolicy.safeHex(it)}") }
                 appendLine()
             }
@@ -105,6 +116,8 @@ internal object BleCapture {
                 append("{\"type\":\"event\",\"atMs\":${e.atMs},\"kind\":\"${e.kind}\",\"size\":${e.size}")
                 e.status?.let { append(",\"status\":$it") }
                 e.channel?.let { append(",\"channel\":${it and 0xff}") }
+                e.importStage?.let { append(",\"stage\":\"$it\"") }
+                e.importOutcome?.let { append(",\"outcome\":\"$it\"") }
                 e.payload?.let { append(",\"payloadHex\":\"${BleSafetyPolicy.safeHex(it)}\"") }
                 appendLine("}")
             }
