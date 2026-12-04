@@ -129,7 +129,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var fileAccessListMode = false
     private var syncRequestMode = false
     private var syncStopBeforePullMode = false
-    private var syncSessionId: String? = null
+    @Volatile private var syncSessionId: String? = null
     private val targetedPullManifest by lazy(LazyThreadSafetyMode.NONE) {
         CirqaTargetedPullManifest(CirqaTargetedPullManifestPreferences(context))
     }
@@ -895,11 +895,11 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     if (callbackGeneration !== generation) { safeClose(g); return }
                     when {
                         state == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS ->
-                            BleCapture.record(BleCapture.Kind.CONNECT, status = status)
+                            recordCaptureEvent(BleCapture.Kind.CONNECT, status = status)
                         state == BluetoothProfile.STATE_DISCONNECTED ->
-                            BleCapture.record(BleCapture.Kind.DISCONNECT, status = status)
+                            recordCaptureEvent(BleCapture.Kind.DISCONNECT, status = status)
                         status != BluetoothGatt.GATT_SUCCESS ->
-                            BleCapture.record(BleCapture.Kind.ERROR, status = status)
+                            recordCaptureEvent(BleCapture.Kind.ERROR, status = status)
                     }
                     if (!active || terminationRequested) { safeClose(g); return }
                     if (status != BluetoothGatt.GATT_SUCCESS || state == BluetoothProfile.STATE_DISCONNECTED) {
@@ -917,7 +917,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 }
                 override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                     if (callbackGeneration !== generation) return
-                    BleCapture.record(BleCapture.Kind.SERVICE_DISCOVERY, status = status)
+                    recordCaptureEvent(BleCapture.Kind.SERVICE_DISCOVERY, status = status)
                     if (!active || terminationRequested) return
                     if (status != BluetoothGatt.GATT_SUCCESS) { finish("Dienstsuche fehlgeschlagen: $status", g); return }
                     val service = g.services.orEmpty().firstOrNull {
@@ -988,17 +988,17 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     if (callbackGeneration !== generation) return
                     @Suppress("DEPRECATION")
                     val value = characteristic.value?.clone() ?: byteArrayOf()
-                    BleCapture.record(BleCapture.Kind.NOTIFICATION, size = value.size, channel = value.firstOrNull()?.toInt())
+                    recordCaptureEvent(BleCapture.Kind.NOTIFICATION, size = value.size, channel = value.firstOrNull()?.toInt())
                     receive(g, value)
                 }
                 override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
                     if (callbackGeneration !== generation) return
-                    BleCapture.record(BleCapture.Kind.NOTIFICATION, size = value.size, channel = value.firstOrNull()?.toInt())
+                    recordCaptureEvent(BleCapture.Kind.NOTIFICATION, size = value.size, channel = value.firstOrNull()?.toInt())
                     receive(g, value)
                 }
                 override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
                     if (callbackGeneration !== generation) return
-                    BleCapture.record(BleCapture.Kind.WRITE, status = status)
+                    recordCaptureEvent(BleCapture.Kind.WRITE, status = status)
                     if (!active || terminationRequested) return
                     val completedSyncWrite = pendingSyncWriteTag
                     pendingSyncWriteTag = null
@@ -1233,11 +1233,11 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 )
             )
         }
-        BleCapture.recordImportStage(BleCapture.ImportStage.TRANSFER, result.transfer.captureOutcome())
-        BleCapture.recordImportStage(BleCapture.ImportStage.INTEGRITY, result.integrity.captureOutcome())
-        BleCapture.recordImportStage(BleCapture.ImportStage.PRIVATE_STORAGE, result.privateStorage.captureOutcome())
-        BleCapture.recordImportStage(BleCapture.ImportStage.DECODE, result.decode.captureOutcome())
-        BleCapture.recordImportStage(BleCapture.ImportStage.SQLITE_COMMIT, result.sqliteCommit.captureOutcome())
+        recordCaptureImportStage(BleCapture.ImportStage.TRANSFER, result.transfer.captureOutcome())
+        recordCaptureImportStage(BleCapture.ImportStage.INTEGRITY, result.integrity.captureOutcome())
+        recordCaptureImportStage(BleCapture.ImportStage.PRIVATE_STORAGE, result.privateStorage.captureOutcome())
+        recordCaptureImportStage(BleCapture.ImportStage.DECODE, result.decode.captureOutcome())
+        recordCaptureImportStage(BleCapture.ImportStage.SQLITE_COMMIT, result.sqliteCommit.captureOutcome())
         syncFileStageCounts.record(result)
         val successful = result.successfulForSync
         if (result.integrity == CirqaSyncFileCompletion.Stage.SUCCEEDED) {
@@ -1670,7 +1670,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     @SuppressLint("MissingPermission")
     private fun send(g: BluetoothGatt, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
         if (!active || terminationRequested) return
-        BleCapture.record(BleCapture.Kind.WRITE, size = bytes.size)
+        recordCaptureEvent(BleCapture.Kind.WRITE, size = bytes.size)
         val char = tx ?: run { finish("ML-TX fehlt.", g); return }
         val mode = if (char.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
@@ -2549,6 +2549,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         if (!active) {
             emitSyncProgress(HistorySyncStage.FAILED)
             syncRequestMode = false
+            syncSessionId = null
             syncStopBeforePullMode = false
             syncRepeatItemListsMode = false
             syncRepeatFirstItems = null
@@ -3838,6 +3839,27 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         Handler(Looper.getMainLooper()).post { callback(progress) }
     }
 
+    /** Attach only this probe's random sync UUID; test-lab BLE sessions have no product-sync correlation. */
+    private fun recordCaptureEvent(
+        kind: BleCapture.Kind,
+        size: Int = 0,
+        status: Int? = null,
+        channel: Int? = null
+    ) = BleCapture.record(
+        kind = kind,
+        size = size,
+        status = status,
+        channel = channel,
+        syncSessionId = syncSessionId
+    )
+
+    private fun recordCaptureImportStage(stage: BleCapture.ImportStage, outcome: BleCapture.ImportOutcome) =
+        BleCapture.recordImportStage(
+            stage = stage,
+            outcome = outcome,
+            syncSessionId = syncSessionId
+        )
+
     private inline fun <T> measureSyncStage(
         key: String,
         stage: CirqaSyncTiming.Stage,
@@ -4049,6 +4071,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             itemListRepeatabilityMode = false
             itemListRepeatabilityFirstPage = null
             syncRequestMode = false
+            syncSessionId = null
             syncStopBeforePullMode = false
             syncRepeatItemListsMode = false
             syncRepeatFirstItems = null
@@ -4196,6 +4219,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         gatt = null
         callback = null
         session = null
+        syncSessionId = null
         realtimeMode = false
         continuousRecordingMode = false
         activityWatcherMode = false
