@@ -17,6 +17,8 @@ internal object CirqaStateMapping {
         CirqaConnectionHistory.State.DISCONNECTED -> R.string.gatt_disconnected
         CirqaConnectionHistory.State.PERMISSION_DENIED -> R.string.gatt_permission
         CirqaConnectionHistory.State.NOT_PAIRED -> R.string.gatt_not_paired
+        // With Bluetooth off Android lists no bonded devices; say so instead of the misleading "not paired".
+        CirqaConnectionHistory.State.BLUETOOTH_OFF -> R.string.svc_bt_off
         CirqaConnectionHistory.State.UNKNOWN -> R.string.gatt_unknown
     })
 }

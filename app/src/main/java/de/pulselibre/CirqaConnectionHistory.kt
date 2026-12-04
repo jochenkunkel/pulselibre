@@ -7,7 +7,7 @@ package de.pulselibre
 class CirqaConnectionHistory(private val capacity: Int = 32) {
     init { require(capacity > 0) }
     data class Entry(val timestampMillis: Long, val state: State)
-    enum class State { CONNECTED, CONNECTING, DISCONNECTING, DISCONNECTED, UNKNOWN, PERMISSION_DENIED, NOT_PAIRED }
+    enum class State { CONNECTED, CONNECTING, DISCONNECTING, DISCONNECTED, UNKNOWN, PERMISSION_DENIED, NOT_PAIRED, BLUETOOTH_OFF }
     private val entries = ArrayDeque<Entry>()
 
     fun observe(timestampMillis: Long, state: State): Boolean {

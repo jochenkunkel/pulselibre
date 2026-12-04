@@ -29,6 +29,13 @@ class CirqaLinkStatusTest {
         val r = CirqaLinkStatus.evaluate(GermanStrings, true, State.CONNECTED, null, now)
         assertTrue(r.online); assertEquals(Kind.ONLINE_WAITING, r.kind)
     }
+    @Test fun bluetoothOffIsUnavailableWithHintEvenWhileRecorderRuns() {
+        val r = CirqaLinkStatus.evaluate(GermanStrings, true, State.BLUETOOTH_OFF, now - 5_000, now)
+        assertEquals(CirqaLinkStatus.Kind.UNAVAILABLE, r.kind)
+        assertFalse(r.online)
+        assertEquals("Bluetooth ausgeschaltet – bitte einschalten", r.label)
+    }
+
     @Test fun futureTimestampIsNotEvidence() {
         assertFalse(CirqaLinkStatus.evaluate(GermanStrings, true, State.DISCONNECTED, now + 5_000, now).online)
     }

@@ -1529,6 +1529,9 @@ class MainActivity : AppCompatActivity() {
         cirqaBondAddress = null
         val state = if (!permissionGranted) {
             CirqaConnectionHistory.State.PERMISSION_DENIED
+        } else if (!adapter.isEnabled) {
+            // Checked first: with Bluetooth off Android reports no bonded devices at all.
+            CirqaConnectionHistory.State.BLUETOOTH_OFF
         } else try {
             val matched = adapter.bondedDevices.orEmpty().firstOrNull {
                 it.name?.contains("CIRQA", ignoreCase = true) == true
