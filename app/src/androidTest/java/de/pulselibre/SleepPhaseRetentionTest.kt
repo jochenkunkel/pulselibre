@@ -36,7 +36,7 @@ class SleepPhaseRetentionTest {
             val db = helper.writableDatabase
             val start = Instant.parse("2026-11-30T10:00:00Z").toEpochMilli()
             db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) VALUES('band','activity_duration',?,1800,'s','activity-unproven')", arrayOf(start))
-            assertEquals(ActivityDataDeletion.Result.SOURCE_NOT_UNIQUE,
+            assertEquals(ActivityDataDeletion.Result.MISSING_PROVENANCE,
                 ActivityDataDeletion.delete(context, db, start))
             assertEquals(1L, db.rawQuery("SELECT COUNT(*) FROM observations WHERE sample_id='activity-unproven'", null).use { it.moveToFirst(); it.getLong(0) })
         }

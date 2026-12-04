@@ -50,7 +50,7 @@ class ActivityDataDeletionTest {
                 addActivitySource(db, "a".repeat(64), "1".repeat(64), start, listOf("activity-a"))
                 addActivitySource(db, "b".repeat(64), "2".repeat(64), start, listOf("activity-b"))
 
-                assertEquals(ActivityDataDeletion.Result.SOURCE_NOT_UNIQUE,
+                assertEquals(ActivityDataDeletion.Result.MULTIPLE_FIT_SOURCES,
                     ActivityDataDeletion.delete(context, db, start))
                 assertEquals(2L, count(db, "SELECT COUNT(*) FROM observations WHERE metric='activity_duration' AND measured_at_ms=$start"))
                 assertEquals(0L, count(db, "SELECT COUNT(*) FROM deleted_activity_fit_sources"))
@@ -71,9 +71,56 @@ class ActivityDataDeletionTest {
                 db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) VALUES('band','activity_duration',?,1800,'s','unproven')",
                     arrayOf(start))
 
-                assertEquals(ActivityDataDeletion.Result.SOURCE_NOT_UNIQUE,
+                assertEquals(ActivityDataDeletion.Result.MISSING_PROVENANCE,
                     ActivityDataDeletion.delete(context, db, start))
                 assertEquals(1L, count(db, "SELECT COUNT(*) FROM observations WHERE sample_id='unproven'"))
+                assertEquals(0L, count(db, "SELECT COUNT(*) FROM deleted_activity_fit_sources"))
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun partialDurationProvenanceIsReportedAndNothingIsDeleted() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "activity-delete-partial-").toFile()
+        val context = isolatedContext(base, root)
+        val sha = "a".repeat(64)
+        val start = 1_795_000_000_000L
+        try {
+            CirqaDatabase(context).use { helper ->
+                val db = helper.writableDatabase
+                addActivitySource(db, sha, "1".repeat(64), start, listOf("proven"))
+                db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) VALUES('band','activity_duration',?,1800,'s','unproven')",
+                    arrayOf(start))
+
+                assertEquals(ActivityDataDeletion.Result.PARTIAL_PROVENANCE,
+                    ActivityDataDeletion.delete(context, db, start))
+                assertEquals(2L, count(db, "SELECT COUNT(*) FROM observations WHERE metric='activity_duration' AND measured_at_ms=$start"))
+                assertEquals(0L, count(db, "SELECT COUNT(*) FROM deleted_activity_fit_sources"))
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun unverifiedFileTypeIsReportedAndActivityRemainsUntouched() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "activity-delete-file-type-").toFile()
+        val context = isolatedContext(base, root)
+        val sha = "a".repeat(64)
+        val generation = "1".repeat(64)
+        val start = 1_795_000_000_000L
+        try {
+            CirqaDatabase(context).use { helper ->
+                val db = helper.writableDatabase
+                addActivitySource(db, sha, generation, start, listOf("activity"))
+                db.execSQL("DELETE FROM fit_generation_fields WHERE generation_id=? AND global_message_number=0 AND field_number=0",
+                    arrayOf(generation))
+
+                assertEquals(ActivityDataDeletion.Result.SOURCE_TYPE_UNVERIFIED,
+                    ActivityDataDeletion.delete(context, db, start))
+                assertEquals(1L, count(db, "SELECT COUNT(*) FROM observations WHERE sample_id='activity'"))
                 assertEquals(0L, count(db, "SELECT COUNT(*) FROM deleted_activity_fit_sources"))
             }
         } finally {

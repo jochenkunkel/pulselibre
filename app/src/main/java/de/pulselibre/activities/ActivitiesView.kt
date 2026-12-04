@@ -476,11 +476,22 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         Thread {
             val result = if (e.band != null) try {
                 CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
-            } catch (_: Exception) { ActivityDataDeletion.Result.SOURCE_NOT_UNIQUE }
+            } catch (_: Exception) { ActivityDataDeletion.Result.STORAGE_ERROR }
             else ActivityDataDeletion.Result.DELETED
             if (result != ActivityDataDeletion.Result.DELETED && result != ActivityDataDeletion.Result.ALREADY_DELETED) {
-                val message = if (result == ActivityDataDeletion.Result.AGGREGATE_REQUIRES_REBUILD)
-                    R.string.act_delete_aggregate_blocked else R.string.act_delete_source_unverified
+                val message = when (result) {
+                    ActivityDataDeletion.Result.MISSING_ACTIVITY_RECORD -> R.string.act_delete_activity_missing
+                    ActivityDataDeletion.Result.MISSING_PROVENANCE -> R.string.act_delete_provenance_missing
+                    ActivityDataDeletion.Result.MULTIPLE_FIT_SOURCES -> R.string.act_delete_multiple_sources
+                    ActivityDataDeletion.Result.PARTIAL_PROVENANCE -> R.string.act_delete_partial_provenance
+                    ActivityDataDeletion.Result.SOURCE_TYPE_UNVERIFIED -> R.string.act_delete_source_type_unverified
+                    ActivityDataDeletion.Result.NOT_ACTIVITY_FIT -> R.string.act_delete_not_activity_fit
+                    ActivityDataDeletion.Result.MULTIPLE_ACTIVITIES_IN_SOURCE -> R.string.act_delete_multiple_activities
+                    ActivityDataDeletion.Result.MISSING_SOURCE_RECORD -> R.string.act_delete_source_record_missing
+                    ActivityDataDeletion.Result.AGGREGATE_REQUIRES_REBUILD -> R.string.act_delete_aggregate_blocked
+                    ActivityDataDeletion.Result.STORAGE_ERROR -> R.string.act_delete_storage_error
+                    ActivityDataDeletion.Result.DELETED, ActivityDataDeletion.Result.ALREADY_DELETED -> R.string.act_delete_storage_error
+                }
                 main.post { android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show() }
                 return@Thread
             }

@@ -1310,7 +1310,15 @@
     <string name="act_share_failed">Bild konnte nicht erstellt werden.</string>
     <string name="act_delete_title">Aktivität löschen?</string>
     <string name="act_delete_message_band">Die Aktivität wird einschließlich ihrer FIT-Messwerte, der GPS-Spur und des gewählten Typs dauerhaft gelöscht. Das lässt sich nicht rückgängig machen.</string>
-    <string name="act_delete_source_unverified">Die Aktivitätsdaten konnten nicht eindeutig einer einzelnen FIT-Aktivität zugeordnet werden. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_activity_missing">Es wurde kein Aktivitätsdauereintrag gefunden. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_provenance_missing">Für diese Aktivität ist keine FIT-Quellherkunft gespeichert. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_multiple_sources">Mehrere FIT-Dateien passen zu diesem Aktivitätsbeginn. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_partial_provenance">Einigen Aktivitätsmessungen fehlt ein passender Quellennachweis. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_source_type_unverified">Der FIT-Dateityp konnte nicht verifiziert werden. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_not_activity_fit">Die Quelle ist nicht als Aktivitäts-FIT-Datei eingestuft. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_multiple_activities">Die FIT-Quelle enthält mehrere Aktivitäten. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_source_record_missing">FIT-Quellenmetadaten fehlen. Es wurde nichts gelöscht.</string>
+    <string name="act_delete_storage_error">Der Löschvorgang wurde nicht sauber abgeschlossen. Aktualisiere die Aktivitätenliste vor einem erneuten Versuch; Teile können bereits gelöscht sein.</string>
     <string name="act_delete_aggregate_blocked">Zusammenfassungen enthalten noch Werte dieser Aktivität. Sie konnte nicht sicher gelöscht werden; es wurden keine Daten geändert.</string>
     <string name="act_delete_track_failed">Die GPS-Spur konnte nicht gelöscht werden. Bitte versuche es erneut.</string>
     <string name="act_delete_message_track">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht. Das lässt sich nicht rückgängig machen.</string>

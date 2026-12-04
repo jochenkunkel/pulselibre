@@ -1310,7 +1310,15 @@
     <string name="act_share_failed">Image could not be created.</string>
     <string name="act_delete_title">Delete activity?</string>
     <string name="act_delete_message_band">The activity, including its FIT measurements, GPS track, and chosen type, will be permanently deleted. This cannot be undone.</string>
-    <string name="act_delete_source_unverified">The activity data could not be tied to exactly one FIT activity file. Nothing was deleted.</string>
+    <string name="act_delete_activity_missing">No activity-duration record was found. Nothing was deleted.</string>
+    <string name="act_delete_provenance_missing">No FIT source provenance was recorded for this activity. Nothing was deleted.</string>
+    <string name="act_delete_multiple_sources">Multiple FIT files match this activity start. Nothing was deleted.</string>
+    <string name="act_delete_partial_provenance">Some activity measurements have no matching source record. Nothing was deleted.</string>
+    <string name="act_delete_source_type_unverified">The FIT file type could not be verified. Nothing was deleted.</string>
+    <string name="act_delete_not_activity_fit">The source is not classified as an activity FIT file. Nothing was deleted.</string>
+    <string name="act_delete_multiple_activities">The FIT source contains more than one activity. Nothing was deleted.</string>
+    <string name="act_delete_source_record_missing">FIT source metadata is missing. Nothing was deleted.</string>
+    <string name="act_delete_storage_error">The deletion did not finish cleanly. Refresh the activity list before retrying; some parts may already have been removed.</string>
     <string name="act_delete_aggregate_blocked">Summaries still contain values from this activity. It could not be safely deleted; no data was changed.</string>
     <string name="act_delete_track_failed">The GPS track could not be deleted. Please try again.</string>
     <string name="act_delete_message_track">The phone GPS track and your chosen type are deleted. This cannot be undone.</string>

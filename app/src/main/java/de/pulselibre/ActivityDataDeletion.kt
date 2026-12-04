@@ -10,7 +10,20 @@ internal object ActivityDataDeletion {
         val tier: Int, val start: Long, val end: Long, val count: Long, val sum: Double,
         val min: Double, val max: Double, val first: Long?, val last: Long, val lastValue: Double, val version: Int)
     private const val TABLE = "deleted_activity_fit_sources"
-    enum class Result { DELETED, SOURCE_NOT_UNIQUE, NOT_ACTIVITY_FIT, AGGREGATE_REQUIRES_REBUILD, ALREADY_DELETED }
+    enum class Result {
+        DELETED,
+        MISSING_ACTIVITY_RECORD,
+        MISSING_PROVENANCE,
+        MULTIPLE_FIT_SOURCES,
+        PARTIAL_PROVENANCE,
+        SOURCE_TYPE_UNVERIFIED,
+        NOT_ACTIVITY_FIT,
+        MULTIPLE_ACTIVITIES_IN_SOURCE,
+        MISSING_SOURCE_RECORD,
+        AGGREGATE_REQUIRES_REBUILD,
+        ALREADY_DELETED,
+        STORAGE_ERROR
+    }
 
     fun ensureSchema(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE (source_sha256 TEXT PRIMARY KEY NOT NULL CHECK(length(source_sha256)=64))")
@@ -47,7 +60,9 @@ internal object ActivityDataDeletion {
         }
         val durationRows = db.rawQuery("SELECT COUNT(*) FROM observations WHERE metric='activity_duration' AND measured_at_ms=?",
             arrayOf(sessionStartMs.toString())).use { it.moveToFirst(); it.getLong(0) }
-        if (durationRows == 0L || sources.size != 1) return Result.SOURCE_NOT_UNIQUE
+        if (durationRows == 0L) return Result.MISSING_ACTIVITY_RECORD
+        if (sources.isEmpty()) return Result.MISSING_PROVENANCE
+        if (sources.size != 1) return Result.MULTIPLE_FIT_SOURCES
         val sha = sources.single()
         // Older/restored stores can contain more than one session-duration row for the same
         // activity start. This is safe only when every such row has exact provenance to the
@@ -57,16 +72,17 @@ internal object ActivityDataDeletion {
               AND p.measured_at_ms=o.measured_at_ms AND p.sample_id=o.sample_id
             WHERE o.metric='activity_duration' AND o.measured_at_ms=? AND p.source_sha256=?""",
             arrayOf(sessionStartMs.toString(), sha)).use { it.moveToFirst(); it.getLong(0) }
-        if (linkedDurationRows != durationRows) return Result.SOURCE_NOT_UNIQUE
+        if (linkedDurationRows != durationRows) return Result.PARTIAL_PROVENANCE
         if (isDeleted(db, sha)) return Result.ALREADY_DELETED
-        if (FitSelectiveRetention.sourceFileType(db, sha) != 4) return Result.NOT_ACTIVITY_FIT
+        val sourceType = FitSelectiveRetention.sourceFileType(db, sha) ?: return Result.SOURCE_TYPE_UNVERIFIED
+        if (sourceType != 4) return Result.NOT_ACTIVITY_FIT
         val sessionsInSource = db.rawQuery("""SELECT COUNT(DISTINCT o.measured_at_ms) FROM observations o
             JOIN fit_observation_provenance p ON p.device_id=o.device_id AND p.metric=o.metric
               AND p.measured_at_ms=o.measured_at_ms AND p.sample_id=o.sample_id
             WHERE o.metric='activity_duration' AND p.source_sha256=?""", arrayOf(sha)).use {
             if (it.moveToFirst()) it.getInt(0) else 0
         }
-        if (sessionsInSource != 1) return Result.SOURCE_NOT_UNIQUE
+        if (sessionsInSource != 1) return Result.MULTIPLE_ACTIVITIES_IN_SOURCE
         // A rollup may contain points from this activity mixed with other FIT sources. Until exact
         // subtraction/rebuild coverage is proven, keep the activity intact rather than leave its values
         // visible in stale summaries or erase other samples from the same bucket.
@@ -77,7 +93,7 @@ internal object ActivityDataDeletion {
         require(!java.nio.file.Files.isSymbolicLink(fitDir.toPath()) &&
             (!file.exists() || !java.nio.file.Files.isSymbolicLink(file.toPath()))) { "Activity FIT path is not a regular file" }
         val bytes = db.rawQuery("SELECT file_bytes FROM fit_sources WHERE source_sha256=?", arrayOf(sha)).use {
-            if (it.moveToFirst()) it.getLong(0) else return Result.SOURCE_NOT_UNIQUE
+            if (it.moveToFirst()) it.getLong(0) else return Result.MISSING_SOURCE_RECORD
         }
 
         db.beginTransaction()
