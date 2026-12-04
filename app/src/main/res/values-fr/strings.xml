@@ -1563,6 +1563,7 @@
     <string name="ex_restore_avatar_kept">Cette ancienne sauvegarde ne contient pas d’avatar ; l’avatar actuel sera conservé.</string>
     <string name="capture_profile_picker_title">Profil de trace · métadonnées uniquement</string>
     <string name="capture_profile_scope_note">Les profils observent les métadonnées d’actions normales de l’application déjà lancées séparément. La sélection ne démarre ni scan, ni synchronisation, ni opération Bluetooth. HISTORY_RANGE filtre actuellement uniquement les types d’événements du trace. Il ne sélectionne pas les fichiers locaux par période et ne demande pas de téléchargement partiel au serveur.</string>
+    <string name="act_delete_source_original_unavailable">Le type de fichier FIT n’est pas enregistré et l’original FIT est absent ou invérifiable. Rien n’a été supprimé.</string>
     <string name="history_refresh_new_data">Actualiser l’historique avec nouvelles données au plus toutes les</string>
     <string name="history_refresh_idle">Actualiser l’historique sans nouvelles données toutes les</string>
     <string name="history_refresh_minutes">%1$d min</string>
