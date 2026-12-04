@@ -81,6 +81,19 @@ interface FitObservationStore {
         reviewCandidates: List<FitHistoricalObservations.ReviewCandidate> = emptyList(),
         decodedFields: List<FitHistoricalObservations.DecodedField> = emptyList()
     ): Int
+
+    /**
+     * Records the unknown-field inventory of an already imported source only; never creates generations or
+     * observations. Stores without an inventory table keep the default and report false.
+     */
+    fun recordFitFieldInventory(
+        sourceSha256: String,
+        fileBytes: Long,
+        relativePath: String,
+        decoderVersion: String,
+        profileVersion: String,
+        fields: List<FitFieldInventoryRecord>
+    ): Boolean = false
 }
 
 /**

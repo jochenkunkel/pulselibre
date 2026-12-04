@@ -1198,6 +1198,19 @@ class CirqaDatabase(private val contextRef: Context) :
         return committed
     }
 
+    @Synchronized override fun recordFitFieldInventory(
+        sourceSha256: String,
+        fileBytes: Long,
+        relativePath: String,
+        decoderVersion: String,
+        profileVersion: String,
+        fields: List<FitFieldInventoryRecord>
+    ): Boolean {
+        ensureHistoricalStoreCopied()
+        return FitObservationCommitter.recordInventory(writableDatabase, sourceSha256, fileBytes, relativePath,
+            decoderVersion, profileVersion, fields)
+    }
+
     /** Returns raw FIT-derived values separately from trusted historical observations. */
     fun readUntrustedFitCandidates(metric: String? = null): List<StoredFitReviewCandidate> {
         require(metric == null || metric in FIT_REVIEW_CANDIDATE_METRICS)

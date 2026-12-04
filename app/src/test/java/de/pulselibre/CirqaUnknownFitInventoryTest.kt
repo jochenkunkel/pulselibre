@@ -32,8 +32,7 @@ class CirqaUnknownFitInventoryTest {
             assertEquals(name.removeSuffix(".fit"), committed.sourceSha256)
             assertEquals(bytes.size.toLong(), committed.fileBytes)
             assertEquals("verified_fit/$name", committed.relativePath)
-            assertEquals(1234L, committed.validatedAtEpochMillis)
-            assertTrue(committed.observations.isEmpty())
+            assertTrue("inventory must never commit observations or generations", store.commits.isEmpty())
             val field = committed.unmappedFields.single()
             assertEquals(20, field.globalMessageNumber)
             assertEquals(85, field.fieldNumber)
@@ -76,17 +75,16 @@ class CirqaUnknownFitInventoryTest {
         }
     }
 
-    private data class Commit(
+    private data class Inventory(
         val sourceSha256: String,
         val fileBytes: Long,
         val relativePath: String,
-        val validatedAtEpochMillis: Long,
-        val observations: List<FitHistoricalObservations.Observation>,
         val unmappedFields: List<FitFieldInventoryRecord>
     )
 
     private class RecordingFitStore : FitObservationStore {
-        val sources = mutableListOf<Commit>()
+        val sources = mutableListOf<Inventory>()
+        val commits = mutableListOf<String>()
 
         override fun commitFitFile(
             sourceSha256: String,
@@ -102,11 +100,20 @@ class CirqaUnknownFitInventoryTest {
             reviewCandidates: List<FitHistoricalObservations.ReviewCandidate>,
             decodedFields: List<FitHistoricalObservations.DecodedField>
         ): Int {
-            sources += Commit(
-                sourceSha256, fileBytes, relativePath, validatedAtEpochMillis,
-                observations.toList(), unmappedFields.toList()
-            )
+            commits += sourceSha256
             return 0
+        }
+
+        override fun recordFitFieldInventory(
+            sourceSha256: String,
+            fileBytes: Long,
+            relativePath: String,
+            decoderVersion: String,
+            profileVersion: String,
+            fields: List<FitFieldInventoryRecord>
+        ): Boolean {
+            sources += Inventory(sourceSha256, fileBytes, relativePath, fields.toList())
+            return true
         }
     }
 

@@ -189,40 +189,7 @@ internal object FitObservationCommitter {
             }
 
             if (readingsTable == "observations") {
-                val inventoryInsert = db.compileStatement(
-                    """INSERT INTO fit_unmapped_fields
-                       (source_sha256, global_message_number, field_kind, field_number,
-                        base_type_code, field_size, developer_data_index, classification,
-                        definition_count, observed_message_count, valid_element_count,
-                        invalid_element_count, decoder_version, profile_version)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                       ON CONFLICT(source_sha256, global_message_number, field_kind, field_number,
-                                   base_type_code, field_size, developer_data_index, classification)
-                       DO UPDATE SET definition_count = excluded.definition_count,
-                           observed_message_count = excluded.observed_message_count,
-                           valid_element_count = excluded.valid_element_count,
-                           invalid_element_count = excluded.invalid_element_count,
-                           decoder_version = excluded.decoder_version,
-                           profile_version = excluded.profile_version"""
-                )
-                for (field in unmappedFields) {
-                    inventoryInsert.clearBindings()
-                    inventoryInsert.bindString(1, sourceSha256)
-                    inventoryInsert.bindLong(2, field.globalMessageNumber.toLong())
-                    inventoryInsert.bindString(3, field.kind.name)
-                    inventoryInsert.bindLong(4, field.fieldNumber.toLong())
-                    inventoryInsert.bindLong(5, (field.baseTypeCode ?: -1).toLong())
-                    inventoryInsert.bindLong(6, field.fieldSize.toLong())
-                    inventoryInsert.bindLong(7, (field.developerDataIndex ?: -1).toLong())
-                    inventoryInsert.bindString(8, field.classification)
-                    inventoryInsert.bindLong(9, field.definitionCount)
-                    inventoryInsert.bindLong(10, field.observedMessageCount)
-                    bindNullableLong(inventoryInsert, 11, field.validElementCount)
-                    bindNullableLong(inventoryInsert, 12, field.invalidElementCount)
-                    inventoryInsert.bindString(13, decoderVersion)
-                    inventoryInsert.bindString(14, profileVersion)
-                    inventoryInsert.executeInsert()
-                }
+                upsertInventory(db, sourceSha256, decoderVersion, profileVersion, unmappedFields)
                 val metadataInsert = db.compileStatement(
                     """INSERT OR IGNORE INTO fit_device_metadata
                        (source_sha256, record_ordinal, observed_at_ms, device_type_code,
@@ -580,4 +547,90 @@ internal object FitObservationCommitter {
     private fun sameNullableDouble(cursor: android.database.Cursor, index: Int, value: Double?): Boolean =
         if (value == null) cursor.isNull(index) else
             !cursor.isNull(index) && cursor.getDouble(index).toBits() == value.toBits()
+
+    /** Upserts unknown-field inventory rows for one source (caller owns the transaction). */
+    private fun upsertInventory(
+        db: SQLiteDatabase,
+        sourceSha256: String,
+        decoderVersion: String,
+        profileVersion: String,
+        unmappedFields: List<FitFieldInventoryRecord>
+    ) {
+        val inventoryInsert = db.compileStatement(
+            """INSERT INTO fit_unmapped_fields
+               (source_sha256, global_message_number, field_kind, field_number,
+                base_type_code, field_size, developer_data_index, classification,
+                definition_count, observed_message_count, valid_element_count,
+                invalid_element_count, decoder_version, profile_version)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(source_sha256, global_message_number, field_kind, field_number,
+                           base_type_code, field_size, developer_data_index, classification)
+               DO UPDATE SET definition_count = excluded.definition_count,
+                   observed_message_count = excluded.observed_message_count,
+                   valid_element_count = excluded.valid_element_count,
+                   invalid_element_count = excluded.invalid_element_count,
+                   decoder_version = excluded.decoder_version,
+                   profile_version = excluded.profile_version"""
+        )
+        for (field in unmappedFields) {
+            inventoryInsert.clearBindings()
+            inventoryInsert.bindString(1, sourceSha256)
+            inventoryInsert.bindLong(2, field.globalMessageNumber.toLong())
+            inventoryInsert.bindString(3, field.kind.name)
+            inventoryInsert.bindLong(4, field.fieldNumber.toLong())
+            inventoryInsert.bindLong(5, (field.baseTypeCode ?: -1).toLong())
+            inventoryInsert.bindLong(6, field.fieldSize.toLong())
+            inventoryInsert.bindLong(7, (field.developerDataIndex ?: -1).toLong())
+            inventoryInsert.bindString(8, field.classification)
+            inventoryInsert.bindLong(9, field.definitionCount)
+            inventoryInsert.bindLong(10, field.observedMessageCount)
+            bindNullableLong(inventoryInsert, 11, field.validElementCount)
+            bindNullableLong(inventoryInsert, 12, field.invalidElementCount)
+            inventoryInsert.bindString(13, decoderVersion)
+            inventoryInsert.bindString(14, profileVersion)
+            inventoryInsert.executeInsert()
+        }
+    }
+
+    /**
+     * #859/#875: records the unknown-field inventory of an already registered, verified FIT source without touching
+     * its decoder generations or observations. The inventory scan used to call [commit] with no observations, which
+     * conflicts with the source's complete generation ("FIT decoder output conflicts with immutable generation
+     * identity", S10 05.12.2026) or, before an import, would register an empty generation. Returns false when the
+     * source is not registered with the same size/path (it is inventoried after its import) or was deleted.
+     */
+    fun recordInventory(
+        db: SQLiteDatabase,
+        sourceSha256: String,
+        fileBytes: Long,
+        relativePath: String,
+        decoderVersion: String,
+        profileVersion: String,
+        fields: List<FitFieldInventoryRecord>
+    ): Boolean {
+        require(sourceSha256.matches(Regex("[0-9a-f]{64}")))
+        require(fileBytes > 0 && relativePath == "verified_fit/$sourceSha256.fit")
+        require(decoderVersion.isNotBlank() && profileVersion.isNotBlank())
+        require(fields.all {
+            it.sourceSha256 == sourceSha256 && it.globalMessageNumber in 0..65535 &&
+                it.fieldNumber in 0..255 && it.fieldSize in 1..255 &&
+                (it.baseTypeCode == null || it.baseTypeCode in 0..255) &&
+                (it.developerDataIndex == null || it.developerDataIndex in 0..255) &&
+                it.definitionCount in 0..1_000_000 && it.observedMessageCount in 0..1_000_000
+        }) { "FIT field inventory does not match validated source or limits" }
+        if (ActivityDataDeletion.isDeleted(db, sourceSha256)) return false
+        db.beginTransaction()
+        try {
+            val registered = db.rawQuery(
+                "SELECT file_bytes, relative_path FROM fit_sources WHERE source_sha256 = ?", arrayOf(sourceSha256)
+            ).use { it.moveToFirst() && it.getLong(0) == fileBytes && it.getString(1) == relativePath }
+            if (!registered) return false
+            upsertInventory(db, sourceSha256, decoderVersion, profileVersion, fields)
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
 }
