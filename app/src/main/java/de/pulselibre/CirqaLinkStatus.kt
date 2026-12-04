@@ -17,7 +17,7 @@ internal object CirqaLinkStatus {
     data class Result(val kind: Kind, val online: Boolean, val label: String)
 
     fun evaluate(strings: Strings, recorderRunning: Boolean, gatt: State, lastReadingMs: Long?, nowMs: Long): Result {
-        if (gatt == State.NOT_PAIRED || gatt == State.PERMISSION_DENIED) {
+        if (gatt == State.NOT_PAIRED || gatt == State.PERMISSION_DENIED || gatt == State.BLUETOOTH_OFF) {
             // User-facing wording (#209): no "Android GATT" jargon in the status the user sees.
             return Result(Kind.UNAVAILABLE, false,
                 if (gatt == State.PERMISSION_DENIED) strings.get(R.string.link_bt_permission) else CirqaStateMapping.label(strings, gatt))
