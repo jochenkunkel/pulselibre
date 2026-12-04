@@ -794,7 +794,6 @@ class ExportActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 // #918: show the technical cause (exception type and message, never stored values), as the check phase does.
                 val reason = BackupFailure.reason(e)
-                android.util.Log.w("PulseLibreRestore", "restore failed: $reason")
                 runOnUiThread {
                     hideProgress()
                     databaseFeedback.text = getString(R.string.ex_restore_failed) + "\n" + getString(R.string.ex_backup_reason, reason)
