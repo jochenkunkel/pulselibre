@@ -135,12 +135,14 @@
     <string name="energy_missing_measurement">No current valid active-calorie reading is available from the band.</string>
     <string name="energy_missing_baseline">A movement baseline is not available.</string>
     <string name="energy_missing_intake_target">The selected intake plus planning margin is below resting energy, so no movement target can be assessed.</string>
-    <string name="energy_missing_profile">Add age, height, weight and a male or female formula setting to calculate resting energy.</string>
+    <string name="energy_missing_profile">Add age, height and weight to calculate resting energy.</string>
     <string name="energy_setting_display">Show energy level forecast</string>
     <string name="energy_setting_goal">Enable movement target</string>
     <string name="energy_setting_formula">Resting-energy formula parameter</string>
-    <string name="energy_setting_formula_note">This separate choice is not inferred from the gender setting. Without it, resting energy is left unavailable.</string>
-    <string name="energy_formula_unset">Not selected</string>
+    <string name="energy_setting_formula_note">This separate choice is not inferred from the gender setting. Without a selection the male variant is used as a marked default.</string>
+    <string name="energy_formula_default_marker">Default formula (male)</string>
+    <string name="energy_info_formula_default">No formula parameter is selected. Resting energy uses the male variant of the Mifflin–St Jeor formula as the default (10 × weight + 6.25 × height − 5 × age + 5). You can change it in the profile settings.</string>
+    <string name="energy_formula_unset">Not selected (default: male variant)</string>
     <string name="energy_formula_male">Male formula (Mifflin–St Jeor)</string>
     <string name="energy_formula_female">Female formula (Mifflin–St Jeor)</string>
     <string name="energy_setting_deficit">Daily planning margin (kcal)</string>

@@ -135,12 +135,14 @@
     <string name="energy_missing_measurement">Kein aktueller gültiger Wert für aktive Kalorien vom Band verfügbar.</string>
     <string name="energy_missing_baseline">Keine Bewegungsbasis verfügbar.</string>
     <string name="energy_missing_intake_target">Die gewählte Energieaufnahme plus Planungsmarge liegt unter der Ruheenergie. Daher ist kein Bewegungsziel ableitbar.</string>
-    <string name="energy_missing_profile">Für den Ruheenergiebedarf Alter, Größe, Gewicht und eine männliche oder weibliche Formeleinstellung ergänzen.</string>
+    <string name="energy_missing_profile">Für den Ruheenergiebedarf Alter, Größe und Gewicht ergänzen.</string>
     <string name="energy_setting_display">Energielevel-Prognose anzeigen</string>
     <string name="energy_setting_goal">Bewegungsziel aktivieren</string>
     <string name="energy_setting_formula">Formelparameter für den Ruheenergiebedarf</string>
-    <string name="energy_setting_formula_note">Diese Auswahl ist unabhängig von der Geschlechtsangabe. Ohne Auswahl bleibt der Ruheenergiebedarf nicht verfügbar.</string>
-    <string name="energy_formula_unset">Nicht ausgewählt</string>
+    <string name="energy_setting_formula_note">Diese Auswahl ist unabhängig von der Geschlechtsangabe. Ohne Auswahl wird die männliche Variante als gekennzeichneter Standard verwendet.</string>
+    <string name="energy_formula_default_marker">Standardformel (männlich)</string>
+    <string name="energy_info_formula_default">Kein Formelparameter ausgewählt. Für den Ruheenergiebedarf wird standardmäßig die männliche Variante der Mifflin-St.-Jeor-Formel verwendet (10 × Gewicht + 6,25 × Größe − 5 × Alter + 5). Du kannst ihn in den Profileinstellungen ändern.</string>
+    <string name="energy_formula_unset">Nicht ausgewählt (Standard: männliche Variante)</string>
     <string name="energy_formula_male">Männliche Formel (Mifflin–St Jeor)</string>
     <string name="energy_formula_female">Weibliche Formel (Mifflin–St Jeor)</string>
     <string name="energy_setting_deficit">Tägliche Planungsmarge (kcal)</string>

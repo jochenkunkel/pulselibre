@@ -13,10 +13,15 @@ class EnergyLevelForecastTest {
     private val now = ZonedDateTime.of(2026, 12, 3, 12, 0, 0, 0, zone)
     private val settings = EnergyLevelForecast.Settings(autoCalibration = true, targetDeficitKcal = 300)
 
-    @Test fun mifflinStJeorUsesOnlyAnExplicitMaleOrFemaleFormulaParameter() {
+    @Test fun mifflinStJeorUsesTheMaleVariantAsMarkedDefaultButNeverReplacesMissingBodyData() {
         assertEquals(1780.0, EnergyLevelForecast.bmrKcal(validProfile)!!, 0.001)
         assertEquals(1614.0, EnergyLevelForecast.bmrKcal(validProfile.copy(formulaParameter = "FEMALE"))!!, 0.001)
-        assertNull(EnergyLevelForecast.bmrKcal(validProfile.copy(formulaParameter = "UNSET")))
+        assertEquals(1780.0, EnergyLevelForecast.bmrKcal(validProfile.copy(formulaParameter = "UNSET"))!!, 0.001)
+        assertEquals(1780.0, EnergyLevelForecast.bmrKcal(validProfile.copy(formulaParameter = null))!!, 0.001)
+        assertTrue(EnergyLevelForecast.usesDefaultFormula(validProfile.copy(formulaParameter = "UNSET")))
+        assertFalse(EnergyLevelForecast.usesDefaultFormula(validProfile))
+        assertFalse(EnergyLevelForecast.usesDefaultFormula(validProfile.copy(formulaParameter = "FEMALE")))
+        assertNull(EnergyLevelForecast.bmrKcal(validProfile.copy(formulaParameter = "UNSET", ageYears = null)))
         assertNull(EnergyLevelForecast.bmrKcal(validProfile.copy(ageYears = null)))
         assertNull(EnergyLevelForecast.bmrKcal(validProfile.copy(heightCm = null)))
         assertNull(EnergyLevelForecast.bmrKcal(validProfile.copy(weightKg = null)))
@@ -87,5 +92,15 @@ class EnergyLevelForecastTest {
             EnergyLevelForecast.calculate(validProfile, settings.copy(enabled = false), now, active, emptyMap()).status)
         assertEquals(EnergyLevelForecast.Status.UNAVAILABLE,
             EnergyLevelForecast.calculate(validProfile, settings.copy(goalEnabled = false), now, active, emptyMap()).status)
+    }
+
+    @Test fun resultMarksWhenTheDefaultFormulaWasUsed() {
+        val active = EnergyLevelForecast.ActiveEnergy(200.0, now, "live")
+        val fixed = settings.copy(autoCalibration = false)
+        val defaulted = EnergyLevelForecast.calculate(validProfile.copy(formulaParameter = "UNSET"), fixed, now, active, emptyMap())
+        assertNotEquals(EnergyLevelForecast.Status.UNAVAILABLE, defaulted.status)
+        assertTrue(defaulted.formulaDefaulted)
+        assertEquals(1780, defaulted.bmrKcal)
+        assertFalse(EnergyLevelForecast.calculate(validProfile, fixed, now, active, emptyMap()).formulaDefaulted)
     }
 }
