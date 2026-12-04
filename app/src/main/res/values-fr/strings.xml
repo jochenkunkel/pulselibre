@@ -1318,7 +1318,15 @@
     <string name="act_share_failed">L’image n’a pas pu être créée.</string>
     <string name="act_delete_title">Supprimer l’activité ?</string>
     <string name="act_delete_message_band">L’activité, y compris ses mesures FIT, sa trace GPS et son type, sera définitivement supprimée. Cette action est irréversible.</string>
-    <string name="act_delete_source_unverified">Impossible d’associer les données à un seul fichier FIT d’activité. Aucune donnée n’a été supprimée.</string>
+    <string name="act_delete_activity_missing">Aucun enregistrement de durée d’activité n’a été trouvé. Rien n’a été supprimé.</string>
+    <string name="act_delete_provenance_missing">Aucune provenance FIT n’est enregistrée pour cette activité. Rien n’a été supprimé.</string>
+    <string name="act_delete_multiple_sources">Plusieurs fichiers FIT correspondent au début de cette activité. Rien n’a été supprimé.</string>
+    <string name="act_delete_partial_provenance">Certaines mesures n’ont pas de provenance correspondante. Rien n’a été supprimé.</string>
+    <string name="act_delete_source_type_unverified">Le type du fichier FIT n’a pas pu être vérifié. Rien n’a été supprimé.</string>
+    <string name="act_delete_not_activity_fit">La source n’est pas classée comme fichier FIT d’activité. Rien n’a été supprimé.</string>
+    <string name="act_delete_multiple_activities">La source FIT contient plusieurs activités. Rien n’a été supprimé.</string>
+    <string name="act_delete_source_record_missing">Les métadonnées de la source FIT sont absentes. Rien n’a été supprimé.</string>
+    <string name="act_delete_storage_error">La suppression ne s’est pas terminée correctement. Actualisez la liste avant de réessayer ; certaines données ont peut-être déjà été supprimées.</string>
     <string name="act_delete_aggregate_blocked">Des résumés contiennent encore des valeurs de cette activité. La suppression n’est pas sûre ; aucune donnée n’a été modifiée.</string>
     <string name="act_delete_track_failed">La trace GPS n’a pas pu être supprimée. Réessayez.</string>
     <string name="act_delete_message_track">La trace GPS du téléphone et le type choisi sont supprimés. Cette action est définitive.</string>

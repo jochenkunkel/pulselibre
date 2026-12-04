@@ -1318,7 +1318,15 @@
     <string name="act_share_failed">No se pudo crear la imagen.</string>
     <string name="act_delete_title">¿Eliminar actividad?</string>
     <string name="act_delete_message_band">La actividad, incluidas sus mediciones FIT, la ruta GPS y el tipo elegido, se eliminará permanentemente. No se puede deshacer.</string>
-    <string name="act_delete_source_unverified">No se pudieron asociar los datos a un único archivo FIT de actividad. No se eliminó nada.</string>
+    <string name="act_delete_activity_missing">No se encontró el registro de duración de la actividad. No se eliminó nada.</string>
+    <string name="act_delete_provenance_missing">No hay procedencia FIT registrada para esta actividad. No se eliminó nada.</string>
+    <string name="act_delete_multiple_sources">Varios archivos FIT coinciden con el inicio de esta actividad. No se eliminó nada.</string>
+    <string name="act_delete_partial_provenance">Algunas mediciones no tienen un registro de origen coincidente. No se eliminó nada.</string>
+    <string name="act_delete_source_type_unverified">No se pudo verificar el tipo del archivo FIT. No se eliminó nada.</string>
+    <string name="act_delete_not_activity_fit">El origen no está clasificado como archivo FIT de actividad. No se eliminó nada.</string>
+    <string name="act_delete_multiple_activities">El origen FIT contiene más de una actividad. No se eliminó nada.</string>
+    <string name="act_delete_source_record_missing">Faltan los metadatos del origen FIT. No se eliminó nada.</string>
+    <string name="act_delete_storage_error">La eliminación no terminó correctamente. Actualiza la lista antes de volver a intentarlo; es posible que ya se hayan eliminado algunos datos.</string>
     <string name="act_delete_aggregate_blocked">Los resúmenes aún contienen valores de esta actividad. No se puede eliminar de forma segura; no se modificó ningún dato.</string>
     <string name="act_delete_track_failed">No se pudo eliminar la ruta GPS. Inténtalo de nuevo.</string>
     <string name="act_delete_message_track">Se eliminan la ruta GPS del móvil y el tipo elegido. No se puede deshacer.</string>
