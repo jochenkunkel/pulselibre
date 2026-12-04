@@ -1443,6 +1443,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             finish("Item-List meldete Status ${page.status ?: "fehlt"}; Fortsetzung gestoppt.", g)
             return
         }
+        recordCaptureEvent(BleCapture.Kind.FILE_LIST_PAGE, itemCount = page.items.size)
         when (syncIncompleteReason) {
             "next-transaction-followup-pending" -> {
                 syncTransactionFollowupResponseItems = page.items.size
@@ -3850,12 +3851,14 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         kind: BleCapture.Kind,
         size: Int = 0,
         status: Int? = null,
-        channel: Int? = null
+        channel: Int? = null,
+        itemCount: Int? = null
     ) = BleCapture.record(
         kind = kind,
         size = size,
         status = status,
         channel = channel,
+        itemCount = itemCount,
         syncSessionId = syncSessionId,
         transactionId = captureTransactionId
     )

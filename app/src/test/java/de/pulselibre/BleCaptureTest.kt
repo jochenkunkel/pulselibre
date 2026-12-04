@@ -116,6 +116,28 @@ class BleCaptureTest {
         assertFalse(jsonl.contains("itemUid"))
     }
 
+    @Test fun historyRangeExportsOnlyAnonymousItemCountForParsedListPage() {
+        val t0 = 20_000L
+        BleCapture.start(BleCapture.Profile.HISTORY_RANGE, nowMs = t0)
+        BleCapture.record(
+            BleCapture.Kind.FILE_LIST_PAGE,
+            itemCount = 3,
+            syncSessionId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+            nowMs = t0 + 1
+        )
+
+        val event = BleCapture.snapshot(t0 + 2)!!.events.single()
+        assertEquals(BleCapture.Kind.FILE_LIST_PAGE, event.kind)
+        assertEquals(3, event.itemCount)
+        val jsonl = BleCapture.jsonLines(t0 + 2)
+        assertTrue(jsonl.contains("\"kind\":\"FILE_LIST_PAGE\""))
+        assertTrue(jsonl.contains("\"itemCount\":3"))
+        assertTrue(jsonl.contains("\"syncSessionId\""))
+        assertFalse(jsonl.contains("itemUid"))
+        assertFalse(jsonl.contains("fileName"))
+        assertFalse(jsonl.contains("payloadHex"))
+    }
+
     @Test fun productSyncUuidCorrelatesTransportAndImportEventsWithoutDeviceIdentity() {
         val syncSessionId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
         val transactionId = "c1bcad44-d8b5-4355-9d28-9a7ea956813c"
