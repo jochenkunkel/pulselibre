@@ -15,7 +15,7 @@ internal object BleCapture {
 
     enum class Profile { LIVE_ONLY, HISTORY_ALL, HISTORY_RANGE, DEVICE_METADATA, TRANSACTION_DIAGNOSTICS }
     enum class Level { METADATA, PAYLOAD }
-    enum class Kind { SCAN_RESULT, CONNECT, DISCONNECT, SERVICE_DISCOVERY, GATT_READ, NOTIFICATION, WRITE, IMPORT_STAGE, ERROR }
+    enum class Kind { SCAN_RESULT, CONNECT, DISCONNECT, SERVICE_DISCOVERY, GATT_READ, NOTIFICATION, WRITE, FILE_LIST_PAGE, IMPORT_STAGE, ERROR }
     enum class ImportStage { TRANSFER, INTEGRITY, PRIVATE_STORAGE, DECODE, SQLITE_COMMIT }
     enum class ImportOutcome { SUCCEEDED, FAILED, UNSUPPORTED, NOT_REACHED, NOT_APPLICABLE }
 
@@ -26,6 +26,7 @@ internal object BleCapture {
         val size: Int = 0,
         val status: Int? = null,
         val channel: Int? = null,
+        val itemCount: Int? = null,
         val importStage: ImportStage? = null,
         val importOutcome: ImportOutcome? = null,
         val syncSessionId: String? = null,
@@ -78,6 +79,7 @@ internal object BleCapture {
         size: Int = 0,
         status: Int? = null,
         channel: Int? = null,
+        itemCount: Int? = null,
         importStage: ImportStage? = null,
         importOutcome: ImportOutcome? = null,
         syncSessionId: String? = null,
@@ -95,7 +97,8 @@ internal object BleCapture {
         }
         val event = Event(
             sequence = nextSequence++, atMs = nowMs, kind = kind, size = safeSize, status = status,
-            channel = channel, importStage = importStage, importOutcome = importOutcome,
+            channel = channel, itemCount = itemCount?.coerceAtLeast(0),
+            importStage = importStage, importOutcome = importOutcome,
             syncSessionId = syncSessionId, transactionId = transactionId, payload = safePayload
         )
         events.addLast(event)
@@ -128,6 +131,7 @@ internal object BleCapture {
                 append("#${e.sequence} +${(e.atMs - s.startedAtMs).coerceAtLeast(0)}ms ${e.kind} bytes=${e.size}")
                 e.status?.let { append(" status=$it") }
                 e.channel?.let { append(" channel=0x%02X".format(it and 0xff)) }
+                e.itemCount?.let { append(" items=$it") }
                 e.syncSessionId?.let { append(" syncSession=$it") }
                 e.transactionId?.let { append(" transaction=$it") }
                 e.importStage?.let { append(" stage=$it") }
@@ -146,6 +150,7 @@ internal object BleCapture {
                 append("{\"type\":\"event\",\"captureId\":\"${s.captureId}\",\"sequence\":${e.sequence},\"atMs\":${e.atMs},\"kind\":\"${e.kind}\",\"size\":${e.size}")
                 e.status?.let { append(",\"status\":$it") }
                 e.channel?.let { append(",\"channel\":${it and 0xff}") }
+                e.itemCount?.let { append(",\"itemCount\":$it") }
                 e.syncSessionId?.let { append(",\"syncSessionId\":\"$it\"") }
                 e.transactionId?.let { append(",\"transactionId\":\"$it\"") }
                 e.importStage?.let { append(",\"stage\":\"$it\"") }
@@ -170,7 +175,7 @@ internal object BleCapture {
         Profile.LIVE_ONLY -> kind in setOf(Kind.SCAN_RESULT, Kind.CONNECT, Kind.DISCONNECT, Kind.NOTIFICATION, Kind.ERROR)
         Profile.HISTORY_ALL -> true
         // This is explicitly a trace filter; it does not change the remote request or local manifest.
-        Profile.HISTORY_RANGE -> kind in setOf(Kind.CONNECT, Kind.DISCONNECT, Kind.SERVICE_DISCOVERY, Kind.NOTIFICATION, Kind.WRITE, Kind.IMPORT_STAGE, Kind.ERROR)
+        Profile.HISTORY_RANGE -> kind in setOf(Kind.CONNECT, Kind.DISCONNECT, Kind.SERVICE_DISCOVERY, Kind.NOTIFICATION, Kind.WRITE, Kind.FILE_LIST_PAGE, Kind.IMPORT_STAGE, Kind.ERROR)
         Profile.DEVICE_METADATA -> kind in setOf(Kind.CONNECT, Kind.DISCONNECT, Kind.SERVICE_DISCOVERY, Kind.GATT_READ, Kind.NOTIFICATION, Kind.WRITE, Kind.ERROR)
         Profile.TRANSACTION_DIAGNOSTICS -> kind in setOf(Kind.CONNECT, Kind.DISCONNECT, Kind.SERVICE_DISCOVERY, Kind.WRITE, Kind.ERROR)
     }
