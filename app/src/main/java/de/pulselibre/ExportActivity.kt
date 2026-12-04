@@ -630,7 +630,7 @@ class ExportActivity : AppCompatActivity() {
         dataPanel.addView(databaseAction(
             getString(R.string.ex_btn_reset), getString(R.string.ex_btn_reset_cd), Color.rgb(170, 52, 65)
         ) { confirmReset() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        databaseFeedback = label(restoredFeedback ?: getString(R.string.ex_prefs_kept), 12f, muted)
+        databaseFeedback = label(restoredFeedback?.toString() ?: getString(R.string.ex_prefs_kept), 12f, muted)
         databaseProgress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; visibility = android.view.View.GONE; tag = "database_progress"
             progressTintList = android.content.res.ColorStateList.valueOf(palette.accent)
