@@ -20,6 +20,23 @@ class HistoryDensityViewTest {
     private val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
     private fun all(v: View): List<View> = listOf(v) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { all(g.getChildAt(it)) } } ?: emptyList())
 
+    /** The view hands its shown layout sections to the loader, so hidden ones need not be read. */
+    @Test fun loaderReceivesTheShownSections() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val end = Instant.parse("2026-11-17T12:00:00Z")
+            val start = HistoryRange.DAY.startAt(end)
+            var requested: Set<String>? = null
+            val view = HistoryOverviewView(context) { range, _, sections ->
+                requested = sections
+                HistorySnapshot(range, start, end, emptyList(), emptyList())
+            }
+            view.refreshSynchronously()
+            val shown = requireNotNull(requested)
+            assertTrue(shown.isNotEmpty())
+            assertTrue(shown.all { it == HistoryMetricCatalog.ALL_DATA_SECTION || HistoryMetricCatalog.SPECS.any { s -> s.key == it } })
+        }
+    }
+
     @Test fun densityModeShowsTheDensityChartAndLegendAndKeepsThePointsViewAvailable() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val end = Instant.parse("2026-11-17T12:00:00Z")

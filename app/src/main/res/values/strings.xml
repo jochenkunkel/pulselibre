@@ -1553,4 +1553,7 @@
     <string name="capture_profile_picker_title">Trace profile · metadata only</string>
     <string name="capture_profile_scope_note">Profiles observe metadata from regular app actions already started separately; selecting one does not start a scan, sync, or Bluetooth operation. HISTORY_RANGE currently filters trace event types only. It does not select local files by time or request a server-side partial download.</string>
     <string name="act_delete_source_original_unavailable">The FIT file type is not stored and the FIT original is missing or cannot be checked. Nothing was deleted.</string>
+    <string name="history_refresh_new_data">Refresh History with new data at most every</string>
+    <string name="history_refresh_idle">Refresh History without new data every</string>
+    <string name="history_refresh_minutes">%1$d min</string>
 </resources>

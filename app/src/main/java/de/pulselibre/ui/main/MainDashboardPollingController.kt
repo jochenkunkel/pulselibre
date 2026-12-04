@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteException
 import android.os.Handler
 import android.os.SystemClock
 import de.pulselibre.CirqaDashboardReader
+import de.pulselibre.HistoryRefreshSettings
 import de.pulselibre.LiveRefreshPolicy
 import java.util.concurrent.ExecutorService
 
@@ -110,7 +111,8 @@ internal class MainDashboardPollingController(
                             if (isHistoryVisible() && LiveRefreshPolicy.due(
                                     latest != historyLastEventId,
                                     now - historyLastRefreshAt,
-                                    LiveRefreshPolicy.HISTORY_MIN_MS,
+                                    HistoryRefreshSettings.newDataMinutes(context) * 60_000L,
+                                    HistoryRefreshSettings.idleMinutes(context) * 60_000L,
                                 )) {
                                 historyLastEventId = latest
                                 historyLastRefreshAt = now

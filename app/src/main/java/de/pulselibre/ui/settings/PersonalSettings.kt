@@ -534,6 +534,25 @@ object PersonalSettings {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
+        // Owner 04.12.2026: how often the open History tab reloads (with / without new data)
+        fun minutesChoice(label: Int, choices: List<Int>, current: Int, tagName: String, save: (Int) -> Unit) {
+            layout.addView(TextView(context).apply { text = context.getString(label); textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(6), 0, 0) })
+            Spinner(context).apply {
+                adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+                    choices.map { context.getString(R.string.history_refresh_minutes, it) })
+                setSelection(choices.indexOf(current).coerceAtLeast(0)); tag = tagName; contentDescription = context.getString(label)
+                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) = save(choices[position])
+                    override fun onNothingSelected(parent: AdapterView<*>?) {}
+                }
+                layout.addView(this)
+            }
+        }
+        minutesChoice(R.string.history_refresh_new_data, HistoryRefreshSettings.NEW_DATA_CHOICES,
+            HistoryRefreshSettings.newDataMinutes(context), "history_refresh_new_data") { HistoryRefreshSettings.saveNewData(context, it) }
+        minutesChoice(R.string.history_refresh_idle, HistoryRefreshSettings.IDLE_CHOICES,
+            HistoryRefreshSettings.idleMinutes(context), "history_refresh_idle") { HistoryRefreshSettings.saveIdle(context, it) }
+
         heading(PlIcon.OVERVIEW, context.getString(R.string.appearance_heading))
         val themeChoice = Spinner(context).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,

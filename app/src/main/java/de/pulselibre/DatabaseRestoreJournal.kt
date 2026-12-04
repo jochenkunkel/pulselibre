@@ -35,7 +35,7 @@ internal object DatabaseRestoreJournal {
         val temporary = File.createTempFile("restore-before-", ".zip", directory)
         try {
             FileOutputStream(temporary).use { output ->
-                DatabaseBackup.write(context, output)
+                DatabaseBackup.writeRestoreBeforeImage(context, output)
                 output.fd.sync()
             }
             FileInputStream(temporary).use { input -> DatabaseBackup.prepareRestore(context, input).close() }
