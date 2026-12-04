@@ -1320,9 +1320,19 @@ class MainActivity : AppCompatActivity() {
         poll()
     }
 
-    /** #791: pause/download/restart steps in the local log (exportable diagnostics), never logcat. */
+    /** #791: pause/download/restart steps in the local log (exportable diagnostics), never logcat.
+     * SQLite can be busy while FIT maintenance/import holds the writer. Queue this diagnostic write on the
+     * existing dashboard worker so a history-button click never waits for a database lock on the UI thread.
+     */
     private fun syncLog(step: String) {
-        try { CirqaLocalLog(this).append("sync_step", mapOf("step" to step)) } catch (_: Exception) {}
+        try {
+            dashboardWorker.execute {
+                try { CirqaLocalLog(applicationContext).append("sync_step", mapOf("step" to step)) }
+                catch (_: Exception) {}
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // The screen worker has already shut down; this best-effort diagnostic is not sync-critical.
+        }
     }
 
     private fun restartRecordingAfterSync() {
