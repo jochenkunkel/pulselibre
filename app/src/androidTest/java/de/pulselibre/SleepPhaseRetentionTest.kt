@@ -10,9 +10,26 @@ import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class SleepPhaseRetentionTest {
+    /**
+     * Earlier UI tests can leave app background work holding the shared database open; deleting the file under such a
+     * connection yields SQLITE_IOERR_SHORT_READ. Empty every table through a regular connection instead.
+     */
+    private fun emptyCirqaDatabase(context: android.content.Context) {
+        CirqaDatabase(context).use { helper ->
+            val db = helper.writableDatabase
+            val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'android_metadata'", null)
+                .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+            db.beginTransaction()
+            try {
+                tables.forEach { db.execSQL("DELETE FROM \"${it.replace("\"", "\"\"")}\"") }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+    }
+
     @Test fun removesExpiredSleepTransitionsOnlyAndKeepsBoundary() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        context.deleteDatabase("cirqa_measurements.db")
+        emptyCirqaDatabase(context)
         CirqaDatabase(context).use { helper ->
             val db = helper.writableDatabase
             val now = Instant.parse("2026-12-01T12:00:00Z").toEpochMilli()
@@ -31,7 +48,7 @@ class SleepPhaseRetentionTest {
 
     @Test fun activityDeleteFailsClosedWithoutProvenance() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        context.deleteDatabase("cirqa_measurements.db")
+        emptyCirqaDatabase(context)
         CirqaDatabase(context).use { helper ->
             val db = helper.writableDatabase
             val start = Instant.parse("2026-11-30T10:00:00Z").toEpochMilli()
@@ -44,7 +61,7 @@ class SleepPhaseRetentionTest {
 
     @Test fun rebuildingMixedBucketKeepsOtherMeasurements() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        context.deleteDatabase("cirqa_measurements.db")
+        emptyCirqaDatabase(context)
         CirqaDatabase(context).use { helper ->
             val db = helper.writableDatabase
             ObservationRollups.ensureSchema(db)
@@ -63,7 +80,7 @@ class SleepPhaseRetentionTest {
 
     @Test fun rebuildingRejectsMissingRawMeasurements() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        context.deleteDatabase("cirqa_measurements.db")
+        emptyCirqaDatabase(context)
         CirqaDatabase(context).use { helper ->
             val db = helper.writableDatabase
             ObservationRollups.ensureSchema(db)
