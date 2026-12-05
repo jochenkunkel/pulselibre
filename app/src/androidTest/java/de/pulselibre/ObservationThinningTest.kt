@@ -403,6 +403,35 @@ class ObservationThinningTest {
         } finally { root.deleteRecursively() }
     }
 
+    /** #859: a backup restore keeps the raw cutoff, so a rebuild after restore never fabricates buckets before it. */
+    @Test fun restoreKeepsRawCutoffAndRebuildRespectsIt() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "cutoff-restore-").toFile()
+        val context = isolated(base, root)
+        val cutoff = now - 3L * 86400000L
+        try {
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied(); commit(db)
+                val w = db.writableDatabase
+                ObservationRollups.update(w, zone, now)
+                w.execSQL("INSERT OR REPLACE INTO ${ObservationRollups.STATE_TABLE}(key,value) VALUES ('raw_cutoff_ms',?)", arrayOf<Any>(cutoff))
+            }
+            val before = CirqaDatabase(context).use { it.readableDatabase.count("SELECT COUNT(*) FROM observation_rollups") }
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { DatabaseBackup.restore(context, it) }
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals(cutoff, ObservationRollups.rawCutoff(w))
+                assertEquals(before, w.count("SELECT COUNT(*) FROM observation_rollups"))
+                ObservationRollups.update(w, zone, now + 1_000)
+                assertEquals(before, w.count("SELECT COUNT(*) FROM observation_rollups"))
+                assertEquals(0L, w.count("""SELECT COUNT(*) FROM observation_rollups a JOIN observation_rollups b
+                    ON a.device_id=b.device_id AND a.metric=b.metric AND a.unit=b.unit AND a.tier_hours=b.tier_hours
+                    AND a.rowid<b.rowid AND a.bucket_start_ms<b.bucket_end_ms AND b.bucket_start_ms<a.bucket_end_ms"""))
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     private fun isolated(base: Context, root: File): Context = object : ContextWrapper(base) {
         override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = root
