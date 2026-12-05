@@ -45,4 +45,17 @@ class RawDataExportTest {
         val csv = exportRawCsv(listOf(RawExportRecord("-cmd", "hr", 100, 70.0, "bpm")), ExportWindow(0, 200))
         assertTrue(csv, csv.contains("\"'-cmd\""))
     }
+
+    @Test fun compactedCounterIsStampedWhenItsLastSnapshotWasMeasured() {
+        val bucket = ObservationRollups.Rollup("band", "steps", "count", 1, 3_600_000L, 7_200_000L, 4, 1000.0, 100.0, 400.0,
+            3_660_000L, 7_100_000L, 400.0)
+        val counter = rollupExportRecord(bucket, "rollup", counter = true)
+        org.junit.Assert.assertEquals(7_100_000L, counter.measuredAtEpochMillis)
+        org.junit.Assert.assertEquals(400.0, counter.value, 0.0)
+        org.junit.Assert.assertEquals("rollup-60min n=4 min=100.0 max=400.0 last", counter.sampleId)
+        val gauge = rollupExportRecord(bucket, "live-rollup", counter = false)
+        org.junit.Assert.assertEquals(3_600_000L, gauge.measuredAtEpochMillis)
+        org.junit.Assert.assertEquals(250.0, gauge.value, 0.0)
+        org.junit.Assert.assertEquals("live-rollup-60min n=4 min=100.0 max=400.0 mean", gauge.sampleId)
+    }
 }

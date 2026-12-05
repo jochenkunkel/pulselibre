@@ -1039,15 +1039,9 @@ class ExportActivity : AppCompatActivity() {
             table.refresh()
             // #810 step 5: compacted periods are exported as means, marked in sample_id (never mistaken for single values)
             val compacted = ObservationRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
-                .map { r -> RawExportRecord(r.deviceId, r.metric, r.startMs,
-                    if (ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) r.lastValue else r.mean, r.unit,
-                    "rollup-${r.resolutionMinutes}min n=${r.count} min=${r.min} max=${r.max}" +
-                        (if (ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) " last" else " mean"), null) }
+                .map { r -> rollupExportRecord(r, "rollup", ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) }
             val compactedLive = LiveRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
-                .map { r -> RawExportRecord(r.deviceId, r.metric, r.startMs,
-                    if (LiveRollups.KINDS[r.metric] == LiveRollups.Kind.COUNTER) r.lastValue else r.mean, r.unit,
-                    "live-rollup-${r.resolutionMinutes}min n=${r.count} min=${r.min} max=${r.max}" +
-                        (if (LiveRollups.KINDS[r.metric] == LiveRollups.Kind.COUNTER) " last" else " mean"), null) }
+                .map { r -> rollupExportRecord(r, "live-rollup", LiveRollups.KINDS[r.metric] == LiveRollups.Kind.COUNTER) }
             Triple(legacyRows, table.records(window.startInclusiveEpochMillis, window.endExclusiveEpochMillis) + compacted + compactedLive,
                 table.unreadableLiveEvents())
         }
