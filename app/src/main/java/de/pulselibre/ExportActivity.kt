@@ -245,7 +245,8 @@ class ExportActivity : AppCompatActivity() {
                 } catch (error: Throwable) {
                     // Includes OutOfMemoryError: report instead of killing the app with a half-written file.
                     runOnUiThread {
-                        feedback.text = getString(R.string.ex_csv_failed)
+                        // Name the cause like the activity list does (#999); a bare "failed" was undiagnosable on the S10.
+                        feedback.text = getString(R.string.ex_csv_failed) + "\n" + de.pulselibre.activities.ActivitiesView.loadErrorSummary(error)
                     }
                 }
             }
@@ -1028,7 +1029,8 @@ class ExportActivity : AppCompatActivity() {
                 } catch (_: Exception) { unreadableRows.incrementAndGet(); null }
             }
             val table = UnifiedMeasurements(db.writableDatabase)
-            table.refresh()
+            // As in the activity list (#1004): a busy database must not fail a read-only export.
+            de.pulselibre.activities.ActivitiesView.refreshBestEffort { table.refresh() }
             val compacted = ObservationRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
                 .map { r -> rollupExportRecord(r, "rollup", ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) } +
                 LiveRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
