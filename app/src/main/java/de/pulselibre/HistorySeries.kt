@@ -128,6 +128,25 @@ data class HistoryChartSeries(
 internal object HistoryChartAggregation {
     data class CountRow(val metric: String, val slot: Int, val value: Int, val count: Int)
 
+    /**
+     * #859: a compacted bucket keeps its true minimum, maximum and weight in the chart. It contributes its min and max
+     * once each and the remaining values at the level that restores the stored sum, so a 300-value bucket no longer
+     * weighs like a single reading and its range is not collapsed onto its mean.
+     */
+    fun rollupRows(metric: String, slot: Int, count: Long, sum: Double, min: Double, max: Double): List<CountRow> {
+        if (count <= 0L || !sum.isFinite() || !min.isFinite() || !max.isFinite()) return emptyList()
+        val n = count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (n == 1) return listOf(CountRow(metric, slot, kotlin.math.round(sum).toInt(), 1))
+        val low = kotlin.math.round(min).toInt()
+        val high = kotlin.math.round(max).toInt()
+        val rows = mutableListOf(CountRow(metric, slot, low, 1), CountRow(metric, slot, high, 1))
+        if (n > 2) {
+            val rest = ((sum * n / count) - min - max) / (n - 2)
+            rows += CountRow(metric, slot, kotlin.math.round(rest.coerceIn(min, max)).toInt(), n - 2)
+        }
+        return rows
+    }
+
     fun build(
         rows: List<CountRow>,
         start: Instant,
