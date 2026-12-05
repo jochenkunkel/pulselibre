@@ -60,7 +60,7 @@ class DailyHistoryFreshnessViewControllerTest {
             )
 
             destroyed.refresh()
-            assertEquals(context.getString(de.pulselibre.R.string.daily_fresh_none), destroyed.view.text.toString())
+            assertEquals(context.getString(de.pulselibre.R.string.daily_fresh_checking), destroyed.view.text.toString())
         }
     }
 }
