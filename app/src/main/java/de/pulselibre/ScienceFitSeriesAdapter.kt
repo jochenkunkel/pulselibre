@@ -69,6 +69,33 @@ internal object ScienceFitSeriesAdapter {
         )
     }
 
+    /**
+     * #859/#998: periods before the raw cutoff exist only as rollups, so the all-day FIT card showed a gap there.
+     * Rollups of [metric] are added as bucket points (mean, count, min, max). A rollup bucket is built over all FIT
+     * message kinds, so any bucket containing an activity-record value ([activityTimesMs], kept raw and shown on the
+     * activity card) is left out: no value is counted twice and nothing from an activity is labelled all-day history.
+     */
+    internal fun withCompacted(series: SeriesData, metric: Metric, rollups: List<ObservationRollups.Rollup>,
+                               activityTimesMs: List<Long>): SeriesData {
+        val activity = activityTimesMs.sorted()
+        fun hasActivity(startMs: Long, endMs: Long): Boolean {
+            var lo = 0; var hi = activity.size
+            while (lo < hi) { val mid = (lo + hi) ushr 1; if (activity[mid] < startMs) lo = mid + 1 else hi = mid }
+            return lo < activity.size && activity[lo] < endMs
+        }
+        val extra = rollups.asSequence()
+            .filter { it.metric == metric.key && it.unit == metric.unit && it.count > 0 }
+            .filter { it.sum.isFinite() && it.min.isFinite() && it.max.isFinite() }
+            .filter { metric != Metric.HEART_RATE || (it.min >= 1.0 && it.max <= 240.0) }
+            .filter { val mid = (it.startMs + it.endMs) / 2; mid >= series.rangeStartMs && mid <= series.rangeEndMs }
+            .filterNot { hasActivity(it.startMs, it.endMs) }
+            .map { SeriesPoint((it.startMs + it.endMs) / 2, it.sum / it.count, SeriesQuality.VALID, null,
+                it.count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), it.min, it.max) }
+            .toList()
+        if (extra.isEmpty()) return series
+        return series.copy(points = (series.points + extra).sortedBy { it.timeMs ?: Long.MIN_VALUE })
+    }
+
     fun heartRate(
         observations: List<HistoricalObservation>,
         rangeStartMs: Long,
