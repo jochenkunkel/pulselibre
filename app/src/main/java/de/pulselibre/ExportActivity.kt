@@ -1030,7 +1030,7 @@ class ExportActivity : AppCompatActivity() {
             }
             val table = UnifiedMeasurements(db.writableDatabase)
             // As in the activity list (#1004): a busy database must not fail a read-only export.
-            de.pulselibre.activities.ActivitiesView.refreshBestEffort { table.refresh() }
+            table.refreshForRead()
             val compacted = ObservationRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
                 .map { r -> rollupExportRecord(r, "rollup", ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) } +
                 LiveRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)

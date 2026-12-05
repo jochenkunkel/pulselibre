@@ -61,7 +61,7 @@ class FitHistoryReader(private val context: Context) {
     private fun <T> unified(block: (UnifiedMeasurements) -> T): T = CirqaDatabase(context).use { db ->
         db.ensureHistoricalStoreCopied()
         val unified = UnifiedMeasurements(db.writableDatabase)
-        unified.refresh()
+        unified.refreshForRead()
         block(unified)
     }
 

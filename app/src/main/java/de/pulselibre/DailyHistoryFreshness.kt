@@ -19,7 +19,7 @@ internal object DailyHistoryFreshness {
     fun latest(context: Context, now: Long = System.currentTimeMillis()): Long? = try {
         CirqaDatabase(context).use { db ->
             val unified = UnifiedMeasurements(db.writableDatabase)
-            unified.refresh()
+            unified.refreshForRead()
             DAILY_METRICS.mapNotNull { unified.latest(MeasurementOrigin.BAND, it, now) }.maxOrNull()
         }
     } catch (_: Exception) { null }

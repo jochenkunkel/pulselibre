@@ -114,7 +114,7 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
         try {
             CirqaDatabase(app).use { db ->
                 val unified = UnifiedMeasurements(db.writableDatabase)
-                unified.refresh()
+                unified.refreshForRead()
                 val pts = unified.points(MeasurementOrigin.BAND, "stress",
                     first.atStartOfDay(zone).toInstant().toEpochMilli(), today.atStartOfDay(zone).toInstant().toEpochMilli())
                 WeekSummary.dailyMean(pts.map { it.first to it.second }, zone)

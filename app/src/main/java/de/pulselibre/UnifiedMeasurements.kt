@@ -96,6 +96,13 @@ data class UnifiedDaySummary(
  */
 class UnifiedMeasurements(private val db: SQLiteDatabase) {
     companion object {
+        /** Runs [block]; a busy/locked database is skipped (false) instead of thrown. Other errors propagate. */
+        fun bestEffort(isBusy: (Throwable) -> Boolean = ::isSqliteBusy, block: () -> Unit): Boolean =
+            try { block(); true } catch (e: Exception) { if (isBusy(e)) false else throw e }
+
+        fun isSqliteBusy(e: Throwable): Boolean =
+            e is android.database.sqlite.SQLiteDatabaseLockedException || e is android.database.sqlite.SQLiteTableLockedException
+
         /**
          * Stored values that are NOT measurements and must never be shown as normal values: heart rate 0 and the
          * negative Garmin status codes of respiration (-100 off wrist, -200 large motion, -300 invalid) and stress
@@ -192,6 +199,13 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
     }
 
     /** Brings the table up to date; cheap when nothing changed. Idempotent, safe to call often, one at a time. */
+    /**
+     * For read-only screens: refresh, but if another writer holds the database (rebuild or maintenance after an
+     * update) skip it and read the last committed state (WAL) instead of failing the screen. On the S10 (05./06.12.)
+     * the activity list and the history were unusable for 5–20 min after an update because of this.
+     */
+    fun refreshForRead(): Boolean = bestEffort { refresh() }
+
     fun refresh(): Unit = synchronized(REFRESH_LOCK) {
         ensureSchema()
         refreshLive()

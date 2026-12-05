@@ -110,7 +110,7 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
                     db.ensureHistoricalStoreCopied()
                     loadedInventory = CaptureInventory.load(db.readableDatabase)
                     val unified = UnifiedMeasurements(db.writableDatabase)
-                    unified.refresh()
+                    unified.refreshForRead()
                     val observations = HistoricalObservationRepository(context.applicationContext)
                     // One read per FIT metric, shared by its all-day and activity cards.
                     val fitRead = HashMap<ScienceFitSeriesAdapter.Metric, List<HistoricalObservation>>()
