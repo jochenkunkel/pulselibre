@@ -487,6 +487,9 @@ object DatabaseBackup {
         if (includeData) {
             progress.update(BackupProgress.Phase.RESTORE, 0, 0)
             restoreRows(context, plan, payload.rollups)
+            // Best effort: FIT originals of sources deleted after this backup are re-created from the archived,
+            // hash-identical content. Without them, deletion stays fail-closed; the restore itself never depends on it.
+            try { CirqaDatabase(context).use { FitOriginalRecovery.recover(context, it.writableDatabase) } } catch (_: Exception) { }
             phaseHook?.invoke(RestorePhase.DATABASE)
             payload.positionTracks?.let { tracks ->
                 de.pulselibre.positiontracking.PositionTrackBackup.restore(context, tracks)
