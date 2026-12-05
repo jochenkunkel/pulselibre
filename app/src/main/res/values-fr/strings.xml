@@ -1318,7 +1318,7 @@
     <string name="act_share">Partager</string>
     <string name="act_delete">Supprimer</string>
     <string name="act_share_failed">L’image n’a pas pu être créée.</string>
-    <string name="act_delete_title">Supprimer l’activité ?</string>
+    <string name="act_delete_title_named">Supprimer l’activité du %1$s ?</string>
     <string name="act_delete_message_band">L’activité, y compris ses mesures FIT, sa trace GPS et son type, sera définitivement supprimée. Cette action est irréversible.</string>
     <string name="act_delete_activity_missing">Aucun enregistrement de durée d’activité n’a été trouvé. Rien n’a été supprimé.</string>
     <string name="act_delete_provenance_missing">Aucune provenance FIT n’est enregistrée pour cette activité. Rien n’a été supprimé.</string>

@@ -1310,7 +1310,7 @@
     <string name="act_share">Teilen</string>
     <string name="act_delete">Löschen</string>
     <string name="act_share_failed">Bild konnte nicht erstellt werden.</string>
-    <string name="act_delete_title">Aktivität löschen?</string>
+    <string name="act_delete_title_named">Aktivität vom %1$s löschen?</string>
     <string name="act_delete_message_band">Die Aktivität wird einschließlich ihrer FIT-Messwerte, der GPS-Spur und des gewählten Typs dauerhaft gelöscht. Das lässt sich nicht rückgängig machen.</string>
     <string name="act_delete_activity_missing">Es wurde kein Aktivitätsdauereintrag gefunden. Es wurde nichts gelöscht.</string>
     <string name="act_delete_provenance_missing">Für diese Aktivität ist keine FIT-Quellherkunft gespeichert. Es wurde nichts gelöscht.</string>

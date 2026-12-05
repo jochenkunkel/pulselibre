@@ -464,7 +464,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             android.widget.Toast.makeText(context, R.string.act_delete_running, android.widget.Toast.LENGTH_LONG).show(); return
         }
         AlertDialog.Builder(context)
-            .setTitle(R.string.act_delete_title)
+            // The list can rebuild under the dialog (e.g. during a band download); name the exact activity being deleted.
+            .setTitle(context.getString(R.string.act_delete_title_named,
+                DateTimeFormatter.ofPattern("EE dd.MM.yy, HH:mm", resources.configuration.locales[0])
+                    .withZone(java.time.ZoneId.systemDefault()).format(Instant.ofEpochMilli(e.startMs))))
             .setMessage(if (e.band != null) R.string.act_delete_message_band else R.string.act_delete_message_track)
             .setNegativeButton(R.string.action_cancel, null)
             .setPositiveButton(R.string.act_delete) { _, _ -> deleteNow(item) }
