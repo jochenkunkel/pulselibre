@@ -1271,6 +1271,8 @@
     <string name="act_title">Aktivitäten</string>
     <string name="act_intro">Band-Aktivitäten und Handy-Spuren, neueste zuerst. Zum Öffnen antippen.</string>
     <string name="act_empty">Noch keine Aktivitäten. Sie erscheinen nach einem Historien-Download oder einer aufgezeichneten Spur.</string>
+    <string name="act_load_failed">Aktivitäten konnten nicht geladen werden. Deine Daten sind nicht gelöscht.\n%1$s</string>
+    <string name="act_load_retry">Erneut versuchen</string>
     <string name="act_type_unknown">Unbekannt</string>
     <string name="act_type_walking">Gehen</string>
     <string name="act_type_running">Laufen</string>
