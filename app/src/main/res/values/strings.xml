@@ -1310,7 +1310,7 @@
     <string name="act_share">Share</string>
     <string name="act_delete">Delete</string>
     <string name="act_share_failed">Image could not be created.</string>
-    <string name="act_delete_title">Delete activity?</string>
+    <string name="act_delete_title_named">Delete activity of %1$s?</string>
     <string name="act_delete_message_band">The activity, including its FIT measurements, GPS track, and chosen type, will be permanently deleted. This cannot be undone.</string>
     <string name="act_delete_activity_missing">No activity-duration record was found. Nothing was deleted.</string>
     <string name="act_delete_provenance_missing">No FIT source provenance was recorded for this activity. Nothing was deleted.</string>
