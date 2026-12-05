@@ -1329,6 +1329,8 @@
     <string name="act_delete_multiple_activities">La source FIT contient plusieurs activités. Rien n’a été supprimé.</string>
     <string name="act_delete_source_record_missing">Les métadonnées de la source FIT sont absentes. Rien n’a été supprimé.</string>
     <string name="act_delete_storage_error">La suppression ne s’est pas terminée correctement. Actualisez la liste avant de réessayer ; certaines données ont peut-être déjà été supprimées.</string>
+    <string name="act_deleting">Suppression de l’activité … Cela peut prendre un moment pendant l’écriture d’autres données.</string>
+    <string name="act_deleted">Activité supprimée.</string>
     <string name="act_delete_aggregate_blocked">Des résumés contiennent encore des valeurs de cette activité. La suppression n’est pas sûre ; aucune donnée n’a été modifiée.</string>
     <string name="act_delete_track_failed">La trace GPS n’a pas pu être supprimée. Réessayez.</string>
     <string name="act_delete_message_track">La trace GPS du téléphone et le type choisi sont supprimés. Cette action est définitive.</string>

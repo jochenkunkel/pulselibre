@@ -1329,6 +1329,8 @@
     <string name="act_delete_multiple_activities">El origen FIT contiene más de una actividad. No se eliminó nada.</string>
     <string name="act_delete_source_record_missing">Faltan los metadatos del origen FIT. No se eliminó nada.</string>
     <string name="act_delete_storage_error">La eliminación no terminó correctamente. Actualiza la lista antes de volver a intentarlo; es posible que ya se hayan eliminado algunos datos.</string>
+    <string name="act_deleting">Eliminando la actividad … Puede tardar mientras se escriben otros datos.</string>
+    <string name="act_deleted">Actividad eliminada.</string>
     <string name="act_delete_aggregate_blocked">Los resúmenes aún contienen valores de esta actividad. No se puede eliminar de forma segura; no se modificó ningún dato.</string>
     <string name="act_delete_track_failed">No se pudo eliminar la ruta GPS. Inténtalo de nuevo.</string>
     <string name="act_delete_message_track">Se eliminan la ruta GPS del móvil y el tipo elegido. No se puede deshacer.</string>
