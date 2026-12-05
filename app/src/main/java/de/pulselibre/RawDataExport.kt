@@ -13,6 +13,15 @@ data class RawExportRecord(
     val receivedAtEpochMillis: Long? = null
 )
 
+/**
+ * #859: one compacted bucket as an export row, always marked in sample_id so it is never mistaken for a single value.
+ * A gauge is its weighted mean, stamped at the bucket start (resolution given in the marker). A counter is the last
+ * snapshot, stamped at the time it was actually measured ([ObservationRollups.Rollup.lastMs]), not at the bucket start.
+ */
+internal fun rollupExportRecord(r: ObservationRollups.Rollup, prefix: String, counter: Boolean) = RawExportRecord(
+    r.deviceId, r.metric, if (counter) r.lastMs else r.startMs, if (counter) r.lastValue else r.mean, r.unit,
+    "$prefix-${r.resolutionMinutes}min n=${r.count} min=${r.min} max=${r.max}" + (if (counter) " last" else " mean"), null)
+
 data class ExportWindow(val startInclusiveEpochMillis: Long, val endExclusiveEpochMillis: Long) {
     init {
         require(startInclusiveEpochMillis >= 0 && endExclusiveEpochMillis > startInclusiveEpochMillis) {
