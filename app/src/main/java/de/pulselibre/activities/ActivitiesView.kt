@@ -71,7 +71,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     private fun load(): List<Loaded> {
         val sessions = CirqaDatabase(context).use { db ->
-            UnifiedMeasurements(db.writableDatabase).refresh()
+            // Reading must not depend on writing: a long writer (rebuild/maintenance after an update) kept the list
+            // failing for ~20 min on the S10 (05.12.). WAL readers still see the last committed state.
+            refreshBestEffort { UnifiedMeasurements(db.writableDatabase).refresh() }
             readBandSessions(db.readableDatabase)
         }
         PositionTrackStore(context).use { store ->
@@ -582,6 +584,13 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     companion object {
         /** Exception type, its message's first line and the first app frame; enough to locate a failing read. */
+        /** Runs [refresh]; a busy/locked database is skipped (false) instead of failing the read. Other errors propagate. */
+        internal fun refreshBestEffort(isBusy: (Throwable) -> Boolean = ::isSqliteBusy, refresh: () -> Unit): Boolean =
+            try { refresh(); true } catch (e: Exception) { if (isBusy(e)) false else throw e }
+
+        private fun isSqliteBusy(e: Throwable): Boolean =
+            e is android.database.sqlite.SQLiteDatabaseLockedException || e is android.database.sqlite.SQLiteTableLockedException
+
         internal fun loadErrorSummary(e: Throwable): String {
             val root = generateSequence(e) { it.cause }.last()
             val frame = root.stackTrace.firstOrNull { it.className.startsWith("de.pulselibre") }
