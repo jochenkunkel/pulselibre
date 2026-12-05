@@ -1321,6 +1321,8 @@
     <string name="act_delete_multiple_activities">Die FIT-Quelle enthält mehrere Aktivitäten. Es wurde nichts gelöscht.</string>
     <string name="act_delete_source_record_missing">FIT-Quellenmetadaten fehlen. Es wurde nichts gelöscht.</string>
     <string name="act_delete_storage_error">Der Löschvorgang wurde nicht sauber abgeschlossen. Aktualisiere die Aktivitätenliste vor einem erneuten Versuch; Teile können bereits gelöscht sein.</string>
+    <string name="act_deleting">Aktivität wird gelöscht … Das kann dauern, während andere Daten geschrieben werden.</string>
+    <string name="act_deleted">Aktivität gelöscht.</string>
     <string name="act_delete_aggregate_blocked">Zusammenfassungen enthalten noch Werte dieser Aktivität. Sie konnte nicht sicher gelöscht werden; es wurden keine Daten geändert.</string>
     <string name="act_delete_track_failed">Die GPS-Spur konnte nicht gelöscht werden. Bitte versuche es erneut.</string>
     <string name="act_delete_message_track">Die GPS-Spur des Handys und dein gewählter Typ werden gelöscht. Das lässt sich nicht rückgängig machen.</string>

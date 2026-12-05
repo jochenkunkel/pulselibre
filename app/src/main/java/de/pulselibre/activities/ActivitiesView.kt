@@ -51,6 +51,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     /** #803/12: results of an older refresh, or one finished after the tab was left, are dropped (no late map). */
     private var generation = 0
 
+    /** Activities whose deletion is still running; deletion can wait minutes on a busy database (S10, 05.12.). */
+    private val deleting = mutableSetOf<String>()
+
     /** Reads in the background; the tab never blocks on the database. */
     fun refresh() {
         val gen = ++generation
@@ -170,7 +173,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 .apply { tag = "activity_save_${e.key}" })
             actions.addView(actionIcon(R.drawable.ic_pl_share, context.getString(R.string.act_share), palette.accent) { share(item, summary, durationS) }.apply { tag = "activity_share_${e.key}" })
             // Saved activities cannot be deleted until explicitly unsaved.
-            if (!saved) actions.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply { tag = "activity_delete_${e.key}" })
+            if (!saved) actions.addView(actionIcon(R.drawable.ic_pl_delete, context.getString(R.string.act_delete), palette.pulse) { confirmDelete(item) }.apply {
+                tag = "activity_delete_${e.key}"
+                if (e.key in deleting) { isEnabled = false; alpha = 0.35f }
+            })
             return LinearLayout(context).apply {
                 orientation = VERTICAL
                 addView(row, LayoutParams(-1, -2))
@@ -457,6 +463,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     /** Removes the activity FIT source, its measurements and phone track after source ownership is proven. */
     private fun confirmDelete(item: Loaded) {
         val e = item.entry
+        if (e.key in deleting) {
+            android.widget.Toast.makeText(context, R.string.act_deleting, android.widget.Toast.LENGTH_LONG).show(); return
+        }
         if (ActivitySavedStore.isSaved(context, e.key)) {
             android.widget.Toast.makeText(context, R.string.act_delete_saved, android.widget.Toast.LENGTH_LONG).show(); return
         }
@@ -470,7 +479,12 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                     .withZone(java.time.ZoneId.systemDefault()).format(Instant.ofEpochMilli(e.startMs))))
             .setMessage(if (e.band != null) R.string.act_delete_message_band else R.string.act_delete_message_track)
             .setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.act_delete) { _, _ -> deleteNow(item) }
+            .setPositiveButton(R.string.act_delete) { _, _ ->
+                deleting += e.key
+                findViewWithTag<View>("activity_delete_${e.key}")?.apply { isEnabled = false; alpha = 0.35f }
+                android.widget.Toast.makeText(context, R.string.act_deleting, android.widget.Toast.LENGTH_LONG).show()
+                deleteNow(item)
+            }
             .show()
     }
 
@@ -496,19 +510,19 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                     ActivityDataDeletion.Result.STORAGE_ERROR -> R.string.act_delete_storage_error
                     ActivityDataDeletion.Result.DELETED, ActivityDataDeletion.Result.ALREADY_DELETED -> R.string.act_delete_storage_error
                 }
-                main.post { android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show() }
+                main.post { deleting -= e.key; android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show(); refresh() }
                 return@Thread
             }
             try {
                 e.track?.let { t -> PositionTrackStore(context).use { it.deleteSession(t.id) } }
             } catch (_: Exception) {
-                main.post { android.widget.Toast.makeText(context, R.string.act_delete_track_failed, android.widget.Toast.LENGTH_LONG).show(); refresh() }
+                main.post { deleting -= e.key; android.widget.Toast.makeText(context, R.string.act_delete_track_failed, android.widget.Toast.LENGTH_LONG).show(); refresh() }
                 return@Thread
             }
             ActivityTypeStore.remove(context, e.key, *listOfNotNull(e.track?.let { "gps:${it.startMs}" }).toTypedArray())
             ActivityHiddenStore.hide(context, e.key)
             try { SportRecognizer.forget(context, e.key) } catch (_: Exception) {}
-            main.post { foldPrefs.edit().remove("entry_${e.key}").remove("activity_pace_${e.key}").remove("activity_elevation_${e.key}").apply(); maps.remove(e.key)?.release(); refresh() }
+            main.post { deleting -= e.key; android.widget.Toast.makeText(context, R.string.act_deleted, android.widget.Toast.LENGTH_SHORT).show(); foldPrefs.edit().remove("entry_${e.key}").remove("activity_pace_${e.key}").remove("activity_elevation_${e.key}").apply(); maps.remove(e.key)?.release(); refresh() }
         }.start()
     }
 

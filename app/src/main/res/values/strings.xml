@@ -1321,6 +1321,8 @@
     <string name="act_delete_multiple_activities">The FIT source contains more than one activity. Nothing was deleted.</string>
     <string name="act_delete_source_record_missing">FIT source metadata is missing. Nothing was deleted.</string>
     <string name="act_delete_storage_error">The deletion did not finish cleanly. Refresh the activity list before retrying; some parts may already have been removed.</string>
+    <string name="act_deleting">Deleting activity … This can take a moment while other data is being written.</string>
+    <string name="act_deleted">Activity deleted.</string>
     <string name="act_delete_aggregate_blocked">Summaries still contain values from this activity. It could not be safely deleted; no data was changed.</string>
     <string name="act_delete_track_failed">The GPS track could not be deleted. Please try again.</string>
     <string name="act_delete_message_track">The phone GPS track and your chosen type are deleted. This cannot be undone.</string>
