@@ -178,8 +178,8 @@ internal object ActivityDataDeletion {
         generations.forEach { ObservationRollups.rehashGeneration(db, it) }
         db.execSQL("DELETE FROM downloaded_file_references WHERE content_sha256=?", arrayOf(sha))
         db.execSQL("DELETE FROM downloaded_files WHERE content_sha256=?", arrayOf(sha))
-        // The caller holds a write transaction. Refresh takes a separate global lock and can deadlock
-        // against another writer; invalidate the derived projection and let the next reader rebuild it.
-        UnifiedMeasurements.clearDerived(db)
+        // The caller holds a write transaction. Only the historical projection depends on FIT sources; the next
+        // reader rebuilds it (refreshHistorical replaces both historical origins as a whole).
+        UnifiedMeasurements.invalidateHistorical(db)
     }
 }

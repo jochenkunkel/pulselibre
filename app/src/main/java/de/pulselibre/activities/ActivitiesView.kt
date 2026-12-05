@@ -517,7 +517,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             val result = if (e.band != null) try {
                 // Retrying is safe: a committed deletion answers ALREADY_DELETED on the next attempt.
                 de.pulselibre.CirqaSqliteBusyRetry.runPatiently {
-                    CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
+                    de.pulselibre.UnifiedMeasurements.exclusiveOfRefresh {
+                        CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
+                    }
                 }
             } catch (ex: Exception) { failure = ex; ActivityDataDeletion.Result.STORAGE_ERROR }
             else ActivityDataDeletion.Result.DELETED
