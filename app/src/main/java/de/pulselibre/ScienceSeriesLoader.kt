@@ -55,6 +55,39 @@ object ScienceSeriesLoader {
     val STRESS_LIVE = ScienceSeriesSpec("stress_live", MeasurementOrigin.LIVE, "stress", "device_scale", SeriesOrigin.LIVE,
         SeriesTimeBasis.PHONE_RECEPTION, "value >= 0 AND value <= 100", SeriesQuality.VALID)
 
+    /** One chart bucket while raw values and compacted rollups are combined. */
+    internal class Acc(var count: Long = 0, var sum: Double = 0.0, var min: Double = Double.POSITIVE_INFINITY,
+                       var max: Double = Double.NEGATIVE_INFINITY) {
+        fun add(count: Long, sum: Double, min: Double, max: Double) {
+            this.count += count; this.sum += sum; this.min = minOf(this.min, min); this.max = maxOf(this.max, max)
+        }
+    }
+
+    /**
+     * #859: after raw thinning, older periods exist only as rollups. Gauge rollups of [spec]'s metric and unit are
+     * added at their bucket midpoint with their true count, sum, min and max, so the analysis shows the compacted
+     * period instead of a gap and weights it correctly against raw values in the same bucket.
+     */
+    internal fun addCompacted(buckets: MutableMap<Long, Acc>, rows: List<ObservationRollups.Rollup>, spec: ScienceSeriesSpec,
+                              startMs: Long, endMs: Long, bucketMs: Long) {
+        for (r in rows) {
+            if (r.metric != spec.metric || r.unit != spec.unit || r.count <= 0) continue
+            if (!r.sum.isFinite() || !r.min.isFinite() || !r.max.isFinite()) continue
+            val mid = (r.startMs + r.endMs) / 2
+            if (mid < startMs || mid > endMs) continue
+            buckets.getOrPut((mid - startMs) / bucketMs) { Acc() }.add(r.count, r.sum, r.min, r.max)
+        }
+    }
+
+    private fun compactedRows(db: SQLiteDatabase, spec: ScienceSeriesSpec, startMs: Long, endMs: Long): List<ObservationRollups.Rollup> =
+        when (spec.origin) {
+            MeasurementOrigin.BAND -> ObservationRollups.forDisplay(db, startMs, endMs)
+                .filter { ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
+            MeasurementOrigin.LIVE -> LiveRollups.forDisplay(db, startMs, endMs)
+                .filter { LiveRollups.KINDS[it.metric] == LiveRollups.Kind.GAUGE }
+            MeasurementOrigin.IMPORT -> emptyList()
+        }
+
     /** Loads [spec] for [startMs, endMs]; an unreadable table yields the exception to the caller (shown as an error state). */
     fun load(db: SQLiteDatabase, spec: ScienceSeriesSpec, startMs: Long, endMs: Long): SeriesData {
         val span = (endMs - startMs).coerceAtLeast(1L)
@@ -62,14 +95,17 @@ object ScienceSeriesLoader {
         val points = ArrayList<SeriesPoint>()
         val args = arrayOf(spec.origin.code, spec.metric, spec.unit, startMs.toString(), endMs.toString())
         val where = "origin = ? AND metric = ? AND unit = ? AND measured_at_ms >= ? AND measured_at_ms <= ?"
+        val buckets = java.util.TreeMap<Long, Acc>()
         db.rawQuery(
-            """SELECT (measured_at_ms - $startMs) / $bucketMs AS b, COUNT(*), MIN(value), MAX(value), AVG(value)
+            """SELECT (measured_at_ms - $startMs) / $bucketMs AS b, COUNT(*), MIN(value), MAX(value), SUM(value)
                FROM unified_measurements WHERE $where AND (${spec.validSql}) GROUP BY b ORDER BY b""", args
         ).use { c ->
-            while (c.moveToNext()) {
-                val t = startMs + c.getLong(0) * bucketMs + bucketMs / 2
-                points += SeriesPoint(t, c.getDouble(4), spec.validQuality, null, c.getInt(1), c.getDouble(2), c.getDouble(3))
-            }
+            while (c.moveToNext()) buckets.getOrPut(c.getLong(0)) { Acc() }.add(c.getLong(1), c.getDouble(4), c.getDouble(2), c.getDouble(3))
+        }
+        addCompacted(buckets, compactedRows(db, spec, startMs, endMs), spec, startMs, endMs, bucketMs)
+        for ((b, a) in buckets) {
+            val t = startMs + b * bucketMs + bucketMs / 2
+            points += SeriesPoint(t, a.sum / a.count, spec.validQuality, null, a.count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), a.min, a.max)
         }
         // Everything that is neither a measurement nor a documented status code is an invalid reading (e.g. heart rate 0).
         val statusCase = spec.statusSql?.let { "CASE WHEN $it THEN 1 ELSE 0 END" } ?: "0"
