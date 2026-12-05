@@ -41,4 +41,22 @@ class ObservationRollupsJobTest {
         assertTrue(ObservationRollups.verify(db, zone).isEmpty())
         assertEquals(0L, db.count("SELECT COUNT(*) FROM observation_rollups WHERE metric = 'sleep_level'"))
     }
+
+    /** #859: after a time-zone change (travel), recomputed buckets must never overlap the stored ones and count no value twice. */
+    @Test fun zoneChangeNeverStoresOverlappingBuckets() {
+        val db = db()
+        for (i in 0 until 120) db.add(ms(20, 8) + i * 60_000L, 60.0 + i % 30, ms(20, 12))
+        val now = ms(22, 12)
+        assertEquals(1, ObservationRollups.update(db, zone, now))
+        db.add(ms(20, 15), 150.0, now + 1_000) // late import, then the device is in India (+05:30)
+        ObservationRollups.update(db, ZoneId.of("Asia/Kolkata"), now + 2_000)
+        for (tier in ObservationRollups.TIERS_HOURS) {
+            assertEquals("overlapping $tier h buckets", 0L, db.count("""SELECT COUNT(*) FROM observation_rollups a JOIN observation_rollups b
+                ON a.device_id=b.device_id AND a.metric=b.metric AND a.unit=b.unit AND a.tier_hours=b.tier_hours
+                AND a.rowid<b.rowid AND a.bucket_start_ms<b.bucket_end_ms AND b.bucket_start_ms<a.bucket_end_ms
+                WHERE a.tier_hours=$tier"""))
+            assertTrue("$tier h counts a value twice",
+                db.count("SELECT COALESCE(SUM(value_count),0) FROM observation_rollups WHERE tier_hours=$tier") <= 121L)
+        }
+    }
 }
