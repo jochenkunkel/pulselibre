@@ -190,6 +190,8 @@
     <string name="sync_sum_flush_unanswered">Le bracelet n’a pas confirmé la demande de clôturer ses données du jour ; des valeurs depuis le dernier téléchargement peuvent manquer.</string>
     <string name="sync_sum_details">Détails techniques (toucher pour déplier) :</string>
     <string name="daily_fresh_none">Aucun historique journalier du bracelet enregistré (stress, SpO₂, respiration).</string>
+    <string name="daily_fresh_checking">Vérification de l’historique journalier …</string>
+    <string name="daily_fresh_unreadable">L’historique journalier n’a pas pu être lu pour le moment. Vos données ne sont pas supprimées ; nouvelle vérification plus tard.</string>
     <string name="daily_fresh_latest">Dernières valeurs journalières du bracelet : %1$s (il y a %2$d h)</string>
     <string name="daily_fresh_gap">Lacune possible : connectez le bracelet et téléchargez l’historique ; une autre application de synchronisation a peut-être récupéré les fichiers.</string>
     <string name="main_hist_heading">Données historiques de l’appareil</string>

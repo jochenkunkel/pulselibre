@@ -24,14 +24,14 @@ internal class DailyHistoryFreshnessViewController(
     private val strings: () -> Strings = { Strings.of(context) },
 ) {
     val view: TextView = MainScreenViewFactory(context, palette, dp)
-        .text(context.getString(de.pulselibre.R.string.daily_fresh_none), 13f, mutedColor)
+        .text(context.getString(de.pulselibre.R.string.daily_fresh_checking), 13f, mutedColor)
         .apply {
             setPadding(0, dp(8), 0, dp(8)) // The group tile provides the side padding.
         }
 
     fun refresh() {
         executeInBackground {
-            val latest = loadLatest()
+            val latest = runCatching { loadLatest() }
             dispatchToMain {
                 if (!isDestroyed()) {
                     view.text = DailyHistoryFreshness.text(
