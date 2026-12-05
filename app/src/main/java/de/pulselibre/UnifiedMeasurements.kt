@@ -120,6 +120,23 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
          */
         // No REFRESH_LOCK here: the caller holds a write transaction, and taking the lock inside it could wait on a
         // refresh that itself waits for that transaction. SQLite serializes the two writers anyway.
+        /**
+         * Runs [block] while no refresh of this process runs. Take it BEFORE opening a write transaction (the order
+         * refresh uses), never inside one. An activity deletion competing with a minutes-long rebuild on another
+         * connection gave up with SQLITE_BUSY on the S10 (05.12.); serialized, it simply waits.
+         */
+        fun <T> exclusiveOfRefresh(block: () -> T): T = synchronized(REFRESH_LOCK) { block() }
+
+        /**
+         * After source rows of FIT origin were removed: let the next refresh rebuild only the historical origins.
+         * Live rows and their cursor stay; they do not depend on FIT sources (clearing them re-parsed every event).
+         */
+        fun invalidateHistorical(db: SQLiteDatabase) {
+            val exists = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_state'", null)
+                .use { it.moveToFirst() }
+            if (exists) db.execSQL("DELETE FROM unified_state WHERE key = 'historical_signature'")
+        }
+
         fun clearDerived(db: SQLiteDatabase, schema: String = "main") {
             val exists = { name: String -> db.rawQuery("SELECT 1 FROM $schema.sqlite_master WHERE type = 'table' AND name = ?",
                 arrayOf(name)).use { it.moveToFirst() } }
