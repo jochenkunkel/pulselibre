@@ -21,7 +21,7 @@ class CirqaHistoryReader(private val context: Context) {
             helper.ensureHistoricalStoreCopied()
             val db = helper.writableDatabase
             val unified = UnifiedMeasurements(db)
-            unified.refresh()
+            unified.refreshForRead()
 
             var fitFailed = false
             val fit = try { FitHistoryReader(context).summary(unified, start, windowEnd) }

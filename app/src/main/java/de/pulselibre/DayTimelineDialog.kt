@@ -71,7 +71,7 @@ internal fun showDayTimeline(activity: MainActivity, worker: Executor) {
                 val (sleep, activities) = try {
                     CirqaDatabase(activity.applicationContext).use { db ->
                         val unified = UnifiedMeasurements(db.writableDatabase)
-                        unified.refresh()
+                        unified.refreshForRead()
                         val night = SleepStages.of(unified.points(MeasurementOrigin.BAND, SleepStages.METRIC, startMs - SleepStages.WINDOW_MS, endMs + 1))
                         SleepStages.segments(night.events).filter { it.endMs > startMs && it.startMs < endMs } to
                             de.pulselibre.activities.ActivitiesView.readBandSessions(db.readableDatabase).filter { it.endMs > startMs && it.startMs < endMs }

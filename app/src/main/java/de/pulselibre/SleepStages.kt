@@ -104,7 +104,7 @@ internal object SleepStages {
         val night = CirqaDatabase(context).use { db ->
             db.ensureHistoricalStoreCopied()
             val unified = UnifiedMeasurements(db.writableDatabase)
-            unified.refresh()
+            unified.refreshForRead()
             of(unified.points(MeasurementOrigin.BAND, METRIC, now - WINDOW_MS, now + 1))
         }
         cached = now to night

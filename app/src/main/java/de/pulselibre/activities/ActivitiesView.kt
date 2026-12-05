@@ -585,11 +585,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     companion object {
         /** Exception type, its message's first line and the first app frame; enough to locate a failing read. */
         /** Runs [refresh]; a busy/locked database is skipped (false) instead of failing the read. Other errors propagate. */
-        internal fun refreshBestEffort(isBusy: (Throwable) -> Boolean = ::isSqliteBusy, refresh: () -> Unit): Boolean =
-            try { refresh(); true } catch (e: Exception) { if (isBusy(e)) false else throw e }
-
-        private fun isSqliteBusy(e: Throwable): Boolean =
-            e is android.database.sqlite.SQLiteDatabaseLockedException || e is android.database.sqlite.SQLiteTableLockedException
+        internal fun refreshBestEffort(isBusy: (Throwable) -> Boolean = de.pulselibre.UnifiedMeasurements::isSqliteBusy,
+                                       refresh: () -> Unit): Boolean = de.pulselibre.UnifiedMeasurements.bestEffort(isBusy, refresh)
 
         internal fun loadErrorSummary(e: Throwable): String {
             val root = generateSequence(e) { it.cause }.last()

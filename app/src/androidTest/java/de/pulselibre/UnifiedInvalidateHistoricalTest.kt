@@ -37,4 +37,23 @@ class UnifiedInvalidateHistoricalTest {
         release.countDown(); a.join(5000); b.join(5000)
         assertEquals(listOf("a", "b"), order)
     }
+
+    /** S10 05./06.12.: readers must not fail while another connection holds the write lock. */
+    @Test fun readerSkipsRefreshWhileAnotherConnectionWritesAndStillReads() {
+        val file = java.io.File.createTempFile("unified-busy", ".db")
+        try {
+            val writer = SQLiteDatabase.openOrCreateDatabase(file, null)
+            writer.enableWriteAheadLogging()
+            writer.execSQL("CREATE TABLE t(x INTEGER)"); writer.execSQL("INSERT INTO t VALUES(1)")
+            val reader = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+            writer.beginTransactionNonExclusive(); writer.execSQL("INSERT INTO t VALUES(2)")
+            try {
+                val refreshed = UnifiedMeasurements.bestEffort { reader.execSQL("INSERT INTO t VALUES(3)") }
+                assertEquals(false, refreshed)
+                assertEquals(1L, reader.rawQuery("SELECT COUNT(*) FROM t", null).use { it.moveToFirst(); it.getLong(0) })
+            } finally { writer.endTransaction(); reader.close(); writer.close() }
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                UnifiedMeasurements.bestEffort { throw IllegalStateException("corrupt") } }
+        } finally { file.delete(); java.io.File(file.path + "-wal").delete(); java.io.File(file.path + "-shm").delete() }
+    }
 }
