@@ -123,7 +123,14 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
                             val rows = fitRead.getOrPut(metric) {
                                 ScienceFitSeriesAdapter.readVerifiedObservations(observations, metric, start, end + 1)
                             }
-                            ScienceFitSeriesAdapter.verifiedSeries(metric, rows, start, end + 1, kind)
+                            val series = ScienceFitSeriesAdapter.verifiedSeries(metric, rows, start, end + 1, kind)
+                            if (kind == BandRecordKind.MONITORING) {
+                                // #998: compacted all-day periods, without buckets that contain activity values.
+                                val activityTimes = rows.filter { o -> o.provenance?.let { BandRecordKind.of(it.globalMessageNumber) } == BandRecordKind.ACTIVITY }
+                                    .map { it.measuredAt.toEpochMilli() }
+                                ScienceFitSeriesAdapter.withCompacted(series, metric,
+                                    ObservationRollups.forDisplay(db.readableDatabase, start, end + 1), activityTimes)
+                            } else series
                         } else {
                             ScienceSeriesLoader.load(db.readableDatabase, spec, start, end)
                         }

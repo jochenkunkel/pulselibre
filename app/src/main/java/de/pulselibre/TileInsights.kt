@@ -103,11 +103,12 @@ internal class TileInsightReader(private val context: Context) {
             for ((from, to) in TileInsightCalc.pastWindows(now, zone)) {
                 val values = ArrayList<Double>()
                 val sql = if (cumulative) {
-                    // counter value at this time of day = last reading of that day up to the window end
-                    val dayStart = from.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
+                    // Counter value at this time of day = last reading inside the same ±30 min window. Reading back to
+                    // midnight compared today's evening total with a morning value of a day the band was barely connected
+                    // (S10 06.12.: "Ø 7 Tage jetzt: 159 ▲ +3.564" at 4109 kcal); such a day is now skipped instead.
                     """SELECT payload_json FROM events WHERE kind = 'reading' AND service = ? AND dashboard_time >= ? AND dashboard_time <= ?
                        AND payload_json LIKE ? ORDER BY dashboard_time DESC LIMIT 1""" to arrayOf(metric.service.toString(),
-                        CirqaDatabase.timeKey(dayStart), CirqaDatabase.timeKey(to), "%\"${metric.key}\"%")
+                        CirqaDatabase.timeKey(from), CirqaDatabase.timeKey(to), "%\"${metric.key}\"%")
                 } else {
                     """SELECT payload_json FROM events WHERE kind = 'reading' AND service = ? AND dashboard_time >= ? AND dashboard_time <= ?
                        AND payload_json LIKE ?""" to arrayOf(metric.service.toString(), CirqaDatabase.timeKey(from),
