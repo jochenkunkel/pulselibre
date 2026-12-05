@@ -513,12 +513,13 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     private fun deleteNow(item: Loaded) {
         val e = item.entry
         Thread {
+            var failure: Exception? = null
             val result = if (e.band != null) try {
                 // Retrying is safe: a committed deletion answers ALREADY_DELETED on the next attempt.
                 de.pulselibre.CirqaSqliteBusyRetry.runPatiently {
                     CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
                 }
-            } catch (_: Exception) { ActivityDataDeletion.Result.STORAGE_ERROR }
+            } catch (ex: Exception) { failure = ex; ActivityDataDeletion.Result.STORAGE_ERROR }
             else ActivityDataDeletion.Result.DELETED
             if (result != ActivityDataDeletion.Result.DELETED && result != ActivityDataDeletion.Result.ALREADY_DELETED) {
                 val message = when (result) {
@@ -535,7 +536,16 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                     ActivityDataDeletion.Result.STORAGE_ERROR -> R.string.act_delete_storage_error
                     ActivityDataDeletion.Result.DELETED, ActivityDataDeletion.Result.ALREADY_DELETED -> R.string.act_delete_storage_error
                 }
-                main.post { deleting -= e.key; android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show(); refresh() }
+                // A dialog stays readable (a toast cut the cause off on the S10) and names the exception, never values.
+                val detail = failure?.let { loadErrorSummary(it) }
+                main.post {
+                    deleting -= e.key
+                    AlertDialog.Builder(context)
+                        .setMessage(context.getString(message) + (detail?.let { "\n\n$it" } ?: ""))
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                    refresh()
+                }
                 return@Thread
             }
             try {
