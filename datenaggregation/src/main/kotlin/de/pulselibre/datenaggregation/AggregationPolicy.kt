@@ -18,6 +18,18 @@ enum class Resolution(val minutes: Int) {
  * only chooses which enabled, longer-lived tier can replace the child.
  */
 object RetentionPolicy {
+    /**
+     * Start of the local calendar day [days] days before [now]'s local day: the raw-retention boundary.
+     * Calendar days, not 24-hour multiples, so a DST change never shifts the boundary by an hour (#859).
+     */
+    fun calendarCutoff(now: java.time.Instant, days: Int, zone: java.time.ZoneId): java.time.Instant {
+        require(days >= 0)
+        return now.atZone(zone).toLocalDate().minusDays(days.toLong()).atStartOfDay(zone).toInstant()
+    }
+
+    fun calendarCutoffMs(nowMs: Long, days: Int, zone: java.time.ZoneId): Long =
+        calendarCutoff(java.time.Instant.ofEpochMilli(nowMs), days, zone).toEpochMilli()
+
     /** Candidate replacement tiers, ordered from finest to coarsest. */
     fun replacementTiers(child: Resolution): List<Resolution> = when (child) {
         Resolution.FIVE_MINUTES -> listOf(Resolution.FIFTEEN_MINUTES, Resolution.HOUR,

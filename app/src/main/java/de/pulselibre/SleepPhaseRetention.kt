@@ -1,7 +1,6 @@
 package de.pulselibre
 
 import android.database.sqlite.SQLiteDatabase
-import java.time.Instant
 import java.time.ZoneId
 
 /** Retention for the timestamped FIT stage changes used by the sleep chart. */
@@ -24,8 +23,7 @@ internal object SleepPhaseRetention {
         require(days >= 0)
         ensureSchema(db)
         if (days == 0) return 0
-        val target = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-            .minusDays(days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+        val target = de.pulselibre.datenaggregation.RetentionPolicy.calendarCutoffMs(nowMs, days, zone)
         val before = cutoff(db)
         val effective = maxOf(target, before)
         if (effective <= 0L) return 0

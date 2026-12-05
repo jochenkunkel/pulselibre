@@ -43,6 +43,21 @@ class AggregationEngineTest {
         }
         assertTrue(policy.activeAt(Resolution.DAY, Duration.ofDays(100 * 365L)))
     }
+    /** #859: the raw boundary is a local midnight, also when the span contains a DST change (23/25-hour days). */
+    @Test fun calendarCutoffIsLocalMidnightAcrossDst() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        // 01.04.2026 10:00 local; 4 days back (28.03.) crosses the spring change on 29.03.
+        assertEquals(Instant.parse("2026-03-27T23:00:00Z"),
+            RetentionPolicy.calendarCutoff(Instant.parse("2026-04-01T08:00:00Z"), 4, berlin))
+        // 27.10.2026 local; 4 days back (23.10.) crosses the autumn change on 25.10.
+        assertEquals(Instant.parse("2026-10-22T22:00:00Z"),
+            RetentionPolicy.calendarCutoff(Instant.parse("2026-10-27T09:00:00Z"), 4, berlin))
+        // Just after local midnight belongs to the new day; 0 days is today's midnight.
+        assertEquals(Instant.parse("2026-12-04T23:00:00Z"),
+            RetentionPolicy.calendarCutoff(Instant.parse("2026-12-04T23:00:01Z"), 0, berlin))
+        assertEquals(1_000L * 86_400L * 2, RetentionPolicy.calendarCutoffMs(1_000L * 86_400L * 5 + 5, 3, ZoneId.of("UTC")))
+        assertThrows(IllegalArgumentException::class.java) { RetentionPolicy.calendarCutoff(Instant.EPOCH, -1, berlin) }
+    }
     @Test fun unlimitedRawRetentionIsDifferentFromDisabledAggregateTiers() {
         val policy = AggregationPolicy(rawRetention = null)
         assertTrue(policy.retainsRaw(Duration.ofDays(9000)))
@@ -160,7 +175,7 @@ class AggregationEngineTest {
         val zone = ZoneId.of("Europe/Berlin")
         val b = AggregationEngine.bounds(Instant.parse("2026-03-28T23:30:00Z"),
             Resolution.THREE_HOURS, zone)
-        assertEquals(Instant.parse("2026-03-28T23:00:00Z"), b.first)
+        assertEquals(Instant.parse("2026-03-27T23:00:00Z"), b.first)
         assertEquals(Instant.parse("2026-03-29T01:00:00Z"), b.second)
     }
 
