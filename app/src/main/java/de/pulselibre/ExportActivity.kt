@@ -234,16 +234,16 @@ class ExportActivity : AppCompatActivity() {
             feedback.text = getString(R.string.ex_csv_running)
             executor.execute {
                 try {
-                    val records = readUnifiedExport(window)
                     val stream = contentResolver.openOutputStream(uri)
                         ?: throw IllegalStateException("Datei kann nicht geöffnet werden")
-                    stream.use { writeRawExport(it, records, window) }
+                    val written = stream.use { writeUnifiedExport(it, window) }
                     runOnUiThread {
                         val unreadable = unreadableRows.get()
-                        feedback.text = getString(R.string.ex_csv_done, records.size) +
+                        feedback.text = getString(R.string.ex_csv_done, written) +
                             (if (unreadable > 0) getString(R.string.ex_csv_unreadable, unreadable) else "")
                     }
-                } catch (error: Exception) {
+                } catch (error: Throwable) {
+                    // Includes OutOfMemoryError: report instead of killing the app with a half-written file.
                     runOnUiThread {
                         feedback.text = getString(R.string.ex_csv_failed)
                     }
@@ -1006,49 +1006,39 @@ class ExportActivity : AppCompatActivity() {
     }
 
     /**
-     * CIRQA realtime readings are persisted in CirqaDatabase, not LocalReadingStore.
-     * Export each observed numeric field as a separate CSV row. The device does not
-     * provide a measurement timestamp here: use received_at_utc for both time columns.
-     * No invented device identifier, history or sensor values.
+     * Legacy rows, unified live/imported/band values and compacted means (marked in sample_id, never mistaken for
+     * single values), streamed in 6-hour slices of raw values; see [writeChunkedExport]. No invented device identifier,
+     * history or sensor values.
      */
-    private fun readUnifiedExport(window: ExportWindow): List<RawExportRecord> {
+    private fun writeUnifiedExport(output: java.io.OutputStream, window: ExportWindow): Int {
         unreadableRows.set(0)
-        val (legacy, unified, unreadable) = CirqaDatabase(this).use { db ->
+        return CirqaDatabase(this).use { db ->
             db.ensureHistoricalStoreCopied()
             db.importLegacyReadings()
-            val legacyRows = db.legacyLines().mapNotNull { line ->
+            val legacy = db.legacyLines().mapNotNull { line ->
                 try {
                     val item = JSONObject(line)
                     val time = item.getLong("measured_at_ms")
-                    if (time < window.startInclusiveEpochMillis ||
-                        time >= window.endExclusiveEpochMillis) null
+                    if (time < window.startInclusiveEpochMillis || time >= window.endExclusiveEpochMillis) null
                     else RawExportRecord(
-                        deviceId = item.getString("device_id"),
-                        metric = item.getString("metric"),
-                        measuredAtEpochMillis = time,
-                        value = item.getDouble("value"),
-                        unit = item.getString("unit"),
+                        deviceId = item.getString("device_id"), metric = item.getString("metric"),
+                        measuredAtEpochMillis = time, value = item.getDouble("value"), unit = item.getString("unit"),
                         sampleId = item.optString("sample_id").ifEmpty { null },
-                        receivedAtEpochMillis = if (item.isNull("received_at_ms")) null
-                            else item.getLong("received_at_ms")
-                    )
+                        receivedAtEpochMillis = if (item.isNull("received_at_ms")) null else item.getLong("received_at_ms"))
                 } catch (_: Exception) { unreadableRows.incrementAndGet(); null }
             }
-            // Live, imported and band values all come from the one unified table (#514).
             val table = UnifiedMeasurements(db.writableDatabase)
             table.refresh()
-            // #810 step 5: compacted periods are exported as means, marked in sample_id (never mistaken for single values)
             val compacted = ObservationRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
-                .map { r -> rollupExportRecord(r, "rollup", ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) }
-            val compactedLive = LiveRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
+                .map { r -> rollupExportRecord(r, "rollup", ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) } +
+                LiveRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
                 .map { r -> rollupExportRecord(r, "live-rollup", LiveRollups.KINDS[r.metric] == LiveRollups.Kind.COUNTER) }
-            Triple(legacyRows, table.records(window.startInclusiveEpochMillis, window.endExclusiveEpochMillis) + compacted + compactedLive,
-                table.unreadableLiveEvents())
-        }
-        unreadableRows.addAndGet(unreadable.toInt())
-        return (legacy + unified).distinctBy {
-            listOf(it.deviceId, it.metric, it.measuredAtEpochMillis.toString(), it.sampleId.orEmpty())
-                .joinToString("\u0000")
+            unreadableRows.addAndGet(table.unreadableLiveEvents().toInt())
+            fun inChunk(c: ExportWindow) = { r: RawExportRecord ->
+                r.measuredAtEpochMillis >= c.startInclusiveEpochMillis && r.measuredAtEpochMillis < c.endExclusiveEpochMillis }
+            writeChunkedExport(output, window, 6L * 3_600_000L) { c ->
+                legacy.filter(inChunk(c)) + table.records(c.startInclusiveEpochMillis, c.endExclusiveEpochMillis) + compacted.filter(inChunk(c))
+            }
         }
     }
 
