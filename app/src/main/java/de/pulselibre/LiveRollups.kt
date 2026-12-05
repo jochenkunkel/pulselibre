@@ -268,8 +268,7 @@ object LiveRollups {
         var removed = 0
         val previous = liveCutoff(db)
         if (retention.rawDays == 0) return LiveRetentionReport(0, 0, null)
-        val proposedCutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-            .minusDays(retention.rawDays.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+        val proposedCutoff = de.pulselibre.datenaggregation.RetentionPolicy.calendarCutoffMs(nowMs, retention.rawDays, zone)
         if (proposedCutoff <= previous) return LiveRetentionReport(0, 0, null)
         val protectedWindows = protectedIntervals.count { (start, end) -> start < proposedCutoff && end > previous }
         val cutoff = LiveRetentionProtection.safeCutoff(previous, proposedCutoff, zone, protectedIntervals)

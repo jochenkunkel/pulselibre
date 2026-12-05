@@ -199,7 +199,7 @@ internal object FitSelectiveRetention {
     fun compactDay(db: SQLiteDatabase, series: Series, start: Long, end: Long, now: Long, zone: ZoneId,
                    settings: AggregationPreferences.Settings, authorized: Boolean): Outcome {
         if (!authorized || settings.rawDays == 0 || series.metric !in METRICS) return Outcome(0,"protected or unauthorized")
-        val cutoff = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(settings.rawDays.toLong()).atStartOfDay(zone).toInstant()
+        val cutoff = de.pulselibre.datenaggregation.RetentionPolicy.calendarCutoff(Instant.ofEpochMilli(now), settings.rawDays, zone)
         db.beginTransaction()
         try {
             ObservationRollups.ensureSchema(db)

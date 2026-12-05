@@ -82,9 +82,7 @@ object AggregationMaintenance {
         // Retention is measured in local calendar days. Subtracting fixed
         // 24-hour durations moves the boundary by one hour across DST and
         // can incorrectly include a day that is not yet due for retention.
-        val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
-            .toLocalDate().minusDays(rawDays.toLong())
-            .atStartOfDay(zone).toInstant().toEpochMilli()
+        val cutoff = de.pulselibre.datenaggregation.RetentionPolicy.calendarCutoffMs(nowMs, rawDays, zone)
         val currentCutoff = ObservationRollups.rawCutoff(db)
         if (cutoff <= currentCutoff) {
             return RawRetentionPreflight(cutoff, 0L, 0L)
@@ -267,8 +265,7 @@ object AggregationMaintenance {
         // whole-day proof checks that every remaining enabled tier is represented.
         FineObservationRollups.pruneExpired(db, nowMs, settings.tiers)
         if (settings.rawDays == 0) return SelectiveRetentionReport(0, 0, 0, emptyMap())
-        val cutoff = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-            .minusDays(settings.rawDays.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+        val cutoff = de.pulselibre.datenaggregation.RetentionPolicy.calendarCutoffMs(nowMs, settings.rawDays, zone)
         val metricSql = FitSelectiveRetention.METRICS.joinToString(",") { "'${it.replace("'", "''")}'" }
         val series = db.rawQuery("SELECT DISTINCT device_id,metric,unit FROM observations WHERE metric IN ($metricSql) ORDER BY device_id,metric,unit", null).use { c ->
             buildList { while (c.moveToNext()) add(FitSelectiveRetention.Series(c.getString(0),c.getString(1),c.getString(2))) }
