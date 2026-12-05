@@ -59,7 +59,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     fun refresh() {
         val gen = ++generation
         Thread {
-            val loaded = try { Result.success(load()) } catch (e: Exception) { Result.failure(e) }
+            // Like the history reader: wait out a busy database (restore rebuild, maintenance, another deletion).
+            val loaded = try { Result.success(de.pulselibre.CirqaSqliteBusyRetry.runPatiently { load() }) }
+                catch (e: Exception) { Result.failure(e) }
             main.post {
                 if (gen != generation || !isShown) return@post
                 loaded.fold({ render(it) }, { renderLoadError(it) })
@@ -512,7 +514,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val e = item.entry
         Thread {
             val result = if (e.band != null) try {
-                CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
+                // Retrying is safe: a committed deletion answers ALREADY_DELETED on the next attempt.
+                de.pulselibre.CirqaSqliteBusyRetry.runPatiently {
+                    CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
+                }
             } catch (_: Exception) { ActivityDataDeletion.Result.STORAGE_ERROR }
             else ActivityDataDeletion.Result.DELETED
             if (result != ActivityDataDeletion.Result.DELETED && result != ActivityDataDeletion.Result.ALREADY_DELETED) {
