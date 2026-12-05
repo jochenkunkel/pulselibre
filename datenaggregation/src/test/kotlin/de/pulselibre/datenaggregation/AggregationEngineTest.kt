@@ -30,6 +30,19 @@ class AggregationEngineTest {
         assertTrue(disabled.activeAt(Resolution.HOUR, Duration.ZERO))
     }
 
+    /** #859 age limits are total age since measurement: kept just before the limit, gone at the limit. */
+    @Test fun defaultAgeLimitsForEveryTier() {
+        val policy = AggregationPolicy()
+        val tick = Duration.ofMillis(1)
+        assertTrue(policy.retainsRaw(Duration.ofDays(3).minus(tick)))
+        assertFalse(policy.retainsRaw(Duration.ofDays(3)))
+        for ((tier, days) in listOf(Resolution.FIVE_MINUTES to 10L, Resolution.FIFTEEN_MINUTES to 15L,
+                Resolution.HOUR to 30L, Resolution.THREE_HOURS to 365L)) {
+            assertTrue("$tier", policy.activeAt(tier, Duration.ofDays(days).minus(tick)))
+            assertFalse("$tier", policy.activeAt(tier, Duration.ofDays(days)))
+        }
+        assertTrue(policy.activeAt(Resolution.DAY, Duration.ofDays(100 * 365L)))
+    }
     @Test fun unlimitedRawRetentionIsDifferentFromDisabledAggregateTiers() {
         val policy = AggregationPolicy(rawRetention = null)
         assertTrue(policy.retainsRaw(Duration.ofDays(9000)))
