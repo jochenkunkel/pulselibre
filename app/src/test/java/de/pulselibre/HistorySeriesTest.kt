@@ -107,4 +107,24 @@ class HistorySeriesTest {
         assertEquals(aggregateHistoryDensity(points, start, end, resolution, axis, 10),
             aggregateHistoryDensityFromCounts(compact.valuesBySlot, start, end, resolution, axis, 10))
     }
+
+    @Test fun compactedBucketKeepsRangeAndWeight() {
+        val rows = HistoryChartAggregation.rollupRows("bpm", 0, count = 300, sum = 300 * 70.0, min = 52.0, max = 131.0)
+        val raw = listOf(HistoryChartAggregation.CountRow("bpm", 0, 100, 1))
+        val bucket = HistoryChartAggregation.build(rows + raw, end.minusSeconds(3600), end, HistoryResolution.ONE_HOUR)
+            .getValue("heart_rate").buckets.single()
+        assertEquals(52, bucket.minimum)
+        assertEquals(131, bucket.maximum)
+        assertEquals(301, bucket.count)
+        assertEquals((300 * 70.0 + 100) / 301, bucket.mean, 0.5)
+    }
+
+    @Test fun compactedBucketEdgeCases() {
+        assertEquals(listOf(HistoryChartAggregation.CountRow("bpm", 2, 64, 1)),
+            HistoryChartAggregation.rollupRows("bpm", 2, 1, 64.4, 64.4, 64.4))
+        val two = HistoryChartAggregation.rollupRows("bpm", 0, 2, 130.0, 60.0, 70.0)
+        assertEquals(listOf(60, 70), two.map { it.value })
+        assertTrue(HistoryChartAggregation.rollupRows("bpm", 0, 0, 0.0, 0.0, 0.0).isEmpty())
+        assertTrue(HistoryChartAggregation.rollupRows("bpm", 0, 3, Double.NaN, 1.0, 2.0).isEmpty())
+    }
 }

@@ -37,14 +37,14 @@ class CirqaHistoryReader(private val context: Context) {
             ObservationRollups.forDisplay(db, startMs, endMs)
                 .filter { it.metric in metrics && ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
                 .forEach { row ->
-                    compactedRows += HistoryChartAggregation.CountRow(row.metric, slot((row.startMs + row.endMs) / 2),
-                        kotlin.math.round(row.mean).toInt(), 1)
+                    compactedRows += HistoryChartAggregation.rollupRows(row.metric, slot((row.startMs + row.endMs) / 2),
+                        row.count, row.sum, row.min, row.max)
                 }
             LiveRollups.forDisplay(db, startMs, endMs)
                 .filter { it.metric in metrics && LiveRollups.KINDS[it.metric] == LiveRollups.Kind.GAUGE }
                 .forEach { row ->
-                    compactedRows += HistoryChartAggregation.CountRow(row.metric, slot((row.startMs + row.endMs) / 2),
-                        kotlin.math.round(row.mean).toInt(), 1)
+                    compactedRows += HistoryChartAggregation.rollupRows(row.metric, slot((row.startMs + row.endMs) / 2),
+                        row.count, row.sum, row.min, row.max)
                 }
             val chartSeries = unified.historyChartSeries(startMs, endMs, resolution, compactedRows, specs)
             val offset = java.time.ZoneId.systemDefault().rules.getOffset(windowEnd).totalSeconds * 1000L
