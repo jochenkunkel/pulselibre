@@ -1279,6 +1279,8 @@
     <string name="act_title">Actividades</string>
     <string name="act_intro">Actividades de la pulsera y rutas del móvil, las más recientes primero. Toca para abrir.</string>
     <string name="act_empty">Aún no hay actividades. Aparecen tras descargar el historial o grabar una ruta.</string>
+    <string name="act_load_failed">No se pudieron cargar las actividades. Tus datos no se han eliminado.\n%1$s</string>
+    <string name="act_load_retry">Reintentar</string>
     <string name="act_type_unknown">Desconocido</string>
     <string name="act_type_walking">Caminar</string>
     <string name="act_type_running">Correr</string>

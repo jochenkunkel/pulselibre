@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import de.pulselibre.AppPalette
@@ -58,8 +59,13 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     fun refresh() {
         val gen = ++generation
         Thread {
-            val loaded = try { load() } catch (_: Exception) { emptyList() }
-            main.post { if (gen == generation && isShown) render(loaded) }
+            // Like the history reader: wait out a busy database (restore rebuild, maintenance, another deletion).
+            val loaded = try { Result.success(de.pulselibre.CirqaSqliteBusyRetry.runPatiently { load() }) }
+                catch (e: Exception) { Result.failure(e) }
+            main.post {
+                if (gen != generation || !isShown) return@post
+                loaded.fold({ render(it) }, { renderLoadError(it) })
+            }
         }.start()
     }
 
@@ -90,6 +96,22 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 readProfileMetric(helper.readableDatabase, e.startMs, end, primary, alternate, min, max, oxygen)
             }
         } catch (_: android.database.sqlite.SQLiteException) { emptyList() }
+    }
+
+    /**
+     * A failed read is never shown as "no activities": that looked like every activity had been deleted (S10, 05.12.).
+     * The error names its type and the app frame it came from (no measurement values), with a retry.
+     */
+    private fun renderLoadError(e: Throwable) {
+        releaseMaps()
+        list.removeAllViews()
+        list.addView(TextView(context).apply {
+            text = context.getString(R.string.act_load_failed, loadErrorSummary(e))
+            textSize = 14f; setTextColor(palette.pulse); tag = "activities_load_error"
+        })
+        list.addView(Button(context).apply {
+            text = context.getString(R.string.act_load_retry); setOnClickListener { refresh() }
+        })
     }
 
     private fun render(items: List<Loaded>) {
@@ -492,7 +514,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val e = item.entry
         Thread {
             val result = if (e.band != null) try {
-                CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
+                // Retrying is safe: a committed deletion answers ALREADY_DELETED on the next attempt.
+                de.pulselibre.CirqaSqliteBusyRetry.runPatiently {
+                    CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
+                }
             } catch (_: Exception) { ActivityDataDeletion.Result.STORAGE_ERROR }
             else ActivityDataDeletion.Result.DELETED
             if (result != ActivityDataDeletion.Result.DELETED && result != ActivityDataDeletion.Result.ALREADY_DELETED) {
@@ -544,6 +569,18 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         if (seconds >= 3600) "%d:%02d h".format(seconds / 3600, seconds % 3600 / 60) else "%d:%02d min".format(seconds / 60, seconds % 60)
 
     companion object {
+        /** Exception type, its message's first line and the first app frame; enough to locate a failing read. */
+        internal fun loadErrorSummary(e: Throwable): String {
+            val root = generateSequence(e) { it.cause }.last()
+            val frame = root.stackTrace.firstOrNull { it.className.startsWith("de.pulselibre") }
+                ?: e.stackTrace.firstOrNull { it.className.startsWith("de.pulselibre") }
+            return buildString {
+                append(root.javaClass.simpleName)
+                root.message?.lineSequence()?.firstOrNull()?.take(160)?.let { append(": ").append(it) }
+                frame?.let { append(" @ ").append(it.className.substringAfterLast('.')).append(':').append(it.lineNumber) }
+            }
+        }
+
         internal fun readProfileMetric(db: android.database.sqlite.SQLiteDatabase, start: Long, end: Long,
             primary: String, alternate: String, min: Double, max: Double, oxygen: Boolean): List<ActivityMultiProfile.Point> {
             val rows = mutableListOf<Pair<Long, Double>>()
