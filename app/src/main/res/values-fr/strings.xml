@@ -1578,4 +1578,21 @@
     <string name="restore_recovery_running">Finalisation d’une restauration interrompue …</string>
     <string name="restore_recovery_failed">La restauration interrompue n\'a pas encore pu être finalisée. Veuillez redémarrer l\'application ; elle réessaiera.</string>
     <string name="sleep_band_total">Sommeil %1$s (phases sans éveil)</string>
+    <string name="sleep_word_excellent">Excellent</string>
+    <string name="sleep_word_good">Bon</string>
+    <string name="sleep_word_fair">Correct</string>
+    <string name="sleep_word_poor">Mauvais</string>
+    <string name="sleep_score_line">Score de sommeil %1$d · %2$s</string>
+    <string name="sleep_quality_line">Qualité %1$d · %2$s</string>
+    <string name="sleep_window_line">Endormi %1$s–%2$s · %3$s</string>
+    <string name="sleep_factor_line">%1$s %2$d · %3$s</string>
+    <string name="sleep_factor_duration">Durée</string>
+    <string name="sleep_factor_deep">Profond</string>
+    <string name="sleep_factor_light">Léger</string>
+    <string name="sleep_factor_rem">Paradoxal</string>
+    <string name="sleep_factor_awake">Éveil/agitation</string>
+    <string name="sleep_stress_line">Ø stress pendant le sommeil %1$s</string>
+    <string name="sleep_awakenings_line">Réveils %1$d</string>
+    <string name="sleep_restless_line">Moments agités %1$d (champ non documenté)</string>
+    <string name="sleep_assessment_note">Valeurs telles que transmises par le bracelet (0–100).</string>
 </resources>

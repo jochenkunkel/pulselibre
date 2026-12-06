@@ -1567,4 +1567,21 @@
     <string name="restore_recovery_running">Eine unterbrochene Wiederherstellung wird abgeschlossen …</string>
     <string name="restore_recovery_failed">Die unterbrochene Wiederherstellung konnte noch nicht abgeschlossen werden. Bitte starte die App neu, sie versucht es dann erneut.</string>
     <string name="sleep_band_total">Schlaf %1$s (Stufen ohne Wach)</string>
+    <string name="sleep_word_excellent">Ausgezeichnet</string>
+    <string name="sleep_word_good">Gut</string>
+    <string name="sleep_word_fair">Ausreichend</string>
+    <string name="sleep_word_poor">Schlecht</string>
+    <string name="sleep_score_line">Schlafwert %1$d · %2$s</string>
+    <string name="sleep_quality_line">Qualität %1$d · %2$s</string>
+    <string name="sleep_window_line">Geschlafen %1$s–%2$s · %3$s</string>
+    <string name="sleep_factor_line">%1$s %2$d · %3$s</string>
+    <string name="sleep_factor_duration">Dauer</string>
+    <string name="sleep_factor_deep">Tief</string>
+    <string name="sleep_factor_light">Leicht</string>
+    <string name="sleep_factor_rem">REM</string>
+    <string name="sleep_factor_awake">Wach/Unruhe</string>
+    <string name="sleep_stress_line">Ø Stress im Schlaf %1$s</string>
+    <string name="sleep_awakenings_line">Wachphasen %1$d</string>
+    <string name="sleep_restless_line">Unruhige Momente %1$d (undokumentiertes Feld)</string>
+    <string name="sleep_assessment_note">Werte wie vom Band gemeldet (0–100).</string>
 </resources>
