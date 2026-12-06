@@ -226,6 +226,9 @@
     <string name="metric_stress">Stress (Geräteskala)</string>
     <string name="metric_body_battery">Body Battery (Geräteskala)</string>
     <string name="metric_ground_rules">Grundregeln</string>
+    <string name="metric_respiration_short">Atmung</string>
+    <string name="metric_stress_short">Stress</string>
+    <string name="metric_body_battery_short">Body Battery</string>
     <string name="metric_respiration">Atemfrequenz</string>
     <string name="metric_calories_total">Kalorien gesamt (Gerätewert)</string>
     <string name="metric_calories_total_short">Kalorien gesamt</string>
