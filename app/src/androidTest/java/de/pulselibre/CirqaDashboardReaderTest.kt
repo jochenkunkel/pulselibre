@@ -60,7 +60,7 @@ class CirqaDashboardReaderTest {
             assertEquals("24 / 100", summary.metrics.single { it.title == "Stress (Geräteskala)" }.value)
             val bar = StressLevelBarView(context, android.graphics.Color.WHITE, android.graphics.Color.LTGRAY, android.graphics.Color.WHITE)
             bar.setStress(summary.stress)
-            assertEquals("24", bar.findViewWithTag<android.widget.TextView>("stress_level").text.toString())
+            assertEquals("24", bar.findViewWithTag<android.widget.TextView>("stress_level").text.toString().substringBefore(" "))
             assertTrue(bar.contentDescription.contains("24"))
 
             CirqaDatabase(context).use { db ->

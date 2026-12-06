@@ -37,12 +37,24 @@ class EnergyLevelBarViewTest {
             measuredAt = ZonedDateTime.now(),
             source = "live",
         ))
-        assertTrue(status.text.contains(context.getString(R.string.energy_status_relax)))
+        // #1022: supply = 750 + 1700 - 300 = 2150 kcal, use = 1700 + 900 = 2600 kcal -> deficit tendency
+        assertTrue(status.text.contains(context.getString(R.string.energy_trend_deficit)))
+        assertFalse(status.text.contains(context.getString(R.string.energy_trend_assumed_diet)))
+        assertTrue(view.contentDescription.contains(context.getString(R.string.energy_status_relax)))
         var explanation: String? = null
         view.onInfoClick { explanation = view.explanation() }
         view.findViewWithTag<android.view.View>("energy_level_info").performClick()
         assertNotNull(explanation)
         assertTrue(requireNotNull(explanation).contains(context.getString(R.string.energy_info_limit)))
         assertTrue(requireNotNull(explanation).contains(context.getString(R.string.energy_info_target_intake, 300)))
+    }
+
+    @Test fun missingOrUnavailableForecastShowsNoTrend() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val view = EnergyLevelBarView(context, 0xFFFFFFFF.toInt(), 0xFFBBBBBB.toInt(), 0xFF55D8A5.toInt())
+        view.setForecast(EnergyLevelForecast.Result(EnergyLevelForecast.Status.UNAVAILABLE, null, EnergyLevelForecast.Quality.NONE,
+            reason = "active_energy_missing"))
+        val status = view.findViewWithTag<TextView>("energy_level_status").text.toString()
+        assertEquals(context.getString(R.string.energy_missing_measurement), status)
     }
 }
