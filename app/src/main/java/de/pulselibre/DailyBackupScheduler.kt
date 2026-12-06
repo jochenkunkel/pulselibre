@@ -83,6 +83,7 @@ object DailyBackupScheduler {
 
 internal class DailyBackupClockReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: android.content.Intent) {
+        if (PendingRestoreRecovery.isRunning) return
         if (intent.action in setOf(android.content.Intent.ACTION_TIME_CHANGED,
                 android.content.Intent.ACTION_TIMEZONE_CHANGED,
                 android.content.Intent.ACTION_DATE_CHANGED)) {

@@ -286,8 +286,22 @@ class MainActivity : AppCompatActivity() {
     // A restore on the data screen replaces profile, settings and data this screen was built from.
     private val builtForRestoreGeneration = RestoreGeneration.current()
 
+    /** Shown while an interrupted restore is rolled back; the normal screen is built only afterwards. */
+    private var restoreNoticeOnly = false
+
+    private fun showRestoreRecoveryNotice() {
+        restoreNoticeOnly = true
+        val failed = PendingRestoreRecovery.failed
+        setContentView(android.widget.TextView(this).apply {
+            text = getString(if (failed != null) R.string.restore_recovery_failed else R.string.restore_recovery_running)
+            textSize = 18f; gravity = android.view.Gravity.CENTER; setPadding(48, 48, 48, 48)
+        })
+        if (failed == null) handler.postDelayed({ if (!isFinishing) recreate() }, 1_000L)
+    }
+
     override fun onResume() {
         super.onResume()
+        if (restoreNoticeOnly) return
         if (ExplicitAppExit.isRequested(this)) { finishAffinity(); return }
         if (RestoreGeneration.changedSince(builtForRestoreGeneration)) { recreate(); return }
         // A newly saved local avatar must appear immediately when returning from the editor.
@@ -305,6 +319,7 @@ class MainActivity : AppCompatActivity() {
         applyConnectionMode(true)
     }
     override fun onPause() {
+        if (restoreNoticeOnly) { super.onPause(); return } // the normal screen was never built
         stopDashboardPolling()
         activityInForeground = false
         applyConnectionMode(false)
@@ -354,6 +369,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         ExplicitAppExit.resumeFromLauncher(this, intent, savedInstanceState)
         if (ExplicitAppExit.isRequested(this)) { finishAffinity(); return }
+        if (PendingRestoreRecovery.isRunning || PendingRestoreRecovery.failed != null) { showRestoreRecoveryNotice(); return }
         mainDashboardPollingController = MainDashboardPollingController(
             context = applicationContext,
             handler = handler,
@@ -1072,6 +1088,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (restoreNoticeOnly) return
         if (intent.hasExtra(MainNavigationView.EXTRA_TAB)) {
             selectMainTab(intent.getIntExtra(MainNavigationView.EXTRA_TAB, 0))
         }
@@ -1649,6 +1666,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (restoreNoticeOnly) { handler.removeCallbacksAndMessages(null); dashboardWorker.shutdownNow(); super.onDestroy(); return }
         // #803/9: removeCallbacksAndMessages below drops a pending short retry; the paused recording must not stay off
         if (pausedRetryPending && !ExplicitAppExit.isRequested(this)) { pausedRetryPending = false; try { restartRecordingAfterSync() } catch (_: Exception) {} }
         dashboardWorker.shutdownNow()

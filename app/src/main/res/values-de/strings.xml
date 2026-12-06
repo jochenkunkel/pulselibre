@@ -1564,4 +1564,6 @@
     <string name="history_refresh_new_data">Verlauf aktualisieren bei neuen Daten höchstens alle</string>
     <string name="history_refresh_idle">Verlauf aktualisieren ohne neue Daten alle</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="restore_recovery_running">Eine unterbrochene Wiederherstellung wird abgeschlossen …</string>
+    <string name="restore_recovery_failed">Die unterbrochene Wiederherstellung konnte noch nicht abgeschlossen werden. Bitte starte die App neu, sie versucht es dann erneut.</string>
 </resources>

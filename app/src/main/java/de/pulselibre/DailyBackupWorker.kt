@@ -16,6 +16,8 @@ import java.util.UUID
 class DailyBackupWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val context = applicationContext
+        // never back up a database that is being rolled back; WorkManager runs the job again later
+        if (PendingRestoreRecovery.isRunning) return Result.retry()
         val manual = inputData.getBoolean(DailyBackupScheduler.INPUT_MANUAL, false)
         val state = DailyBackupPreferences.read(context)
         val tree = state.treeUri

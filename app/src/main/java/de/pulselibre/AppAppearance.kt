@@ -30,7 +30,8 @@ class PulseLibreApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         // A previous process may have stopped between the database, GPS and settings restore phases.
-        DatabaseBackup.recoverPendingRestore(this)
+        // Not on the main thread: a full rollback outlasts Android's startup limit (see PendingRestoreRecovery).
+        PendingRestoreRecovery.start(this)
         AppAppearance.apply(AppAppearance.preference(this))
         DailyBackupScheduler.refresh(this)
     }
