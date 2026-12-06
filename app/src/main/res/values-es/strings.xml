@@ -598,7 +598,7 @@
     <string name="md_cov_hint">faltan días para una afirmación de tendencia (se necesitan al menos %1$s)</string>
     <string name="tr_week_value">%1$s: %2$s</string>
     <string name="md_week_cov">%1$s de 7 días</string>
-    <string name="md_week_unavail">Sin valores diarios (aún no hay series diarias verificadas; los valores del dispositivo solo aparecen en directo): duración del sueño, minutos de intensidad.</string>
+    <string name="md_week_unavail">Sin valores diarios (aún no hay series diarias verificadas; los valores del dispositivo solo aparecen en directo): duración del sueño.</string>
     <string name="md_week_goal">Objetivo (%1$s) alcanzado en %2$s de %3$s días con datos.</string>
     <string name="md_week_avg_steps">Ø pasos por día</string>
     <string name="md_week_total_steps">Total de pasos</string>
@@ -1575,4 +1575,6 @@
     <string name="history_refresh_new_data">Actualizar el historial con datos nuevos como máximo cada</string>
     <string name="history_refresh_idle">Actualizar el historial sin datos nuevos cada</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="md_week_avg_intensity">Ø minutos de intensidad por día (pulsera, moderados + 2 × intensos)</string>
+    <string name="week_daily_intensity">Minutos de intensidad · valores diarios</string>
 </resources>
