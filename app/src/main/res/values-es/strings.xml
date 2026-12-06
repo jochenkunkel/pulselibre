@@ -598,7 +598,7 @@
     <string name="md_cov_hint">faltan días para una afirmación de tendencia (se necesitan al menos %1$s)</string>
     <string name="tr_week_value">%1$s: %2$s</string>
     <string name="md_week_cov">%1$s de 7 días</string>
-    <string name="md_week_unavail">Sin valores diarios (aún no hay series diarias verificadas; los valores del dispositivo solo aparecen en directo): duración del sueño, minutos de intensidad.</string>
+    <string name="md_week_unavail">Sin valores diarios (aún no hay series diarias verificadas; los valores del dispositivo solo aparecen en directo): duración del sueño.</string>
     <string name="md_week_goal">Objetivo (%1$s) alcanzado en %2$s de %3$s días con datos.</string>
     <string name="md_week_avg_steps">Ø pasos por día</string>
     <string name="md_week_total_steps">Total de pasos</string>
@@ -1575,6 +1575,8 @@
     <string name="history_refresh_new_data">Actualizar el historial con datos nuevos como máximo cada</string>
     <string name="history_refresh_idle">Actualizar el historial sin datos nuevos cada</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="md_week_avg_intensity">Ø minutos de intensidad por día (pulsera, moderados + 2 × intensos)</string>
+    <string name="week_daily_intensity">Minutos de intensidad · valores diarios</string>
     <string name="restore_recovery_running">Completando una restauración interrumpida …</string>
     <string name="restore_recovery_failed">La restauración interrumpida aún no se pudo completar. Reinicia la aplicación; lo intentará de nuevo.</string>
     <string name="stress_range_rest">Descanso</string>
@@ -1582,4 +1584,22 @@
     <string name="stress_range_medium">Medio</string>
     <string name="stress_range_high">Alto</string>
     <string name="stress_range_note">Proporción de valores medidos: %1$s (rangos 0–25 · 26–50 · 51–75 · 76–100)</string>
+    <string name="sleep_band_total">Sueño %1$s (fases sin vigilia)</string>
+    <string name="sleep_word_excellent">Excelente</string>
+    <string name="sleep_word_good">Bueno</string>
+    <string name="sleep_word_fair">Aceptable</string>
+    <string name="sleep_word_poor">Malo</string>
+    <string name="sleep_score_line">Puntuación de sueño %1$d · %2$s</string>
+    <string name="sleep_quality_line">Calidad %1$d · %2$s</string>
+    <string name="sleep_window_line">Dormido %1$s–%2$s · %3$s</string>
+    <string name="sleep_factor_line">%1$s %2$d · %3$s</string>
+    <string name="sleep_factor_duration">Duración</string>
+    <string name="sleep_factor_deep">Profundo</string>
+    <string name="sleep_factor_light">Ligero</string>
+    <string name="sleep_factor_rem">REM</string>
+    <string name="sleep_factor_awake">Despierto/inquieto</string>
+    <string name="sleep_stress_line">Ø estrés durante el sueño %1$s</string>
+    <string name="sleep_awakenings_line">Despertares %1$d</string>
+    <string name="sleep_restless_line">Momentos inquietos %1$d (campo no documentado)</string>
+    <string name="sleep_assessment_note">Valores tal como los informa la pulsera (0–100).</string>
 </resources>

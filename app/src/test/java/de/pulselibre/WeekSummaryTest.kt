@@ -93,4 +93,22 @@ class WeekSummaryTest {
         assertEquals(d(1), series.last().first)
     }
 
+
+    // #329: verified against Garmin Connect (27.-29.11.2026): distinct records summed per local day, total = moderate + 2 x vigorous.
+    @Test fun intensityMinutesSumDistinctRecordsPerLocalDayAndDoubleVigorous() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        fun at(day: Int, h: Int, m: Int) = java.time.ZonedDateTime.of(2026, 11, day, h, m, 0, 0, zone).toInstant().toEpochMilli()
+        val moderate = listOf(at(27, 10, 0) to 5.0, at(27, 10, 0) to 5.0, at(27, 23, 59) to 3.0, at(28, 0, 0) to 4.0)
+        val vigorous = listOf(at(27, 11, 0) to 2.0, at(29, 9, 0) to 1.0)
+        val r = WeekSummary.intensityDaily(moderate, vigorous, zone)
+        assertEquals(12.0, r[java.time.LocalDate.of(2026, 11, 27)]!!, 0.0) // 5 + 3 (duplicate once) + 2 x 2
+        assertEquals(4.0, r[java.time.LocalDate.of(2026, 11, 28)]!!, 0.0)  // midnight belongs to the new day
+        assertEquals(2.0, r[java.time.LocalDate.of(2026, 11, 29)]!!, 0.0)  // vigorous only
+    }
+
+    @Test fun intensityDayWithConflictingRecordIsMissingNotGuessed() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        val t = java.time.ZonedDateTime.of(2026, 11, 27, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(WeekSummary.intensityDaily(listOf(t to 5.0, t to 6.0), emptyList(), zone).isEmpty())
+    }
 }
