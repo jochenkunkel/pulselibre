@@ -105,7 +105,8 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
             val end = System.currentTimeMillis()
             val start = end - hours * 3_600_000L
             var loadedInventory = CaptureInventory.EMPTY
-            val results = try {
+            val results = try { UnifiedMeasurements.retryWhileBusy {
+                if (ticket != generation) throw java.util.concurrent.CancellationException("superseded")
                 CirqaDatabase(context.applicationContext).use { db ->
                     db.ensureHistoricalStoreCopied()
                     loadedInventory = CaptureInventory.load(db.readableDatabase)
@@ -130,7 +131,7 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
                         Triple(title, spec, data)
                     }
                 }
-            } catch (_: Exception) { null }
+            } } catch (_: Exception) { null }
             // A6-66: a very large range must end in the error card, not in an unhandled error on the worker thread.
             catch (_: OutOfMemoryError) { null }
             main.post { if (ticket == generation) { inventory = loadedInventory; render(results) } }

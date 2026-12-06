@@ -56,4 +56,20 @@ class UnifiedInvalidateHistoricalTest {
                 UnifiedMeasurements.bestEffort { throw IllegalStateException("corrupt") } }
         } finally { file.delete(); java.io.File(file.path + "-wal").delete(); java.io.File(file.path + "-shm").delete() }
     }
+
+    /** S10 06.12.: the analysis dashboard showed its error card while a history download held the lock. */
+    @Test fun retryWhileBusyWaitsForTheLockAndStillFailsOnRealErrors() {
+        var calls = 0; val slept = mutableListOf<Long>()
+        val value = UnifiedMeasurements.retryWhileBusy(attempts = 5, delayMs = 7, sleep = { slept += it }) {
+            if (++calls < 3) throw android.database.sqlite.SQLiteDatabaseLockedException("busy") else 42 }
+        assertEquals(42, value); assertEquals(listOf(7L, 7L), slept)
+        calls = 0
+        org.junit.Assert.assertThrows(android.database.sqlite.SQLiteDatabaseLockedException::class.java) {
+            UnifiedMeasurements.retryWhileBusy(attempts = 3, delayMs = 0, sleep = {}) { calls++; throw android.database.sqlite.SQLiteDatabaseLockedException("busy") } }
+        assertEquals(3, calls)
+        calls = 0
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            UnifiedMeasurements.retryWhileBusy(sleep = {}) { calls++; throw IllegalStateException("corrupt") } }
+        assertEquals(1, calls)
+    }
 }
