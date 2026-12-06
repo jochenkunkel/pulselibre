@@ -446,8 +446,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val name = context.getSharedPreferences(de.pulselibre.SpO2DisplaySettings.STORE, android.content.Context.MODE_PRIVATE)
             .getString("display_name", null)?.trim()?.takeIf { it.isNotEmpty() }
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        Thread {
+        fun build(withAvatar: Boolean) = Thread {
             val place = PlaceNameLookup.resolve(context.applicationContext, e.key, item.points)
+            // #1025: the local profile picture only after the explicit per-share opt-in; never a placeholder photo
+            val avatar = if (withAvatar) try { de.pulselibre.avatar.AvatarStore.read(context.applicationContext) } catch (_: Exception) { null } else null
             main.post {
                 try {
                     ActivityShareImage.share(context, ActivityShareImage.Content(
@@ -455,10 +457,23 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                         distance = distance, heroFallback = if (distance == null) durationS?.let { duration(it) } else null,
                         elevation = item.elevation?.let { el -> "+${el.ascentM} m" to "−${el.descentM} m" },
                         tiles = if (distance == null) tiles.drop(if (durationS != null) 1 else 0) else tiles,
-                        points = item.points, pace = item.pace, height = item.elevation), failed)
+                        points = item.points, pace = item.pace, height = item.elevation, avatar = avatar,
+                        sportIcon = SportCatalog.icon(sportOf(item) ?: item.suggestion?.sportId)), failed)
                 } catch (_: Exception) { failed() }
             }
         }.start()
+        if (!de.pulselibre.avatar.AvatarStore.exists(context)) { build(false); return }
+        val box = android.widget.CheckBox(context).apply {
+            text = context.getString(R.string.share_avatar_opt_in); isChecked = false; tag = "share_avatar_opt_in"
+            minHeight = (48 * resources.displayMetrics.density).toInt()
+        }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        android.app.AlertDialog.Builder(context)
+            .setTitle(R.string.act_share)
+            .setView(android.widget.FrameLayout(context).apply { setPadding(pad, pad / 2, pad, 0); addView(box) })
+            .setPositiveButton(R.string.act_share) { _, _ -> build(box.isChecked) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** #792 (owner 29.11.): keep a stable snapshot for analyses and training progress, or remove the mark. */

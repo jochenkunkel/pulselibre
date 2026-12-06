@@ -1565,6 +1565,7 @@
     <string name="week_daily_intensity">Intensitätsminuten · Tageswerte</string>
     <string name="restore_recovery_running">Eine unterbrochene Wiederherstellung wird abgeschlossen …</string>
     <string name="restore_recovery_failed">Die unterbrochene Wiederherstellung konnte noch nicht abgeschlossen werden. Bitte starte die App neu, sie versucht es dann erneut.</string>
+    <string name="share_avatar_opt_in">Mein Profilbild im Bild zeigen</string>
     <string name="stress_range_rest">Erholung</string>
     <string name="stress_range_low">Niedrig</string>
     <string name="stress_range_medium">Mittel</string>

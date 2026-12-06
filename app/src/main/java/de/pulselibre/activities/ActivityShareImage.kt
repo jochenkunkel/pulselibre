@@ -54,7 +54,11 @@ object ActivityShareImage {
         val title: String, val owner: String?, val date: String,
         val distance: String?, val heroFallback: String?, val elevation: Pair<String, String>?,
         val tiles: List<Tile>, val points: List<PositionPoint>,
-        val pace: ActivityProfiles.Pace? = null, val height: ActivityProfiles.Elevation? = null
+        val pace: ActivityProfiles.Pace? = null, val height: ActivityProfiles.Elevation? = null,
+        /** #1025: the user's local profile picture, only after the per-share opt-in; null = initials or nothing. */
+        val avatar: Bitmap? = null,
+        /** #1025 (owner): our generated activity-type icon (drawable), shown in front of the title; null = none. */
+        val sportIcon: Int? = null
     )
 
     private class Layout(val titleLines: List<String>, val titleSize: Float, val heroTop: Float, val map: RectF?,
@@ -65,8 +69,11 @@ object ActivityShareImage {
     }
 
     /** Title in up to two lines, never cut inside a word; shrinks only if one word alone is too wide. */
-    private fun wrapTitle(title: String): Pair<List<String>, Float> {
-        val width = W - 2 * M - 24f
+    private const val ICON = 56f
+    private const val ICON_GAP = 16f
+
+    private fun wrapTitle(title: String, withIcon: Boolean = false): Pair<List<String>, Float> {
+        val width = W - 2 * M - 24f - (if (withIcon) ICON + ICON_GAP else 0f)
         var size = 52f
         while (size >= 36f) {
             val p = paint(INK, size, true)
@@ -83,9 +90,12 @@ object ActivityShareImage {
         return listOf(title) to 36f
     }
 
+    /** #1025: brand row, avatar/name/date row, then the centred title. */
+    private const val TITLE_TOP = 200f
+
     private fun layout(c: Content): Layout {
-        val (lines, size) = wrapTitle(c.title)
-        val titleTop = 160f
+        val (lines, size) = wrapTitle(c.title, c.sportIcon != null)
+        val titleTop = TITLE_TOP
         val heroTop = titleTop + lines.size * (size * 1.15f) + 12f
         val heroBottom = heroTop + 150f
         val footerTop = H - 112f
@@ -114,11 +124,23 @@ object ActivityShareImage {
         val l = layout(c)
         background(canvas)
         header(context, canvas, c)
-        // title with the mint accent bar
-        val tp = paint(INK, l.titleSize, true)
+        // #1025: title centred, a short mint accent under it
+        val tp = paint(INK, l.titleSize, true).apply { textAlign = Paint.Align.CENTER }
         val lineH = l.titleSize * 1.15f
-        canvas.drawRoundRect(RectF(M, 160f + 6f, M + 8f, 160f + l.titleLines.size * lineH - 6f), 4f, 4f, paint(MINT, 0f))
-        l.titleLines.forEachIndexed { i, s -> canvas.drawText(s, M + 24f, 160f + (i + 1) * lineH - l.titleSize * 0.22f, tp) }
+        val icon = c.sportIcon?.let { id -> try { androidx.core.content.ContextCompat.getDrawable(context, id)?.mutate() } catch (_: Exception) { null } }
+        // with the icon the first line and the icon are centred together; further lines stay centred
+        l.titleLines.forEachIndexed { i, s ->
+            val baseline = TITLE_TOP + (i + 1) * lineH - l.titleSize * 0.22f
+            if (i == 0 && icon != null) {
+                val groupW = ICON + ICON_GAP + tp.measureText(s)
+                val left = (W - groupW) / 2f
+                val top = TITLE_TOP + (lineH - ICON) / 2f
+                icon.setTint(MINT); icon.setBounds(left.toInt(), top.toInt(), (left + ICON).toInt(), (top + ICON).toInt()); icon.draw(canvas)
+                canvas.drawText(s, left + ICON + ICON_GAP + tp.measureText(s) / 2f, baseline, tp)
+            } else canvas.drawText(s, W / 2f, baseline, tp)
+        }
+        val accentY = TITLE_TOP + l.titleLines.size * lineH + 2f
+        canvas.drawRoundRect(RectF(W / 2f - 36f, accentY, W / 2f + 36f, accentY + 5f), 2.5f, 2.5f, paint(MINT, 0f))
         hero(canvas, c, l.heroTop)
         l.map?.let { drawMap(context, canvas, c, it, map, project) }
         if (c.tiles.isNotEmpty()) tiles(canvas, c.tiles, l.tilesTop)
@@ -153,20 +175,55 @@ object ActivityShareImage {
         }
     }
 
+    /**
+     * #1025: airy, balanced header: "PulseLibre" centred on top, below it a centred group of the
+     * optional profile picture (or initials) with name and date.
+     */
     private fun header(context: Context, canvas: Canvas, c: Content) {
-        // the real app icon, not redrawn
-        try {
-            val icon = context.packageManager.getApplicationIcon(context.applicationInfo)
-            icon.setBounds(M.toInt(), 44, M.toInt() + 76, 120); icon.draw(canvas)
-        } catch (_: Exception) {}
-        canvas.drawText("PulseLibre", M + 92f, 96f, paint(INK, 40f, true))
-        val right = paint(INK, 30f, true).apply { textAlign = Paint.Align.RIGHT }
-        val sub = paint(SUB, 26f).apply { textAlign = Paint.Align.RIGHT }
+        canvas.drawText("PulseLibre", W / 2f, 76f, paint(INK, 36f, true).apply { textAlign = Paint.Align.CENTER; letterSpacing = 0.04f })
+        val name = paint(INK, 30f, true); val sub = paint(SUB, 26f)
+        val showBadge = c.avatar != null || c.owner != null
+        val d = 64f; val gap = if (showBadge) 18f else 0f
+        val textW = max(c.owner?.let { name.measureText(it) } ?: 0f, sub.measureText(c.date)).coerceAtMost(W - 2 * M - d - gap)
+        val groupW = (if (showBadge) d + gap else 0f) + textW
+        val left = (W - groupW) / 2f
+        val cy = 136f
+        if (showBadge) avatar(canvas, c, RectF(left, cy - d / 2, left + d, cy + d / 2))
+        val tx = left + (if (showBadge) d + gap else 0f)
         if (c.owner != null) {
-            canvas.drawText(c.owner, W - M, 74f, right)
-            canvas.drawText(c.date, W - M, 112f, sub)
-        } else canvas.drawText(c.date, W - M, 96f, sub)
+            canvas.drawText(ellipsize(c.owner, name, textW), tx, cy - 4f, name)
+            canvas.drawText(c.date, tx, cy + 28f, sub)
+        } else canvas.drawText(c.date, tx, cy + 10f, sub)
     }
+
+    private fun ellipsize(text: String, p: Paint, width: Float): String {
+        if (p.measureText(text) <= width) return text
+        var t = text
+        while (t.isNotEmpty() && p.measureText("$t…") > width) t = t.dropLast(1)
+        return "$t…"
+    }
+
+    /** Real picture clipped to a circle, or neutral initials from the name; never an invented photo. */
+    private fun avatar(canvas: Canvas, c: Content, r: RectF) {
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = MINT }
+        val pic = c.avatar
+        if (pic != null) {
+            canvas.save(); canvas.clipPath(Path().apply { addOval(r, Path.Direction.CW) })
+            val side = minOf(pic.width, pic.height)
+            val src = android.graphics.Rect((pic.width - side) / 2, (pic.height - side) / 2, (pic.width + side) / 2, (pic.height + side) / 2)
+            canvas.drawBitmap(pic, src, r, Paint(Paint.FILTER_BITMAP_FLAG)); canvas.restore()
+        } else {
+            canvas.drawOval(r, paint(0xFF2C1C4A.toInt(), 0f))
+            val initials = initials(c.owner)
+            val p = paint(INK, r.height() * 0.4f, true).apply { textAlign = Paint.Align.CENTER }
+            canvas.drawText(initials, r.centerX(), r.centerY() - (p.ascent() + p.descent()) / 2f, p)
+        }
+        canvas.drawOval(r, ring)
+    }
+
+    /** Up to two initials of the display name; "" without a name. */
+    fun initials(owner: String?): String = owner.orEmpty().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        .take(2).joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)).uppercase() }
 
     private fun hero(canvas: Canvas, c: Content, top: Float) {
         val main = c.distance ?: c.heroFallback ?: return
@@ -284,12 +341,13 @@ object ActivityShareImage {
         samples.indices.groupBy { samples[it].run }.values.forEach { idx ->
             if (idx.size < 2) return@forEach
             val line = Path(); val area = Path()
-            // owner 29.11.: standing still is a straight line on zero – moving and standing pieces are not joined
-            idx.forEachIndexed { k, i ->
-                val px = px(xs[i]); val py = py(ys[i])
-                val jump = k > 0 && samples[idx[k - 1]].stopped != samples[i].stopped
+            // #1025: standing still is a straight line on zero; within one run the change to and from zero is a
+            // vertical step, so the line stays continuous. Real gaps are separate runs and stay open.
+            val vertices = runVertices(idx.map { xs[it] }, idx.map { ys[it] }, idx.map { samples[it].stopped })
+            vertices.forEachIndexed { k, (vx, vy) ->
+                val px = px(vx); val py = py(vy)
                 if (k == 0) { line.moveTo(px, py); area.moveTo(px, plot.bottom); area.lineTo(px, py) }
-                else { if (jump) { line.moveTo(px, py); area.lineTo(px, plot.bottom) } else line.lineTo(px, py); area.lineTo(px, py) }
+                else { line.lineTo(px, py); area.lineTo(px, py) }
             }
             area.lineTo(px(xs[idx.last()]), plot.bottom); area.close()
             canvas.drawPath(area, fill); canvas.drawPath(line, stroke)
@@ -298,6 +356,20 @@ object ActivityShareImage {
         canvas.drawText(yLabel(hi), plot.left + 4f, plot.top + 16f, lab)
         canvas.drawText(yLabel(lo), plot.left + 4f, plot.bottom - 4f, lab)
         lab.textAlign = Paint.Align.RIGHT; canvas.drawText(xLabel, plot.right, plot.bottom + 20f, lab)
+    }
+
+    /**
+     * #1025: vertices of one run's continuous line. Where the sample switches between moving and standing still, a
+     * vertical step at the new sample's x is inserted (previous value, then new value). Runs are split by the caller,
+     * so real gaps are never joined.
+     */
+    fun runVertices(xs: List<Double>, ys: List<Double>, stopped: List<Boolean>): List<Pair<Double, Double>> {
+        val out = ArrayList<Pair<Double, Double>>()
+        for (k in xs.indices) {
+            if (k > 0 && stopped[k - 1] != stopped[k]) out += xs[k] to ys[k - 1]
+            out += xs[k] to ys[k]
+        }
+        return out
     }
 
     /** Same validated speed in km/h as the activity view; standstill = 0. */

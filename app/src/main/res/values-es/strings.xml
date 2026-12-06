@@ -1576,6 +1576,7 @@
     <string name="week_daily_intensity">Minutos de intensidad · valores diarios</string>
     <string name="restore_recovery_running">Completando una restauración interrumpida …</string>
     <string name="restore_recovery_failed">La restauración interrumpida aún no se pudo completar. Reinicia la aplicación; lo intentará de nuevo.</string>
+    <string name="share_avatar_opt_in">Mostrar mi foto de perfil en la imagen</string>
     <string name="stress_range_rest">Descanso</string>
     <string name="stress_range_low">Bajo</string>
     <string name="stress_range_medium">Medio</string>
