@@ -131,11 +131,7 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
                         Triple(title, spec, data)
                     }
                 }
-            } } catch (e: Exception) {
-                // only the error type: never values or health data in the log
-                if (e !is java.util.concurrent.CancellationException) android.util.Log.w("ScienceDashboard", "load failed: ${e.javaClass.name}")
-                null
-            }
+            } } catch (_: Exception) { null }
             // A6-66: a very large range must end in the error card, not in an unhandled error on the worker thread.
             catch (_: OutOfMemoryError) { null }
             main.post { if (ticket == generation) { inventory = loadedInventory; render(results) } }
