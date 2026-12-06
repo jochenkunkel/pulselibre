@@ -7,8 +7,10 @@ import android.view.View
 
 /**
  * Sleep stages from the band (FIT 275/0 `sleep_level`, canonical since #696). Owner decision 26.11.2026 for #329: show
- * WHEN the band reported which stage. Treat reports as state transitions, carrying the stage until the next report;
- * do not infer a stage after the final report or calculate validated sleep duration. Profile codes: 0 unmeasurable, 1 awake, 2 light, 3 deep, 4 REM.
+ * WHEN the band reported which stage. A report closes an interval: its stage holds from the previous report up to the
+ * report itself (checked against the vendor app's timeline of a real night on 06.12.2026: every interval matched this
+ * way and was shifted by one report with the earlier "stage starts at the report" reading). Nothing is drawn before the
+ * first report; no validated sleep duration is calculated. Profile codes: 0 unmeasurable, 1 awake, 2 light, 3 deep, 4 REM.
  */
 internal object SleepStages {
     const val METRIC = "sleep_level"
@@ -28,23 +30,23 @@ internal object SleepStages {
     val COLORS: Map<Int, Int> = mapOf(DEEP to 0xFF1E3A8A.toInt(), LIGHT to 0xFF60A5FA.toInt(), REM to 0xFF8B5CF6.toInt(), AWAKE to 0xFFDB2777.toInt())
 
     data class Event(val atMs: Long, val code: Int)
-    /** One stage from a reported change [startMs] until the next report [endMs) (half-open). */
+    /** One reported stage from the previous report [startMs] until its own report [endMs) (half-open). */
     data class Segment(val startMs: Long, val endMs: Long, val code: Int)
 
     /**
-     * Each stage report starts an interval that lasts until the next report. Same timestamp twice: the later report wins.
-     * Code 0 (unmeasurable) and the time after the last report stay empty; the last
-     * report only closes the previous interval, because no end of sleep is reported. Equal neighbours are merged.
+     * Each stage report ends an interval that began with the previous report. Same timestamp twice: the later report
+     * wins. Code 0 (unmeasurable) stays empty; the first report only opens the night, because no start of its stage
+     * is reported. Equal neighbours are merged.
      */
     fun segments(events: List<Event>): List<Segment> {
         val dedup = events.sortedBy { it.atMs }.groupBy { it.atMs }.map { it.value.last() }
         val out = ArrayList<Segment>()
         for (i in 0 until dedup.size - 1) {
             val a = dedup[i]; val b = dedup[i + 1]
-            if (a.code !in LEGEND_ORDER || b.atMs <= a.atMs) continue
+            if (b.code !in LEGEND_ORDER || b.atMs <= a.atMs) continue
             val prev = out.lastOrNull()
-            if (prev != null && prev.code == a.code && prev.endMs == a.atMs) out[out.lastIndex] = prev.copy(endMs = b.atMs)
-            else out.add(Segment(a.atMs, b.atMs, a.code))
+            if (prev != null && prev.code == b.code && prev.endMs == a.atMs) out[out.lastIndex] = prev.copy(endMs = b.atMs)
+            else out.add(Segment(a.atMs, b.atMs, b.code))
         }
         return out
     }
