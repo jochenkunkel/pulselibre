@@ -238,8 +238,8 @@
     <string name="sleep_band_title">Stades de sommeil du bracelet (FIT)</string>
     <string name="sleep_band_summary">%1$d changements de stade entre %2$s et %3$s (heure du bracelet)</string>
     <string name="sleep_band_cd">Stades de sommeil du bracelet : éveil %1$d, léger %2$d, profond %3$d, paradoxal %4$d, non mesurable %5$d signalements</string>
-    <string name="sleep_band_legend">éveil %1$d · léger %2$d · profond %3$d · paradoxal %4$d · non mesurable %5$d</string>
-    <string name="sleep_band_note">Chaque zone se termine au signalement de sa phase et commence au signalement précédent (heure du bracelet). Les lacunes et le temps avant le premier signalement restent vides ; aucune durée de sommeil n\'est calculée.</string>
+    <string name="sleep_band_legend">Changements de phase : éveil %1$d · léger %2$d · profond %3$d · paradoxal %4$d · non mesurable %5$d</string>
+    <string name="sleep_band_note">Chaque zone se termine au signalement de sa phase et commence au signalement précédent (heure du bracelet). Les lacunes et le temps avant le premier signalement restent vides ; la durée de sommeil n\'additionne que les phases signalées.</string>
     <string name="metric_steps">Pas</string>
     <string name="metric_steps_today">Pas aujourd’hui</string>
     <string name="metric_no_data">Aucune donnée de mesure</string>
@@ -1601,7 +1601,9 @@
     <string name="sleep_word_poor">Mauvais</string>
     <string name="sleep_score_line">Score de sommeil %1$d · %2$s</string>
     <string name="sleep_quality_line">Qualité %1$d · %2$s</string>
-    <string name="sleep_window_line">Endormi %1$s–%2$s · %3$s</string>
+    <string name="sleep_details_show">Afficher plus de détails sur le sommeil</string>
+    <string name="sleep_details_hide">Masquer les détails du sommeil</string>
+    <string name="sleep_window_line">Fenêtre de sommeil %1$s–%2$s · %3$s</string>
     <string name="sleep_factor_line">%1$s %2$d · %3$s</string>
     <string name="sleep_factor_duration">Durée</string>
     <string name="sleep_factor_deep">Profond</string>

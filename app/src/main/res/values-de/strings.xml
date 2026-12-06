@@ -238,8 +238,8 @@
     <string name="sleep_band_title">Schlafstufen vom Band (FIT)</string>
     <string name="sleep_band_summary">%1$d Stufenwechsel zwischen %2$s und %3$s (Bandzeit)</string>
     <string name="sleep_band_cd">Schlafstufen vom Band: wach %1$d, leicht %2$d, tief %3$d, REM %4$d, nicht messbar %5$d Meldungen</string>
-    <string name="sleep_band_legend">wach %1$d · leicht %2$d · tief %3$d · REM %4$d · nicht messbar %5$d</string>
-    <string name="sleep_band_note">Jede Fläche endet mit der Meldung ihrer Stufe und beginnt bei der vorherigen Meldung (Bandzeit). Lücken und die Zeit vor der ersten Meldung bleiben leer; eine Schlafdauer wird nicht berechnet.</string>
+    <string name="sleep_band_legend">Stufenwechsel: wach %1$d · leicht %2$d · tief %3$d · REM %4$d · nicht messbar %5$d</string>
+    <string name="sleep_band_note">Jede Fläche endet mit der Meldung ihrer Stufe und beginnt bei der vorherigen Meldung (Bandzeit). Lücken und die Zeit vor der ersten Meldung bleiben leer; die Schlafdauer summiert nur gemeldete Stufen.</string>
     <string name="metric_steps">Schritte</string>
     <string name="metric_steps_today">Schritte heute</string>
     <string name="metric_no_data">Keine Messdaten</string>
@@ -1590,7 +1590,9 @@
     <string name="sleep_word_poor">Schlecht</string>
     <string name="sleep_score_line">Schlafwert %1$d · %2$s</string>
     <string name="sleep_quality_line">Qualität %1$d · %2$s</string>
-    <string name="sleep_window_line">Geschlafen %1$s–%2$s · %3$s</string>
+    <string name="sleep_details_show">Weitere Schlafdetails anzeigen</string>
+    <string name="sleep_details_hide">Weitere Schlafdetails ausblenden</string>
+    <string name="sleep_window_line">Schlaffenster %1$s–%2$s · %3$s</string>
     <string name="sleep_factor_line">%1$s %2$d · %3$s</string>
     <string name="sleep_factor_duration">Dauer</string>
     <string name="sleep_factor_deep">Tief</string>

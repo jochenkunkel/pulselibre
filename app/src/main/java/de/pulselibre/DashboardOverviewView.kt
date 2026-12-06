@@ -363,6 +363,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         @Volatile var sleepNightsCache: Pair<List<SleepStages.Night>, Long>? = null
         /** #1016: the band's sleep assessments, refreshed together with [sleepNightsCache]. */
         @Volatile var sleepAssessmentsCache: List<BandSleepAssessment.Night> = emptyList()
+        /** #1029: the night whose further sleep details are open; null = all folded. Never carried to another night. */
+        var sleepDetailsExpandedFor: Long? = null
         /** #1016: night values per assessment start, read together with [sleepAssessmentsCache]. */
         @Volatile var nightStatsCache: Map<Long, NightStats.Stats> = emptyMap()
         private const val SLEEP_CACHE_MS = 60_000L
@@ -624,21 +626,47 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 .apply { tag = "sleep_band_total" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
         box.addView(legend, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        BandSleepAssessment.forNight(sleepAssessmentsCache, night.firstMs, night.lastMs)?.let { renderAssessment(box, it, time, locale) }
-        box.addView(label(context.getString(R.string.sleep_band_legend, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0), 11f, muted))
-        box.addView(label(context.getString(R.string.sleep_band_note), 11f, muted).apply { tag = "sleep_band_note" })
+        // #1029: score and quality stay visible; everything below is folded and opened per night
+        val details = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; tag = "sleep_details" }
+        BandSleepAssessment.forNight(sleepAssessmentsCache, night.firstMs, night.lastMs)?.let { renderAssessment(box, details, it, time, locale) }
+        details.addView(label(context.getString(R.string.sleep_band_legend, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0), 11f, muted)
+            .apply { tag = "sleep_band_changes" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        details.addView(label(context.getString(R.string.sleep_band_note), 11f, muted).apply { tag = "sleep_band_note" })
+        val expanded = sleepDetailsExpandedFor == night.firstMs
+        details.visibility = if (expanded) View.VISIBLE else View.GONE
+        box.addView(label(context.getString(if (expanded) R.string.sleep_details_hide else R.string.sleep_details_show), 13f, palette.accent, true).apply {
+            tag = "sleep_details_toggle"
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(48)
+            isClickable = true; isFocusable = true
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = android.widget.Button::class.java.name
+                }
+            }
+            setOnClickListener {
+                sleepDetailsExpandedFor = if (expanded) null else night.firstMs
+                renderNight(box, nights, index, select)
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        box.addView(details, LinearLayout.LayoutParams(-1, -2))
     }
 
     /** #1016: the band's own sleep assessment (device values only; no vendor texts, no own estimates). */
-    private fun renderAssessment(box: LinearLayout, a: BandSleepAssessment.Night, time: DateTimeFormatter, locale: java.util.Locale) {
+    private fun renderAssessment(box: LinearLayout, details: LinearLayout, a: BandSleepAssessment.Night, time: DateTimeFormatter, locale: java.util.Locale) {
         fun word(score: Int) = context.getString(when (BandSleepAssessment.band(score)) {
             BandSleepAssessment.Band.EXCELLENT -> R.string.sleep_word_excellent; BandSleepAssessment.Band.GOOD -> R.string.sleep_word_good
             BandSleepAssessment.Band.FAIR -> R.string.sleep_word_fair; BandSleepAssessment.Band.POOR -> R.string.sleep_word_poor })
         val section = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; tag = "sleep_assessment" }
+        var target = section
         fun line(text: String, tagName: String, color: Int = ink, bold: Boolean = false) =
-            section.addView(label(text, 12f, color, bold).apply { tag = tagName }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+            target.addView(label(text, 12f, color, bold).apply { tag = tagName }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
         a.score?.let { line(context.getString(R.string.sleep_score_line, it, word(it)), "sleep_score", ink, true) }
         a.quality?.let { line(context.getString(R.string.sleep_quality_line, it, word(it)), "sleep_quality") }
+        box.addView(section, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        val more = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; tag = "sleep_assessment_details" }
+        target = more
         line(context.getString(R.string.sleep_window_line, time.format(Instant.ofEpochMilli(a.startMs)), time.format(Instant.ofEpochMilli(a.endMs)),
             SleepStages.formatHours(a.endMs - a.startMs, locale)), "sleep_window", muted)
         listOf(R.string.sleep_factor_duration to a.durationScore, R.string.sleep_factor_deep to a.deepScore,
@@ -657,7 +685,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             st.skinTempDeviation?.let { line(context.getString(R.string.night_skin_line, (if (it > 0) "+" else "") + f(it, 1)), "night_skin") }
         }
         line(context.getString(R.string.sleep_assessment_note), "sleep_assessment_note", muted)
-        box.addView(section, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        details.addView(more, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun receptionLabel(f: ReceptionFreshness) = when (f) {
