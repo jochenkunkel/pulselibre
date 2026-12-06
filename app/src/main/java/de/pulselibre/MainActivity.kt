@@ -843,10 +843,11 @@ class MainActivity : AppCompatActivity() {
         )
         val bandActivityText = bandActivityControls.activityStatus
         val endActivityButton = bandActivityControls.endAction
-        deviceGroups.add(bandActivityText, 4)
+        // #1034: state and action sit in the band section right under the live recording, not in the history block
+        deviceOverview.activitySlot.addView(bandActivityText)
         showActivityControls = {
-            root.findViewWithTag<android.view.View>("device_group_body_history")?.let { body ->
-                if (body.visibility != android.view.View.VISIBLE) root.findViewWithTag<android.view.View>("device_group_history")?.performClick()
+            root.findViewWithTag<android.view.View>("device_group_body_band")?.let { body ->
+                if (body.visibility != android.view.View.VISIBLE) root.findViewWithTag<android.view.View>("device_group_band")?.performClick()
             }
             scroll.post {
                 val r = android.graphics.Rect(); bandActivityText.getDrawingRect(r)
@@ -854,7 +855,7 @@ class MainActivity : AppCompatActivity() {
                 scroll.smoothScrollTo(0, (r.top - dp(96)).coerceAtLeast(0))
             }
         }
-        deviceGroups.add(endActivityButton, 4)
+        deviceOverview.activitySlot.addView(endActivityButton, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(8) })
         refreshBandActivity = {
             val active = BandActivityStore.isActiveNow(this)
             if (!active) endingBandActivity = false

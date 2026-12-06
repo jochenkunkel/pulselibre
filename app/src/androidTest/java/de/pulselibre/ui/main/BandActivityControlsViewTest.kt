@@ -67,6 +67,7 @@ class BandActivityControlsViewTest {
             )
             assertEquals(View.GONE, controls.activityStatus.visibility)
             assertFalse(controls.endAction.isEnabled)
+            assertEquals(View.GONE, controls.endAction.visibility)
         }
 
         assertTrue(clicked.get())

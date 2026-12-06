@@ -29,12 +29,15 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
     private val heroBox = LinearLayout(context).apply { orientation = VERTICAL }
     /** Holds the live-recording controls directly under the connection hero. */
     val recordingSlot = LinearLayout(context).apply { orientation = VERTICAL; tag = "device_recording_slot" }
+    /** #1034: band activity state and "end and save", directly under the live recording; empty when nothing runs. */
+    val activitySlot = LinearLayout(context).apply { orientation = VERTICAL; tag = "device_activity_slot" }
     private val details = LinearLayout(context).apply { orientation = VERTICAL }
     private val foldPrefs = context.getSharedPreferences("device_groups", Context.MODE_PRIVATE)
 
     init {
         orientation = VERTICAL; tag = "device_overview"
-        addView(heroBox); addView(recordingSlot, LayoutParams(-1, -2).apply { bottomMargin = dp(8) }); addView(details)
+        addView(heroBox); addView(recordingSlot, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        addView(activitySlot, LayoutParams(-1, -2)); addView(details)
         render()
     }
 

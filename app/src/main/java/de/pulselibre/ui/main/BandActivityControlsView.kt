@@ -44,7 +44,8 @@ internal class BandActivityControlsView(
         automaticSync: Boolean,
     ) {
         activityStatus.visibility = if (activityRunning) View.VISIBLE else View.GONE
-        endAction.visibility = View.VISIBLE
+        // #1034: only while an activity runs (or its end is being processed); no greyed-out button otherwise
+        endAction.visibility = if (activityRunning || endInProgress) View.VISIBLE else View.GONE
         val enabled = ActivityEndButtonPolicy.isEnabled(
             activityRunning = activityRunning,
             endInProgress = endInProgress,
