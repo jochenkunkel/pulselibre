@@ -286,13 +286,15 @@ object ObservationRollups {
         } finally { db.endTransaction() }
     }
 
-    internal fun mayReplace(db: SQLiteDatabase, table: String, r: Rollup): Boolean =
-        (table != TABLE || !FitRetentionLedger.frozen(db,r.deviceId,r.metric,r.unit,r.startMs,r.endMs)) &&
-        db.rawQuery("""SELECT 1 FROM $table WHERE device_id=? AND metric=? AND unit=? AND tier_hours=?
-            AND bucket_start_ms<? AND bucket_end_ms>?
-            AND (bucket_start_ms!=? OR bucket_end_ms!=? OR value_count>?) LIMIT 1""",
-            arrayOf(r.deviceId, r.metric, r.unit, r.tierHours.toString(), r.endMs.toString(), r.startMs.toString(),
-                r.startMs.toString(), r.endMs.toString(), r.count.toString())).use { !it.moveToFirst() }
+    /** Reads the stored overlapping rows; the decision itself lives in the aggregation module (#859). */
+    internal fun mayReplace(db: SQLiteDatabase, table: String, r: Rollup): Boolean {
+        val stored = db.rawQuery("""SELECT bucket_start_ms, bucket_end_ms, value_count FROM $table WHERE device_id=? AND metric=? AND unit=?
+            AND tier_hours=? AND bucket_start_ms<? AND bucket_end_ms>?""",
+            arrayOf(r.deviceId, r.metric, r.unit, r.tierHours.toString(), r.endMs.toString(), r.startMs.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(de.pulselibre.datenaggregation.StoredRollup(c.getLong(0), c.getLong(1), c.getLong(2))) } }
+        val frozen = table == TABLE && FitRetentionLedger.frozen(db, r.deviceId, r.metric, r.unit, r.startMs, r.endMs)
+        return de.pulselibre.datenaggregation.RollupOverwrite.mayReplace(frozen, r.startMs, r.endMs, r.count, stored)
+    }
 
     /** Expire a coarse cache only if exact replacement raw rows still exist. */
     fun pruneExpired(db: SQLiteDatabase, nowMs: Long, settings: AggregationPreferences.Settings, live: Boolean = false): Int {
