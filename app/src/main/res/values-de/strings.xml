@@ -1601,4 +1601,10 @@
     <string name="sleep_awakenings_line">Wachphasen %1$d</string>
     <string name="sleep_restless_line">Unruhige Momente %1$d (undokumentiertes Feld)</string>
     <string name="sleep_assessment_note">Werte wie vom Band gemeldet (0–100).</string>
+    <string name="night_stats_title">Nachtwerte (Band, Schlaffenster)</string>
+    <string name="night_hr_line">Ø Herzfrequenz %1$s bpm</string>
+    <string name="night_spo2_line">SpO₂ Ø %1$s %% · min %2$s %%</string>
+    <string name="night_resp_line">Atmung Ø %1$s · min %2$s /min</string>
+    <string name="night_hrv_line">HFV letzte Nacht Ø %1$s ms</string>
+    <string name="night_skin_line">Hauttemperatur %1$s °C zum Üblichen</string>
 </resources>

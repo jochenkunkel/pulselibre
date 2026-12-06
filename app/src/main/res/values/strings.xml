@@ -1601,4 +1601,10 @@
     <string name="sleep_awakenings_line">Awakenings %1$d</string>
     <string name="sleep_restless_line">Restless moments %1$d (undocumented field)</string>
     <string name="sleep_assessment_note">Scores as reported by the band (0–100).</string>
+    <string name="night_stats_title">Night values (band, sleep window)</string>
+    <string name="night_hr_line">Ø heart rate %1$s bpm</string>
+    <string name="night_spo2_line">SpO₂ Ø %1$s %% · min %2$s %%</string>
+    <string name="night_resp_line">Respiration Ø %1$s · min %2$s /min</string>
+    <string name="night_hrv_line">HRV last night Ø %1$s ms</string>
+    <string name="night_skin_line">Skin temperature %1$s °C vs. usual</string>
 </resources>
