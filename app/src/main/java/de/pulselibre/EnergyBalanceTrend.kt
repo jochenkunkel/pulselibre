@@ -11,7 +11,7 @@ import kotlin.math.abs
  * negative is a deficit tendency (left), positive a surplus tendency (right). This is a planning estimate, never a
  * measured deficit or a weight result.
  */
-object EnergyBalanceTrend {
+internal object EnergyBalanceTrend {
     /** Half width of the scale: a balance of ±750 kcal (the #951 margin limit) reaches the end. */
     const val SCALE_KCAL = 750.0
     /** Balances within ±150 kcal count as "balance / maintain". */
