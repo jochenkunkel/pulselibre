@@ -42,7 +42,9 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
         /** #329: per-day mean of band FIT stress (device scale). */
         val stressDaily: Map<LocalDate, Double> = emptyMap(),
         /** #329: daily band active calories (monitoring counters, midnight reset #779). */
-        val activeKcalDaily: Map<LocalDate, Double> = emptyMap()
+        val activeKcalDaily: Map<LocalDate, Double> = emptyMap(),
+        /** #329: daily band intensity minutes, moderate + 2 × vigorous (verified against Garmin Connect). */
+        val intensityDaily: Map<LocalDate, Double> = emptyMap()
     )
 
     init {
@@ -97,8 +99,21 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
             PairedCorrelation.sensitivity(steps, rest, 1),
             reader.read(DashboardMeasurement.STEPS, first, today.plusDays(1), zone), hypotheses,
             bandStressDaily(app, today.minusDays(WeekSummary.DAYS.toLong()), today, zone),
-            bandActiveKcalDaily(app, today.minusDays(WeekSummary.DAYS.toLong()), today, zone))
+            bandActiveKcalDaily(app, today.minusDays(WeekSummary.DAYS.toLong()), today, zone),
+            bandIntensityDaily(app, today.minusDays(WeekSummary.DAYS.toLong()), today, zone))
     }
+
+    private fun bandIntensityDaily(app: Context, first: LocalDate, today: LocalDate, zone: ZoneId): Map<LocalDate, Double> =
+        try {
+            CirqaDatabase(app).use { db ->
+                val from = first.atStartOfDay(zone).toInstant().toEpochMilli(); val to = today.atStartOfDay(zone).toInstant().toEpochMilli()
+                fun read(metric: String) = db.readableDatabase.rawQuery(
+                    "SELECT measured_at_ms, value FROM observations WHERE metric=? AND measured_at_ms>=? AND measured_at_ms<?",
+                    arrayOf(metric, from.toString(), to.toString())).use { c ->
+                    buildList { while (c.moveToNext()) add(c.getLong(0) to c.getDouble(1)) } }
+                WeekSummary.intensityDaily(read("moderate_activity_minutes"), read("vigorous_activity_minutes"), zone)
+            }
+        } catch (_: Exception) { emptyMap() }
 
     private fun bandActiveKcalDaily(app: Context, first: LocalDate, today: LocalDate, zone: ZoneId): Map<LocalDate, Double> =
         try {
@@ -241,7 +256,7 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
     private fun addWeekSummary(d: Data) {
         val goal = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
             .getString("step_goal", null)?.trim()?.toIntOrNull()?.takeIf { it in 100..100_000 }
-        val week = WeekSummary.build(d.stepsDaily, d.restDaily, d.today, goal, d.stressDaily, d.activeKcalDaily) { v ->
+        val week = WeekSummary.build(d.stepsDaily, d.restDaily, d.today, goal, d.stressDaily, d.activeKcalDaily, d.intensityDaily) { v ->
             NumberFormat.getIntegerInstance(context.displayLocale()).format(Math.round(v))
         }
         val box = LinearLayout(context).apply { orientation = VERTICAL; tag = "week_summary"; setPadding(0, dp(8), 0, dp(4)) }
@@ -251,7 +266,8 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
         // #329: validated band calories and stress are plotted separately; no synthetic sleep intervals.
         listOf(
             Triple(context.getString(R.string.week_daily_active_kcal), d.activeKcalDaily, "kcal"),
-            Triple(context.getString(R.string.week_daily_stress), d.stressDaily, "")
+            Triple(context.getString(R.string.week_daily_stress), d.stressDaily, ""),
+            Triple(context.getString(R.string.week_daily_intensity), d.intensityDaily, "min")
         ).forEach { (title, values, unit) ->
             box.addView(TextView(context).apply {
                 text = title; textSize = 12f; setTextColor(palette.muted)
