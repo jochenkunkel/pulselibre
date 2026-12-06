@@ -372,8 +372,17 @@ object ObservationRollups {
         val available = (rows + FineObservationRollups.displayRows(db, startMs, until)).filter { r ->
             r.endMs <= cutoff || (hasSelective && FitRetentionLedger.covered(db,r.deviceId,r.metric,r.unit,r.startMs,r.endMs))
         }
-        return selectDisplay(available, startMs, until, Long.MAX_VALUE)
+        // The selective-retention ledger covers whole days, but only some sources of a day may be compacted; the other
+        // raw values stay in `observations`, and the rollup of that bucket contains them too. Showing both counted
+        // them twice (S10 06.12.: an analysis card jumped from 10594 to 23764 values). A bucket that still has raw
+        // values of its series is therefore never shown as a rollup: fail-safe, a value may be missing, never doubled.
+        return selectDisplay(available, startMs, until, Long.MAX_VALUE).filterNot { hasRawValues(db, it) }
     }
+
+    internal fun hasRawValues(db: SQLiteDatabase, r: Rollup): Boolean = try {
+        db.rawQuery("SELECT 1 FROM observations WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms>=? AND measured_at_ms<? LIMIT 1",
+            arrayOf(r.deviceId, r.metric, r.unit, r.startMs.toString(), r.endMs.toString())).use { it.moveToFirst() }
+    } catch (_: android.database.sqlite.SQLiteException) { false } // no raw table (rollup-only test databases)
 
     /** Refine a coarse bucket only if a finer non-overlapping partition proves the same coverage. */
     internal fun selectDisplay(rows: List<Rollup>, from: Long, until: Long, rawCutoff: Long = until): List<Rollup> {

@@ -10,6 +10,22 @@ import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class FineObservationRollupsTest {
+    @Test fun rollupBucketWithRemainingRawValuesIsNotShownTwice() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            ObservationRollups.ensureSchema(db)
+            db.execSQL("CREATE TABLE observations (device_id TEXT, metric TEXT, unit TEXT, measured_at_ms INTEGER, value REAL, sample_id TEXT NOT NULL DEFAULT '')")
+            val h = 3_600_000L
+            for (b in 0..1) db.execSQL("INSERT INTO ${ObservationRollups.TABLE} VALUES ('band','heart_rate','bpm',1,?,?,2,140,60,80,?,?,80,?,0)",
+                arrayOf<Any>(b * h, (b + 1) * h, b * h, b * h + 60_000, ObservationRollups.AGGREGATION_VERSION))
+            db.execSQL("INSERT INTO ${ObservationRollups.STATE_TABLE}(key, value) VALUES('raw_cutoff_ms', ?)", arrayOf<Any>(2 * h))
+            // hour 0 still has a raw value: its rollup would count it a second time
+            db.execSQL("INSERT INTO observations VALUES ('band','heart_rate','bpm',60000,80,'')")
+            val shown = ObservationRollups.forDisplay(db, 0, 2 * h)
+            assertEquals(listOf(h), shown.map { it.startMs })
+        } finally { db.close() }
+    }
+
     @Test fun expiredFineCacheRequiresExactRawReplacement() {
         val db = SQLiteDatabase.create(null)
         try {
