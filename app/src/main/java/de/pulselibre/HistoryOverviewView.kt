@@ -595,7 +595,9 @@ class HistoryOverviewView(
     ): LinearLayout {
         val buckets = chartSeries?.buckets ?: aggregateHistoryPoints(points, snapshot.start, snapshot.end, resolution)
         // Fit the vertical range to the observed data (e.g. SpO₂ 89–100 % no longer squeezed into the top of 0–100).
-        val scale = if (buckets.isEmpty()) AxisScale(0, hardMaximum)
+        // #1032: proprietary 0–100 device scales (stress, Body Battery) always show the full scale, otherwise a low day
+        // reads like "0–40" and the position on the device scale is lost.
+        val scale = if (buckets.isEmpty() || title in FULL_SCALE_TITLES) AxisScale(0, hardMaximum)
             else AxisScale.forData(buckets.minOf { it.minimum }, buckets.maxOf { it.maximum }, 0, hardMaximum,
                 if (hardMaximum <= 100) 10 else 40)
         val card = LinearLayout(context).apply {
@@ -1027,3 +1029,6 @@ private class HistoryScatterChartView(
 
     override fun performClick(): Boolean = super.performClick()
 }
+
+/** Titles of device-scale series whose axis is never fitted to the data (#1032). */
+internal val FULL_SCALE_TITLES = setOf("Stress", "Body Battery")
