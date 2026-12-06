@@ -28,4 +28,12 @@ class DailyHistoryFreshnessTest {
     @Test fun onlyDailyMetricsCountNotActivities() {
         assertEquals(listOf("stress", "spo2", "respiration"), DailyHistoryFreshness.DAILY_METRICS)
     }
+
+    /** S10 06.12.: a read error must never be shown as "no daily history stored". */
+    @Test fun readErrorIsNotReportedAsNothingStored() {
+        val now = 2_000_000_000_000L; val zone = java.time.ZoneId.of("Europe/Berlin")
+        val failed = DailyHistoryFreshness.text(GermanStrings, Result.failure(IllegalStateException("locked")), now, zone, Locale.GERMANY)
+        assertTrue(failed, failed.startsWith("Tageshistorie konnte gerade nicht gelesen werden"))
+        assertTrue(DailyHistoryFreshness.text(GermanStrings, Result.success(null), now, zone, Locale.GERMANY).startsWith("Noch keine Tageshistorie"))
+    }
 }

@@ -190,6 +190,8 @@
     <string name="sync_sum_flush_unanswered">Das Band hat die Anfrage, die aktuellen Tagesdaten abzuschließen, nicht bestätigt; Tageswerte seit dem letzten Abruf können fehlen.</string>
     <string name="sync_sum_details">Technische Details (antippen zum Aufklappen):</string>
     <string name="daily_fresh_none">Noch keine Tageshistorie vom Band gespeichert (Stress, SpO₂, Atmung).</string>
+    <string name="daily_fresh_checking">Tageshistorie wird geprüft …</string>
+    <string name="daily_fresh_unreadable">Tageshistorie konnte gerade nicht gelesen werden. Deine Daten sind nicht gelöscht; es wird erneut geprüft.</string>
     <string name="daily_fresh_latest">Neueste Tageswerte vom Band: %1$s (vor %2$d h)</string>
     <string name="daily_fresh_gap">Mögliche Lücke: Band verbinden und Historie abrufen; ggf. hat eine andere Sync-App die Tagesdateien abgeholt.</string>
     <string name="main_hist_heading">Historische Gerätedaten</string>

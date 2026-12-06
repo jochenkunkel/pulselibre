@@ -37,7 +37,7 @@ class DailyHistoryFreshnessViewControllerTest {
                 strings = { Strings.of(context) },
             )
 
-            assertEquals(context.getString(de.pulselibre.R.string.daily_fresh_none), active.view.text.toString())
+            assertEquals(context.getString(de.pulselibre.R.string.daily_fresh_checking), active.view.text.toString())
             active.refresh()
             assertEquals(
                 DailyHistoryFreshness.text(Strings.of(context), latest, fixedNow, zone, locale),
@@ -60,7 +60,7 @@ class DailyHistoryFreshnessViewControllerTest {
             )
 
             destroyed.refresh()
-            assertEquals(context.getString(de.pulselibre.R.string.daily_fresh_none), destroyed.view.text.toString())
+            assertEquals(context.getString(de.pulselibre.R.string.daily_fresh_checking), destroyed.view.text.toString())
         }
     }
 }
