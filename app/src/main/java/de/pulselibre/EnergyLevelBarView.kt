@@ -38,7 +38,7 @@ internal class EnergyLevelBarView(
     init {
         orientation = VERTICAL
         tag = "energy_level_row"
-        setPadding(0, dp(4), 0, 0)
+        setPadding(0, 0, 0, 0)
         isFocusable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
 
@@ -69,7 +69,7 @@ internal class EnergyLevelBarView(
             isClickable = true
             addView(PlIcon.view(context, PlIcon.INFO, 18, secondaryColor), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
             setOnClickListener { infoClick?.invoke() }
-        }, LayoutParams(dp(48), dp(36)))  // the whole row is clickable too, so the 48 dp touch target is kept
+        }, LayoutParams(dp(48), dp(48)))
         addView(heading, LayoutParams(-1, -2))
         addView(scale, LayoutParams(-1, dp(10)).apply { topMargin = dp(1) })
         // #1022: zones are labelled in text, never by colour alone
