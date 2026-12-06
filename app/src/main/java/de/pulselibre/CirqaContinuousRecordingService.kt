@@ -109,7 +109,7 @@ class CirqaContinuousRecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_EXIT || ExplicitAppExit.isRequested(this)) {
+        if (intent?.action == ACTION_EXIT || ExplicitAppExit.isRequested(this) || PendingRestoreRecovery.isRunning) {
             restartAfterStop = false
             requestedActivityWatchOnly = false
             requestedVisibleRealtimeOnly = false

@@ -47,7 +47,7 @@ class PositionTrackingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (de.pulselibre.ExplicitAppExit.isRequested(this)) {
+        if (de.pulselibre.ExplicitAppExit.isRequested(this) || de.pulselibre.PendingRestoreRecovery.isRunning) {
             stopTracking()
             return START_NOT_STICKY
         }

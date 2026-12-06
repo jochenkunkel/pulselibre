@@ -242,7 +242,7 @@
     <string name="sleep_band_summary">%1$d changements de stade entre %2$s et %3$s (heure du bracelet)</string>
     <string name="sleep_band_cd">Stades de sommeil du bracelet : éveil %1$d, léger %2$d, profond %3$d, paradoxal %4$d, non mesurable %5$d signalements</string>
     <string name="sleep_band_legend">éveil %1$d · léger %2$d · profond %3$d · paradoxal %4$d · non mesurable %5$d</string>
-    <string name="sleep_band_note">Chaque zone va d’une phase signalée au signalement suivant (heure du bracelet). Les lacunes et le temps après le dernier signalement restent vides ; aucune durée de sommeil n’est calculée.</string>
+    <string name="sleep_band_note">Chaque zone se termine au signalement de sa phase et commence au signalement précédent (heure du bracelet). Les lacunes et le temps avant le premier signalement restent vides ; aucune durée de sommeil n\'est calculée.</string>
     <string name="metric_steps">Pas</string>
     <string name="metric_steps_today">Pas aujourd’hui</string>
     <string name="metric_no_data">Aucune donnée de mesure</string>
@@ -1577,4 +1577,6 @@
     <string name="history_refresh_minutes">%1$d min</string>
     <string name="md_week_avg_intensity">Ø minutes d’intensité par jour (bracelet, modérées + 2 × intenses)</string>
     <string name="week_daily_intensity">Minutes d’intensité · valeurs quotidiennes</string>
+    <string name="restore_recovery_running">Finalisation d’une restauration interrompue …</string>
+    <string name="restore_recovery_failed">La restauration interrompue n\'a pas encore pu être finalisée. Veuillez redémarrer l\'application ; elle réessaiera.</string>
 </resources>
