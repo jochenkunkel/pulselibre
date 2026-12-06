@@ -116,9 +116,6 @@
     <string name="energy_quality_good">Bonnes données · %1$d jours calibrés</string>
     <string name="energy_quality_limited">Estimation limitée</string>
     <string name="energy_accessibility">Niveau d’énergie : %1$s. %2$s</string>
-    <string name="energy_label_exceeded">Dépassé</string>
-    <string name="energy_label_likely">Probable</string>
-    <string name="energy_label_unlikely">Peu probable</string>
     <string name="energy_info_intro">Prévision locale d’un objectif de mouvement. Elle estime l’énergie au repos selon Mifflin–St Jeor et la compare aux calories actives mesurées par le bracelet et à votre objectif.</string>
     <string name="energy_info_values">Énergie au repos : %1$s kcal/jour\nÉnergie active mesurée : %2$s kcal\nBase habituelle d’énergie active : %3$s kcal/jour\nÉnergie active prévue en fin de journée : %4$s kcal\nÉnergie totale estimée pour la journée : %5$s kcal\nObjectif de mouvement : %6$s kcal actives\nIncertitude : ±%7$s kcal</string>
     <string name="energy_info_target_baseline">L’objectif ajoute une marge quotidienne de %1$d kcal à l’activité habituelle calibrée ou sélectionnée.</string>
@@ -1582,4 +1579,16 @@
     <string name="stress_range_medium">Moyen</string>
     <string name="stress_range_high">Élevé</string>
     <string name="stress_range_note">Part des valeurs mesurées : %1$s (plages 0–25 · 26–50 · 51–75 · 76–100)</string>
+    <string name="main_stress_value_status">%1$d · %2$s</string>
+    <string name="main_stress_scale_accessibility_status">Stress : %1$d sur 100, %2$s, échelle de l’appareil</string>
+    <string name="energy_balance_subtitle">Tendance du bilan</string>
+    <string name="energy_zone_deficit">Perte</string>
+    <string name="energy_zone_balance">Équilibre</string>
+    <string name="energy_zone_surplus">Gain</string>
+    <string name="energy_trend_deficit">Tendance estimée au déficit (masse ↓)</string>
+    <string name="energy_trend_balance">Équilibre · maintien</string>
+    <string name="energy_trend_surplus">Tendance estimée au surplus (masse ↑)</string>
+    <string name="energy_trend_none">Aucune prévision actuelle</string>
+    <string name="energy_trend_uncertain">incertain</string>
+    <string name="energy_trend_assumed_diet">hypothèse : alimentation normale</string>
 </resources>

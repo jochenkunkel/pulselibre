@@ -98,10 +98,15 @@ class BodyProfileCardTest {
                     assertTrue("stress text stays inside the card", value.right <= width)
                     assertTrue("stress bar stays inside the card", bar.right <= width)
                 }
-                for (level in listOf(0, 1, 24, 50, 75, 99, 100)) {
+                // #1022: value and status word share the heading; ranges 0–25, 26–50, 51–75, 76–100
+                for ((level, range) in listOf(0 to R.string.stress_range_rest, 25 to R.string.stress_range_rest,
+                        26 to R.string.stress_range_low, 50 to R.string.stress_range_low, 51 to R.string.stress_range_medium,
+                        75 to R.string.stress_range_medium, 76 to R.string.stress_range_high, 85 to R.string.stress_range_high,
+                        100 to R.string.stress_range_high)) {
                     row.setStress(level)
-                    assertEquals(level.toString(), value.text.toString())
+                    assertEquals(context.getString(R.string.main_stress_value_status, level, context.getString(range)), value.text.toString())
                     assertTrue(row.contentDescription.contains(level.toString()))
+                    assertTrue(row.contentDescription.contains(context.getString(range)))
                 }
                 for (missing in listOf<Int?>(null, -1, 101)) {
                     row.setStress(missing)

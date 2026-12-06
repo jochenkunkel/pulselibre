@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.NumberFormat
 
-/** Compact left-to-right movement-goal forecast, kept independent from the existing stress scale. */
+/** #1022: the #951 forecast as a compact balance trend inside the body profile card (no own background or frame). */
 internal class EnergyLevelBarView(
     context: Context,
     textColor: Int,
@@ -53,6 +53,14 @@ internal class EnergyLevelBarView(
             includeFontPadding = false
             maxLines = 1
         }, LayoutParams(-2, -2))
+        heading.addView(TextView(context).apply {
+            tag = "energy_level_subtitle"
+            text = context.getString(R.string.energy_balance_subtitle)
+            textSize = 10f
+            setTextColor(secondaryColor)
+            includeFontPadding = false
+            maxLines = 1
+        }, LayoutParams(-2, -2).apply { marginStart = dp(4) })
         heading.addView(status, LayoutParams(0, -2, 1f).apply { marginStart = dp(7) })
         heading.addView(FrameLayout(context).apply {
             tag = "energy_level_info"
@@ -61,13 +69,14 @@ internal class EnergyLevelBarView(
             isClickable = true
             addView(PlIcon.view(context, PlIcon.INFO, 18, secondaryColor), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
             setOnClickListener { infoClick?.invoke() }
-        }, LayoutParams(dp(48), dp(48)))
+        }, LayoutParams(dp(48), dp(36)))  // the whole row is clickable too, so the 48 dp touch target is kept
         addView(heading, LayoutParams(-1, -2))
-        addView(scale, LayoutParams(-1, dp(12)).apply { topMargin = dp(2) })
+        addView(scale, LayoutParams(-1, dp(10)).apply { topMargin = dp(1) })
+        // #1022: zones are labelled in text, never by colour alone
         val labels = LinearLayout(context).apply { orientation = HORIZONTAL }
-        labels.addView(label(R.string.energy_label_exceeded, 0xFF53D7A4.toInt(), Gravity.START), LayoutParams(0, -2, 1f))
-        labels.addView(label(R.string.energy_label_likely, secondaryColor, Gravity.CENTER), LayoutParams(0, -2, 1f))
-        labels.addView(label(R.string.energy_label_unlikely, 0xFF8DBBFF.toInt(), Gravity.END), LayoutParams(0, -2, 1f))
+        labels.addView(label(R.string.energy_zone_deficit, EnergyScaleView.LEFT, Gravity.START), LayoutParams(0, -2, 1f))
+        labels.addView(label(R.string.energy_zone_balance, secondaryColor, Gravity.CENTER), LayoutParams(0, -2, 1f))
+        labels.addView(label(R.string.energy_zone_surplus, EnergyScaleView.RIGHT, Gravity.END), LayoutParams(0, -2, 1f))
         addView(labels, LayoutParams(-1, -2).apply { topMargin = dp(1) })
         setOnClickListener { infoClick?.invoke() }
         setForecast(null)
@@ -99,11 +108,22 @@ internal class EnergyLevelBarView(
             EnergyLevelForecast.Quality.LIMITED -> context.getString(R.string.energy_quality_limited)
             EnergyLevelForecast.Quality.NONE, null -> ""
         }
-        val parts = listOfNotNull(statusText, qualityText.takeIf { it.isNotBlank() },
+        val trend = EnergyBalanceTrend.of(value)
+        val trendText = when (trend?.zone) {
+            EnergyBalanceTrend.Zone.DEFICIT -> context.getString(R.string.energy_trend_deficit)
+            EnergyBalanceTrend.Zone.BALANCE -> context.getString(R.string.energy_trend_balance)
+            EnergyBalanceTrend.Zone.SURPLUS -> context.getString(R.string.energy_trend_surplus)
+            null -> if (value == null || value.status == EnergyLevelForecast.Status.UNAVAILABLE) statusText
+                else context.getString(R.string.energy_trend_none)
+        }
+        val parts = listOfNotNull(trendText,
+            context.getString(R.string.energy_trend_uncertain).takeIf { trend?.uncertain == true },
+            context.getString(R.string.energy_trend_assumed_diet).takeIf { trend?.assumedNormalDiet == true },
             context.getString(R.string.energy_formula_default_marker).takeIf { value?.formulaDefaulted == true })
         status.text = parts.joinToString(" · ")
-        scale.setScore(value?.score?.takeIf { value.status != EnergyLevelForecast.Status.UNAVAILABLE })
-        contentDescription = context.getString(R.string.energy_accessibility, statusText, qualityText)
+        scale.setTrend(trend)
+        contentDescription = context.getString(R.string.energy_accessibility, parts.joinToString(", "),
+            listOf(statusText, qualityText).filter { it.isNotBlank() }.joinToString(". "))
     }
 
     fun explanation(): String {
@@ -160,44 +180,56 @@ internal class EnergyLevelBarView(
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 }
 
-/** Green at left means the movement target is met; the marker travels left as the forecast improves. */
+/**
+ * #1022: centred, diverging balance scale: deficit tendency left, balance in the middle, surplus tendency right.
+ * Without a trend no marker is drawn; an uncertain trend gets a soft, translucent marker.
+ */
 private class EnergyScaleView(context: Context) : View(context) {
     private val track = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x66FFFFFF }
     private val markerOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF241A36.toInt(); strokeCap = Paint.Cap.ROUND }
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; strokeCap = Paint.Cap.ROUND }
-    private var score: Int? = null
+    private var trend: EnergyBalanceTrend.Trend? = null
     private var gradient: Shader? = null
     private val density get() = resources.displayMetrics.density
 
     init { minimumHeight = (8 * density + 0.5f).toInt() }
 
-    fun setScore(value: Int?) { score = value?.coerceIn(0, 100); invalidate() }
+    fun setTrend(value: EnergyBalanceTrend.Trend?) { trend = value; invalidate() }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val height = 8f * density
+        val height = 5f * density
         val top = (h - height) / 2f
         track.set(0f, top, w.toFloat(), top + height)
         gradient = if (w > 0) LinearGradient(track.left, 0f, track.right, 0f,
-            intArrayOf(0xFF32BA83.toInt(), 0xFF8D8994.toInt(), 0xFF458CE5.toInt()),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP) else null
-        outline.strokeWidth = density
+            intArrayOf(LEFT, MIDDLE, MIDDLE, RIGHT), floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP) else null
         markerOutline.strokeWidth = 3f * density
         marker.strokeWidth = density
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        paint.shader = gradient
-        paint.color = Color.WHITE
+        val t = trend
+        paint.shader = if (t == null) null else gradient
+        paint.color = if (t == null) 0x557F7889 else Color.WHITE
         canvas.drawRoundRect(track, track.height() / 2f, track.height() / 2f, paint)
-        canvas.drawRoundRect(track, track.height() / 2f, track.height() / 2f, outline)
-        val value = score ?: return
+        // centre tick: the balance point is always visible
+        paint.shader = null; paint.color = 0x99FFFFFF.toInt()
+        canvas.drawRect(track.centerX() - density / 2f, track.top - density, track.centerX() + density / 2f, track.bottom + density, paint)
+        if (t == null) return
         val half = markerOutline.strokeWidth / 2f
-        val x = (track.left + track.width() * (1f - value / 100f)).coerceIn(track.left + half, track.right - half)
-        canvas.drawLine(x, track.top - 2f * density, x, track.bottom + 2f * density, markerOutline)
-        canvas.drawLine(x, track.top - 2f * density, x, track.bottom + 2f * density, marker)
+        val x = (track.centerX() + track.width() / 2f * t.position).coerceIn(track.left + half, track.right - half)
+        val alpha = if (t.uncertain) 110 else 255
+        markerOutline.alpha = alpha; marker.alpha = alpha
+        canvas.drawLine(x, half, x, height - half, markerOutline)
+        canvas.drawLine(x, half, x, height - half, marker)
+    }
+
+    companion object {
+        /** Turquoise/green left, neutral lavender-grey middle, amber/coral right (#1022). */
+        const val LEFT = 0xFF2BB5A0.toInt()
+        const val MIDDLE = 0xFF9A93B0.toInt()
+        const val RIGHT = 0xFFEF8A4B.toInt()
     }
 }
