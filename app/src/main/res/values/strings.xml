@@ -1568,4 +1568,5 @@
     <string name="week_daily_intensity">Intensity minutes · daily values</string>
     <string name="restore_recovery_running">Finishing an interrupted restore …</string>
     <string name="restore_recovery_failed">The interrupted restore could not be finished yet. Please restart the app; it will try again.</string>
+    <string name="share_avatar_opt_in">Show my profile picture in the image</string>
 </resources>

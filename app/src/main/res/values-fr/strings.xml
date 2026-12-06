@@ -1579,4 +1579,5 @@
     <string name="week_daily_intensity">Minutes d’intensité · valeurs quotidiennes</string>
     <string name="restore_recovery_running">Finalisation d’une restauration interrompue …</string>
     <string name="restore_recovery_failed">La restauration interrompue n\'a pas encore pu être finalisée. Veuillez redémarrer l\'application ; elle réessaiera.</string>
+    <string name="share_avatar_opt_in">Afficher ma photo de profil dans l’image</string>
 </resources>
