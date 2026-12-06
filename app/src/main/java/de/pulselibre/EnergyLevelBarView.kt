@@ -62,7 +62,8 @@ internal class EnergyLevelBarView(
             includeFontPadding = false
             maxLines = 1
         }, LayoutParams(-2, -2).apply { marginStart = dp(4) })
-        heading.addView(status, LayoutParams(0, -2, 1f).apply { marginStart = dp(7) })
+        // #1032: the status gets its own full-width line below; in the heading it had a third of the width and was cut
+        heading.addView(View(context), LayoutParams(0, 0, 1f))
         heading.addView(FrameLayout(context).apply {
             tag = "energy_level_info"
             contentDescription = context.getString(R.string.energy_info_cd)
@@ -72,6 +73,7 @@ internal class EnergyLevelBarView(
             setOnClickListener { infoClick?.invoke() }
         }, LayoutParams(dp(48), dp(48)))
         addView(heading, LayoutParams(-1, -2))
+        addView(status, LayoutParams(-1, -2).apply { marginStart = dp(20); topMargin = -dp(10); bottomMargin = dp(4) })
         addView(scale, LayoutParams(-1, dp(10)).apply { topMargin = dp(1) })
         // #1022: zones are labelled in text, never by colour alone
         val labels = LinearLayout(context).apply { orientation = HORIZONTAL }
