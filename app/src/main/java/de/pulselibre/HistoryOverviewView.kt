@@ -746,11 +746,18 @@ class HistoryOverviewView(
             metricCard(spec.title, spec.unit, points, count, chartSeries, snapshot, spec.hardMaximum, accentFor(spec), resolution,
                 if (bandOnly) TimeBasis.DEVICE_MEASURED else TimeBasis.COMBINED,
                 if (spec.key == "heart_rate" && (chartSeries == null || (snapshot.fitHeartRateCount ?: 0) == 0)) fitEmptyNote(snapshot) else null,
-                if (spec.key == "heart_rate" && snapshot.fitKinds.isNotEmpty()) FitKindText.note(Strings.of(context), snapshot.fitKinds, snapshot.fitDuplicates) else null,
+                if (spec.key == "heart_rate" && snapshot.fitKinds.isNotEmpty()) FitKindText.note(Strings.of(context), snapshot.fitKinds, snapshot.fitDuplicates)
+                else if (spec.key == "stress") stressRangeNote(points) else null,
                 toggle)
         } else collapsedCard(spec, count, toggle)
         return current
     }
+
+    /** #1016: share of the shown stress values per vendor range; null without values. */
+    private fun stressRangeNote(points: List<HistoryPoint>): String? = StressRanges.text(points.map { it.value }, { r ->
+        context.getString(when (r) { StressRanges.Range.REST -> R.string.stress_range_rest; StressRanges.Range.LOW -> R.string.stress_range_low
+            StressRanges.Range.MEDIUM -> R.string.stress_range_medium; StressRanges.Range.HIGH -> R.string.stress_range_high })
+    }) { context.getString(R.string.stress_range_note, it) }
 
     private fun accentFor(spec: HistoryMetricCatalog.Spec): Int = when (spec.key) {
         "heart_rate", "resting_heart_rate" -> palette.pulse

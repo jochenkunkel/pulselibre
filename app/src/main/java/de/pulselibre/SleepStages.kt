@@ -51,6 +51,14 @@ internal object SleepStages {
         return out
     }
 
+    /** #1016: summed duration per stage from [segments]; stages without a segment are absent. */
+    fun durationsMs(night: Night): Map<Int, Long> =
+        segments(night.events).groupBy { it.code }.mapValues { (_, list) -> list.sumOf { it.endMs - it.startMs } }
+
+    /** #1016: hours with one decimal in the user's locale, e.g. "2,3 h"; null duration (no stage data) gives "–". */
+    fun formatHours(ms: Long?, locale: java.util.Locale): String =
+        if (ms == null) "–" else String.format(locale, "%.1f h", ms / 3_600_000.0)
+
     /** All nights, oldest first: the events split at every silence longer than [NIGHT_BREAK_MS]. */
     fun nights(night: Night): List<Night> {
         val out = ArrayList<Night>(); var cur = ArrayList<Event>()
