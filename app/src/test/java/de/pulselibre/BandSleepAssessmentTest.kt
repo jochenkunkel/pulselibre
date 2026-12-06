@@ -1,12 +1,12 @@
 package de.pulselibre
 
-import de.pulselibre.SleepAssessment.Field
+import de.pulselibre.BandSleepAssessment.Field
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** #1016: synthetic records only; no real night is used. */
-class SleepAssessmentTest {
+class BandSleepAssessmentTest {
     private fun le(v: Long, size: Int) = ByteArray(size) { i -> ((v shr (8 * i)) and 0xFF).toByte() }
     private fun u8(rec: Int, msg: Int, f: Int, v: Int) = Field(rec, msg, f, 0x02, le(v.toLong(), 1), false)
     private fun u16(rec: Int, msg: Int, f: Int, v: Int) = Field(rec, msg, f, 0x84, le(v.toLong(), 2), false)
@@ -22,7 +22,7 @@ class SleepAssessmentTest {
         u8(rec, 346, 5, 89), u8(rec, 346, 9, 0xFF), u8(rec, 346, 0, 90), u8(rec, 346, 11, 3), u16(rec, 346, 15, 2_150))
 
     @Test fun decodesWindowScoresAndRestlessMoments() {
-        val n = SleepAssessment.decode(window() + assessment() + u8(3, 382, 1, 12))!!
+        val n = BandSleepAssessment.decode(window() + assessment() + u8(3, 382, 1, 12))!!
         assertEquals((fitStart + 631_065_600L) * 1000L, n.startMs)
         assertEquals(7 * 3_600_000L, n.endMs - n.startMs)
         assertEquals(81, n.score); assertEquals(59, n.quality); assertEquals(95, n.durationScore)
@@ -32,34 +32,34 @@ class SleepAssessmentTest {
     }
 
     @Test fun windowScoreIsUsedOnlyWithoutAssessment() {
-        assertEquals(66, SleepAssessment.decode(window())!!.score)
+        assertEquals(66, BandSleepAssessment.decode(window())!!.score)
     }
 
     @Test fun failsClosedOnMissingOrImplausibleWindow() {
-        assertNull(SleepAssessment.decode(assessment()))
-        assertNull(SleepAssessment.decode(window(end = fitStart)))
-        assertNull(SleepAssessment.decode(window(end = fitStart + 21 * 3600)))
-        assertNull(SleepAssessment.decode(window(1) + window(5)))
-        assertNull(SleepAssessment.decode(window() + assessment(2) + assessment(4)))
+        assertNull(BandSleepAssessment.decode(assessment()))
+        assertNull(BandSleepAssessment.decode(window(end = fitStart)))
+        assertNull(BandSleepAssessment.decode(window(end = fitStart + 21 * 3600)))
+        assertNull(BandSleepAssessment.decode(window(1) + window(5)))
+        assertNull(BandSleepAssessment.decode(window() + assessment(2) + assessment(4)))
     }
 
     @Test fun wrongBaseTypeIsTreatedAsMissing() {
         val bad = listOf(Field(2, 346, 6, 0x00, le(81, 1), false))
-        assertEquals(66, SleepAssessment.decode(window() + bad)!!.score)
+        assertEquals(66, BandSleepAssessment.decode(window() + bad)!!.score)
     }
 
     @Test fun bandsFollowTheVendorRanges() {
-        assertEquals(SleepAssessment.Band.EXCELLENT, SleepAssessment.band(90))
-        assertEquals(SleepAssessment.Band.GOOD, SleepAssessment.band(89))
-        assertEquals(SleepAssessment.Band.GOOD, SleepAssessment.band(80))
-        assertEquals(SleepAssessment.Band.FAIR, SleepAssessment.band(60))
-        assertEquals(SleepAssessment.Band.POOR, SleepAssessment.band(59))
+        assertEquals(BandSleepAssessment.Band.EXCELLENT, BandSleepAssessment.band(90))
+        assertEquals(BandSleepAssessment.Band.GOOD, BandSleepAssessment.band(89))
+        assertEquals(BandSleepAssessment.Band.GOOD, BandSleepAssessment.band(80))
+        assertEquals(BandSleepAssessment.Band.FAIR, BandSleepAssessment.band(60))
+        assertEquals(BandSleepAssessment.Band.POOR, BandSleepAssessment.band(59))
     }
 
     @Test fun nightIsMatchedByLargestOverlap() {
-        val a = SleepAssessment.decode(window())!!
+        val a = BandSleepAssessment.decode(window())!!
         val b = a.copy(startMs = a.endMs + 3_600_000L, endMs = a.endMs + 9 * 3_600_000L)
-        assertEquals(a, SleepAssessment.forNight(listOf(a, b), a.startMs + 60_000L, a.endMs - 60_000L))
-        assertNull(SleepAssessment.forNight(listOf(a), a.endMs + 1, a.endMs + 10))
+        assertEquals(a, BandSleepAssessment.forNight(listOf(a, b), a.startMs + 60_000L, a.endMs - 60_000L))
+        assertNull(BandSleepAssessment.forNight(listOf(a), a.endMs + 1, a.endMs + 10))
     }
 }

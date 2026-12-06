@@ -16,7 +16,7 @@ import android.database.sqlite.SQLiteDatabase
  * Fail closed: a file needs exactly one 521 record with a plausible window and at most one 346 record, otherwise
  * it yields nothing. A field with an unexpected base type or size is treated as missing.
  */
-object SleepAssessment {
+object BandSleepAssessment {
     const val MSG_ASSESSMENT = 346
     const val MSG_WINDOW = 521
     const val MSG_RESTLESS = 382
