@@ -56,7 +56,9 @@ object ActivityShareImage {
         val tiles: List<Tile>, val points: List<PositionPoint>,
         val pace: ActivityProfiles.Pace? = null, val height: ActivityProfiles.Elevation? = null,
         /** #1025: the user's local profile picture, only after the per-share opt-in; null = initials or nothing. */
-        val avatar: Bitmap? = null
+        val avatar: Bitmap? = null,
+        /** #1025 (owner): our generated activity-type icon (drawable), shown in front of the title; null = none. */
+        val sportIcon: Int? = null
     )
 
     private class Layout(val titleLines: List<String>, val titleSize: Float, val heroTop: Float, val map: RectF?,
@@ -67,8 +69,11 @@ object ActivityShareImage {
     }
 
     /** Title in up to two lines, never cut inside a word; shrinks only if one word alone is too wide. */
-    private fun wrapTitle(title: String): Pair<List<String>, Float> {
-        val width = W - 2 * M - 24f
+    private const val ICON = 56f
+    private const val ICON_GAP = 16f
+
+    private fun wrapTitle(title: String, withIcon: Boolean = false): Pair<List<String>, Float> {
+        val width = W - 2 * M - 24f - (if (withIcon) ICON + ICON_GAP else 0f)
         var size = 52f
         while (size >= 36f) {
             val p = paint(INK, size, true)
@@ -89,7 +94,7 @@ object ActivityShareImage {
     private const val TITLE_TOP = 200f
 
     private fun layout(c: Content): Layout {
-        val (lines, size) = wrapTitle(c.title)
+        val (lines, size) = wrapTitle(c.title, c.sportIcon != null)
         val titleTop = TITLE_TOP
         val heroTop = titleTop + lines.size * (size * 1.15f) + 12f
         val heroBottom = heroTop + 150f
@@ -122,7 +127,18 @@ object ActivityShareImage {
         // #1025: title centred, a short mint accent under it
         val tp = paint(INK, l.titleSize, true).apply { textAlign = Paint.Align.CENTER }
         val lineH = l.titleSize * 1.15f
-        l.titleLines.forEachIndexed { i, s -> canvas.drawText(s, W / 2f, TITLE_TOP + (i + 1) * lineH - l.titleSize * 0.22f, tp) }
+        val icon = c.sportIcon?.let { id -> try { androidx.core.content.ContextCompat.getDrawable(context, id)?.mutate() } catch (_: Exception) { null } }
+        // with the icon the first line and the icon are centred together; further lines stay centred
+        l.titleLines.forEachIndexed { i, s ->
+            val baseline = TITLE_TOP + (i + 1) * lineH - l.titleSize * 0.22f
+            if (i == 0 && icon != null) {
+                val groupW = ICON + ICON_GAP + tp.measureText(s)
+                val left = (W - groupW) / 2f
+                val top = TITLE_TOP + (lineH - ICON) / 2f
+                icon.setTint(MINT); icon.setBounds(left.toInt(), top.toInt(), (left + ICON).toInt(), (top + ICON).toInt()); icon.draw(canvas)
+                canvas.drawText(s, left + ICON + ICON_GAP + tp.measureText(s) / 2f, baseline, tp)
+            } else canvas.drawText(s, W / 2f, baseline, tp)
+        }
         val accentY = TITLE_TOP + l.titleLines.size * lineH + 2f
         canvas.drawRoundRect(RectF(W / 2f - 36f, accentY, W / 2f + 36f, accentY + 5f), 2.5f, 2.5f, paint(MINT, 0f))
         hero(canvas, c, l.heroTop)
@@ -160,7 +176,7 @@ object ActivityShareImage {
     }
 
     /**
-     * #1025: airy, balanced header: "PulseLibre" centred on top (no activity icon), below it a centred group of the
+     * #1025: airy, balanced header: "PulseLibre" centred on top, below it a centred group of the
      * optional profile picture (or initials) with name and date.
      */
     private fun header(context: Context, canvas: Canvas, c: Content) {

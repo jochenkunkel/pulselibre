@@ -457,7 +457,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                         distance = distance, heroFallback = if (distance == null) durationS?.let { duration(it) } else null,
                         elevation = item.elevation?.let { el -> "+${el.ascentM} m" to "−${el.descentM} m" },
                         tiles = if (distance == null) tiles.drop(if (durationS != null) 1 else 0) else tiles,
-                        points = item.points, pace = item.pace, height = item.elevation, avatar = avatar), failed)
+                        points = item.points, pace = item.pace, height = item.elevation, avatar = avatar,
+                        sportIcon = SportCatalog.icon(sportOf(item) ?: item.suggestion?.sportId)), failed)
                 } catch (_: Exception) { failed() }
             }
         }.start()
