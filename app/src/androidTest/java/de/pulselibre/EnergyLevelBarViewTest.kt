@@ -40,6 +40,8 @@ class EnergyLevelBarViewTest {
         // #1022: supply = 750 + 1700 - 300 = 2150 kcal, use = 1700 + 900 = 2600 kcal -> deficit tendency
         assertTrue(status.text.contains(context.getString(R.string.energy_trend_deficit)))
         assertFalse(status.text.contains(context.getString(R.string.energy_trend_assumed_diet)))
+        // #1032: the trend stands alone on the first line; qualifiers follow on their own line
+        assertEquals(context.getString(R.string.energy_trend_deficit), status.text.toString().lineSequence().first())
         assertTrue(view.contentDescription.contains(context.getString(R.string.energy_status_relax)))
         var explanation: String? = null
         view.onInfoClick { explanation = view.explanation() }
