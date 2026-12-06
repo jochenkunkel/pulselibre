@@ -100,8 +100,25 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         fun bestEffort(isBusy: (Throwable) -> Boolean = ::isSqliteBusy, block: () -> Unit): Boolean =
             try { block(); true } catch (e: Exception) { if (isBusy(e)) false else throw e }
 
+        /**
+         * Runs [block] again while another connection holds the database lock (e.g. a running history download), up to
+         * [attempts] times; any other error, or a lock that outlasts every attempt, is thrown to the caller.
+         */
+        fun <T> retryWhileBusy(attempts: Int = 10, delayMs: Long = 3_000L, isBusy: (Throwable) -> Boolean = ::isSqliteBusy,
+                               sleep: (Long) -> Unit = Thread::sleep, block: () -> T): T {
+            var attempt = 1
+            while (true) {
+                try { return block() } catch (e: Exception) {
+                    if (!isBusy(e) || attempt >= attempts) throw e
+                }
+                attempt++
+                sleep(delayMs)
+            }
+        }
+
         fun isSqliteBusy(e: Throwable): Boolean =
-            e is android.database.sqlite.SQLiteDatabaseLockedException || e is android.database.sqlite.SQLiteTableLockedException
+            e is android.database.sqlite.SQLiteDatabaseLockedException || e is android.database.sqlite.SQLiteTableLockedException ||
+                (e.cause?.let(::isSqliteBusy) ?: false)
 
         /**
          * Stored values that are NOT measurements and must never be shown as normal values: heart rate 0 and the
