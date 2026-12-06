@@ -6,6 +6,7 @@ als Diagnose oder Behandlungsempfehlung gedacht.
 
 ## Dokumentation
 
+- **Installation:** [PulseLibre installieren und das Armband verbinden](docs/product/user/INSTALLATION.md)
 - **Nutzung:** [Benutzerhandbuch](docs/product/user/README.md)
 - **Produkt und Einstellungen:** [Produktdokumentation](docs/product/README.md)
 - **Mitwirkung und Entwicklung:** [AGENTS.md](AGENTS.md) ·

@@ -60,6 +60,10 @@ Wissenschaftliche, **explorative** Auswertungen in fünf Gruppen (Herz & Kreisla
 ![Geräteseite](images/07-geraet.png)  
 *Abb. 7 – Gerät: Verbindung, Kennzahlen, letzter Empfang*
 
+<img src="images/handbuch/07-geraet-uebersicht.png" alt="Gerät: zugeklappte Bereiche Band, Historische Gerätedaten, Daten, Sicherung und Export" width="270"> <img src="images/handbuch/06-geraet-band-nicht-gekoppelt.png" alt="Gerät · Band: CIRQA nicht gekoppelt" width="270">
+
+*Abb. 7a/7b – Die Geräteseite ist in aufklappbare Bereiche gegliedert (+/−). Nach einem Umzug des Armbands auf ein anderes Telefon zeigt das alte Telefon „Nicht gekoppelt · Kein gekoppeltes CIRQA“ und im Kopf „Offline“; das ist erwartet. Neu koppeln: siehe [Installation](INSTALLATION.md).*
+
 - Die Verbindungskarte zeigt, ob das Band verbunden ist und wann die letzte Messung ankam. Darunter Kennzahlen (Empfang je Stunde, Speicher, Sitzungen heute, seit wann aufgezeichnet) und der **letzte Empfang je Messgröße**.
 - **Bandinformationen:** Akku, Firmware, Uhrzeit, Modell. Ein Wert erscheint **nur**, wenn er mit Quelle und Zeitstempel gespeichert ist; sonst „Nicht verfügbar“. Ein Akkustand zeigt Balken und „Stand: vor …“ bzw. „Veraltet · letzter bekannter Stand …“.
 - **Unbekannte Datenfelder:** Wenn die Dateien des Bands Felder enthalten, die PulseLibre noch nicht versteht, erscheint ein dezenter Hinweis; die Liste (nach FIT-Nachricht gruppiert) zeigt nur Feldkoordinaten und Häufigkeiten – **keine Messwerte, keine Diagnosen**. Pro Feld kannst du über **„Status ändern“** eine eigene Prüfmarke setzen (ungeprüft · in Prüfung · unterstützt · ignoriert); das verändert keine Messdaten.
@@ -70,6 +74,12 @@ Wissenschaftliche, **explorative** Auswertungen in fünf Gruppen (Herz & Kreisla
 
 ![Datenseite](images/08-daten.png)  
 *Abb. 8 – Daten: Export und lokale Datenbank (Backup)*
+
+<img src="images/handbuch/08-daten-taegliches-backup.png" alt="Daten: Tägliches Backup mit Ordner, Uhrzeit, Modus und Anzahl" width="270"> <img src="images/handbuch/09-daten-sichern-wiederherstellen.png" alt="Daten: Jetzt sichern, FIT-Originale exportieren, Backup wiederherstellen, Datenbank zurücksetzen" width="270">
+
+*Abb. 8a/8b – „Tägliches Backup“ (Ordner, Uhrzeit als Richtwert, Modus, Anzahl behaltener Backups), „Jetzt sichern“, Exporte, „Backup wiederherstellen“ und das rot markierte „Datenbank zurücksetzen“.*
+
+**Tägliches Backup:** Ist der Schalter an, sichert die App einmal täglich zur gewählten Uhrzeit in den gewählten Ordner und behält die eingestellte Anzahl Backups. Android kann Hintergrundaufgaben wegen Akku- und Energiesparregeln verzögern; die Uhrzeit ist daher ein Richtwert. **„Jetzt sichern“** erstellt sofort ein Backup – empfohlen vor jedem Update und vor einem Telefonwechsel.
 
 Lokaler Export und Sicherung deiner Daten (Zeitraum wählen, exportieren) sowie Hinweise zu Datenschutz und lokaler Speicherung. Wiederherstellungen verlangen eine ausdrückliche Bestätigung.
 
