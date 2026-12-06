@@ -242,7 +242,7 @@
     <string name="sleep_band_summary">%1$d Stufenwechsel zwischen %2$s und %3$s (Bandzeit)</string>
     <string name="sleep_band_cd">Schlafstufen vom Band: wach %1$d, leicht %2$d, tief %3$d, REM %4$d, nicht messbar %5$d Meldungen</string>
     <string name="sleep_band_legend">wach %1$d · leicht %2$d · tief %3$d · REM %4$d · nicht messbar %5$d</string>
-    <string name="sleep_band_note">Jede Fläche reicht von einer gemeldeten Stufe bis zur nächsten Meldung (Bandzeit). Lücken und die Zeit nach der letzten Meldung bleiben leer; eine Schlafdauer wird nicht berechnet.</string>
+    <string name="sleep_band_note">Jede Fläche endet mit der Meldung ihrer Stufe und beginnt bei der vorherigen Meldung (Bandzeit). Lücken und die Zeit vor der ersten Meldung bleiben leer; eine Schlafdauer wird nicht berechnet.</string>
     <string name="metric_steps">Schritte</string>
     <string name="metric_steps_today">Schritte heute</string>
     <string name="metric_no_data">Keine Messdaten</string>
@@ -598,7 +598,7 @@
     <string name="md_cov_hint">für eine Trendaussage fehlen Tage (mindestens %1$s nötig)</string>
     <string name="tr_week_value">%1$s: %2$s</string>
     <string name="md_week_cov">%1$s von 7 Tagen</string>
-    <string name="md_week_unavail">Ohne Tageswerte (noch keine geprüften Tagesreihen; Gerätewerte erscheinen nur live): Schlafdauer, Intensitätsminuten.</string>
+    <string name="md_week_unavail">Ohne Tageswerte (noch keine geprüften Tagesreihen; Gerätewerte erscheinen nur live): Schlafdauer.</string>
     <string name="md_week_goal">Ziel (%1$s) erreicht an %2$s von %3$s Tagen mit Daten.</string>
     <string name="md_week_avg_steps">Ø Schritte pro Tag</string>
     <string name="md_week_total_steps">Schritte gesamt</string>
@@ -1564,6 +1564,8 @@
     <string name="history_refresh_new_data">Verlauf aktualisieren bei neuen Daten höchstens alle</string>
     <string name="history_refresh_idle">Verlauf aktualisieren ohne neue Daten alle</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="md_week_avg_intensity">Ø Intensitätsminuten pro Tag (Band, mäßig + 2 × hoch)</string>
+    <string name="week_daily_intensity">Intensitätsminuten · Tageswerte</string>
     <string name="restore_recovery_running">Eine unterbrochene Wiederherstellung wird abgeschlossen …</string>
     <string name="restore_recovery_failed">Die unterbrochene Wiederherstellung konnte noch nicht abgeschlossen werden. Bitte starte die App neu, sie versucht es dann erneut.</string>
 </resources>

@@ -28,9 +28,10 @@ internal object WeekSummary {
     }
 
     /** Sources that are not backed by validated daily values yet. */
-    const val UNAVAILABLE = "Ohne Tageswerte (noch keine geprüften Tagesreihen; Gerätewerte erscheinen nur live): Schlafdauer, Intensitätsminuten."
+    const val UNAVAILABLE = "Ohne Tageswerte (noch keine geprüften Tagesreihen; Gerätewerte erscheinen nur live): Schlafdauer."
     const val STRESS_LABEL = "Ø Stress (Band, Geräteskala)"
     const val ACTIVE_KCAL_LABEL = "Ø aktive Kalorien pro Tag (Band)"
+    const val INTENSITY_LABEL = "Ø Intensitätsminuten pro Tag (Band, mäßig + 2 × hoch)"
 
     /**
      * [stressDaily] (#329): per-day mean of the band's FIT stress values (1–100, device scale, status codes already
@@ -38,13 +39,15 @@ internal object WeekSummary {
      */
     fun build(stepsDaily: Map<LocalDate, Double>, restDaily: Map<LocalDate, Double>, today: LocalDate,
               stepGoal: Int?, stressDaily: Map<LocalDate, Double> = emptyMap(),
-              activeKcalDaily: Map<LocalDate, Double> = emptyMap(), format: (Double) -> String): Result {
+              activeKcalDaily: Map<LocalDate, Double> = emptyMap(), intensityDaily: Map<LocalDate, Double> = emptyMap(),
+              format: (Double) -> String): Result {
         val days = (1..DAYS).map { today.minusDays(it.toLong()) }
         fun valid(m: Map<LocalDate, Double>) = days.mapNotNull { d -> m[d]?.takeIf { it.isFinite() && it >= 0.0 } }
         val steps = valid(stepsDaily)
         val rest = valid(restDaily).filter { it > 0.0 }
         val stress = valid(stressDaily).filter { it in 1.0..100.0 }
         val kcal = valid(activeKcalDaily)
+        val intensity = valid(intensityDaily)
         val goalDetail = stepGoal?.takeIf { it > 0 && steps.isNotEmpty() }?.let { goal ->
             "Ziel ($goal) erreicht an ${steps.count { it >= goal }} von ${steps.size} Tagen mit Daten."
         }
@@ -54,6 +57,7 @@ internal object WeekSummary {
             Row("Ø Geräte-Ruhepuls", rest.takeIf { it.isNotEmpty() }?.let { format(it.average()) + " bpm" }, rest.size),
             Row(STRESS_LABEL, stress.takeIf { it.isNotEmpty() }?.let { format(it.average()) }, stress.size),
             Row(ACTIVE_KCAL_LABEL, kcal.takeIf { it.isNotEmpty() }?.let { format(it.average()) + " kcal" }, kcal.size),
+            Row(INTENSITY_LABEL, intensity.takeIf { it.isNotEmpty() }?.let { format(it.average()) + " min" }, intensity.size),
         ), UNAVAILABLE)
     }
 
@@ -76,6 +80,30 @@ internal object WeekSummary {
             val value = values[day]?.takeIf { it.isFinite() && it >= 0.0 }
             day to value
         }
+
+    /**
+     * #329: daily intensity minutes from the band's FIT monitoring records (55/33 moderate, 55/34 vigorous). Each record
+     * carries the minutes of its own interval, so the day is the sum of the distinct records of that local day, and the
+     * total weights vigorous minutes twice. Verified against Garmin Connect on 27.–29.11.2026 (moderate, vigorous and
+     * total identical on every day). A record time that is stored twice with different values makes its day ambiguous:
+     * that day is missing, never guessed.
+     */
+    fun intensityDaily(moderate: List<Pair<Long, Double>>, vigorous: List<Pair<Long, Double>>,
+                       zone: java.time.ZoneId): Map<LocalDate, Double> {
+        fun perDay(points: List<Pair<Long, Double>>): Map<LocalDate, Double?> = points
+            .filter { it.second.isFinite() && it.second >= 0.0 }
+            .groupBy { java.time.Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate() }
+            .mapValues { (_, day) ->
+                val byTime = day.groupBy({ it.first }, { it.second })
+                if (byTime.values.any { it.distinct().size > 1 }) null else byTime.values.sumOf { it.first() }
+            }
+        val mod = perDay(moderate); val vig = perDay(vigorous)
+        return (mod.keys + vig.keys).mapNotNull { day ->
+            val m = if (day in mod) mod[day] ?: return@mapNotNull null else 0.0
+            val v = if (day in vig) vig[day] ?: return@mapNotNull null else 0.0
+            day to m + 2.0 * v
+        }.toMap()
+    }
 
     /** Per local day mean of band stress points (time ms, value); only 1–100. */
     fun dailyMean(points: List<Pair<Long, Double>>, zone: java.time.ZoneId): Map<LocalDate, Double> =

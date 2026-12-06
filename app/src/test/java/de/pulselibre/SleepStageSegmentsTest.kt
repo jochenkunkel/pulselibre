@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-/** Sleep stage reports are state transitions; the last report has no inferred end. */
+/** A sleep stage report closes the interval since the previous report; the first report only opens the night. */
 class SleepStageSegmentsTest {
     private val berlin = ZoneId.of("Europe/Berlin")
     private fun at(y: Int, m: Int, d: Int, h: Int, min: Int = 0) = ZonedDateTime.of(y, m, d, h, min, 0, 0, berlin).toInstant().toEpochMilli()
@@ -23,33 +23,44 @@ class SleepStageSegmentsTest {
         val e = listOf(Event(at(2026, 11, 27, 1), LIGHT), Event(at(2026, 11, 27, 2), DEEP), Event(at(2026, 11, 27, 3), REM),
             Event(at(2026, 11, 27, 3, 15), AWAKE), Event(at(2026, 11, 27, 4), 0))
         assertEquals(listOf(
-            Segment(at(2026, 11, 27, 1), at(2026, 11, 27, 2), LIGHT), Segment(at(2026, 11, 27, 2), at(2026, 11, 27, 3), DEEP),
-            Segment(at(2026, 11, 27, 3), at(2026, 11, 27, 3, 15), REM), Segment(at(2026, 11, 27, 3, 15), at(2026, 11, 27, 4), AWAKE)),
+            Segment(at(2026, 11, 27, 1), at(2026, 11, 27, 2), DEEP), Segment(at(2026, 11, 27, 2), at(2026, 11, 27, 3), REM),
+            Segment(at(2026, 11, 27, 3), at(2026, 11, 27, 3, 15), AWAKE)),
             SleepStages.segments(e))
     }
 
-    @Test fun lastReportIsNotExtendedAndSingleOrEmptyNightsGiveNothing() {
+    @Test fun firstReportOnlyOpensAndSingleOrEmptyNightsGiveNothing() {
         assertTrue(SleepStages.segments(emptyList()).isEmpty())
         assertTrue(SleepStages.segments(listOf(Event(1_000, LIGHT))).isEmpty())
         val s = SleepStages.segments(listOf(Event(0, LIGHT), Event(60_000, DEEP)))
-        assertEquals(listOf(Segment(0, 60_000, LIGHT)), s)   // DEEP has no end: not drawn
+        assertEquals(listOf(Segment(0, 60_000, DEEP)), s)   // LIGHT has no reported start: not drawn
     }
 
     @Test fun unknownStagesStayGapsButLongReportedStagesArePreserved() {
         val h = 3_600_000L
         val s = SleepStages.segments(listOf(Event(0, LIGHT), Event(h, 0), Event(2 * h, 9), Event(3 * h, DEEP), Event(6 * h, REM), Event(7 * h, AWAKE)))
-        assertEquals(listOf(Segment(0, h, LIGHT), Segment(3 * h, 6 * h, DEEP), Segment(6 * h, 7 * h, REM)), s)
+        assertEquals(listOf(Segment(2 * h, 3 * h, DEEP), Segment(3 * h, 6 * h, REM), Segment(6 * h, 7 * h, AWAKE)), s)
     }
 
     @Test fun twoHoursEightMinutesOfDeepSleepIsNotDiscarded() {
         val start = at(2026, 12, 3, 2, 12)
         val end = at(2026, 12, 3, 4, 20)
-        assertEquals(listOf(Segment(start, end, DEEP)), SleepStages.segments(listOf(Event(start, DEEP), Event(end, LIGHT))))
+        assertEquals(listOf(Segment(start, end, DEEP)), SleepStages.segments(listOf(Event(start, LIGHT), Event(end, DEEP))))
     }
 
     @Test fun duplicateTimestampsKeepTheLaterReportAndEqualNeighboursMerge() {
         val s = SleepStages.segments(listOf(Event(0, LIGHT), Event(0, DEEP), Event(60_000, DEEP), Event(120_000, LIGHT), Event(180_000, AWAKE)))
-        assertEquals(listOf(Segment(0, 120_000, DEEP), Segment(120_000, 180_000, LIGHT)), s)
+        assertEquals(listOf(Segment(0, 60_000, DEEP), Segment(60_000, 120_000, LIGHT), Segment(120_000, 180_000, AWAKE)), s)
+    }
+
+    /** Synthetic night: short awake and REM reports must stay short, not stretch to the next report. */
+    @Test fun shortStagesStayShortBetweenLongOnes() {
+        val m = 60_000L
+        val reports = listOf(Event(0, LIGHT), Event(40 * m, DEEP), Event(100 * m, LIGHT), Event(110 * m, AWAKE),
+            Event(170 * m, LIGHT), Event(185 * m, REM), Event(245 * m, LIGHT))
+        val s = SleepStages.segments(reports)
+        assertEquals(Segment(0, 40 * m, DEEP), s.first())
+        assertEquals(Segment(100 * m, 110 * m, AWAKE), s.single { it.code == AWAKE })
+        assertEquals(Segment(170 * m, 185 * m, REM), s.single { it.code == REM })
     }
 
     @Test fun nightOverMidnightShowsBothDates() {
@@ -70,7 +81,7 @@ class SleepStageSegmentsTest {
     @Test fun dstNightKeepsTrueDurations() {
         // 25.10.2026 02:00-03:00 occurs twice in Berlin; intervals use instants, so the night is 1 h longer
         val start = at(2026, 10, 25, 0); val end = at(2026, 10, 25, 4)
-        val s = SleepStages.segments(listOf(Event(start, LIGHT), Event(end, AWAKE)))
+        val s = SleepStages.segments(listOf(Event(start, AWAKE), Event(end, LIGHT)))
         assertEquals(5 * 3_600_000L, s.single().endMs - s.single().startMs)
     }
 

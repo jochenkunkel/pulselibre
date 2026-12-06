@@ -242,7 +242,7 @@
     <string name="sleep_band_summary">%1$d stage changes between %2$s and %3$s (band time)</string>
     <string name="sleep_band_cd">Sleep stages from the band: awake %1$d, light %2$d, deep %3$d, REM %4$d, unmeasurable %5$d reports</string>
     <string name="sleep_band_legend">awake %1$d · light %2$d · deep %3$d · REM %4$d · unmeasurable %5$d</string>
-    <string name="sleep_band_note">Each area lasts from a reported stage to the next report (band time). Gaps and the time after the last report stay empty; no sleep duration is calculated.</string>
+    <string name="sleep_band_note">Each area ends at the report of its stage and starts at the previous report (band time). Gaps and the time before the first report stay empty; no sleep duration is calculated.</string>
     <string name="metric_steps">Steps</string>
     <string name="metric_steps_today">Steps today</string>
     <string name="metric_no_data">No measurement data</string>
@@ -598,7 +598,7 @@
     <string name="md_cov_hint">days are missing for a trend statement (at least %1$s needed)</string>
     <string name="tr_week_value">%1$s: %2$s</string>
     <string name="md_week_cov">%1$s of 7 days</string>
-    <string name="md_week_unavail">Without daily values (no verified daily series yet; device values appear only live): sleep duration, intensity minutes.</string>
+    <string name="md_week_unavail">Without daily values (no verified daily series yet; device values appear only live): sleep duration.</string>
     <string name="md_week_goal">Goal (%1$s) reached on %2$s of %3$s days with data.</string>
     <string name="md_week_avg_steps">Ø steps per day</string>
     <string name="md_week_total_steps">Total steps</string>
@@ -1564,6 +1564,8 @@
     <string name="history_refresh_new_data">Refresh History with new data at most every</string>
     <string name="history_refresh_idle">Refresh History without new data every</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="md_week_avg_intensity">Ø intensity minutes per day (band, moderate + 2 × vigorous)</string>
+    <string name="week_daily_intensity">Intensity minutes · daily values</string>
     <string name="restore_recovery_running">Finishing an interrupted restore …</string>
     <string name="restore_recovery_failed">The interrupted restore could not be finished yet. Please restart the app; it will try again.</string>
 </resources>
