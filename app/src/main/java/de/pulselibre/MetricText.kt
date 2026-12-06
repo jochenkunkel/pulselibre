@@ -25,6 +25,7 @@ internal object MetricText {
         "Schlaf" to R.string.metric_sleep,
         "Schritte" to R.string.metric_steps,
         "Schritte heute" to R.string.metric_steps_today,
+        "Ground Rules" to R.string.metric_ground_rules,
     )
     private val short = mapOf(
         "Sauerstoffsättigung · SpO₂" to R.string.metric_spo2_short,

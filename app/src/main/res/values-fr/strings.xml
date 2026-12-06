@@ -225,6 +225,7 @@
     <string name="metric_rr">Intervalle RR (et non RMSSD)</string>
     <string name="metric_stress">Stress (échelle de l’appareil)</string>
     <string name="metric_body_battery">Body Battery (échelle de l’appareil)</string>
+    <string name="metric_ground_rules">Principes</string>
     <string name="metric_respiration">Fréquence respiratoire</string>
     <string name="metric_calories_total">Calories totales (valeur fournie par l’appareil)</string>
     <string name="metric_calories_total_short">Calories totales</string>

@@ -225,6 +225,7 @@
     <string name="metric_rr">RR interval (not RMSSD)</string>
     <string name="metric_stress">Stress (device scale)</string>
     <string name="metric_body_battery">Body Battery (device scale)</string>
+    <string name="metric_ground_rules">Ground rules</string>
     <string name="metric_respiration">Respiration rate</string>
     <string name="metric_calories_total">Calories total (device value)</string>
     <string name="metric_calories_total_short">Calories total</string>
