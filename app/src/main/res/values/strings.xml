@@ -1564,4 +1564,6 @@
     <string name="history_refresh_new_data">Refresh History with new data at most every</string>
     <string name="history_refresh_idle">Refresh History without new data every</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="restore_recovery_running">Finishing an interrupted restore …</string>
+    <string name="restore_recovery_failed">The interrupted restore could not be finished yet. Please restart the app; it will try again.</string>
 </resources>

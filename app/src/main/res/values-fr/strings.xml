@@ -1575,4 +1575,6 @@
     <string name="history_refresh_new_data">Actualiser l’historique avec nouvelles données au plus toutes les</string>
     <string name="history_refresh_idle">Actualiser l’historique sans nouvelles données toutes les</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="restore_recovery_running">Finalisation d’une restauration interrompue …</string>
+    <string name="restore_recovery_failed">La restauration interrompue n\'a pas encore pu être finalisée. Veuillez redémarrer l\'application ; elle réessaiera.</string>
 </resources>

@@ -312,6 +312,7 @@ class ExportActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (PendingRestoreRecovery.isRunning || PendingRestoreRecovery.failed != null) { finish(); return }
         restoreSelection(savedInstanceState)
         val palette = AppPalette.of(this)
         val violet = palette.accent

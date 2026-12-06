@@ -1575,4 +1575,6 @@
     <string name="history_refresh_new_data">Actualizar el historial con datos nuevos como máximo cada</string>
     <string name="history_refresh_idle">Actualizar el historial sin datos nuevos cada</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="restore_recovery_running">Completando una restauración interrumpida …</string>
+    <string name="restore_recovery_failed">La restauración interrumpida aún no se pudo completar. Reinicia la aplicación; lo intentará de nuevo.</string>
 </resources>

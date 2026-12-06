@@ -64,6 +64,9 @@ internal object DatabaseRestoreJournal {
     fun captureAvatarBeforeImage(context: Context): ByteArray? =
         File(context.filesDir, "profile_avatar.webp").takeIf { it.isFile }?.readBytes()
 
+    /** Cheap check without validation; [pendingSnapshot] does the verified read. */
+    fun isPending(context: Context): Boolean = File(context.filesDir, MARKER_NAME).exists()
+
     /** Returns the verified marker's snapshot, or null when no interrupted restore is pending. */
     fun pendingSnapshot(context: Context): File? {
         val marker = File(context.filesDir, MARKER_NAME)
