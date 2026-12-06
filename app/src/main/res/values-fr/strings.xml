@@ -1577,4 +1577,5 @@
     <string name="history_refresh_minutes">%1$d min</string>
     <string name="restore_recovery_running">Finalisation d’une restauration interrompue …</string>
     <string name="restore_recovery_failed">La restauration interrompue n\'a pas encore pu être finalisée. Veuillez redémarrer l\'application ; elle réessaiera.</string>
+    <string name="sleep_band_total">Sommeil %1$s (phases sans éveil)</string>
 </resources>

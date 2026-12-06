@@ -1577,4 +1577,5 @@
     <string name="history_refresh_minutes">%1$d min</string>
     <string name="restore_recovery_running">Completando una restauración interrumpida …</string>
     <string name="restore_recovery_failed">La restauración interrumpida aún no se pudo completar. Reinicia la aplicación; lo intentará de nuevo.</string>
+    <string name="sleep_band_total">Sueño %1$s (fases sin vigilia)</string>
 </resources>

@@ -1566,4 +1566,5 @@
     <string name="history_refresh_minutes">%1$d min</string>
     <string name="restore_recovery_running">Eine unterbrochene Wiederherstellung wird abgeschlossen …</string>
     <string name="restore_recovery_failed">Die unterbrochene Wiederherstellung konnte noch nicht abgeschlossen werden. Bitte starte die App neu, sie versucht es dann erneut.</string>
+    <string name="sleep_band_total">Schlaf %1$s (Stufen ohne Wach)</string>
 </resources>

@@ -591,13 +591,27 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             contentDescription = context.getString(R.string.sleep_band_cd, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0)
         }, LinearLayout.LayoutParams(-1, dp(88)).apply { topMargin = dp(4) })
         // legend uses exactly the chart's colours and order
-        val legend = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; tag = "sleep_band_legend" }
-        SleepStages.LEGEND_ORDER.forEach { code ->
+        // #1016: two rows of two, each stage followed by its summed duration, so narrow screens never cut text
+        val legend = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; tag = "sleep_band_legend" }
+        val durations = SleepStages.durationsMs(night)
+        val hasStages = durations.isNotEmpty()
+        var row: LinearLayout? = null
+        SleepStages.LEGEND_ORDER.forEachIndexed { i, code ->
+            if (i % 2 == 0) row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }.also { legend.addView(it) }
+            val cell = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row!!.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
             val name = context.getString(when (code) { SleepStages.AWAKE -> R.string.sleep_stage_awake; SleepStages.REM -> R.string.sleep_stage_rem
                 SleepStages.LIGHT -> R.string.sleep_stage_light; else -> R.string.sleep_stage_deep })
-            legend.addView(View(context).apply { background = GradientDrawable().apply { setColor(SleepStages.COLORS.getValue(code)); cornerRadius = dp(3).toFloat() } },
+            cell.addView(View(context).apply { background = GradientDrawable().apply { setColor(SleepStages.COLORS.getValue(code)); cornerRadius = dp(3).toFloat() } },
                 LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(4); gravity = Gravity.CENTER_VERTICAL })
-            legend.addView(label(name, 12f, ink).apply { tag = "sleep_legend_$code" }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(10) })
+            cell.addView(label(name, 12f, ink).apply { tag = "sleep_legend_$code" }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+            val hours = SleepStages.formatHours(if (hasStages) durations[code] ?: 0L else null, locale)
+            cell.addView(label(hours, 12f, ink, true).apply { tag = "sleep_hours_$code" }, LinearLayout.LayoutParams(-2, -2))
+        }
+        if (hasStages) {
+            val asleep = durations.filterKeys { it != SleepStages.AWAKE }.values.sum()
+            box.addView(label(context.getString(R.string.sleep_band_total, SleepStages.formatHours(asleep, locale)), 12f, ink)
+                .apply { tag = "sleep_band_total" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
         box.addView(legend, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         box.addView(label(context.getString(R.string.sleep_band_legend, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0), 11f, muted))
