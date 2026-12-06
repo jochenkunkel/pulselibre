@@ -174,10 +174,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             summary?.takeIf { it.distanceMeters > 0 }?.let { "%.2f km".format(it.distanceMeters / 1000) })
         // #809 G: ascent red, descent green, small, right after the distance; only with reliable altitude
         val title = android.text.SpannableStringBuilder("$start\n${facts.joinToString(" · ")}").also { sb ->
-            val el = item.elevation ?: return@also
+            val el = item.elevation?.takeIf { it.ascentM > 0 || it.descentM > 0 } ?: return@also
             fun add(s: String, c: Int) { val st = sb.length; sb.append(s)
                 sb.setSpan(android.text.style.ForegroundColorSpan(c), st, sb.length, 0); sb.setSpan(android.text.style.RelativeSizeSpan(0.85f), st, sb.length, 0) }
-            sb.append("  "); add("+${el.ascentM} m", elevUp); sb.append(" "); add("−${el.descentM} m", elevDown)
+            sb.append("  "); add("+${el.ascentM} m", elevUp); sb.append(" "); add(descentText(el.descentM), elevDown)
         }
         fun headerLayout(header: TextView): View {
             item.elevation?.let { el -> header.contentDescription = "$title. " + context.getString(R.string.prof_elev_cd, el.ascentM, el.descentM) }
@@ -327,7 +327,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     }
 
     private fun addElevationSection(details: LinearLayout, key: String, el: ActivityProfiles.Elevation) = section(details, "activity_elevation_$key", context.getString(R.string.prof_elev)) { body ->
-        statRow(body, listOf(context.getString(R.string.prof_ascent) to "+${el.ascentM} m", context.getString(R.string.prof_descent) to "−${el.descentM} m",
+        statRow(body, listOf(context.getString(R.string.prof_ascent) to "+${el.ascentM} m", context.getString(R.string.prof_descent) to descentText(el.descentM),
             context.getString(R.string.prof_highest) to "${el.maxM} m", context.getString(R.string.prof_lowest) to "${el.minM} m"), 2,
             listOf(elevUp, elevDown, null, null))
         body.addView(ProfileChartView(context, el.samples, elevColor, zeroBased = false,
@@ -455,7 +455,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                     ActivityShareImage.share(context, ActivityShareImage.Content(
                         title = PlaceNameLookup.title(context, typeText(item), place), owner = name, date = date,
                         distance = distance, heroFallback = if (distance == null) durationS?.let { duration(it) } else null,
-                        elevation = item.elevation?.let { el -> "+${el.ascentM} m" to "−${el.descentM} m" },
+                        elevation = item.elevation?.let { el -> "+${el.ascentM} m" to descentText(el.descentM) },
                         tiles = if (distance == null) tiles.drop(if (durationS != null) 1 else 0) else tiles,
                         points = item.points, pace = item.pace, height = item.elevation, avatar = avatar,
                         sportIcon = SportCatalog.icon(sportOf(item) ?: item.suggestion?.sportId)), failed)
@@ -642,3 +642,6 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         }
     }
 }
+
+/** #1032: no negative zero ("−0 m"). */
+internal fun descentText(m: Int): String = if (m > 0) "−$m m" else "0 m"
