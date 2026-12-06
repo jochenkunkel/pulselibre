@@ -757,7 +757,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             tag = "dashboard_metric_title_${metric.title}"
             DesignTokens.heading(this, DesignTokens.SUB_TITLE_SP, ink)
             // Wrap on word boundaries as far as the available width allows, rather than truncating the title.
-            hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NORMAL
+            hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
             contentDescription = MetricText.title(context, metric.title)
         }, LayoutParams(0, -2, 1f))
     }

@@ -33,6 +33,10 @@ internal object MetricText {
         "Intensive Intensitätsminuten" to R.string.metric_vigorous_short,
         "Kalorien gesamt (Gerätewert)" to R.string.metric_calories_total_short,
         "Kalorien aktiv (Gerätewert)" to R.string.metric_calories_active_short,
+        // #1032: these broke as "Atemfre-quenz" / "Stress (Geräte-skala)" in half-width cards
+        "Atemfrequenz" to R.string.metric_respiration_short,
+        "Stress (Geräteskala)" to R.string.metric_stress_short,
+        "Body Battery (Geräteskala)" to R.string.metric_body_battery_short,
     )
 
     fun title(context: Context, id: String): String = full[id]?.let(context::getString) ?: id
