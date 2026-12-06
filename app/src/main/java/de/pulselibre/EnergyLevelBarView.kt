@@ -26,7 +26,8 @@ internal class EnergyLevelBarView(
         textSize = 12f
         setTextColor(textColor)
         includeFontPadding = false
-        maxLines = 2
+        // trend on the first line, qualifiers (uncertain, assumed diet) on their own line so they are never cut (#1032)
+        maxLines = 4
     }
     private val scale = EnergyScaleView(context).apply {
         tag = "energy_level_bar"
@@ -120,7 +121,8 @@ internal class EnergyLevelBarView(
             context.getString(R.string.energy_trend_uncertain).takeIf { trend?.uncertain == true },
             context.getString(R.string.energy_trend_assumed_diet).takeIf { trend?.assumedNormalDiet == true },
             context.getString(R.string.energy_formula_default_marker).takeIf { value?.formulaDefaulted == true })
-        status.text = parts.joinToString(" · ")
+        status.text = listOf(parts.first(), parts.drop(1).joinToString(" · "))
+            .filter { it.isNotBlank() }.joinToString("\n")
         scale.setTrend(trend)
         contentDescription = context.getString(R.string.energy_accessibility, parts.joinToString(", "),
             listOf(statusText, qualityText).filter { it.isNotBlank() }.joinToString(". "))
