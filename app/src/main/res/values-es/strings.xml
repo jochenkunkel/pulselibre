@@ -239,8 +239,8 @@
     <string name="sleep_band_title">Fases del sueño de la pulsera (FIT)</string>
     <string name="sleep_band_summary">%1$d cambios de fase entre %2$s y %3$s (hora de la pulsera)</string>
     <string name="sleep_band_cd">Fases del sueño de la pulsera: despierto %1$d, ligero %2$d, profundo %3$d, REM %4$d, no medible %5$d registros</string>
-    <string name="sleep_band_legend">despierto %1$d · ligero %2$d · profundo %3$d · REM %4$d · no medible %5$d</string>
-    <string name="sleep_band_note">Cada área termina con la notificación de su fase y empieza en la notificación anterior (hora de la pulsera). Los huecos y el tiempo antes de la primera notificación quedan vacíos; no se calcula la duración del sueño.</string>
+    <string name="sleep_band_legend">Cambios de fase: despierto %1$d · ligero %2$d · profundo %3$d · REM %4$d · no medible %5$d</string>
+    <string name="sleep_band_note">Cada área termina con la notificación de su fase y empieza en la notificación anterior (hora de la pulsera). Los huecos y el tiempo antes de la primera notificación quedan vacíos; la duración del sueño solo suma las fases notificadas.</string>
     <string name="metric_steps">Pasos</string>
     <string name="metric_steps_today">Pasos hoy</string>
     <string name="metric_no_data">Sin datos de medición</string>
@@ -1602,7 +1602,9 @@
     <string name="sleep_word_poor">Malo</string>
     <string name="sleep_score_line">Puntuación de sueño %1$d · %2$s</string>
     <string name="sleep_quality_line">Calidad %1$d · %2$s</string>
-    <string name="sleep_window_line">Dormido %1$s–%2$s · %3$s</string>
+    <string name="sleep_details_show">Mostrar más detalles del sueño</string>
+    <string name="sleep_details_hide">Ocultar detalles del sueño</string>
+    <string name="sleep_window_line">Ventana de sueño %1$s–%2$s · %3$s</string>
     <string name="sleep_factor_line">%1$s %2$d · %3$s</string>
     <string name="sleep_factor_duration">Duración</string>
     <string name="sleep_factor_deep">Profundo</string>

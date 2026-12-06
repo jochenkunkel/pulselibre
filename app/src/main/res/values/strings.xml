@@ -239,8 +239,8 @@
     <string name="sleep_band_title">Sleep stages from the band (FIT)</string>
     <string name="sleep_band_summary">%1$d stage changes between %2$s and %3$s (band time)</string>
     <string name="sleep_band_cd">Sleep stages from the band: awake %1$d, light %2$d, deep %3$d, REM %4$d, unmeasurable %5$d reports</string>
-    <string name="sleep_band_legend">awake %1$d · light %2$d · deep %3$d · REM %4$d · unmeasurable %5$d</string>
-    <string name="sleep_band_note">Each area ends at the report of its stage and starts at the previous report (band time). Gaps and the time before the first report stay empty; no sleep duration is calculated.</string>
+    <string name="sleep_band_legend">Stage changes: awake %1$d · light %2$d · deep %3$d · REM %4$d · unmeasurable %5$d</string>
+    <string name="sleep_band_note">Each area ends at the report of its stage and starts at the previous report (band time). Gaps and the time before the first report stay empty; the sleep duration only adds up reported stages.</string>
     <string name="metric_steps">Steps</string>
     <string name="metric_steps_today">Steps today</string>
     <string name="metric_no_data">No measurement data</string>
@@ -1591,7 +1591,9 @@
     <string name="sleep_word_poor">Poor</string>
     <string name="sleep_score_line">Sleep score %1$d · %2$s</string>
     <string name="sleep_quality_line">Quality %1$d · %2$s</string>
-    <string name="sleep_window_line">Asleep %1$s–%2$s · %3$s</string>
+    <string name="sleep_details_show">Show more sleep details</string>
+    <string name="sleep_details_hide">Hide more sleep details</string>
+    <string name="sleep_window_line">Sleep window %1$s–%2$s · %3$s</string>
     <string name="sleep_factor_line">%1$s %2$d · %3$s</string>
     <string name="sleep_factor_duration">Duration</string>
     <string name="sleep_factor_deep">Deep</string>
