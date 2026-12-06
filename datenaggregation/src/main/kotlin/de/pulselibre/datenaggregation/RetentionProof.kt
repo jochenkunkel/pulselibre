@@ -133,3 +133,17 @@ object ReplacementProof {
         return blocked(Blocker.INCOMPLETE_COVERAGE)
     }
 }
+
+/** A rollup row already stored for the same series and tier. */
+data class StoredRollup(val startMs: Long, val endMs: Long, val count: Long)
+
+/** Pure rule whether a recomputed rollup may overwrite what is stored for its series and tier (#859). */
+object RollupOverwrite {
+    /**
+     * Never overwrite a bucket frozen by selective retention (its raw values are gone), and never replace a stored
+     * row that is shaped differently or holds more values: a recomputation from fewer raw values would lose data.
+     */
+    fun mayReplace(frozen: Boolean, startMs: Long, endMs: Long, count: Long, stored: List<StoredRollup>): Boolean =
+        !frozen && stored.none { it.startMs < endMs && it.endMs > startMs &&
+            (it.startMs != startMs || it.endMs != endMs || it.count > count) }
+}
