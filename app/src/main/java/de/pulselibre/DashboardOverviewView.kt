@@ -363,6 +363,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         @Volatile var sleepNightsCache: Pair<List<SleepStages.Night>, Long>? = null
         /** #1016: the band's sleep assessments, refreshed together with [sleepNightsCache]. */
         @Volatile var sleepAssessmentsCache: List<BandSleepAssessment.Night> = emptyList()
+        /** #1016: night values per assessment start, read together with [sleepAssessmentsCache]. */
+        @Volatile var nightStatsCache: Map<Long, NightStats.Stats> = emptyMap()
         private const val SLEEP_CACHE_MS = 60_000L
         private const val LAYOUT_KEY = "layout_v1"
         const val INSIGHT_CACHE_MS = 60_000L
@@ -557,8 +559,11 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             val assessments = BandSleepAssessment.read(app)
             val assessmentsChanged = assessments != sleepAssessmentsCache
             sleepAssessmentsCache = assessments
+            val stats = NightStats.read(app, assessments)
+            val statsChanged = stats != nightStatsCache
+            nightStatsCache = stats
             sleepNightsCache = nights to System.currentTimeMillis()
-            if (nights != cached?.first || assessmentsChanged) post { if (isAttachedToWindow) fill(nights) }
+            if (nights != cached?.first || assessmentsChanged || statsChanged) post { if (isAttachedToWindow) fill(nights) }
         }.start()
     }
 
@@ -642,6 +647,15 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         a.avgStress?.let { line(context.getString(R.string.sleep_stress_line, String.format(locale, "%.0f", it)), "sleep_stress") }
         a.awakenings?.let { line(context.getString(R.string.sleep_awakenings_line, it), "sleep_awakenings") }
         a.restlessMoments?.let { line(context.getString(R.string.sleep_restless_line, it), "sleep_restless", muted) }
+        nightStatsCache[a.startMs]?.takeUnless { it.isEmpty }?.let { st ->
+            fun f(v: Double, digits: Int) = String.format(locale, "%.${digits}f", v)
+            line(context.getString(R.string.night_stats_title), "night_stats_title", ink, true)
+            st.avgHeartRate?.let { line(context.getString(R.string.night_hr_line, f(it, 0)), "night_hr") }
+            st.avgSpo2?.let { avg -> line(context.getString(R.string.night_spo2_line, f(avg, 0), f(st.minSpo2 ?: avg, 0)), "night_spo2") }
+            st.avgRespiration?.let { avg -> line(context.getString(R.string.night_resp_line, f(avg, 1), f(st.minRespiration ?: avg, 1)), "night_resp") }
+            st.hrvLastNight?.let { line(context.getString(R.string.night_hrv_line, f(it, 0)), "night_hrv") }
+            st.skinTempDeviation?.let { line(context.getString(R.string.night_skin_line, (if (it > 0) "+" else "") + f(it, 1)), "night_skin") }
+        }
         line(context.getString(R.string.sleep_assessment_note), "sleep_assessment_note", muted)
         box.addView(section, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
     }

@@ -1602,4 +1602,10 @@
     <string name="sleep_awakenings_line">Réveils %1$d</string>
     <string name="sleep_restless_line">Moments agités %1$d (champ non documenté)</string>
     <string name="sleep_assessment_note">Valeurs telles que transmises par le bracelet (0–100).</string>
+    <string name="night_stats_title">Valeurs nocturnes (bracelet, période de sommeil)</string>
+    <string name="night_hr_line">Ø fréquence cardiaque %1$s bpm</string>
+    <string name="night_spo2_line">SpO₂ Ø %1$s %% · min %2$s %%</string>
+    <string name="night_resp_line">Respiration Ø %1$s · min %2$s /min</string>
+    <string name="night_hrv_line">VFC nuit dernière Ø %1$s ms</string>
+    <string name="night_skin_line">Température cutanée %1$s °C par rapport à l’habitude</string>
 </resources>

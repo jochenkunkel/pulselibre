@@ -1602,4 +1602,10 @@
     <string name="sleep_awakenings_line">Despertares %1$d</string>
     <string name="sleep_restless_line">Momentos inquietos %1$d (campo no documentado)</string>
     <string name="sleep_assessment_note">Valores tal como los informa la pulsera (0–100).</string>
+    <string name="night_stats_title">Valores nocturnos (pulsera, periodo de sueño)</string>
+    <string name="night_hr_line">Ø frecuencia cardiaca %1$s ppm</string>
+    <string name="night_spo2_line">SpO₂ Ø %1$s %% · mín %2$s %%</string>
+    <string name="night_resp_line">Respiración Ø %1$s · mín %2$s /min</string>
+    <string name="night_hrv_line">VFC última noche Ø %1$s ms</string>
+    <string name="night_skin_line">Temperatura de la piel %1$s °C respecto a lo habitual</string>
 </resources>
