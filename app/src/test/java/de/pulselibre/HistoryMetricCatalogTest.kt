@@ -36,4 +36,11 @@ class TileMergeTest {
         assertEquals(listOf(61L, 80L, 63L), TileInsightCalc.merge(live, band).map { it.value })
         assertEquals(live, TileInsightCalc.merge(live, emptyList()))
     }
+
+    @Test fun restingPulseUsesTheDayValueNotTheSevenDayAverage() {
+        val series = HistoryMetricCatalog.group(listOf(
+            Triple("current_day_resting_heart_rate", 1_000L, 60.0), Triple("resting_heart_rate", 1_000L, 58.0)))
+        assertEquals(listOf(60), series["resting_heart_rate"]!!.map { it.value })
+        assertEquals("current_day_resting_heart_rate", ScienceSeriesLoader.RESTING_HR_BAND.metric)
+    }
 }

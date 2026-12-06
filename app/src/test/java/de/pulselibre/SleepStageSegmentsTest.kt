@@ -113,4 +113,19 @@ class SleepNightsTest {
         org.junit.Assert.assertEquals(0, SleepStages.indexForDay(nights, java.time.LocalDate.of(2026, 11, 26), z))
         org.junit.Assert.assertEquals(-1, SleepStages.indexForDay(nights, java.time.LocalDate.of(2026, 11, 20), z))
     }
+
+    @Test fun durationsSumEachStageAndFormatWithOneDecimal() {
+        val m = 60_000L
+        val night = SleepStages.Night(listOf(
+            SleepStages.Event(0, SleepStages.LIGHT), SleepStages.Event(30 * m, SleepStages.LIGHT),
+            SleepStages.Event(48 * m, SleepStages.DEEP), SleepStages.Event(90 * m, SleepStages.LIGHT),
+            SleepStages.Event(96 * m, SleepStages.AWAKE), SleepStages.Event(100 * m, 0)))
+        val d = SleepStages.durationsMs(night)
+        assertEquals(72 * m, d[SleepStages.LIGHT]); assertEquals(18 * m, d[SleepStages.DEEP])
+        assertEquals(6 * m, d[SleepStages.AWAKE]); assertEquals(null, d[SleepStages.REM])
+        assertEquals("0,3 h", SleepStages.formatHours(18 * m, java.util.Locale.GERMANY))
+        assertEquals("1.2 h", SleepStages.formatHours(72 * m, java.util.Locale.US))
+        assertEquals("–", SleepStages.formatHours(null, java.util.Locale.GERMANY))
+        assertEquals(emptyMap<Int, Long>(), SleepStages.durationsMs(SleepStages.Night(emptyList())))
+    }
 }

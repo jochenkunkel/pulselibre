@@ -595,7 +595,7 @@
     <string name="md_cov_hint">il manque des jours pour une affirmation de tendance (au moins %1$s nécessaires)</string>
     <string name="tr_week_value">%1$s : %2$s</string>
     <string name="md_week_cov">%1$s jours sur 7</string>
-    <string name="md_week_unavail">Sans valeurs quotidiennes (pas encore de séries quotidiennes vérifiées ; les valeurs de l’appareil n’apparaissent qu’en direct) : durée du sommeil, minutes d’intensité.</string>
+    <string name="md_week_unavail">Sans valeurs quotidiennes (pas encore de séries quotidiennes vérifiées ; les valeurs de l’appareil n’apparaissent qu’en direct) : durée du sommeil.</string>
     <string name="md_week_goal">Objectif (%1$s) atteint sur %2$s des %3$s jours avec données.</string>
     <string name="md_week_avg_steps">Ø pas par jour</string>
     <string name="md_week_total_steps">Total des pas</string>
@@ -1572,6 +1572,8 @@
     <string name="history_refresh_new_data">Actualiser l’historique avec nouvelles données au plus toutes les</string>
     <string name="history_refresh_idle">Actualiser l’historique sans nouvelles données toutes les</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="md_week_avg_intensity">Ø minutes d’intensité par jour (bracelet, modérées + 2 × intenses)</string>
+    <string name="week_daily_intensity">Minutes d’intensité · valeurs quotidiennes</string>
     <string name="restore_recovery_running">Finalisation d’une restauration interrompue …</string>
     <string name="restore_recovery_failed">La restauration interrompue n\'a pas encore pu être finalisée. Veuillez redémarrer l\'application ; elle réessaiera.</string>
     <string name="stress_range_rest">Repos</string>
@@ -1591,4 +1593,22 @@
     <string name="energy_trend_none">Aucune prévision actuelle</string>
     <string name="energy_trend_uncertain">incertain</string>
     <string name="energy_trend_assumed_diet">hypothèse : alimentation normale</string>
+    <string name="sleep_band_total">Sommeil %1$s (phases sans éveil)</string>
+    <string name="sleep_word_excellent">Excellent</string>
+    <string name="sleep_word_good">Bon</string>
+    <string name="sleep_word_fair">Correct</string>
+    <string name="sleep_word_poor">Mauvais</string>
+    <string name="sleep_score_line">Score de sommeil %1$d · %2$s</string>
+    <string name="sleep_quality_line">Qualité %1$d · %2$s</string>
+    <string name="sleep_window_line">Endormi %1$s–%2$s · %3$s</string>
+    <string name="sleep_factor_line">%1$s %2$d · %3$s</string>
+    <string name="sleep_factor_duration">Durée</string>
+    <string name="sleep_factor_deep">Profond</string>
+    <string name="sleep_factor_light">Léger</string>
+    <string name="sleep_factor_rem">Paradoxal</string>
+    <string name="sleep_factor_awake">Éveil/agitation</string>
+    <string name="sleep_stress_line">Ø stress pendant le sommeil %1$s</string>
+    <string name="sleep_awakenings_line">Réveils %1$d</string>
+    <string name="sleep_restless_line">Moments agités %1$d (champ non documenté)</string>
+    <string name="sleep_assessment_note">Valeurs telles que transmises par le bracelet (0–100).</string>
 </resources>

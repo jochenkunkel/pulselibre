@@ -595,7 +595,7 @@
     <string name="md_cov_hint">days are missing for a trend statement (at least %1$s needed)</string>
     <string name="tr_week_value">%1$s: %2$s</string>
     <string name="md_week_cov">%1$s of 7 days</string>
-    <string name="md_week_unavail">Without daily values (no verified daily series yet; device values appear only live): sleep duration, intensity minutes.</string>
+    <string name="md_week_unavail">Without daily values (no verified daily series yet; device values appear only live): sleep duration.</string>
     <string name="md_week_goal">Goal (%1$s) reached on %2$s of %3$s days with data.</string>
     <string name="md_week_avg_steps">Ø steps per day</string>
     <string name="md_week_total_steps">Total steps</string>
@@ -1561,6 +1561,8 @@
     <string name="history_refresh_new_data">Refresh History with new data at most every</string>
     <string name="history_refresh_idle">Refresh History without new data every</string>
     <string name="history_refresh_minutes">%1$d min</string>
+    <string name="md_week_avg_intensity">Ø intensity minutes per day (band, moderate + 2 × vigorous)</string>
+    <string name="week_daily_intensity">Intensity minutes · daily values</string>
     <string name="restore_recovery_running">Finishing an interrupted restore …</string>
     <string name="restore_recovery_failed">The interrupted restore could not be finished yet. Please restart the app; it will try again.</string>
     <string name="stress_range_rest">Rest</string>
@@ -1580,4 +1582,22 @@
     <string name="energy_trend_none">No current forecast</string>
     <string name="energy_trend_uncertain">uncertain</string>
     <string name="energy_trend_assumed_diet">assumes a normal diet</string>
+    <string name="sleep_band_total">Asleep %1$s (stages without awake)</string>
+    <string name="sleep_word_excellent">Excellent</string>
+    <string name="sleep_word_good">Good</string>
+    <string name="sleep_word_fair">Fair</string>
+    <string name="sleep_word_poor">Poor</string>
+    <string name="sleep_score_line">Sleep score %1$d · %2$s</string>
+    <string name="sleep_quality_line">Quality %1$d · %2$s</string>
+    <string name="sleep_window_line">Asleep %1$s–%2$s · %3$s</string>
+    <string name="sleep_factor_line">%1$s %2$d · %3$s</string>
+    <string name="sleep_factor_duration">Duration</string>
+    <string name="sleep_factor_deep">Deep</string>
+    <string name="sleep_factor_light">Light</string>
+    <string name="sleep_factor_rem">REM</string>
+    <string name="sleep_factor_awake">Awake/restless</string>
+    <string name="sleep_stress_line">Ø stress during sleep %1$s</string>
+    <string name="sleep_awakenings_line">Awakenings %1$d</string>
+    <string name="sleep_restless_line">Restless moments %1$d (undocumented field)</string>
+    <string name="sleep_assessment_note">Scores as reported by the band (0–100).</string>
 </resources>
