@@ -159,6 +159,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun scheduleUnknownFitInventoryScan() {
         // Never on the tile/dialog worker (they waited minutes behind this scan on the S10), and at most one per process.
+        // #1032: every step also stops once a restore holds the gate; after an update this re-index ran for minutes
+        // and the waiting restore failed with "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet".
         DashboardWorkerWatch.runMaintenanceOnce {
             AggregationMaintenanceDiagnostics.start(applicationContext)
             // #859: name the failing step; the S10 only showed "FIT-inventory (SQLiteDatabaseLockedException)".
@@ -171,10 +173,10 @@ class MainActivity : AppCompatActivity() {
                     stage = "FIT-import"
                     database.archiveExistingDownloads()
                     database.recoverArchivedFitSources(fitRoot) {
-                        Thread.currentThread().isInterrupted
+                        Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                     }
                     CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase, storeFields = storeFields).run {
-                        Thread.currentThread().isInterrupted
+                        Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                     }
                     // #144: superseded decoder generations go after every backfill/redecode; compact only when the
                     // recorder is not writing (VACUUM blocks writers) and something was removed.
@@ -189,7 +191,7 @@ class MainActivity : AppCompatActivity() {
                         FineObservationRollups.refreshRecent(database.writableDatabase, zone, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext))
                         AggregationMaintenance.runHistoricalPass(applicationContext, database.writableDatabase, zone) {
-                            Thread.currentThread().isInterrupted
+                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
                         FineObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext).tiers)
@@ -205,7 +207,7 @@ class MainActivity : AppCompatActivity() {
                         if (sleepRowsRemoved > 0) SleepStages.invalidate()
                         ObservationRollups.update(database.writableDatabase, retentionZone, retentionNow,
                             aggregationSettings.enabledCoarseHours(), aggregationSettings.coarseKeepMs()) {
-                            Thread.currentThread().isInterrupted
+                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
                         // #859: only FIT all-day monitoring rows and dedicated
                         // resting-pulse fields pass exact proof and tombstoning.
@@ -228,14 +230,14 @@ class MainActivity : AppCompatActivity() {
                         FineObservationRollups.refreshRecent(database.writableDatabase, zone, now,
                             AggregationPreferences.read(applicationContext), live = true)
                         AggregationMaintenance.runHistoricalPass(applicationContext, database.writableDatabase, zone, now, live = true) {
-                            Thread.currentThread().isInterrupted
+                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
                         FineObservationRollups.pruneExpired(database.writableDatabase, now,
                             AggregationPreferences.read(applicationContext).tiers, live = true)
                         LiveRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext).enabledCoarseHours(),
                             AggregationPreferences.read(applicationContext).coarseKeepMs()) {
-                            Thread.currentThread().isInterrupted
+                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
                         // #810 L3: old live readings only with a configured retention (default: keep everything)
                         val liveMaintenanceNow = System.currentTimeMillis()
@@ -272,7 +274,7 @@ class MainActivity : AppCompatActivity() {
                         root = fitRoot,
                         store = database,
                         validatedAtEpochMillis = System.currentTimeMillis(),
-                        cancelled = { Thread.currentThread().isInterrupted }
+                        cancelled = { Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive() }
                     )
                 }
             } catch (e: Exception) {
