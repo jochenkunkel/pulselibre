@@ -1140,9 +1140,9 @@
     <string name="sd_distance_band">Distance · bracelet, activités (FIT)</string>
     <string name="sd_speed_band">Vitesse · bracelet, activités (FIT)</string>
     <string name="sd_hr_live">Fréquence cardiaque · téléphone (direct)</string>
-    <string name="sd_spo2">SpO₂ · qualité non vérifiée</string>
-    <string name="sd_resp">Fréquence respiratoire</string>
-    <string name="sd_stress">Stress (échelle de l’appareil)</string>
+    <string name="sd_spo2">SpO₂ · téléphone (direct), qualité non vérifiée</string>
+    <string name="sd_resp">Fréquence respiratoire · téléphone (direct)</string>
+    <string name="sd_stress">Stress · téléphone (direct, échelle de l’appareil)</string>
     <string name="sd_spo2_band">SpO₂ · bracelet (FIT), qualité non vérifiée</string>
     <string name="sd_resp_band">Fréquence respiratoire · bracelet (FIT)</string>
     <string name="sd_stress_band">Stress · bracelet (FIT, échelle de l’appareil)</string>
