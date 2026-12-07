@@ -785,6 +785,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="gatt_permission">Android GATT: permission missing</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="dev_pair_hint">To pair: pair the band once with the manufacturer app, then stop and archive it (see the installation guide).</string>
     <string name="gatt_not_paired">No paired CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="gatt_unknown">Android GATT: unknown</string>
