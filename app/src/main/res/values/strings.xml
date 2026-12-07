@@ -1134,9 +1134,9 @@
     <string name="sd_distance_band">Distance · band, activities (FIT)</string>
     <string name="sd_speed_band">Speed · band, activities (FIT)</string>
     <string name="sd_hr_live">Heart rate · phone (live)</string>
-    <string name="sd_spo2">SpO₂ · quality unverified</string>
-    <string name="sd_resp">Respiration rate</string>
-    <string name="sd_stress">Stress (device scale)</string>
+    <string name="sd_spo2">SpO₂ · phone (live), quality unverified</string>
+    <string name="sd_resp">Respiration rate · phone (live)</string>
+    <string name="sd_stress">Stress · phone (live, device scale)</string>
     <string name="sd_spo2_band">SpO₂ · band (FIT), quality unverified</string>
     <string name="sd_resp_band">Respiration rate · band (FIT)</string>
     <string name="sd_stress_band">Stress · band (FIT, device scale)</string>
