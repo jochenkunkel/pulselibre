@@ -2,7 +2,7 @@
 
 > This guide was written while moving a band to a new Android phone (Samsung Galaxy, Android 15). Names and menus
 > may differ slightly between phone makers and Android versions. The screenshots show no real health data and come
-> from a German-language phone. German version: [INSTALLATION.md](INSTALLATION.md).
+> from a German-language phone. Screens of the maker's app are only described, not shown. German version: [INSTALLATION.md](INSTALLATION.md).
 
 ## Overview
 
@@ -47,8 +47,6 @@ flowchart TD
    **Choose "Skip" here.** Otherwise Garmin Connect keeps the connection in the background and PulseLibre receives
    data only unreliably.
 
-   <img src="images/install/01-garmin-verknuepfen-ueberspringen.png" alt="Garmin Connect: link device – choose Skip" width="270">
-
 3. Garmin Connect shows that it is connecting and asks you to accept the **Bluetooth pairing request** in the
    Android notification shade. Pull down the notifications and accept the pairing.
 4. The band **vibrates** and the app reports the device as connected. Finish with **Continue**.
@@ -63,12 +61,8 @@ So that only PulseLibre talks to the band:
 
 2. Select **Garmin Connect**.
 
-   <img src="images/install/03-apps-garmin-connect.png" alt="App list: Garmin Connect" width="270">
-
 3. Choose **Force stop**, then **Archive**. The app then shows as not installed, with a **Restore** button. The
    band's Bluetooth pairing stays in the system.
-
-   <img src="images/install/04-garmin-connect-archiviert.png" alt="App info: Garmin Connect archived, not installed" width="270">
 
 > Archiving removes the app but keeps its data, so you can bring it back later with **Restore**, for example for
 > band firmware updates.
@@ -101,8 +95,10 @@ So that only PulseLibre talks to the band:
 4. The transfer succeeded when **"Database restored from backup."** appears. The app may then keep working in the
    background for a few minutes until every screen shows data again.
 
-> **Known issue:** Right after an install or update, the restore can stop with a message that maintenance did not
-> finish writing in time. Your existing data stays unchanged. Wait a moment and start the restore again.
+> **Note from earlier versions:** In older builds, a restore right after an install or update could stop with a
+> message that maintenance did not finish writing in time. Existing data stayed unchanged, and trying again helped.
+> Since the fix in #1046 this has not happened again in the checks so far. That does not prove it can never happen.
+> If it does: wait a moment and start the restore again.
 
 ## Next
 

@@ -2,7 +2,7 @@
 
 > Diese Anleitung entstand beim Umzug eines Armbands auf ein neues Android-Telefon (Samsung Galaxy, Android 15).
 > Bezeichnungen und Menüs können je nach Hersteller und Android-Version leicht abweichen. Die Bildschirmfotos
-> zeigen keine echten Gesundheitsdaten. English version: [INSTALLATION.en.md](INSTALLATION.en.md).
+> zeigen keine echten Gesundheitsdaten. Bildschirme der Hersteller-App werden nur beschrieben, nicht abgebildet. English version: [INSTALLATION.en.md](INSTALLATION.en.md).
 
 ## Überblick
 
@@ -46,8 +46,6 @@ flowchart TD
    **Hier unbedingt „Überspringen“ wählen.** Sonst hält Garmin Connect die Verbindung im Hintergrund und PulseLibre
    empfängt nur unzuverlässig Daten.
 
-   <img src="images/install/01-garmin-verknuepfen-ueberspringen.png" alt="Garmin Connect: Gerät verknüpfen – Überspringen wählen" width="270">
-
 3. Garmin Connect zeigt **„Verbinden des Geräts“** und bittet, die **Bluetooth-Kopplungsanfrage** in der
    Android-Mitteilungszentrale zu bestätigen. Benachrichtigungsleiste herunterziehen und die Kopplung annehmen.
 4. Das Armband **vibriert**, die App meldet **„Gerät verbunden“**. Mit **Weiter** abschließen.
@@ -62,12 +60,8 @@ Damit nur noch PulseLibre mit dem Armband spricht:
 
 2. **Garmin Connect** auswählen.
 
-   <img src="images/install/03-apps-garmin-connect.png" alt="App-Liste: Garmin Connect" width="270">
-
 3. **Stopp erzwingen**, danach **Archivieren** wählen. Anschließend steht dort **„Nicht installiert“** mit der
    Schaltfläche **Wiederherst.** – die Bluetooth-Kopplung des Armbands bleibt im System erhalten.
-
-   <img src="images/install/04-garmin-connect-archiviert.png" alt="App-Info: Garmin Connect archiviert, nicht installiert" width="270">
 
 > Archivieren entfernt die App, behält aber ihre Daten, sodass sie später mit **Wiederherst.** zurückgeholt werden
 > kann (z. B. für Firmware-Updates des Armbands).
@@ -101,9 +95,11 @@ Damit nur noch PulseLibre mit dem Armband spricht:
 4. Erfolgreich ist die Übernahme, wenn **„Datenbank aus Backup wiederhergestellt.“** erscheint. Danach kann die
    App noch einige Minuten im Hintergrund rechnen, bis alle Ansichten wieder Daten zeigen.
 
-> **Bekannter Hinweis:** Direkt nach einer Installation oder einem Update kann die Wiederherstellung mit
-> „Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet“ abbrechen. Die vorhandenen Daten bleiben dabei
-> unverändert. Einen Moment warten und die Wiederherstellung erneut starten.
+> **Hinweis aus früheren Versionen:** In älteren Builds konnte eine Wiederherstellung direkt nach einer Installation
+> oder einem Update mit „Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet“ abbrechen. Die
+> vorhandenen Daten blieben dabei unverändert, und ein erneuter Versuch half. Seit der Korrektur in #1046 trat der
+> Abbruch bei den bisherigen Prüfungen nicht mehr auf. Dass er in allen Fällen ausgeschlossen ist, ist damit nicht
+> bewiesen. Falls er auftritt: einen Moment warten und die Wiederherstellung erneut starten.
 
 ## Weiter
 
