@@ -106,13 +106,15 @@ class FitHistoryReader(private val context: Context) {
 
 /** Honest wording of where band values come from: normal all-day history and activity recordings are not the same. */
 internal object FitKindText {
-    fun note(strings: Strings, kinds: Map<BandRecordKind, Int>, duplicates: Int = 0): String? {
+    fun note(strings: Strings, kinds: Map<BandRecordKind, Int>, duplicates: Int = 0, live: Int = 0): String? {
         val monitoring = kinds[BandRecordKind.MONITORING] ?: 0
         val activity = kinds[BandRecordKind.ACTIVITY] ?: 0
         val other = kinds[BandRecordKind.OTHER] ?: 0
         if (monitoring + activity + other == 0) return null
         val base = strings.get(R.string.hv_fit_kinds, monitoring, activity) +
-            (if (other > 0) strings.get(R.string.hv_fit_kinds_other, other) else "")
+            (if (other > 0) strings.get(R.string.hv_fit_kinds_other, other) else "") +
+            // #1032: the card total also contains the phone's live values; name them so the numbers add up
+            (if (live > 0) strings.get(R.string.hv_fit_kinds_live, live) else "")
         val kindsText = if (monitoring == 0 && activity > 0) base + "\n" + strings.get(R.string.hv_fit_activity_only) else base
         return if (duplicates > 0) kindsText + "\n" + strings.get(R.string.hv_fit_duplicates, duplicates) else kindsText
     }

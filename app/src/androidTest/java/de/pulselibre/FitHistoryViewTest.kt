@@ -134,7 +134,7 @@ class FitHistoryViewTest {
             }
             view.refreshSynchronously()
             val all = texts(view)
-            assertTrue(all.toString(), all.any { it.contains("normale Tageshistorie: 0") && it.contains("Aktivitätsaufzeichnungen: 2") })
+            assertTrue(all.toString(), all.any { it.contains("normale Tageshistorie 0") && it.contains("Aktivitätsaufzeichnungen 2") })
             assertTrue(all.toString(), all.any { it.contains("keine normale Tageshistorie gespeichert") })
         }
     }
