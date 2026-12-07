@@ -1616,4 +1616,6 @@
     <string name="night_resp_line">Respiration Ø %1$s · min %2$s /min</string>
     <string name="night_hrv_line">HRV last night Ø %1$s ms</string>
     <string name="night_skin_line">Skin temperature %1$s °C vs. usual</string>
+    <string name="ht_resting_daily_note">One value per day: the band\'s daily resting pulse.</string>
+    <string name="ht_resting_daily_live_note">One value per day: the band\'s daily resting pulse; on %1$d day(s) without one, the last live value.</string>
 </resources>

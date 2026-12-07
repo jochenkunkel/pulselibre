@@ -337,7 +337,10 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         val spanMs = endMs - startMs
         val slotMs = resolution.duration.toMillis()
         val slotCount = ((spanMs + slotMs - 1L) / slotMs).coerceAtLeast(1L)
-        val predicates = specs.flatMap { spec ->
+        val sqlSpecs = specs.filter { it.key != "resting_heart_rate" } // one value per day, added by the caller
+        if (sqlSpecs.isEmpty()) return HistoryChartAggregation.build(additionalRows, java.time.Instant.ofEpochMilli(startMs),
+            java.time.Instant.ofEpochMilli(endMs), resolution)
+        val predicates = sqlSpecs.flatMap { spec ->
             spec.metrics.sorted().map { metric -> "(metric = ? AND value >= ? AND value <= ?)" }
         }
         val sql = """SELECT metric,
@@ -352,7 +355,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         val args = ArrayList<String>(4 + 2 + predicates.size * 3).apply {
             add(endMs.toString()); add((slotCount - 1L).toString()); add(startMs.toString()); add(slotMs.toString())
             add(startMs.toString()); add(endMs.toString())
-            specs.forEach { spec ->
+            sqlSpecs.forEach { spec ->
                 spec.metrics.sorted().forEach { metric ->
                     add(metric); add(spec.minValid.toString()); add(spec.maxValid.toString())
                 }
@@ -365,6 +368,23 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         counts += additionalRows
         return HistoryChartAggregation.build(counts, java.time.Instant.ofEpochMilli(startMs),
             java.time.Instant.ofEpochMilli(endMs), resolution)
+    }
+
+    /** Latest valid resting-pulse row per local day and source (band/other); SQLite returns the value of the MAX row. */
+    internal fun restingPulseCandidates(startMs: Long, endMs: Long, offsetMs: Long): List<RestingPulseDaily.Candidate> {
+        val spec = HistoryMetricCatalog.SPECS.first { it.key == "resting_heart_rate" }
+        val marks = RestingPulseDaily.METRICS.joinToString(",") { "?" }
+        val out = ArrayList<RestingPulseDaily.Candidate>()
+        db.rawQuery(
+            """SELECT (measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS} AS day, origin = 'band' AS band, MAX(measured_at_ms), value
+               FROM unified_measurements
+               WHERE metric IN ($marks) AND measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
+                 AND value >= ? AND value <= ?
+               GROUP BY day, band""",
+            (listOf(offsetMs.toString()) + RestingPulseDaily.METRICS.sorted() +
+                listOf(startMs.toString(), endMs.toString(), spec.minValid.toString(), spec.maxValid.toString())).toTypedArray()
+        ).use { c -> while (c.moveToNext()) out += RestingPulseDaily.Candidate(c.getLong(2), c.getDouble(3), c.getInt(1) == 1) }
+        return out
     }
 
     /** Valid rows for one chart metric and source, used to retain the heart-rate time-basis explanation. */

@@ -34,18 +34,32 @@ class CirqaHistoryReader(private val context: Context) {
             fun slot(timeMs: Long): Int = if (timeMs == endMs) (slotCount - 1L).toInt()
                 else ((timeMs - startMs) / slotMs).toInt().coerceIn(0, (slotCount - 1L).toInt())
             val compactedRows = ArrayList<HistoryChartAggregation.CountRow>()
+            val dayOffset = java.time.ZoneId.systemDefault().rules.getOffset(windowEnd).totalSeconds * 1000L
+            val restingCandidates = ArrayList<RestingPulseDaily.Candidate>()
+            val restingShown = specs.any { it.key == "resting_heart_rate" }
+            if (restingShown) restingCandidates += unified.restingPulseCandidates(startMs, endMs, dayOffset)
             ObservationRollups.forDisplay(db, startMs, endMs)
                 .filter { it.metric in metrics && ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
                 .forEach { row ->
+                    if (row.metric in RestingPulseDaily.METRICS) {
+                        if (row.count > 0) restingCandidates += RestingPulseDaily.Candidate(row.lastMs, row.lastValue, true)
+                        return@forEach
+                    }
                     compactedRows += HistoryChartAggregation.rollupRows(row.metric, slot((row.startMs + row.endMs) / 2),
                         row.count, row.sum, row.min, row.max)
                 }
             LiveRollups.forDisplay(db, startMs, endMs)
                 .filter { it.metric in metrics && LiveRollups.KINDS[it.metric] == LiveRollups.Kind.GAUGE }
                 .forEach { row ->
+                    if (row.metric in RestingPulseDaily.METRICS) {
+                        if (row.count > 0) restingCandidates += RestingPulseDaily.Candidate(row.lastMs, row.lastValue, false)
+                        return@forEach
+                    }
                     compactedRows += HistoryChartAggregation.rollupRows(row.metric, slot((row.startMs + row.endMs) / 2),
                         row.count, row.sum, row.min, row.max)
                 }
+            val resting = RestingPulseDaily.pick(restingCandidates, dayOffset)
+            resting.picks.forEach { compactedRows += HistoryChartAggregation.CountRow("resting_bpm", slot(it.timeMs), Math.round(it.value).toInt(), 1) }
             val chartSeries = unified.historyChartSeries(startMs, endMs, resolution, compactedRows, specs)
             val offset = java.time.ZoneId.systemDefault().rules.getOffset(windowEnd).totalSeconds * 1000L
             val allData = if (HistoryMetricCatalog.includesAllData(sections)) unified.dailySummary(startMs, endMs, offset) else emptyList()
@@ -58,7 +72,7 @@ class CirqaHistoryReader(private val context: Context) {
                 fitKinds = fit?.kinds.orEmpty(), fitDuplicates = fit?.duplicates ?: 0,
                 allData = allData, unified = emptyMap(), compactedBefore = compactedBefore,
                 chartSeries = chartSeries, liveHeartRateCount = liveHeartRateCount,
-                fitHeartRateCount = fitHeartRateCount)
+                fitHeartRateCount = fitHeartRateCount, restingLiveDays = resting.liveDays)
         }
     }
 }
