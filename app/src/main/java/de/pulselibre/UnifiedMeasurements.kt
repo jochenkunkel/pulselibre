@@ -370,18 +370,18 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
             java.time.Instant.ofEpochMilli(endMs), resolution)
     }
 
-    /** Latest valid resting-pulse row per local day and source (band/other); SQLite returns the value of the MAX row. */
+    /** Latest valid resting-pulse row per local day and source (band 211/1 / live); the 7-day average 211/0 is left out; SQLite returns the value of the MAX row. */
     internal fun restingPulseCandidates(startMs: Long, endMs: Long, offsetMs: Long): List<RestingPulseDaily.Candidate> {
         val spec = HistoryMetricCatalog.SPECS.first { it.key == "resting_heart_rate" }
-        val marks = RestingPulseDaily.METRICS.joinToString(",") { "?" }
+        val marks = RestingPulseDaily.DAY_SOURCES.joinToString(",") { "?" }
         val out = ArrayList<RestingPulseDaily.Candidate>()
         db.rawQuery(
-            """SELECT (measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS} AS day, origin = 'band' AS band, MAX(measured_at_ms), value
+            """SELECT (measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS} AS day, metric = '${RestingPulseDaily.BAND_DAY_METRIC}' AS band, MAX(measured_at_ms), value
                FROM unified_measurements
                WHERE metric IN ($marks) AND measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
                  AND value >= ? AND value <= ?
                GROUP BY day, band""",
-            (listOf(offsetMs.toString()) + RestingPulseDaily.METRICS.sorted() +
+            (listOf(offsetMs.toString()) + RestingPulseDaily.DAY_SOURCES.sorted() +
                 listOf(startMs.toString(), endMs.toString(), spec.minValid.toString(), spec.maxValid.toString())).toTypedArray()
         ).use { c -> while (c.moveToNext()) out += RestingPulseDaily.Candidate(c.getLong(2), c.getDouble(3), c.getInt(1) == 1) }
         return out

@@ -42,7 +42,8 @@ class CirqaHistoryReader(private val context: Context) {
                 .filter { it.metric in metrics && ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
                 .forEach { row ->
                     if (row.metric in RestingPulseDaily.METRICS) {
-                        if (row.count > 0) restingCandidates += RestingPulseDaily.Candidate(row.lastMs, row.lastValue, true)
+                        if (row.count > 0 && row.metric == RestingPulseDaily.BAND_DAY_METRIC)
+                            restingCandidates += RestingPulseDaily.Candidate(row.lastMs, row.lastValue, true)
                         return@forEach
                     }
                     compactedRows += HistoryChartAggregation.rollupRows(row.metric, slot((row.startMs + row.endMs) / 2),
@@ -52,7 +53,8 @@ class CirqaHistoryReader(private val context: Context) {
                 .filter { it.metric in metrics && LiveRollups.KINDS[it.metric] == LiveRollups.Kind.GAUGE }
                 .forEach { row ->
                     if (row.metric in RestingPulseDaily.METRICS) {
-                        if (row.count > 0) restingCandidates += RestingPulseDaily.Candidate(row.lastMs, row.lastValue, false)
+                        if (row.count > 0 && row.metric == RestingPulseDaily.LIVE_METRIC)
+                            restingCandidates += RestingPulseDaily.Candidate(row.lastMs, row.lastValue, false)
                         return@forEach
                     }
                     compactedRows += HistoryChartAggregation.rollupRows(row.metric, slot((row.startMs + row.endMs) / 2),
