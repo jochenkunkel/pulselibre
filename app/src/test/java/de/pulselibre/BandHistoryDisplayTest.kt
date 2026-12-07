@@ -31,14 +31,18 @@ class BandHistoryDisplayTest {
     @Test fun noteSaysHowMuchIsNormalHistoryAndHowMuchActivity() {
         assertNull(FitKindText.note(GermanStrings, emptyMap()))
         val both = FitKindText.note(GermanStrings, mapOf(BandRecordKind.MONITORING to 120, BandRecordKind.ACTIVITY to 30))!!
-        assertTrue(both, both.contains("normale Tageshistorie: 120") && both.contains("Aktivitätsaufzeichnungen: 30"))
+        assertTrue(both, both.contains("normale Tageshistorie 120") && both.contains("Aktivitätsaufzeichnungen 30"))
+        assertFalse(both.contains("Live-Aufzeichnung"))
+        // #1032: the card total also counts live values; the note names them so the numbers add up
+        val withLive = FitKindText.note(GermanStrings, mapOf(BandRecordKind.MONITORING to 120), live = 700)!!
+        assertTrue(withLive, withLive.contains("Live-Aufzeichnung des Telefons: 700"))
         assertFalse(both.contains("Nur Werte aus Aktivitätsaufzeichnungen"))
         assertFalse(both.contains("sonstige"))
     }
 
     @Test fun activityOnlyIsNeverPresentedAsAllDayHistory() {
         val note = FitKindText.note(GermanStrings, mapOf(BandRecordKind.ACTIVITY to 300))!!
-        assertTrue(note, note.contains("normale Tageshistorie: 0"))
+        assertTrue(note, note.contains("normale Tageshistorie 0"))
         assertTrue(note, note.contains("keine normale Tageshistorie gespeichert"))
     }
 

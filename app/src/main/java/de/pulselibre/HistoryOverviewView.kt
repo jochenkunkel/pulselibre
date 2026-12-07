@@ -748,7 +748,7 @@ class HistoryOverviewView(
             metricCard(spec.title, spec.unit, points, count, chartSeries, snapshot, spec.hardMaximum, accentFor(spec), resolution,
                 if (bandOnly) TimeBasis.DEVICE_MEASURED else TimeBasis.COMBINED,
                 if (spec.key == "heart_rate" && (chartSeries == null || (snapshot.fitHeartRateCount ?: 0) == 0)) fitEmptyNote(snapshot) else null,
-                if (spec.key == "heart_rate" && snapshot.fitKinds.isNotEmpty()) FitKindText.note(Strings.of(context), snapshot.fitKinds, snapshot.fitDuplicates)
+                if (spec.key == "heart_rate" && snapshot.fitKinds.isNotEmpty()) FitKindText.note(Strings.of(context), snapshot.fitKinds, snapshot.fitDuplicates, snapshot.liveHeartRateCount ?: 0)
                 else if (spec.key == "stress") stressRangeNote(points) else null,
                 toggle)
         } else collapsedCard(spec, count, toggle)

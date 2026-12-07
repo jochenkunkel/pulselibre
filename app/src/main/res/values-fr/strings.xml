@@ -1036,7 +1036,8 @@
     <!-- REVIEW: neue Texte (#477), fr/es Sprachprüfung durch ChatGPT -->
     <string name="hv_fit_read_failed">L’historique du bracelet n’a pas pu être lu.</string>
     <string name="hv_fit_newest">Dernière mesure du bracelet : %1$s (hors de la période choisie).</string>
-    <string name="hv_fit_kinds">Historique quotidien normal : %1$d · issus d’enregistrements d’activité : %2$d</string>
+    <string name="hv_fit_kinds_live">\nEnregistrement en direct du téléphone : %1$d</string>
+    <string name="hv_fit_kinds">Du bracelet (FIT) : historique quotidien normal %1$d · enregistrements d’activité %2$d</string>
     <string name="hv_fit_kinds_other"> · autres messages FIT : %1$d</string>
     <string name="hv_fit_activity_only">Uniquement des valeurs d’enregistrements d’activité – aucun historique quotidien normal n’est enregistré pour cette période.</string>
     <string name="hv_fit_duplicates">%1$d valeurs figuraient dans plusieurs fichiers FIT et ne sont comptées qu’une fois.</string>

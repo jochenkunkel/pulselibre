@@ -1034,7 +1034,8 @@
     <string name="main_row_service">Service-Daten: %1$s</string>
     <string name="hv_fit_read_failed">Der Band-Verlauf konnte nicht gelesen werden.</string>
     <string name="hv_fit_newest">Neueste Bandmessung: %1$s (außerhalb des gewählten Zeitfensters).</string>
-    <string name="hv_fit_kinds">Davon normale Tageshistorie: %1$d · aus Aktivitätsaufzeichnungen: %2$d</string>
+    <string name="hv_fit_kinds_live">\nLive-Aufzeichnung des Telefons: %1$d</string>
+    <string name="hv_fit_kinds">Vom Band (FIT): normale Tageshistorie %1$d · Aktivitätsaufzeichnungen %2$d</string>
     <string name="hv_fit_kinds_other"> · sonstige FIT-Nachrichten: %1$d</string>
     <string name="hv_fit_activity_only">Nur Werte aus Aktivitätsaufzeichnungen – für diesen Zeitraum ist keine normale Tageshistorie gespeichert.</string>
     <string name="hv_fit_duplicates">%1$d Werte waren in mehreren FIT-Dateien enthalten und zählen einmal.</string>

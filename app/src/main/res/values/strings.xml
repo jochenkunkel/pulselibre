@@ -1034,7 +1034,8 @@
     <string name="main_row_service">Service data: %1$s</string>
     <string name="hv_fit_read_failed">Band history could not be read.</string>
     <string name="hv_fit_newest">Newest band measurement: %1$s (outside the selected window).</string>
-    <string name="hv_fit_kinds">Normal all-day history: %1$d · from activity recordings: %2$d</string>
+    <string name="hv_fit_kinds_live">\nPhone live recording: %1$d</string>
+    <string name="hv_fit_kinds">From the band (FIT): normal all-day history %1$d · activity recordings %2$d</string>
     <string name="hv_fit_kinds_other"> · other FIT messages: %1$d</string>
     <string name="hv_fit_activity_only">Only values from activity recordings – no normal all-day history is stored for this period.</string>
     <string name="hv_fit_duplicates">%1$d values were contained in several FIT files and are counted once.</string>
