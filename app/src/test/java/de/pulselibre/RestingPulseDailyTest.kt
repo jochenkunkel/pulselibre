@@ -26,4 +26,10 @@ class RestingPulseDailyTest {
         val split = RestingPulseDaily.pick(listOf(c(day - hour, 50.0, false), c(day - 3 * hour, 51.0, false)), 2 * hour)
         assertEquals(2, split.picks.size)
     }
+
+    @Test fun sevenDayAverageIsNeverADaySource() {
+        // #1016: 211/0 resting_heart_rate is a 7-day average; only 211/1 and live values may become a day point.
+        assertEquals(setOf("current_day_resting_heart_rate", "resting_bpm"), RestingPulseDaily.DAY_SOURCES)
+        assertEquals(false, "resting_heart_rate" in RestingPulseDaily.DAY_SOURCES)
+    }
 }
