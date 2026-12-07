@@ -37,11 +37,14 @@ class ExportActivityTest {
                 assertTrue("Daten title missing", labels.contains("Daten"))
                 assertTrue("Start label missing", labels.contains("Von"))
                 assertTrue("End label missing", labels.contains("Bis"))
+                // #1032: the selectors show the locale's MEDIUM date format, not ISO.
+                val dateFormat = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+                    .withLocale(root.resources.configuration.locales[0])
                 val dates = fields.filter {
-                    it.isClickable && runCatching { LocalDate.parse(it.text) }.isSuccess
+                    it.isClickable && runCatching { LocalDate.parse(it.text, dateFormat) }.isSuccess
                 }
                 assertEquals("Both date selectors must be available", 2, dates.size)
-                assertTrue(LocalDate.parse(dates[0].text) <= LocalDate.parse(dates[1].text))
+                assertTrue(LocalDate.parse(dates[0].text, dateFormat) <= LocalDate.parse(dates[1].text, dateFormat))
                 assertTrue(fields.any { it.isClickable && it.text.toString() == "00:00" })
                 assertTrue(fields.any { it.isClickable && it.text.toString() == "23:59" })
                 val export = fields.single {
