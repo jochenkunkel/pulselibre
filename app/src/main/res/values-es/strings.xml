@@ -1627,4 +1627,6 @@
     <string name="night_resp_line">Respiración Ø %1$s · mín %2$s /min</string>
     <string name="night_hrv_line">VFC última noche Ø %1$s ms</string>
     <string name="night_skin_line">Temperatura de la piel %1$s °C respecto a lo habitual</string>
+    <string name="ht_resting_daily_note">Un valor por día: el pulso en reposo diario de la pulsera.</string>
+    <string name="ht_resting_daily_live_note">Un valor por día: el pulso en reposo diario de la pulsera; en %1$d día(s) sin él, el último valor en directo.</string>
 </resources>

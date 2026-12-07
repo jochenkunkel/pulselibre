@@ -1627,4 +1627,6 @@
     <string name="night_resp_line">Respiration Ø %1$s · min %2$s /min</string>
     <string name="night_hrv_line">VFC nuit dernière Ø %1$s ms</string>
     <string name="night_skin_line">Température cutanée %1$s °C par rapport à l’habitude</string>
+    <string name="ht_resting_daily_note">Une valeur par jour : le pouls au repos journalier du bracelet.</string>
+    <string name="ht_resting_daily_live_note">Une valeur par jour : le pouls au repos journalier du bracelet ; %1$d jour(s) sans celui-ci, la dernière valeur en direct.</string>
 </resources>

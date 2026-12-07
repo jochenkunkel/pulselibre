@@ -66,7 +66,9 @@ data class HistorySnapshot(
     val chartSeries: Map<String, HistoryChartSeries>? = null,
     /** Valid heart-rate source counts for compact charts, preserving the mixed-vs-band-only time-basis note. */
     val liveHeartRateCount: Int? = null,
-    val fitHeartRateCount: Int? = null
+    val fitHeartRateCount: Int? = null,
+    /** Days whose single resting-pulse point is the last live value because the band gave no daily value. */
+    val restingLiveDays: Int = 0
 )
 
 /** Fixed display resolutions sized to keep selected ranges readable on a phone chart. */

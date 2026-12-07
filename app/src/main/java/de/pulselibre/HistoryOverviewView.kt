@@ -749,7 +749,9 @@ class HistoryOverviewView(
                 if (bandOnly) TimeBasis.DEVICE_MEASURED else TimeBasis.COMBINED,
                 if (spec.key == "heart_rate" && (chartSeries == null || (snapshot.fitHeartRateCount ?: 0) == 0)) fitEmptyNote(snapshot) else null,
                 if (spec.key == "heart_rate" && snapshot.fitKinds.isNotEmpty()) FitKindText.note(Strings.of(context), snapshot.fitKinds, snapshot.fitDuplicates, snapshot.liveHeartRateCount ?: 0)
-                else if (spec.key == "stress") stressRangeNote(points) else null,
+                else if (spec.key == "stress") stressRangeNote(points)
+                else if (spec.key == "resting_heart_rate") if (snapshot.restingLiveDays > 0)
+                    context.getString(R.string.ht_resting_daily_live_note, snapshot.restingLiveDays) else context.getString(R.string.ht_resting_daily_note) else null,
                 toggle)
         } else collapsedCard(spec, count, toggle)
         return current

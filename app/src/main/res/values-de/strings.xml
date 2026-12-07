@@ -1616,4 +1616,6 @@
     <string name="night_resp_line">Atmung Ø %1$s · min %2$s /min</string>
     <string name="night_hrv_line">HFV letzte Nacht Ø %1$s ms</string>
     <string name="night_skin_line">Hauttemperatur %1$s °C zum Üblichen</string>
+    <string name="ht_resting_daily_note">Ein Wert pro Tag: der Tages-Ruhepuls des Bands.</string>
+    <string name="ht_resting_daily_live_note">Ein Wert pro Tag: der Tages-Ruhepuls des Bands; an %1$d Tag(en) ohne diesen der letzte Live-Wert.</string>
 </resources>
