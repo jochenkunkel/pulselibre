@@ -1,8 +1,8 @@
 # PulseLibre installieren und das CIRQA-Armband verbinden
 
-> **Erste Fassung.** Diese Anleitung entstand beim Umzug eines Armbands auf ein neues Android-Telefon
-> (Samsung Galaxy, Android 15). Bezeichnungen und Menüs können je nach Hersteller und Android-Version leicht
-> abweichen. Die Bildschirmfotos zeigen keine echten Gesundheitsdaten.
+> Diese Anleitung entstand beim Umzug eines Armbands auf ein neues Android-Telefon (Samsung Galaxy, Android 15).
+> Bezeichnungen und Menüs können je nach Hersteller und Android-Version leicht abweichen. Die Bildschirmfotos
+> zeigen keine echten Gesundheitsdaten. English version: [INSTALLATION.en.md](INSTALLATION.en.md).
 
 ## Überblick
 
@@ -18,12 +18,25 @@ PulseLibre die Bluetooth-Verbindung nicht streitig macht.
 | 4 | PulseLibre starten und die CIRQA-Sammlung starten |
 | 5 | Optional: Daten aus einem Backup eines alten Telefons übernehmen |
 
+```mermaid
+flowchart TD
+    A[Armband mit Garmin Connect koppeln] --> B["„Gerät verknüpfen“: Überspringen"]
+    B --> C[Garmin Connect stoppen und archivieren]
+    C --> D[PulseLibre installieren]
+    D --> E[Berechtigungen erlauben]
+    E --> F[Gerät → CIRQA-Sammlung starten → Starten]
+    F --> G{Daten vom alten Telefon?}
+    G -- ja --> H[Backup wiederherstellen]
+    G -- nein --> I[Fertig]
+    H --> I
+```
+
 ## Voraussetzungen
 
 - Android-Telefon mit Bluetooth (Android 8 oder neuer; empfohlen Android 13+).
 - Das Garmin-CIRQA-Armband, geladen.
 - Die PulseLibre-APK (signierter Release-Build, siehe [APK-Signatur und Updates](../release/APK_SIGNING_AND_UPDATES.md)).
-- Beim Umzug: ein aktuelles PulseLibre-Backup vom alten Telefon (**Daten → Backup erstellen**).
+- Beim Umzug: ein aktuelles PulseLibre-Backup vom alten Telefon (**Gerät → Daten und Sicherung öffnen → Backup erstellen**).
 
 ## 1. Armband mit Garmin Connect koppeln
 
@@ -79,9 +92,14 @@ Damit nur noch PulseLibre mit dem Armband spricht:
 
 ## 5. Optional: Daten vom alten Telefon übernehmen
 
-1. Auf dem alten Telefon in PulseLibre **Daten → Backup erstellen**; die ZIP-Datei auf das neue Telefon kopieren.
-2. Auf dem neuen Telefon **Daten → Wiederherstellen** und die ZIP-Datei auswählen.
-3. Erfolgreich ist die Übernahme, wenn **„Datenbank aus Backup wiederhergestellt.“** erscheint.
+1. Auf dem alten Telefon in PulseLibre **Gerät → Daten und Sicherung öffnen → Backup erstellen** wählen. Die
+   ZIP-Datei auf das neue Telefon kopieren.
+2. Auf dem neuen Telefon an derselben Stelle **Backup wiederherstellen** wählen und die ZIP-Datei öffnen.
+3. Die App prüft die Datei zuerst. Bei großen Backups dauert das eine Weile. Danach zeigt ein Dialog, was das
+   Backup enthält. Mit **Weiter** fortfahren und auswählen, ob nur die Einstellungen oder auch die Gesundheitsdaten
+   übernommen werden.
+4. Erfolgreich ist die Übernahme, wenn **„Datenbank aus Backup wiederhergestellt.“** erscheint. Danach kann die
+   App noch einige Minuten im Hintergrund rechnen, bis alle Ansichten wieder Daten zeigen.
 
 > **Bekannter Hinweis:** Direkt nach einer Installation oder einem Update kann die Wiederherstellung mit
 > „Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet“ abbrechen. Die vorhandenen Daten bleiben dabei

@@ -4,7 +4,7 @@ PulseLibre ist eine **lokale, offline arbeitende** App für das Garmin-CIRQA-Arm
 
 | Ich möchte … | Hier lesen |
 | --- | --- |
-| die App installieren und das Armband verbinden | [Installationsanleitung](INSTALLATION.md) |
+| die App installieren und das Armband verbinden | [Installationsanleitung](INSTALLATION.md) · [English](INSTALLATION.en.md) |
 | alle Bildschirme und Funktionen kennenlernen | [Benutzerhandbuch](BENUTZERHANDBUCH.md) |
 | das Handbuch auf Englisch lesen | [User Manual (English)](USER_MANUAL.en.md) |
 | lire le manuel en français | [Manuel d’utilisation (français)](USER_MANUAL.fr.md) |

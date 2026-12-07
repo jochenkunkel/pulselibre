@@ -1,0 +1,110 @@
+# Install PulseLibre and connect the CIRQA band
+
+> This guide was written while moving a band to a new Android phone (Samsung Galaxy, Android 15). Names and menus
+> may differ slightly between phone makers and Android versions. The screenshots show no real health data and come
+> from a German-language phone. German version: [INSTALLATION.md](INSTALLATION.md).
+
+## Overview
+
+PulseLibre works **locally and without an account**. The band maker's app (Garmin Connect) is needed once, to pair
+the band with the phone. After that it is **stopped and archived**, so it does not compete with PulseLibre for the
+Bluetooth connection.
+
+| Step | What happens |
+| --- | --- |
+| 1 | Pair the band with Garmin Connect (**skip** "link device") |
+| 2 | Stop and archive Garmin Connect |
+| 3 | Install PulseLibre |
+| 4 | Open PulseLibre and start CIRQA collection |
+| 5 | Optional: bring over data from an old phone's backup |
+
+```mermaid
+flowchart TD
+    A[Pair band with Garmin Connect] --> B["'Link device': Skip"]
+    B --> C[Stop and archive Garmin Connect]
+    C --> D[Install PulseLibre]
+    D --> E[Allow permissions]
+    E --> F[Device → Start CIRQA collection → Start]
+    F --> G{Data from an old phone?}
+    G -- yes --> H[Restore backup]
+    G -- no --> I[Done]
+    H --> I
+```
+
+## Requirements
+
+- An Android phone with Bluetooth (Android 8 or newer; Android 13+ recommended).
+- The Garmin CIRQA band, charged.
+- The PulseLibre APK (signed release build, see [APK signing and updates](../release/APK_SIGNING_AND_UPDATES.md)).
+- When moving phones: a recent PulseLibre backup from the old phone (**Device → Open data and backup → Create
+  backup**).
+
+## 1. Pair the band with Garmin Connect
+
+1. Install and open Garmin Connect and add a device. The app shows the CIRQA SMART BAND as available. Tap
+   **Connect**.
+2. The app asks to **link the device** (permission to manage it in the background permanently).
+   **Choose "Skip" here.** Otherwise Garmin Connect keeps the connection in the background and PulseLibre receives
+   data only unreliably.
+
+   <img src="images/install/01-garmin-verknuepfen-ueberspringen.png" alt="Garmin Connect: link device – choose Skip" width="270">
+
+3. Garmin Connect shows that it is connecting and asks you to accept the **Bluetooth pairing request** in the
+   Android notification shade. Pull down the notifications and accept the pairing.
+4. The band **vibrates** and the app reports the device as connected. Finish with **Continue**.
+
+## 2. Stop and archive Garmin Connect
+
+So that only PulseLibre talks to the band:
+
+1. Open **Settings → Apps**.
+
+   <img src="images/install/02-einstellungen-apps.png" alt="Android settings with the Apps entry" width="270">
+
+2. Select **Garmin Connect**.
+
+   <img src="images/install/03-apps-garmin-connect.png" alt="App list: Garmin Connect" width="270">
+
+3. Choose **Force stop**, then **Archive**. The app then shows as not installed, with a **Restore** button. The
+   band's Bluetooth pairing stays in the system.
+
+   <img src="images/install/04-garmin-connect-archiviert.png" alt="App info: Garmin Connect archived, not installed" width="270">
+
+> Archiving removes the app but keeps its data, so you can bring it back later with **Restore**, for example for
+> band firmware updates.
+
+## 3. Install PulseLibre
+
+1. Copy the APK to the phone and open it.
+2. If Android asks, allow installs from this source once.
+3. To update an existing installation, the APK must be signed with the **same certificate**. Your data is then
+   kept.
+
+## 4. Open PulseLibre and start collection
+
+1. Open PulseLibre and allow the requested permissions (**Nearby devices**, **Notifications**).
+2. Under **Device**, tap **Start CIRQA collection**. The dialog explains that PulseLibre connects to the band over
+   Bluetooth, stores readings only on the phone, and that Android shows a permanent notification with a stop
+   button. Confirm with **Start**.
+
+   <img src="images/install/05-pulselibre-sammlung-starten.png" alt="PulseLibre: Start CIRQA collection dialog" width="270">
+
+3. Under **Device**, check that the band shows as **connected** and that readings arrive.
+
+## 5. Optional: bring over data from an old phone
+
+1. On the old phone, in PulseLibre choose **Device → Open data and backup → Create backup**. Copy the ZIP file to
+   the new phone.
+2. On the new phone, in the same place choose **Restore backup** and open the ZIP file.
+3. The app checks the file first. This takes a while for large backups. A dialog then shows what the backup
+   contains. Tap **Continue…** and choose whether to restore only the settings or the health data as well.
+4. The transfer succeeded when **"Database restored from backup."** appears. The app may then keep working in the
+   background for a few minutes until every screen shows data again.
+
+> **Known issue:** Right after an install or update, the restore can stop with a message that maintenance did not
+> finish writing in time. Your existing data stays unchanged. Wait a moment and start the restore again.
+
+## Next
+
+- [User manual](USER_MANUAL.en.md) – every screen and feature
+- [Troubleshooting (German)](FEHLERBEHEBUNG.md) – for example "no data" or "Bluetooth permission missing"
