@@ -43,12 +43,12 @@ class UnknownFieldsViewTest {
                 v.tabShown = true
                 assertEquals(View.VISIBLE, v.visibility)
                 val texts = all(v).filterIsInstance<TextView>().map { it.text.toString() }
-                assertTrue(texts.contains("Unbekannte Datenfelder entdeckt (2 Typen)"))
+                assertTrue(texts.contains("Unbekannte FIT-Feldtypen: Bedeutung noch nicht zugeordnet (2 Typen)"))
                 assertTrue(v.contentDescription.toString().contains("Tippen für Details"))
                 view = v
                 v.performClick()
             }
-            val dialog = DialogTestSupport.awaitDialog("Unbekannte Datenfelder entdeckt (2 Typen)")
+            val dialog = DialogTestSupport.awaitDialog("Unbekannte FIT-Feldtypen: Bedeutung noch nicht zugeordnet (2 Typen)")
             // grouped by message number, collapsed until tapped (#204 follow-up)
             assertTrue(DialogTestSupport.containsText(dialog, "FIT-Nachricht 20 · 2 Feldtypen · 14 Meldungen"))
             assertFalse(DialogTestSupport.containsText(dialog, "FIT-Nachricht 20 · Feld 85"))
@@ -67,7 +67,7 @@ class UnknownFieldsViewTest {
                 v.show(UnknownFieldsSummary.summarize(Strings.of(activity), listOf(field(85))))
                 v.performClick()
             }
-            val dialog = DialogTestSupport.awaitDialog("Unbekanntes Datenfeld entdeckt (1 Typ)")
+            val dialog = DialogTestSupport.awaitDialog("Unbekannter FIT-Feldtyp: Bedeutung noch nicht zugeordnet (1 Typ)")
             DialogTestSupport.clickText(dialog, "FIT-Nachricht 20 · 1 Feldtyp")
             DialogTestSupport.clickText(dialog, "Status ändern")
             val choice = DialogTestSupport.awaitDialog("Status: FIT-Nachricht 20 · Feld 85")
@@ -88,7 +88,7 @@ class UnknownFieldsViewTest {
                 v.show(UnknownFieldsSummary.summarize(Strings.of(activity), listOf(field(85))))
                 v.performClick()
             }
-            val list = DialogTestSupport.awaitDialog("Unbekanntes Datenfeld entdeckt (1 Typ)")
+            val list = DialogTestSupport.awaitDialog("Unbekannter FIT-Feldtyp: Bedeutung noch nicht zugeordnet (1 Typ)")
             DialogTestSupport.clickText(list, "FIT-Nachricht 20 · 1 Feldtyp")
             // nothing raw is shown before the explicit action
             assertFalse(DialogTestSupport.containsText(list, "Vorkommen"))

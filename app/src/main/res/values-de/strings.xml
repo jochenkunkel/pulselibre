@@ -852,9 +852,9 @@
     <string name="dev_unavailable">Nicht verfügbar</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="dev_unavailable_cd">%1$s: nicht verfügbar; bisher kein bestätigter Gerätewert</string>
-    <!-- Gerät: unbekannte FIT-Felder (#365) -->
-    <string name="unk_headline_one">Unbekanntes Datenfeld entdeckt (1 Typ)</string>
-    <string name="unk_headline_many">Unbekannte Datenfelder entdeckt (%1$d Typen)</string>
+    <!-- Gerät: unbekannte FIT-Felder (#365); neutrale Formulierung vom Projektinhaber freigegeben (#1032) -->
+    <string name="unk_headline_one">Unbekannter FIT-Feldtyp: Bedeutung noch nicht zugeordnet (1 Typ)</string>
+    <string name="unk_headline_many">Unbekannte FIT-Feldtypen: Bedeutung noch nicht zugeordnet (%1$d Typen)</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="unk_explanation">Von der App noch nicht entschlüsselt. Das sind keine Messwerte und keine Diagnose.</string>
     <string name="unk_hint_cd">%1$s. %2$s Tippen für Details.</string>

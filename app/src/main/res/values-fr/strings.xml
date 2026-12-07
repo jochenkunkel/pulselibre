@@ -852,9 +852,9 @@
     <string name="dev_unavailable">Non disponible</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="dev_unavailable_cd">%1$s : non disponible ; aucune valeur d’appareil confirmée pour l’instant</string>
-    <!-- Gerät: unbekannte FIT-Felder (#365) -->
-    <string name="unk_headline_one">Champ de données inconnu détecté (1 type)</string>
-    <string name="unk_headline_many">Champs de données inconnus détectés (%1$d types)</string>
+    <!-- Gerät: unbekannte FIT-Felder (#365); neutrale Formulierung vom Projektinhaber freigegeben (#1032) -->
+    <string name="unk_headline_one">Type de champ FIT inconnu : signification pas encore attribuée (1 type)</string>
+    <string name="unk_headline_many">Types de champs FIT inconnus : signification pas encore attribuée (%1$d types)</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="unk_explanation">Pas encore décodé par l’application. Ce ne sont ni des mesures ni un diagnostic.</string>
     <string name="unk_hint_cd">%1$s. %2$s Appuyez pour afficher les détails.</string>

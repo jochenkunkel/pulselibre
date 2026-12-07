@@ -21,7 +21,7 @@ class UnknownFieldsSummaryTest {
     @Test fun sameFieldInSeveralFilesIsOneTypeWithSummedCounters() {
         val s = UnknownFieldsSummary.summarize(GermanStrings, listOf(field(sha = "a".repeat(64), messages = 3), field(sha = "b".repeat(64), messages = 5)))
         assertEquals(1, s.typeCount)
-        assertEquals("Unbekanntes Datenfeld entdeckt (1 Typ)", s.headline)
+        assertEquals("Unbekannter FIT-Feldtyp: Bedeutung noch nicht zugeordnet (1 Typ)", s.headline)
         assertEquals("8 Meldungen in 2 Dateien", s.entries.single().occurrence)
         assertEquals("FIT-Nachricht 20 · Feld 85", s.entries.single().title)
         assertEquals("Basistyp 134 · 4 Byte", s.entries.single().detail)
@@ -33,7 +33,7 @@ class UnknownFieldsSummaryTest {
             field(kind = StoredFitFieldKind.DEVELOPER, number = 1, base = null, dev = 2, cls = "DEVELOPER_FIELD_NOT_DECODED_BY_APP")
         ))
         assertEquals(3, s.typeCount)
-        assertEquals("Unbekannte Datenfelder entdeckt (3 Typen)", s.headline)
+        assertEquals("Unbekannte FIT-Feldtypen: Bedeutung noch nicht zugeordnet (3 Typen)", s.headline)
         val dev = s.entries.single { it.title.contains("Developer-Feld") }
         assertEquals("Basistyp unbekannt · 4 Byte · Developer-Index 2", dev.detail)
         assertEquals("Developer-Feld nicht dekodiert", dev.classification)
