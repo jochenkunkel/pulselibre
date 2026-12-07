@@ -481,7 +481,8 @@ class ExportActivity : AppCompatActivity() {
             getString(R.string.ex_db_note), 12f, muted
         ), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(12) })
         fun databaseAction(title: String, description: String, background: Int, action: () -> Unit) =
-            label(title, 15f, Color.WHITE, true).apply {
+            // #1032: white text on the light accent violet had too little contrast; pick dark text on light backgrounds
+            label(title, 15f, if (androidx.core.graphics.ColorUtils.calculateLuminance(background) > 0.4) 0xFF1B1430.toInt() else Color.WHITE, true).apply {
                 gravity = Gravity.CENTER
                 minHeight = dp(52)
                 setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -694,7 +695,8 @@ class ExportActivity : AppCompatActivity() {
         if (state.lastSuccessMs == null && state.lastErrorCode == null) {
             lines += getString(R.string.ex_daily_status_never)
         }
-        state.nextRunMs?.let {
+        // #1032: no "next run" while the daily backup is off, and never a time that already lies in the past
+        state.nextRunMs?.takeIf { state.settings.enabled && it > System.currentTimeMillis() }?.let {
             lines += getString(R.string.ex_daily_status_next,
                 DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)))
         }
@@ -989,8 +991,11 @@ class ExportActivity : AppCompatActivity() {
     }
 
     private fun updateLabels() {
-        fromButton.text = from.toString()
-        throughButton.text = through.toString()
+        // #1032: dates in the user's locale format, not ISO (2026-11-06)
+        val dateFormat = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+            .withLocale(resources.configuration.locales[0])
+        fromButton.text = dateFormat.format(from)
+        throughButton.text = dateFormat.format(through)
         fromTimeButton.text = fromTime.toString()
         throughTimeButton.text = throughTime.toString()
     }

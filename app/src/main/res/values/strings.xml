@@ -229,6 +229,7 @@
     <string name="metric_respiration_short">Breathing</string>
     <string name="metric_stress_short">Stress</string>
     <string name="metric_body_battery_short">Body Battery</string>
+    <string name="metric_rr_short">RR interval</string>
     <string name="metric_respiration">Respiration rate</string>
     <string name="metric_calories_total">Calories total (device value)</string>
     <string name="metric_calories_total_short">Calories total</string>
