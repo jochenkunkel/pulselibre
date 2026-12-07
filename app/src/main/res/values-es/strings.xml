@@ -852,9 +852,9 @@
     <string name="dev_unavailable">No disponible</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="dev_unavailable_cd">%1$s: no disponible; aún no hay ningún valor confirmado del dispositivo</string>
-    <!-- Gerät: unbekannte FIT-Felder (#365) -->
-    <string name="unk_headline_one">Campo de datos desconocido detectado (1 tipo)</string>
-    <string name="unk_headline_many">Campos de datos desconocidos detectados (%1$d tipos)</string>
+    <!-- Gerät: unbekannte FIT-Felder (#365); neutrale Formulierung vom Projektinhaber freigegeben (#1032) -->
+    <string name="unk_headline_one">Tipo de campo FIT desconocido: significado aún no asignado (1 tipo)</string>
+    <string name="unk_headline_many">Tipos de campos FIT desconocidos: significado aún no asignado (%1$d tipos)</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="unk_explanation">Aún no descifrado por la app. No son mediciones ni un diagnóstico.</string>
     <string name="unk_hint_cd">%1$s. %2$s Toca para ver los detalles.</string>

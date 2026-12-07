@@ -11,7 +11,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 
 /**
- * Subtle hint on the device page: "Unbekannte Datenfelder entdeckt (N Typen)". Hidden when there is nothing to show.
+ * Subtle hint on the device page: "Unbekannte FIT-Feldtypen: Bedeutung noch nicht zugeordnet (N Typen)". Hidden when there is nothing to show.
  * Tapping opens the read-only list (coordinates, counters, classification, status); no raw values, no medical labels.
  */
 internal class UnknownFieldsView(context: Context) : LinearLayout(context), TabAwareVisibility {
