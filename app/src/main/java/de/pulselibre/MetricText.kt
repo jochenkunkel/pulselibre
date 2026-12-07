@@ -37,6 +37,7 @@ internal object MetricText {
         "Atemfrequenz" to R.string.metric_respiration_short,
         "Stress (Geräteskala)" to R.string.metric_stress_short,
         "Body Battery (Geräteskala)" to R.string.metric_body_battery_short,
+        "RR-Intervall (kein RMSSD)" to R.string.metric_rr_short,
     )
 
     fun title(context: Context, id: String): String = full[id]?.let(context::getString) ?: id
