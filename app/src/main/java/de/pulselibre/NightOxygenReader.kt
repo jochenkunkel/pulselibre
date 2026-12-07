@@ -6,7 +6,7 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** Raw SpO₂ readings of the last completed clock night (22:00–06:00 local); no sleep intervals involved. */
+/** Raw SpO₂ readings (phone live and band FIT) of the last completed clock night (22:00–06:00 local); no sleep intervals involved. */
 internal class NightOxygenReader(private val context: Context) {
     data class Night(val start: Instant, val end: Instant, val samples: List<NocturnalOxygen.Sample>)
 
@@ -29,6 +29,12 @@ internal class NightOxygenReader(private val context: Context) {
                     val v = metric.value(e) ?: continue
                     out.add(NocturnalOxygen.Sample(t, v.toInt()))
                 }
+            }
+            // #1032: the band's own night SpO₂ (FIT, band time) counts too; without it the card showed ~1 % coverage
+            // whenever the phone was not recording live overnight. Same instant from both origins is kept once.
+            runCatching {
+                UnifiedMeasurements(db.writableDatabase).points(MeasurementOrigin.BAND, "spo2", start.toEpochMilli(), end.toEpochMilli())
+                    .forEach { (ms, value, _) -> out.add(NocturnalOxygen.Sample(Instant.ofEpochMilli(ms), value.toInt())) }
             }
         }
         return Night(start, end, out)
