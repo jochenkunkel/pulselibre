@@ -785,6 +785,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="gatt_permission">Android GATT : autorisation manquante</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="dev_pair_hint">Pour appairer : appairez une fois le bracelet avec l’application du fabricant, puis arrêtez-la et archivez-la (voir le guide d’installation).</string>
     <string name="gatt_not_paired">Aucun CIRQA appairé</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="gatt_unknown">Android GATT : inconnu</string>

@@ -130,6 +130,12 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         }, DesignTokens.SUB_TITLE_SP, heroText, true))
         heroSubtitle = label(l?.label ?: "", 12f, DesignTokens.heroSecondary(palette.dark)).apply { setPadding(0, dp(2), 0, 0) }
         texts.addView(heroSubtitle)
+        // #1032: after a phone change "not paired" left users without a next step; name it (only for not paired,
+        // not for Bluetooth off or a missing permission, which have their own texts)
+        if (l?.kind == CirqaLinkStatus.Kind.UNAVAILABLE && l.label == context.getString(R.string.gatt_not_paired))
+            texts.addView(label(context.getString(R.string.dev_pair_hint), 12f, heroText).apply {
+                tag = "device_pair_hint"; setPadding(0, dp(6), 0, 0)
+            })
         top.addView(texts, LayoutParams(0, -2, 1f))
         hero.addView(top)
         hero.contentDescription = context.getString(if (online) R.string.dev_hero_cd_connected else R.string.dev_hero_cd_not_connected, l?.label.orEmpty())

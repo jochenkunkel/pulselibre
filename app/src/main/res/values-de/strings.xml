@@ -785,6 +785,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="gatt_permission">Android GATT: Berechtigung fehlt</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="dev_pair_hint">Zum Koppeln: Armband einmal mit der Hersteller-App koppeln, die App danach stoppen und archivieren (siehe Installationsanleitung).</string>
     <string name="gatt_not_paired">Kein gekoppeltes CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="gatt_unknown">Android GATT: unbekannt</string>

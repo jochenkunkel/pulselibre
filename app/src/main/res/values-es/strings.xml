@@ -785,6 +785,7 @@
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="gatt_permission">Android GATT: falta el permiso</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
+    <string name="dev_pair_hint">Para emparejar: empareja la pulsera una vez con la app del fabricante y después detenla y archívala (consulta la guía de instalación).</string>
     <string name="gatt_not_paired">Ningún CIRQA emparejado</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="gatt_unknown">Android GATT: desconocido</string>
