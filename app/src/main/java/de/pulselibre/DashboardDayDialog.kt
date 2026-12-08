@@ -362,9 +362,9 @@ private fun showBandDay(activity: MainActivity, holder: LinearLayout, day: Dashb
                 (band.kinds[BandRecordKind.MONITORING] ?: 0) == 0 && (band.kinds[BandRecordKind.ACTIVITY] ?: 0) > 0)
                 holder.addView(text(strings.get(R.string.hv_fit_activity_only), 12f, palette.ink).apply { tag = "day_band_activity_only" })
             if (band.points.size >= 2) {
-                val color = when (band.series) { BandSeries.HEART_RATE -> palette.pulse; BandSeries.SPO2 -> palette.oxygen; else -> palette.accent }
+                val color = when (band.series) { BandSeries.HEART_RATE, BandSeries.RESTING_HEART_RATE -> palette.pulse; BandSeries.SPO2 -> palette.oxygen; else -> palette.accent }
                 val unit = when (band.series) {
-                    BandSeries.HEART_RATE -> activity.getString(R.string.dd_unit_bpm); BandSeries.SPO2 -> "%"
+                    BandSeries.HEART_RATE, BandSeries.RESTING_HEART_RATE -> activity.getString(R.string.dd_unit_bpm); BandSeries.SPO2 -> "%"
                     BandSeries.STRESS -> activity.getString(R.string.dd_unit_device_scale)
                     BandSeries.RESPIRATION -> activity.getString(R.string.dd_unit_breaths) }
                 val chart = DayChart(activity, day, band.points, null, false, color, palette.track, palette.ink)

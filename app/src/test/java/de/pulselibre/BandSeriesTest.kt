@@ -15,8 +15,14 @@ class BandSeriesTest {
         assertEquals(1..100, BandSeries.STRESS.range)
     }
 
+    @Test fun restingPulseUsesTodaysRestingFieldNotTheSevenDayAverage() {
+        // #1050: FIT 211/1 (today only), never 211/0 (7-day rolling average).
+        assertEquals("current_day_resting_heart_rate" to "bpm",
+            BandSeries.of(DashboardMeasurement.RESTING_PULSE)!!.let { it.metric to it.unit })
+    }
+
     @Test fun measurementsWithoutDecodedBandDataHaveNoBandSection() {
-        listOf(DashboardMeasurement.STEPS, DashboardMeasurement.RESTING_PULSE, DashboardMeasurement.BODY_BATTERY,
+        listOf(DashboardMeasurement.STEPS, DashboardMeasurement.BODY_BATTERY,
             DashboardMeasurement.RR, DashboardMeasurement.CALORIES_TOTAL).forEach { assertNull(it.name, BandSeries.of(it)) }
     }
 }
