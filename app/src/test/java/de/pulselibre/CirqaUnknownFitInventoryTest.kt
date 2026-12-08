@@ -146,4 +146,22 @@ class CirqaUnknownFitInventoryTest {
         file[file.lastIndex] = (crc ushr 8).toByte()
         return file
     }
+
+    @Test fun rotationContinuesAfterTheCursorAndWrapsAround() {
+        val names = listOf("a.fit", "b.fit", "c.fit", "d.fit")
+        assertEquals(names, CirqaUnknownFitInventory.rotate(names, null))
+        assertEquals(listOf("c.fit", "d.fit", "a.fit", "b.fit"), CirqaUnknownFitInventory.rotate(names, "b.fit"))
+        // A cursor whose file was removed still continues with the next larger name.
+        assertEquals(listOf("c.fit", "d.fit", "a.fit", "b.fit"), CirqaUnknownFitInventory.rotate(names, "bb.fit"))
+        assertEquals(names, CirqaUnknownFitInventory.rotate(names, "z.fit"))
+    }
+
+    @Test fun emptyDirectoryReportsNoCursor() {
+        val root = Files.createTempDirectory("unknown-fit-rotate-").toFile()
+        try {
+            val scan = CirqaUnknownFitInventory.scan(root, startAfter = "x.fit")
+            assertEquals(0, scan.filesChecked)
+            assertEquals(null, scan.lastFileName)
+        } finally { root.deleteRecursively() }
+    }
 }

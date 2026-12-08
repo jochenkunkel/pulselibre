@@ -22,7 +22,9 @@ internal object CirqaUnknownFitInventory {
         val truncated: Boolean,
         val fields: List<FitHistoricalObservations.UnknownField>,
         /** Validated source metadata grouped for idempotent SQLite replay. */
-        val sources: List<VerifiedSource> = emptyList()
+        val sources: List<VerifiedSource> = emptyList(),
+        /** #875: name of the last file this run reached; the next run continues after it. */
+        val lastFileName: String? = null
     )
 
     data class VerifiedSource(
@@ -31,18 +33,32 @@ internal object CirqaUnknownFitInventory {
         val fields: List<FitHistoricalObservations.UnknownField>
     )
 
-    fun scan(root: File, cancelled: () -> Boolean = { false }): Scan {
+    /**
+     * #875: [startAfter] rotates the bounded window. Files sort by name; the run starts after the given name and
+     * wraps around, so with more than [MAX_FILES] originals every file is re-verified over successive runs
+     * instead of always the same first [MAX_FILES].
+     */
+    fun rotate(sortedNames: List<String>, startAfter: String?): List<String> {
+        if (startAfter == null) return sortedNames
+        val split = sortedNames.indexOfFirst { it > startAfter }.let { if (it < 0) sortedNames.size else it }
+        return sortedNames.drop(split) + sortedNames.take(split)
+    }
+
+    fun scan(root: File, cancelled: () -> Boolean = { false }, startAfter: String? = null): Scan {
         if (!root.isDirectory || Files.isSymbolicLink(root.toPath())) return Scan(0, 0, false, emptyList())
         val files = root.listFiles()?.asSequence()
             ?.filter { it.name.matches(namePattern) }
             ?.sortedBy { it.name }
-            ?.toList() ?: return Scan(0, 0, false, emptyList())
+            ?.toList()
+            ?.let { sorted -> val byName = sorted.associateBy { it.name }; rotate(sorted.map { it.name }, startAfter).map { byName.getValue(it) } }
+            ?: return Scan(0, 0, false, emptyList())
         val result = ArrayList<FitHistoricalObservations.UnknownField>()
         val sources = ArrayList<VerifiedSource>()
         var checked = 0
         var rejected = 0
         var total = 0L
         var truncated = files.size > MAX_FILES
+        var lastFileName: String? = null
         for (file in files.take(MAX_FILES)) {
             if (cancelled()) { truncated = true; break }
             if (!file.isFile || Files.isSymbolicLink(file.toPath()) ||
@@ -50,6 +66,7 @@ internal object CirqaUnknownFitInventory {
                 total + file.length() > MAX_TOTAL_BYTES) {
                 rejected++
                 if (total + file.length() > MAX_TOTAL_BYTES) { truncated = true; break }
+                lastFileName = file.name
                 continue
             }
             total += file.length()
@@ -80,8 +97,9 @@ internal object CirqaUnknownFitInventory {
                     ))
                 }
             }
+            lastFileName = file.name
         }
-        return Scan(checked, rejected, truncated, result, sources)
+        return Scan(checked, rejected, truncated, result, sources, lastFileName)
     }
 
     /**
@@ -131,9 +149,10 @@ internal object CirqaUnknownFitInventory {
         root: File,
         store: FitObservationStore,
         validatedAtEpochMillis: Long,
-        cancelled: () -> Boolean = { false }
+        cancelled: () -> Boolean = { false },
+        startAfter: String? = null
     ): Pair<Scan, Int> {
-        val scan = scan(root, cancelled)
+        val scan = scan(root, cancelled, startAfter)
         return scan to persist(scan, store, validatedAtEpochMillis)
     }
 
