@@ -123,19 +123,21 @@ internal class TileInsightReader(private val context: Context) {
                 if (values.isNotEmpty()) weekValues.add(if (cumulative) values.last() else values.average())
             }
         }
-        val fit = if (metric != DashboardMeasurement.PULSE) null else try {
+        // #1050: every measure with a band (FIT) series gets its band history, not only heart rate.
+        val series = BandSeries.of(metric)
+        val fit = if (series == null) null else try {
             val reader = FitHistoryReader(context)
             // Band history is usually older than today: show today's band values, else the newest day that has some (labelled with its date).
             fun summaryFor(fitDay: DashboardDay): FitDaySummary? {
-                val window = reader.read(fitDay.start, maxOf(fitDay.start.plusSeconds(1), minOf(fitDay.end, now.plusSeconds(60))))
+                val window = reader.read(series, fitDay.start, maxOf(fitDay.start.plusSeconds(1), minOf(fitDay.end, now.plusSeconds(60))))
                 return TileInsightCalc.summarizeFit(window.points, fitDay, now)
             }
-            val latest = reader.latestMeasuredAt(now)
+            val latest = reader.latestMeasuredAt(series, now)
             if (latest == null) null else {
                 val first = summaryFor(if (latest >= day.start) day else DashboardDay(latest.atZone(zone).toLocalDate(), zone))
                 // A band day with only a few values (e.g. a single reading just after midnight) says little: prefer the newest richer day.
                 if (first != null && first.date == day.date && first.count < MIN_FIT_DAY_VALUES) {
-                    val earlier = reader.latestMeasuredAt(day.start.minusMillis(1))
+                    val earlier = reader.latestMeasuredAt(series, day.start.minusMillis(1))
                     val older = earlier?.let { summaryFor(DashboardDay(it.atZone(zone).toLocalDate(), zone)) }
                     if (older != null && older.count > first.count) older else first
                 } else first
@@ -143,8 +145,8 @@ internal class TileInsightReader(private val context: Context) {
         } catch (_: Exception) { null }
         // #763: one series per measure. Today's band values join the live values in the same summary and sparkline;
         // only an older band day (no band values today) stays a separate, dated text line.
-        val todaysBand = if (metric == DashboardMeasurement.PULSE && fit != null && fit.date == day.date) try {
-            FitHistoryReader(context).read(day.start, maxOf(day.start.plusSeconds(1), minOf(day.end, now.plusSeconds(60))))
+        val todaysBand = if (series != null && fit != null && fit.date == day.date) try {
+            FitHistoryReader(context).read(series, day.start, maxOf(day.start.plusSeconds(1), minOf(day.end, now.plusSeconds(60))))
                 .points.map { DayObservation(it.receivedAt, it.value.toLong()) }
         } catch (_: Exception) { emptyList() } else emptyList()
         var bandDay: MonitoringDailyTotals.DayTotal? = null
