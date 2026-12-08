@@ -277,12 +277,16 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     stage = "FIT-inventory"
-                    CirqaUnknownFitInventory.scanAndPersist(
+                    // #875: rotate the bounded re-verification window across app entries (device-local cursor).
+                    val inventoryCursor = getSharedPreferences("fit_inventory_scan", MODE_PRIVATE)
+                    val (inventoryScan, _) = CirqaUnknownFitInventory.scanAndPersist(
                         root = fitRoot,
                         store = database,
                         validatedAtEpochMillis = System.currentTimeMillis(),
-                        cancelled = { Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive() }
+                        cancelled = { Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive() },
+                        startAfter = inventoryCursor.getString("last_file", null)
                     )
+                    inventoryScan.lastFileName?.let { inventoryCursor.edit().putString("last_file", it).apply() }
                 }
             } catch (e: Exception) {
                 AggregationMaintenanceDiagnostics.recordFailure(applicationContext, stage, e)
