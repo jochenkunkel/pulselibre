@@ -156,7 +156,7 @@ class CirqaContinuousRecordingService : Service() {
                     putBoolean(KEY_ACTIVITY_WATCH, false)
                     putBoolean(KEY_VISIBLE_REALTIME, false)
                     putBoolean(KEY_STOP_REQUESTED, true)
-                    if (intent?.getBooleanExtra(EXTRA_USER_STOP, false) == true) putBoolean(KEY_USER_STOPPED, true)
+                    if (intent.getBooleanExtra(EXTRA_USER_STOP, false)) putBoolean(KEY_USER_STOPPED, true)
                 }
             }
             stopCollection("user_stop")
