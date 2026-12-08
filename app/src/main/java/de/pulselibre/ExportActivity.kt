@@ -778,7 +778,7 @@ class ExportActivity : AppCompatActivity() {
                 if (includeData) {
                     check(stopGpsAndAwaitDrain()) { "GPS-Dienst hat Schreibvorgänge nicht rechtzeitig beendet" }
                     check(DashboardWorkerWatch.awaitMaintenanceIdle(60_000L)) {
-                        "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet"
+                        "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet (${DashboardWorkerWatch.maintenanceStep()})"
                     }
                     check(RestoreQuiescenceGate.awaitWritersIdle(10_000L)) {
                         "Hintergrundschreiber haben Schreibvorgänge nicht rechtzeitig beendet"
@@ -845,7 +845,7 @@ class ExportActivity : AppCompatActivity() {
                         try {
                             check(stopGpsAndAwaitDrain()) { "GPS-Dienst hat Schreibvorgänge nicht rechtzeitig beendet" }
                             check(DashboardWorkerWatch.awaitMaintenanceIdle(60_000L)) {
-                                "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet"
+                                "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet (${DashboardWorkerWatch.maintenanceStep()})"
                             }
                             check(RestoreQuiescenceGate.awaitWritersIdle(10_000L)) {
                                 "Hintergrundschreiber haben Schreibvorgänge nicht rechtzeitig beendet"

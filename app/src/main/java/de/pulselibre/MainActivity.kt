@@ -182,8 +182,10 @@ class MainActivity : AppCompatActivity() {
                     // #144: superseded decoder generations go after every backfill/redecode; compact only when the
                     // recorder is not writing (VACUUM blocks writers) and something was removed.
                     // #144: legacy store only after a verified copy; the renamed file stays 30 days
+                    if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     try { database.retireLegacyStoreIfVerified() } catch (_: Exception) {}
                     LegacyStoreRetirement.purgeExpired(applicationContext, System.currentTimeMillis())
+                    if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     // #859: also advance historical backfill on app entry when
                     // no new FIT import is available. The maintenance worker
                     // holds a restore-quiescence lease; each day commits separately.
@@ -197,6 +199,7 @@ class MainActivity : AppCompatActivity() {
                         FineObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext).tiers)
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "fine-rollups", e) }
+                    if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     // #810/#859: update coarse rollups before the narrowly
                     // proven FIT resting-pulse retention pass.
                     try {
@@ -223,6 +226,7 @@ class MainActivity : AppCompatActivity() {
                             AggregationPreferences.read(applicationContext))
                         if (thinned > 0 || retentionReport.deleted > 0 || sleepRowsRemoved > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "FIT-retention", e) }
+                    if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
                     try {
                         UnifiedMeasurements(database.writableDatabase).refresh()
@@ -256,6 +260,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         DiagnosticEventRetention.apply(database.writableDatabase, DiagnosticEventRetention.days(applicationContext), System.currentTimeMillis())
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "connection-diagnostics", e) }
+                    if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     stage = "FIT-generations"
                     val removed = database.pruneSupersededFitGenerations() +
                         (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice
@@ -270,6 +275,7 @@ class MainActivity : AppCompatActivity() {
                             maintenance.edit().putBoolean("vacuum_pending", false).apply()
                         }
                     }
+                    if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     stage = "FIT-inventory"
                     CirqaUnknownFitInventory.scanAndPersist(
                         root = fitRoot,
