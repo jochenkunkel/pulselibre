@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
                         stopRequested = prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false),
                         activityWatchRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false),
                         visibleRealtimeRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false),
+                        serviceAlive = AutoStartRecording.isServiceAlive(this),
                     )
                 }
             },
@@ -318,6 +319,8 @@ class MainActivity : AppCompatActivity() {
         if (HistoricalSyncPolicy.AUTOMATIC_SYNC_ENABLED) {
             maybeStartAutomaticHistoricalSync()
         }
+        // #1049: a full START was just sent; the mode controller would read the stale flags and override it.
+        if (resumeRecordingIfInterrupted()) return
         applyConnectionMode(true)
     }
     override fun onPause() {
@@ -912,7 +915,8 @@ class MainActivity : AppCompatActivity() {
             onStopRequested = {
                 try {
                     startService(Intent(this, CirqaContinuousRecordingService::class.java)
-                        .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+                        .setAction(CirqaContinuousRecordingService.ACTION_STOP)
+                        .putExtra(CirqaContinuousRecordingService.EXTRA_USER_STOP, true))
                     recorderControls.showStopping()
                 } catch (_: Exception) {
                     output.text = getString(R.string.main_rec_stop_failed)
@@ -1028,6 +1032,38 @@ class MainActivity : AppCompatActivity() {
             ?.let { it >= 120 } == true // header: 2 min (inputs are read every 15 s; short pulse pauses while moving are normal)
     }
 
+    /** #1049: restores the full recording on return to the app (no fresh launch); true when a START was sent. */
+    private var fullStartSentAtMs = 0L
+
+    private fun resumeRecordingIfInterrupted(): Boolean {
+        if (ExplicitAppExit.isRequested(this) || !::adapter.isInitialized) return false
+        // the service needs a moment to come alive; do not send a second START right after one (fresh launch, last resume)
+        if (android.os.SystemClock.elapsedRealtime() - fullStartSentAtMs < 15_000L && fullStartSentAtMs > 0) return false
+        val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        val wasFull = !prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) &&
+            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
+        val interruptedFull = wasFull && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) &&
+            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false)
+        val granted = permissions().all { ActivityCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+        val btOn = try { adapter.isEnabled } catch (_: Exception) { false }
+        if (!AutoStartRecording.shouldResume(
+                enabled = AutoStartRecording.isEnabled(this), interruptedFull = interruptedFull,
+                userStopped = prefs.getBoolean(CirqaContinuousRecordingService.KEY_USER_STOPPED, false),
+                resumeAfterSync = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false),
+                restoreExclusive = RestoreQuiescenceGate.isExclusive() || PendingRestoreRecovery.isRunning,
+                permissionsGranted = granted, bluetoothOn = btOn,
+                serviceAlive = AutoStartRecording.isServiceAlive(this))) return false
+        return try {
+            androidx.core.content.ContextCompat.startForegroundService(this,
+                Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
+            fullStartSentAtMs = android.os.SystemClock.elapsedRealtime()
+            true
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(this, getString(R.string.main_rec_autostart_failed), android.widget.Toast.LENGTH_LONG).show()
+            false
+        }
+    }
+
     private fun autoStartRecordingIfEnabled() {
         if (ExplicitAppExit.isRequested(this)) return
         val granted = permissions().all { ActivityCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
@@ -1050,6 +1086,7 @@ class MainActivity : AppCompatActivity() {
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,
                 Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
+            fullStartSentAtMs = android.os.SystemClock.elapsedRealtime()
         } catch (e: Exception) {
             // Android may refuse (background restrictions); say so instead of failing silently.
             android.widget.Toast.makeText(this, getString(R.string.main_rec_autostart_failed), android.widget.Toast.LENGTH_LONG).show()
