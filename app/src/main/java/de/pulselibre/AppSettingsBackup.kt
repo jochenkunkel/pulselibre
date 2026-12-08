@@ -87,6 +87,7 @@ internal object AppSettingsBackup {
     private val EXCLUDED_KEYS = mapOf(
         "local_personal_profile" to setOf("spo2_device_validation_recorded"),
         "dashboard_display" to setOf("pulse_context"), // removed legacy derived state
+        "recording_settings" to setOf("boot_restore_last"), // device-local boot diagnostic (#1049)
         "position_tracking" to setOf("active_session", "bg_location_asked"),
         "daily_backup" to setOf("managed_uris", "managed_tree_uri", "pending_uri", "last_success_ms", "last_error_code", "next_run_ms")
     )

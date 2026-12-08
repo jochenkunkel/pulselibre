@@ -16,26 +16,52 @@ import android.os.Build
  */
 class RecordingBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val app = context.applicationContext
+        val pending = goAsync()
+        Thread {
+            try { remember(app, intent.action ?: "", restore(app)) } catch (_: Exception) { } finally { pending.finish() }
+        }.start()
+    }
+
+    /** Decision with its reason; waits up to [BT_WAIT_MS] because Bluetooth is often still starting at boot (S10 08.12.). */
+    private fun restore(context: Context): String {
         val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        if (!AutoStartRecording.isEnabled(context) && !AutoStartRecording.fullRecordingWanted(context)) return "not_wanted"
+        if (prefs.getBoolean(CirqaContinuousRecordingService.KEY_USER_STOPPED, false)) return "user_stopped"
         val granted = Build.VERSION.SDK_INT < 31 || (
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
                 context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED)
-        val btOn = try {
-            (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.isEnabled == true
-        } catch (_: SecurityException) { false }
-        if (!AutoStartRecording.shouldResume(
-                enabled = AutoStartRecording.isEnabled(context),
-                interruptedFull = AutoStartRecording.fullRecordingWanted(context),
-                userStopped = prefs.getBoolean(CirqaContinuousRecordingService.KEY_USER_STOPPED, false),
-                resumeAfterSync = false, restoreExclusive = false,
-                permissionsGranted = granted, bluetoothOn = btOn,
-                serviceAlive = AutoStartRecording.isFullRecordingAlive(context))) return
-        try {
+        if (!granted) return "no_permission"
+        val deadline = android.os.SystemClock.elapsedRealtime() + BT_WAIT_MS
+        while (!bluetoothOn(context)) {
+            if (android.os.SystemClock.elapsedRealtime() > deadline) return "bluetooth_off"
+            Thread.sleep(500)
+        }
+        if (AutoStartRecording.isFullRecordingAlive(context)) return "already_running"
+        return try {
             androidx.core.content.ContextCompat.startForegroundService(context,
                 Intent(context, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
-        } catch (_: Exception) {
+            "started"
+        } catch (e: Exception) {
             // refused by Android (background start limits): the app restores it on the next open
+            "refused_" + e.javaClass.simpleName
         }
+    }
+
+    private fun bluetoothOn(context: Context): Boolean = try {
+        (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.isEnabled == true
+    } catch (_: SecurityException) { false }
+
+    /** Stored in the backed-up recording settings so a backup shows what happened after the last restart or update. */
+    private fun remember(context: Context, action: String, result: String) {
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+            .putString(KEY_LAST, "${System.currentTimeMillis()} ${action.substringAfterLast('.')} $result").apply()
+    }
+
+    companion object {
+        private const val STORE = "recording_settings"
+        const val KEY_LAST = "boot_restore_last"
+        private const val BT_WAIT_MS = 8_000L
     }
 }
