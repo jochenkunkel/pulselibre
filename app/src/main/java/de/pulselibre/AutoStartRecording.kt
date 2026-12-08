@@ -42,4 +42,16 @@ object AutoStartRecording {
     fun shouldStart(enabled: Boolean, freshLaunch: Boolean, permissionsGranted: Boolean,
                     bluetoothOn: Boolean, alreadyRunning: Boolean): Boolean =
         enabled && freshLaunch && permissionsGranted && bluetoothOn && !alreadyRunning
+
+    /**
+     * #1049: decision when the app comes back to the foreground without a fresh launch. A full recording that is not alive
+     * any more (Android ended the service, the process was killed in the background) is started again when auto-start is
+     * on or the full recording was interrupted. A stop the user chose, a paused sync, an exclusive restore, missing
+     * permissions / Bluetooth and an already alive service always win.
+     */
+    fun shouldResume(enabled: Boolean, interruptedFull: Boolean, userStopped: Boolean, resumeAfterSync: Boolean,
+                     restoreExclusive: Boolean, permissionsGranted: Boolean, bluetoothOn: Boolean,
+                     serviceAlive: Boolean): Boolean =
+        (enabled || interruptedFull) && !userStopped && !resumeAfterSync && !restoreExclusive &&
+            permissionsGranted && bluetoothOn && !serviceAlive
 }

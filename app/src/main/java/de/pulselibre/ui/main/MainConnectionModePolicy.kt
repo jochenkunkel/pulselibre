@@ -15,10 +15,12 @@ internal object MainConnectionModePolicy {
         stopRequested: Boolean,
         activityWatchRunning: Boolean,
         visibleRealtimeRunning: Boolean,
+        serviceAlive: Boolean = true,
     ): Action {
         if (resumeAfterSync) return Action.NONE
 
-        val fullRecording = recordingRunning && !stopRequested && !activityWatchRunning && !visibleRealtimeRunning
+        // #1049: the stored flag survives a killed service; only an alive service counts as a running full recording.
+        val fullRecording = recordingRunning && serviceAlive && !stopRequested && !activityWatchRunning && !visibleRealtimeRunning
         if (fullRecording) return Action.NONE
 
         return when (BackgroundActivityDetection.mode(

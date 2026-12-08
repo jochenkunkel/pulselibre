@@ -45,6 +45,22 @@ class MainConnectionModePolicyTest {
         ))
     }
 
+    @Test fun staleRunningFlagOfAKilledServiceDoesNotBlockReconnect() {
+        // #1049: Android ended the service in the background; the stored flag still says "running".
+        assertEquals(Action.VISIBLE_REALTIME, decide(
+            appVisible = true,
+            overviewSelected = true,
+            recordingRunning = true,
+            serviceAlive = false,
+        ))
+        assertEquals(Action.NONE, decide(
+            appVisible = true,
+            overviewSelected = true,
+            recordingRunning = true,
+            serviceAlive = true,
+        ))
+    }
+
     private fun decide(
         appVisible: Boolean = false,
         overviewSelected: Boolean = false,
@@ -54,6 +70,7 @@ class MainConnectionModePolicyTest {
         stopRequested: Boolean = false,
         activityWatchRunning: Boolean = false,
         visibleRealtimeRunning: Boolean = false,
+        serviceAlive: Boolean = true,
     ) = MainConnectionModePolicy.action(
         appVisible = appVisible,
         overviewSelected = overviewSelected,
@@ -63,5 +80,6 @@ class MainConnectionModePolicyTest {
         stopRequested = stopRequested,
         activityWatchRunning = activityWatchRunning,
         visibleRealtimeRunning = visibleRealtimeRunning,
+        serviceAlive = serviceAlive,
     )
 }

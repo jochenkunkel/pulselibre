@@ -26,4 +26,19 @@ class AutoStartRecordingTest {
         assertTrue(alreadyRunning)
         assertFalse(AutoStartRecording.shouldStart(true, true, true, true, alreadyRunning))
     }
+
+    private fun resume(enabled: Boolean = true, interrupted: Boolean = false, userStopped: Boolean = false,
+                       sync: Boolean = false, restore: Boolean = false, perms: Boolean = true, bt: Boolean = true,
+                       alive: Boolean = false) =
+        AutoStartRecording.shouldResume(enabled, interrupted, userStopped, sync, restore, perms, bt, alive)
+
+    // #1049: return to the app after Android ended the service in the background
+    @Test fun resumesFullRecordingOnReturnWhenAutostartIsOn() = assertTrue(resume())
+    @Test fun resumesAnInterruptedFullRecordingEvenWithAutostartOff() = assertTrue(resume(enabled = false, interrupted = true))
+    @Test fun doesNotResumeWithoutAutostartOrInterruption() = assertFalse(resume(enabled = false))
+    @Test fun aUserStopIsRespectedOnReturn() = assertFalse(resume(userStopped = true, interrupted = true))
+    @Test fun aPausedSyncOwnsTheConnection() = assertFalse(resume(sync = true))
+    @Test fun aRestoreBlocksTheResume() = assertFalse(resume(restore = true))
+    @Test fun noResumeWithoutPermissionsOrBluetooth() { assertFalse(resume(perms = false)); assertFalse(resume(bt = false)) }
+    @Test fun anAliveServiceIsNeverStartedTwice() = assertFalse(resume(alive = true))
 }
