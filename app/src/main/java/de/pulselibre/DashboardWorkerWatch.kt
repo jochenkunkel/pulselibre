@@ -67,6 +67,18 @@ internal object DashboardWorkerWatch {
         return true
     }
 
+    /**
+     * #1065: names the app method the maintenance thread is in (class.method only, no data), so a restore that
+     * timed out waiting for maintenance reports which step held it.
+     */
+    fun maintenanceStep(): String = topAppFrame(Thread.getAllStackTraces().entries
+        .firstOrNull { it.key.name == MAINTENANCE_THREAD_NAME }?.value)
+
+    /** First `de.pulselibre` frame outside this watch, or "unknown"; pure so it can be tested. */
+    fun topAppFrame(stack: Array<StackTraceElement>?): String = stack
+        ?.firstOrNull { it.className.startsWith("de.pulselibre.") && !it.className.startsWith(DashboardWorkerWatch::class.java.name) }
+        ?.let { "${it.className.removePrefix("de.pulselibre.")}.${it.methodName}" } ?: "unknown"
+
     /** Stack of every app worker thread, for [recordStall]; pure so it can be tested. */
     fun describe(threads: Map<Thread, Array<StackTraceElement>>): String = threads.entries
         .filter { it.key.name == THREAD_NAME || it.key.name == MAINTENANCE_THREAD_NAME }
