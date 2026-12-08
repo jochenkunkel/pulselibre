@@ -42,6 +42,10 @@ class CirqaContinuousRecordingService : Service() {
         const val KEY_STOP_REQUESTED = "stop_requested"
         /** Set while a history download has paused the recording; cleared as soon as the recording runs again. */
         const val KEY_RESUME_AFTER_SYNC = "resume_after_sync"
+        /** #1049: set only by a stop the user chose (device tab, notification); cleared by the next full START. */
+        const val KEY_USER_STOPPED = "user_stopped"
+        /** #1049: marks an [ACTION_STOP] intent as the user's own choice (not an automatic mode change). */
+        const val EXTRA_USER_STOP = "de.pulselibre.extra.USER_STOP"
         const val KEY_LAST_READING_MS = "last_reading_ms"
         const val KEY_HEARTBEAT_MS = "heartbeat_ms"
         private const val CHANNEL = "cirqa_collection"
@@ -152,6 +156,7 @@ class CirqaContinuousRecordingService : Service() {
                     putBoolean(KEY_ACTIVITY_WATCH, false)
                     putBoolean(KEY_VISIBLE_REALTIME, false)
                     putBoolean(KEY_STOP_REQUESTED, true)
+                    if (intent?.getBooleanExtra(EXTRA_USER_STOP, false) == true) putBoolean(KEY_USER_STOPPED, true)
                 }
             }
             stopCollection("user_stop")
@@ -188,6 +193,7 @@ class CirqaContinuousRecordingService : Service() {
                 putBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
                 putBoolean(KEY_VISIBLE_REALTIME, requestedVisibleRealtimeOnly)
                 putBoolean(KEY_STOP_REQUESTED, false)
+                if (action == ACTION_START) putBoolean(KEY_USER_STOPPED, false)
             }
         }
         // Android requires startForeground() after every startForegroundService(), also when this START is a
@@ -475,7 +481,7 @@ class CirqaContinuousRecordingService : Service() {
 
     private fun notification(message: String): Notification {
         val stop = PendingIntent.getService(this, 0,
-            Intent(this, CirqaContinuousRecordingService::class.java).setAction(ACTION_STOP),
+            Intent(this, CirqaContinuousRecordingService::class.java).setAction(ACTION_STOP).putExtra(EXTRA_USER_STOP, true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
