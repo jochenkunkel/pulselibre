@@ -179,6 +179,7 @@
     <string name="main_hist_status_none">Aucun téléchargement de données historiques lancé.</string>
     <string name="sync_sum_complete">Téléchargement complet : %1$d fichiers transférés.</string>
     <string name="sync_sum_pull_rejected">Le bracelet a refusé des téléchargements de fichiers (code %1$s). Il proposait %2$d fichiers ; %3$d autres n’ont pas été demandés.</string>
+    <string name="sync_sum_pull_rejected_busy">Le bracelet a refusé des téléchargements avec le code 3 : il n’avait aucune ressource libre pour un transfert. Il proposait %1$d fichiers ; %2$d autres n’ont pas été demandés. Une tentative ultérieure peut réussir.</string>
     <string name="sync_sum_followup_empty">%1$d fichiers sur %2$d proposés transférés ; ensuite le bracelet n’en a plus signalé. L’exhaustivité de l’historique n’est pas prouvée.</string>
     <string name="sync_sum_waiting_for_activity">%1$d nouveaux fichiers en attente – le bracelet ne les libère qu’après la fin de l’activité.</string>
     <string name="sync_sum_partial">%1$d fichiers sur %2$d proposés transférés.</string>

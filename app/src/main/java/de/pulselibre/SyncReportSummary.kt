@@ -17,6 +17,9 @@ internal object SyncReportSummary {
         val drained = report.contains("runDrained=true") && report.contains("incompleteReason=none")
         return when {
             drained -> strings.get(R.string.sync_sum_complete, successful ?: 0)
+            // #1061: code 3 is NO_AVAILABLE_RESOURCES in the FileAccess protocol (band had no free transfer resource)
+            report.contains("Pull-Antwort nicht erfolgreich") && pullResult == "3" ->
+                strings.get(R.string.sync_sum_pull_rejected_busy, listed ?: 0, pending ?: 0)
             report.contains("Pull-Antwort nicht erfolgreich") && pullResult != null ->
                 strings.get(R.string.sync_sum_pull_rejected, pullResult, listed ?: 0, pending ?: 0)
             report.contains("incompleteReason=next-transaction-followup-empty") ->

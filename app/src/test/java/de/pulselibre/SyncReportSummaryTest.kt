@@ -16,8 +16,14 @@ class SyncReportSummaryTest {
         "files=[successful=38,notSuccessful=0,selected=38]; terminal=[listed=38,selected=38,pendingQueue=0]"
 
     @Test fun rejectedPullNamesCodeOfferedAndUnrequestedFiles() {
-        assertEquals("Das Band hat Dateiabrufe abgelehnt (Code 3). Es hatte 38 Dateien angeboten; " +
-            "37 weitere wurden nicht angefragt.", SyncReportSummary.explain(GermanStrings, rejected))
+        assertEquals("Das Band hat Dateiabrufe mit Code 3 abgelehnt: Es meldete keine freien Ressourcen für eine " +
+            "Übertragung. Es hatte 38 Dateien angeboten; 37 weitere wurden nicht angefragt. Ein späterer Versuch kann " +
+            "gelingen.", SyncReportSummary.explain(GermanStrings, rejected))
+    }
+
+    @Test fun otherRejectionCodesKeepTheGenericText() {
+        assertEquals("Das Band hat Dateiabrufe abgelehnt (Code 8). Es hatte 38 Dateien angeboten; " +
+            "37 weitere wurden nicht angefragt.", SyncReportSummary.explain(GermanStrings, rejected.replace("result=3", "result=8")))
     }
 
     @Test fun emptyFollowupSaysTransferredButCompletenessUnproven() {
