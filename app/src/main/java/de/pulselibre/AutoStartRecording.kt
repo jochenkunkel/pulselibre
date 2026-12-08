@@ -54,4 +54,18 @@ object AutoStartRecording {
                      serviceAlive: Boolean): Boolean =
         (enabled || interruptedFull) && !userStopped && !resumeAfterSync && !restoreExclusive &&
             permissionsGranted && bluetoothOn && !serviceAlive
+
+    /** #1049: a full recording is alive only when the service runs and is not in watcher / visible-realtime mode. */
+    fun isFullRecordingAlive(context: Context): Boolean {
+        val p = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        return isServiceAlive(context) && !p.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) &&
+            !p.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
+    }
+
+    /** #1049: true when the user wanted the full recording and did not stop it (survives reboot and process death). */
+    fun fullRecordingWanted(context: Context): Boolean {
+        val p = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        return p.getBoolean(CirqaContinuousRecordingService.KEY_FULL_WANTED, false) &&
+            !p.getBoolean(CirqaContinuousRecordingService.KEY_USER_STOPPED, false)
+    }
 }

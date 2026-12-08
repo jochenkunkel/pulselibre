@@ -1042,8 +1042,9 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
         val wasFull = !prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) &&
             !prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
-        val interruptedFull = wasFull && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) &&
-            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false)
+        // #1049: a reboot or a service that ended itself clears KEY_RUNNING; the stored wish survives both.
+        val interruptedFull = (wasFull && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) &&
+            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false)) || AutoStartRecording.fullRecordingWanted(this)
         val granted = permissions().all { ActivityCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
         val btOn = try { adapter.isEnabled } catch (_: Exception) { false }
         if (!AutoStartRecording.shouldResume(
@@ -1052,7 +1053,8 @@ class MainActivity : AppCompatActivity() {
                 resumeAfterSync = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false),
                 restoreExclusive = RestoreQuiescenceGate.isExclusive() || PendingRestoreRecovery.isRunning,
                 permissionsGranted = granted, bluetoothOn = btOn,
-                serviceAlive = AutoStartRecording.isServiceAlive(this))) return false
+                // a watcher / visible-realtime service is not the full recording: upgrade it
+                serviceAlive = AutoStartRecording.isFullRecordingAlive(this))) return false
         return try {
             androidx.core.content.ContextCompat.startForegroundService(this,
                 Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))
@@ -1081,7 +1083,9 @@ class MainActivity : AppCompatActivity() {
         val interrupted = wasFullRecording && (recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) ||
             recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)) &&
             !recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false) &&
-            !AutoStartRecording.isServiceAlive(this)
+            !AutoStartRecording.isServiceAlive(this) ||
+            // #1049: after a phone restart KEY_RUNNING is gone; the stored wish brings the full recording back
+            (AutoStartRecording.fullRecordingWanted(this) && !AutoStartRecording.isFullRecordingAlive(this))
         if (!AutoStartRecording.shouldStart(AutoStartRecording.isEnabled(this) || interrupted, true, granted, btOn, running)) return
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,

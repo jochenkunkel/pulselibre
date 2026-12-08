@@ -46,6 +46,8 @@ class CirqaContinuousRecordingService : Service() {
         const val KEY_USER_STOPPED = "user_stopped"
         /** #1049: marks an [ACTION_STOP] intent as the user's own choice (not an automatic mode change). */
         const val EXTRA_USER_STOP = "de.pulselibre.extra.USER_STOP"
+        /** #1049: the user wants the full recording; set by every full START, cleared only by a user stop. Survives reboots. */
+        const val KEY_FULL_WANTED = "full_recording_wanted"
         const val KEY_LAST_READING_MS = "last_reading_ms"
         const val KEY_HEARTBEAT_MS = "heartbeat_ms"
         private const val CHANNEL = "cirqa_collection"
@@ -156,7 +158,7 @@ class CirqaContinuousRecordingService : Service() {
                     putBoolean(KEY_ACTIVITY_WATCH, false)
                     putBoolean(KEY_VISIBLE_REALTIME, false)
                     putBoolean(KEY_STOP_REQUESTED, true)
-                    if (intent.getBooleanExtra(EXTRA_USER_STOP, false)) putBoolean(KEY_USER_STOPPED, true)
+                    if (intent.getBooleanExtra(EXTRA_USER_STOP, false)) { putBoolean(KEY_USER_STOPPED, true); putBoolean(KEY_FULL_WANTED, false) }
                 }
             }
             stopCollection("user_stop")
@@ -193,7 +195,7 @@ class CirqaContinuousRecordingService : Service() {
                 putBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
                 putBoolean(KEY_VISIBLE_REALTIME, requestedVisibleRealtimeOnly)
                 putBoolean(KEY_STOP_REQUESTED, false)
-                if (action == ACTION_START) putBoolean(KEY_USER_STOPPED, false)
+                if (action == ACTION_START) { putBoolean(KEY_USER_STOPPED, false); putBoolean(KEY_FULL_WANTED, true) }
             }
         }
         // Android requires startForeground() after every startForegroundService(), also when this START is a
