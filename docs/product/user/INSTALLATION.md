@@ -76,6 +76,9 @@ Damit nur noch PulseLibre mit dem Armband spricht:
 ## 4. PulseLibre starten und die Sammlung starten
 
 1. PulseLibre öffnen und die angeforderten Berechtigungen erlauben (**Geräte in der Nähe**, **Benachrichtigungen**).
+
+   <img src="images/install/06-berechtigung-geraete-in-der-naehe.png" alt="Android-Dialog: PulseLibre den Zugriff auf Geräte in der Nähe erlauben" width="270">
+
 2. Unter **Gerät** die **CIRQA-Sammlung starten**. Der Dialog erklärt, dass PulseLibre sich per Bluetooth mit dem
    Armband verbindet, Messwerte nur lokal speichert und Android eine dauerhafte Benachrichtigung mit Stopp-Taste
    zeigt. Mit **Starten** bestätigen.
@@ -88,12 +91,23 @@ Damit nur noch PulseLibre mit dem Armband spricht:
 
 1. Auf dem alten Telefon in PulseLibre **Gerät → Daten und Sicherung öffnen → Backup erstellen** wählen. Die
    ZIP-Datei auf das neue Telefon kopieren.
+
+   <img src="images/install/07-daten-backup-erstellen.png" alt="PulseLibre: Seite Daten mit Backup erstellen" width="270">
+
 2. Auf dem neuen Telefon an derselben Stelle **Backup wiederherstellen** wählen und die ZIP-Datei öffnen.
 3. Die App prüft die Datei zuerst. Bei großen Backups dauert das eine Weile. Danach zeigt ein Dialog, was das
    Backup enthält. Mit **Weiter** fortfahren und auswählen, ob nur die Einstellungen oder auch die Gesundheitsdaten
    übernommen werden.
+
+   <img src="images/install/08-backup-wiederherstellen-pruefen.png" alt="PulseLibre: Dialog Datenbank ersetzen mit dem Inhalt eines Demo-Backups" width="270">
+
+   <img src="images/install/09-backup-wiederherstellen-umfang.png" alt="PulseLibre: Auswahl Einstellungen und Gesundheitsdaten, nur Einstellungen oder nur Gesundheitsdaten" width="270">
+
 4. Erfolgreich ist die Übernahme, wenn **„Datenbank aus Backup wiederhergestellt.“** erscheint. Danach kann die
    App noch einige Minuten im Hintergrund rechnen, bis alle Ansichten wieder Daten zeigen.
+
+   <img src="images/install/10-backup-wiederhergestellt.png" alt="PulseLibre: Meldung Datenbank aus Backup wiederhergestellt" width="270">
+
 
 > **Hinweis aus früheren Versionen:** In älteren Builds konnte eine Wiederherstellung direkt nach einer Installation
 > oder einem Update mit „Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet“ abbrechen. Die
@@ -105,3 +119,5 @@ Damit nur noch PulseLibre mit dem Armband spricht:
 
 - [Benutzerhandbuch](BENUTZERHANDBUCH.md) – alle Bildschirme und Funktionen
 - [Fehlerbehebung](FEHLERBEHEBUNG.md) – z. B. „keine Daten“ oder „Bluetooth-Berechtigung fehlt“
+
+_Die Bilder der Abschnitte 4 und 5 stammen aus einem Emulator mit Demodaten._

@@ -77,6 +77,9 @@ So that only PulseLibre talks to the band:
 ## 4. Open PulseLibre and start collection
 
 1. Open PulseLibre and allow the requested permissions (**Nearby devices**, **Notifications**).
+
+   <img src="images/install/06-berechtigung-geraete-in-der-naehe.png" alt="Android dialog: allow PulseLibre to access nearby devices (German UI)" width="270">
+
 2. Under **Device**, tap **Start CIRQA collection**. The dialog explains that PulseLibre connects to the band over
    Bluetooth, stores readings only on the phone, and that Android shows a permanent notification with a stop
    button. Confirm with **Start**.
@@ -90,6 +93,8 @@ So that only PulseLibre talks to the band:
 1. On the old phone, in PulseLibre choose **Device → Open data and backup → Create backup**. Copy the ZIP file to
    the new phone.
 2. On the new phone, in the same place choose **Restore backup** and open the ZIP file.
+   <img src="images/install/07-daten-backup-erstellen.png" alt="PulseLibre: Data screen with Create backup (German UI)" width="270">
+
 3. The app checks the file first. This takes a while for large backups. A dialog then shows what the backup
    contains. Tap **Continue…** and choose whether to restore only the settings or the health data as well.
 4. The transfer succeeded when **"Database restored from backup."** appears. The app may then keep working in the
@@ -104,3 +109,5 @@ So that only PulseLibre talks to the band:
 
 - [User manual](USER_MANUAL.en.md) – every screen and feature
 - [Troubleshooting (German)](FEHLERBEHEBUNG.md) – for example "no data" or "Bluetooth permission missing"
+
+_The images in sections 4 and 5 come from an emulator with demo data and show the German interface._
