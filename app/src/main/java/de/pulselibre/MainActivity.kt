@@ -1421,6 +1421,8 @@ class MainActivity : AppCompatActivity() {
         val wasWatcher = state.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false)
         val wasVisibleRealtime = state.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
         val action = when {
+            // #1049: user's full-recording wish wins over stale watch/realtime flags
+            AutoStartRecording.fullRecordingWanted(this) -> CirqaContinuousRecordingService.ACTION_START
             !wasWatcher && !wasVisibleRealtime -> CirqaContinuousRecordingService.ACTION_START
             activityInForeground && selectedMainTab == 0 -> CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME
             activityInForeground -> CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH
