@@ -328,7 +328,7 @@ object AggregationMaintenance {
     /** Coalesce terminal sync work with the existing restore-aware maintenance worker. */
     internal fun scheduleAfterSync(context: Context) {
         val app = context.applicationContext
-        DashboardWorkerWatch.runMaintenanceOnce {
+        DashboardWorkerWatch.runMaintenanceOnce("after-sync") {
             AggregationMaintenanceDiagnostics.start(app)
             try {
                 CirqaDatabase(app).use { database ->
