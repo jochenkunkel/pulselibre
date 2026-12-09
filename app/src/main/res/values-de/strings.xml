@@ -1117,6 +1117,39 @@
     <string name="ht_m_hrv_base_bal_lower">HRV-Basislinie: ausgeglichen, untere Grenze (ms)</string>
     <string name="ht_m_hrv_base_bal_upper">HRV-Basislinie: ausgeglichen, obere Grenze (ms)</string>
     <string name="ht_m_hrv_status">HRV-Status (Code)</string>
+    <string name="ht_m_rmr">Grundumsatz (Band)</string>
+    <string name="ht_m_mon_distance">Strecke (Monitoring)</string>
+    <string name="ht_m_mon_duration">Dauer (Monitoring)</string>
+    <string name="ht_m_zone_hr_calc">HF-Zonen-Methode (Code)</string>
+    <string name="ht_m_zone_max_hr">Maximale Herzfrequenz (Zonen)</string>
+    <string name="ht_m_zone_rest_hr">Ruhepuls (Zonen)</string>
+    <string name="ht_m_zone_thr_hr">Schwellen-Herzfrequenz (Zonen)</string>
+    <string name="ht_m_zone_pwr_calc">Leistungszonen-Methode (Code)</string>
+    <string name="ht_m_zone_ftp">Funktionelle Schwellenleistung</string>
+    <string name="ht_m_sa_comb_awake">Schlaf: Wachphasen gesamt (Score)</string>
+    <string name="ht_m_sa_awake_time">Schlaf: Wachzeit (Score)</string>
+    <string name="ht_m_sa_awakenings_score">Schlaf: Aufwachen (Score)</string>
+    <string name="ht_m_sa_deep">Schlaf: Tiefschlaf (Score)</string>
+    <string name="ht_m_sa_duration">Schlaf: Dauer (Score)</string>
+    <string name="ht_m_sa_light">Schlaf: Leichtschlaf (Score)</string>
+    <string name="ht_m_sa_overall">Schlaf: Gesamt (Score)</string>
+    <string name="ht_m_sa_quality">Schlaf: Qualität (Score)</string>
+    <string name="ht_m_sa_recovery">Schlaf: Erholung (Score)</string>
+    <string name="ht_m_sa_rem">Schlaf: REM (Score)</string>
+    <string name="ht_m_sa_restless">Schlaf: Unruhe (Score)</string>
+    <string name="ht_m_sa_interruptions">Schlaf: Unterbrechungen (Score)</string>
+    <string name="ht_m_sa_awakenings">Schlaf: Aufwachvorgänge</string>
+    <string name="ht_m_sa_stress">Schlaf: mittlerer Stress</string>
+    <string name="ht_m_nap_start">Nickerchen Beginn (FIT-Zeit)</string>
+    <string name="ht_m_nap_end">Nickerchen Ende (FIT-Zeit)</string>
+    <string name="ht_m_nap_feedback">Nickerchen Rückmeldung (Code)</string>
+    <string name="ht_m_nap_deleted">Nickerchen gelöscht (Code)</string>
+    <string name="ht_m_nap_source">Nickerchen Quelle (Code)</string>
+    <string name="ht_mf_mi_activity_type" formatted="true">Aktivitätstyp %1$d (Code)</string>
+    <string name="ht_mf_mi_cyc_dist" formatted="true">Strecke pro Zyklus %1$d</string>
+    <string name="ht_mf_mi_cyc_kcal" formatted="true">Kalorien pro Zyklus %1$d</string>
+    <string name="ht_mf_hr_zone_time" formatted="true">Zeit in HF-Zone %1$d</string>
+    <string name="ht_mf_hr_zone_upper" formatted="true">Obergrenze HF-Zone %1$d</string>
     <string name="ht_m_resting_today">Ruhepuls heute</string>
     <string name="ht_m_active_time">Aktive Zeit (s)</string>
     <string name="ht_m_act_avg_hr">Aktivität · Ø Puls</string>

@@ -1117,6 +1117,39 @@
     <string name="ht_m_hrv_base_bal_lower">HRV baseline: balanced, lower limit (ms)</string>
     <string name="ht_m_hrv_base_bal_upper">HRV baseline: balanced, upper limit (ms)</string>
     <string name="ht_m_hrv_status">HRV status (code)</string>
+    <string name="ht_m_rmr">Resting metabolic rate (band)</string>
+    <string name="ht_m_mon_distance">Distance (monitoring)</string>
+    <string name="ht_m_mon_duration">Duration (monitoring)</string>
+    <string name="ht_m_zone_hr_calc">HR zone method (code)</string>
+    <string name="ht_m_zone_max_hr">Max heart rate (zones)</string>
+    <string name="ht_m_zone_rest_hr">Resting heart rate (zones)</string>
+    <string name="ht_m_zone_thr_hr">Threshold heart rate (zones)</string>
+    <string name="ht_m_zone_pwr_calc">Power zone method (code)</string>
+    <string name="ht_m_zone_ftp">Functional threshold power</string>
+    <string name="ht_m_sa_comb_awake">Sleep: combined awake score</string>
+    <string name="ht_m_sa_awake_time">Sleep: awake time score</string>
+    <string name="ht_m_sa_awakenings_score">Sleep: awakenings score</string>
+    <string name="ht_m_sa_deep">Sleep: deep sleep score</string>
+    <string name="ht_m_sa_duration">Sleep: duration score</string>
+    <string name="ht_m_sa_light">Sleep: light sleep score</string>
+    <string name="ht_m_sa_overall">Sleep: overall score</string>
+    <string name="ht_m_sa_quality">Sleep: quality score</string>
+    <string name="ht_m_sa_recovery">Sleep: recovery score</string>
+    <string name="ht_m_sa_rem">Sleep: REM score</string>
+    <string name="ht_m_sa_restless">Sleep: restlessness score</string>
+    <string name="ht_m_sa_interruptions">Sleep: interruptions score</string>
+    <string name="ht_m_sa_awakenings">Sleep: awakenings</string>
+    <string name="ht_m_sa_stress">Sleep: average stress</string>
+    <string name="ht_m_nap_start">Nap start (FIT time)</string>
+    <string name="ht_m_nap_end">Nap end (FIT time)</string>
+    <string name="ht_m_nap_feedback">Nap feedback (code)</string>
+    <string name="ht_m_nap_deleted">Nap deleted (code)</string>
+    <string name="ht_m_nap_source">Nap source (code)</string>
+    <string name="ht_mf_mi_activity_type" formatted="true">Activity type %1$d (code)</string>
+    <string name="ht_mf_mi_cyc_dist" formatted="true">Distance per cycle %1$d</string>
+    <string name="ht_mf_mi_cyc_kcal" formatted="true">Calories per cycle %1$d</string>
+    <string name="ht_mf_hr_zone_time" formatted="true">Time in HR zone %1$d</string>
+    <string name="ht_mf_hr_zone_upper" formatted="true">Upper limit HR zone %1$d</string>
     <string name="ht_m_resting_today">Resting pulse today</string>
     <string name="ht_m_active_time">Active time (s)</string>
     <string name="ht_m_act_avg_hr">Activity · average pulse</string>

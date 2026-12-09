@@ -487,7 +487,8 @@ class HistoryOverviewView(
                     MeasurementOrigin.LIVE -> R.string.ht_src_phone
                     MeasurementOrigin.IMPORT -> R.string.ht_src_import
                 })
-                val metric = metricLabel(row.metric)?.let { context.getString(it) } ?: "${row.metric} (${row.unit})"
+                val metric = metricLabel(row.metric)?.let { context.getString(it) }
+                    ?: indexedMetricLabel(row.metric) ?: "${row.metric} (${row.unit})"
                 val day = dayFormat.format(java.time.LocalDate.ofEpochDay(row.dayIndex))
                 val noValid = row.count == 0
                 val range = if (noValid) "–" else "${number.format(row.minimum)}–${number.format(row.maximum)}"
@@ -510,6 +511,20 @@ class HistoryOverviewView(
         card.addView(label(context.getString(R.string.ht_note), 11f, palette.muted).apply { tag = "history_all_data_note" },
             LayoutParams(-1, -2).apply { topMargin = dp(8) })
         addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+    }
+
+    /** #875: array element metrics stored as `<family>_<index>`; shown with the index as stored (0-based). */
+    private fun indexedMetricLabel(metric: String): String? {
+        val index = metric.substringAfterLast('_').toIntOrNull() ?: return null
+        val res = when (metric.substringBeforeLast('_') + "_") {
+            "monitoring_info_activity_type_" -> R.string.ht_mf_mi_activity_type
+            "monitoring_info_cycles_to_distance_" -> R.string.ht_mf_mi_cyc_dist
+            "monitoring_info_cycles_to_calories_" -> R.string.ht_mf_mi_cyc_kcal
+            "time_in_hr_zone_" -> R.string.ht_mf_hr_zone_time
+            "hr_zone_high_boundary_" -> R.string.ht_mf_hr_zone_upper
+            else -> return null
+        }
+        return context.getString(res, index)
     }
 
     /** Readable name of a stored metric key; null for keys this version does not know (shown as stored). */
@@ -546,6 +561,35 @@ class HistoryOverviewView(
         "hrv_baseline_balanced_lower" -> R.string.ht_m_hrv_base_bal_lower
         "hrv_baseline_balanced_upper" -> R.string.ht_m_hrv_base_bal_upper
         "hrv_status" -> R.string.ht_m_hrv_status
+        // #875 K2–K5 (Garmin FIT SDK profile 21.223.0)
+        "monitoring_info_resting_metabolic_rate" -> R.string.ht_m_rmr
+        "monitoring_distance" -> R.string.ht_m_mon_distance
+        "monitoring_duration" -> R.string.ht_m_mon_duration
+        "zone_hr_calc_type" -> R.string.ht_m_zone_hr_calc
+        "zone_max_heart_rate" -> R.string.ht_m_zone_max_hr
+        "zone_resting_heart_rate" -> R.string.ht_m_zone_rest_hr
+        "zone_threshold_heart_rate" -> R.string.ht_m_zone_thr_hr
+        "zone_power_calc_type" -> R.string.ht_m_zone_pwr_calc
+        "zone_functional_threshold_power" -> R.string.ht_m_zone_ftp
+        "sleep_assessment_combined_awake_score" -> R.string.ht_m_sa_comb_awake
+        "sleep_assessment_awake_time_score" -> R.string.ht_m_sa_awake_time
+        "sleep_assessment_awakenings_count_score" -> R.string.ht_m_sa_awakenings_score
+        "sleep_assessment_deep_score" -> R.string.ht_m_sa_deep
+        "sleep_assessment_duration_score" -> R.string.ht_m_sa_duration
+        "sleep_assessment_light_score" -> R.string.ht_m_sa_light
+        "sleep_assessment_overall_score" -> R.string.ht_m_sa_overall
+        "sleep_assessment_quality_score" -> R.string.ht_m_sa_quality
+        "sleep_assessment_recovery_score" -> R.string.ht_m_sa_recovery
+        "sleep_assessment_rem_score" -> R.string.ht_m_sa_rem
+        "sleep_assessment_restlessness_score" -> R.string.ht_m_sa_restless
+        "sleep_assessment_interruptions_score" -> R.string.ht_m_sa_interruptions
+        "sleep_assessment_awakenings" -> R.string.ht_m_sa_awakenings
+        "sleep_assessment_average_stress" -> R.string.ht_m_sa_stress
+        "nap_start_time" -> R.string.ht_m_nap_start
+        "nap_end_time" -> R.string.ht_m_nap_end
+        "nap_feedback" -> R.string.ht_m_nap_feedback
+        "nap_is_deleted" -> R.string.ht_m_nap_deleted
+        "nap_source" -> R.string.ht_m_nap_source
         "resting_heart_rate" -> R.string.ht_m_resting
         "current_day_resting_heart_rate" -> R.string.ht_m_resting_today
         "active_calories" -> R.string.ht_m_kcal_active

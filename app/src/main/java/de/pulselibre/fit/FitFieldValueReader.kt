@@ -67,6 +67,14 @@ internal object FitFieldValueReader {
         return readU32(bytes, offset, bigEndian)
     }
 
+    /** Byte width of one element of a supported numeric base type; null otherwise. */
+    fun width(baseTypeCode: Int): Int? = when (baseTypeCode and BASE_TYPE_MASK) {
+        ENUM, UINT8, BYTE -> 1
+        SINT16, UINT16 -> 2
+        UINT32 -> 4
+        else -> null
+    }
+
     fun invalidSentinel(baseTypeCode: Int): Long = when (baseTypeCode and BASE_TYPE_MASK) {
         ENUM, UINT8 -> 0xffL
         UINT16 -> 0xffffL
