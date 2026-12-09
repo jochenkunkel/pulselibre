@@ -46,6 +46,16 @@ class CirqaContinuousRecordingService : Service() {
         const val KEY_USER_STOPPED = "user_stopped"
         /** #1049: marks an [ACTION_STOP] intent as the user's own choice (not an automatic mode change). */
         const val EXTRA_USER_STOP = "de.pulselibre.extra.USER_STOP"
+
+        /**
+         * #1049: session_end reason of an ACTION_STOP. Every stop was logged as "user_stop", also the pause of a history
+         * sync, which made sync pauses look like manual stops in the event log.
+         */
+        fun stopReason(userStop: Boolean, syncPause: Boolean): String = when {
+            userStop -> "user_stop"
+            syncPause -> "sync_pause"
+            else -> "stop"
+        }
         /** #1049: the user wants the full recording; set by every full START, cleared only by a user stop. Survives reboots. */
         const val KEY_FULL_WANTED = "full_recording_wanted"
         const val KEY_LAST_READING_MS = "last_reading_ms"
@@ -153,7 +163,8 @@ class CirqaContinuousRecordingService : Service() {
         if (intent?.action == ACTION_STOP) {
             restartAfterStop = false
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-            if (!prefs.getBoolean(KEY_RESUME_AFTER_SYNC, false)) {
+            val syncPause = prefs.getBoolean(KEY_RESUME_AFTER_SYNC, false)
+            if (!syncPause) {
                 prefs.edit {
                     putBoolean(KEY_ACTIVITY_WATCH, false)
                     putBoolean(KEY_VISIBLE_REALTIME, false)
@@ -161,7 +172,7 @@ class CirqaContinuousRecordingService : Service() {
                     if (intent.getBooleanExtra(EXTRA_USER_STOP, false)) { putBoolean(KEY_USER_STOPPED, true); putBoolean(KEY_FULL_WANTED, false) }
                 }
             }
-            stopCollection("user_stop")
+            stopCollection(stopReason(intent.getBooleanExtra(EXTRA_USER_STOP, false), syncPause))
             return START_NOT_STICKY
         }
         val startAction = intent?.action
