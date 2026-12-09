@@ -957,4 +957,31 @@ class FitHistoricalObservationsTest {
         assertEquals(11.0, byMetric.getValue(FitHistoricalObservations.Metric.ACTIVITY_SPORT).value, 0.0)
         assertFalse(byMetric.containsKey(FitHistoricalObservations.Metric.ACTIVITY_SUB_SPORT))
     }
+
+    // #875: hrv_status_summary 370/3-5 baselines (uint16, scale 128, ms) and 370/6 status (enum) after Garmin FIT SDK
+    // profile 21.223.0. Synthetic values only; 0xFFFF / 0xFF are the invalid values and yield no observation.
+    @Test fun decodesHrvBaselinesAndStatusWithProfileScale() {
+        val ts = 0x10000000 + 700_000
+        val data = byteArrayOf(0x40, 0, 0, 0x72, 0x01, 5, 253.toByte(), 4, 0x86.toByte(), 3, 2, 0x84.toByte(),
+                4, 2, 0x84.toByte(), 5, 2, 0x84.toByte(), 6, 1, 0x00) +
+            byteArrayOf(0) + u32(ts) + u16(5000) + u16(0xFFFF) + u16(60 * 128) + byteArrayOf(4) +
+            byteArrayOf(0) + u32(ts + 86_400) + u16(5000) + u16(5000) + u16(5000) + byteArrayOf(0xFF.toByte())
+        val result = FitHistoricalObservations.decode(fit(data))!!
+        fun values(m: FitHistoricalObservations.Metric) = result.observations.filter { it.metric == m }.map { it.value }
+        assertEquals(listOf(39.0625, 39.0625), values(FitHistoricalObservations.Metric.HRV_BASELINE_LOW_UPPER))
+        assertEquals(listOf(39.0625), values(FitHistoricalObservations.Metric.HRV_BASELINE_BALANCED_LOWER))
+        assertEquals(listOf(60.0, 39.0625), values(FitHistoricalObservations.Metric.HRV_BASELINE_BALANCED_UPPER))
+        assertEquals(listOf(4.0), values(FitHistoricalObservations.Metric.HRV_STATUS))
+        assertEquals("ms", result.observations.first { it.metric == FitHistoricalObservations.Metric.HRV_BASELINE_LOW_UPPER }.unit)
+        assertEquals(fitTime(ts.toLong()),
+            result.observations.first { it.metric == FitHistoricalObservations.Metric.HRV_STATUS }.timestampEpochMillis)
+    }
+
+    @Test fun hrvStatusWithWrongBaseTypeIsNotGuessed() {
+        val ts = 0x10000000 + 800_000
+        val data = byteArrayOf(0x40, 0, 0, 0x72, 0x01, 2, 253.toByte(), 4, 0x86.toByte(), 6, 2, 0x84.toByte()) +
+            byteArrayOf(0) + u32(ts) + u16(4)
+        val result = FitHistoricalObservations.decode(fit(data))!!
+        assertTrue(result.observations.none { it.metric == FitHistoricalObservations.Metric.HRV_STATUS })
+    }
 }
