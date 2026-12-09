@@ -10,7 +10,9 @@ internal object FitProfileFieldRegistry {
         val name: String,
         val baseType: Int,
         val scale: Double,
-        val metric: FitHistoricalObservations.Metric
+        val metric: FitHistoricalObservations.Metric,
+        /** Array element to read; null for a plain scalar field. */
+        val index: Int? = null
     )
 
     data class Mapping(
@@ -45,7 +47,58 @@ internal object FitProfileFieldRegistry {
         Scalar(18, 5, "session_sport", 0x00, 1.0, FitHistoricalObservations.Metric.ACTIVITY_SPORT),
         Scalar(18, 6, "session_sub_sport", 0x00, 1.0, FitHistoricalObservations.Metric.ACTIVITY_SUB_SPORT),
         Scalar(470, 0, "sleep_disruption_severity", 0x00, 1.0, FitHistoricalObservations.Metric.SLEEP_DISRUPTION_SEVERITY),
-        Scalar(471, 0, "sleep_disruption_overnight_severity", 0x00, 1.0, FitHistoricalObservations.Metric.SLEEP_DISRUPTION_OVERNIGHT_SEVERITY)
+        Scalar(471, 0, "sleep_disruption_overnight_severity", 0x00, 1.0, FitHistoricalObservations.Metric.SLEEP_DISRUPTION_OVERNIGHT_SEVERITY),
+        // #875 K2–K5: Garmin FIT SDK profile 21.223.0 (owner decision 09.12.2026)
+        Scalar(103, 1, "monitoring_info_activity_type_0", 0x00, 1.0, FitHistoricalObservations.Metric.MONITORING_INFO_ACTIVITY_TYPE_0, index = 0),
+        Scalar(103, 1, "monitoring_info_activity_type_1", 0x00, 1.0, FitHistoricalObservations.Metric.MONITORING_INFO_ACTIVITY_TYPE_1, index = 1),
+        Scalar(103, 1, "monitoring_info_activity_type_2", 0x00, 1.0, FitHistoricalObservations.Metric.MONITORING_INFO_ACTIVITY_TYPE_2, index = 2),
+        Scalar(103, 3, "monitoring_info_cycles_to_distance_0", 0x84, 5000.0, FitHistoricalObservations.Metric.MONITORING_INFO_CYCLES_TO_DISTANCE_0, index = 0),
+        Scalar(103, 3, "monitoring_info_cycles_to_distance_1", 0x84, 5000.0, FitHistoricalObservations.Metric.MONITORING_INFO_CYCLES_TO_DISTANCE_1, index = 1),
+        Scalar(103, 3, "monitoring_info_cycles_to_distance_2", 0x84, 5000.0, FitHistoricalObservations.Metric.MONITORING_INFO_CYCLES_TO_DISTANCE_2, index = 2),
+        Scalar(103, 4, "monitoring_info_cycles_to_calories_0", 0x84, 5000.0, FitHistoricalObservations.Metric.MONITORING_INFO_CYCLES_TO_CALORIES_0, index = 0),
+        Scalar(103, 4, "monitoring_info_cycles_to_calories_1", 0x84, 5000.0, FitHistoricalObservations.Metric.MONITORING_INFO_CYCLES_TO_CALORIES_1, index = 1),
+        Scalar(103, 4, "monitoring_info_cycles_to_calories_2", 0x84, 5000.0, FitHistoricalObservations.Metric.MONITORING_INFO_CYCLES_TO_CALORIES_2, index = 2),
+        Scalar(103, 5, "monitoring_info_resting_metabolic_rate", 0x84, 1.0, FitHistoricalObservations.Metric.MONITORING_INFO_RESTING_METABOLIC_RATE),
+        Scalar(55, 2, "monitoring_distance", 0x86, 100.0, FitHistoricalObservations.Metric.MONITORING_DISTANCE),
+        Scalar(55, 29, "monitoring_duration", 0x84, 1.0, FitHistoricalObservations.Metric.MONITORING_DURATION),
+        Scalar(216, 2, "time_in_hr_zone_0", 0x86, 1000.0, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_0, index = 0),
+        Scalar(216, 2, "time_in_hr_zone_1", 0x86, 1000.0, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_1, index = 1),
+        Scalar(216, 2, "time_in_hr_zone_2", 0x86, 1000.0, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_2, index = 2),
+        Scalar(216, 2, "time_in_hr_zone_3", 0x86, 1000.0, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_3, index = 3),
+        Scalar(216, 2, "time_in_hr_zone_4", 0x86, 1000.0, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_4, index = 4),
+        Scalar(216, 2, "time_in_hr_zone_5", 0x86, 1000.0, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_5, index = 5),
+        Scalar(216, 2, "time_in_hr_zone_6", 0x86, 1000.0, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_6, index = 6),
+        Scalar(216, 6, "hr_zone_high_boundary_0", 0x02, 1.0, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_0, index = 0),
+        Scalar(216, 6, "hr_zone_high_boundary_1", 0x02, 1.0, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_1, index = 1),
+        Scalar(216, 6, "hr_zone_high_boundary_2", 0x02, 1.0, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_2, index = 2),
+        Scalar(216, 6, "hr_zone_high_boundary_3", 0x02, 1.0, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_3, index = 3),
+        Scalar(216, 6, "hr_zone_high_boundary_4", 0x02, 1.0, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_4, index = 4),
+        Scalar(216, 6, "hr_zone_high_boundary_5", 0x02, 1.0, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_5, index = 5),
+        Scalar(216, 10, "zone_hr_calc_type", 0x00, 1.0, FitHistoricalObservations.Metric.ZONE_HR_CALC_TYPE),
+        Scalar(216, 11, "zone_max_heart_rate", 0x02, 1.0, FitHistoricalObservations.Metric.ZONE_MAX_HEART_RATE),
+        Scalar(216, 12, "zone_resting_heart_rate", 0x02, 1.0, FitHistoricalObservations.Metric.ZONE_RESTING_HEART_RATE),
+        Scalar(216, 13, "zone_threshold_heart_rate", 0x02, 1.0, FitHistoricalObservations.Metric.ZONE_THRESHOLD_HEART_RATE),
+        Scalar(216, 14, "zone_power_calc_type", 0x00, 1.0, FitHistoricalObservations.Metric.ZONE_POWER_CALC_TYPE),
+        Scalar(216, 15, "zone_functional_threshold_power", 0x84, 1.0, FitHistoricalObservations.Metric.ZONE_FUNCTIONAL_THRESHOLD_POWER),
+        Scalar(346, 0, "sleep_assessment_combined_awake_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_COMBINED_AWAKE_SCORE),
+        Scalar(346, 1, "sleep_assessment_awake_time_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_AWAKE_TIME_SCORE),
+        Scalar(346, 2, "sleep_assessment_awakenings_count_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_AWAKENINGS_COUNT_SCORE),
+        Scalar(346, 3, "sleep_assessment_deep_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_DEEP_SCORE),
+        Scalar(346, 4, "sleep_assessment_duration_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_DURATION_SCORE),
+        Scalar(346, 5, "sleep_assessment_light_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_LIGHT_SCORE),
+        Scalar(346, 6, "sleep_assessment_overall_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_OVERALL_SCORE),
+        Scalar(346, 7, "sleep_assessment_quality_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_QUALITY_SCORE),
+        Scalar(346, 8, "sleep_assessment_recovery_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_RECOVERY_SCORE),
+        Scalar(346, 9, "sleep_assessment_rem_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_REM_SCORE),
+        Scalar(346, 10, "sleep_assessment_restlessness_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_RESTLESSNESS_SCORE),
+        Scalar(346, 14, "sleep_assessment_interruptions_score", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_INTERRUPTIONS_SCORE),
+        Scalar(346, 11, "sleep_assessment_awakenings", 0x02, 1.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_AWAKENINGS),
+        Scalar(346, 15, "sleep_assessment_average_stress", 0x84, 100.0, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_AVERAGE_STRESS),
+        Scalar(412, 0, "nap_start_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_START_TIME),
+        Scalar(412, 2, "nap_end_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_END_TIME),
+        Scalar(412, 4, "nap_feedback", 0x00, 1.0, FitHistoricalObservations.Metric.NAP_FEEDBACK),
+        Scalar(412, 5, "nap_is_deleted", 0x00, 1.0, FitHistoricalObservations.Metric.NAP_IS_DELETED),
+        Scalar(412, 6, "nap_source", 0x00, 1.0, FitHistoricalObservations.Metric.NAP_SOURCE)
     )
 
     val scalarMetrics = scalars.associate { it.name to it.metric }
@@ -63,7 +116,16 @@ internal object FitProfileFieldRegistry {
         FitHistoricalObservations.Metric.RESTING_HEART_RATE,
         FitHistoricalObservations.Metric.CURRENT_DAY_RESTING_HEART_RATE,
         FitHistoricalObservations.Metric.ACTIVITY_AVG_HEART_RATE,
-        FitHistoricalObservations.Metric.ACTIVITY_MAX_HEART_RATE
+        FitHistoricalObservations.Metric.ACTIVITY_MAX_HEART_RATE,
+        FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_0,
+        FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_1,
+        FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_2,
+        FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_3,
+        FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_4,
+        FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_5,
+        FitHistoricalObservations.Metric.ZONE_MAX_HEART_RATE,
+        FitHistoricalObservations.Metric.ZONE_RESTING_HEART_RATE,
+        FitHistoricalObservations.Metric.ZONE_THRESHOLD_HEART_RATE
     )
 
     fun profileScalarMetric(name: String): FitHistoricalObservations.Metric? = scalarMetrics[name]

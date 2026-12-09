@@ -53,8 +53,26 @@ class FitUnknownFieldClassifierTest {
 
     @Test fun neighbouringUndecodedFieldsStayUnknown() {
         assertEquals(FitUnknownFieldClassifier.Kind.UNKNOWN_MESSAGE,
-            FitUnknownFieldClassifier.classify(370, 6, 0x00, 1, null))
+            FitUnknownFieldClassifier.classify(370, 7, 0x00, 1, null))
         assertEquals(FitUnknownFieldClassifier.Kind.UNKNOWN_STANDARD_FIELD,
-            FitUnknownFieldClassifier.classify(55, 2, 0x86, 4, null))
+            FitUnknownFieldClassifier.classify(55, 1, 0x86, 4, null))
+        assertEquals(FitUnknownFieldClassifier.Kind.UNKNOWN_MESSAGE,
+            FitUnknownFieldClassifier.classify(216, 0, 0x84, 2, null)) // structural, not taken over
+    }
+
+    // #875 K1–K5
+    @Test fun newlyDecodedProfileFieldsAreNotUnknown() {
+        assertNull(FitUnknownFieldClassifier.classify(370, 6, 0x00, 1, null))
+        assertNull(FitUnknownFieldClassifier.classify(55, 2, 0x86, 4, null))
+        assertNull(FitUnknownFieldClassifier.classify(346, 15, 0x84, 2, null))
+        assertNull(FitUnknownFieldClassifier.classify(216, 2, 0x86, 28, null)) // 7 zones
+        assertNull(FitUnknownFieldClassifier.classify(103, 1, 0x00, 3, null))
+    }
+
+    @Test fun arrayFieldWithBrokenWidthIsIncompatible() {
+        assertEquals(FitUnknownFieldClassifier.Kind.INCOMPATIBLE_KNOWN_FIELD,
+            FitUnknownFieldClassifier.classify(216, 2, 0x86, 6, null))
+        assertEquals(FitUnknownFieldClassifier.Kind.INCOMPATIBLE_KNOWN_FIELD,
+            FitUnknownFieldClassifier.classify(103, 3, 0x86, 4, null))
     }
 }

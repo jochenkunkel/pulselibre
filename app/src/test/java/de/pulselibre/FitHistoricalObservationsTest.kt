@@ -984,4 +984,66 @@ class FitHistoricalObservationsTest {
         val result = FitHistoricalObservations.decode(fit(data))!!
         assertTrue(result.observations.none { it.metric == FitHistoricalObservations.Metric.HRV_STATUS })
     }
+
+    // #875 K2–K5 after Garmin FIT SDK profile 21.223.0. Synthetic values only.
+    private fun values(r: FitHistoricalObservations.Result, m: FitHistoricalObservations.Metric) =
+        r.observations.filter { it.metric == m }.map { it.value }
+
+    @Test fun timeInZoneArraysAreReadPerElement() {
+        val ts = 0x10000000 + 900_000
+        val data = byteArrayOf(0x40, 0, 0, 0xD8.toByte(), 0x00, 4, 253.toByte(), 4, 0x86.toByte(),
+                2, 12, 0x86.toByte(), 6, 2, 0x02, 11, 1, 0x02) +
+            byteArrayOf(0) + u32(ts) + u32(60_000) + u32(-1) + u32(1_500) + byteArrayOf(120, 0xFF.toByte(), 190.toByte())
+        val r = FitHistoricalObservations.decode(fit(data))!!
+        assertEquals(listOf(60.0), values(r, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_0))
+        assertEquals(emptyList<Double>(), values(r, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_1))
+        assertEquals(listOf(1.5), values(r, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_2))
+        assertEquals(emptyList<Double>(), values(r, FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_3))
+        assertEquals(listOf(120.0), values(r, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_0))
+        assertEquals(emptyList<Double>(), values(r, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_1))
+        assertEquals(listOf(190.0), values(r, FitHistoricalObservations.Metric.ZONE_MAX_HEART_RATE))
+        assertEquals(fitTime(ts.toLong()),
+            r.observations.first { it.metric == FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_0 }.timestampEpochMillis)
+    }
+
+    @Test fun timeInZoneWithWrongElementTypeIsNotGuessed() {
+        val ts = 0x10000000 + 910_000
+        val data = byteArrayOf(0x40, 0, 0, 0xD8.toByte(), 0x00, 2, 253.toByte(), 4, 0x86.toByte(), 2, 4, 0x84.toByte()) +
+            byteArrayOf(0) + u32(ts) + u16(100) + u16(200)
+        val r = FitHistoricalObservations.decode(fit(data))!!
+        assertTrue(r.observations.none { it.metric.name.startsWith("TIME_IN_HR_ZONE") })
+    }
+
+    @Test fun monitoringInfoArraysAndRestingMetabolicRate() {
+        val ts = 0x10000000 + 920_000
+        val data = byteArrayOf(0x40, 0, 0, 0x67, 0x00, 4, 253.toByte(), 4, 0x86.toByte(),
+                1, 2, 0x00, 3, 4, 0x84.toByte(), 5, 2, 0x84.toByte()) +
+            byteArrayOf(0) + u32(ts) + byteArrayOf(6, 1) + u16(6_000) + u16(0xFFFF) + u16(1_700)
+        val r = FitHistoricalObservations.decode(fit(data))!!
+        assertEquals(listOf(6.0), values(r, FitHistoricalObservations.Metric.MONITORING_INFO_ACTIVITY_TYPE_0))
+        assertEquals(listOf(1.0), values(r, FitHistoricalObservations.Metric.MONITORING_INFO_ACTIVITY_TYPE_1))
+        assertEquals(listOf(1.2), values(r, FitHistoricalObservations.Metric.MONITORING_INFO_CYCLES_TO_DISTANCE_0))
+        assertEquals(emptyList<Double>(), values(r, FitHistoricalObservations.Metric.MONITORING_INFO_CYCLES_TO_DISTANCE_1))
+        assertEquals(listOf(1_700.0), values(r, FitHistoricalObservations.Metric.MONITORING_INFO_RESTING_METABOLIC_RATE))
+    }
+
+    @Test fun sleepAssessmentWithoutTimestampIsNotDated() {
+        val data = byteArrayOf(0x40, 0, 0, 0x5A, 0x01, 2, 6, 1, 0x02, 15, 2, 0x84.toByte()) +
+            byteArrayOf(0) + byteArrayOf(80) + u16(2_550)
+        val r = FitHistoricalObservations.decode(fit(data))!!
+        val overall = r.observations.single { it.metric == FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_OVERALL_SCORE }
+        assertEquals(80.0, overall.value, 0.0)
+        assertEquals(null, overall.timestampEpochMillis)
+        assertEquals(FitHistoricalObservations.Quality.MISSING_TIMESTAMP, overall.quality)
+        assertEquals(listOf(25.5), values(r, FitHistoricalObservations.Metric.SLEEP_ASSESSMENT_AVERAGE_STRESS))
+    }
+
+    @Test fun napEventKeepsRawFitTimesAndCodes() {
+        val ts = 0x10000000 + 930_000
+        val data = byteArrayOf(0x40, 0, 0, 0x9C.toByte(), 0x01, 3, 253.toByte(), 4, 0x86.toByte(), 0, 4, 0x86.toByte(), 4, 1, 0x00) +
+            byteArrayOf(0) + u32(ts) + u32(ts - 1_800) + byteArrayOf(2)
+        val r = FitHistoricalObservations.decode(fit(data))!!
+        assertEquals(listOf((ts - 1_800).toDouble()), values(r, FitHistoricalObservations.Metric.NAP_START_TIME))
+        assertEquals(listOf(2.0), values(r, FitHistoricalObservations.Metric.NAP_FEEDBACK))
+    }
 }

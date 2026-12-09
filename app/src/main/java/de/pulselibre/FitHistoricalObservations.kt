@@ -93,6 +93,63 @@ object FitHistoricalObservations {
         /** #150: sleep_disruption_severity_period 470/0 and overnight 471/0 – profile enum sleep_disruption_severity (code). */
         SLEEP_DISRUPTION_SEVERITY("profile_code"),
         SLEEP_DISRUPTION_OVERNIGHT_SEVERITY("profile_code"),
+        /**
+         * #875 K2–K5: monitoring_info 103, monitoring 55/2 and 55/29, time_in_zone 216, sleep_assessment 346, nap_event 412.
+         * Source: Garmin FIT SDK profile 21.223.0 (field names, base types, scale, units, array layout), taken over openly
+         * by owner decision 09.12.2026. Array elements are stored per index (_0, _1, …); codes stay profile codes.
+         * sleep_assessment has no timestamp field: its values keep MISSING_TIMESTAMP and are not dated by guessing.
+         * nap_event times are raw FIT date-times (seconds since 1989-12-31 UTC), not converted or interpreted.
+         */
+        MONITORING_INFO_ACTIVITY_TYPE_0("profile_code"),
+        MONITORING_INFO_ACTIVITY_TYPE_1("profile_code"),
+        MONITORING_INFO_ACTIVITY_TYPE_2("profile_code"),
+        MONITORING_INFO_CYCLES_TO_DISTANCE_0("m/cycle"),
+        MONITORING_INFO_CYCLES_TO_DISTANCE_1("m/cycle"),
+        MONITORING_INFO_CYCLES_TO_DISTANCE_2("m/cycle"),
+        MONITORING_INFO_CYCLES_TO_CALORIES_0("kcal/cycle"),
+        MONITORING_INFO_CYCLES_TO_CALORIES_1("kcal/cycle"),
+        MONITORING_INFO_CYCLES_TO_CALORIES_2("kcal/cycle"),
+        MONITORING_INFO_RESTING_METABOLIC_RATE("kcal/day"),
+        MONITORING_DISTANCE("m"),
+        MONITORING_DURATION("min"),
+        TIME_IN_HR_ZONE_0("s"),
+        TIME_IN_HR_ZONE_1("s"),
+        TIME_IN_HR_ZONE_2("s"),
+        TIME_IN_HR_ZONE_3("s"),
+        TIME_IN_HR_ZONE_4("s"),
+        TIME_IN_HR_ZONE_5("s"),
+        TIME_IN_HR_ZONE_6("s"),
+        HR_ZONE_HIGH_BOUNDARY_0("bpm"),
+        HR_ZONE_HIGH_BOUNDARY_1("bpm"),
+        HR_ZONE_HIGH_BOUNDARY_2("bpm"),
+        HR_ZONE_HIGH_BOUNDARY_3("bpm"),
+        HR_ZONE_HIGH_BOUNDARY_4("bpm"),
+        HR_ZONE_HIGH_BOUNDARY_5("bpm"),
+        ZONE_HR_CALC_TYPE("profile_code"),
+        ZONE_MAX_HEART_RATE("bpm"),
+        ZONE_RESTING_HEART_RATE("bpm"),
+        ZONE_THRESHOLD_HEART_RATE("bpm"),
+        ZONE_POWER_CALC_TYPE("profile_code"),
+        ZONE_FUNCTIONAL_THRESHOLD_POWER("W"),
+        SLEEP_ASSESSMENT_COMBINED_AWAKE_SCORE("score"),
+        SLEEP_ASSESSMENT_AWAKE_TIME_SCORE("score"),
+        SLEEP_ASSESSMENT_AWAKENINGS_COUNT_SCORE("score"),
+        SLEEP_ASSESSMENT_DEEP_SCORE("score"),
+        SLEEP_ASSESSMENT_DURATION_SCORE("score"),
+        SLEEP_ASSESSMENT_LIGHT_SCORE("score"),
+        SLEEP_ASSESSMENT_OVERALL_SCORE("score"),
+        SLEEP_ASSESSMENT_QUALITY_SCORE("score"),
+        SLEEP_ASSESSMENT_RECOVERY_SCORE("score"),
+        SLEEP_ASSESSMENT_REM_SCORE("score"),
+        SLEEP_ASSESSMENT_RESTLESSNESS_SCORE("score"),
+        SLEEP_ASSESSMENT_INTERRUPTIONS_SCORE("score"),
+        SLEEP_ASSESSMENT_AWAKENINGS("count"),
+        SLEEP_ASSESSMENT_AVERAGE_STRESS("score"),
+        NAP_START_TIME("fit_time_s"),
+        NAP_END_TIME("fit_time_s"),
+        NAP_FEEDBACK("profile_code"),
+        NAP_IS_DELETED("profile_code"),
+        NAP_SOURCE("profile_code"),
     }
 
     /** Stored (lowercase) metric keys of the #150 profile scalars; restore/validation must accept them. */
@@ -632,9 +689,13 @@ object FitHistoricalObservations {
             for (spec in FitProfileFieldRegistry.scalars) {
                 if (definition.globalNumber != spec.global) continue
                 val field = definition.fields.firstOrNull { it.number == spec.field } ?: continue
-                val offset = fieldBytes[field] ?: continue
+                val fieldOffset = fieldBytes[field] ?: continue
+                // #875: array element = fixed-width slice of the field; a shorter array simply lacks the element.
+                val width = if (spec.index == null) field.size else FitFieldValueReader.width(spec.baseType) ?: continue
+                if (spec.index != null && (field.size % width != 0 || (spec.index + 1) * width > field.size)) continue
+                val offset = fieldOffset + (spec.index ?: 0) * width
                 val raw = FitFieldValueReader.readCandidateValue(
-                    file, offset, field.baseType, field.size, definition.bigEndian, expectedBaseType = spec.baseType
+                    file, offset, field.baseType, width, definition.bigEndian, expectedBaseType = spec.baseType
                 )
                 when {
                     raw == null -> {

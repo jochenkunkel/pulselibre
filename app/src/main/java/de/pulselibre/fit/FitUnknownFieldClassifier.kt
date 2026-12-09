@@ -39,6 +39,9 @@ internal object FitUnknownFieldClassifier {
         DECODER_READ_FIELDS[globalMessageNumber to fieldNumber]?.let { (bases, width) ->
             return if (base in bases && size == width) null else Kind.INCOMPATIBLE_KNOWN_FIELD
         }
+        PROFILE_ARRAY_FIELDS[globalMessageNumber to fieldNumber]?.let { (expected, width) ->
+            return if (base == expected && size > 0 && size % width == 0) null else Kind.INCOMPATIBLE_KNOWN_FIELD
+        }
         return if (globalMessageNumber in KNOWN_STANDARD_MESSAGES) Kind.UNKNOWN_STANDARD_FIELD
         else Kind.UNKNOWN_MESSAGE
     }
@@ -65,7 +68,26 @@ internal object FitUnknownFieldClassifier {
         (269 to 0) to (setOf(UINT8) to 1), (269 to 1) to (setOf(UINT8) to 1), (269 to 2) to (setOf(ENUM, UINT8) to 1),
         (275 to 0) to (setOf(ENUM) to 1), (297 to 0) to (setOf(SINT16) to 2),
         (370 to 0) to (setOf(UINT16) to 2), (370 to 1) to (setOf(UINT16) to 2), (370 to 2) to (setOf(UINT16) to 2),
-        (371 to 0) to (setOf(UINT16) to 2), (470 to 0) to (setOf(ENUM) to 1), (471 to 0) to (setOf(ENUM) to 1)
+        (371 to 0) to (setOf(UINT16) to 2), (470 to 0) to (setOf(ENUM) to 1), (471 to 0) to (setOf(ENUM) to 1),
+        // #875 K1–K5: plain profile scalars of FitProfileFieldRegistry (Garmin FIT SDK profile 21.223.0)
+        (370 to 3) to (setOf(UINT16) to 2), (370 to 4) to (setOf(UINT16) to 2), (370 to 5) to (setOf(UINT16) to 2),
+        (370 to 6) to (setOf(ENUM) to 1),
+        (103 to 5) to (setOf(UINT16) to 2), (55 to 2) to (setOf(UINT32) to 4), (55 to 29) to (setOf(UINT16) to 2),
+        (216 to 10) to (setOf(ENUM) to 1), (216 to 11) to (setOf(UINT8) to 1), (216 to 12) to (setOf(UINT8) to 1),
+        (216 to 13) to (setOf(UINT8) to 1), (216 to 14) to (setOf(ENUM) to 1), (216 to 15) to (setOf(UINT16) to 2),
+        (346 to 0) to (setOf(UINT8) to 1), (346 to 1) to (setOf(UINT8) to 1), (346 to 2) to (setOf(UINT8) to 1),
+        (346 to 3) to (setOf(UINT8) to 1), (346 to 4) to (setOf(UINT8) to 1), (346 to 5) to (setOf(UINT8) to 1),
+        (346 to 6) to (setOf(UINT8) to 1), (346 to 7) to (setOf(UINT8) to 1), (346 to 8) to (setOf(UINT8) to 1),
+        (346 to 9) to (setOf(UINT8) to 1), (346 to 10) to (setOf(UINT8) to 1), (346 to 11) to (setOf(UINT8) to 1),
+        (346 to 14) to (setOf(UINT8) to 1), (346 to 15) to (setOf(UINT16) to 2),
+        (412 to 0) to (setOf(UINT32) to 4), (412 to 2) to (setOf(UINT32) to 4), (412 to 4) to (setOf(ENUM) to 1),
+        (412 to 5) to (setOf(ENUM) to 1), (412 to 6) to (setOf(ENUM) to 1)
+    )
+
+    /** #875 K3/K4: array fields read per element; any whole number of elements of the profile base type is accepted. */
+    private val PROFILE_ARRAY_FIELDS: Map<Pair<Int, Int>, Pair<Int, Int>> = mapOf(
+        (103 to 1) to (ENUM to 1), (103 to 3) to (UINT16 to 2), (103 to 4) to (UINT16 to 2),
+        (216 to 2) to (UINT32 to 4), (216 to 6) to (UINT8 to 1)
     )
     private val KNOWN_STANDARD_MESSAGES = setOf(
         GLOBAL_RECORD, GLOBAL_MONITORING, GLOBAL_DEVICE_INFO, GLOBAL_SKIN_TEMP_OVERNIGHT

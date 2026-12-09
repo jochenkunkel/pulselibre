@@ -1121,6 +1121,39 @@
     <string name="ht_m_hrv_base_bal_lower">Référence VFC : équilibrée, limite inférieure (ms)</string>
     <string name="ht_m_hrv_base_bal_upper">Référence VFC : équilibrée, limite supérieure (ms)</string>
     <string name="ht_m_hrv_status">Statut VFC (code)</string>
+    <string name="ht_m_rmr">Métabolisme de base (bracelet)</string>
+    <string name="ht_m_mon_distance">Distance (suivi)</string>
+    <string name="ht_m_mon_duration">Durée (suivi)</string>
+    <string name="ht_m_zone_hr_calc">Méthode zones FC (code)</string>
+    <string name="ht_m_zone_max_hr">FC max (zones)</string>
+    <string name="ht_m_zone_rest_hr">FC au repos (zones)</string>
+    <string name="ht_m_zone_thr_hr">FC seuil (zones)</string>
+    <string name="ht_m_zone_pwr_calc">Méthode zones puissance (code)</string>
+    <string name="ht_m_zone_ftp">Puissance au seuil fonctionnel</string>
+    <string name="ht_m_sa_comb_awake">Sommeil : éveil combiné (score)</string>
+    <string name="ht_m_sa_awake_time">Sommeil : temps éveillé (score)</string>
+    <string name="ht_m_sa_awakenings_score">Sommeil : réveils (score)</string>
+    <string name="ht_m_sa_deep">Sommeil : sommeil profond (score)</string>
+    <string name="ht_m_sa_duration">Sommeil : durée (score)</string>
+    <string name="ht_m_sa_light">Sommeil : sommeil léger (score)</string>
+    <string name="ht_m_sa_overall">Sommeil : global (score)</string>
+    <string name="ht_m_sa_quality">Sommeil : qualité (score)</string>
+    <string name="ht_m_sa_recovery">Sommeil : récupération (score)</string>
+    <string name="ht_m_sa_rem">Sommeil : paradoxal (score)</string>
+    <string name="ht_m_sa_restless">Sommeil : agitation (score)</string>
+    <string name="ht_m_sa_interruptions">Sommeil : interruptions (score)</string>
+    <string name="ht_m_sa_awakenings">Sommeil : réveils</string>
+    <string name="ht_m_sa_stress">Sommeil : stress moyen</string>
+    <string name="ht_m_nap_start">Sieste début (heure FIT)</string>
+    <string name="ht_m_nap_end">Sieste fin (heure FIT)</string>
+    <string name="ht_m_nap_feedback">Sieste retour (code)</string>
+    <string name="ht_m_nap_deleted">Sieste supprimée (code)</string>
+    <string name="ht_m_nap_source">Sieste source (code)</string>
+    <string name="ht_mf_mi_activity_type" formatted="true">Type d’activité %1$d (code)</string>
+    <string name="ht_mf_mi_cyc_dist" formatted="true">Distance par cycle %1$d</string>
+    <string name="ht_mf_mi_cyc_kcal" formatted="true">Calories par cycle %1$d</string>
+    <string name="ht_mf_hr_zone_time" formatted="true">Temps en zone FC %1$d</string>
+    <string name="ht_mf_hr_zone_upper" formatted="true">Limite haute zone FC %1$d</string>
     <string name="ht_m_resting_today">Pouls au repos aujourd’hui</string>
     <string name="ht_m_active_time">Temps actif (s)</string>
     <string name="ht_m_act_avg_hr">Activité · pouls moyen</string>
