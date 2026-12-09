@@ -162,7 +162,7 @@ class MainActivity : AppCompatActivity() {
         // Never on the tile/dialog worker (they waited minutes behind this scan on the S10), and at most one per process.
         // #1032: every step also stops once a restore holds the gate; after an update this re-index ran for minutes
         // and the waiting restore failed with "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet".
-        DashboardWorkerWatch.runMaintenanceOnce {
+        DashboardWorkerWatch.runMaintenanceOnce("app-start") {
             AggregationMaintenanceDiagnostics.start(applicationContext)
             // #859: name the failing step; the S10 only showed "FIT-inventory (SQLiteDatabaseLockedException)".
             var stage = "FIT-import"
