@@ -22,4 +22,21 @@ class DashboardWorkerWatchStepTest {
         assertEquals("unknown", DashboardWorkerWatch.topAppFrame(stack))
         assertEquals("unknown", DashboardWorkerWatch.topAppFrame(null))
     }
+
+    @Test fun describeStepNamesStarterDurationStateAndAppFrame() {
+        val stack = arrayOf(StackTraceElement("android.database.sqlite.SQLiteConnection", "nativeExecute", null, 0),
+            StackTraceElement("de.pulselibre.ObservationRollups", "update", null, 0))
+        assertEquals("app-start 61s RUNNABLE ObservationRollups.update",
+            DashboardWorkerWatch.describeStep("app-start", 61_500, "RUNNABLE", stack))
+    }
+
+    @Test fun describeStepFallsBackToTopFrameWhenNoAppFrame() {
+        val stack = arrayOf(StackTraceElement("java.util.concurrent.LinkedBlockingQueue", "take", null, 0))
+        assertEquals("after-sync 3s WAITING java.util.concurrent.LinkedBlockingQueue.take",
+            DashboardWorkerWatch.describeStep("after-sync", 3_000, "WAITING", stack))
+    }
+
+    @Test fun describeStepReportsMissingThread() {
+        assertEquals("none 0s no-thread none", DashboardWorkerWatch.describeStep("none", 0, null, null))
+    }
 }
