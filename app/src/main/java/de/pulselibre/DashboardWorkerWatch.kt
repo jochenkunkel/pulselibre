@@ -26,15 +26,19 @@ internal object DashboardWorkerWatch {
 
     private val maintenance by lazy { newMaintenanceWorker() }
     private val maintenanceBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var maintenanceLabel = "none"
+    @Volatile private var maintenanceSinceMs = 0L
 
     /**
      * Runs [task] on the process-wide maintenance thread unless one is already running. Every new MainActivity
      * instance (relaunch, notification tap) used to start its own full FIT re-indexing; on the S10 three ran in parallel
      * for minutes. Returns false when the request was skipped.
      */
-    fun runMaintenanceOnce(task: () -> Unit): Boolean {
+    fun runMaintenanceOnce(label: String = "unnamed", task: () -> Unit): Boolean {
         if (RestoreQuiescenceGate.isExclusive()) return false
         if (!maintenanceBusy.compareAndSet(false, true)) return false
+        maintenanceLabel = label
+        maintenanceSinceMs = (System.nanoTime() / 1_000_000L)
         val writerLease = RestoreQuiescenceGate.beginWriter()
         if (writerLease == null) {
             maintenanceBusy.set(false)
@@ -71,8 +75,22 @@ internal object DashboardWorkerWatch {
      * #1065: names the app method the maintenance thread is in (class.method only, no data), so a restore that
      * timed out waiting for maintenance reports which step held it.
      */
-    fun maintenanceStep(): String = topAppFrame(Thread.getAllStackTraces().entries
-        .firstOrNull { it.key.name == MAINTENANCE_THREAD_NAME }?.value)
+    fun maintenanceStep(): String {
+        val entry = Thread.getAllStackTraces().entries.firstOrNull { it.key.name == MAINTENANCE_THREAD_NAME }
+        return describeStep(maintenanceLabel, (System.nanoTime() / 1_000_000L) - maintenanceSinceMs,
+            entry?.key?.state?.name, entry?.value)
+    }
+
+    /**
+     * #1065 (S10 09.12.: the step was "unknown"): who started the maintenance, for how long, the thread state, and the
+     * app frame – or, when there is none, the top frame – so a waiting restore can tell a stuck step from an idle or
+     * missing thread. Class and method names only. Pure so it can be tested.
+     */
+    fun describeStep(label: String, elapsedMs: Long, threadState: String?, stack: Array<StackTraceElement>?): String {
+        val app = topAppFrame(stack)
+        val frame = if (app != "unknown") app else stack?.firstOrNull()?.let { "${it.className}.${it.methodName}" } ?: "none"
+        return "$label ${elapsedMs / 1000}s ${threadState ?: "no-thread"} $frame"
+    }
 
     /** First `de.pulselibre` frame outside this watch, or "unknown"; pure so it can be tested. */
     fun topAppFrame(stack: Array<StackTraceElement>?): String = stack
