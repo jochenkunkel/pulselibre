@@ -3627,16 +3627,22 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         ) {
             CirqaZlibFileDecoder.decode(data)?.takeIf { FitFileHeader.inspectVerified(it) != null }
         } else null
-        val fitData = zlibDecoded ?: data
-        val fitVerified = rawFitVerified || zlibDecoded != null
+        // #1061/format_0: a MOVEIQ container carries one complete FIT after a short preamble; only an embedded FIT
+        // that passes full header/CRC verification is used. The original container is already archived above.
+        val moveIqFit = if (!rawFitVerified && zlibDecoded == null) {
+            MoveIqContainer.embeddedFit(data)?.takeIf { FitFileHeader.inspectVerified(it) != null }
+        } else null
+        val fitData = zlibDecoded ?: moveIqFit ?: data
+        val fitVerified = rawFitVerified || zlibDecoded != null || moveIqFit != null
         syncTiming.stop(fitIntegrityTimingKey, CirqaSyncTiming.Stage.VALIDATION)
         val zlibMark = when {
             mlrFileAssembler?.mode == CirqaMlrFileTransferAssembler.Mode.ZLIB ->
                 "zlib=assembled(${data.size})"
             zlibDecoded != null -> "zlib=decoded(${zlibDecoded.size})"
+            moveIqFit != null -> "zlib=none;moveiq=embedded(${moveIqFit.size})"
             else -> "zlib=none"
         }
-        if (!declaredFit && !looksFit && zlibDecoded == null) {
+        if (!declaredFit && !looksFit && zlibDecoded == null && moveIqFit == null) {
             val saved = try {
                 measureSyncStage(
                     "item:${syncCurrentLocalItemId ?: 0}:storage",
