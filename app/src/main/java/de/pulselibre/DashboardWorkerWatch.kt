@@ -38,7 +38,7 @@ internal object DashboardWorkerWatch {
         if (RestoreQuiescenceGate.isExclusive()) return false
         if (!maintenanceBusy.compareAndSet(false, true)) return false
         maintenanceLabel = label
-        maintenanceSinceMs = android.os.SystemClock.elapsedRealtime()
+        maintenanceSinceMs = (System.nanoTime() / 1_000_000L)
         val writerLease = RestoreQuiescenceGate.beginWriter()
         if (writerLease == null) {
             maintenanceBusy.set(false)
@@ -77,7 +77,7 @@ internal object DashboardWorkerWatch {
      */
     fun maintenanceStep(): String {
         val entry = Thread.getAllStackTraces().entries.firstOrNull { it.key.name == MAINTENANCE_THREAD_NAME }
-        return describeStep(maintenanceLabel, android.os.SystemClock.elapsedRealtime() - maintenanceSinceMs,
+        return describeStep(maintenanceLabel, (System.nanoTime() / 1_000_000L) - maintenanceSinceMs,
             entry?.key?.state?.name, entry?.value)
     }
 
