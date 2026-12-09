@@ -36,11 +36,37 @@ internal object FitUnknownFieldClassifier {
             }
         }
         if (globalMessageNumber == GLOBAL_DEVICE_INFO && fieldNumber in DEVICE_INFO_FIELDS) return null
+        DECODER_READ_FIELDS[globalMessageNumber to fieldNumber]?.let { (bases, width) ->
+            return if (base in bases && size == width) null else Kind.INCOMPATIBLE_KNOWN_FIELD
+        }
         return if (globalMessageNumber in KNOWN_STANDARD_MESSAGES) Kind.UNKNOWN_STANDARD_FIELD
         else Kind.UNKNOWN_MESSAGE
     }
 
     private val DEVICE_INFO_FIELDS = setOf(1, 2, 4, 5, 10, 11, 32)
+
+    /**
+     * #875: fields the offline decoder already reads through its own paths (values or time reference) but this
+     * inventory still listed as unknown (S25 08.12.2026: 29 of 948 entries). Only numbers already used in
+     * FitHistoricalObservations / FitProfileFieldRegistry; no new profile data. Base type (low 5 bits) and width as
+     * the decoder accepts them; anything else is reported as incompatible.
+     */
+    private const val ENUM = 0; private const val UINT8 = 2; private const val SINT16 = 3
+    private const val UINT16 = 4; private const val UINT32 = 6; private const val BYTE = 13
+    private val DECODER_READ_FIELDS: Map<Pair<Int, Int>, Pair<Set<Int>, Int>> = mapOf(
+        (18 to 5) to (setOf(ENUM) to 1), (18 to 6) to (setOf(ENUM) to 1), (18 to 7) to (setOf(UINT32) to 4),
+        (18 to 11) to (setOf(UINT16) to 2), (18 to 16) to (setOf(UINT8) to 1), (18 to 17) to (setOf(UINT8) to 1),
+        (55 to 3) to (setOf(UINT32) to 4), (55 to 4) to (setOf(UINT32) to 4), (55 to 5) to (setOf(ENUM) to 1),
+        (55 to 19) to (setOf(UINT16) to 2), (55 to 24) to (setOf(BYTE) to 1), (55 to 26) to (setOf(UINT16) to 2),
+        (55 to 33) to (setOf(UINT16) to 2), (55 to 34) to (setOf(UINT16) to 2),
+        (211 to 0) to (setOf(UINT8) to 1), (211 to 1) to (setOf(UINT8) to 1),
+        (227 to 0) to (setOf(SINT16) to 2), (227 to 1) to (setOf(UINT32) to 4),
+        // 269/2: the band sends uint8 where the profile says enum; same width, observed codes within the enum range
+        (269 to 0) to (setOf(UINT8) to 1), (269 to 1) to (setOf(UINT8) to 1), (269 to 2) to (setOf(ENUM, UINT8) to 1),
+        (275 to 0) to (setOf(ENUM) to 1), (297 to 0) to (setOf(SINT16) to 2),
+        (370 to 0) to (setOf(UINT16) to 2), (370 to 1) to (setOf(UINT16) to 2), (370 to 2) to (setOf(UINT16) to 2),
+        (371 to 0) to (setOf(UINT16) to 2), (470 to 0) to (setOf(ENUM) to 1), (471 to 0) to (setOf(ENUM) to 1)
+    )
     private val KNOWN_STANDARD_MESSAGES = setOf(
         GLOBAL_RECORD, GLOBAL_MONITORING, GLOBAL_DEVICE_INFO, GLOBAL_SKIN_TEMP_OVERNIGHT
     )
