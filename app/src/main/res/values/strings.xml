@@ -1113,6 +1113,10 @@
     <string name="ht_m_hrv_week">HRV weekly average (ms)</string>
     <string name="ht_m_hrv_night">HRV last night (ms)</string>
     <string name="ht_m_hrv_night_high">HRV last night, highest 5 min (ms)</string>
+    <string name="ht_m_hrv_base_low_upper">HRV baseline: low, upper limit (ms)</string>
+    <string name="ht_m_hrv_base_bal_lower">HRV baseline: balanced, lower limit (ms)</string>
+    <string name="ht_m_hrv_base_bal_upper">HRV baseline: balanced, upper limit (ms)</string>
+    <string name="ht_m_hrv_status">HRV status (code)</string>
     <string name="ht_m_resting_today">Resting pulse today</string>
     <string name="ht_m_active_time">Active time (s)</string>
     <string name="ht_m_act_avg_hr">Activity · average pulse</string>

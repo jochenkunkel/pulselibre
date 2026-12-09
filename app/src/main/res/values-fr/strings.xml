@@ -1117,6 +1117,10 @@
     <string name="ht_m_hrv_week">VFC moyenne hebdo (ms)</string>
     <string name="ht_m_hrv_night">VFC nuit dernière (ms)</string>
     <string name="ht_m_hrv_night_high">VFC nuit dernière, 5 min max (ms)</string>
+    <string name="ht_m_hrv_base_low_upper">Référence VFC : basse, limite supérieure (ms)</string>
+    <string name="ht_m_hrv_base_bal_lower">Référence VFC : équilibrée, limite inférieure (ms)</string>
+    <string name="ht_m_hrv_base_bal_upper">Référence VFC : équilibrée, limite supérieure (ms)</string>
+    <string name="ht_m_hrv_status">Statut VFC (code)</string>
     <string name="ht_m_resting_today">Pouls au repos aujourd’hui</string>
     <string name="ht_m_active_time">Temps actif (s)</string>
     <string name="ht_m_act_avg_hr">Activité · pouls moyen</string>

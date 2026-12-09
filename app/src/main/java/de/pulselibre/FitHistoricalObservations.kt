@@ -65,6 +65,15 @@ object FitHistoricalObservations {
         HRV_WEEKLY_AVERAGE("ms"),
         HRV_LAST_NIGHT_AVERAGE("ms"),
         HRV_LAST_NIGHT_5_MIN_HIGH("ms"),
+        /**
+         * #875: hrv_status_summary 370/3–5 baselines (uint16, scale 128, ms) and 370/6 status (enum hrv_status, code).
+         * Source: Garmin FIT SDK profile 21.223.0 (field names, base types, scale, units), taken over openly by owner
+         * decision 09.12.2026; base type and width checked against the band's files (12 files, device B).
+         */
+        HRV_BASELINE_LOW_UPPER("ms"),
+        HRV_BASELINE_BALANCED_LOWER("ms"),
+        HRV_BASELINE_BALANCED_UPPER("ms"),
+        HRV_STATUS("profile_code"),
         /** #150: monitoring_hr_data 211/0 and 211/1 (uint8, bpm). */
         RESTING_HEART_RATE("bpm"),
         CURRENT_DAY_RESTING_HEART_RATE("bpm"),

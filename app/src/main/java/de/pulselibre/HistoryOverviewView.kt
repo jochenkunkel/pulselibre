@@ -542,6 +542,10 @@ class HistoryOverviewView(
         "hrv_weekly_average" -> R.string.ht_m_hrv_week
         "hrv_last_night_average" -> R.string.ht_m_hrv_night
         "hrv_last_night_5_min_high" -> R.string.ht_m_hrv_night_high
+        "hrv_baseline_low_upper" -> R.string.ht_m_hrv_base_low_upper
+        "hrv_baseline_balanced_lower" -> R.string.ht_m_hrv_base_bal_lower
+        "hrv_baseline_balanced_upper" -> R.string.ht_m_hrv_base_bal_upper
+        "hrv_status" -> R.string.ht_m_hrv_status
         "resting_heart_rate" -> R.string.ht_m_resting
         "current_day_resting_heart_rate" -> R.string.ht_m_resting_today
         "active_calories" -> R.string.ht_m_kcal_active
