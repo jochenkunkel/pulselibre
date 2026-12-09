@@ -35,4 +35,26 @@ class FitUnknownFieldClassifierTest {
         assertEquals(FitUnknownFieldClassifier.Kind.UNKNOWN_MESSAGE,
             FitUnknownFieldClassifier.classify(500, 250, 0x02, 1, null))
     }
+
+    @Test fun fieldsTheDecoderAlreadyReadsAreNotUnknown() {
+        assertNull(FitUnknownFieldClassifier.classify(370, 0, 0x84, 2, null)) // hrv weekly average
+        assertNull(FitUnknownFieldClassifier.classify(227, 1, 0x86, 4, null)) // stress time reference
+        assertNull(FitUnknownFieldClassifier.classify(55, 26, 0x84, 2, null)) // monitoring timestamp_16
+        assertNull(FitUnknownFieldClassifier.classify(269, 2, 0x02, 1, null)) // spo2 mode sent as uint8
+        assertNull(FitUnknownFieldClassifier.classify(269, 2, 0x00, 1, null)) // or as enum
+    }
+
+    @Test fun decoderReadFieldWithOtherEncodingIsIncompatible() {
+        assertEquals(FitUnknownFieldClassifier.Kind.INCOMPATIBLE_KNOWN_FIELD,
+            FitUnknownFieldClassifier.classify(370, 0, 0x86, 4, null))
+        assertEquals(FitUnknownFieldClassifier.Kind.INCOMPATIBLE_KNOWN_FIELD,
+            FitUnknownFieldClassifier.classify(211, 0, 0x02, 2, null))
+    }
+
+    @Test fun neighbouringUndecodedFieldsStayUnknown() {
+        assertEquals(FitUnknownFieldClassifier.Kind.UNKNOWN_MESSAGE,
+            FitUnknownFieldClassifier.classify(370, 6, 0x00, 1, null))
+        assertEquals(FitUnknownFieldClassifier.Kind.UNKNOWN_STANDARD_FIELD,
+            FitUnknownFieldClassifier.classify(55, 2, 0x86, 4, null))
+    }
 }
