@@ -191,6 +191,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var syncConsecutivePullRejections = 0
     private val syncFileStageCounts = CirqaSyncFileCompletion.StageCounts()
     private var syncFileResults = ""
+    /** #1061 (S25 10.12.2026): full failure reasons of failed files; the per-file details are cut at 1800 chars. */
+    private val syncFailureReasons = mutableListOf<String>()
     private var syncHasPaginationSession = false
     private var syncHasNextTransactionId = false
     private var syncPageSessionId: Long? = null
@@ -1275,6 +1277,11 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         } else null
         // #171 (owner 30.11.2026): like Connect, mark the file as transferred – only with a recorded verified copy
         markTransferred(g, item, verifiedLocalImport = manifestRecorded == true)
+        SyncFailureReasons.of(result.detail)?.let { reason ->
+            if (syncFailureReasons.size < SyncFailureReasons.MAX_ENTRIES) syncFailureReasons +=
+                "file${syncCompletedFiles + syncFailedFiles}:" +
+                    CirqaFileAccessItemListParser.safeTypeLabel(item, syncGdxmlStrings) + ":" + reason
+        }
         syncFileResults = (syncFileResults + "file${syncCompletedFiles + syncFailedFiles}[" +
             CirqaFileAccessItemListParser.safeTypeLabel(item, syncGdxmlStrings) +
             ":${result.redactedSummary()}" +
@@ -2508,6 +2515,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncConsecutivePullRejections = 0
         syncFileStageCounts.reset()
         syncFileResults = ""
+        syncFailureReasons.clear()
         syncHasPaginationSession = false
         syncHasNextTransactionId = false
         syncPageSessionId = null
@@ -3946,7 +3954,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         prefix = "[", postfix = "]"
                     )}," +
                     "selected=$syncSelectedFiles,queuedTotal=$syncQueuedFiles,selectedBytes=$syncQueuedBytes,skipped=$syncSkippedFiles,pushed=$syncPushedFiles,battery=${syncBatteryLevel?.let { "$it%" } ?: "none"},bandActivity=${syncActivityState ?: if (syncActivitySubscribed) "subscribed" else "none"},activityEnd=${if (!syncEndActivityRequested) "no" else if (syncActivitySaveSent) "save-sent" else if (syncActivityStopSent) "stop-sent" else "requested"},listedModified=${syncListedModifiedMin?.let { "$it-$syncListedModifiedMax" } ?: "none"},monitoringFlush=${if (syncMonitoringFlushSent) (if (syncMonitoringFlushAnswered) "answered" else "sent") else "no"}," +
-                    "pages=$syncListPageCount,currentBytes=${mlrData.size()},details=$syncFileResults," +
+                    "pages=$syncListPageCount,currentBytes=${mlrData.size()},failures=[${syncFailureReasons.joinToString(" | ")}],details=$syncFileResults," +
                     "pipeline=[${syncPipelineLedger.summary()}],pipelineItems=[${syncPipelineLedger.orderedSummary()}]," +
                     "pipelineStageOrder=selected,queued,ble-write-accepted,response-received,transfer-completed," +
                     "integrity-verified,archived,archive-content-preexisted,archive-content-new," +
@@ -4111,6 +4119,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncFailedFiles = 0
         syncConsecutivePullRejections = 0
             syncFileResults = ""
+            syncFailureReasons.clear()
             syncHasPaginationSession = false
             syncHasNextTransactionId = false
             syncPageSessionId = null
