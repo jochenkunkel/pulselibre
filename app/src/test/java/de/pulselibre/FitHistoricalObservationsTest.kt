@@ -1050,4 +1050,21 @@ class FitHistoricalObservationsTest {
         assertEquals(listOf((ts - 1_800).toDouble()), values(r, FitHistoricalObservations.Metric.NAP_START_TIME))
         assertEquals(listOf(2.0), values(r, FitHistoricalObservations.Metric.NAP_FEEDBACK))
     }
+
+    // #875 K6: session 18 summary fields after Garmin FIT SDK profile 21.223.0. Synthetic values only.
+    @Test fun sessionSummaryFieldsUseProfileScale() {
+        val ts = 0x10000000 + 940_000
+        val data = byteArrayOf(0x40, 0, 0, 18, 0, 6, 253.toByte(), 4, 0x86.toByte(), 8, 4, 0x86.toByte(), 9, 4, 0x86.toByte(),
+                124, 4, 0x86.toByte(), 24, 1, 0x02, 26, 2, 0x84.toByte()) +
+            byteArrayOf(0) + u32(ts) + u32(1_800_500) + u32(523_456) + u32(-1) + byteArrayOf(32) + u16(3)
+        val r = FitHistoricalObservations.decode(fit(data))!!
+        fun v(m: FitHistoricalObservations.Metric) = r.observations.filter { it.metric == m }.map { it.value }
+        assertEquals(listOf(1_800.5), v(FitHistoricalObservations.Metric.ACTIVITY_TIMER_TIME))
+        assertEquals(listOf(5_234.56), v(FitHistoricalObservations.Metric.ACTIVITY_DISTANCE))
+        assertEquals(emptyList<Double>(), v(FitHistoricalObservations.Metric.ACTIVITY_AVG_SPEED)) // invalid value
+        assertEquals(listOf(3.2), v(FitHistoricalObservations.Metric.ACTIVITY_TRAINING_EFFECT))
+        assertEquals(listOf(3.0), v(FitHistoricalObservations.Metric.ACTIVITY_LAP_COUNT))
+        assertEquals(fitTime(ts.toLong()),
+            r.observations.first { it.metric == FitHistoricalObservations.Metric.ACTIVITY_DISTANCE }.timestampEpochMillis)
+    }
 }

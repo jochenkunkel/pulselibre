@@ -1353,6 +1353,10 @@
     <string name="act_source_phone">GPS du téléphone</string>
     <string name="act_hr">Pouls moy. %1$d · max %2$d bpm</string>
     <string name="act_kcal">%1$d kcal</string>
+    <string name="act_band_distance">Distance (bracelet) %1$.2f km</string>
+    <string name="act_band_moving">Temps de déplacement (bracelet) %1$d:%2$02d h</string>
+    <string name="act_band_speed">Vitesse moy. (bracelet) %1$.1f km/h</string>
+    <string name="act_band_te">Effet aérobie (bracelet) %1$.1f</string>
     <string name="act_speed">Vitesse moy. %1$.1f km/h</string>
     <string name="act_legend">Vitesse (km/h)</string>
     <string name="act_single_colour">Une seule couleur : trop peu de positions précises pour colorer la vitesse.</string>
@@ -1367,6 +1371,13 @@
     <string name="dev_group_data_open">Ouvrir données et sauvegarde</string>
     <string name="ht_m_act_sport">Activité · sport (code)</string>
     <string name="ht_m_act_sub_sport">Activité · sous-sport (code)</string>
+    <string name="ht_m_act_timer">Activité · temps de déplacement (s)</string>
+    <string name="ht_m_act_distance">Activité · distance (m)</string>
+    <string name="ht_m_act_speed">Activité · vitesse moy. (m/s)</string>
+    <string name="ht_m_act_te">Activité · effet aérobie</string>
+    <string name="ht_m_act_te_an">Activité · effet anaérobie</string>
+    <string name="ht_m_act_met_kcal">Activité · calories métaboliques</string>
+    <string name="ht_m_act_laps">Activité · tours</string>
     <string name="pos_bg_title">Trace sans ouvrir l’app</string>
     <string name="pos_bg_message">Quand le bracelet signale une activité, PulseLibre démarre la trace de position tout seul. Android ne le permet qu’avec l’accès à la position « Toujours autoriser ». Les positions restent sur ce téléphone et ne sont enregistrées que pendant une activité du bracelet.</string>
     <string name="pos_bg_ok">Continuer</string>
