@@ -274,6 +274,21 @@
     <string name="ov_step_target_none">No hay un objetivo de pasos válido (dispositivo o ajustes)</string>
     <string name="ov_step_percent_cd">%1$s %2$s %% del objetivo diario.</string>
     <string name="ov_night_title">Resumen de la noche</string>
+    <string name="ov_hrv_title">VFC (pulsera)</string>
+    <string name="ov_hrv_last_night">Anoche</string>
+    <string name="ov_hrv_weekly">Media 7 días</string>
+    <string name="ov_hrv_balanced">Equilibrada</string>
+    <string name="ov_hrv_status">Estado</string>
+    <string name="ov_hrv_ms">%1$s ms</string>
+    <string name="ov_hrv_range">%1$s–%2$s ms</string>
+    <string name="ov_hrv_st_balanced">equilibrado</string>
+    <string name="ov_hrv_st_unbalanced">desequilibrado</string>
+    <string name="ov_hrv_st_low">bajo</string>
+    <string name="ov_hrv_st_poor">deficiente</string>
+    <string name="ov_hrv_st_none">sin estado</string>
+    <string name="ov_hrv_st_code">código %1$d</string>
+    <string name="ov_hrv_none">Sin resumen de VFC de la pulsera en las últimas 36 h.</string>
+    <string name="ov_hrv_footer">Tal como lo escribe la pulsera · %1$s · no es un diagnóstico</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_cd">Resumen de la noche. El análisis de SpO₂ aún no se puede calcular: el muestreo y la calidad de la señal de CIRQA no están validados. No es un diagnóstico.</string>
     <string name="ov_night_loading_cd">Leyendo la serie nocturna</string>
