@@ -21,8 +21,13 @@ object GarminRealtime {
     val SUPPORTED_SERVICES = listOf(HEART_RATE_SERVICE, STEPS_SERVICE, CALORIES_SERVICE,
         INTENSITY_SERVICE, HRV_SERVICE, STRESS_SERVICE, SPO2_SERVICE,
         BODY_BATTERY_SERVICE, RESPIRATION_SERVICE)
-    /** Garmin Connect's services while the overview is visible (#171). */
-    val CONNECT_VISIBLE_SERVICES = listOf(6, 7, 29, 10, 8, 21, 20, 22)
+    /**
+     * Services while the overview is visible. #1052 (owner decision 10.12.2026): all decoded services, like the full
+     * recording. The former Garmin-Connect-like set (#171: 6, 7, 29, 10, 8, 21, 20, 22) left out RR (12), stress (13)
+     * and SpO₂ (19); the S25 HCI capture of 08.12. showed no live values for them in this mode although the band
+     * delivers all nine. 29 and 22 are not decoded and no longer registered.
+     */
+    val VISIBLE_SERVICES = SUPPORTED_SERVICES
 
     sealed class Reading {
         data class HeartRate(val bpm: Int, val restingBpm: Int?) : Reading()
