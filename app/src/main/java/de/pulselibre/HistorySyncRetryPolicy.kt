@@ -18,6 +18,14 @@ internal object HistorySyncRetryPolicy {
     const val BUSY_DELAY_MS = 5 * 60_000L
 
     /**
+     * #1061 (S25 10.12.2026): pulls were refused while walking and shortly after (5/5) and accepted while sitting or
+     * standing (4/4); 4 minutes after walking was still refused, 10 minutes later all files moved. One repeat after
+     * 5 minutes was therefore often too early. Nothing is transferred or changed by a refused pull, so the repeat is
+     * staggered (5, 10, 15 minutes, 30 minutes in total) and stops as soon as files move or another outcome arrives.
+     */
+    val BUSY_DELAYS_MS = listOf(BUSY_DELAY_MS, 10 * 60_000L, 15 * 60_000L)
+
+    /**
      * #791 (S10 28.11.2026, 20:16): the run that sent "save" got no file list and ran into the 120-s limit; the band
      * released the activity file shortly after. Nothing was transferred, so one earlier repeat is safe.
      */
@@ -29,12 +37,12 @@ internal object HistorySyncRetryPolicy {
 
     fun shouldRetry(report: String, attempt: Int): Boolean = delayFor(report, attempt) != null
 
-    /** Pause before the single repeat, or null when the outcome is final. */
+    /** Pause before the next repeat, or null when the outcome is final. */
     fun delayFor(report: String, attempt: Int): Long? = when {
+        bandBusy(report) -> BUSY_DELAYS_MS.getOrNull(attempt - 1)
         attempt >= MAX_ATTEMPTS -> null
         report.contains("incompleteReason=sync-not-accepted") && report.contains("itemListSent=false") &&
             (report.contains("(GATT 133") || report.contains("CCCD-Fehler")) -> DELAY_MS
-        bandBusy(report) -> BUSY_DELAY_MS
         savedWithoutFiles(report) -> AFTER_SAVE_DELAY_MS
         else -> null
     }
