@@ -1623,6 +1623,13 @@ class CirqaDatabase(private val contextRef: Context) :
         TrendCache.invalidate()
     }
 
+    /** #875: sources that already have a decoder generation for exactly this decoder and profile version. */
+    fun fitSourcesWithGeneration(decoderVersion: String, profileVersion: String): Set<String> =
+        readableDatabase.rawQuery(
+            "SELECT source_sha256 FROM fit_decoder_generations WHERE decoder_version = ? AND profile_version = ?",
+            arrayOf(decoderVersion, profileVersion)
+        ).use { rows -> buildSet { while (rows.moveToNext()) add(rows.getString(0)) } }
+
     /**
      * #875 (S25 10.12.2026): the inventory is upserted per source and never pruned, so fields that a newer decoder
      * generation reads stayed listed under their old decoder version and the count did not drop (950 after

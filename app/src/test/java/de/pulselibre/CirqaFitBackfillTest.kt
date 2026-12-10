@@ -334,4 +334,18 @@ class CirqaFitBackfillTest {
             root.delete()
         }
     }
+
+    /** #875: sources already decoded under the current generation are not taken again, so later files get their turn. */
+    @Test fun sourcesOfTheCurrentGenerationAreSkipped() {
+        val root = Files.createTempDirectory("fit-backfill-current-test").toFile()
+        try {
+            val firstBytes = fit(heartRate = 72)
+            val secondBytes = fit(heartRate = 73)
+            val firstName = CirqaFitBackfill.expectedFileName(firstBytes)
+            File(root, firstName).writeBytes(firstBytes)
+            File(root, CirqaFitBackfill.expectedFileName(secondBytes)).writeBytes(secondBytes)
+            val result = CirqaFitBackfill(root, RecordingStore(), currentSources = setOf(firstName.substringBefore('.'))).run()
+            assertEquals(1, result.filesSeen)
+        } finally { root.deleteRecursively() }
+    }
 }
