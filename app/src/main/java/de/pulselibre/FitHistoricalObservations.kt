@@ -262,9 +262,11 @@ object FitHistoricalObservations {
         val timestampOrigin: TimestampOrigin = TimestampOrigin.UNKNOWN,
         val quality: String = "UNTRUSTED_PROFILE_CANDIDATE",
         val decoderVersion: String = REVIEW_CANDIDATE_DECODER_VERSION,
+        /** #875: array element of the field; null for plain scalars, whose keys stay unchanged. */
+        val elementIndex: Int? = null,
         val idempotencyKey: String = sha256(
-            "$sourceFileSha256:$recordOrdinal:$globalMessageNumber:$fieldNumber:$decoderVersion"
-                .toByteArray()
+            ("$sourceFileSha256:$recordOrdinal:$globalMessageNumber:$fieldNumber:$decoderVersion" +
+                (elementIndex?.let { ":e$it" } ?: "")).toByteArray()
         )
     )
 
@@ -717,7 +719,8 @@ object FitHistoricalObservations {
                             recordOrdinal = decodedRecordOrdinal,
                             globalMessageNumber = spec.global,
                             fieldNumber = spec.field,
-                            timestampOrigin = timestampOrigin
+                            timestampOrigin = timestampOrigin,
+                            elementIndex = spec.index
                         )
                     }
                 }
