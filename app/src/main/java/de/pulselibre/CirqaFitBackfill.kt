@@ -21,7 +21,12 @@ class CirqaFitBackfill(
     /** Optional private audit DB (#601). Never changes import semantics; failures in audit are ignored. */
     private val auditDb: SQLiteDatabase? = null,
     /** #812: false = new generations without parser raw fields (owner setting, default off in the app). */
-    private val storeFields: Boolean = true
+    private val storeFields: Boolean = true,
+    /**
+     * #875 (S25 10.12.2026): sources already decoded under the current generation. Without this, every run took the
+     * same first [MAX_FILES] names, so on a device with 627 sources 371 were never re-decoded after a version bump.
+     */
+    private val currentSources: Set<String> = emptySet()
 ) {
     data class Result(
         val filesSeen: Int,
@@ -95,7 +100,7 @@ class CirqaFitBackfill(
             }
         }
         val candidates = fitDirectory.listFiles()
-            ?.filter { it.name.matches(CONTENT_ADDRESSED_FIT_NAME) }
+            ?.filter { it.name.matches(CONTENT_ADDRESSED_FIT_NAME) && it.name.substringBefore('.') !in currentSources }
             ?.sortedBy { it.name }
             ?: error("Cannot list FIT source directory")
         var truncated = candidates.size > MAX_FILES

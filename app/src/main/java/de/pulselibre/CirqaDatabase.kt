@@ -1623,6 +1623,13 @@ class CirqaDatabase(private val contextRef: Context) :
         TrendCache.invalidate()
     }
 
+    /** #875: sources that already have a decoder generation for exactly this decoder and profile version. */
+    fun fitSourcesWithGeneration(decoderVersion: String, profileVersion: String): Set<String> =
+        readableDatabase.rawQuery(
+            "SELECT source_sha256 FROM fit_decoder_generations WHERE decoder_version = ? AND profile_version = ?",
+            arrayOf(decoderVersion, profileVersion)
+        ).use { rows -> buildSet { while (rows.moveToNext()) add(rows.getString(0)) } }
+
     fun storedFitUnmappedFields(): List<StoredFitUnmappedField> =
         readableDatabase.rawQuery(
             """SELECT source_sha256, global_message_number, field_kind, field_number,

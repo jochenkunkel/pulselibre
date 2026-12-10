@@ -53,6 +53,8 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val headerWearStateController = MainHeaderWearStateController()
     private companion object {
+        /** #875: pause before a failed app-entry maintenance is started again on the next resume. */
+        const val MAINTENANCE_RETRY_MS = 5 * 60_000L
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
         /** #791: one download this long after an activity ended; the band releases the file only then. */
         const val AFTER_ACTIVITY_DOWNLOAD_MS = 3 * 60_000L
@@ -124,6 +126,8 @@ class MainActivity : AppCompatActivity() {
     private val historyDownloadHeaderController = HistoryDownloadHeaderController()
     /** #803/9: a short retry holds the recording paused; if the screen dies before it runs, the recording restarts. */
     private var pausedRetryPending = false
+    /** #875: when the last maintenance failed, the next onResume after this time starts it again (0 = none due). */
+    @Volatile private var maintenanceRetryAtMs = 0L
     private var activitiesRelease: (() -> Unit)? = null
     private var deviceOverviewRef: DeviceOverviewView? = null
     /** Re-reads the profile into the overview card; also needed after saving via the header settings button. */
@@ -172,11 +176,18 @@ class MainActivity : AppCompatActivity() {
                     val storeFields = FitStorageSettings.keepFields(applicationContext) // #812
                     database.storeFitParserFields = storeFields
                     stage = "FIT-import"
-                    database.archiveExistingDownloads()
-                    database.recoverArchivedFitSources(fitRoot) {
-                        Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                    // #875 (S10 10.12.2026 12:07): a concurrent writer made this step fail with
+                    // SQLiteDatabaseLockedException and the whole maintenance (incl. the generation-11 re-decode)
+                    // stopped for the rest of the process. Both steps are idempotent, so wait patiently.
+                    CirqaSqliteBusyRetry.runPatiently { database.archiveExistingDownloads() }
+                    CirqaSqliteBusyRetry.runPatiently {
+                        database.recoverArchivedFitSources(fitRoot) {
+                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                        }
                     }
-                    CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase, storeFields = storeFields).run {
+                    CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase, storeFields = storeFields,
+                        currentSources = database.fitSourcesWithGeneration(FitHistoricalObservations.DECODER_VERSION,
+                            FitHistoricalObservations.PROFILE_VERSION)).run {
                         Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                     }
                     // #144: superseded decoder generations go after every backfill/redecode; compact only when the
@@ -291,6 +302,8 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 AggregationMaintenanceDiagnostics.recordFailure(applicationContext, stage, e)
                 // Best-effort and repeatable; retry on a later app entry without logging data.
+                // #875: the recorder keeps the process alive for days, so "later app entry" must include onResume.
+                maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
             } finally {
                 AggregationMaintenanceDiagnostics.finish(applicationContext)
             }
@@ -320,6 +333,10 @@ class MainActivity : AppCompatActivity() {
         // A newly saved local avatar must appear immediately when returning from the editor.
         bodyBatteryAvatar?.avatar?.reloadAvatar()
         activityInForeground = true
+        if (maintenanceRetryAtMs in 1..System.currentTimeMillis()) {
+            maintenanceRetryAtMs = 0L
+            scheduleUnknownFitInventoryScan()
+        }
         startDashboardPolling()
         connectionIndicatorRefresh?.invoke()
         syncPositionTrackWithBand(); maybeAskBackgroundLocation()
