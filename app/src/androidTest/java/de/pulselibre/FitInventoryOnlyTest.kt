@@ -89,4 +89,28 @@ class FitInventoryOnlyTest {
             }
         } finally { root.deleteRecursively() }
     }
+
+    /** #875: after a re-decode under a newer generation, fields that are now read no longer count as unknown. */
+    @Test fun onlyTheNewestGenerationsInventoryIsListed() {
+        val (context, root) = isolated()
+        try {
+            val sha = "c".repeat(64)
+            fun rec(fieldNumber: Int, version: String) = field(sha).copy(fieldNumber = fieldNumber, decoderVersion = version)
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                fun commit(version: String, fields: List<FitFieldInventoryRecord>) = db.commitFitFile(
+                    sourceSha256 = sha, fileBytes = 100, relativePath = "verified_fit/$sha.fit",
+                    validatedAtEpochMillis = 1_000, decoderVersion = version,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION, observations = emptyList(),
+                    deviceMetadata = emptyList(), unmappedFields = fields, deviceKey = "test",
+                    reviewCandidates = emptyList(), decodedFields = emptyList())
+                commit("9", listOf(rec(85, "9"), rec(86, "9")))
+                assertEquals(listOf(85, 86), db.storedFitUnmappedFields().map { it.fieldNumber })
+                commit("10", listOf(rec(86, "10")))
+                assertEquals(listOf(86), db.storedFitUnmappedFields().map { it.fieldNumber })
+                // field 85 stays stored (nothing is deleted); 86 was updated in place
+                assertEquals(2L, count(db, "SELECT COUNT(*) FROM fit_unmapped_fields WHERE source_sha256=?", sha))
+            }
+        } finally { root.deleteRecursively() }
+    }
 }
