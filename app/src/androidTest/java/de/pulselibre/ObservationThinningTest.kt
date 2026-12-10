@@ -178,7 +178,8 @@ class ObservationThinningTest {
             assertEquals(12, snapshot.fitDeleted)
             assertEquals(3, snapshot.examinedDays)
             assertEquals(1, snapshot.skippedDays)
-            assertEquals("FIT-retention (IllegalStateException)", snapshot.lastFailure)
+            // #875: class plus first app frame only; the message text stays redacted
+            assertTrue(snapshot.lastFailure, snapshot.lastFailure.matches(Regex("""FIT-retention \(IllegalStateException; ObservationThinningTest\.[A-Za-z]+:\d+\)""")))
             assertFalse(snapshot.lastFailure.contains("private sample"))
             assertTrue(snapshot.blockers.contains("unproven source:1"))
             AggregationMaintenanceDiagnostics.start(context, 3_000L)
