@@ -25,7 +25,12 @@ private typealias Definition = FitDefinitionMessageReader.Definition
  */
 object FitHistoricalObservations {
     const val MAX_OBSERVATIONS = 50_000
-    const val DECODER_VERSION = "10"
+    /**
+     * #875: 11 = K1–K6 profile fields (370/3–6, 103, 55/2, 55/29, 216, 346, 412, session 18 summary). The output of
+     * an unchanged version must stay identical; with 10 the archived files failed as "decoder output conflicts with
+     * immutable generation identity" (S25 10.12.2026, 157 files skipped, nothing lost) and never got the new fields.
+     */
+    const val DECODER_VERSION = "11"
     /** Review candidates evolve independently from the trusted observation decoder. */
     const val REVIEW_CANDIDATE_DECODER_VERSION = "3"
     const val PROFILE_VERSION = "21.222.0"
