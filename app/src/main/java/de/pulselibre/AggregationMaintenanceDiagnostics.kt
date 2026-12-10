@@ -62,7 +62,19 @@ internal object AggregationMaintenanceDiagnostics {
     fun recordFailure(context: Context, stage: String, error: Exception) {
         val p = store(context)
         p.edit().putInt(FAILURES, p.getInt(FAILURES, 0) + 1)
-            .putString(LAST_FAILURE, "$stage (${error.javaClass.simpleName})").apply()
+            .putString(LAST_FAILURE, "$stage (${error.javaClass.simpleName}${failureSite(error)})").apply()
+    }
+
+    /**
+     * #875 (S10 10.12.2026): "FIT-import (SQLiteDatabaseLockedException)" did not say which step or lock it was, and
+     * the emulator did not reproduce it. Adds only the SQLite result code (e.g. "code 5 SQLITE_BUSY") and the first
+     * app stack frame (class.method:line) – never the message text, SQL arguments or data.
+     */
+    internal fun failureSite(error: Throwable): String {
+        val code = Regex("""code \d+(?: [A-Z_]+)?""").find(error.message.orEmpty())?.value
+        val frame = error.stackTrace.firstOrNull { it.className.startsWith("de.pulselibre.") }
+            ?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        return listOfNotNull(code, frame).joinToString(prefix = if (code != null || frame != null) "; " else "", separator = "; ")
     }
 
     fun finish(context: Context, nowMs: Long = System.currentTimeMillis()) {
