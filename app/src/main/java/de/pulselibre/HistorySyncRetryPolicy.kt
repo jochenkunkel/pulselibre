@@ -56,4 +56,12 @@ internal object HistorySyncRetryPolicy {
     fun bandBusy(report: String): Boolean =
         report.contains("pull-rejected(result=3)") && report.contains("Ablehnungen in Folge") &&
             report.contains("files=[successful=0,")
+
+    /**
+     * #1061 (S25 10.12.2026): a retry that comes due in the background must not stop the recording, because the restart
+     * from the background failed twice and left the recording off. Only a quick retry that keeps the recording paused
+     * anyway may run in the background.
+     */
+    fun waitForForeground(appInForeground: Boolean, recordingStaysPaused: Boolean): Boolean =
+        !appInForeground && !recordingStaysPaused
 }
