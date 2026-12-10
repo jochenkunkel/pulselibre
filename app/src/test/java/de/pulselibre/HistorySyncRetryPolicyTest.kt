@@ -48,4 +48,10 @@ class HistorySyncRetryPolicyTest {
         assertTrue(HistorySyncRetryPolicy.isProgressMessage("5024-Hostdaten (nur lokal): Hersteller vorhanden=true"))
         assertFalse(HistorySyncRetryPolicy.isProgressMessage("Sync-Beobachtung: runId=x; runDrained=false"))
     }
+
+    @Test fun backgroundRetryWaitsForTheAppUnlessRecordingStaysPaused() {
+        assertTrue(HistorySyncRetryPolicy.waitForForeground(appInForeground = false, recordingStaysPaused = false))
+        assertFalse(HistorySyncRetryPolicy.waitForForeground(appInForeground = true, recordingStaysPaused = false))
+        assertFalse(HistorySyncRetryPolicy.waitForForeground(appInForeground = false, recordingStaysPaused = true))
+    }
 }
