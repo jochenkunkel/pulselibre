@@ -24,11 +24,13 @@ class HistorySyncRetryPolicyTest {
             "Sync-Beobachtung: x; incompleteReason=next-transaction-followup-empty; itemListSent=true", 1))
     }
 
-    @Test fun bandBusyAfterActivityIsRetriedOnceLater() {
+    @Test fun bandBusyIsRetriedStaggeredForThirtyMinutes() {
         val busy = "details=pull-rejected(result=3);pull-rejected(result=3);pull-rejected(result=3); " +
             "Pull-Antwort nicht erfolgreich; 3 Ablehnungen in Folge, weitere Abrufe gestoppt. files=[successful=0,notSuccessful=3]"
         org.junit.Assert.assertEquals(HistorySyncRetryPolicy.BUSY_DELAY_MS, HistorySyncRetryPolicy.delayFor(busy, 1))
-        org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(busy, 2))
+        org.junit.Assert.assertEquals(10 * 60_000L, HistorySyncRetryPolicy.delayFor(busy, 2))
+        org.junit.Assert.assertEquals(15 * 60_000L, HistorySyncRetryPolicy.delayFor(busy, 3))
+        org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(busy, 4))
         // some files moved: no repeat
         org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(busy.replace("successful=0,", "successful=4,"), 1))
     }
@@ -45,5 +47,11 @@ class HistorySyncRetryPolicyTest {
         assertTrue(HistorySyncRetryPolicy.isProgressMessage("ML-Test: Verbinde und suche Garmin-Dienste …"))
         assertTrue(HistorySyncRetryPolicy.isProgressMessage("5024-Hostdaten (nur lokal): Hersteller vorhanden=true"))
         assertFalse(HistorySyncRetryPolicy.isProgressMessage("Sync-Beobachtung: runId=x; runDrained=false"))
+    }
+
+    @Test fun backgroundRetryWaitsForTheAppUnlessRecordingStaysPaused() {
+        assertTrue(HistorySyncRetryPolicy.waitForForeground(appInForeground = false, recordingStaysPaused = false))
+        assertFalse(HistorySyncRetryPolicy.waitForForeground(appInForeground = true, recordingStaysPaused = false))
+        assertFalse(HistorySyncRetryPolicy.waitForForeground(appInForeground = false, recordingStaysPaused = true))
     }
 }

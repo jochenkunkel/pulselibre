@@ -124,6 +124,13 @@ class MainActivity : AppCompatActivity() {
     private val historyDownloadHeaderController = HistoryDownloadHeaderController()
     /** #803/9: a short retry holds the recording paused; if the screen dies before it runs, the recording restarts. */
     private var pausedRetryPending = false
+    /**
+     * #1061 (S25 10.12.2026, 08:57 and 16:45): a delayed retry that fired while the app was in the background stopped
+     * the recording for the sync, and the restart afterwards never produced a recording session (Android refuses to
+     * start the foreground service from the background), so the recording stayed off until the owner restarted it.
+     * A retry that comes due in the background therefore waits here and runs on the next [onResume].
+     */
+    private var deferredRetry: (() -> Unit)? = null
     private var activitiesRelease: (() -> Unit)? = null
     private var deviceOverviewRef: DeviceOverviewView? = null
     /** Re-reads the profile into the overview card; also needed after saving via the header settings button. */
@@ -325,6 +332,11 @@ class MainActivity : AppCompatActivity() {
         syncPositionTrackWithBand(); maybeAskBackgroundLocation()
         if (::adapter.isInitialized && ::status.isInitialized && !adapter.isEnabled) {
             status.text = getString(R.string.main_bt_off)
+        }
+        deferredRetry?.let { retry ->
+            deferredRetry = null
+            syncLog("retry resumed: app in foreground")
+            retry()
         }
         if (HistoricalSyncPolicy.AUTOMATIC_SYNC_ENABLED) {
             maybeStartAutomaticHistoricalSync()
@@ -1225,6 +1237,7 @@ class MainActivity : AppCompatActivity() {
         recordingPaused: Boolean = false,
         onResult: (String) -> Unit
     ) {
+        if (attempt == 1) deferredRetry = null // a new download supersedes a waiting retry
         val gen = historyDownloadHeaderController.beginAttempt(attempt)
         fun updateHeader(p: HistorySyncProgress, begin: Boolean = false) = runOnUiThread {
             if (destroyed) return@runOnUiThread
@@ -1281,6 +1294,15 @@ class MainActivity : AppCompatActivity() {
                             // #803/8: another download started meanwhile and owns the band and the probe
                             syncLog("retry dropped: newer download")
                             if (paused && keepPaused) restartRecordingAfterSync()
+                        }
+                        HistorySyncRetryPolicy.waitForForeground(activityInForeground, paused && keepPaused) -> {
+                            // #1061: never stop the recording from the background; it could not be restarted
+                            syncLog("retry deferred: app in background")
+                            deferredRetry = {
+                                if (historyDownloadHeaderController.isCurrent(gen))
+                                    runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd, recordingPaused = false, onResult = onResult)
+                                else syncLog("retry dropped: newer download")
+                            }
                         }
                         else -> runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd, recordingPaused = paused && keepPaused, onResult = onResult)
                     }
@@ -1440,13 +1462,17 @@ class MainActivity : AppCompatActivity() {
             else -> CirqaContinuousRecordingService.ACTION_STOP
         }
         if (action == CirqaContinuousRecordingService.ACTION_STOP) {
+            syncLog("restart recording: not wanted (stop)")
             state.edit { putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false) }
             return
         }
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,
                 Intent(this, CirqaContinuousRecordingService::class.java).setAction(action))
-        } catch (_: Exception) {
+            syncLog("restart recording: sent action=$action")
+        } catch (e: Exception) {
+            // #1061: name why the restart failed (class only, no message text)
+            syncLog("restart recording failed: action=$action error=${e.javaClass.simpleName} foreground=$activityInForeground")
             android.widget.Toast.makeText(this, getString(R.string.main_rec_autostart_failed), android.widget.Toast.LENGTH_LONG).show()
         }
     }
