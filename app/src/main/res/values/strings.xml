@@ -274,6 +274,21 @@
     <string name="ov_step_target_none">No valid step goal available (device or settings)</string>
     <string name="ov_step_percent_cd">%1$s %2$s %% of the daily goal.</string>
     <string name="ov_night_title">Night insights</string>
+    <string name="ov_hrv_title">HRV (band)</string>
+    <string name="ov_hrv_last_night">Last night</string>
+    <string name="ov_hrv_weekly">7-day avg</string>
+    <string name="ov_hrv_balanced">Balanced</string>
+    <string name="ov_hrv_status">Status</string>
+    <string name="ov_hrv_ms">%1$s ms</string>
+    <string name="ov_hrv_range">%1$s–%2$s ms</string>
+    <string name="ov_hrv_st_balanced">balanced</string>
+    <string name="ov_hrv_st_unbalanced">unbalanced</string>
+    <string name="ov_hrv_st_low">low</string>
+    <string name="ov_hrv_st_poor">poor</string>
+    <string name="ov_hrv_st_none">none</string>
+    <string name="ov_hrv_st_code">code %1$d</string>
+    <string name="ov_hrv_none">No band HRV summary in the last 36 h.</string>
+    <string name="ov_hrv_footer">As written by the band · %1$s · not a diagnosis</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_cd">Night insights. SpO₂ analysis cannot be calculated yet: sampling and signal quality for CIRQA are not validated. Not a diagnosis.</string>
     <string name="ov_night_loading_cd">Reading night series</string>

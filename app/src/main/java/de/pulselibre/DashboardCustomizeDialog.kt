@@ -42,6 +42,7 @@ internal fun showDashboardCustomize(
                 DashboardLayout.SPO2 -> MetricText.shortTitle(context, e.key)
                 DashboardLayout.STEPS -> MetricText.title(context, "Schritte heute")
                 DashboardLayout.NIGHT -> context.getString(R.string.ov_night_title)
+                DashboardLayout.HRV -> context.getString(R.string.ov_hrv_title)
                 else -> MetricText.title(context, e.key)
             }
             val row = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(4)); tag = "customize_row_${e.key}" }
