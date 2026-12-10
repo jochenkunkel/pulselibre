@@ -1002,6 +1002,10 @@ class FitHistoricalObservationsTest {
         assertEquals(listOf(120.0), values(r, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_0))
         assertEquals(emptyList<Double>(), values(r, FitHistoricalObservations.Metric.HR_ZONE_HIGH_BOUNDARY_1))
         assertEquals(listOf(190.0), values(r, FitHistoricalObservations.Metric.ZONE_MAX_HEART_RATE))
+        // Regression (S25 10.12.2026): array elements of one field must not share an idempotency key, otherwise
+        // the committer rejects the whole file ("Duplicate FIT idempotency key in one file").
+        assertEquals(r.observations.size, r.observations.map { it.idempotencyKey }.distinct().size)
+        assertEquals(r.reviewCandidates.size, r.reviewCandidates.map { it.idempotencyKey }.distinct().size)
         assertEquals(fitTime(ts.toLong()),
             r.observations.first { it.metric == FitHistoricalObservations.Metric.TIME_IN_HR_ZONE_0 }.timestampEpochMillis)
     }
