@@ -1623,13 +1623,23 @@ class CirqaDatabase(private val contextRef: Context) :
         TrendCache.invalidate()
     }
 
+    /**
+     * #875 (S25 10.12.2026): the inventory is upserted per source and never pruned, so fields that a newer decoder
+     * generation reads stayed listed under their old decoder version and the count did not drop (950 after
+     * generation 11). Only the rows of each source's newest decoder generation are current; older rows stay stored
+     * (nothing is deleted) but are not shown. A source without a generation keeps all its rows.
+     */
     fun storedFitUnmappedFields(): List<StoredFitUnmappedField> =
         readableDatabase.rawQuery(
             """SELECT source_sha256, global_message_number, field_kind, field_number,
                       base_type_code, field_size, developer_data_index, classification,
                       definition_count, observed_message_count, valid_element_count,
                       invalid_element_count, decoder_version, profile_version, review_status
-               FROM fit_unmapped_fields
+               FROM fit_unmapped_fields f
+               WHERE f.decoder_version = COALESCE((
+                   SELECT g.decoder_version FROM fit_decoder_generations g
+                   WHERE g.source_sha256 = f.source_sha256
+                   ORDER BY CAST(g.decoder_version AS INTEGER) DESC LIMIT 1), f.decoder_version)
                ORDER BY source_sha256, global_message_number, field_kind, field_number""",
             null
         ).use { rows ->
