@@ -720,13 +720,13 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         start(false, result)
     }
 
-    /** Connect's foreground-only realtime set plus the background activity channel. */
+    /** Foreground realtime (all decoded services, #1052) plus the background activity channel. */
     override fun startVisibleRealtime(result: (String) -> Unit) {
         if (active) { result("ML-Test läuft bereits."); return }
         activityWatcherMode = false
         continuousRecordingMode = true
         expandedMode = true
-        servicePlan = GarminRealtime.CONNECT_VISIBLE_SERVICES
+        servicePlan = GarminRealtime.VISIBLE_SERVICES
         startRealtime(result)
     }
 
