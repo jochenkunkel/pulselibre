@@ -1345,6 +1345,10 @@
     <string name="act_source_phone">phone GPS</string>
     <string name="act_hr">Heart rate avg %1$d · max %2$d bpm</string>
     <string name="act_kcal">%1$d kcal</string>
+    <string name="act_band_distance">Distance (band) %1$.2f km</string>
+    <string name="act_band_moving">Moving time (band) %1$d:%2$02d h</string>
+    <string name="act_band_speed">Avg speed (band) %1$.1f km/h</string>
+    <string name="act_band_te">Aerobic training effect (band) %1$.1f</string>
     <string name="act_speed">Avg speed %1$.1f km/h</string>
     <string name="act_legend">Speed (km/h)</string>
     <string name="act_single_colour">Single colour: too few precise positions for speed colours.</string>
@@ -1359,6 +1363,13 @@
     <string name="dev_group_data_open">Open data and backup</string>
     <string name="ht_m_act_sport">Activity · sport (code)</string>
     <string name="ht_m_act_sub_sport">Activity · sub-sport (code)</string>
+    <string name="ht_m_act_timer">Activity · moving time (s)</string>
+    <string name="ht_m_act_distance">Activity · distance (m)</string>
+    <string name="ht_m_act_speed">Activity · avg speed (m/s)</string>
+    <string name="ht_m_act_te">Activity · aerobic training effect</string>
+    <string name="ht_m_act_te_an">Activity · anaerobic training effect</string>
+    <string name="ht_m_act_met_kcal">Activity · metabolic calories</string>
+    <string name="ht_m_act_laps">Activity · laps</string>
     <string name="pos_bg_title">Track without opening the app</string>
     <string name="pos_bg_message">When the band reports an activity, PulseLibre starts the position track by itself. Android allows this only with location access "Allow all the time". Positions stay on this phone and are recorded only while a band activity runs.</string>
     <string name="pos_bg_ok">Continue</string>

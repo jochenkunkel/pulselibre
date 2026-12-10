@@ -99,6 +99,18 @@ object FitHistoricalObservations {
         SLEEP_DISRUPTION_SEVERITY("profile_code"),
         SLEEP_DISRUPTION_OVERNIGHT_SEVERITY("profile_code"),
         /**
+         * #875 K6: activity summary `session` 18/8 timer time (uint32 /1000 s), 18/9 distance (uint32 /100 m), 18/124
+         * enhanced average speed (uint32 /1000 m/s), 18/24 and 18/137 training effect (uint8 /10), 18/196 metabolic
+         * calories (uint16 kcal), 18/26 number of laps. Source: Garmin FIT SDK profile 21.223.0, owner decision 09.12.2026.
+         */
+        ACTIVITY_TIMER_TIME("s"),
+        ACTIVITY_DISTANCE("m"),
+        ACTIVITY_AVG_SPEED("m/s"),
+        ACTIVITY_TRAINING_EFFECT("score"),
+        ACTIVITY_ANAEROBIC_TRAINING_EFFECT("score"),
+        ACTIVITY_METABOLIC_CALORIES("kcal"),
+        ACTIVITY_LAP_COUNT("count"),
+        /**
          * #875 K2–K5: monitoring_info 103, monitoring 55/2 and 55/29, time_in_zone 216, sleep_assessment 346, nap_event 412.
          * Source: Garmin FIT SDK profile 21.223.0 (field names, base types, scale, units, array layout), taken over openly
          * by owner decision 09.12.2026. Array elements are stored per index (_0, _1, …); codes stay profile codes.

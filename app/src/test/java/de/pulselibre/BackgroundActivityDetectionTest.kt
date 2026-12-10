@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,7 +42,10 @@ class BackgroundActivityDetectionTest {
         assertEquals(false, BackgroundActivityDetection.shouldResumeWatcher(true, true, true))
     }
 
-    @Test fun visibleRealtimeServicesMatchConnectAnalysis() {
-        assertEquals(listOf(6, 7, 29, 10, 8, 21, 20, 22), GarminRealtime.CONNECT_VISIBLE_SERVICES)
+    // #1052: the visible overview registers every decoded service, including RR (12), stress (13) and SpO₂ (19).
+    @Test fun visibleRealtimeRegistersAllDecodedServices() {
+        assertEquals(GarminRealtime.SUPPORTED_SERVICES, GarminRealtime.VISIBLE_SERVICES)
+        assertTrue(GarminRealtime.VISIBLE_SERVICES.containsAll(listOf(12, 13, 19)))
+        assertFalse(GarminRealtime.VISIBLE_SERVICES.any { it == 22 || it == 29 })
     }
 }

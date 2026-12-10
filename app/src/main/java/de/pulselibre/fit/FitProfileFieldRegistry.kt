@@ -46,6 +46,14 @@ internal object FitProfileFieldRegistry {
         Scalar(18, 7, "session_total_elapsed_time", 0x86, 1000.0, FitHistoricalObservations.Metric.ACTIVITY_DURATION),
         Scalar(18, 5, "session_sport", 0x00, 1.0, FitHistoricalObservations.Metric.ACTIVITY_SPORT),
         Scalar(18, 6, "session_sub_sport", 0x00, 1.0, FitHistoricalObservations.Metric.ACTIVITY_SUB_SPORT),
+        // #875 K6: Garmin FIT SDK profile 21.223.0 (owner decision 09.12.2026)
+        Scalar(18, 8, "activity_timer_time", 0x86, 1000.0, FitHistoricalObservations.Metric.ACTIVITY_TIMER_TIME),
+        Scalar(18, 9, "activity_distance", 0x86, 100.0, FitHistoricalObservations.Metric.ACTIVITY_DISTANCE),
+        Scalar(18, 124, "activity_avg_speed", 0x86, 1000.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_SPEED),
+        Scalar(18, 24, "activity_training_effect", 0x02, 10.0, FitHistoricalObservations.Metric.ACTIVITY_TRAINING_EFFECT),
+        Scalar(18, 137, "activity_anaerobic_training_effect", 0x02, 10.0, FitHistoricalObservations.Metric.ACTIVITY_ANAEROBIC_TRAINING_EFFECT),
+        Scalar(18, 196, "activity_metabolic_calories", 0x84, 1.0, FitHistoricalObservations.Metric.ACTIVITY_METABOLIC_CALORIES),
+        Scalar(18, 26, "activity_lap_count", 0x84, 1.0, FitHistoricalObservations.Metric.ACTIVITY_LAP_COUNT),
         Scalar(470, 0, "sleep_disruption_severity", 0x00, 1.0, FitHistoricalObservations.Metric.SLEEP_DISRUPTION_SEVERITY),
         Scalar(471, 0, "sleep_disruption_overnight_severity", 0x00, 1.0, FitHistoricalObservations.Metric.SLEEP_DISRUPTION_OVERNIGHT_SEVERITY),
         // #875 K2–K5: Garmin FIT SDK profile 21.223.0 (owner decision 09.12.2026)
