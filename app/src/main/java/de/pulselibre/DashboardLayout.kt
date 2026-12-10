@@ -10,13 +10,15 @@ internal object DashboardLayout {
     const val SLEEP = "Schlaf"
     const val NIGHT = "Nacht-Insights"
     const val STEPS = "Schritte (Tageszähler)"
+    /** #875: the band's HRV summary (FIT 370), full width like the night tile. */
+    const val HRV = "HRV"
 
     /** Tiles shown full width; all others share a row in pairs. */
-    val FULL_WIDTH = setOf(SLEEP, NIGHT, STEPS)
+    val FULL_WIDTH = setOf(SLEEP, NIGHT, HRV, STEPS)
 
     data class Entry(val key: String, val visible: Boolean = true, val favorite: Boolean = false)
 
-    fun defaultKeys(details: List<String>): List<String> = listOf(HEART, SPO2, SLEEP, NIGHT, STEPS) + details
+    fun defaultKeys(details: List<String>): List<String> = listOf(HEART, SPO2, SLEEP, NIGHT, HRV, STEPS) + details
 
     /**
      * Stored entries mapped onto the keys that exist now: stored order and flags are kept for known keys, keys that

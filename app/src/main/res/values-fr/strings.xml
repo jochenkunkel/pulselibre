@@ -274,6 +274,21 @@
     <string name="ov_step_target_none">Aucun objectif de pas valide disponible (appareil ou paramètres)</string>
     <string name="ov_step_percent_cd">%1$s %2$s %% de l’objectif quotidien.</string>
     <string name="ov_night_title">Aperçu de la nuit</string>
+    <string name="ov_hrv_title">VFC (bracelet)</string>
+    <string name="ov_hrv_last_night">Nuit dernière</string>
+    <string name="ov_hrv_weekly">Moy. 7 jours</string>
+    <string name="ov_hrv_balanced">Équilibrée</string>
+    <string name="ov_hrv_status">Statut</string>
+    <string name="ov_hrv_ms">%1$s ms</string>
+    <string name="ov_hrv_range">%1$s–%2$s ms</string>
+    <string name="ov_hrv_st_balanced">équilibré</string>
+    <string name="ov_hrv_st_unbalanced">déséquilibré</string>
+    <string name="ov_hrv_st_low">bas</string>
+    <string name="ov_hrv_st_poor">faible</string>
+    <string name="ov_hrv_st_none">aucun</string>
+    <string name="ov_hrv_st_code">code %1$d</string>
+    <string name="ov_hrv_none">Aucun résumé VFC du bracelet ces dernières 36 h.</string>
+    <string name="ov_hrv_footer">Tel qu’écrit par le bracelet · %1$s · pas un diagnostic</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="ov_night_cd">Aperçu de la nuit. L’analyse de la SpO₂ n’est pas encore calculable : l’échantillonnage et la qualité du signal pour CIRQA ne sont pas validés. Pas un diagnostic.</string>
     <string name="ov_night_loading_cd">Lecture de la série de nuit</string>

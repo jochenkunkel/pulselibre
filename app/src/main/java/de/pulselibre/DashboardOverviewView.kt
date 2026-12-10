@@ -75,6 +75,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         addView(sleepCard(overview.sleep),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         addNightOxygenCard()
+        addHrvCard()
         // #812: no "Heute auf einen Blick" / "Tagesstand" / "Weitere Gesundheitswerte" headings (the tiles say it)
         addView(stepCard(overview.steps, overview.stepGoal),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
@@ -99,6 +100,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 when {
                     key == DashboardLayout.SLEEP -> addView(sleepCard(overview.sleep), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                     key == DashboardLayout.NIGHT -> addNightOxygenCard()
+                    key == DashboardLayout.HRV -> addHrvCard()
                     key == DashboardLayout.STEPS -> addView(stepCard(overview.steps, overview.stepGoal), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                     else -> addCardPair(row.mapNotNull { byKey[it] }) { metric ->
                         when (metric.title) {
@@ -339,6 +341,90 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
     }
 
+    /**
+     * #875/#1050: the band's HRV summary (FIT 370, Garmin FIT SDK profile 21.223.0) as written by the band: last
+     * night's average, 7-day average, status code name and the balanced baseline range. Band-only and not validated
+     * (violet frame like the night tile); nothing is computed. Hidden content is replaced by an honest empty note.
+     */
+    private fun addHrvCard() {
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
+            background = GradientDrawable().apply {
+                setColor(palette.card)
+                cornerRadius = dp(DesignTokens.SUB_CORNER_DP).toFloat()
+                UnvalidatedFeatures.mark(this, resources.displayMetrics.density, palette.dark)
+            }
+            tag = "dashboard_hrv"
+        }
+        card.addView(LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(PlIcon.view(context, PlIcon.RR_INTERVAL, DesignTokens.TITLE_ICON_DP, palette.accent),
+                LayoutParams(dp(DesignTokens.TITLE_ICON_DP), dp(DesignTokens.TITLE_ICON_DP)).apply { marginEnd = dp(DesignTokens.TITLE_ICON_GAP_DP) })
+            addView(label(context.getString(R.string.ov_hrv_title), DesignTokens.SUB_TITLE_SP, ink, true).apply {
+                DesignTokens.heading(this, DesignTokens.SUB_TITLE_SP, ink)
+            }, LayoutParams(0, -2, 1f))
+        })
+        val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val note = label("", 10f, muted).apply { tag = "dashboard_hrv_note" }
+        fun fill(s: HrvBandSummary.Summary?) {
+            row.removeAllViews()
+            if (s == null) {
+                note.text = context.getString(if (hrvLoaded) R.string.ov_hrv_none else R.string.ov_night_loading)
+                card.contentDescription = context.getString(R.string.ov_hrv_title) + ": " + note.text
+                return
+            }
+            val nf = java.text.NumberFormat.getIntegerInstance(context.displayLocale())
+            val dash = context.getString(R.string.ov_not_computable)
+            fun ms(v: Double?) = v?.let { context.getString(R.string.ov_hrv_ms, nf.format(Math.round(it))) } ?: dash
+            addNightIndicator(row, PlIcon.NIGHT, context.getString(R.string.ov_hrv_last_night), ms(s.lastNightMs), palette.muted)
+            addNightIndicator(row, PlIcon.INFO_TREND, context.getString(R.string.ov_hrv_weekly), ms(s.weeklyMs), palette.muted)
+            addNightIndicator(row, PlIcon.BASELINE, context.getString(R.string.ov_hrv_balanced),
+                s.balancedRange?.let { (lo, hi) -> context.getString(R.string.ov_hrv_range, nf.format(Math.round(lo)), nf.format(Math.round(hi))) } ?: dash,
+                palette.muted)
+            addNightIndicator(row, PlIcon.INFO_BAND, context.getString(R.string.ov_hrv_status), hrvStatusText(s), palette.muted)
+            val time = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
+                .withLocale(context.displayLocale()).withZone(java.time.ZoneId.systemDefault())
+                .format(java.time.Instant.ofEpochMilli(s.measuredAtMs))
+            note.text = context.getString(R.string.ov_hrv_footer, time)
+            card.contentDescription = context.getString(R.string.ov_hrv_title)
+        }
+        fill(cachedHrv)
+        card.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(DesignTokens.SUB_GAP_DP) })
+        card.addView(note.apply { gravity = Gravity.END }, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        hrvFill = ::fill
+        if (!hrvLoaded || System.currentTimeMillis() - cachedHrvAt > NIGHT_CACHE_MS) loadHrv()
+        card.isFocusable = true
+        card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
+    }
+
+    private fun hrvStatusText(s: HrvBandSummary.Summary): String = when (s.status) {
+        HrvBandSummary.Status.BALANCED -> context.getString(R.string.ov_hrv_st_balanced)
+        HrvBandSummary.Status.UNBALANCED -> context.getString(R.string.ov_hrv_st_unbalanced)
+        HrvBandSummary.Status.LOW -> context.getString(R.string.ov_hrv_st_low)
+        HrvBandSummary.Status.POOR -> context.getString(R.string.ov_hrv_st_poor)
+        HrvBandSummary.Status.NONE -> context.getString(R.string.ov_hrv_st_none)
+        null -> s.statusCode?.let { context.getString(R.string.ov_hrv_st_code, it) } ?: context.getString(R.string.ov_not_computable)
+    }
+
+    private var hrvFill: ((HrvBandSummary.Summary?) -> Unit)? = null
+
+    private fun loadHrv() {
+        if (hrvLoading) return
+        hrvLoading = true
+        val app = context.applicationContext
+        Thread {
+            val summary = try { HrvBandSummary.read(app) } catch (_: Exception) { null }
+            cachedHrv = summary
+            cachedHrvAt = System.currentTimeMillis()
+            hrvLoaded = true
+            hrvLoading = false
+            post { if (isAttachedToWindow) hrvFill?.invoke(summary) }
+        }.start()
+    }
+
     private var nightFill: ((NocturnalOxygen.Summary?) -> Unit)? = null
 
     private fun loadNight() {
@@ -379,6 +465,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         @Volatile var cachedNight: NocturnalOxygen.Summary? = null
         @Volatile var cachedNightAt = 0L
         @Volatile var nightLoading = false
+        @Volatile var cachedHrv: HrvBandSummary.Summary? = null
+        @Volatile var cachedHrvAt = 0L
+        @Volatile var hrvLoaded = false
+        @Volatile var hrvLoading = false
     }
 
     private fun addNightIndicator(parent: LinearLayout, icon: PlIcon, title: String, value: String, color: Int, description: String? = null) {
