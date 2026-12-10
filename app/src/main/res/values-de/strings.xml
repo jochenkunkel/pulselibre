@@ -1359,6 +1359,13 @@
     <string name="dev_group_data_open">Daten und Sicherung öffnen</string>
     <string name="ht_m_act_sport">Aktivität · Sportart (Code)</string>
     <string name="ht_m_act_sub_sport">Aktivität · Unterart (Code)</string>
+    <string name="ht_m_act_timer">Aktivität · Bewegungszeit (s)</string>
+    <string name="ht_m_act_distance">Aktivität · Distanz (m)</string>
+    <string name="ht_m_act_speed">Aktivität · Ø Geschwindigkeit (m/s)</string>
+    <string name="ht_m_act_te">Aktivität · aerober Trainingseffekt</string>
+    <string name="ht_m_act_te_an">Aktivität · anaerober Trainingseffekt</string>
+    <string name="ht_m_act_met_kcal">Aktivität · Stoffwechsel-Kalorien</string>
+    <string name="ht_m_act_laps">Aktivität · Runden</string>
     <string name="pos_bg_title">Spur ohne App-Öffnen</string>
     <string name="pos_bg_message">Meldet das Band eine Aktivität, startet PulseLibre die Positionsspur von selbst. Android erlaubt das nur mit dem Standortzugriff „Immer erlauben“. Die Positionen bleiben auf diesem Handy und werden nur aufgezeichnet, solange eine Bandaktivität läuft.</string>
     <string name="pos_bg_ok">Weiter</string>

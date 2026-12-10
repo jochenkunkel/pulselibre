@@ -602,6 +602,13 @@ class HistoryOverviewView(
         "activity_duration" -> R.string.ht_m_act_duration
         "activity_sport" -> R.string.ht_m_act_sport
         "activity_sub_sport" -> R.string.ht_m_act_sub_sport
+        "activity_timer_time" -> R.string.ht_m_act_timer
+        "activity_distance" -> R.string.ht_m_act_distance
+        "activity_avg_speed" -> R.string.ht_m_act_speed
+        "activity_training_effect" -> R.string.ht_m_act_te
+        "activity_anaerobic_training_effect" -> R.string.ht_m_act_te_an
+        "activity_metabolic_calories" -> R.string.ht_m_act_met_kcal
+        "activity_lap_count" -> R.string.ht_m_act_laps
         "sleep_disruption_severity" -> R.string.ht_m_sleep_disruption
         "sleep_disruption_overnight_severity" -> R.string.ht_m_sleep_disruption_night
         "distance" -> R.string.ht_m_distance
