@@ -36,6 +36,7 @@ internal object SyncReportStore {
         val block = buildString {
             append(" $PRIORITY_LABEL ")
             terminal?.let { append(it).append("; ") }
+            bracketed(report, "failures=[")?.takeIf { it != "failures=[]" }?.let { append(it).append("; ") }
             if (pulls.isNotEmpty()) append("pulls=[").append(pulls.joinToString(" | ")).append("]; ")
             append("Vollständiger Bericht: ")
         }
