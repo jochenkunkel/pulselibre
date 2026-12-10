@@ -1353,6 +1353,10 @@
     <string name="act_source_phone">GPS del móvil</string>
     <string name="act_hr">Pulso medio %1$d · máx %2$d lpm</string>
     <string name="act_kcal">%1$d kcal</string>
+    <string name="act_band_distance">Distancia (pulsera) %1$.2f km</string>
+    <string name="act_band_moving">Tiempo en movimiento (pulsera) %1$d:%2$02d h</string>
+    <string name="act_band_speed">Velocidad media (pulsera) %1$.1f km/h</string>
+    <string name="act_band_te">Efecto aeróbico (pulsera) %1$.1f</string>
     <string name="act_speed">Velocidad media %1$.1f km/h</string>
     <string name="act_legend">Velocidad (km/h)</string>
     <string name="act_single_colour">Un solo color: muy pocas posiciones precisas para colorear la velocidad.</string>

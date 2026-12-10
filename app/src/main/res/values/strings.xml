@@ -1345,6 +1345,10 @@
     <string name="act_source_phone">phone GPS</string>
     <string name="act_hr">Heart rate avg %1$d · max %2$d bpm</string>
     <string name="act_kcal">%1$d kcal</string>
+    <string name="act_band_distance">Distance (band) %1$.2f km</string>
+    <string name="act_band_moving">Moving time (band) %1$d:%2$02d h</string>
+    <string name="act_band_speed">Avg speed (band) %1$.1f km/h</string>
+    <string name="act_band_te">Aerobic training effect (band) %1$.1f</string>
     <string name="act_speed">Avg speed %1$.1f km/h</string>
     <string name="act_legend">Speed (km/h)</string>
     <string name="act_single_colour">Single colour: too few precise positions for speed colours.</string>

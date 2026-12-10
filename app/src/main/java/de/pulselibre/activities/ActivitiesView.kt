@@ -225,6 +225,14 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         e.band?.let { b ->
             if (b.avgHeartRate != null && b.maxHeartRate != null) line(context.getString(R.string.act_hr, b.avgHeartRate.toInt(), b.maxHeartRate.toInt()))
             b.calories?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_kcal, it.toInt())) }
+            // #875 K6: the band's own session summary; shown as written, never merged with the phone track's values
+            b.distanceMeters?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_distance, it / 1000.0)) }
+            b.timerSeconds?.takeIf { it > 0 }?.let { s ->
+                val m = Math.round(s / 60.0)
+                line(context.getString(R.string.act_band_moving, m / 60, m % 60))
+            }
+            if (summary?.averageSpeedMps == null) b.avgSpeedMps?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_speed, it * 3.6)) }
+            b.trainingEffect?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_te, it)) }
         }
         summary?.averageSpeedMps?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_speed, it * 3.6)) }
         if (item.points.size >= 2) {
@@ -632,12 +640,14 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         fun readBandSessions(db: android.database.sqlite.SQLiteDatabase): List<BandSession> {
             val byStart = LinkedHashMap<Long, MutableMap<String, Double>>()
             db.rawQuery(
-                "SELECT measured_at_ms, metric, value FROM observations WHERE metric IN ('activity_duration','activity_avg_heart_rate','activity_max_heart_rate','activity_calories','activity_sport')",
+                "SELECT measured_at_ms, metric, value FROM observations WHERE metric IN ('activity_duration','activity_avg_heart_rate','activity_max_heart_rate','activity_calories','activity_sport'," +
+                    "'activity_distance','activity_timer_time','activity_avg_speed','activity_training_effect')",
                 null
             ).use { c -> while (c.moveToNext()) byStart.getOrPut(c.getLong(0)) { HashMap() }[c.getString(1)] = c.getDouble(2) }
             return byStart.mapNotNull { (start, v) ->
                 val d = v["activity_duration"] ?: return@mapNotNull null
-                if (d <= 0) null else BandSession(start, d, v["activity_avg_heart_rate"], v["activity_max_heart_rate"], v["activity_calories"], v["activity_sport"]?.toInt())
+                if (d <= 0) null else BandSession(start, d, v["activity_avg_heart_rate"], v["activity_max_heart_rate"], v["activity_calories"], v["activity_sport"]?.toInt(),
+                    v["activity_distance"], v["activity_timer_time"], v["activity_avg_speed"], v["activity_training_effect"])
             }
         }
     }
