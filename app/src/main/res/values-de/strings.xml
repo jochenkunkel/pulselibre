@@ -1618,6 +1618,7 @@
     <string name="aggregation_859_status_interrupted">abgebrochen (seit über 24 Stunden ohne Abschluss)</string>
     <string name="aggregation_859_status_complete">abgeschlossen</string>
     <string name="aggregation_859_status_summary">Letzter Lauf %1$s: %2$s. FIT-Rohwerte entfernt: %3$d; Serien-Tage geprüft: %4$d, übersprungen: %5$d; Fehler: %6$d.</string>
+    <string name="aggregation_875_status_step">Aktueller Schritt: %1$s</string>
     <string name="aggregation_859_status_last_success">Letzter fehlerfreier Lauf: %1$s</string>
     <string name="aggregation_859_status_last_error">Letzter Fehler: %1$s</string>
     <string name="aggregation_859_status_blockers">Bereinigungsgründe: %1$s</string>

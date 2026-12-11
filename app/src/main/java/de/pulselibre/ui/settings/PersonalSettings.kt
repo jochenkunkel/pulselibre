@@ -415,6 +415,9 @@ object PersonalSettings {
                 maintenanceSnapshot.fitDeleted, maintenanceSnapshot.examinedDays,
                 maintenanceSnapshot.skippedDays, maintenanceSnapshot.failures) + buildString {
                 append("\n").append(context.getString(R.string.aggregation_859_status_last_success, lastSuccessful))
+                if (maintenanceSnapshot.status == "running") de.pulselibre.DashboardWorkerWatch.maintenanceNow()?.let {
+                    append("\n").append(context.getString(R.string.aggregation_875_status_step, it))
+                }
                 if (maintenanceSnapshot.lastFailure.isNotBlank()) append("\n")
                     .append(context.getString(R.string.aggregation_859_status_last_error, maintenanceSnapshot.lastFailure))
                 if (maintenanceSnapshot.blockers.isNotBlank()) append("\n")

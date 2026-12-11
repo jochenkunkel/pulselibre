@@ -1630,6 +1630,7 @@
     <string name="aggregation_859_status_interrupted">interrompue (aucune fin depuis plus de 24 heures)</string>
     <string name="aggregation_859_status_complete">terminée</string>
     <string name="aggregation_859_status_summary">Dernière exécution %1$s : %2$s. Lignes FIT brutes supprimées : %3$d ; jours-séries vérifiés : %4$d, ignorés : %5$d ; erreurs : %6$d.</string>
+    <string name="aggregation_875_status_step">Étape en cours : %1$s</string>
     <string name="aggregation_859_status_last_success">Dernière exécution sans erreur : %1$s</string>
     <string name="aggregation_859_status_last_error">Dernière erreur : %1$s</string>
     <string name="aggregation_859_status_blockers">Motifs empêchant la rétention : %1$s</string>
