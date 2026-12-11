@@ -2,6 +2,7 @@ package de.pulselibre.wearable.cirqa.sync
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CirqaSyncFileQueuePolicyTest {
@@ -33,6 +34,26 @@ class CirqaSyncFileQueuePolicyTest {
         assertEquals(CirqaSyncFileQueuePolicy.Decision.Accepted, policy.admit(item(1)))
         policy.reset()
         assertEquals(CirqaSyncFileQueuePolicy.Decision.Accepted, policy.admit(item(1)))
+        assertEquals(1, policy.acceptedFiles)
+    }
+
+    @Test fun plansPageInOrderAndStopsAtFirstBudgetRejection() {
+        val policy = CirqaSyncFileQueuePolicy(maxFileBytes = 10)
+        val actions = policy.admitPage(listOf(item(1), item(1), item(2, 11), item(3)))
+        assertEquals(3, actions.size)
+        assertTrue(actions[0] is CirqaSyncFileQueuePolicy.PageAction.Accepted)
+        assertTrue(actions[1] is CirqaSyncFileQueuePolicy.PageAction.Duplicate)
+        val rejected = actions[2] as CirqaSyncFileQueuePolicy.PageAction.Rejected
+        assertEquals(CirqaSyncFileQueuePolicy.Decision.InvalidSize, rejected.reason)
+        assertEquals(2, rejected.item.uid[0].toInt())
+        assertEquals(1, policy.acceptedFiles)
+    }
+
+    @Test fun leavesVerifiedLocalImportsOutOfTheTransferBudget() {
+        val policy = CirqaSyncFileQueuePolicy()
+        val actions = policy.admitPage(listOf(item(1), item(2))) { it.uid[0].toInt() != 1 }
+        assertTrue(actions[0] is CirqaSyncFileQueuePolicy.PageAction.VerifiedLocalImport)
+        assertTrue(actions[1] is CirqaSyncFileQueuePolicy.PageAction.Accepted)
         assertEquals(1, policy.acceptedFiles)
     }
 }

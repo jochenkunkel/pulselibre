@@ -1613,43 +1613,35 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncGdxmlStrings.putAll(page.gdxmlStrings)
         var queuedNow = 0
         var bytesNow = 0L
-        for (item in page.items) {
-            // Repeated UIDs are not immutable content revisions, even within a run.
-            // Transfer/page/session budgets bound repetition; dedupe received bytes only.
-            if (!shouldPullTargetedItem(item)) {
+        val admissionPlan = syncFileQueuePolicy.admitPage(page.items, ::shouldPullTargetedItem)
+        for (action in admissionPlan) when (action) {
+            is CirqaSyncFileQueuePolicy.PageAction.VerifiedLocalImport -> {
                 syncSkippedFiles++
-                syncPullDiag = (syncPullDiag + "|manifest-skip:verified-local-import")
-                    .take(1000)
-                // #171: an earlier verified import (SHA-256 recorded, local copy checked) is marked as well – otherwise
-                // files stored before this feature would stay in the band's list forever
-                markTransferred(g, item, verifiedLocalImport = true)
-                continue
+                syncPullDiag = (syncPullDiag + "|manifest-skip:verified-local-import").take(1000)
+                // #171: mark an earlier verified import, or the file stays in the band's list forever.
+                markTransferred(g, action.item, verifiedLocalImport = true)
             }
-            // Admission, exact-reference deduplication and byte/count accounting are protocol policy.
-            // A band-pushed item already admitted in this run is not queued again from the list.
-            when (syncFileQueuePolicy.admit(item)) {
-                CirqaSyncFileQueuePolicy.Decision.Duplicate -> continue
-                CirqaSyncFileQueuePolicy.Decision.Accepted -> Unit
-                CirqaSyncFileQueuePolicy.Decision.InvalidSize,
-                CirqaSyncFileQueuePolicy.Decision.FileCountBudget,
-                CirqaSyncFileQueuePolicy.Decision.AggregateByteBudget -> {
-                    syncSkippedFiles++
-                    syncIncompleteReason = when {
-                        item.dataSize !in 1..CirqaVerifiedRawFileStore.MAX_FILE_BYTES -> "file-size-out-of-range"
-                        syncFileQueuePolicy.acceptedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES -> "file-count-budget"
-                        else -> "aggregate-byte-budget"
-                    }
-                    finish("Downloadbudget/Dateigrößenlimit verhindert vollständige Item-List; " +
-                        "keine Vollständigkeit behauptet.", g)
-                    return
+            is CirqaSyncFileQueuePolicy.PageAction.Duplicate -> Unit
+            is CirqaSyncFileQueuePolicy.PageAction.Accepted -> {
+                val localId = syncPipelineLedger.select()
+                syncSelectedFiles++
+                syncPendingItems.addLast(SyncQueueItem(action.item, localId))
+                syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.QUEUED)
+                queuedNow++
+                bytesNow += action.item.dataSize
+            }
+            is CirqaSyncFileQueuePolicy.PageAction.Rejected -> {
+                syncSkippedFiles++
+                syncIncompleteReason = when (action.reason) {
+                    CirqaSyncFileQueuePolicy.Decision.InvalidSize -> "file-size-out-of-range"
+                    CirqaSyncFileQueuePolicy.Decision.FileCountBudget -> "file-count-budget"
+                    CirqaSyncFileQueuePolicy.Decision.AggregateByteBudget -> "aggregate-byte-budget"
+                    else -> error("A rejected queue admission must carry a rejection reason")
                 }
+                finish("Downloadbudget/Dateigrößenlimit verhindert vollständige Item-List; " +
+                    "keine Vollständigkeit behauptet.", g)
+                return
             }
-            val localId = syncPipelineLedger.select()
-            syncSelectedFiles++
-            syncPendingItems.addLast(SyncQueueItem(item, localId))
-            syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.QUEUED)
-            queuedNow++
-            bytesNow += item.dataSize
         }
         val pageSummary =
             "page=$syncListPageCount,status=${page.status ?: "unknown"},items=${page.items.size};" +

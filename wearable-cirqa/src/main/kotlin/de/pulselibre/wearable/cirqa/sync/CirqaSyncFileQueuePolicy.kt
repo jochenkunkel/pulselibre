@@ -8,6 +8,16 @@ class CirqaSyncFileQueuePolicy(
     private val limits: CirqaSyntheticDownloadLimits = CirqaSyntheticDownloadLimits(),
     private val maxFileBytes: Long = CirqaSyntheticDownloadLimits.MAX_FILE_BYTES
 ) {
+    sealed class PageAction {
+        data class Accepted(val item: CirqaFileAccessItemListParser.Item) : PageAction()
+        data class VerifiedLocalImport(val item: CirqaFileAccessItemListParser.Item) : PageAction()
+        data class Duplicate(val item: CirqaFileAccessItemListParser.Item) : PageAction()
+        data class Rejected(
+            val item: CirqaFileAccessItemListParser.Item,
+            val reason: Decision,
+        ) : PageAction()
+    }
+
     sealed class Decision {
         object Accepted : Decision()
         object Duplicate : Decision()
@@ -33,6 +43,35 @@ class CirqaSyncFileQueuePolicy(
         check(limits.acceptFile(item.dataSize, elapsedMillis, maxFileBytes))
         seenReferences += key
         return Decision.Accepted
+    }
+
+    /**
+     * Plans pulls for one parsed item-list page in wire order. The caller supplies its local
+     * verified-import check; protocol admission, deduplication and budgets stay here.
+     * Planning stops at the first rejected item so later entries cannot be mistaken as queued.
+     */
+    fun admitPage(
+        items: List<CirqaFileAccessItemListParser.Item>,
+        shouldPull: (CirqaFileAccessItemListParser.Item) -> Boolean = { true },
+    ): List<PageAction> {
+        val actions = ArrayList<PageAction>()
+        for (item in items) {
+            if (!shouldPull(item)) {
+                actions += PageAction.VerifiedLocalImport(item)
+                continue
+            }
+            when (val decision = admit(item)) {
+                Decision.Accepted -> actions += PageAction.Accepted(item)
+                Decision.Duplicate -> actions += PageAction.Duplicate(item)
+                Decision.InvalidSize,
+                Decision.FileCountBudget,
+                Decision.AggregateByteBudget -> {
+                    actions += PageAction.Rejected(item, decision)
+                    break
+                }
+            }
+        }
+        return actions
     }
 
     fun reset() {
