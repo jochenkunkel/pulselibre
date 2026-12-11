@@ -36,7 +36,7 @@ class CirqaLegacy5002ResponseObserver {
 
     private fun inspect(frame: ByteArray): Result {
         val header = GarminGfdiMessageHeader.inspect(frame) ?: return Result.MALFORMED
-        if (header.type != 5000 || header.responseTo != CirqaLegacy5002RequestCandidate.MESSAGE_TYPE ||
+        if (header.type != 5000 || header.responseTo != MESSAGE_TYPE ||
             header.responseStatus == null) return Result.UNEXPECTED
         gfdiStatus = header.responseStatus
         if (header.responseStatus != 0) return Result.STATUS_ERROR
@@ -48,5 +48,8 @@ class CirqaLegacy5002ResponseObserver {
             parsed.unsignedValue != null) Result.SUCCESS else Result.STATUS_ERROR
     }
 
-    companion object { private const val MAX_ENCODED_BYTES = 32768 }
+    companion object {
+        private const val MESSAGE_TYPE = 5002
+        private const val MAX_ENCODED_BYTES = 32768
+    }
 }
