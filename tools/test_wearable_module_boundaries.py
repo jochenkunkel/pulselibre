@@ -115,6 +115,12 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("MAX_CONSECUTIVE", policy)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaPullRejectionPolicy.kt").exists())
 
+    def test_history_sync_deadline_state_is_owned_by_cirqa_protocol_module(self):
+        session = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSyncSessionDeadline.kt").read_text()
+        self.assertIn("class CirqaSyncSessionDeadline", session)
+        self.assertIn("fun check(signature: String, nowMs: Long)", session)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncSessionDeadline.kt").exists())
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
