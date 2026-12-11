@@ -8,6 +8,8 @@ class CirqaSyncFileQueuePolicy(
     private val limits: CirqaSyntheticDownloadLimits = CirqaSyntheticDownloadLimits(),
     private val maxFileBytes: Long = CirqaSyntheticDownloadLimits.MAX_FILE_BYTES
 ) {
+    data class QueuedFile(val item: CirqaFileAccessItemListParser.Item, val localId: Long)
+
     sealed class PageAction {
         data class Accepted(val item: CirqaFileAccessItemListParser.Item) : PageAction()
         data class VerifiedLocalImport(val item: CirqaFileAccessItemListParser.Item) : PageAction()
@@ -27,9 +29,22 @@ class CirqaSyncFileQueuePolicy(
     }
 
     private val seenReferences = HashSet<String>()
+    private val pending = java.util.ArrayDeque<QueuedFile>()
 
     val acceptedFiles: Int get() = limits.acceptedFiles
     val acceptedBytes: Long get() = limits.acceptedBytes
+    val pendingCount: Int get() = pending.size
+    val hasPending: Boolean get() = pending.isNotEmpty()
+
+    /** Adds a file after admission and local pipeline selection have both succeeded. */
+    fun enqueueAccepted(item: CirqaFileAccessItemListParser.Item, localId: Long) {
+        require(localId > 0)
+        pending.addLast(QueuedFile(item, localId))
+    }
+
+    fun pollNext(): QueuedFile? = pending.pollFirst()
+
+    fun clearPending() = pending.clear()
 
     /** Duplicate exact references are ignored; changed metadata remains a distinct candidate. */
     fun admit(item: CirqaFileAccessItemListParser.Item, elapsedMillis: Long = 0): Decision {
@@ -76,6 +91,7 @@ class CirqaSyncFileQueuePolicy(
 
     fun reset() {
         seenReferences.clear()
+        pending.clear()
         limits.reset()
     }
 }

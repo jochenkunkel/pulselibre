@@ -94,11 +94,6 @@ private fun CirqaSyncFileCompletion.Stage.captureOutcome(): BleCapture.ImportOut
 private const val MLR_SERVICE_ID = 8216 // 0x2018, Connect MLRTransportPipe.ML_SERVICE_IDS
 
 class CirqaMlHandshakeProbe(private val context: Context, private val adapter: BluetoothAdapter) : RecorderLink {
-    private data class SyncQueueItem(
-        val item: CirqaFileAccessItemListParser.Item,
-        val localId: Long
-    )
-
     private data class DeferredAckWrite(val bytes: ByteArray, val syncTag: CirqaSyncWriteTag?)
     /**
      * All GATT callbacks, timeouts and the termination in [finish] run on this ONE background thread (audit #6 A6-35).
@@ -200,7 +195,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var syncPullSent = false
     private var syncItemSummary = ""
     private var syncPullDiag = ""
-    private val syncPendingItems = java.util.ArrayDeque<SyncQueueItem>()
     private var syncCurrentItem: CirqaFileAccessItemListParser.Item? = null
     private var syncCurrentLocalItemId: Long? = null
     private val syncRequestIds = CirqaSyncRequestIdSequence(3)
@@ -354,7 +348,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 realtimeRegistrationComplete = pendingService < 0,
                 writePending = mlWritePending,
                 queuedWrites = deferredAckWrites.size,
-                fileTransferActive = syncCurrentItem != null || syncPendingItems.isNotEmpty() || mlrTransferActive ||
+                fileTransferActive = syncCurrentItem != null || syncFileQueuePolicy.hasPending || mlrTransferActive ||
                     historicalSyncV1 != null || legacyHistoryDownloadMode || fileAccessListMode || syncRequestMode
             ) && !lowPowerPriorityRequested
         ) {
@@ -1227,7 +1221,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             finish("GFDI-Handle fehlt vor dem nächsten Pull.", g)
             return
         }
-        val queued = syncPendingItems.pollFirst()
+        val queued = syncFileQueuePolicy.pollNext()
         if (queued == null) {
             requestNextSyncItemListPage(g)
             return
@@ -1365,7 +1359,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         mlrHandle = null
         mlrRegisterSent = false
         syncMlrRegistrationPending = false
-        if (syncPendingItems.isEmpty()) requestNextSyncItemListPage(g) else sendNextSyncFile(g)
+        if (!syncFileQueuePolicy.hasPending) requestNextSyncItemListPage(g) else sendNextSyncFile(g)
     }
 
     /** #171: set PulseLibre's flag on [item] – only when its verified local import is recorded. */
@@ -1627,7 +1621,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             is CirqaSyncFileQueuePolicy.PageAction.Accepted -> {
                 val localId = syncPipelineLedger.select()
                 syncSelectedFiles++
-                syncPendingItems.addLast(SyncQueueItem(action.item, localId))
+                syncFileQueuePolicy.enqueueAccepted(action.item, localId)
                 syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.QUEUED)
                 queuedNow++
                 bytesNow += action.item.dataSize
@@ -1653,7 +1647,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncItemSummary = (if (syncItemSummary.isEmpty()) "" else "$syncItemSummary|") +
             pageSummary
         syncItemSummary = syncItemSummary.take(1800)
-        if (syncPendingItems.isEmpty()) requestNextSyncItemListPage(g) else sendNextSyncFile(g)
+        if (!syncFileQueuePolicy.hasPending) requestNextSyncItemListPage(g) else sendNextSyncFile(g)
     }
 
     /**
@@ -1703,11 +1697,11 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             }
             CirqaSyncFileQueuePolicy.Decision.Accepted -> Unit
         }
-        val idle = syncPendingItems.isEmpty() && syncCurrentItem == null
+        val idle = !syncFileQueuePolicy.hasPending && syncCurrentItem == null
         val localId = syncPipelineLedger.select()
         syncSelectedFiles++
         syncPushedFiles++
-        syncPendingItems.addLast(SyncQueueItem(item, localId))
+        syncFileQueuePolicy.enqueueAccepted(item, localId)
         syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.QUEUED)
         syncItemSummary = (syncItemSummary + "|push;" +
             CirqaFileAccessItemListParser.redactedSummary(listOf(item), syncGdxmlStrings)).take(1800)
@@ -2550,7 +2544,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncPullSent = false
         syncItemSummary = ""
         syncPullDiag = ""
-        syncPendingItems.clear()
         syncCurrentItem = null
         syncCurrentLocalItemId = null
         syncCurrentPullRequestId = null
@@ -3986,7 +3979,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             val continuationState = syncContinuationRequest.terminalLabel()
             val continuationNormallyResolved = syncContinuationRequest.isNormallyResolved()
             val runDrained = syncAccepted && syncIncompleteReason == null &&
-                syncFailedFiles == 0 && syncPendingItems.isEmpty() && syncCurrentItem == null &&
+                syncFailedFiles == 0 && !syncFileQueuePolicy.hasPending && syncCurrentItem == null &&
                 syncPageSessionId == null && syncPageNextTransactionId == null &&
                 continuationNormallyResolved
             val incompleteReason = syncIncompleteReason ?: when {
@@ -4000,7 +3993,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             val fileSummary =
                 "successful=$syncCompletedFiles,notSuccessful=$syncFailedFiles," +
                     "released=[sent=$syncFlagsSent,ok=$syncFlagsOk,failed=$syncFlagsFailed]," +
-                    "stages=[${syncFileStageCounts.redactedSummary()}],queued=${syncPendingItems.size}," +
+                    "stages=[${syncFileStageCounts.redactedSummary()}],queued=${syncFileQueuePolicy.pendingCount}," +
                     "transactionFollowups=${syncListingWorkflow.transactionFollowups}," +
                     "transactionFollowupResponseItems=${syncTransactionFollowupResponseItems ?: "none"}," +
                     "transactionFollowupResponseItemCounts=${syncTransactionFollowupResponseItemCounts.joinToString(
@@ -4026,7 +4019,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 pullRequestsQueued = syncPullRequestsQueued,
                 completedItems = syncCompletedFiles,
                 failedItems = syncFailedFiles,
-                pendingQueueItems = syncPendingItems.size,
+                pendingQueueItems = syncFileQueuePolicy.pendingCount,
                 currentItemPresent = syncCurrentItem != null,
                 currentExpectedBytes = syncExpectedSize,
                 currentReceivedBytes = mlrData.size(),
@@ -4153,7 +4146,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncPullSent = false
             syncItemSummary = ""
             syncPullDiag = ""
-            syncPendingItems.clear()
             syncCurrentItem = null
             syncRequestIds.reset(3)
             syncBootstrapWorkflow.reset()

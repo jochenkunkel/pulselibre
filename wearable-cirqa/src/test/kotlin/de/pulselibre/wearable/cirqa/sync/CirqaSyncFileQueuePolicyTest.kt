@@ -56,4 +56,16 @@ class CirqaSyncFileQueuePolicyTest {
         assertTrue(actions[1] is CirqaSyncFileQueuePolicy.PageAction.Accepted)
         assertEquals(1, policy.acceptedFiles)
     }
+
+    @Test fun ownsFifoOrderAndClearsPendingItemsOnReset() {
+        val policy = CirqaSyncFileQueuePolicy()
+        policy.enqueueAccepted(item(1), 11)
+        policy.enqueueAccepted(item(2), 12)
+        assertEquals(2, policy.pendingCount)
+        assertEquals(11L, policy.pollNext()?.localId)
+        assertEquals(1, policy.pendingCount)
+        policy.reset()
+        assertEquals(0, policy.pendingCount)
+        assertTrue(!policy.hasPending)
+    }
 }
