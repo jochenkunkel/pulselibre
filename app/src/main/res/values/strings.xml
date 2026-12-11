@@ -1613,6 +1613,7 @@
     <string name="aggregation_859_status_interrupted">interrupted (no completion for over 24 hours)</string>
     <string name="aggregation_859_status_complete">completed</string>
     <string name="aggregation_859_status_summary">Last run %1$s: %2$s. FIT raw rows deleted: %3$d; series-days checked: %4$d, skipped: %5$d; errors: %6$d.</string>
+    <string name="aggregation_875_status_step">Current step: %1$s</string>
     <string name="aggregation_859_status_last_success">Last error-free run: %1$s</string>
     <string name="aggregation_859_status_last_error">Last error: %1$s</string>
     <string name="aggregation_859_status_blockers">Retention blockers: %1$s</string>

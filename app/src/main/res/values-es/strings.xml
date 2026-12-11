@@ -1624,6 +1624,7 @@
     <string name="aggregation_859_status_interrupted">interrumpido (sin finalizar desde hace más de 24 horas)</string>
     <string name="aggregation_859_status_complete">completado</string>
     <string name="aggregation_859_status_summary">Última ejecución %1$s: %2$s. Filas FIT originales eliminadas: %3$d; días-serie comprobados: %4$d, omitidos: %5$d; errores: %6$d.</string>
+    <string name="aggregation_875_status_step">Paso actual: %1$s</string>
     <string name="aggregation_859_status_last_success">Última ejecución sin errores: %1$s</string>
     <string name="aggregation_859_status_last_error">Último error: %1$s</string>
     <string name="aggregation_859_status_blockers">Motivos que impidieron la retención: %1$s</string>

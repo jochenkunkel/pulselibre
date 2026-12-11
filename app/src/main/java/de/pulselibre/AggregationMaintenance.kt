@@ -330,6 +330,7 @@ object AggregationMaintenance {
         val app = context.applicationContext
         DashboardWorkerWatch.runMaintenanceOnce("after-sync") {
             AggregationMaintenanceDiagnostics.start(app)
+            DashboardWorkerWatch.maintenanceStage = "post-sync-aggregation"
             try {
                 CirqaDatabase(app).use { database ->
                     val zone = ZoneId.systemDefault()

@@ -186,12 +186,15 @@ class MainActivity : AppCompatActivity() {
                     // #875 (S10 10.12.2026 12:07): a concurrent writer made this step fail with
                     // SQLiteDatabaseLockedException and the whole maintenance (incl. the generation-11 re-decode)
                     // stopped for the rest of the process. Both steps are idempotent, so wait patiently.
+                    DashboardWorkerWatch.maintenanceStage = "FIT-import/archive"
                     CirqaSqliteBusyRetry.runPatiently { database.archiveExistingDownloads() }
+                    DashboardWorkerWatch.maintenanceStage = "FIT-import/recover"
                     CirqaSqliteBusyRetry.runPatiently {
                         database.recoverArchivedFitSources(fitRoot) {
                             Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
                     }
+                    DashboardWorkerWatch.maintenanceStage = "FIT-import/backfill"
                     CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase, storeFields = storeFields,
                         currentSources = database.fitSourcesWithGeneration(FitHistoricalObservations.DECODER_VERSION,
                             FitHistoricalObservations.PROFILE_VERSION)).run {
@@ -201,12 +204,14 @@ class MainActivity : AppCompatActivity() {
                     // recorder is not writing (VACUUM blocks writers) and something was removed.
                     // #144: legacy store only after a verified copy; the renamed file stays 30 days
                     if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
+                    DashboardWorkerWatch.maintenanceStage = "legacy-store"
                     try { database.retireLegacyStoreIfVerified() } catch (_: Exception) {}
                     LegacyStoreRetirement.purgeExpired(applicationContext, System.currentTimeMillis())
                     if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     // #859: also advance historical backfill on app entry when
                     // no new FIT import is available. The maintenance worker
                     // holds a restore-quiescence lease; each day commits separately.
+                    DashboardWorkerWatch.maintenanceStage = "fine-rollups"
                     try {
                         val zone = java.time.ZoneId.systemDefault()
                         FineObservationRollups.refreshRecent(database.writableDatabase, zone, System.currentTimeMillis(),
@@ -220,6 +225,7 @@ class MainActivity : AppCompatActivity() {
                     if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     // #810/#859: update coarse rollups before the narrowly
                     // proven FIT resting-pulse retention pass.
+                    DashboardWorkerWatch.maintenanceStage = "FIT-retention"
                     try {
                         val retentionZone = java.time.ZoneId.systemDefault()
                         val retentionNow = System.currentTimeMillis()
@@ -246,6 +252,7 @@ class MainActivity : AppCompatActivity() {
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "FIT-retention", e) }
                     if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
+                    DashboardWorkerWatch.maintenanceStage = "Live-rollups"
                     try {
                         UnifiedMeasurements(database.writableDatabase).refresh()
                         val zone = java.time.ZoneId.systemDefault()
@@ -275,11 +282,12 @@ class MainActivity : AppCompatActivity() {
                         if (liveReport.deletedEvents > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "Live-rollups", e) }
                     // #810 (owner 30.11.): connection diagnostics only for the configured time (default 7 days)
+                    DashboardWorkerWatch.maintenanceStage = "connection-diagnostics"
                     try {
                         DiagnosticEventRetention.apply(database.writableDatabase, DiagnosticEventRetention.days(applicationContext), System.currentTimeMillis())
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "connection-diagnostics", e) }
                     if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
-                    stage = "FIT-generations"
+                    stage = "FIT-generations"; DashboardWorkerWatch.maintenanceStage = stage
                     val removed = database.pruneSupersededFitGenerations() +
                         (if (FitStorageSettings.applyAutomatic(applicationContext, database)) 1 else 0) // owner 29.11.: FIT storage choice
                     if (removed > 0) {
@@ -294,7 +302,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
-                    stage = "FIT-inventory"
+                    stage = "FIT-inventory"; DashboardWorkerWatch.maintenanceStage = stage
                     // #875: rotate the bounded re-verification window across app entries (device-local cursor).
                     val inventoryCursor = getSharedPreferences("fit_inventory_scan", MODE_PRIVATE)
                     val (inventoryScan, _) = CirqaUnknownFitInventory.scanAndPersist(
