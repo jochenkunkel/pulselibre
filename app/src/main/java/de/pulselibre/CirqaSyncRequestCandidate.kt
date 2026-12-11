@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
+
 /**
  * OFFLINE candidate — not sent automatically, requires explicit approval.
  *
@@ -28,13 +30,7 @@ object CirqaSyncRequestCandidate {
             smart.size.toByte(), (smart.size ushr 8).toByte(), (smart.size ushr 16).toByte(), (smart.size ushr 24).toByte(),
             smart.size.toByte(), (smart.size ushr 8).toByte(), (smart.size ushr 16).toByte(), (smart.size ushr 24).toByte()
         ) + smart
-        val size = body.size + 6
-        val prefix = byteArrayOf(
-            size.toByte(), (size ushr 8).toByte(),
-            MESSAGE_TYPE.toByte(), (MESSAGE_TYPE ushr 8).toByte()
-        ) + body
-        val crc = GarminFrameValidator.crc16Arc(prefix)
-        return prefix + byteArrayOf(crc.toByte(), (crc ushr 8).toByte())
+        return GarminGfdiFrameEncoder.encode(MESSAGE_TYPE, body)
     }
 
     fun mlValue(handle: Int, requestId: Int): ByteArray {

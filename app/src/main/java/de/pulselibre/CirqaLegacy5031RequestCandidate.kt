@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
+
 /** Offline-only request candidate with an empty 5031 body. */
 object CirqaLegacy5031RequestCandidate {
     const val MESSAGE_TYPE = 5031
@@ -7,9 +9,7 @@ object CirqaLegacy5031RequestCandidate {
     fun body(): ByteArray = byteArrayOf()
 
     fun gfdiFrame(): ByteArray {
-        val prefix = byteArrayOf(6, 0, MESSAGE_TYPE.toByte(), (MESSAGE_TYPE ushr 8).toByte())
-        val crc = GarminFrameValidator.crc16Arc(prefix)
-        return prefix + byteArrayOf(crc.toByte(), (crc ushr 8).toByte())
+        return GarminGfdiFrameEncoder.encode(MESSAGE_TYPE, body())
     }
 
     fun mlGattValueCandidate(dynamicHandle: Int): ByteArray {

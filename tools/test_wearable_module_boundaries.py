@@ -264,6 +264,31 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun accept(bytes: ByteArray)", module_framer)
         self.assertNotIn("private fun decodeCobs", app_framer)
 
+    def test_standard_gfdi_frame_encoding_is_owned_by_protocol_module(self):
+        module_encoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminGfdiFrameEncoder.kt").read_text()
+        app_frame_builders = (
+            "CirqaSmart13Acknowledgement.kt",
+            "CirqaSyncRequestCandidate.kt",
+            "CirqaLegacy5002RequestCandidate.kt",
+            "CirqaLegacy5030RequestCandidate.kt",
+            "Cirqa5050OfflineResponse.kt",
+            "CirqaLegacy5007RequestCandidate.kt",
+            "CirqaFileAccessPullRequest.kt",
+            "CirqaOfflineGfdiStatusCandidate.kt",
+            "CirqaLegacy5043AckCandidate.kt",
+            "GarminDeviceInformationAckCandidate.kt",
+            "CirqaFileAccessListRequest.kt",
+            "CirqaLegacy5004AckCandidate.kt",
+            "CirqaLegacy5031RequestCandidate.kt",
+            "CirqaHistoricalSyncV1Wire.kt",
+        )
+        self.assertIn("GarminCrc16Arc.compute(prefix)", module_encoder)
+        for filename in app_frame_builders:
+            source = (REPO_ROOT / "app/src/main/java/de/pulselibre" / filename).read_text()
+            self.assertIn("GarminGfdiFrameEncoder.encode", source, filename)
+            self.assertNotIn("crc16Arc(prefix)", source, filename)
+            self.assertNotIn("body.size + 6", source, filename)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
