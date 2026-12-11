@@ -41,6 +41,7 @@ import de.pulselibre.wearable.cirqa.sync.CirqaSyncFileQueuePolicy
 import de.pulselibre.wearable.cirqa.sync.CirqaSyncRequestIdSequence
 import de.pulselibre.wearable.cirqa.sync.CirqaSyncBootstrapWorkflow
 import de.pulselibre.wearable.cirqa.sync.CirqaSyncListingWorkflow
+import de.pulselibre.wearable.cirqa.sync.CirqaMlrTransferWorkflow
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5007ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5031ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5004ResponseObserver
@@ -266,15 +267,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var syncPushedFiles = 0
     private var syncIncompleteReason: String? = null
     private val syncGdxmlStrings = linkedMapOf<Long, String>()
-    private var mlrHandle: Int? = null
-    private var mlrRegisterSent = false
+    private val mlrTransferWorkflow = CirqaMlrTransferWorkflow()
     private var mlrDiag = ""
     private var mlrChunks = 0
     private var mlrBytes = 0
-    private var mlrConfigureResponseSeen = false
-    private var mlrTransferActive = false
-    private var syncMlrRegistrationPending = false
-    private var syncTransferHandle = 0L
     private var syncExpectedSize = 0L
     private val mlrData = java.io.ByteArrayOutputStream()
     private var mlrFileAssembler: CirqaMlrFileTransferAssembler? = null
@@ -348,7 +344,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 realtimeRegistrationComplete = pendingService < 0,
                 writePending = mlWritePending,
                 queuedWrites = deferredAckWrites.size,
-                fileTransferActive = syncCurrentItem != null || syncFileQueuePolicy.hasPending || mlrTransferActive ||
+                fileTransferActive = syncCurrentItem != null || syncFileQueuePolicy.hasPending ||
+                    mlrTransferWorkflow.phase == CirqaMlrTransferWorkflow.Phase.TRANSFERRING ||
                     historicalSyncV1 != null || legacyHistoryDownloadMode || fileAccessListMode || syncRequestMode
             ) && !lowPowerPriorityRequested
         ) {
@@ -611,14 +608,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncPullSent = false
             syncItemSummary = ""
             syncPullDiag = ""
-            mlrHandle = null
-            mlrRegisterSent = false
+            mlrTransferWorkflow.reset()
             mlrDiag = ""
             mlrChunks = 0
             mlrBytes = 0
-            mlrConfigureResponseSeen = false
-            mlrTransferActive = false
-            syncTransferHandle = 0L
             syncExpectedSize = 0L
             mlrData.reset()
             mlrFileAssembler?.close()
@@ -663,14 +656,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncPullSent = false
             syncItemSummary = ""
             syncPullDiag = ""
-            mlrHandle = null
-            mlrRegisterSent = false
+            mlrTransferWorkflow.reset()
             mlrDiag = ""
             mlrChunks = 0
             mlrBytes = 0
-            mlrConfigureResponseSeen = false
-            mlrTransferActive = false
-            syncTransferHandle = 0L
             syncExpectedSize = 0L
             mlrData.reset()
             mlrFileAssembler?.close()
@@ -1187,31 +1176,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         serial.postDelayed({ if (active) drainDeferredAcks(g) }, 80L)
     }
 
-    private fun configureMlrTransfer(g: CirqaMlGattClient, handle: Int) {
-        if (handle !in 1..127) {
-            finish("Ungültiger MLR-Routing-Handle; Transfer gestoppt.", g)
-            return
-        }
-        val registered = mlrHandle
-        if (registered != null && registered != handle) {
-            finish("MLR-Handle-Wechsel während des Transfers; gestoppt.", g)
-            return
-        }
-        if (syncTransferHandle !in 1..0xffff_ffffL) {
-            finish("Ungültiger MLR-Transfer-Handle; Transfer gestoppt.", g)
-            return
-        }
-        mlrConfigureResponseSeen = false
-        mlrTransferActive = false
-        val transfer = syncTransferHandle
-        // MLR configure frame:
-        // [routing=handle, response-kind=0, general-status=0, transferHandle=u32LE].
-        queueAck(g, byteArrayOf(
-            handle.toByte(), 0, 0,
-            transfer.toByte(), (transfer ushr 8).toByte(),
-            (transfer ushr 16).toByte(), (transfer ushr 24).toByte()
-        ))
-        serial.post { mark("MLR-Pipe konfiguriert: handle=$transfer") }
+    private fun configureMlrTransfer(g: CirqaMlGattClient, request: CirqaMlrTransferWorkflow.Decision.Configure) {
+        queueAck(g, request.value)
+        serial.post { mark("MLR-Pipe konfiguriert: handle=${request.transferHandle}") }
     }
 
     private fun sendNextSyncFile(g: CirqaMlGattClient) {
@@ -1246,8 +1213,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         mlrData.reset()
         mlrFileAssembler?.close()
         mlrFileAssembler = CirqaMlrFileTransferAssembler(item.dataSize.toInt())
-        mlrConfigureResponseSeen = false
-        mlrTransferActive = false
         syncCurrentPullRequestId = requestId
         syncPullRequestItems[requestId] = queued.localId
         syncPullRequestsQueued++
@@ -1356,11 +1321,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         mlrData.reset()
         mlrFileAssembler?.close()
         mlrFileAssembler = null
-        mlrTransferActive = false
-        mlrConfigureResponseSeen = false
-        mlrHandle = null
-        mlrRegisterSent = false
-        syncMlrRegistrationPending = false
+        mlrTransferWorkflow.completeTransfer()
         if (!syncFileQueuePolicy.hasPending) requestNextSyncItemListPage(g) else sendNextSyncFile(g)
     }
 
@@ -1833,14 +1794,25 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         if (historyDiagnosticMode) {
             historyTransport.observe(bytes)
             val registration = GarminMlOffline.inspectRegisterResponse(bytes)
-            if (registration?.accepted == true && registration.serviceId == MLR_SERVICE_ID) {
-                mlrHandle = registration.handle
-                syncMlrRegistrationPending = false
-                mlrDiag = "mlrService=$MLR_SERVICE_ID,handle=${registration.handle}"
-                configureMlrTransfer(g, registration.handle)
-            } else if (registration?.serviceId == MLR_SERVICE_ID && syncRequestMode) {
-                finish("MLR-Service-Registrierung abgelehnt; weitere Transfers gestoppt.", g)
-                return
+            if (registration != null && registration.serviceId == MLR_SERVICE_ID) {
+                if (!syncRequestMode) {
+                    finish("Unerwartete MLR-Service-Registrierung; Transfer gestoppt.", g)
+                    return
+                }
+                when (val decision = mlrTransferWorkflow.observeRegistration(
+                    accepted = registration.accepted,
+                    routingHandle = registration.handle,
+                )) {
+                    is CirqaMlrTransferWorkflow.Decision.Configure -> {
+                        mlrDiag = "mlrService=$MLR_SERVICE_ID,handle=${decision.routingHandle}"
+                        configureMlrTransfer(g, decision)
+                    }
+                    is CirqaMlrTransferWorkflow.Decision.Failed -> {
+                        finish("MLR-Service-Registrierung abgelehnt; weitere Transfers gestoppt.", g)
+                        return
+                    }
+                    else -> Unit
+                }
             } else if (registration?.serviceId == GarminMlHandshake.GFDI_SERVICE && registration.accepted) {
                 historyHandle = registration.handle
                 // The dynamic handle only exists after the ML register response;
@@ -1852,23 +1824,27 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 // before comparing with the registered service handle; a raw byte
                 // comparison silently drops flagged MLR transfers.
                 val mlrDataHandle = GarminMlOffline.inspectDataHandle(bytes)
-                if (mlrDataHandle != null && mlrDataHandle == mlrHandle && syncRequestMode) {
-                    // The first MLR callback is a configure response
-                    // as [response-kind, general-status, configure-status], not
-                    // as file data. Never append this control response to the file.
+                if (mlrDataHandle != null &&
+                    mlrDataHandle == mlrTransferWorkflow.routingHandle && syncRequestMode
+                ) {
                     val payload = payloadAfterHandle(bytes)
-                    if (!mlrConfigureResponseSeen) {
-                        if (!CirqaMlrConfigureResponse.isSuccessful(payload)) {
-                            mlrDiag += ";configureResponse=invalid"
-                            finish("MLR-Konfigurationsantwort ungültig; Transfer gestoppt.", g)
-                            return
+                    if (mlrTransferWorkflow.phase == CirqaMlrTransferWorkflow.Phase.CONFIGURING) {
+                        when (mlrTransferWorkflow.observeConfigureResponse(
+                            CirqaMlrConfigureResponse.isSuccessful(payload)
+                        )) {
+                            is CirqaMlrTransferWorkflow.Decision.Failed -> {
+                                mlrDiag += ";configureResponse=invalid"
+                                finish("MLR-Konfigurationsantwort ungültig; Transfer gestoppt.", g)
+                                return
+                            }
+                            CirqaMlrTransferWorkflow.Decision.Configured -> {
+                                mlrDiag += ";configureResponse=success"
+                                return
+                            }
+                            else -> return
                         }
-                        mlrConfigureResponseSeen = true
-                        mlrTransferActive = true
-                        mlrDiag += ";configureResponse=success"
-                        return
                     }
-                    if (!mlrTransferActive || syncCurrentItem == null) return
+                    if (!mlrTransferWorkflow.routesTransferData(mlrDataHandle) || syncCurrentItem == null) return
                     // The observed file channel can carry a 2-byte per-ATT
                     // transport prefix followed by a zlib stream. The assembler
                     // strips it only after validating zlib; raw bytes stay intact.
@@ -2593,9 +2569,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         devicePushReassembler.reset()
         syncIncompleteReason = null
         syncGdxmlStrings.clear()
-        mlrHandle = null
-        mlrRegisterSent = false
-        syncMlrRegistrationPending = false
+        mlrTransferWorkflow.reset()
         syncFrameCounts.clear()
         fileAccessListMode = true
         fileAccessRequestClaimed = false
@@ -2919,7 +2893,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                             "errorSource=${pull.errorSource ?: "none"}," +
                             "dataErrorSource=${pull.dataSpecificErrorSource ?: "none"}," +
                             "dataErrorCode=${pull.dataSpecificErrorCode ?: "none"}]").take(1000)
-                        syncTransferHandle = pull.transferHandle
                         val pullRejected = pull.resultCode != 0L || pull.transport != 0L ||
                             pull.transferHandle !in 1..0xffff_ffffL
                         if (!pullRejected) syncConsecutivePullRejections = 0
@@ -2948,23 +2921,18 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                                 serial.post { mark("Pull abgelehnt (result=${pull.resultCode}); nächste Datei") }
                                 sendNextSyncFile(g)
                             }
-                        } else if (syncMlrRegistrationPending || mlrConfigureResponseSeen) {
-                            // Duplicate pull responses must not allocate/configure a
-                            // second MLR pipe while the current transfer is active.
-                        } else if (!mlrRegisterSent) {
-                            mlrRegisterSent = true
-                            syncMlrRegistrationPending = true
-                            // Register MLR service 0x2018 to receive raw transfer
-                            // bytes for each transfer pipe.
-                            queueAck(g, GarminMlHandshake.registerRequest(MLR_SERVICE_ID))
-                            serial.post { mark("MLR-Service 0x2018 angefordert") }
-                        } else {
-                            val registeredHandle = mlrHandle
-                            if (registeredHandle == null) {
-                                finish("MLR-Handle fehlt für Folge-Pull.", g)
-                            } else {
-                                configureMlrTransfer(g, registeredHandle)
+                        } else when (val decision = mlrTransferWorkflow.beginPull(pull.transferHandle)) {
+                            CirqaMlrTransferWorkflow.Decision.RegisterService -> {
+                                queueAck(g, GarminMlHandshake.registerRequest(MLR_SERVICE_ID))
+                                serial.post { mark("MLR-Service 0x2018 angefordert") }
                             }
+                            is CirqaMlrTransferWorkflow.Decision.Configure -> configureMlrTransfer(g, decision)
+                            is CirqaMlrTransferWorkflow.Decision.Failed -> {
+                                finish("MLR-Transferhandle ungültig; weitere Transfers gestoppt.", g)
+                                return
+                            }
+                            CirqaMlrTransferWorkflow.Decision.Ignore,
+                            CirqaMlrTransferWorkflow.Decision.Configured -> Unit
                         }
                     }
                     CirqaFileAccessItemListParser.parsePage(msg)?.let { page ->
@@ -4178,15 +4146,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncIncompleteReason = null
             syncProgressCallback = null
             syncGdxmlStrings.clear()
-            syncMlrRegistrationPending = false
-            mlrHandle = null
-            mlrRegisterSent = false
+            mlrTransferWorkflow.reset()
             mlrDiag = ""
             mlrChunks = 0
             mlrBytes = 0
-            mlrConfigureResponseSeen = false
-            mlrTransferActive = false
-            syncTransferHandle = 0L
             syncExpectedSize = 0L
             mlrData.reset()
             mlrFileAssembler?.close()
