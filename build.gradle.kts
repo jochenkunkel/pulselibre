@@ -5,6 +5,8 @@ buildscript {
     repositories { google(); mavenCentral() }
     dependencies {
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
+        // Keep Android Gradle Plugin transitives inside the patched build-tool constraints below.
+        classpath("com.android.tools.build:gradle:9.5.3")
         // SCA (#155): Dependabot alerts #1-#8 concern libraries pulled in by the Android Gradle Plugin's *build* classpath
         // (signing/lint/aapt tooling), not by the APK. Raise them to the first patched versions until AGP ships them.
         constraints {
