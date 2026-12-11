@@ -1,4 +1,5 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
+
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
