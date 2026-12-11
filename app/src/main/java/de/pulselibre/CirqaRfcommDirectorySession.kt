@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5043AckCandidate
+
 /**
  * Offline-only directory session for a continuous Classic-RFCOMM GFDI stream.
  *

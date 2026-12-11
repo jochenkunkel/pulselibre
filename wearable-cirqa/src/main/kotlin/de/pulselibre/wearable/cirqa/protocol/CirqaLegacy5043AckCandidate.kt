@@ -1,14 +1,12 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
- * OFFLINE CANDIDATE — not wired to any transport, never sent automatically.
+ * Builds the GFDI acknowledgement bytes returned by the CIRQA live-channel decoder.
+ * The caller owns transport scheduling and writing.
  *
  * Incoming 5043/5044 chunks use a GFDI 5000 ACK (ACK=0) with this body:
  *   requestId u16LE | receivedOffset u32LE | successFlag u8 | c4z status u8
  * Status 0 and successFlag 0 indicate success. The responseTo field is 5043.
- * Requires explicit user approval before any device transmission.
  */
 object CirqaLegacy5043AckCandidate {
     const val MESSAGE_TYPE = 5000
@@ -37,7 +35,7 @@ object CirqaLegacy5043AckCandidate {
         dynamicHandle: Int, requestId: Int, receivedOffset: Long, responseTo: Int = RESPONSE_TO
     ): ByteArray {
         require(dynamicHandle in 1..127)
-        return byteArrayOf(dynamicHandle.toByte()) + GarminFileListRequest.cobs(
+        return byteArrayOf(dynamicHandle.toByte()) + GarminMlCobsCodec.encodeDelimited(
             gfdiFrame(requestId, receivedOffset, responseTo = responseTo)
         )
     }

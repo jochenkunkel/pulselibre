@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,8 +20,8 @@ class CirqaLiveActivityChannelTest {
 
     @Test fun deviceCoreServiceNoticeGetsTransportAndConnectCompatibleAcknowledgements() {
         val smart = byteArrayOf(0x6a, 0x08, 0x2a, 0x06, 0x08, 0x01, 0x12, 0x02, 0x08, 0x01)
-        val frame = CirqaFileAccessPullRequest.gfdiFrame(9, smart)
-        val notification = byteArrayOf(7) + GarminFileListRequest.cobs(frame)
+        val frame = CirqaFileAccessListRequest.gfdiFrame(9, smart)
+        val notification = byteArrayOf(7) + GarminMlCobsCodec.encodeDelimited(frame)
 
         val result = CirqaLiveActivityChannel(7).accept(notification)
 

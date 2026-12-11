@@ -1,4 +1,5 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
+
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -6,8 +7,8 @@ import org.junit.Test
 class CirqaLegacy5043AckCandidateTest {
     @Test fun buildsConnectShaped5000AckForProtobufChunk() {
         val frame = CirqaLegacy5043AckCandidate.gfdiFrame(0x1234, 0x00000040)
-        assertNotNull(GarminFrameValidator.inspectVerified(frame))
-        val h = GarminGfdiHeader.inspect(frame)!!
+        assertNotNull(GarminGfdiFrameValidator.inspectVerified(frame))
+        val h = GarminGfdiMessageHeader.inspect(frame)!!
         assertEquals(5000, h.type)
         assertEquals(5043, h.responseTo)
         assertEquals(0, h.responseStatus)
@@ -24,10 +25,10 @@ class CirqaLegacy5043AckCandidateTest {
 
     @Test fun canAckIncoming5044Chunks() {
         val frame = CirqaLegacy5043AckCandidate.gfdiFrame(9, 4, responseTo = 5044)
-        val h = GarminGfdiHeader.inspect(frame)!!
+        val h = GarminGfdiMessageHeader.inspect(frame)!!
         assertEquals(5044, h.responseTo)
         assertEquals(0, h.responseStatus)
-        assertNotNull(GarminFrameValidator.inspectVerified(frame))
+        assertNotNull(GarminGfdiFrameValidator.inspectVerified(frame))
     }
 
     @Test fun rejectsOutOfRangeArguments() {

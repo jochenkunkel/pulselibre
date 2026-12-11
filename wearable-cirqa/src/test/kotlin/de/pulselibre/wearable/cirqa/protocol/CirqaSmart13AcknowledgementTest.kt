@@ -1,4 +1,5 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
+
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -31,7 +32,7 @@ class CirqaSmart13AcknowledgementTest {
         val response = CirqaSmart13Acknowledgement.responseSmart(request) ?: error("Expected Smart 13 response")
 
         val frame = CirqaSmart13Acknowledgement.gfdiFrame(0x1234, response)
-        val header = GarminFrameValidator.inspectVerified(frame)
+        val header = GarminGfdiFrameValidator.inspectVerified(frame)
         val complete = GarminProtobufReassembler().acceptMessage(frame)
 
         assertNotNull(header)

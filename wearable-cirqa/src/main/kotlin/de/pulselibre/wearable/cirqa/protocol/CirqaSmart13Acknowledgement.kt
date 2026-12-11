@@ -1,7 +1,5 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
-import de.pulselibre.wearable.cirqa.protocol.CirqaSmart13AcknowledgementPayload
-import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
 
 /** Connect-compatible reply to CoreService's device-initiated Smart 13 field 5 notice. */
 object CirqaSmart13Acknowledgement {
@@ -22,7 +20,7 @@ object CirqaSmart13Acknowledgement {
     fun mlValue(handle: Int, requestId: Int, requestSmart: ByteArray): ByteArray? {
         require(handle in 1..127)
         val response = responseSmart(requestSmart) ?: return null
-        return byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(gfdiFrame(requestId, response))
+        return byteArrayOf(handle.toByte()) + GarminMlCobsCodec.encodeDelimited(gfdiFrame(requestId, response))
     }
 
     private fun littleEndian32(value: Int): ByteArray = byteArrayOf(

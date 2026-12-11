@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * #791: activity status inside the continuous recording. The recorder already registers the GFDI service; this channel
@@ -9,7 +9,7 @@ package de.pulselibre
 class CirqaLiveActivityChannel(val handle: Int) {
     data class Result(val writes: List<ByteArray>, val subscribed: Boolean, val stateCode: Int?)
 
-    private val framer = CirqaRfcommStreamFramer()
+    private val framer = GarminCobsStreamFramer()
     private val answers = GarminProtobufReassembler()
     private val pushes = GarminProtobufReassembler()
     var subscribeSent = false
@@ -26,7 +26,7 @@ class CirqaLiveActivityChannel(val handle: Int) {
         var subscribed = false
         var state: Int? = null
         for (frame in framer.accept(payload)) {
-            val verified = GarminFrameValidator.inspectVerified(frame) ?: continue
+            val verified = GarminGfdiFrameValidator.inspectVerified(frame) ?: continue
             val type = verified.messageType
             if (type != 5043 && type != 5044) continue
             val body = frame.copyOfRange(4, frame.size - 2)

@@ -1,5 +1,8 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessListRequest
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessPullRequest
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
 
 import org.junit.Assert.*

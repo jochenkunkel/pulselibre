@@ -1,6 +1,4 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.CirqaMonitoringFlushPayload
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * The bounded sync may send `Smart{47:{3:{1:0}}}`. The band response is
@@ -20,7 +18,7 @@ object CirqaMonitoringFlushRequest {
     fun mlValue(handle: Int, requestId: Int): ByteArray {
         require(handle in 1..127)
         return byteArrayOf(handle.toByte()) +
-            GarminFileListRequest.cobs(CirqaFileAccessListRequest.gfdiFrame(requestId, smart()))
+            GarminMlCobsCodec.encodeDelimited(CirqaFileAccessListRequest.gfdiFrame(requestId, smart()))
     }
 
     /** True for the band's answer Smart{47:{4:{...}}}. */

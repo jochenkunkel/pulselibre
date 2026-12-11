@@ -20,6 +20,13 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaItemListContinuationPolicy
 import de.pulselibre.wearable.cirqa.protocol.CirqaPullRejectionPolicy
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyncSessionDeadline
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyncTerminalFinalizer
+import de.pulselibre.wearable.cirqa.protocol.CirqaActivityStatus
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessListRequest
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessPullRequest
+import de.pulselibre.wearable.cirqa.protocol.CirqaLiveActivityChannel
+import de.pulselibre.wearable.cirqa.protocol.CirqaSmart13Acknowledgement
+import de.pulselibre.wearable.cirqa.protocol.CirqaMonitoringFlushRequest
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5043AckObservation
 import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattChannel
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattClient
