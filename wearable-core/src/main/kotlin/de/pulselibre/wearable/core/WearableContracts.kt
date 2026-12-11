@@ -1,0 +1,144 @@
+package de.pulselibre.wearable.core
+
+/** Platform-neutral identity; [id] is opaque to the application and may be resolved by a transport adapter. */
+data class WearableIdentity(
+    val id: String,
+    val advertisedName: String? = null,
+    val modelHint: String? = null,
+)
+
+enum class WearableTransport {
+    BLE_GATT,
+    BLUETOOTH_CLASSIC,
+}
+
+enum class WearableCapability {
+    LIVE_METRICS,
+    ACTIVITY_DETECTION,
+    HISTORICAL_SYNC,
+    DEVICE_METADATA,
+    ACTIVITY_CONTROL,
+}
+
+data class WearableProfile(
+    val adapterId: String,
+    val transports: Set<WearableTransport>,
+    val capabilities: Set<WearableCapability>,
+)
+
+enum class WearableOperation {
+    FULL_RECORDING,
+    VISIBLE_REALTIME,
+    ACTIVITY_WATCH,
+    HISTORICAL_SYNC,
+    METADATA_REFRESH,
+}
+
+/** A history request states why work was requested; the adapter owns its protocol-specific paging and cursor rules. */
+enum class WearableSyncReason {
+    AUTOMATIC,
+    MANUAL,
+}
+
+sealed interface WearableEvent {
+    data class Measurement(val observation: WearableObservation) : WearableEvent
+    data class ActivityChanged(val state: WearableActivityState, val observedAtEpochMillis: Long) : WearableEvent
+    data class Progress(val operation: WearableOperation, val completed: Long?, val total: Long?) : WearableEvent
+    data class Completed(val operation: WearableOperation) : WearableEvent
+    data class Failed(val operation: WearableOperation, val failure: WearableFailure) : WearableEvent
+    data class Status(val message: String) : WearableEvent
+    /** A transport session has terminated; summary is adapter-authored and must not contain device identifiers. */
+    data class SessionEnded(val summary: String) : WearableEvent
+}
+
+enum class WearableActivityState { ACTIVE, INACTIVE, UNKNOWN }
+
+/** Values are carried without assuming a device's health semantics or validation policy. */
+data class WearableObservation(
+    val metricId: String,
+    val value: WearableValue,
+    val unit: String,
+    val measuredAtEpochMillis: Long?,
+    val receivedAtEpochMillis: Long,
+    val provenance: WearableProvenance,
+)
+
+/** Platform-neutral typed values; adapters must not coerce counters or discrete states into fake decimals. */
+sealed interface WearableValue {
+    data class Scalar(val value: Double) : WearableValue
+    data class Integer(val value: Long) : WearableValue
+    data class Pair(val first: Long, val second: Long) : WearableValue
+}
+
+data class WearableProvenance(
+    val deviceId: String,
+    val protocolId: String,
+    val decoderVersion: String? = null,
+    val sampleId: String? = null,
+)
+
+enum class WearableFailureKind {
+    UNAVAILABLE,
+    PERMISSION_DENIED,
+    CONNECTION,
+    PROTOCOL,
+    TIMEOUT,
+    STORAGE,
+    CANCELLED,
+    UNKNOWN,
+}
+
+data class WearableFailure(
+    val kind: WearableFailureKind,
+    val retryable: Boolean,
+    val safeMessage: String,
+)
+
+fun interface WearableEventListener {
+    fun onEvent(event: WearableEvent)
+}
+
+/** Cancelling ends only this operation; it does not imply that another session can start before quiescence. */
+fun interface WearableOperationHandle {
+    fun cancel()
+}
+
+interface WearableAdapter {
+    val id: String
+
+    fun supports(identity: WearableIdentity): Boolean
+
+    fun profile(identity: WearableIdentity): WearableProfile
+
+    fun openSession(identity: WearableIdentity): WearableSession
+}
+
+interface WearableSession {
+    val identity: WearableIdentity
+    val profile: WearableProfile
+
+    fun startCollection(mode: WearableCollectionMode, listener: WearableEventListener)
+
+    fun syncHistory(reason: WearableSyncReason, listener: WearableEventListener): WearableOperationHandle
+
+    fun refreshMetadata(listener: WearableEventListener): WearableOperationHandle
+
+    fun requestEndActivity(): Boolean
+
+    fun close()
+
+    fun closeWhenQuiescent(onQuiescent: () -> Unit)
+}
+
+/** Resolves devices without importing Android discovery types or assuming a vendor. */
+class WearableAdapterRegistry(adapters: Collection<WearableAdapter>) {
+    private val byId = adapters.associateBy(WearableAdapter::id)
+
+    init {
+        require(byId.size == adapters.size) { "Wearable adapter IDs must be unique" }
+        require(byId.keys.none(String::isBlank)) { "Wearable adapter IDs must not be blank" }
+    }
+
+    fun adapterFor(identity: WearableIdentity): WearableAdapter? =
+        byId.values.firstOrNull { it.supports(identity) }
+}
