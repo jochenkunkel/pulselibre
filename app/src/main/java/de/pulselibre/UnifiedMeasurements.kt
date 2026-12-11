@@ -137,6 +137,12 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
          * parallel they parsed the same events several times and raced on the shared cursor in `unified_state`.
          */
         private val REFRESH_LOCK = Any()
+        /** #875: start (elapsed ms) of the refresh now holding [REFRESH_LOCK], 0 when none; diagnostics only. */
+        @Volatile private var refreshSinceMs = 0L
+
+        /** #875: how long a refresh has been running, or null; names a concurrent writer in a SQLITE_BUSY report. */
+        fun runningRefreshMs(nowMs: Long = android.os.SystemClock.elapsedRealtime()): Long? =
+            refreshSinceMs.takeIf { it > 0 }?.let { nowMs - it }
 
         /**
          * Empties the derived table and its cursors in [schema] (inside the caller's transaction), e.g. when every
@@ -224,9 +230,12 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
     fun refreshForRead(): Boolean = bestEffort { refresh() }
 
     fun refresh(): Unit = synchronized(REFRESH_LOCK) {
-        ensureSchema()
-        refreshLive()
-        refreshHistorical()
+        refreshSinceMs = android.os.SystemClock.elapsedRealtime()
+        try {
+            ensureSchema()
+            refreshLive()
+            refreshHistorical()
+        } finally { refreshSinceMs = 0L }
     }
 
     private fun state(key: String): String? =

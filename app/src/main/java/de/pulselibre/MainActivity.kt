@@ -251,7 +251,11 @@ class MainActivity : AppCompatActivity() {
                         ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext))
                         if (thinned > 0 || retentionReport.deleted > 0 || sleepRowsRemoved > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
-                    } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "FIT-retention", e) }
+                    } catch (e: Exception) {
+                        // #875: SQLITE_BUSY here on every S10 run; name a concurrent measurement refresh if one holds the lock
+                        AggregationMaintenanceDiagnostics.recordFailure(applicationContext,
+                            AggregationMaintenanceDiagnostics.withConcurrentRefresh("FIT-retention", UnifiedMeasurements.runningRefreshMs()), e)
+                    }
                     if (RestoreQuiescenceGate.isExclusive()) return@runMaintenanceOnce // #1065: yield to a waiting restore
                     // #810 L1 (owner 30.11.): live rollups incl. 5-min HRV from RR – additive, nothing deleted
                     DashboardWorkerWatch.maintenanceStage = "Live-rollups"
