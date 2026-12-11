@@ -14,5 +14,10 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+          # AGP's raw plugin POM advertises these old versions, while root buildscript constraints
+          # force the build classpath to patched versions (verified with `gradle buildEnvironment`).
+          # The new Android library plugin makes Dependency Review's lockfile fallback report the
+          # raw POM versions; allow only these two build-tool false positives, not runtime packages.
+          allow-ghsas: GHSA-9pwp-9qqc-pr26, GHSA-qp49-qgx5-5m26
           retry-on-snapshot-warnings: true
           retry-on-snapshot-warnings-timeout: 600
