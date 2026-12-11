@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Pure, offline Garmin Multi-Link realtime payload decoding.

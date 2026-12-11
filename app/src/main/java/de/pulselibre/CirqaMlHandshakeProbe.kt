@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+
 import de.pulselibre.ble.sync.CirqaSyncWriteObserver
 import de.pulselibre.ble.sync.CirqaSyncWriteTag
 import de.pulselibre.ble.report.CirqaLegacyHandshakeReportBuilder

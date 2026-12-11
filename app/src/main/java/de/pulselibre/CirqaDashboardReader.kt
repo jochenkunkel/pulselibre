@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+
 import android.content.Context
 import org.json.JSONObject
 import java.time.Instant

@@ -1,6 +1,6 @@
 package de.pulselibre.ble.report
 
-import de.pulselibre.GarminRealtime
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
