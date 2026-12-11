@@ -43,7 +43,12 @@ enum class WearableSyncReason {
 sealed interface WearableEvent {
     data class Measurement(val observation: WearableObservation) : WearableEvent
     data class ActivityChanged(val state: WearableActivityState, val observedAtEpochMillis: Long) : WearableEvent
-    data class Progress(val operation: WearableOperation, val completed: Long?, val total: Long?) : WearableEvent
+    data class Progress(
+        val operation: WearableOperation,
+        val completed: Long?,
+        val total: Long?,
+        val stage: String? = null,
+    ) : WearableEvent
     data class Completed(val operation: WearableOperation) : WearableEvent
     data class Failed(val operation: WearableOperation, val failure: WearableFailure) : WearableEvent
     data class Status(val message: String) : WearableEvent
@@ -100,7 +105,9 @@ fun interface WearableEventListener {
 
 /** Cancelling ends only this operation; it does not imply that another session can start before quiescence. */
 fun interface WearableOperationHandle {
-    fun cancel()
+    fun cancel(reason: String?)
+
+    fun cancel() = cancel(null)
 }
 
 interface WearableAdapter {

@@ -4,7 +4,7 @@ import java.io.File
 import java.io.FileOutputStream
 
 /** Stores a CRC-verified legacy FIT file in the current private download session. */
-internal class CirqaLegacyFitFileStore(
+class CirqaLegacyFitFileStore(
     private val filesDirectory: File,
     private val currentTimeMillis: () -> Long = System::currentTimeMillis,
 ) {

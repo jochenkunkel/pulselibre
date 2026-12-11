@@ -19,6 +19,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import de.pulselibre.ble.scan.CirqaPassiveScanController
+import de.pulselibre.wearable.core.WearableEvent
+import de.pulselibre.wearable.core.WearableEventListener
+import de.pulselibre.wearable.core.WearableIdentity
+import de.pulselibre.wearable.core.WearableOperation
+import de.pulselibre.wearable.core.WearableOperationHandle
+import de.pulselibre.wearable.core.WearableSyncReason
 import de.pulselibre.ui.device.CirqaRecorderControlsView
 import de.pulselibre.ui.device.CirqaConnectionCardTextBuilder
 import de.pulselibre.ui.device.DeviceGroupBuilder
@@ -154,7 +160,7 @@ class MainActivity : AppCompatActivity() {
     private var debugDevicesVisible = false
     private var recorderRefresh: (() -> Unit)? = null
     private val dashboardWorker = DashboardWorkerWatch.newDashboardWorker()
-    private var historicalDownloadProbe: CirqaMlHandshakeProbe? = null
+    private var historicalDownloadHandle: WearableOperationHandle? = null
     private var historicalSyncStatusView: TextView? = null
     private var syncProgressView: HistorySyncProgressView? = null
     private var headerDownloadStatus: HistoryDownloadHeaderView? = null
@@ -1288,22 +1294,26 @@ class MainActivity : AppCompatActivity() {
             updateHeader(HistorySyncProgress(HistorySyncStage.FAILED))
             onResult("CIRQA historical sync: terminal=failed,reason=recording-busy")
         }) { paused ->
-        val probe = CirqaMlHandshakeProbe(this, adapter)
-        historicalDownloadProbe?.close()
-        historicalDownloadProbe = probe
+        val identity = WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID)
+        val wearableAdapter = WearableAdapters.registry(this).adapterFor(identity)
+        if (wearableAdapter == null) {
+            onResult("CIRQA historical sync: terminal=failed,reason=no-wearable-adapter")
+            return@pauseRecordingForSync
+        }
+        historicalDownloadHandle?.cancel("A newer historical sync replaced this attempt")
+        val session = wearableAdapter.openSession(identity)
+        historicalDownloadHandle = null
         syncLog("download start attempt=$attempt endActivity=$endActivity recordingPaused=$paused")
-        probe.onBandActivity = { code ->
+        (session as? CirqaWearableSession)?.onBandActivity = { code ->
             BandActivityStore.recordCode(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), code, System.currentTimeMillis())
             runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand(); connectionIndicatorRefresh?.invoke() } }
         }
-        probe.startHistoricalDownload(userConfirmed = true, progress = { p ->
-            progress(p)
-            // Terminal attempts may be retried; only the logical run's terminal callback clears the header.
-            if (p.isRunning) updateHeader(p)
-        }, endActivity = endActivity) { message ->
+        var syncFinishedSynchronously = false
+        fun handleResult(message: String) {
+            syncFinishedSynchronously = true
+            historicalDownloadHandle = null
             // #791 (S10 29.11.): the probe also reports progress ("ML-Test: Verbinde …", 5024 host data) through this
             // callback; treating those as the end restarted the recording 2 s into the download -> "Bluetooth belegt".
-            if (HistorySyncRetryPolicy.isProgressMessage(message)) return@startHistoricalDownload
             syncLog("download result attempt=$attempt " + SyncLogLine.of(message))
             BandActivityStore.record(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), message, System.currentTimeMillis())
             runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand() } }
@@ -1348,6 +1358,27 @@ class MainActivity : AppCompatActivity() {
                 onResult(message)
             }
         }
+        val operationHandle = session.syncHistory(
+            reason = if (automaticHistoricalSyncActive) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL,
+            listener = WearableEventListener { event ->
+                when (event) {
+                    is WearableEvent.Progress -> {
+                        if (event.operation != WearableOperation.HISTORICAL_SYNC) return@WearableEventListener
+                        val stage = event.stage?.let { runCatching { HistorySyncStage.valueOf(it) }.getOrNull() }
+                            ?: return@WearableEventListener
+                        val p = HistorySyncProgress(stage, event.completed?.toInt(), event.total?.toInt())
+                        progress(p)
+                        // Terminal attempts may be retried; only the logical run's terminal callback clears the header.
+                        if (p.isRunning) updateHeader(p)
+                    }
+                    is WearableEvent.SessionEnded -> handleResult(event.summary)
+                    is WearableEvent.Failed -> handleResult(event.failure.safeMessage)
+                    is WearableEvent.Measurement, is WearableEvent.ActivityChanged,
+                    is WearableEvent.Completed, is WearableEvent.Status -> Unit
+                }
+            },
+        )
+        if (!syncFinishedSynchronously) historicalDownloadHandle = operationHandle
         }
     }
 
@@ -1774,8 +1805,8 @@ class MainActivity : AppCompatActivity() {
         stopDashboardPolling()
         handler.removeCallbacksAndMessages(null)
         if (::passiveScanController.isInitialized) passiveScanController.stop()
-        historicalDownloadProbe?.abort("Download abgebrochen: App vollständig beendet.")
-        historicalDownloadProbe = null
+        historicalDownloadHandle?.cancel("Download abgebrochen: App vollständig beendet.")
+        historicalDownloadHandle = null
         deviceMetadataProbe?.close()
         deviceMetadataProbe = null
         try {
@@ -1807,8 +1838,8 @@ class MainActivity : AppCompatActivity() {
         if (::passiveScanController.isInitialized) passiveScanController.close()
         // End a running download through its regular terminal path: report "incomplete", release the partial file,
         // close GATT; recordHistoricalSyncResult still persists the report although this screen is gone.
-        historicalDownloadProbe?.abort("Download abgebrochen: Ansicht geschlossen.") // German diagnostic report, like all sync reports
-        historicalDownloadProbe = null
+        historicalDownloadHandle?.cancel("Download abgebrochen: Ansicht geschlossen.") // German diagnostic report, like all sync reports
+        historicalDownloadHandle = null
         deviceMetadataProbe?.close()
         deviceMetadataProbe = null
         super.onDestroy()
