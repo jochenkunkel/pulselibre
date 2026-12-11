@@ -1,11 +1,11 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
- * Offline-only Garmin Multi-Link protocol inspection.
- * No Android Bluetooth imports, no writes, and no device identification claims.
+ * Vendor protocol values and offline Garmin Multi-Link frame inspection.
+ * No Android Bluetooth imports, no transport, and no device identification claims.
  *
- * Based on documented ML control-channel response layouts, NOT on CIRQA captures.
- * Does not implement CLOSE_ALL, registration requests, or a live handshake.
+ * Parses bounded Multi-Link control and data frame shapes.
+ * Live handshake packet construction/state is isolated in [GarminMlHandshake].
  */
 object GarminMlOffline {
     const val SERVICE_UUID = "6a4e2800-667b-11e3-949a-0800200c9a66"

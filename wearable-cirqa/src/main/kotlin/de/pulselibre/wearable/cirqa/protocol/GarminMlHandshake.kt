@@ -1,10 +1,10 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /** Pure protocol packets and deterministic handshake transitions; no Bluetooth dependencies. */
 object GarminMlHandshake {
     const val GFDI_SERVICE = 1
     const val REGISTRATION_SERVICE = 4
-    // Client ID 2 is used by the reviewed open-source Garmin ML implementation.
+    // The current protocol client identifier is 2.
     fun registerRequest(service: Int): ByteArray {
         require(service in 1..32767)
         return byteArrayOf(0, 0, 2, 0, 0, 0, 0, 0, 0, 0,
