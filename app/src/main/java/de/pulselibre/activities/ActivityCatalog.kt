@@ -15,9 +15,27 @@ data class BandSession(
     val distanceMeters: Double? = null,
     val timerSeconds: Double? = null,
     val avgSpeedMps: Double? = null,
-    val trainingEffect: Double? = null
+    val trainingEffect: Double? = null,
+    /** #875 K7: further session 18 values by stored metric key (profile 21.223.0), as written by the band. */
+    val extras: Map<String, Double> = emptyMap(),
+    /** #875 K7: the band's laps (`lap` 19) inside this session, oldest first. */
+    val laps: List<BandLap> = emptyList()
 ) {
     val endMs: Long get() = startMs + (durationSeconds * 1000).toLong()
+}
+
+/** #875 K7: one lap as the band wrote it; [atMs] is the lap message's timestamp, values by stored metric key. */
+data class BandLap(val atMs: Long, val values: Map<String, Double>)
+
+object BandLaps {
+    /** Laps written up to this long after a session's end still belong to it (the band closes lap and session together). */
+    const val END_SLACK_MS = 5_000L
+
+    /** Each lap goes to the session whose [start, end + slack] contains it; laps outside every session are dropped. */
+    fun assign(sessions: List<BandSession>, laps: List<BandLap>): List<BandSession> = sessions.map { s ->
+        val mine = laps.filter { it.atMs >= s.startMs && it.atMs <= s.endMs + END_SLACK_MS }.sortedBy { it.atMs }
+        if (mine.isEmpty()) s else s.copy(laps = mine)
+    }
 }
 
 /** One entry of the activities tab: a band session, a phone track, or both when they clearly belong together. */

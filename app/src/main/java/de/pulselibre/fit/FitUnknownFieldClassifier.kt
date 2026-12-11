@@ -85,7 +85,33 @@ internal object FitUnknownFieldClassifier {
         // #875 K6
         (18 to 8) to (setOf(UINT32) to 4), (18 to 9) to (setOf(UINT32) to 4), (18 to 124) to (setOf(UINT32) to 4),
         (18 to 24) to (setOf(UINT8) to 1), (18 to 137) to (setOf(UINT8) to 1), (18 to 196) to (setOf(UINT16) to 2),
-        (18 to 26) to (setOf(UINT16) to 2)
+        (18 to 26) to (setOf(UINT16) to 2),
+        // #875 K7
+        (18 to 22) to (setOf(UINT16) to 2),
+        (18 to 23) to (setOf(UINT16) to 2),
+        (18 to 18) to (setOf(UINT8) to 1),
+        (18 to 19) to (setOf(UINT8) to 1),
+        (18 to 125) to (setOf(UINT32) to 4),
+        (18 to 59) to (setOf(UINT32) to 4),
+        (18 to 194) to (setOf(UINT8) to 1),
+        (18 to 195) to (setOf(UINT8) to 1),
+        (18 to 169) to (setOf(UINT16) to 2),
+        (18 to 170) to (setOf(UINT16) to 2),
+        (18 to 197) to (setOf(UINT8) to 1),
+        (18 to 198) to (setOf(UINT8) to 1),
+        (18 to 134) to (setOf(UINT16) to 2),
+        (18 to 10) to (setOf(UINT32) to 4),
+        (19 to 2) to (setOf(UINT32) to 4),
+        (19 to 7) to (setOf(UINT32) to 4),
+        (19 to 8) to (setOf(UINT32) to 4),
+        (19 to 9) to (setOf(UINT32) to 4),
+        (19 to 11) to (setOf(UINT16) to 2),
+        (19 to 15) to (setOf(UINT8) to 1),
+        (19 to 16) to (setOf(UINT8) to 1),
+        (19 to 17) to (setOf(UINT8) to 1),
+        (19 to 110) to (setOf(UINT32) to 4),
+        (19 to 21) to (setOf(UINT16) to 2),
+        (19 to 22) to (setOf(UINT16) to 2)
     )
 
     /** #875 K3/K4: array fields read per element; any whole number of elements of the profile base type is accepted. */

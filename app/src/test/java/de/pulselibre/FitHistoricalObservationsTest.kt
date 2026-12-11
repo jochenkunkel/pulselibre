@@ -1051,6 +1051,28 @@ class FitHistoricalObservationsTest {
         assertEquals(listOf(2.0), values(r, FitHistoricalObservations.Metric.NAP_FEEDBACK))
     }
 
+    // #875 K7: session 18 extras and lap 19 after Garmin FIT SDK profile 21.223.0. Synthetic values only.
+    @Test fun sessionExtrasAndLapFieldsUseProfileScale() {
+        val ts = 0x10000000 + 950_000
+        val session = byteArrayOf(0x40, 0, 0, 18, 0, 5, 253.toByte(), 4, 0x86.toByte(), 22, 2, 0x84.toByte(),
+                169.toByte(), 2, 0x84.toByte(), 198.toByte(), 1, 0x02, 134.toByte(), 2, 0x84.toByte()) +
+            byteArrayOf(0) + u32(ts) + u16(123) + u16(1_550) + byteArrayOf(255.toByte()) + u16(7_345)
+        val lap = byteArrayOf(0x41, 0, 0, 19, 0, 4, 253.toByte(), 4, 0x86.toByte(), 7, 4, 0x86.toByte(), 9, 4, 0x86.toByte(),
+                15, 1, 0x02) +
+            byteArrayOf(1) + u32(ts + 300) + u32(300_250) + u32(100_000) + byteArrayOf(141.toByte())
+        val r = FitHistoricalObservations.decode(fit(session + lap))!!
+        fun v(m: FitHistoricalObservations.Metric) = r.observations.filter { it.metric == m }.map { it.value }
+        assertEquals(listOf(123.0), v(FitHistoricalObservations.Metric.ACTIVITY_TOTAL_ASCENT))
+        assertEquals(listOf(15.5), v(FitHistoricalObservations.Metric.ACTIVITY_AVG_RESPIRATION_RATE))
+        assertEquals(emptyList<Double>(), v(FitHistoricalObservations.Metric.ACTIVITY_RMSSD_HRV)) // invalid value
+        assertEquals(listOf(734.5), v(FitHistoricalObservations.Metric.ACTIVITY_AVG_STEP_LENGTH))
+        assertEquals(listOf(300.25), v(FitHistoricalObservations.Metric.LAP_ELAPSED_TIME))
+        assertEquals(listOf(1_000.0), v(FitHistoricalObservations.Metric.LAP_DISTANCE))
+        assertEquals(listOf(141.0), v(FitHistoricalObservations.Metric.LAP_AVG_HEART_RATE))
+        assertEquals(fitTime((ts + 300).toLong()),
+            r.observations.first { it.metric == FitHistoricalObservations.Metric.LAP_DISTANCE }.timestampEpochMillis)
+    }
+
     // #875 K6: session 18 summary fields after Garmin FIT SDK profile 21.223.0. Synthetic values only.
     @Test fun sessionSummaryFieldsUseProfileScale() {
         val ts = 0x10000000 + 940_000
