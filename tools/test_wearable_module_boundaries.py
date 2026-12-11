@@ -289,6 +289,14 @@ class WearableModuleBoundaryTests(unittest.TestCase):
             self.assertNotIn("crc16Arc(prefix)", source, filename)
             self.assertNotIn("body.size + 6", source, filename)
 
+    def test_compact_gfdi_transport_is_owned_by_protocol_module(self):
+        app_transport = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminCompactTransport.kt").read_text()
+        module_transport = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminCompactTransport.kt").read_text()
+        self.assertIn("ProtocolGarminCompactTransport.frame(kind, sequence, counter, protobuf)", app_transport)
+        self.assertIn("ProtocolGarminCompactTransport.Ids(startSequence, startCounter)", app_transport)
+        self.assertIn("GarminCrc16Arc.compute(prefix)", module_transport)
+        self.assertNotIn("crc16Arc(prefix)", app_transport)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
