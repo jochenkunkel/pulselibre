@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * What a rejected FileAccess pull response does to the run (#637, 26.11.2026).
@@ -8,7 +8,7 @@ package de.pulselibre
  * run, so a band that refuses everything is not hammered. The rejected file is counted as failed and stays retryable in
  * the next run (no remote state is changed).
  */
-internal object CirqaPullRejectionPolicy {
+object CirqaPullRejectionPolicy {
     const val MAX_CONSECUTIVE = 3
     fun stopAfter(consecutiveRejections: Int): Boolean = consecutiveRejections >= MAX_CONSECUTIVE
 }
