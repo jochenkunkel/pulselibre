@@ -96,6 +96,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("nextRealtimeService(", probe)
         self.assertIn("continueAfterRejectedService", session)
 
+    def test_history_continuation_state_is_owned_by_cirqa_protocol_module(self):
+        session = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSyncContinuationRequest.kt").read_text()
+        self.assertIn("class CirqaSyncContinuationRequest", session)
+        self.assertIn("fun observeResponse", session)
+        self.assertIn("fun timeout", session)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncContinuationRequest.kt").exists())
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()

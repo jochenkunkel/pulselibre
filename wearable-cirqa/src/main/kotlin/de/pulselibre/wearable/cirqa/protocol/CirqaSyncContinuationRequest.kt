@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Production state machine for one in-flight ItemList continuation.
@@ -8,7 +8,7 @@ package de.pulselibre
  * terminal timeout/abort is preserved, so a late callback cannot rewrite the
  * historical terminal state as success.
  */
-internal class CirqaSyncContinuationRequest {
+class CirqaSyncContinuationRequest {
     enum class Kind { SESSION_PAGE, TRANSACTION_FOLLOWUP }
     enum class Phase {
         QUEUED,

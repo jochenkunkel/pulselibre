@@ -1,6 +1,6 @@
 package de.pulselibre.ble.sync
 
-import de.pulselibre.CirqaSyncContinuationRequest
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyncContinuationRequest
 import de.pulselibre.CirqaSyncPipelineLedger
 import de.pulselibre.CirqaSyncTiming
 
