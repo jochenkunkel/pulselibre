@@ -219,11 +219,18 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("body.copyOfRange", app_parser)
 
     def test_legacy_directory_structural_parser_is_owned_by_protocol_module(self):
-        app_parser = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacyDirectoryParser.kt").read_text()
         module_parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaLegacyDirectoryParser.kt").read_text()
-        self.assertIn("ProtocolDirectoryParser.parse(bytes, CirqaLegacyDownloadLimits.MAX_DIRECTORY_BYTES)", app_parser)
-        self.assertIn("fun parseForDownload(bytes: ByteArray, maxDirectoryBytes: Int)", module_parser)
-        self.assertNotIn("fun u16", app_parser)
+        self.assertIn("fun parseForDownload(bytes: ByteArray)", module_parser)
+        self.assertIn("fun u16(i: Int)", module_parser)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacyDirectoryParser.kt").exists())
+
+    def test_legacy_directory_reader_state_is_owned_by_protocol_module(self):
+        root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"
+        for name in ("CirqaDirectoryReadV2Session", "CirqaLegacyTransferDecoder", "CirqaLegacyCrc16",
+                     "CirqaLegacyDownloadLimits", "CirqaProtobufShapeInspector", "CirqaLegacy5002Codec",
+                     "CirqaLegacy5002ResponseObserver"):
+            self.assertTrue((root / f"{name}.kt").exists(), name)
+            self.assertFalse((REPO_ROOT / f"app/src/main/java/de/pulselibre/{name}.kt").exists(), name)
 
     def test_garmin_ml_cobs_codec_is_owned_by_protocol_module(self):
         request = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListRequest.kt").read_text()

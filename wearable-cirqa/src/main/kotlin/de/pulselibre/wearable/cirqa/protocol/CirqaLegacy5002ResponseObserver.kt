@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /** Strict one-frame observer for a GFDI 5000 response to one 5002 request. */
 class CirqaLegacy5002ResponseObserver {
@@ -18,7 +18,7 @@ class CirqaLegacy5002ResponseObserver {
             if (byte == 0.toByte()) {
                 if (collecting && encoded.isNotEmpty()) {
                     if (completedFrames > 0) return Result.UNEXPECTED
-                    val frame = decodeCobs(encoded.toByteArray()) ?: return Result.MALFORMED
+                    val frame = GarminMlCobsCodec.decodeFrame(encoded.toByteArray()) ?: return Result.MALFORMED
                     val inspected = inspect(frame)
                     completedFrames++
                     encoded.clear()
@@ -35,7 +35,7 @@ class CirqaLegacy5002ResponseObserver {
     }
 
     private fun inspect(frame: ByteArray): Result {
-        val header = GarminGfdiHeader.inspect(frame) ?: return Result.MALFORMED
+        val header = GarminGfdiMessageHeader.inspect(frame) ?: return Result.MALFORMED
         if (header.type != 5000 || header.responseTo != CirqaLegacy5002RequestCandidate.MESSAGE_TYPE ||
             header.responseStatus == null) return Result.UNEXPECTED
         gfdiStatus = header.responseStatus
@@ -46,18 +46,6 @@ class CirqaLegacy5002ResponseObserver {
         response = parsed
         return if (parsed.status == CirqaLegacyTransferDecoder.ReadStatus.SUCCESS &&
             parsed.unsignedValue != null) Result.SUCCESS else Result.STATUS_ERROR
-    }
-
-    private fun decodeCobs(bytes: ByteArray): ByteArray? {
-        val result = ArrayList<Byte>(bytes.size)
-        var index = 0
-        while (index < bytes.size) {
-            val code = bytes[index++].toInt() and 0xff
-            if (code == 0 || index + code - 1 > bytes.size) return null
-            repeat(code - 1) { result += bytes[index++] }
-            if (code != 0xff && index < bytes.size) result += 0
-        }
-        return result.toByteArray()
     }
 
     companion object { private const val MAX_ENCODED_BYTES = 32768 }

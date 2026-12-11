@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * CRC-16/ARC helper for legacy GFDI frames. CIRQA support is unverified.

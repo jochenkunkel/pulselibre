@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Isolated, offline state machine for reading a bounded legacy directory file
@@ -93,8 +93,8 @@ class CirqaDirectoryReadV2Session(val token: Any = Any()) {
     }
 
     private fun processFrame(frame: ByteArray): Result {
-        if (GarminFrameValidator.inspectVerified(frame) == null) return fail("gfdi-crc-error", Result.MALFORMED)
-        val h = GarminGfdiHeader.inspect(frame) ?: return fail("bad-envelope", Result.MALFORMED)
+        if (GarminGfdiFrameValidator.inspectVerified(frame) == null) return fail("gfdi-crc-error", Result.MALFORMED)
+        val h = GarminGfdiMessageHeader.inspect(frame) ?: return fail("bad-envelope", Result.MALFORMED)
         // Control/status frames may interleave the data stream. Count and ignore them;
         // only 5004 frames carry directory bytes.
         if (h.type != 5004) {
@@ -118,7 +118,7 @@ class CirqaDirectoryReadV2Session(val token: Any = Any()) {
         // with CRC computed from the accumulator before that chunk. Verify without appending.
         val isDuplicate = chunk.offset == lastOffset && chunk.payload.contentEquals(lastPayload)
         val verifyBase = if (isDuplicate) prevCrc else crc
-        val updated = CirqaLegacyCrc16.compute(chunk.payload, verifyBase)
+        val updated = GarminCrc16Arc.compute(chunk.payload, verifyBase)
         if (updated != chunk.crc16) return fail("crc-error", Result.CRC_ERROR)
         if (isDuplicate) return Result.DUPLICATE
         if (chunk.offset != receivedBytes.toLong()) return fail("offset-error", Result.OFFSET_ERROR)
@@ -148,7 +148,7 @@ class CirqaDirectoryReadV2Session(val token: Any = Any()) {
         for (byte in payload) {
             if (byte == 0.toByte()) {
                 if (collecting && encoded.isNotEmpty()) {
-                    decodeCobs(encoded.toByteArray())?.let { out.add(it) }
+                    GarminMlCobsCodec.decodeFrame(encoded.toByteArray())?.let { out.add(it) }
                     encoded.clear()
                 }
                 collecting = true
@@ -161,18 +161,6 @@ class CirqaDirectoryReadV2Session(val token: Any = Any()) {
             }
         }
         return out
-    }
-
-    private fun decodeCobs(bytes: ByteArray): ByteArray? {
-        val output = ArrayList<Byte>(bytes.size)
-        var index = 0
-        while (index < bytes.size) {
-            val code = bytes[index++].toInt() and 255
-            if (code == 0 || index + code - 1 > bytes.size) return null
-            repeat(code - 1) { output += bytes[index++] }
-            if (code != 0xff && index < bytes.size) output += 0
-        }
-        return output.toByteArray()
     }
 
     /** Next ACK offset; null when not receiving. */

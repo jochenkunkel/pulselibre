@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaConnect531SystemEvent
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
 
 /**
  * Offline-only, fail-closed model for a separately authorized future experiment.

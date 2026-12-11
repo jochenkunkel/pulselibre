@@ -33,6 +33,12 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaHistoricalSyncV1Wire
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030OnlySession
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030RequestCandidate
 import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+import de.pulselibre.wearable.cirqa.protocol.CirqaDirectoryReadV2Session
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDirectoryParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaProtobufShapeInspector
 import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattChannel
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattClient

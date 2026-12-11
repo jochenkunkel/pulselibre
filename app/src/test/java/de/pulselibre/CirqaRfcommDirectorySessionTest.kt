@@ -1,5 +1,9 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaDirectoryReadV2Session
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002Codec
+
 import org.junit.Assert.*
 import org.junit.Test
 

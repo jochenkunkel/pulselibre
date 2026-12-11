@@ -1,5 +1,12 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDirectoryParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002Codec
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002ResponseObserver
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
