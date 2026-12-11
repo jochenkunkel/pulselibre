@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Bounded, read-only synthetic-data download budget.

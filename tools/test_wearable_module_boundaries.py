@@ -229,7 +229,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"
         for name in ("CirqaDirectoryReadV2Session", "CirqaLegacyTransferDecoder", "CirqaLegacyCrc16",
                      "CirqaLegacyDownloadLimits", "CirqaProtobufShapeInspector", "CirqaLegacy5002Codec",
-                     "CirqaLegacy5002ResponseObserver"):
+                     "CirqaLegacy5002ResponseObserver", "CirqaSyntheticDownloadLimits"):
             self.assertTrue((root / f"{name}.kt").exists(), name)
             self.assertFalse((REPO_ROOT / f"app/src/main/java/de/pulselibre/{name}.kt").exists(), name)
 
