@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessListRequestPayload
 
 /**
  * OFFLINE candidate — not sent automatically, requires explicit approval.
@@ -23,23 +24,9 @@ object CirqaFileAccessListRequest {
     fun nextPageSessionId(page: CirqaFileAccessItemListParser.ItemListPage): Long? =
         page.sessionId
 
-    /**
-     * FileAccess ItemListRequest fields: session_id=1, transaction_id=2; #171: exclude_all_flags=4 and get_flags=5 with
-     * PulseLibre's own flag ([CirqaFileAccessFlags]) give the delta (as Connect does). Session pages carry no filter.
-     */
-    fun smartRequest(sessionId: Long? = null, transactionId: Long? = null, excludeFlag: ByteArray? = null): ByteArray {
-        require(sessionId == null || transactionId == null) {
-            "Use the active session ID or the next transaction ID, never both"
-        }
-        require(sessionId == null || sessionId in 0..0xffff_ffffL)
-        require(transactionId == null || transactionId in 0..0xffff_ffffL)
-        val request = when {
-            sessionId != null -> varintField(1, sessionId)
-            transactionId != null -> varintField(2, transactionId)
-            else -> byteArrayOf()
-        } + (if (excludeFlag != null && sessionId == null) bytesField(4, excludeFlag) + bytesField(5, excludeFlag) else byteArrayOf())
-        return bytesField(43, bytesField(9, request))
-    }
+    /** Smart payload encoding is owned by the pure protocol module. */
+    fun smartRequest(sessionId: Long? = null, transactionId: Long? = null, excludeFlag: ByteArray? = null): ByteArray =
+        CirqaFileAccessListRequestPayload.smart(sessionId, transactionId, excludeFlag)
 
     /** One complete, unfragmented Smart protobuf in a 5043 transport frame. */
     fun gfdiFrame(requestId: Int, smart: ByteArray = GarminFileListPagination.smartRequest()): ByteArray {
@@ -83,28 +70,4 @@ object CirqaFileAccessListRequest {
         mlValue(handle, requestId, transactionId = transactionId)
     }
 
-    private fun varintField(number: Int, value: Long): ByteArray {
-        require(number in 1..15 && value >= 0)
-        val out = java.io.ByteArrayOutputStream()
-        writeVarint(out, (number shl 3).toLong())
-        writeVarint(out, value)
-        return out.toByteArray()
-    }
-
-    private fun bytesField(number: Int, value: ByteArray): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        writeVarint(out, ((number shl 3) or 2).toLong())
-        writeVarint(out, value.size.toLong())
-        out.write(value)
-        return out.toByteArray()
-    }
-
-    private fun writeVarint(out: java.io.ByteArrayOutputStream, value: Long) {
-        var remaining = value
-        while (remaining and 0x7f.inv().toLong() != 0L) {
-            out.write((remaining.toInt() and 0x7f) or 0x80)
-            remaining = remaining ushr 7
-        }
-        out.write(remaining.toInt())
-    }
 }
