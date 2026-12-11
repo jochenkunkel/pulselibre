@@ -1698,7 +1698,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncGdxmlStrings.putAll(pushed.gdxmlStrings)
         if (!syncSeenItemReferences.add(CirqaFileAccessItemListParser.pushDeduplicationKey(item))) return
         if (item.dataSize !in 1..CirqaVerifiedRawFileStore.MAX_FILE_BYTES ||
-            !syncDownloadBudget.canAcceptFile(item.dataSize, 0, CirqaVerifiedRawFileStore.MAX_FILE_BYTES.toLong())
+            !syncDownloadBudget.canAcceptFile(item.dataSize, 0, CirqaVerifiedRawFileStore.MAX_FILE_BYTES)
         ) {
             syncSkippedFiles++
             return
@@ -1709,7 +1709,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncPushedFiles++
         syncPendingItems.addLast(SyncQueueItem(item, localId))
         syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.QUEUED)
-        check(syncDownloadBudget.acceptFile(item.dataSize, 0, CirqaVerifiedRawFileStore.MAX_FILE_BYTES.toLong()))
+        check(syncDownloadBudget.acceptFile(item.dataSize, 0, CirqaVerifiedRawFileStore.MAX_FILE_BYTES))
         syncItemSummary = (syncItemSummary + "|push;" +
             CirqaFileAccessItemListParser.redactedSummary(listOf(item), syncGdxmlStrings)).take(1800)
         serial.post { mark("Band meldet neue Datei; read-only Abruf eingeplant") }
