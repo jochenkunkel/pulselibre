@@ -223,6 +223,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun parseForDownload(bytes: ByteArray)", module_parser)
         self.assertIn("fun u16(i: Int)", module_parser)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacyDirectoryParser.kt").exists())
+        self.assertIn("fun parseForDownload(bytes: ByteArray)", module_parser)
 
     def test_legacy_directory_reader_state_is_owned_by_protocol_module(self):
         root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"

@@ -37,6 +37,7 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaDirectoryReadV2Session
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDirectoryParser
 import de.pulselibre.wearable.cirqa.protocol.CirqaProtobufShapeInspector
 import de.pulselibre.wearable.android.ble.GattProperties
