@@ -42,6 +42,8 @@ enum class WearableSyncReason {
 
 sealed interface WearableEvent {
     data class Measurement(val observation: WearableObservation) : WearableEvent
+    /** Raw, provenance-bearing device metadata. Field keys are stable identifiers, never localized labels. */
+    data class Metadata(val values: List<WearableMetadataValue>) : WearableEvent
     data class ActivityChanged(val state: WearableActivityState, val observedAtEpochMillis: Long) : WearableEvent
     data class Progress(
         val operation: WearableOperation,
@@ -55,6 +57,14 @@ sealed interface WearableEvent {
     /** A transport session has terminated; summary is adapter-authored and must not contain device identifiers. */
     data class SessionEnded(val summary: String) : WearableEvent
 }
+
+data class WearableMetadataValue(
+    val fieldKey: String,
+    val valueText: String,
+    val unit: String? = null,
+    val source: String,
+    val observedAtEpochMillis: Long,
+)
 
 enum class WearableActivityState { ACTIVE, INACTIVE, UNKNOWN }
 

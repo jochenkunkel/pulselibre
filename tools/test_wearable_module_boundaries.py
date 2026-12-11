@@ -39,6 +39,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
             self.assertNotIn("com.android.application", build_file)
             self.assertNotIn("com.android.library", build_file)
 
+    def test_device_metadata_gui_uses_the_wearable_session_contract(self):
+        activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
+        adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
+        self.assertNotIn("DeviceMetadataProbe", activity)
+        self.assertIn("session.refreshMetadata(events)", activity)
+        self.assertIn("WearableCapability.DEVICE_METADATA", adapter)
+
 
 if __name__ == "__main__":
     unittest.main()
