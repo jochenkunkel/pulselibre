@@ -24,6 +24,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
     def test_dependency_direction_stays_core_then_protocol_then_app(self):
         core_build = (REPO_ROOT / "wearable-core/build.gradle.kts").read_text()
         cirqa_build = (REPO_ROOT / "wearable-cirqa/build.gradle.kts").read_text()
+        android_build = (REPO_ROOT / "wearable-android/build.gradle.kts").read_text()
         app_build = (REPO_ROOT / "app/build.gradle.kts").read_text()
 
         self.assertNotIn("project(\":app\")", core_build)
@@ -31,6 +32,8 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn('project(":wearable-core")', cirqa_build)
         self.assertIn('project(":wearable-core")', app_build)
         self.assertIn('project(":wearable-cirqa")', app_build)
+        self.assertIn('project(":wearable-android")', app_build)
+        self.assertNotIn('project(":app")', android_build)
 
     def test_wearable_modules_use_jvm_plugin_only(self):
         for module in ("wearable-core", "wearable-cirqa"):
@@ -38,6 +41,15 @@ class WearableModuleBoundaryTests(unittest.TestCase):
             self.assertIn('id("org.jetbrains.kotlin.jvm")', build_file)
             self.assertNotIn("com.android.application", build_file)
             self.assertNotIn("com.android.library", build_file)
+
+    def test_metadata_probe_uses_android_transport_boundary(self):
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/DeviceMetadataProbe.kt").read_text()
+        transport = (REPO_ROOT / "wearable-android/src/main/java/de/pulselibre/wearable/android/ble/AndroidGattTransport.kt").read_text()
+        self.assertIn("AndroidGattTransport.connect", probe)
+        self.assertNotIn("BluetoothGattCallback", probe)
+        self.assertNotIn("BluetoothGattCharacteristic", probe)
+        self.assertIn("BluetoothGattCallback", transport)
+        self.assertIn('id("com.android.library")', (REPO_ROOT / "wearable-android/build.gradle.kts").read_text())
 
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
