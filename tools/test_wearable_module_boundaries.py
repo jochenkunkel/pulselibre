@@ -313,6 +313,15 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("GarminCompactTransport.frame", module_encoder)
         self.assertNotIn("private fun varint", app_encoder)
 
+    def test_device_status_protobuf_codec_is_owned_by_protocol_module(self):
+        app_codec = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminDeviceStatusProtobuf.kt").read_text()
+        module_codec = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusProtobuf.kt").read_text()
+        self.assertIn("ProtocolGarminDeviceStatusProtobuf.parseBatteryResponse(smart)", app_codec)
+        self.assertIn("LiveDeviceMetadata", app_codec)
+        self.assertNotIn("LiveDeviceMetadata", module_codec)
+        self.assertIn("fun containsBatteryResponse(smart: ByteArray)", module_codec)
+        self.assertNotIn("private fun readVarint", app_codec)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
