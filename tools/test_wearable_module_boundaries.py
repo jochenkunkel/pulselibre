@@ -149,6 +149,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("syncRequestIds.next()", probe)
         self.assertNotIn("syncNextRequestId", probe)
 
+    def test_sync_bootstrap_request_order_is_planned_by_cirqa_sync_module(self):
+        workflow = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync/CirqaSyncBootstrapWorkflow.kt").read_text()
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        self.assertIn("class CirqaSyncBootstrapWorkflow", workflow)
+        self.assertIn("fun planIfReady(", workflow)
+        self.assertIn("syncBootstrapWorkflow.planIfReady(", probe)
+
     def test_fileaccess_session_download_budget_is_owned_by_cirqa_protocol_module(self):
         budget = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSyntheticDownloadLimits.kt").read_text()
         queue = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync/CirqaSyncFileQueuePolicy.kt").read_text()

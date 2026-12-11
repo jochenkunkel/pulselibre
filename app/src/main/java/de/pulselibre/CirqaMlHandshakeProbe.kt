@@ -41,6 +41,7 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyntheticDownloadLimits
 import de.pulselibre.wearable.cirqa.sync.CirqaSyncFileQueuePolicy
 import de.pulselibre.wearable.cirqa.sync.CirqaSyncRequestIdSequence
+import de.pulselibre.wearable.cirqa.sync.CirqaSyncBootstrapWorkflow
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5007ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5031ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5004ResponseObserver
@@ -204,6 +205,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var syncCurrentItem: CirqaFileAccessItemListParser.Item? = null
     private var syncCurrentLocalItemId: Long? = null
     private val syncRequestIds = CirqaSyncRequestIdSequence(3)
+    private val syncBootstrapWorkflow = CirqaSyncBootstrapWorkflow()
     /** #637: Smart 47.3 sent / Smart 47.4 answer seen in this sync session. */
     private var syncMonitoringFlushSent = false
     private var syncMonitoringFlushAnswered = false
@@ -2568,6 +2570,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncHandledResponseIds.clear()
         syncSelectedFiles = 0
         syncRequestIds.reset(3)
+        syncBootstrapWorkflow.reset()
         syncCompletedFiles = 0
         syncFailedFiles = 0
         syncConsecutivePullRejections = 0
@@ -3007,32 +3010,38 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     }
                     // Request the pending file list only AFTER sync_response.
                     val handle = historyHandle
-                    if (handle != null && !syncItemListSent) {
-                        if (!syncMonitoringFlushSent) {
-                            // Ask the band to close current monitoring data into a file
-                            // first; pull any resulting FileAccess 12 announcement.
-                            syncMonitoringFlushSent = true
-                            val flushId = syncRequestIds.next()
-                            queueAck(g, CirqaMonitoringFlushRequest.mlValue(handle, flushId))
-                            serial.post { mark("Monitoring-Abschluss (Smart 47.3) wie Connect angefragt") }
-                            // Request battery status inside the established session
-                            // (Smart 8.2); the out-of-session probe did not answer.
-                            val batteryId = syncRequestIds.next()
-                            queueAck(g, byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(
-                                CirqaFileAccessListRequest.gfdiFrame(batteryId, GarminDeviceStatusProtobuf.batteryStatusRequest())))
-                            // Subscribe to activity status (read-only; no stop/save).
-                            val activityId = syncRequestIds.next()
-                            queueAck(g, CirqaActivityStatus.mlValue(handle, activityId))
-                        }
+                    val bootstrapPlan = syncBootstrapWorkflow.planIfReady(
+                        syncAccepted = syncAccepted,
+                        handleAvailable = handle != null,
+                        requestIds = syncRequestIds,
+                    )
+                    if (handle != null && bootstrapPlan != null) {
+                        // Keep the accepted-session request order in the Android-free workflow;
+                        // this layer only translates those requests to GATT values.
+                        syncMonitoringFlushSent = true
+                        queueAck(g, CirqaMonitoringFlushRequest.mlValue(handle, bootstrapPlan.monitoringFlushId))
+                        serial.post { mark("Monitoring-Abschluss (Smart 47.3) wie Connect angefragt") }
+                        queueAck(g, byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(
+                            CirqaFileAccessListRequest.gfdiFrame(
+                                bootstrapPlan.batteryStatusId,
+                                GarminDeviceStatusProtobuf.batteryStatusRequest(),
+                            )
+                        ))
+                        queueAck(g, CirqaActivityStatus.mlValue(handle, bootstrapPlan.activitySubscriptionId))
                         syncItemListSent = true
-                        syncListRequestKinds[2] = null
+                        syncListRequestKinds[bootstrapPlan.initialItemListId] = null
                         val delta = deltaFlag()
                         queueAck(
                             g,
-                            CirqaFileAccessListRequest.mlValue(handle, 2, excludeFlag = delta),
-                            CirqaSyncWriteTag.ItemList(2)
+                            CirqaFileAccessListRequest.mlValue(
+                                handle,
+                                bootstrapPlan.initialItemListId,
+                                excludeFlag = delta,
+                            ),
+                            CirqaSyncWriteTag.ItemList(bootstrapPlan.initialItemListId)
                         )
-                        syncPullDiag = (syncPullDiag + "|list#2:delta=${delta != null}").take(1000)
+                        syncPullDiag = (syncPullDiag +
+                            "|list#${bootstrapPlan.initialItemListId}:delta=${delta != null}").take(1000)
                         serial.post { mark("Sync akzeptiert; FileAccess-Item-List nachgesendet") }
                     } else {
                         serial.post { mark("Sync akzeptiert ($report); beobachte weitere Frames") }
@@ -4154,6 +4163,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncPendingItems.clear()
             syncCurrentItem = null
             syncRequestIds.reset(3)
+            syncBootstrapWorkflow.reset()
             syncCompletedFiles = 0
             syncFailedFiles = 0
         syncConsecutivePullRejections = 0
