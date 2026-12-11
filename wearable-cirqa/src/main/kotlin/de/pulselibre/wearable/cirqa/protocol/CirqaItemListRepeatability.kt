@@ -1,6 +1,4 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+package de.pulselibre.wearable.cirqa.protocol
 
 import java.security.MessageDigest
 
@@ -11,7 +9,7 @@ import java.security.MessageDigest
  * never UID bytes or digests. This establishes same-session repeatability, not
  * cross-session UID stability or archive completeness.
  */
-internal object CirqaItemListRepeatability {
+object CirqaItemListRepeatability {
     data class Result(
         val firstCount: Int,
         val secondCount: Int,
@@ -56,5 +54,5 @@ internal object CirqaItemListRepeatability {
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
-            .lowerHex()
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 }

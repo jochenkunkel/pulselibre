@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaItemListRepeatability
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaItemListFingerprint
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaItemListProgress

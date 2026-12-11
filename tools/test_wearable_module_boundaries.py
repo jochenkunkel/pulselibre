@@ -153,6 +153,12 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun create(items:", fingerprint)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaItemListFingerprint.kt").exists())
 
+    def test_item_list_repeatability_comparison_is_owned_by_cirqa_protocol_module(self):
+        comparison = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaItemListRepeatability.kt").read_text()
+        self.assertIn("object CirqaItemListRepeatability", comparison)
+        self.assertIn("duplicateUidsFirst", comparison)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaItemListRepeatability.kt").exists())
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
