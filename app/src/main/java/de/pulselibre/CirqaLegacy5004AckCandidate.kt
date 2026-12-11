@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
+
 /** Positive, read-only acknowledgement for one fully validated uncompressed 5004 chunk. */
 object CirqaLegacy5004AckCandidate {
     const val MESSAGE_TYPE = 5000
@@ -14,13 +16,7 @@ object CirqaLegacy5004AckCandidate {
             nextOffset.toByte(), (nextOffset ushr 8).toByte(),
             (nextOffset ushr 16).toByte(), (nextOffset ushr 24).toByte()
         )
-        val size = body.size + 6
-        val prefix = byteArrayOf(
-            size.toByte(), (size ushr 8).toByte(),
-            MESSAGE_TYPE.toByte(), (MESSAGE_TYPE ushr 8).toByte()
-        ) + body
-        val crc = GarminFrameValidator.crc16Arc(prefix)
-        return prefix + byteArrayOf(crc.toByte(), (crc ushr 8).toByte())
+        return GarminGfdiFrameEncoder.encode(MESSAGE_TYPE, body)
     }
 
     fun mlGattValueCandidate(dynamicHandle: Int, nextOffset: Int): ByteArray {

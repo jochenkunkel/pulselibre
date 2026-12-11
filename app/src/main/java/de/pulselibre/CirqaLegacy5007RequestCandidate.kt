@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
 
 /**
  * Offline-only candidate for the legacy GFDI 5007 PENDING_UPLOADS_ONLY request.
@@ -16,13 +17,7 @@ object CirqaLegacy5007RequestCandidate {
     /** GFDI envelope candidate: u16LE length | u16LE type | body | CRC-16/ARC LE. */
     fun gfdiFrame(): ByteArray {
         val payload = body()
-        val size = payload.size + 6
-        val prefix = byteArrayOf(
-            size.toByte(), (size ushr 8).toByte(),
-            MESSAGE_TYPE.toByte(), (MESSAGE_TYPE ushr 8).toByte()
-        ) + payload
-        val crc = GarminFrameValidator.crc16Arc(prefix)
-        return prefix + byteArrayOf(crc.toByte(), (crc ushr 8).toByte())
+        return GarminGfdiFrameEncoder.encode(MESSAGE_TYPE, payload)
     }
 
     /** Existing ML COBS framing, including zero delimiters. */
