@@ -221,12 +221,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         request = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListRequest.kt").read_text()
         candidate = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacy5007RequestCandidate.kt").read_text()
         decoder = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminDeviceStatusResponseDecoder.kt").read_text()
+        protocol_decoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusResponseDecoder.kt").read_text()
         codec = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminMlCobsCodec.kt").read_text()
         self.assertIn("GarminMlCobsCodec.encodeDelimited(data)", request)
         self.assertIn("GarminMlCobsCodec.encodeDelimited(frame)", candidate)
-        self.assertIn("GarminMlCobsCodec.decodeDelimitedStream(stream)", decoder)
+        self.assertIn("GarminMlCobsCodec.decodeDelimitedStream(stream)", protocol_decoder)
         self.assertNotIn("while (i < data.size)", request)
-        self.assertNotIn("while (i < stream.size)", decoder)
+        self.assertNotIn("while (i < stream.size)", protocol_decoder)
 
     def test_crc16_arc_calculation_is_owned_by_protocol_module(self):
         app_validator = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFrameValidator.kt").read_text()
@@ -321,6 +322,15 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("LiveDeviceMetadata", module_codec)
         self.assertIn("fun containsBatteryResponse(smart: ByteArray)", module_codec)
         self.assertNotIn("private fun readVarint", app_codec)
+
+    def test_device_status_notification_decoder_is_owned_by_protocol_module(self):
+        app_decoder = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminDeviceStatusResponseDecoder.kt").read_text()
+        module_decoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusResponseDecoder.kt").read_text()
+        self.assertIn("ProtocolGarminDeviceStatusResponseDecoder.decode(payloads)", app_decoder)
+        self.assertIn("fun extraValues", app_decoder)
+        self.assertIn("fun decode(payloads: List<ByteArray>)", module_decoder)
+        self.assertNotIn("private fun protobufCandidates", app_decoder)
+        self.assertNotIn("LiveDeviceMetadata", module_decoder)
 
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
