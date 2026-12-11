@@ -1,5 +1,8 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
+import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
+
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice

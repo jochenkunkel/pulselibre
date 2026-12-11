@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
+
 /**
  * Payload of an ML/MLR notification after the single routing byte.
  *

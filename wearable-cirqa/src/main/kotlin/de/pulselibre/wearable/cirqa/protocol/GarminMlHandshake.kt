@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /** Pure protocol packets and deterministic handshake transitions; no Bluetooth dependencies. */
 object GarminMlHandshake {

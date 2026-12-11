@@ -1,5 +1,8 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
+import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
+
 /**
  * Metadata-only inspection of Garmin Multi-Link notifications.
  * This is NOT a GFDI file-list parser: no payload is retained or logged.

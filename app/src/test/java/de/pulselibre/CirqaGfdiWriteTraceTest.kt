@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
+
 import org.junit.Assert.*
 import org.junit.Test
 
