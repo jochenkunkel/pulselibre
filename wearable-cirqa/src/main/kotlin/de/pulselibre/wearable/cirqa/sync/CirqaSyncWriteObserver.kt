@@ -1,10 +1,8 @@
-package de.pulselibre.ble.sync
+package de.pulselibre.wearable.cirqa.sync
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyncContinuationRequest
-import de.pulselibre.CirqaSyncPipelineLedger
-import de.pulselibre.CirqaSyncTiming
 
-internal sealed interface CirqaSyncWriteTag {
+sealed interface CirqaSyncWriteTag {
     data class Pull(val requestId: Int, val localId: Long) : CirqaSyncWriteTag
     data class ItemList(
         val requestId: Int,
@@ -14,7 +12,7 @@ internal sealed interface CirqaSyncWriteTag {
 }
 
 /** Applies sync bookkeeping after the Android GATT write API accepts or rejects a request. */
-internal class CirqaSyncWriteObserver(
+class CirqaSyncWriteObserver(
     private val ledger: CirqaSyncPipelineLedger,
     private val continuationRequest: CirqaSyncContinuationRequest,
     private val timing: CirqaSyncTiming

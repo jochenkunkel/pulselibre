@@ -26,8 +26,10 @@ import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattClient
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattSetupFailure
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattWriteMode
 
-import de.pulselibre.ble.sync.CirqaSyncWriteObserver
-import de.pulselibre.ble.sync.CirqaSyncWriteTag
+import de.pulselibre.wearable.cirqa.sync.CirqaSyncWriteObserver
+import de.pulselibre.wearable.cirqa.sync.CirqaSyncWriteTag
+import de.pulselibre.wearable.cirqa.sync.CirqaSyncPipelineLedger
+import de.pulselibre.wearable.cirqa.sync.CirqaSyncTiming
 import de.pulselibre.ble.report.CirqaLegacyHandshakeReportBuilder
 import de.pulselibre.ble.report.CirqaLegacyHistoryDownloadReportBuilder
 import de.pulselibre.ble.report.CirqaLegacyHistoryDownloadReportData

@@ -1,11 +1,11 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.sync
 
 /**
  * Per-run, per-selected-item stage ledger. IDs are monotonically increasing
  * local ordinals, never device UIDs or file hashes. Recording an event twice
  * for the same local item is idempotent.
  */
-internal class CirqaSyncPipelineLedger {
+class CirqaSyncPipelineLedger {
     enum class Stage {
         SELECTED,
         QUEUED,
