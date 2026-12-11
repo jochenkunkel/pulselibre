@@ -1,10 +1,10 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.sync
 
 /**
  * Monotonic measured durations only. No budget estimates are produced.
  * `nowNanos` is injectable for deterministic unit tests.
  */
-internal class CirqaSyncTiming(private val nowNanos: () -> Long = System::nanoTime) {
+class CirqaSyncTiming(private val nowNanos: () -> Long = System::nanoTime) {
     enum class Stage {
         RUN_TOTAL,
         BOOTSTRAP,

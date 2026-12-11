@@ -332,6 +332,20 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("private fun protobufCandidates", app_decoder)
         self.assertNotIn("LiveDeviceMetadata", module_decoder)
 
+    def test_cirqa_sync_write_policy_is_owned_by_protocol_module(self):
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        module_root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync"
+        observer = (module_root / "CirqaSyncWriteObserver.kt").read_text()
+        ledger = (module_root / "CirqaSyncPipelineLedger.kt").read_text()
+        timing = (module_root / "CirqaSyncTiming.kt").read_text()
+        self.assertIn("de.pulselibre.wearable.cirqa.sync.CirqaSyncWriteObserver", probe)
+        self.assertIn("class CirqaSyncWriteObserver", observer)
+        self.assertIn("class CirqaSyncPipelineLedger", ledger)
+        self.assertIn("class CirqaSyncTiming", timing)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncPipelineLedger.kt").exists())
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncTiming.kt").exists())
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/ble/sync/CirqaSyncWriteObserver.kt").exists())
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
