@@ -27,6 +27,7 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaLiveActivityChannel
 import de.pulselibre.wearable.cirqa.protocol.CirqaSmart13Acknowledgement
 import de.pulselibre.wearable.cirqa.protocol.CirqaMonitoringFlushRequest
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5043AckObservation
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5043AckCandidate
 import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattChannel
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattClient
