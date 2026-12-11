@@ -10,6 +10,8 @@ The current CIRQA matcher uses the app's explicit `cirqa-primary` identity becau
 
 `WearableRetrievalPlanner` is pure Kotlin. It preserves current precedence: a sync resume or live full recording keeps ownership with its existing flow; visible overview selects realtime; otherwise the visible app or enabled background detection selects activity watch; all other states stop collection. Android components remain responsible for lifecycle, permissions, foreground service, persistence, reconnect timing, and user-facing status.
 
+`WearableSessionCoordinator` owns one process-local session at a time. The existing CIRQA gate delegates to it, so current diagnostics, metadata probes, and recorder operations retain their established mutual exclusion. It is not a cross-process lock, and owners must release only after their transport has become quiescent.
+
 ## Current migration boundary
 
 The app's lifecycle policies delegate their decisions to `WearableRetrievalPlanner`. The continuous recorder now resolves the `cirqa-garmin-ml` adapter and receives vendor-neutral measurement/session events through a compatibility bridge, preserving its existing log schema and reconnect/watchdog behavior. The CIRQA adapter still wraps the existing protocol probe in the app module; other diagnostics, metadata reads, RFCOMM preparation, and historical FIT storage/import remain on their existing flows. Moving those into separate transport/protocol modules is subsequent migration work. Keep Android Bluetooth APIs and protocol code out of `wearable-core`.
