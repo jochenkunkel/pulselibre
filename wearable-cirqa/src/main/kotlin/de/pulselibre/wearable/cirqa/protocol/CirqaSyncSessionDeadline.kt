@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * End of a history-sync session (#637/#599, 26.11.2026).
@@ -9,7 +9,7 @@ package de.pulselibre
  * (pipeline stages, received transfer bytes, failed files). The file/byte budgets of [CirqaSyntheticDownloadLimits]
  * stay as they are, so a run remains bounded.
  */
-internal class CirqaSyncSessionDeadline(private val startMs: Long) {
+class CirqaSyncSessionDeadline(private val startMs: Long) {
     companion object {
         const val IDLE_LIMIT_MS = 120_000L
         const val MAX_SESSION_MS = 15L * 60_000L

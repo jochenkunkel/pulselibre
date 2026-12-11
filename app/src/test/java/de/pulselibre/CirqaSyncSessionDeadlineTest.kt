@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaPullRejectionPolicy
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyncSessionDeadline
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

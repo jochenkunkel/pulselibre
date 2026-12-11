@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyncSessionDeadline
+
 /**
  * Privacy-redacted terminal snapshot. It distinguishes selected work from
  * completed work and from an outstanding list continuation, without exposing

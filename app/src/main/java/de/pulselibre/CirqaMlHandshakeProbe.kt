@@ -8,6 +8,7 @@ import de.pulselibre.wearable.cirqa.protocol.GarminMlServiceRegistrationSession
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyncContinuationRequest
 import de.pulselibre.wearable.cirqa.protocol.CirqaItemListContinuationPolicy
 import de.pulselibre.wearable.cirqa.protocol.CirqaPullRejectionPolicy
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyncSessionDeadline
 import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattChannel
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattClient
