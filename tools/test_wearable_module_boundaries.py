@@ -87,6 +87,15 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun closeSession(", adapter)
         self.assertIn("disconnectAndClose()", adapter)
 
+    def test_realtime_registration_order_is_owned_by_cirqa_protocol_session(self):
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        session = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminMlServiceRegistrationSession.kt").read_text()
+        self.assertIn("GarminMlServiceRegistrationSession", probe)
+        self.assertIn("realtimeRegistrationSession?.accept(bytes)", probe)
+        self.assertNotIn("registrationIndex", probe)
+        self.assertNotIn("nextRealtimeService(", probe)
+        self.assertIn("continueAfterRejectedService", session)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()

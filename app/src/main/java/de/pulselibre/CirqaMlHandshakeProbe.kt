@@ -4,6 +4,7 @@ import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
 import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
 
 import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+import de.pulselibre.wearable.cirqa.protocol.GarminMlServiceRegistrationSession
 import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattChannel
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattClient
@@ -329,6 +330,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var historyUnrouted = 0
     private val historyLengths = BoundedPacketLengths()
     private var pendingService = 0
+    private var realtimeRegistrationSession: GarminMlServiceRegistrationSession? = null
     private val realtimeRegistry = GarminRealtime.Registry()
     private var heartRate: GarminRealtime.Reading.HeartRate? = null
     private var steps: GarminRealtime.Reading.Steps? = null
@@ -342,7 +344,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var servicePlan: List<Int> = GarminRealtime.SUPPORTED_SERVICES
     private val exploratoryAccepted = mutableMapOf<Int, Int>()
     private val exploratoryFrames = mutableMapOf<Int, Int>()
-    private var registrationIndex = 0
     private val rejectedServices = mutableListOf<Int>()
     private val extraReadings = mutableMapOf<Int, GarminRealtime.Reading>()
 
@@ -746,18 +747,25 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         startRealtime(result)
     }
 
-    private fun nextRealtimeService(g: CirqaMlGattClient) {
-        registrationIndex++
-        if (registrationIndex < servicePlan.size) {
-            pendingService = servicePlan[registrationIndex]
-            mark("Registriere Garmin-Service $pendingService")
-            send(g, GarminMlHandshake.registerRequest(pendingService))
-        } else {
-            pendingService = -1
+    private fun requestRealtimeService(
+        g: CirqaMlGattClient,
+        serviceId: Int,
+        phase: String = "Registriere Garmin-Service $serviceId",
+    ) {
+        pendingService = serviceId
+        mark(phase)
+        send(g, GarminMlHandshake.registerRequest(serviceId))
+    }
+
+    private fun completeRealtimeRegistration(g: CirqaMlGattClient) {
+        pendingService = -1
+        if (expandedMode) {
             mark("Registrierung beendet; warte auf echte Messwerte")
             // #791: one read-only Smart 30.1 subscription per recorder connection
             if (continuousRecordingMode || activityWatcherMode)
                 liveActivity?.takeIf { !it.subscribeSent }?.let { subscribeToActivity(g, it) }
+        } else {
+            mark("Puls und Schritte registriert; warte auf Messwerte")
         }
     }
 
@@ -872,7 +880,18 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         historyLengths.clear()
         if (closeAll) realtimeMode = false
         if (!realtimeMode) expandedMode = false
+        if (!exploratoryMode && !continuousRecordingMode) servicePlan = GarminRealtime.SUPPORTED_SERVICES
         pendingService = 0
+        realtimeRegistrationSession = if (realtimeMode) {
+            val plannedServices = if (expandedMode) servicePlan else listOf(
+                GarminRealtime.HEART_RATE_SERVICE,
+                GarminRealtime.STEPS_SERVICE,
+            )
+            GarminMlServiceRegistrationSession(
+                plannedServices,
+                continueAfterRejectedService = expandedMode,
+            )
+        } else null
         motionHandle = null
         motionPackets = 0
         motionStartIssued = false
@@ -880,8 +899,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         heartRate = null
         steps = null
         realtimeFrames = 0
-        registrationIndex = 0
-        if (!exploratoryMode && !continuousRecordingMode) servicePlan = GarminRealtime.SUPPORTED_SERVICES
         exploratoryAccepted.clear()
         exploratoryFrames.clear()
         rejectedServices.clear()
@@ -2120,38 +2137,43 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             }
         }
         if (realtimeMode && pendingService != 0) {
-            val response = GarminMlOffline.inspectRegisterResponse(bytes)
-            if (response != null && response.serviceId == pendingService) {
+            val registration = realtimeRegistrationSession?.accept(bytes)
+            if (registration != null) {
+                pendingService = realtimeRegistrationSession?.pendingServiceId ?: -1
+                val response = registration.response
+                val serviceId = response.serviceId
                 if (!response.accepted) {
-                    if (!expandedMode) {
-                        finish(realtimeSummary("Service $pendingService abgelehnt (Status ${response.status})"), g)
+                    if (registration.stoppedByRejection) {
+                        finish(realtimeSummary("Service $serviceId abgelehnt (Status ${response.status})"), g)
                         return
                     }
-                    rejectedServices.add(pendingService)
+                    rejectedServices.add(serviceId)
                 } else {
                     if (exploratoryMode) {
-                        exploratoryAccepted[pendingService] = response.handle
-                        if (mousePodsMode && pendingService == 16) motionHandle = response.handle
+                        exploratoryAccepted[serviceId] = response.handle
+                        if (mousePodsMode && serviceId == 16) motionHandle = response.handle
                     }
-                    else realtimeRegistry.register(pendingService, response.handle)
+                    else realtimeRegistry.register(serviceId, response.handle)
                 }
                 if (expandedMode) {
-                    if (mousePodsMode && pendingService == 16 && response.accepted) {
+                    if (mousePodsMode && serviceId == 16 && response.accepted) {
                         // MousePods' documented service-specific start byte, framed by the dynamic ML handle.
                         val handle = motionHandle!!
                         motionStartIssued = true
                         mark("MousePods: Service 16 registriert; sende Start 0x01")
                         send(g, byteArrayOf(handle.toByte(), 0x01))
                     }
-                    nextRealtimeService(g)
                 }
-                else if (pendingService == GarminRealtime.HEART_RATE_SERVICE) {
-                    pendingService = GarminRealtime.STEPS_SERVICE
-                    mark("Puls registriert; registriere Schritte")
-                    send(g, GarminMlHandshake.registerRequest(pendingService))
+                val nextServiceId = registration.nextServiceId
+                if (nextServiceId != null) {
+                    requestRealtimeService(
+                        g,
+                        nextServiceId,
+                        phase = if (!expandedMode && serviceId == GarminRealtime.HEART_RATE_SERVICE)
+                            "Puls registriert; registriere Schritte" else "Registriere Garmin-Service $nextServiceId",
+                    )
                 } else {
-                    pendingService = -1
-                    mark("Puls und Schritte registriert; warte auf Messwerte")
+                    completeRealtimeRegistration(g)
                 }
                 return
             }
@@ -2205,9 +2227,16 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         when (state.stage) {
             GarminMlHandshake.Stage.COMPLETE -> {
                 if (realtimeMode) {
-                    pendingService = if (expandedMode) servicePlan.first() else GarminRealtime.HEART_RATE_SERVICE
-                    mark("GFDI registriert; registriere Service $pendingService")
-                    send(g, GarminMlHandshake.registerRequest(pendingService))
+                    val firstService = realtimeRegistrationSession?.begin()
+                    if (firstService == null) {
+                        finish("Garmin-Service-Registrierungsplan fehlt.", g)
+                    } else {
+                        requestRealtimeService(
+                            g,
+                            firstService,
+                            phase = "GFDI registriert; registriere Service $firstService",
+                        )
+                    }
                 } else if (historyDiagnosticMode && !historyRegistered) {
                     historyRegistered = true
                     if (legacy5007TestMode && !bootstrapAckMode) {
@@ -4060,6 +4089,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             ui.post { finalCallback?.invoke(finalReport) } // result stays on the main thread (A6-35)
             callback = null
             session = null
+            realtimeRegistrationSession = null
             realtimeMode = false
             continuousRecordingMode = false
             activityWatcherMode = false
@@ -4224,6 +4254,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         gatt = null
         callback = null
         session = null
+        realtimeRegistrationSession = null
         syncSessionId = null
         captureTransactionId = null
         realtimeMode = false
