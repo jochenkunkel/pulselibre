@@ -54,7 +54,7 @@ internal class StressLevelBarView(
         }, LayoutParams(-2, -2))
         heading.addView(value, LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
         addView(heading, LayoutParams(-1, -2))
-        addView(scale, LayoutParams(-1, dp(10)).apply { topMargin = dp(3) })
+        addView(scale, LayoutParams(-1, dp(20)).apply { topMargin = dp(1) })
         setStress(null)
     }
 
@@ -107,7 +107,8 @@ private class StressScaleView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val h = 5f * density
-        val top = (height - h) / 2f
+        // bar at the bottom, the triangle marker above it (owner 11.12.2026)
+        val top = height - h - 2f * density
         val gap = 2f * density
         val w = width.toFloat()
         // segment widths follow the value ranges 0–25, 26–50, 51–75, 76–100
@@ -117,12 +118,9 @@ private class StressScaleView(context: Context) : View(context) {
             canvas.drawRoundRect(segment, h / 2f, h / 2f, paint)
         }
         val level = stress ?: return
-        markerOutlinePaint.strokeWidth = 3f * density
-        markerPaint.strokeWidth = density
-        val half = markerOutlinePaint.strokeWidth / 2f
+        val half = ScaleMarker.WIDTH_DP * density / 2f
         val x = (w * level / 100f).coerceIn(half, w - half)
-        canvas.drawLine(x, 0f + half, x, height - half, markerOutlinePaint)
-        canvas.drawLine(x, 0f + half, x, height - half, markerPaint)
+        ScaleMarker.draw(canvas, x, top + h / 2f, density, markerPaint, markerOutlinePaint)
     }
 
     companion object {
