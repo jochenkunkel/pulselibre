@@ -51,6 +51,14 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("BluetoothGattCallback", transport)
         self.assertIn('id("com.android.library")', (REPO_ROOT / "wearable-android/build.gradle.kts").read_text())
 
+    def test_discovery_probe_uses_android_transport_boundary(self):
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaGattProbe.kt").read_text()
+        transport = (REPO_ROOT / "wearable-android/src/main/java/de/pulselibre/wearable/android/ble/AndroidGattTransport.kt").read_text()
+        self.assertIn("AndroidGattTransport.connect", probe)
+        self.assertNotIn("BluetoothGattCallback", probe)
+        self.assertNotIn("BluetoothGattService", probe)
+        self.assertIn("serviceUuids: List<String>", transport)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()

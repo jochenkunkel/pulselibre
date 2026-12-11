@@ -37,7 +37,11 @@ object GattProperties {
 interface GattConnection {
     interface Listener {
         fun onConnectionState(status: Int, newState: Int)
-        fun onServicesDiscovered(status: Int, serviceCount: Int, characteristics: List<GattCharacteristicInfo>)
+        fun onServicesDiscovered(
+            status: Int,
+            serviceUuids: List<String>,
+            characteristics: List<GattCharacteristicInfo>,
+        )
         fun onCharacteristicRead(characteristicUuid: String, value: ByteArray, status: Int)
         fun onDescriptorWrite(descriptorUuid: String, status: Int)
         fun onCharacteristicChanged(characteristicUuid: String, value: ByteArray)
@@ -93,7 +97,11 @@ private class AndroidGattConnection(private val listener: GattConnection.Listene
                     hasClientConfigurationDescriptor = ch.getDescriptor(CCCD_UUID) != null,
                 )
             }
-            listener.onServicesDiscovered(status, services.size, characteristics)
+            listener.onServicesDiscovered(
+                status,
+                services.map { it.uuid.toString() },
+                characteristics,
+            )
         }
 
         @Deprecated("Android compatibility callback")

@@ -101,14 +101,18 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
             }
         }
 
-        override fun onServicesDiscovered(status: Int, serviceCount: Int, characteristics: List<GattCharacteristicInfo>) {
+        override fun onServicesDiscovered(
+            status: Int,
+            serviceUuids: List<String>,
+            characteristics: List<GattCharacteristicInfo>,
+        ) {
             if (!active) return
             BleCapture.record(BleCapture.Kind.SERVICE_DISCOVERY, status = status)
             if (status != GattProperties.STATUS_SUCCESS) { finish("Dienstsuche fehlgeschlagen: $status"); return }
             val services = characteristics.groupBy { it.serviceUuid }
-            notes.add("Dienste=$serviceCount")
+            notes.add("Dienste=${serviceUuids.size}")
             // Garmin ML pair for the optional status query fallback.
-            val mlService = services.keys.firstOrNull { it.equals(GarminMlOffline.SERVICE_UUID, true) }
+            val mlService = serviceUuids.firstOrNull { it.equals(GarminMlOffline.SERVICE_UUID, true) }
             mlServiceUuid = mlService
             val mlChars = services[mlService].orEmpty()
             val pair = GarminMlOffline.findCharacteristicPair(mlChars.map { it.characteristicUuid })
