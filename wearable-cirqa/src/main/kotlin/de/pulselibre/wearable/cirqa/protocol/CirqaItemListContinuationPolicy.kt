@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Bounds product ItemList continuation: follow session cursors normally and
@@ -12,7 +12,7 @@ package de.pulselibre
  * This policy does not imply complete device-history coverage. A pending
  * transaction after the bounded follow-ups remains explicitly incomplete.
  */
-internal class CirqaItemListContinuationPolicy(
+class CirqaItemListContinuationPolicy(
     private val maxTransactionFollowups: Int = CONNECT_OBSERVED_TRANSACTION_FOLLOWUPS
 ) {
     sealed interface Decision {
