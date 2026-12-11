@@ -1,6 +1,6 @@
 package de.pulselibre.ble.report
 
-import de.pulselibre.CirqaLegacyDownloadLimits
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
 import org.junit.Assert.assertTrue
 import org.junit.Test
 

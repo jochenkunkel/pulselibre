@@ -1,6 +1,4 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Offline-only HANDSHAKE_COMPLETE candidate.

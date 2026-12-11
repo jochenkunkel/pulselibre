@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /** Conservative limits for one explicitly authorized local history session. */
 object CirqaLegacyDownloadLimits {

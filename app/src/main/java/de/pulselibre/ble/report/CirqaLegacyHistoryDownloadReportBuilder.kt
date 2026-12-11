@@ -1,6 +1,6 @@
 package de.pulselibre.ble.report
 
-import de.pulselibre.CirqaLegacyDownloadLimits
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
 
 /** Values already selected by the legacy download state machine for its bounded user-facing report. */
 internal data class CirqaLegacyHistoryDownloadReportData(

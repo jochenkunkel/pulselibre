@@ -1,5 +1,10 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDirectoryParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002Codec
+
 import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Test

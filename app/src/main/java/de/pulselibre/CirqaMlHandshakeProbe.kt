@@ -28,6 +28,19 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaSmart13Acknowledgement
 import de.pulselibre.wearable.cirqa.protocol.CirqaMonitoringFlushRequest
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5043AckObservation
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5043AckCandidate
+import de.pulselibre.wearable.cirqa.protocol.CirqaHistoricalSyncV1MultiPhaseSession
+import de.pulselibre.wearable.cirqa.protocol.CirqaHistoricalSyncV1Wire
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030OnlySession
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030RequestCandidate
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+import de.pulselibre.wearable.cirqa.protocol.CirqaDirectoryReadV2Session
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002ResponseObserver
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyntheticDownloadLimits
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDirectoryParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaProtobufShapeInspector
 import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattChannel
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattClient
@@ -2319,7 +2332,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         serial.removeCallbacks(configurationTimeout)
         legacy5030WriteOutstanding = true
         val value = byteArrayOf(handle.toByte()) +
-            GarminFileListRequest.cobs(CirqaLegacy5030RequestCandidate.gfdiFrame())
+            GarminMlCobsCodec.encodeDelimited(CirqaLegacy5030RequestCandidate.gfdiFrame())
         serial.postDelayed({
             if (active && legacy5030Only === model) {
                 model.tick(model.token, android.os.SystemClock.elapsedRealtime())

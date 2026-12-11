@@ -103,6 +103,14 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun timeout", session)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncContinuationRequest.kt").exists())
 
+    def test_historical_sync_v1_state_machine_is_owned_by_cirqa_protocol_module(self):
+        root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"
+        for name in ("CirqaHistoricalSyncV1MultiPhaseSession", "CirqaHistoricalSyncV1Wire",
+                     "CirqaLegacy5030OnlySession", "CirqaLegacy5030Response",
+                     "CirqaConnect531SystemEvent", "CirqaLegacy5030RequestCandidate"):
+            self.assertTrue((root / f"{name}.kt").exists(), name)
+            self.assertFalse((REPO_ROOT / f"app/src/main/java/de/pulselibre/{name}.kt").exists(), name)
+
     def test_item_list_continuation_policy_is_owned_by_cirqa_protocol_module(self):
         policy = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaItemListContinuationPolicy.kt").read_text()
         self.assertIn("class CirqaItemListContinuationPolicy", policy)
@@ -211,11 +219,19 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("body.copyOfRange", app_parser)
 
     def test_legacy_directory_structural_parser_is_owned_by_protocol_module(self):
-        app_parser = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacyDirectoryParser.kt").read_text()
         module_parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaLegacyDirectoryParser.kt").read_text()
-        self.assertIn("ProtocolDirectoryParser.parse(bytes, CirqaLegacyDownloadLimits.MAX_DIRECTORY_BYTES)", app_parser)
-        self.assertIn("fun parseForDownload(bytes: ByteArray, maxDirectoryBytes: Int)", module_parser)
-        self.assertNotIn("fun u16", app_parser)
+        self.assertIn("fun parseForDownload(bytes: ByteArray)", module_parser)
+        self.assertIn("fun u16(i: Int)", module_parser)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacyDirectoryParser.kt").exists())
+        self.assertIn("fun parseForDownload(bytes: ByteArray)", module_parser)
+
+    def test_legacy_directory_reader_state_is_owned_by_protocol_module(self):
+        root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"
+        for name in ("CirqaDirectoryReadV2Session", "CirqaLegacyTransferDecoder", "CirqaLegacyCrc16",
+                     "CirqaLegacyDownloadLimits", "CirqaProtobufShapeInspector", "CirqaLegacy5002Codec",
+                     "CirqaLegacy5002ResponseObserver", "CirqaSyntheticDownloadLimits"):
+            self.assertTrue((root / f"{name}.kt").exists(), name)
+            self.assertFalse((REPO_ROOT / f"app/src/main/java/de/pulselibre/{name}.kt").exists(), name)
 
     def test_garmin_ml_cobs_codec_is_owned_by_protocol_module(self):
         request = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListRequest.kt").read_text()
@@ -270,14 +286,12 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         app_frame_builders = (
             "CirqaSyncRequestCandidate.kt",
             "CirqaLegacy5002RequestCandidate.kt",
-            "CirqaLegacy5030RequestCandidate.kt",
             "Cirqa5050OfflineResponse.kt",
             "CirqaLegacy5007RequestCandidate.kt",
             "CirqaOfflineGfdiStatusCandidate.kt",
             "GarminDeviceInformationAckCandidate.kt",
             "CirqaLegacy5004AckCandidate.kt",
             "CirqaLegacy5031RequestCandidate.kt",
-            "CirqaHistoricalSyncV1Wire.kt",
         )
         self.assertIn("GarminCrc16Arc.compute(prefix)", module_encoder)
         for filename in app_frame_builders:
@@ -285,6 +299,10 @@ class WearableModuleBoundaryTests(unittest.TestCase):
             self.assertIn("GarminGfdiFrameEncoder.encode", source, filename)
             self.assertNotIn("crc16Arc(prefix)", source, filename)
             self.assertNotIn("body.size + 6", source, filename)
+        candidate = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaLegacy5030RequestCandidate.kt").read_text()
+        wire = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaHistoricalSyncV1Wire.kt").read_text()
+        self.assertIn("GarminGfdiFrameEncoder.encode", candidate)
+        self.assertIn("GarminGfdiFrameEncoder.encode", wire)
 
     def test_compact_gfdi_transport_is_owned_by_protocol_module(self):
         app_transport = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminCompactTransport.kt").read_text()

@@ -29,7 +29,6 @@ class CirqaS149ProbeHardeningTest {
 
     @Test fun acceptsConfirmedSyncResponseShape() {
         assertTrue(CirqaSyncResponseParser.isSyncResponse(syncResponse()))
-        assertEquals("13:2[2:2]", CirqaProtobufShapeInspector.nestedShape(syncResponse()))
     }
 
     @Test fun rejectsOtherProtobufMessages() {

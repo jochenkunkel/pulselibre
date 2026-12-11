@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * One isolated diagnostic: claim one 5030, inspect one response, then stop.
@@ -127,17 +127,7 @@ class CirqaLegacy5030OnlySession(val token: Any = Any()) {
         return false
     }
 
-    private fun decode(bytes: ByteArray): ByteArray? {
-        val out = ArrayList<Byte>()
-        var i = 0
-        while (i < bytes.size) {
-            val n = bytes[i++].toInt() and 255
-            if (n == 0 || i + n - 1 > bytes.size) return null
-            repeat(n - 1) { out += bytes[i++] }
-            if (n != 255 && i < bytes.size) out += 0
-        }
-        return out.toByteArray()
-    }
+    private fun decode(bytes: ByteArray): ByteArray? = GarminMlCobsCodec.decodeFrame(bytes)
 
     companion object {
         const val SESSION_MILLIS = 30_000L
