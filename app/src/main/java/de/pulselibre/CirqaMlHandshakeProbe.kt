@@ -40,6 +40,7 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyntheticDownloadLimits
 import de.pulselibre.wearable.cirqa.sync.CirqaSyncFileQueuePolicy
+import de.pulselibre.wearable.cirqa.sync.CirqaSyncRequestIdSequence
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5007ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5031ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5004ResponseObserver
@@ -202,7 +203,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private val syncPendingItems = java.util.ArrayDeque<SyncQueueItem>()
     private var syncCurrentItem: CirqaFileAccessItemListParser.Item? = null
     private var syncCurrentLocalItemId: Long? = null
-    private var syncNextRequestId = 3
+    private val syncRequestIds = CirqaSyncRequestIdSequence(3)
     /** #637: Smart 47.3 sent / Smart 47.4 answer seen in this sync session. */
     private var syncMonitoringFlushSent = false
     private var syncMonitoringFlushAnswered = false
@@ -1249,8 +1250,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         mlrFileAssembler = CirqaMlrFileTransferAssembler(item.dataSize.toInt())
         mlrConfigureResponseSeen = false
         mlrTransferActive = false
-        val requestId = syncNextRequestId
-        syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+        val requestId = syncRequestIds.next()
         syncCurrentPullRequestId = requestId
         syncPullRequestItems[requestId] = queued.localId
         syncPullRequestsQueued++
@@ -1372,8 +1372,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         val flag = releaseFlag() ?: return
         val handle = historyHandle ?: return
         if (!CirqaFileAccessFlags.shouldMark(true, verifiedLocalImport)) return
-        val requestId = syncNextRequestId
-        syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+        val requestId = syncRequestIds.next()
         queueAck(g, CirqaFileAccessFlags.mlValue(handle, requestId, item.uid, flag))
         syncFlagsSent++
     }
@@ -1441,8 +1440,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             finish("GFDI-Handle fehlt vor der Item-List-Fortsetzung.", g)
             return
         }
-        val requestId = syncNextRequestId
-        syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+        val requestId = syncRequestIds.next()
         when (continuation) {
             is CirqaItemListContinuationPolicy.Decision.SessionPage -> {
                 syncPageSessionId = null
@@ -1542,7 +1540,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     finish("nextTransaction-Probe: GFDI-Handle fehlt; Stopp ohne Folgeanfrage.", g)
                     return
                 }
-                val requestId = syncNextRequestId
+                val requestId = syncRequestIds.next()
                 val nextRequest = CirqaFileAccessListRequest.nextTransactionMlValue(
                     handle, requestId, page
                 )
@@ -1551,7 +1549,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     finish("nextTransaction-Probe beendet: keine Folgetransaktion angekündigt.", g)
                     return
                 }
-                syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
                 syncNextTransactionFirstItemCount = page.items.size
                 syncNextTransactionFollowupSent = true
                 fileAccessReassembler.reset()
@@ -1581,8 +1578,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     return
                 }
                 fileAccessReassembler.reset()
-                val requestId = syncNextRequestId
-                syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+                val requestId = syncRequestIds.next()
                 queueAck(g, CirqaFileAccessListRequest.mlValue(handle, requestId))
                 serial.post { mark("Zweite Item-List nach sync_request angefordert; kein Pull") }
                 return
@@ -1679,8 +1675,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         val handle = historyHandle ?: return
         val command = CirqaActivityStatus.nextEndCommand(code, syncActivityStopSent, syncActivitySaveSent) ?: return
         if (command == CirqaActivityStatus.STOP) syncActivityStopSent = true else syncActivitySaveSent = true
-        val id = syncNextRequestId
-        syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+        val id = syncRequestIds.next()
         queueAck(g, CirqaActivityStatus.commandMlValue(handle, id, command))
         serial.post { mark(if (command == CirqaActivityStatus.STOP) "Aktivität anhalten gesendet (vom Nutzer bestätigt)" else "Aktivität speichern gesendet (vom Nutzer bestätigt)") }
     }
@@ -2572,7 +2567,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncListRequestKinds.clear()
         syncHandledResponseIds.clear()
         syncSelectedFiles = 0
-        syncNextRequestId = 3
+        syncRequestIds.reset(3)
         syncCompletedFiles = 0
         syncFailedFiles = 0
         syncConsecutivePullRejections = 0
@@ -3017,19 +3012,16 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                             // Ask the band to close current monitoring data into a file
                             // first; pull any resulting FileAccess 12 announcement.
                             syncMonitoringFlushSent = true
-                            val flushId = syncNextRequestId
-                            syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+                            val flushId = syncRequestIds.next()
                             queueAck(g, CirqaMonitoringFlushRequest.mlValue(handle, flushId))
                             serial.post { mark("Monitoring-Abschluss (Smart 47.3) wie Connect angefragt") }
                             // Request battery status inside the established session
                             // (Smart 8.2); the out-of-session probe did not answer.
-                            val batteryId = syncNextRequestId
-                            syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+                            val batteryId = syncRequestIds.next()
                             queueAck(g, byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(
                                 CirqaFileAccessListRequest.gfdiFrame(batteryId, GarminDeviceStatusProtobuf.batteryStatusRequest())))
                             // Subscribe to activity status (read-only; no stop/save).
-                            val activityId = syncNextRequestId
-                            syncNextRequestId = if (syncNextRequestId >= 0xffff) 1 else syncNextRequestId + 1
+                            val activityId = syncRequestIds.next()
                             queueAck(g, CirqaActivityStatus.mlValue(handle, activityId))
                         }
                         syncItemListSent = true
@@ -4161,7 +4153,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncPullDiag = ""
             syncPendingItems.clear()
             syncCurrentItem = null
-            syncNextRequestId = 3
+            syncRequestIds.reset(3)
             syncCompletedFiles = 0
             syncFailedFiles = 0
         syncConsecutivePullRejections = 0
