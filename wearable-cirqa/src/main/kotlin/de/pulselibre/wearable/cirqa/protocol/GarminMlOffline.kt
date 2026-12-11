@@ -4,7 +4,7 @@ package de.pulselibre.wearable.cirqa.protocol
  * Vendor protocol values and offline Garmin Multi-Link frame inspection.
  * No Android Bluetooth imports, no transport, and no device identification claims.
  *
- * Based on documented ML control-channel response layouts, NOT on CIRQA captures.
+ * Parses bounded Multi-Link control and data frame shapes.
  * Live handshake packet construction/state is isolated in [GarminMlHandshake].
  */
 object GarminMlOffline {
