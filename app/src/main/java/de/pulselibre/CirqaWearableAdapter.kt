@@ -14,6 +14,9 @@ import de.pulselibre.wearable.core.WearableEventListener
 import de.pulselibre.wearable.core.WearableIdentity
 import de.pulselibre.wearable.core.WearableOperation
 import de.pulselibre.wearable.core.WearableOperationHandle
+import de.pulselibre.wearable.core.WearableFailure
+import de.pulselibre.wearable.core.WearableFailureKind
+import de.pulselibre.wearable.core.WearableMetadataValue
 import de.pulselibre.wearable.core.WearableProfile
 import de.pulselibre.wearable.core.WearableSession
 import de.pulselibre.wearable.core.WearableSyncReason
@@ -35,6 +38,7 @@ internal class CirqaWearableAdapter(private val context: Context) : WearableAdap
                 WearableCapability.ACTIVITY_DETECTION,
                 WearableCapability.ACTIVITY_CONTROL,
                 WearableCapability.HISTORICAL_SYNC,
+                WearableCapability.DEVICE_METADATA,
             ),
         )
     }
@@ -58,6 +62,7 @@ internal class CirqaWearableSession(
     private val context: Context,
 ) : WearableSession {
     private var link: CirqaMlHandshakeProbe? = null
+    private var metadataProbe: DeviceMetadataProbe? = null
     var onBandActivity: ((Int) -> Unit)? = null
 
     override fun startCollection(mode: WearableCollectionMode, listener: WearableEventListener) {
@@ -123,25 +128,48 @@ internal class CirqaWearableSession(
     }
 
     override fun refreshMetadata(listener: WearableEventListener): WearableOperationHandle {
-        listener.onEvent(WearableEvent.Failed(
-            WearableOperation.METADATA_REFRESH,
-            de.pulselibre.wearable.core.WearableFailure(
-                de.pulselibre.wearable.core.WearableFailureKind.UNAVAILABLE,
-                retryable = false,
-                safeMessage = "Metadata refresh is owned by the existing CIRQA metadata flow",
-            ),
-        ))
-        return WearableOperationHandle { _ -> }
+        check(link == null && metadataProbe == null) { "CIRQA session already owns Bluetooth" }
+        val bluetoothAdapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        if (bluetoothAdapter == null) {
+            listener.onEvent(WearableEvent.Failed(WearableOperation.METADATA_REFRESH,
+                WearableFailure(WearableFailureKind.UNAVAILABLE, false, "Bluetooth is unavailable")))
+            return WearableOperationHandle { _ -> }
+        }
+        val probe = DeviceMetadataProbe(context, bluetoothAdapter)
+        metadataProbe = probe
+        var finished = false
+        probe.start { result ->
+            finished = true
+            metadataProbe = null
+            listener.onEvent(WearableEvent.Metadata(result.values.map {
+                WearableMetadataValue(it.fieldKey, it.valueText, it.unit, it.source, it.observedAtMs)
+            }))
+            listener.onEvent(WearableEvent.Status(result.summary))
+            listener.onEvent(WearableEvent.Completed(WearableOperation.METADATA_REFRESH))
+        }
+        return WearableOperationHandle { reason ->
+            if (!finished && metadataProbe === probe) {
+                metadataProbe = null
+                finished = true
+                probe.close()
+                listener.onEvent(WearableEvent.Failed(WearableOperation.METADATA_REFRESH,
+                    WearableFailure(WearableFailureKind.CANCELLED, false, reason ?: "Metadata refresh cancelled")))
+            }
+        }
     }
 
     override fun requestEndActivity(): Boolean = link?.requestEndActivity() ?: false
 
     override fun close() {
+        metadataProbe?.close()
+        metadataProbe = null
         link?.close()
         link = null
     }
 
     override fun closeWhenQuiescent(onQuiescent: () -> Unit) {
+        metadataProbe?.close()
+        metadataProbe = null
         val current = link
         if (current == null) onQuiescent() else current.closeWhenQuiescent {
             if (link === current) link = null

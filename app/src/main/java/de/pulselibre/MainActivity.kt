@@ -151,8 +151,8 @@ class MainActivity : AppCompatActivity() {
     private var bodyStressLevelBar: StressLevelBarView? = null
     private var bodyEnergyLevelBar: EnergyLevelBarView? = null
     private var deviceStatsLoadedAt = 0L
-    /** One bounded, read-only metadata query per visit to the "Geräte" tab (#142/#159). */
-    private var deviceMetadataProbe: DeviceMetadataProbe? = null
+    /** One bounded, read-only metadata operation per visit to the "Geräte" tab (#142/#159). */
+    private var deviceMetadataHandle: WearableOperationHandle? = null
     private var lastDeviceMetadataVisitAt = 0L
     private lateinit var mainTabController: MainTabController
     private lateinit var mainHeaderScrollController: MainHeaderScrollController
@@ -808,8 +808,8 @@ class MainActivity : AppCompatActivity() {
                     val prefs = getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE)
                     prefs.edit().putLong("last_attempt", System.currentTimeMillis()).commit()
                     // The user's explicit download wins over a running battery/metadata read (it holds the BLE gate).
-                    deviceMetadataProbe?.close()
-                    deviceMetadataProbe = null
+                    deviceMetadataHandle?.cancel("Historical sync takes Bluetooth ownership")
+                    deviceMetadataHandle = null
                     runHistoricalDownload(progress = { progress ->
                         if (!destroyed) syncProgress.show(progress)
                     }) { message ->
@@ -890,8 +890,8 @@ class MainActivity : AppCompatActivity() {
                         syncProgress.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
                         val prefs = getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE)
                         prefs.edit().putLong("last_attempt", System.currentTimeMillis()).commit()
-                        deviceMetadataProbe?.close()
-                        deviceMetadataProbe = null
+                        deviceMetadataHandle?.cancel("Historical sync takes Bluetooth ownership")
+                        deviceMetadataHandle = null
                         runHistoricalDownload(progress = { progress -> if (!destroyed) syncProgress.show(progress) }, endActivity = true) { message ->
                             runOnUiThread {
                                 manualHistoricalSyncActive = false
@@ -1373,7 +1373,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     is WearableEvent.SessionEnded -> handleResult(event.summary)
                     is WearableEvent.Failed -> handleResult(event.failure.safeMessage)
-                    is WearableEvent.Measurement, is WearableEvent.ActivityChanged,
+                    is WearableEvent.Metadata, is WearableEvent.Measurement, is WearableEvent.ActivityChanged,
                     is WearableEvent.Completed, is WearableEvent.Status -> Unit
                 }
             },
@@ -1612,16 +1612,18 @@ class MainActivity : AppCompatActivity() {
         // Never a second GATT client while a history download or the recorder owns the band (it would disturb that run).
         if (!DeviceMetadataStartPolicy.mayStart(CirqaBleSessionGate.isBusy(),
                 automaticHistoricalSyncActive || manualHistoricalSyncActive)) return
-        deviceMetadataProbe?.close()
-        val probe = DeviceMetadataProbe(applicationContext, adapter)
-        deviceMetadataProbe = probe
-        probe.start { result ->
-            runOnUiThread {
-                if (destroyed) return@runOnUiThread
-                deviceMetadataProbe = null
-                if (result.values.isNotEmpty()) {
-                    dashboardWorker.execute {
-                        try { pollDatabase.storeLiveDeviceMetadata(result.values) } catch (_: Exception) {}
+        deviceMetadataHandle?.cancel("A newer metadata refresh replaced this attempt")
+        val identity = WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID)
+        val session = WearableAdapters.registry(this).adapterFor(identity)?.openSession(identity) ?: return
+        val events = WearableEventListener { event -> runOnUiThread {
+            if (destroyed) return@runOnUiThread
+            when (event) {
+                is WearableEvent.Metadata -> {
+                    val values = event.values.map {
+                        LiveDeviceMetadata(it.fieldKey, it.valueText, it.unit, it.source, it.observedAtEpochMillis)
+                    }
+                    if (values.isNotEmpty()) dashboardWorker.execute {
+                        try { pollDatabase.storeLiveDeviceMetadata(values) } catch (_: Exception) {}
                         runOnUiThread {
                             if (destroyed) return@runOnUiThread
                             deviceStatsLoadedAt = 0L // force the next refresh to reload from the store
@@ -1629,9 +1631,15 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                if (::status.isInitialized) status.text = result.summary
+                is WearableEvent.Status -> if (::status.isInitialized) status.text = event.message
+                is WearableEvent.Completed, is WearableEvent.Failed -> {
+                    deviceMetadataHandle = null
+                    session.close()
+                }
+                else -> Unit
             }
-        }
+        } }
+        deviceMetadataHandle = session.refreshMetadata(events)
     }
 
     private fun ensurePermissions(): Boolean {
@@ -1807,8 +1815,8 @@ class MainActivity : AppCompatActivity() {
         if (::passiveScanController.isInitialized) passiveScanController.stop()
         historicalDownloadHandle?.cancel("Download abgebrochen: App vollständig beendet.")
         historicalDownloadHandle = null
-        deviceMetadataProbe?.close()
-        deviceMetadataProbe = null
+        deviceMetadataHandle?.cancel("App exit")
+        deviceMetadataHandle = null
         try {
             startService(Intent(this, CirqaContinuousRecordingService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_EXIT))
@@ -1840,8 +1848,8 @@ class MainActivity : AppCompatActivity() {
         // close GATT; recordHistoricalSyncResult still persists the report although this screen is gone.
         historicalDownloadHandle?.cancel("Download abgebrochen: Ansicht geschlossen.") // German diagnostic report, like all sync reports
         historicalDownloadHandle = null
-        deviceMetadataProbe?.close()
-        deviceMetadataProbe = null
+        deviceMetadataHandle?.cancel("Activity destroyed")
+        deviceMetadataHandle = null
         super.onDestroy()
     }
     @SuppressLint("MissingPermission")

@@ -17,6 +17,7 @@ class WearableAdapterContractTest {
         val listener = WearableEventListener { events.add(it) }
         session.startCollection(WearableCollectionMode.ACTIVITY_WATCH, listener)
         val handle = session.syncHistory(WearableSyncReason.MANUAL, listener)
+        session.refreshMetadata(listener)
 
         assertEquals(
             listOf(
@@ -33,6 +34,7 @@ class WearableAdapterContractTest {
                 ),
                 WearableEvent.Progress(WearableOperation.HISTORICAL_SYNC, 2L, 3L, "TRANSFERRING"),
                 WearableEvent.Completed(WearableOperation.HISTORICAL_SYNC),
+                WearableEvent.Metadata(listOf(WearableMetadataValue("battery_level_percent", "81", "%", "GATT_BATTERY", 101L))),
             ),
             events,
         )
@@ -94,7 +96,12 @@ class WearableAdapterContractTest {
         }
 
         override fun refreshMetadata(listener: WearableEventListener): WearableOperationHandle =
-            WearableOperationHandle { _ -> }
+            run {
+                listener.onEvent(WearableEvent.Metadata(listOf(
+                    WearableMetadataValue("battery_level_percent", "81", "%", "GATT_BATTERY", 101L),
+                )))
+                WearableOperationHandle { _ -> }
+            }
 
         override fun requestEndActivity(): Boolean {
             endActivityRequested = true
