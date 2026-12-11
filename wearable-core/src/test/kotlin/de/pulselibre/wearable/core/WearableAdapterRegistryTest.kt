@@ -5,6 +5,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WearableAdapterRegistryTest {
+    @Test fun sessionCoordinatorAllowsOnlyOneOwnerAndRequiresMatchingRelease() {
+        val first = Any()
+        val second = Any()
+
+        assertEquals(true, WearableSessionCoordinator.acquire(first))
+        try {
+            assertEquals(false, WearableSessionCoordinator.acquire(second))
+            WearableSessionCoordinator.release(second)
+            assertEquals(true, WearableSessionCoordinator.isBusy())
+        } finally {
+            WearableSessionCoordinator.release(first)
+        }
+        assertEquals(false, WearableSessionCoordinator.isBusy())
+    }
+
     @Test fun selectsFirstAdapterThatSupportsAnIdentity() {
         val expected = FakeAdapter("example", supports = true)
         val registry = WearableAdapterRegistry(listOf(FakeAdapter("other", false), expected))
