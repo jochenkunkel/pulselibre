@@ -22,6 +22,13 @@ class ActivityCatalogTest {
         assertEquals("band:0", out[1].key)
     }
 
+    @Test fun onlyFinishedEntriesUnderOneMinuteAreShort() {
+        assertTrue(ActivityCatalog.isShort(ActivityEntry(BandSession(0, 4.0), null)))
+        assertTrue(!ActivityCatalog.isShort(ActivityEntry(BandSession(0, 60.0), null)))
+        assertTrue(ActivityCatalog.isShort(ActivityEntry(null, PositionSession(1, 0, 30_000, null))))
+        assertTrue(!ActivityCatalog.isShort(ActivityEntry(null, PositionSession(1, 0, null, null)))) // still recording
+    }
+
     @Test fun smallOverlapStaysSeparate() {
         val band = BandSession(0, 600.0)
         val track = PositionSession(1, 9 * min, 40 * min, null) // 1 of 10 band minutes overlaps

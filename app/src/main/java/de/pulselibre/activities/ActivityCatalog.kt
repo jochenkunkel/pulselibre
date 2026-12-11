@@ -29,6 +29,12 @@ data class ActivityEntry(val band: BandSession?, val track: PositionSession?) {
 }
 
 object ActivityCatalog {
+    /** Owner 11.12.2026: activities under one minute (accidental band starts) are hidden by default, never deleted. */
+    const val SHORT_MS = 60_000L
+
+    /** Finished entries shorter than [SHORT_MS]; a running track (no end yet) is never short. */
+    fun isShort(e: ActivityEntry): Boolean = e.endMs?.let { it - e.startMs < SHORT_MS } ?: false
+
     /** A track belongs to a session only if most of the shorter one overlaps; nothing is merged on a guess. */
     const val MIN_OVERLAP = 0.5
 
