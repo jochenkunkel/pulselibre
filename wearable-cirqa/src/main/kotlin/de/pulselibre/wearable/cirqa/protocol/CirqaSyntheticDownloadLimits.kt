@@ -29,4 +29,21 @@ class CirqaSyntheticDownloadLimits {
         acceptedBytes += fileBytes
         return true
     }
+
+    fun canAcceptFile(fileBytes: Long, elapsedMillis: Long, maxFileBytes: Long): Boolean {
+        require(maxFileBytes >= 0)
+        return fileBytes <= maxFileBytes && canAcceptFile(fileBytes, elapsedMillis)
+    }
+
+    fun acceptFile(fileBytes: Long, elapsedMillis: Long, maxFileBytes: Long): Boolean {
+        if (!canAcceptFile(fileBytes, elapsedMillis, maxFileBytes)) return false
+        acceptedFiles++
+        acceptedBytes += fileBytes
+        return true
+    }
+
+    fun reset() {
+        acceptedFiles = 0
+        acceptedBytes = 0L
+    }
 }

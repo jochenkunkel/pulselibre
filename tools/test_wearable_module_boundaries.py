@@ -142,6 +142,14 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("class StageCounts", contract)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncFileCompletion.kt").exists())
 
+    def test_fileaccess_session_download_budget_is_owned_by_cirqa_protocol_module(self):
+        budget = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSyntheticDownloadLimits.kt").read_text()
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        self.assertIn("fun acceptFile(fileBytes: Long, elapsedMillis: Long, maxFileBytes: Long)", budget)
+        self.assertIn("syncDownloadBudget.acceptFile(item.dataSize", probe)
+        self.assertNotIn("syncQueuedFiles", probe)
+        self.assertNotIn("syncQueuedBytes", probe)
+
     def test_fileaccess_protobuf_parser_is_owned_by_cirqa_protocol_module(self):
         parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaFileAccessItemListParser.kt").read_text()
         self.assertIn("object CirqaFileAccessItemListParser", parser)
