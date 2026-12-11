@@ -166,6 +166,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun smart(", payload)
         self.assertNotIn("private fun varintField", app_request)
 
+    def test_pull_item_smart_payload_is_owned_by_cirqa_protocol_module(self):
+        app_request = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaFileAccessPullRequest.kt").read_text()
+        payload = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaFileAccessPullRequestPayload.kt").read_text()
+        self.assertIn("CirqaFileAccessPullRequestPayload.smart", app_request)
+        self.assertIn("fun smart(", payload)
+        self.assertNotIn("private fun varintField", app_request)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
