@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessPullRequestPayload
 
 /**
  * PullItem builder used by the foreground historical sync (manual or automatic).
@@ -21,17 +22,7 @@ object CirqaFileAccessPullRequest {
     fun smart(
         item: CirqaFileAccessItemListParser.Item,
         requestedCompressionWindow: Int? = null
-    ): ByteArray {
-        val ref = bytesField(1, item.uid) + bytesField(2, item.dataType) +
-            varintField(3, item.dataSize)
-        // TransportProtocol.MULTILINK_TRANSPORT_PIPE = 0 (the DEX MUTF-8 bytes
-        // C0 80 encode a NUL byte, not the integer 64). Repeated enum fields keep
-        // explicit zeroes on the wire. Without it: NO_SUPPORTED_TRANSPORT (2).
-        val pull = bytesField(1, ref) + varintField(2, 0) + varintField(3, 0) +
-            varintField(4, 0) +
-            (requestedCompressionWindow?.let { varintField(5, it.toLong()) } ?: byteArrayOf())
-        return bytesField(43, bytesField(1, pull))
-    }
+    ): ByteArray = CirqaFileAccessPullRequestPayload.smart(item, requestedCompressionWindow)
 
     fun gfdiFrame(requestId: Int, smart: ByteArray): ByteArray {
         require(requestId in 0..0xffff)
@@ -62,21 +53,4 @@ object CirqaFileAccessPullRequest {
         )
     }
 
-    private fun bytesField(number: Int, bytes: ByteArray): ByteArray =
-        varint((number.toLong() shl 3) or 2) + varint(bytes.size.toLong()) + bytes
-
-    private fun varintField(number: Int, value: Long): ByteArray =
-        varint(number.toLong() shl 3) + varint(value)
-
-    private fun varint(value: Long): ByteArray {
-        require(value >= 0)
-        var remaining = value
-        val out = ArrayList<Byte>()
-        do {
-            val b = (remaining and 127).toInt()
-            remaining = remaining ushr 7
-            out.add((if (remaining == 0L) b else b or 128).toByte())
-        } while (remaining != 0L)
-        return out.toByteArray()
-    }
 }
