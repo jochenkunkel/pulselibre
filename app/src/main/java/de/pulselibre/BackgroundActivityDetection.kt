@@ -2,6 +2,8 @@ package de.pulselibre
 
 import android.content.Context
 import androidx.core.content.edit
+import de.pulselibre.wearable.core.WearableCollectionMode
+import de.pulselibre.wearable.core.WearableRetrievalPlanner
 
 /** Preference and lifecycle policy for recognizing CIRQA activities while PulseLibre is not visible. */
 object BackgroundActivityDetection {
@@ -22,11 +24,16 @@ object BackgroundActivityDetection {
     enum class Mode { FULL_RECORDING, VISIBLE_REALTIME, ACTIVITY_WATCH, STOPPED }
 
     fun mode(appVisible: Boolean, overviewSelected: Boolean, backgroundDetection: Boolean,
-             fullRecording: Boolean): Mode = when {
-        fullRecording -> Mode.FULL_RECORDING
-        appVisible && overviewSelected -> Mode.VISIBLE_REALTIME
-        appVisible || backgroundDetection -> Mode.ACTIVITY_WATCH
-        else -> Mode.STOPPED
+             fullRecording: Boolean): Mode = when (WearableRetrievalPlanner.collectionMode(
+        appVisible = appVisible,
+        overviewSelected = overviewSelected,
+        backgroundDetectionEnabled = backgroundDetection,
+        fullRecording = fullRecording,
+    )) {
+        WearableCollectionMode.FULL_RECORDING -> Mode.FULL_RECORDING
+        WearableCollectionMode.VISIBLE_REALTIME -> Mode.VISIBLE_REALTIME
+        WearableCollectionMode.ACTIVITY_WATCH -> Mode.ACTIVITY_WATCH
+        WearableCollectionMode.STOPPED -> Mode.STOPPED
     }
 
     fun shouldResumeWatcher(backgroundDetection: Boolean, serviceWasRunning: Boolean,

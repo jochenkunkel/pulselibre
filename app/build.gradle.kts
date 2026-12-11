@@ -56,6 +56,7 @@ kotlin {
 }
 dependencies {
     implementation(project(":datenaggregation"))
+    implementation(project(":wearable-core"))
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.appcompat:appcompat:1.8.0")
     // #919: durable, deferrable daily backups across process restarts and device reboots.
