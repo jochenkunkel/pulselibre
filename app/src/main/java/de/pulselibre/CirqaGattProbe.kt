@@ -1,15 +1,14 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.android.ble.AndroidGattTransport
+import de.pulselibre.wearable.android.ble.GattCharacteristicInfo
+import de.pulselibre.wearable.android.ble.GattConnection
+import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCallback
-import android.bluetooth.BluetoothGattCharacteristic
-import android.bluetooth.BluetoothGattService
-import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -21,12 +20,11 @@ import android.os.Looper
  */
 class CirqaGattProbe(private val context: Context, private val adapter: BluetoothAdapter) {
     private val handler = Handler(Looper.getMainLooper())
-    private var gatt: BluetoothGatt? = null
+    private var gatt: GattConnection? = null
     private var active = false
     private var onResult: ((String) -> Unit)? = null
 
     @SuppressLint("MissingPermission")
-    @Suppress("DEPRECATION") // Keep explicit LE transport selection on API 26+.
     fun start(callback: (String) -> Unit) {
         if (active) { callback("GATT-Test läuft bereits."); return }
         val device: BluetoothDevice = try {
@@ -40,57 +38,64 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
         onResult = callback
         callback("CIRQA: GATT-Verbindung wird angefragt (nur Dienstsuche).")
         try {
-            gatt = device.connectGatt(context, false, object : BluetoothGattCallback() {
-                override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-                    if (!active) { safeClose(g); return }
-                    if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                        finish("GATT beendet: Status $status, Zustand $newState", g)
-                    } else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                        try {
-                            if (!g.discoverServices()) finish("Dienstsuche konnte nicht gestartet werden.", g)
-                        } catch (_: SecurityException) { finish("Bluetooth-Berechtigung während Dienstsuche entzogen.", g) }
-                    }
-                }
-                override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-                    if (!active) { safeClose(g); return }
-                    if (status != BluetoothGatt.GATT_SUCCESS) {
-                        finish("GATT-Dienstsuche fehlgeschlagen: $status", g)
-                        return
-                    }
-                    val services: List<BluetoothGattService> = g.services.orEmpty()
-                    val chars = services.flatMap { service: BluetoothGattService ->
-                        service.characteristics.map { char: BluetoothGattCharacteristic -> char.uuid.toString() }
-                    }
-                    val pair = GarminMlOffline.findCharacteristicPair(chars)
-                    val mlService = services.any { it.uuid.toString().equals(GarminMlOffline.SERVICE_UUID, true) }
-                    val result = buildString {
-                        appendLine("GATT-Dienstsuche abgeschlossen (nur Metadaten)")
-                        appendLine("Dienste: ${services.size}, Characteristics: ${chars.size}")
-                        appendLine("Garmin ML Service: ${if (mlService) "gefunden" else "nicht gefunden"}")
-                        appendLine("Garmin RX/TX-Paar: ${if (pair != null) "gefunden" else "nicht gefunden"}")
-                        append("Keine GATT-Lese-/Schreibbefehle oder Abonnements.")
-                    }
-                    finish(result, g)
-                }
-            }, BluetoothDevice.TRANSPORT_LE)
-            handler.postDelayed({ if (active) finish("GATT-Zeitlimit nach 15 Sekunden.", gatt) }, 15_000)
-        } catch (_: SecurityException) { finish("Bluetooth-Berechtigung fehlt.", gatt) }
-        catch (e: IllegalArgumentException) { finish("GATT-Verbindung nicht möglich: ${e.javaClass.simpleName}", gatt) }
+            gatt = AndroidGattTransport.connect(context, device, handler, gattCallback)
+            if (gatt == null) {
+                finish("GATT-Verbindung nicht möglich.")
+                return
+            }
+            handler.postDelayed({ if (active) finish("GATT-Zeitlimit nach 15 Sekunden.") }, 15_000)
+        } catch (_: SecurityException) { finish("Bluetooth-Berechtigung fehlt.") }
+        catch (e: IllegalArgumentException) { finish("GATT-Verbindung nicht möglich: ${e.javaClass.simpleName}") }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun safeClose(g: BluetoothGatt?) {
-        if (g == null) return
-        try { g.disconnect() } catch (_: Exception) {}
-        try { g.close() } catch (_: Exception) {}
+    private val gattCallback = object : GattConnection.Listener {
+        override fun onConnectionState(status: Int, newState: Int) {
+            if (!active) { gatt?.disconnectAndClose(); return }
+            if (status != GattProperties.STATUS_SUCCESS || newState == GattProperties.STATE_DISCONNECTED) {
+                finish("GATT beendet: Status $status, Zustand $newState")
+            } else if (newState == GattProperties.STATE_CONNECTED) {
+                try {
+                    if (gatt?.discoverServices() != true) finish("Dienstsuche konnte nicht gestartet werden.")
+                } catch (_: SecurityException) {
+                    finish("Bluetooth-Berechtigung während Dienstsuche entzogen.")
+                }
+            }
+        }
+
+        override fun onServicesDiscovered(
+            status: Int,
+            serviceUuids: List<String>,
+            characteristics: List<GattCharacteristicInfo>,
+        ) {
+            if (!active) { gatt?.disconnectAndClose(); return }
+            if (status != GattProperties.STATUS_SUCCESS) {
+                finish("GATT-Dienstsuche fehlgeschlagen: $status")
+                return
+            }
+            val pair = GarminMlOffline.findCharacteristicPair(characteristics.map { it.characteristicUuid })
+            val mlService = serviceUuids.any { it.equals(GarminMlOffline.SERVICE_UUID, true) }
+            val result = buildString {
+                appendLine("GATT-Dienstsuche abgeschlossen (nur Metadaten)")
+                appendLine("Dienste: ${serviceUuids.size}, Characteristics: ${characteristics.size}")
+                appendLine("Garmin ML Service: ${if (mlService) "gefunden" else "nicht gefunden"}")
+                appendLine("Garmin RX/TX-Paar: ${if (pair != null) "gefunden" else "nicht gefunden"}")
+                append("Keine GATT-Lese-/Schreibbefehle oder Abonnements.")
+            }
+            finish(result)
+        }
+
+        override fun onCharacteristicRead(characteristicUuid: String, value: ByteArray, status: Int) = Unit
+        override fun onDescriptorWrite(descriptorUuid: String, status: Int) = Unit
+        override fun onCharacteristicChanged(characteristicUuid: String, value: ByteArray) = Unit
+        override fun onCharacteristicWrite(characteristicUuid: String, status: Int) = Unit
     }
 
-    private fun finish(message: String, g: BluetoothGatt?) {
+    private fun finish(message: String) {
         handler.post {
-            if (!active) { safeClose(g); return@post }
+            if (!active) { gatt?.disconnectAndClose(); return@post }
             active = false
             handler.removeCallbacksAndMessages(null)
-            safeClose(g)
+            gatt?.disconnectAndClose()
             gatt = null
             onResult?.invoke(message)
             onResult = null
@@ -100,7 +105,7 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
     fun close() {
         active = false
         handler.removeCallbacksAndMessages(null)
-        safeClose(gatt)
+        gatt?.disconnectAndClose()
         gatt = null
         onResult = null
     }
