@@ -1,6 +1,4 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
+package de.pulselibre.wearable.cirqa.protocol
 
 /** Self-contained GFDI request builders for Historical Sync V1. Offline only. */
 object CirqaHistoricalSyncV1Wire {
@@ -10,7 +8,7 @@ object CirqaHistoricalSyncV1Wire {
 
     fun mlValue(handle: Int, type: Int, body: ByteArray): ByteArray {
         require(handle in 1..127)
-        return byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(gfdiFrame(type, body))
+        return byteArrayOf(handle.toByte()) + GarminMlCobsCodec.encodeDelimited(gfdiFrame(type, body))
     }
 
     fun systemEventComplete(handle: Int): ByteArray = mlValue(handle, 5030, byteArrayOf(8, 0))

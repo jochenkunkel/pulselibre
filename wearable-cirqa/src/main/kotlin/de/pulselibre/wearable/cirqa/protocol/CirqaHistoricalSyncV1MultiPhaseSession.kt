@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Multi-phase sequential state machine for Historical Sync V1:
@@ -173,7 +173,7 @@ class CirqaHistoricalSyncV1MultiPhaseSession(val token: Any = Any(), val maxPhas
                     val frame = decode(encoded.toByteArray()) ?: run { cobsErrors++; return stop("bad-cobs") }
                     framesDecoded++
                     encoded.clear()
-                    val h = GarminGfdiHeader.inspect(frame) ?: run { crcErrors++; return stop("bad-envelope") }
+                    val h = GarminGfdiMessageHeader.inspect(frame) ?: run { crcErrors++; return stop("bad-envelope") }
                     lastFrameType = h.type
                     lastResponseTo = h.responseTo
                     lastOuterStatus = h.responseStatus
@@ -308,17 +308,7 @@ class CirqaHistoricalSyncV1MultiPhaseSession(val token: Any = Any(), val maxPhas
         return result
     }
 
-    private fun decode(bytes: ByteArray): ByteArray? {
-        val out = ArrayList<Byte>()
-        var i = 0
-        while (i < bytes.size) {
-            val n = bytes[i++].toInt() and 255
-            if (n == 0 || i + n - 1 > bytes.size) return null
-            repeat(n - 1) { out += bytes[i++] }
-            if (n != 255 && i < bytes.size) out += 0
-        }
-        return out.toByteArray()
-    }
+    private fun decode(bytes: ByteArray): ByteArray? = GarminMlCobsCodec.decodeFrame(bytes)
 
     companion object {
         const val SESSION_MILLIS = 45_000L

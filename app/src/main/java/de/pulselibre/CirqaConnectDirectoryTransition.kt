@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaConnect531SystemEvent
+
 /**
  * Offline-only, fail-closed model for a separately authorized future experiment.
  * It never writes preferences, rearms existing gates, sends bytes or opens a DB.
