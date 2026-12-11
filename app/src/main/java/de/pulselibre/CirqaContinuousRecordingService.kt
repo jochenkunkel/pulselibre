@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel

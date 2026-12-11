@@ -1,9 +1,9 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class CirqaWearableAdapterMappingTest {
+class GarminRealtimeWearableMappingTest {
     @Test fun realtimeReadingsRoundTripWithoutChangingTypedValues() {
         val readings = listOf(
             GarminRealtime.HEART_RATE_SERVICE to GarminRealtime.Reading.HeartRate(72, null),
@@ -19,18 +19,19 @@ class CirqaWearableAdapterMappingTest {
         )
 
         readings.forEach { (service, reading) ->
-            val observation = reading.toWearableObservation(service)
+            val observation = reading.toWearableObservation(service, receivedAtEpochMillis = 1234L)
 
             assertEquals("cirqa.service.$service", observation.metricId)
-            assertEquals(reading, observation.toGarminReading())
+            assertEquals(1234L, observation.receivedAtEpochMillis)
+            assertEquals(service to reading, observation.toGarminRealtimeReading())
         }
     }
 
     @Test fun unknownMetricDoesNotConvertToCirqasReading() {
         val observation = GarminRealtime.Reading.HeartRate(72, null)
-            .toWearableObservation(GarminRealtime.HEART_RATE_SERVICE)
+            .toWearableObservation(GarminRealtime.HEART_RATE_SERVICE, receivedAtEpochMillis = 1234L)
             .copy(metricId = "other.metric")
 
-        assertEquals(null, observation.toGarminReading())
+        assertEquals(null, observation.toGarminRealtimeReading())
     }
 }

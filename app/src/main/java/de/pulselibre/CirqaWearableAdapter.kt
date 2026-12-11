@@ -2,6 +2,9 @@ package de.pulselibre
 
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+import de.pulselibre.wearable.cirqa.protocol.toGarminRealtimeReading
+import de.pulselibre.wearable.cirqa.protocol.toWearableObservation
 import de.pulselibre.wearable.core.WearableAdapter
 import de.pulselibre.wearable.core.WearableActivityState
 import de.pulselibre.wearable.core.WearableCapability
@@ -16,7 +19,7 @@ import de.pulselibre.wearable.core.WearableSession
 import de.pulselibre.wearable.core.WearableSyncReason
 import de.pulselibre.wearable.core.WearableTransport
 
-/** Android boundary plus CIRQA protocol adapter. No CIRQA protocol types leave this file. */
+/** Android boundary and CIRQA realtime adapter. Protocol decoding lives in `wearable-cirqa`. */
 internal class CirqaWearableAdapter(private val context: Context) : WearableAdapter {
     override val id: String = "cirqa-garmin-ml"
 
@@ -70,7 +73,9 @@ internal class CirqaWearableSession(
             listener.onEvent(WearableEvent.ActivityChanged(state, System.currentTimeMillis()))
         }
         current.onReading = { service, reading ->
-            listener.onEvent(WearableEvent.Measurement(reading.toWearableObservation(service)))
+            listener.onEvent(WearableEvent.Measurement(
+                reading.toWearableObservation(service, System.currentTimeMillis()),
+            ))
         }
         val callback: (String) -> Unit = { message ->
             if (message.startsWith("ML-Test: Verbinde")) listener.onEvent(WearableEvent.Status(message))
@@ -148,9 +153,8 @@ internal class CirqaRecorderLink(private val session: WearableSession) : Recorde
         session.startCollection(mode, WearableEventListener { event ->
             when (event) {
                 is WearableEvent.Measurement -> {
-                    val service = event.observation.metricId.substringAfterLast('.').toIntOrNull() ?: return@WearableEventListener
-                    val reading = event.observation.toGarminReading() ?: return@WearableEventListener
-                    onReading?.invoke(service, reading)
+                    val decoded = event.observation.toGarminRealtimeReading() ?: return@WearableEventListener
+                    onReading?.invoke(decoded.first, decoded.second)
                 }
                 is WearableEvent.ActivityChanged -> Unit // CIRQA raw status codes are bridged separately below.
                 is WearableEvent.Failed -> startResult?.invoke(event.failure.safeMessage)
@@ -163,52 +167,4 @@ internal class CirqaRecorderLink(private val session: WearableSession) : Recorde
 
     override fun close() = session.close()
     override fun closeWhenQuiescent(onQuiescent: () -> Unit) = session.closeWhenQuiescent(onQuiescent)
-}
-
-internal fun GarminRealtime.Reading.toWearableObservation(service: Int) =
-    de.pulselibre.wearable.core.WearableObservation(
-        metricId = "cirqa.service.$service",
-        value = when (this) {
-            is GarminRealtime.Reading.HeartRate -> de.pulselibre.wearable.core.WearableValue.Pair(bpm.toLong(), restingBpm?.toLong() ?: 0L)
-            is GarminRealtime.Reading.Steps -> de.pulselibre.wearable.core.WearableValue.Pair(count, goal)
-            is GarminRealtime.Reading.Calories -> de.pulselibre.wearable.core.WearableValue.Pair(total, active)
-            is GarminRealtime.Reading.Intensity -> de.pulselibre.wearable.core.WearableValue.Pair(moderate.toLong(), vigorous.toLong())
-            is GarminRealtime.Reading.Hrv -> de.pulselibre.wearable.core.WearableValue.Integer(rrMs.toLong())
-            is GarminRealtime.Reading.Stress -> de.pulselibre.wearable.core.WearableValue.Integer(level.toLong())
-            is GarminRealtime.Reading.SpO2 -> de.pulselibre.wearable.core.WearableValue.Integer(percent.toLong())
-            is GarminRealtime.Reading.BodyBattery -> de.pulselibre.wearable.core.WearableValue.Integer(level.toLong())
-            is GarminRealtime.Reading.Respiration -> de.pulselibre.wearable.core.WearableValue.Integer(breathsPerMinute.toLong())
-        },
-        unit = when (this) {
-            is GarminRealtime.Reading.HeartRate -> "bpm"
-            is GarminRealtime.Reading.Steps -> "steps"
-            is GarminRealtime.Reading.Calories -> "kcal"
-            is GarminRealtime.Reading.Intensity -> "minutes"
-            is GarminRealtime.Reading.Hrv -> "ms"
-            is GarminRealtime.Reading.Stress -> "level"
-            is GarminRealtime.Reading.SpO2 -> "%"
-            is GarminRealtime.Reading.BodyBattery -> "%"
-            is GarminRealtime.Reading.Respiration -> "breaths/min"
-        },
-        measuredAtEpochMillis = null,
-        receivedAtEpochMillis = System.currentTimeMillis(),
-        provenance = de.pulselibre.wearable.core.WearableProvenance(
-            deviceId = CirqaWearableAdapter.CIRQA_DEVICE_ID,
-            protocolId = "garmin-realtime",
-        ),
-    )
-
-internal fun de.pulselibre.wearable.core.WearableObservation.toGarminReading(): GarminRealtime.Reading? = when (metricId.substringAfterLast('.').toIntOrNull()) {
-    GarminRealtime.HEART_RATE_SERVICE -> (value as? de.pulselibre.wearable.core.WearableValue.Pair)?.let {
-        GarminRealtime.Reading.HeartRate(it.first.toInt(), it.second.toInt().takeIf { resting -> resting > 0 })
-    }
-    GarminRealtime.STEPS_SERVICE -> (value as? de.pulselibre.wearable.core.WearableValue.Pair)?.let { GarminRealtime.Reading.Steps(it.first, it.second) }
-    GarminRealtime.CALORIES_SERVICE -> (value as? de.pulselibre.wearable.core.WearableValue.Pair)?.let { GarminRealtime.Reading.Calories(it.first, it.second) }
-    GarminRealtime.INTENSITY_SERVICE -> (value as? de.pulselibre.wearable.core.WearableValue.Pair)?.let { GarminRealtime.Reading.Intensity(it.first.toInt(), it.second.toInt()) }
-    GarminRealtime.HRV_SERVICE -> (value as? de.pulselibre.wearable.core.WearableValue.Integer)?.let { GarminRealtime.Reading.Hrv(it.value.toInt()) }
-    GarminRealtime.STRESS_SERVICE -> (value as? de.pulselibre.wearable.core.WearableValue.Integer)?.let { GarminRealtime.Reading.Stress(it.value.toInt()) }
-    GarminRealtime.SPO2_SERVICE -> (value as? de.pulselibre.wearable.core.WearableValue.Integer)?.let { GarminRealtime.Reading.SpO2(it.value.toInt()) }
-    GarminRealtime.BODY_BATTERY_SERVICE -> (value as? de.pulselibre.wearable.core.WearableValue.Integer)?.let { GarminRealtime.Reading.BodyBattery(it.value.toInt()) }
-    GarminRealtime.RESPIRATION_SERVICE -> (value as? de.pulselibre.wearable.core.WearableValue.Integer)?.let { GarminRealtime.Reading.Respiration(it.value.toInt()) }
-    else -> null
 }

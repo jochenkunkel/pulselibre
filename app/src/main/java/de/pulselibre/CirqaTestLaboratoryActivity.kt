@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+
 import de.pulselibre.ui.main.MainNavigationView
 import de.pulselibre.ui.testlab.TestLaboratoryStatusViewBuilder
 import android.Manifest

@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+
 /**
  * The part of a band connection the continuous recorder uses. Production: [CirqaMlHandshakeProbe].
  * Exists so the emulator can simulate a silent connection (stall watchdog, #529) without Bluetooth.

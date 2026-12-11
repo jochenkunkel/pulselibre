@@ -1,6 +1,6 @@
 package de.pulselibre.ble.report
 
-import de.pulselibre.GarminRealtime
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import de.pulselibre.GarminServiceDiscovery
 
 /** Builds the bounded realtime diagnostic summary without owning BLE state or transport behavior. */
