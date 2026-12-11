@@ -25,7 +25,7 @@ class BleSessionExclusionTest {
         val sources = src.listFiles().orEmpty().filter { it.extension == "kt" }
         // Discovery-only client of the test laboratory: reads services, never writes to the band.
         val readOnly = setOf("CirqaGattProbe.kt")
-        val clients = sources.filter { "connectGatt(" in it.readText() }.map { it.name }.sorted()
+        val clients = sources.filter { "AndroidGattTransport.connect(" in it.readText() }.map { it.name }.sorted()
         assertTrue("no GATT client found: wrong working directory?", clients.isNotEmpty())
         val withoutGate = clients.filter { it !in readOnly && "CirqaBleSessionGate.acquire(" !in File(src, it).readText() }
         assertEquals("GATT clients without CirqaBleSessionGate.acquire", emptyList<String>(), withoutGate)
