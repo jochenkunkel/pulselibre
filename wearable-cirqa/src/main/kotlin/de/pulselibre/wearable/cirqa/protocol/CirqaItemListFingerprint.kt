@@ -1,6 +1,4 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+package de.pulselibre.wearable.cirqa.protocol
 
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -36,5 +34,5 @@ object CirqaItemListFingerprint {
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256")
             .digest(bytes)
-            .lowerHex()
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 }
