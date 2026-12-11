@@ -68,4 +68,17 @@ class CirqaSyncFileQueuePolicyTest {
         assertEquals(0, policy.pendingCount)
         assertTrue(!policy.hasPending)
     }
+
+    @Test fun nextPullUsesFifoOrderAndAllocatesIdsOnlyForValidFiles() {
+        val policy = CirqaSyncFileQueuePolicy(maxFileBytes = 10)
+        val ids = CirqaSyncRequestIdSequence(20)
+        policy.enqueueAccepted(item(1, 11), 11)
+        policy.enqueueAccepted(item(2, 10), 12)
+        assertTrue(policy.nextPull(ids) is CirqaSyncFileQueuePolicy.PullDecision.InvalidSize)
+        val ready = policy.nextPull(ids) as CirqaSyncFileQueuePolicy.PullDecision.Ready
+        assertEquals(12L, ready.file.localId)
+        assertEquals(20, ready.requestId)
+        assertTrue(policy.nextPull(ids) is CirqaSyncFileQueuePolicy.PullDecision.Empty)
+        assertEquals(21, ids.next())
+    }
 }

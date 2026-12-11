@@ -10,6 +10,12 @@ class CirqaSyncFileQueuePolicy(
 ) {
     data class QueuedFile(val item: CirqaFileAccessItemListParser.Item, val localId: Long)
 
+    sealed class PullDecision {
+        object Empty : PullDecision()
+        data class InvalidSize(val file: QueuedFile) : PullDecision()
+        data class Ready(val file: QueuedFile, val requestId: Int) : PullDecision()
+    }
+
     sealed class PageAction {
         data class Accepted(val item: CirqaFileAccessItemListParser.Item) : PageAction()
         data class VerifiedLocalImport(val item: CirqaFileAccessItemListParser.Item) : PageAction()
@@ -43,6 +49,13 @@ class CirqaSyncFileQueuePolicy(
     }
 
     fun pollNext(): QueuedFile? = pending.pollFirst()
+
+    /** Selects the next queued file and allocates an ID only for a valid pull. */
+    fun nextPull(requestIds: CirqaSyncRequestIdSequence): PullDecision {
+        val file = pending.pollFirst() ?: return PullDecision.Empty
+        if (file.item.dataSize !in 1..maxFileBytes) return PullDecision.InvalidSize(file)
+        return PullDecision.Ready(file, requestIds.next())
+    }
 
     fun clearPending() = pending.clear()
 

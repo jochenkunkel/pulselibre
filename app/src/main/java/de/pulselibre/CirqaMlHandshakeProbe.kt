@@ -1221,21 +1221,24 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             finish("GFDI-Handle fehlt vor dem nächsten Pull.", g)
             return
         }
-        val queued = syncFileQueuePolicy.pollNext()
-        if (queued == null) {
+        val pull = syncFileQueuePolicy.nextPull(syncRequestIds)
+        if (pull == CirqaSyncFileQueuePolicy.PullDecision.Empty) {
             requestNextSyncItemListPage(g)
             return
         }
-        val item = queued.item
-        emitSyncProgress(HistorySyncStage.TRANSFERRING)
-        if (item.dataSize !in 1..CirqaVerifiedRawFileStore.MAX_FILE_BYTES) {
-            if (syncPipelineLedger.record(queued.localId, CirqaSyncPipelineLedger.Stage.FAILED)) {
+        if (pull is CirqaSyncFileQueuePolicy.PullDecision.InvalidSize) {
+            if (syncPipelineLedger.record(pull.file.localId, CirqaSyncPipelineLedger.Stage.FAILED)) {
                 syncFailedFiles++
             }
             syncFileResults = (syncFileResults + "size-limit,").take(1200)
             sendNextSyncFile(g)
             return
         }
+        pull as CirqaSyncFileQueuePolicy.PullDecision.Ready
+        val queued = pull.file
+        val requestId = pull.requestId
+        val item = queued.item
+        emitSyncProgress(HistorySyncStage.TRANSFERRING)
         syncCurrentItem = item
         captureTransactionId = UUID.randomUUID().toString()
         syncCurrentLocalItemId = queued.localId
@@ -1245,7 +1248,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         mlrFileAssembler = CirqaMlrFileTransferAssembler(item.dataSize.toInt())
         mlrConfigureResponseSeen = false
         mlrTransferActive = false
-        val requestId = syncRequestIds.next()
         syncCurrentPullRequestId = requestId
         syncPullRequestItems[requestId] = queued.localId
         syncPullRequestsQueued++
