@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 /**
  * Tolerant, read-only decoder for a Garmin device-status battery response (#142/#159).
  *
@@ -10,31 +12,7 @@ package de.pulselibre
  */
 internal object GarminDeviceStatusResponseDecoder {
     /** Decode a concatenated COBS stream (leading/trailing 0 delimiters) into individual frames. */
-    fun cobsFrames(stream: ByteArray): List<ByteArray> {
-        val frames = ArrayList<ByteArray>()
-        var i = 0
-        while (i < stream.size) {
-            while (i < stream.size && stream[i] == 0.toByte()) i++ // skip delimiters / padding
-            if (i >= stream.size) break
-            val out = ArrayList<Byte>()
-            var code = stream[i].toInt() and 0xff
-            i++
-            if (code == 0) continue
-            var good = true
-            while (code != 1) {
-                val count = code - 1
-                if (i + count > stream.size) { good = false; break }
-                for (j in 0 until count) out.add(stream[i + j])
-                i += count
-                if (i >= stream.size) { good = false; break }
-                code = stream[i].toInt() and 0xff
-                i++
-                if (code == 0) break // zero is the frame delimiter: clean end of this frame
-            }
-            if (good && out.isNotEmpty()) frames.add(out.toByteArray())
-        }
-        return frames
-    }
+    fun cobsFrames(stream: ByteArray): List<ByteArray> = GarminMlCobsCodec.decodeDelimitedStream(stream)
 
     /** Strip an optional leading data handle byte from a notification payload. */
     fun stripHandle(payload: ByteArray): ByteArray =

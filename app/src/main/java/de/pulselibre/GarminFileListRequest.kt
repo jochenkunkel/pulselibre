@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 /**
  * One-shot, read-only FileSync V2 FileListRequest, based on protocol facts from
  * MIT-licensed GarminHRM600. No file flags, FileRequest, or device mutation.
@@ -18,24 +20,7 @@ object GarminFileListRequest {
         return GarminCompactTransport.frame(0x39, sequence, counter, smart)
     }
 
-    fun cobs(data: ByteArray): ByteArray {
-        val out = ArrayList<Byte>()
-        out.add(0)
-        var i = 0
-        while (i < data.size) {
-            val start = i
-            while (i < data.size && data[i] != 0.toByte() && i - start < 254) i++
-            val run = i - start
-            out.add((run + 1).toByte())
-            for (j in start until i) out.add(data[j])
-            if (i < data.size && data[i] == 0.toByte()) {
-                i++
-                if (i == data.size) out.add(1)
-            }
-        }
-        out.add(0)
-        return out.toByteArray()
-    }
+    fun cobs(data: ByteArray): ByteArray = GarminMlCobsCodec.encodeDelimited(data)
 
     fun mlChunks(handle: Int, mtuPayload: Int = 19): List<ByteArray> =
         mlChunks(handle, 10, 1, mtuPayload)

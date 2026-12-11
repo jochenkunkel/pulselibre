@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 /**
  * Offline-only candidate for the legacy GFDI 5007 PENDING_UPLOADS_ONLY request.
  * Construction performs no Bluetooth I/O; any device test is separately gated.
@@ -26,21 +28,7 @@ object CirqaLegacy5007RequestCandidate {
     /** Existing ML COBS framing, including zero delimiters. */
     fun cobsDelimitedFrame(): ByteArray {
         val frame = gfdiFrame()
-        val output = ArrayList<Byte>(frame.size + 4)
-        output.add(0)
-        var index = 0
-        while (index < frame.size) {
-            val start = index
-            while (index < frame.size && frame[index] != 0.toByte() && index - start < 254) index++
-            output.add((index - start + 1).toByte())
-            for (offset in start until index) output.add(frame[offset])
-            if (index < frame.size && frame[index] == 0.toByte()) {
-                index++
-                if (index == frame.size) output.add(1)
-            }
-        }
-        output.add(0)
-        return output.toByteArray()
+        return GarminMlCobsCodec.encodeDelimited(frame)
     }
 
     /**

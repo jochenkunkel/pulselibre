@@ -217,6 +217,17 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun parseForDownload(bytes: ByteArray, maxDirectoryBytes: Int)", module_parser)
         self.assertNotIn("fun u16", app_parser)
 
+    def test_garmin_ml_cobs_codec_is_owned_by_protocol_module(self):
+        request = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListRequest.kt").read_text()
+        candidate = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacy5007RequestCandidate.kt").read_text()
+        decoder = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminDeviceStatusResponseDecoder.kt").read_text()
+        codec = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminMlCobsCodec.kt").read_text()
+        self.assertIn("GarminMlCobsCodec.encodeDelimited(data)", request)
+        self.assertIn("GarminMlCobsCodec.encodeDelimited(frame)", candidate)
+        self.assertIn("GarminMlCobsCodec.decodeDelimitedStream(stream)", decoder)
+        self.assertNotIn("while (i < data.size)", request)
+        self.assertNotIn("while (i < stream.size)", decoder)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
