@@ -205,6 +205,7 @@ internal class CirqaRecorderLink(private val session: WearableSession) : Recorde
                     onReading?.invoke(decoded.first, decoded.second)
                 }
                 is WearableEvent.ActivityChanged -> Unit // CIRQA raw status codes are bridged separately below.
+                is WearableEvent.Metadata -> Unit // Metadata refresh is a separate operation, never a collection event.
                 is WearableEvent.Failed -> startResult?.invoke(event.failure.safeMessage)
                 is WearableEvent.SessionEnded -> startResult?.invoke(event.summary)
                 is WearableEvent.Status -> startResult?.invoke(event.message)
