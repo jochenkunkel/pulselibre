@@ -31,6 +31,7 @@ object GattProperties {
     const val STATUS_SUCCESS = 0
     const val STATE_DISCONNECTED = 0
     const val STATE_CONNECTED = 2
+    const val CONNECTION_PRIORITY_LOW_POWER = 2
 }
 
 /** Android GATT operations and callback translation used by vendor-specific BLE protocol adapters. */
@@ -53,6 +54,7 @@ interface GattConnection {
     fun setCharacteristicNotification(serviceUuid: String, characteristicUuid: String, enabled: Boolean): Boolean
     fun writeDescriptor(serviceUuid: String, characteristicUuid: String, descriptorUuid: String, value: ByteArray): Boolean
     fun writeCharacteristic(serviceUuid: String, characteristicUuid: String, value: ByteArray, writeType: Int): Boolean
+    fun requestConnectionPriority(priority: Int): Boolean
     fun disconnectAndClose()
 }
 
@@ -175,6 +177,9 @@ private class AndroidGattConnection(private val listener: GattConnection.Listene
             owner.writeCharacteristic(ch)
         }
     }
+
+    override fun requestConnectionPriority(priority: Int): Boolean =
+        gatt?.requestConnectionPriority(priority) ?: false
 
     override fun disconnectAndClose() {
         val current = gatt ?: return

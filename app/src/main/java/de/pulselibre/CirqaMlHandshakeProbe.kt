@@ -4,6 +4,10 @@ import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
 import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
 
 import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+import de.pulselibre.wearable.android.ble.AndroidGattTransport
+import de.pulselibre.wearable.android.ble.GattCharacteristicInfo
+import de.pulselibre.wearable.android.ble.GattConnection
+import de.pulselibre.wearable.android.ble.GattProperties
 
 import de.pulselibre.ble.sync.CirqaSyncWriteObserver
 import de.pulselibre.ble.sync.CirqaSyncWriteTag
@@ -13,7 +17,7 @@ import de.pulselibre.ble.report.CirqaLegacyHistoryDownloadReportData
 import de.pulselibre.ble.report.CirqaRealtimeSummaryBuilder
 import de.pulselibre.ble.storage.CirqaLegacyFitFileStore
 import android.annotation.SuppressLint
-import android.bluetooth.*
+import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.os.Build
 import android.os.Handler
@@ -63,9 +67,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     @Volatile private var active = false
     @Volatile private var terminationRequested = false
     @Volatile private var closeRequested = false
-    @Volatile private var gatt: BluetoothGatt? = null
+    @Volatile private var gatt: GattConnection? = null
     /** A client still waiting for its delayed close after the MousePods stop command (see [finish]); [close] must reach it too. */
-    @Volatile private var closingGatt: BluetoothGatt? = null
+    @Volatile private var closingGatt: GattConnection? = null
     private var callback: ((String) -> Unit)? = null
     override var onReading: ((Int, GarminRealtime.Reading) -> Unit)? = null
     /** #791: band activity state seen by the recorder (BandActivityStore codes; NONE = subscribed, no activity). */
@@ -93,7 +97,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         return true
     }
 
-    private fun continueLiveEnd(g: BluetoothGatt, ch: CirqaLiveActivityChannel, code: Int) {
+    private fun continueLiveEnd(g: GattConnection, ch: CirqaLiveActivityChannel, code: Int) {
         if (!liveEndRequested) return
         if (code == BandActivityStore.READY) { liveEndRequested = false; return }
         val command = CirqaActivityStatus.nextEndCommand(code, liveStopSent, liveSaveSent) ?: return
@@ -101,7 +105,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         liveCommandId = if (liveCommandId >= 0xfff0) 40 else liveCommandId + 1
         queueAck(g, CirqaActivityStatus.commandMlValue(ch.handle, liveCommandId, command))
     }
-    private var tx: BluetoothGattCharacteristic? = null
+    private var tx: GattCharacteristicInfo? = null
+    private var mlServiceUuid: String? = null
     private var selectedRxUuid = "nicht ermittelt"
     private var selectedTxUuid = "nicht ermittelt"
     private var selectedTxProperties = 0
@@ -312,7 +317,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         ) {
             try {
                 lowPowerPriorityRequested = connection.requestConnectionPriority(
-                    BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER
+                    GattProperties.CONNECTION_PRIORITY_LOW_POWER
                 )
                 if (lowPowerPriorityRequested) mark("Leerlauf: BLE-Verbindungspriorität LOW_POWER angefordert")
             } catch (_: SecurityException) {
@@ -745,7 +750,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         startRealtime(result)
     }
 
-    private fun nextRealtimeService(g: BluetoothGatt) {
+    private fun nextRealtimeService(g: GattConnection) {
         registrationIndex++
         if (registrationIndex < servicePlan.size) {
             pendingService = servicePlan[registrationIndex]
@@ -760,7 +765,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun subscribeToActivity(g: BluetoothGatt, channel: CirqaLiveActivityChannel) {
+    private fun subscribeToActivity(g: GattConnection, channel: CirqaLiveActivityChannel) {
         queueAck(g, channel.subscribeRequest())
         // Recheck periodically so an activity ending while disconnected is reconciled promptly after reconnect.
         val again = object : Runnable {
@@ -786,7 +791,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private fun mark(value: String) { phase = value }
 
     @SuppressLint("MissingPermission")
-    @Suppress("DEPRECATION") // Keep explicit LE transport, PHY, and callback handler on API 26+.
     fun start(closeAll: Boolean, result: (String) -> Unit) {
         if (ExplicitAppExit.isRequested(context)) { result("App wurde vollständig beendet."); return }
         if (active) { result("ML-Test läuft bereits."); return }
@@ -808,6 +812,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         selectedRxUuid = "nicht ermittelt"
         selectedTxUuid = "nicht ermittelt"
         selectedTxProperties = 0
+        tx = null
+        mlServiceUuid = null
         historyRegistered = false
         legacy5007WriteClaimed = false
         legacy5007RequestSent = false
@@ -897,202 +903,222 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         if (bootstrapAckMode || configurationTestMode) {
             result(Cirqa5024AndroidHostEvidence.inspect(context).summary())
         }
-        try {
-            gatt = device.connectGatt(context, false, object : BluetoothGattCallback() {
-                override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
-                    if (callbackGeneration !== generation) { safeClose(g); return }
-                    when {
-                        state == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS ->
-                            recordCaptureEvent(BleCapture.Kind.CONNECT, status = status)
-                        state == BluetoothProfile.STATE_DISCONNECTED ->
-                            recordCaptureEvent(BleCapture.Kind.DISCONNECT, status = status)
-                        status != BluetoothGatt.GATT_SUCCESS ->
-                            recordCaptureEvent(BleCapture.Kind.ERROR, status = status)
-                    }
-                    if (!active || terminationRequested) { safeClose(g); return }
-                    if (status != BluetoothGatt.GATT_SUCCESS || state == BluetoothProfile.STATE_DISCONNECTED) {
-                        val statusDescription = CirqaGattConnectionStatus.description(status)
-                            ?.let { " ($it)" }.orEmpty()
-                        finish("ML-Verbindung beendet (GATT $status$statusDescription, Zustand $state). " +
-                            "Letzte Phase: $phase; Notifications: $notificationsReceived; " +
-                            "GATT-Schreiben bestätigt: $writeConfirmed; Protokollzustand: ${session?.stage}; " +
-                            "Antwortformen: ${notificationShapes.joinToString(" | ")}.", g)
-                    } else if (state == BluetoothProfile.STATE_CONNECTED) {
-                        mark("GATT verbunden; Dienstsuche läuft")
-                        try { if (!g.discoverServices()) finish("GATT-Dienstsuche konnte nicht starten.", g) }
-                        catch (_: SecurityException) { finish("Bluetooth-Berechtigung fehlt.", g) }
-                    }
+        serial.post {
+            if (!active || callbackGeneration !== generation) return@post
+            var connection: GattConnection? = null
+            try {
+                connection = AndroidGattTransport.connect(
+                    context,
+                    device,
+                    serial,
+                    createGattCallback(generation) { connection },
+                )
+                gatt = connection
+                if (connection == null) {
+                    finish("Verbindungsfehler: GATT-Verbindung nicht möglich.", null)
+                    return@post
                 }
-                override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-                    if (callbackGeneration !== generation) return
-                    recordCaptureEvent(BleCapture.Kind.SERVICE_DISCOVERY, status = status)
-                    if (!active || terminationRequested) return
-                    if (status != BluetoothGatt.GATT_SUCCESS) { finish("Dienstsuche fehlgeschlagen: $status", g); return }
-                    val service = g.services.orEmpty().firstOrNull {
-                        it.uuid.toString().equals(GarminMlOffline.SERVICE_UUID, true)
-                    }
-                    if (service == null) {
-                        finish("Garmin-ML-GATT-Dienst ${GarminMlOffline.SERVICE_UUID} nicht gefunden.", g)
-                        return
-                    }
-                    val characteristics = service.characteristics.orEmpty()
-                    val pairs = GarminMlOffline.characteristicPairCandidates(
-                        characteristics.map { it.uuid.toString() }
-                    )
-                    if (pairs.isEmpty()) {
-                        finish("Im Garmin-ML-Dienst keine unterstützte Daten-Characteristic (0x2810–0x2819) gefunden.", g)
-                        return
-                    }
-                    val selected = pairs.firstNotNullOfOrNull { pair ->
-                        val candidateRx = service.getCharacteristic(UUID.fromString(pair.rx))
-                        val candidateTx = service.getCharacteristic(UUID.fromString(pair.tx))
-                        if (candidateRx != null && candidateTx != null &&
-                            candidateRx.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0 &&
-                            candidateRx.getDescriptor(cccd) != null &&
-                            candidateTx.properties and (
-                                BluetoothGattCharacteristic.PROPERTY_WRITE or
-                                    BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE
-                                ) != 0
-                        ) pair to (candidateRx to candidateTx) else null
-                    }
-                    if (selected == null) {
-                        finish("Garmin-ML-Daten-Characteristics gefunden, aber kein Notify-/Write-kompatibler Connect-Kandidat.", g)
-                        return
-                    }
-                    val (rx, selectedTx) = selected.second
-                    tx = selectedTx
-                    selectedRxUuid = rx.uuid.toString()
-                    selectedTxUuid = selectedTx.uuid.toString()
-                    selectedTxProperties = selectedTx.properties
-                    mark("ML RX/TX gefunden; CCCD wird aktiviert")
-                    val descriptor = rx.getDescriptor(cccd)
-                    if (descriptor == null) { finish("Garmin ML CCCD fehlt; kein Handshake gesendet.", g); return }
-                    try {
-                        if (!g.setCharacteristicNotification(rx, true)) {
-                            finish("Garmin ML Notifications konnten nicht aktiviert werden.", g); return
+                if (configurationTestMode && historicalSyncV1 == null)
+                    serial.postDelayed(configurationTimeout, 20_000L)
+                /* Legacy timeout for non-configuration modes. */
+                if (!configurationTestMode && !continuousRecordingMode && !activityWatcherMode) {
+                    serial.postDelayed({
+                        if (active) finish(
+                            if (historyDiagnosticMode) "CIRQA Historien-Diagnose: Beobachtungsfenster beendet."
+                            else if (realtimeMode) realtimeSummary("Zeitlimit (20 Sekunden)")
+                            else "ML-Handshake: Zeitlimit (20 Sekunden). Letzte Phase: $phase; Notifications: $notificationsReceived; " +
+                                "GATT-Schreiben bestätigt: $writeConfirmed; Protokollzustand: ${session?.stage}; " +
+                                "Antwortformen: ${notificationShapes.joinToString(" | ")}.",
+                            gatt,
+                        )
+                    }, 20_000)
+                }
+            } catch (_: SecurityException) {
+                finish("Bluetooth-Berechtigung fehlt.", connection)
+            } catch (e: IllegalArgumentException) {
+                finish("Verbindungsfehler: ${e.javaClass.simpleName}", connection)
+            }
+        }
+    }
+
+    private fun createGattCallback(
+        generation: Any,
+        connection: () -> GattConnection?,
+    ) = object : GattConnection.Listener {
+        override fun onConnectionState(status: Int, newState: Int) {
+            val g = connection() ?: return
+            if (callbackGeneration !== generation) { safeClose(g); return }
+            when {
+                newState == GattProperties.STATE_CONNECTED && status == GattProperties.STATUS_SUCCESS ->
+                    recordCaptureEvent(BleCapture.Kind.CONNECT, status = status)
+                newState == GattProperties.STATE_DISCONNECTED ->
+                    recordCaptureEvent(BleCapture.Kind.DISCONNECT, status = status)
+                status != GattProperties.STATUS_SUCCESS ->
+                    recordCaptureEvent(BleCapture.Kind.ERROR, status = status)
+            }
+            if (!active || terminationRequested) { safeClose(g); return }
+            if (status != GattProperties.STATUS_SUCCESS || newState == GattProperties.STATE_DISCONNECTED) {
+                val statusDescription = CirqaGattConnectionStatus.description(status)
+                    ?.let { " ($it)" }.orEmpty()
+                finish("ML-Verbindung beendet (GATT $status$statusDescription, Zustand $newState). " +
+                    "Letzte Phase: $phase; Notifications: $notificationsReceived; " +
+                    "GATT-Schreiben bestätigt: $writeConfirmed; Protokollzustand: ${session?.stage}; " +
+                    "Antwortformen: ${notificationShapes.joinToString(" | ")}.", g)
+            } else if (newState == GattProperties.STATE_CONNECTED) {
+                mark("GATT verbunden; Dienstsuche läuft")
+                try { if (!g.discoverServices()) finish("GATT-Dienstsuche konnte nicht starten.", g) }
+                catch (_: SecurityException) { finish("Bluetooth-Berechtigung fehlt.", g) }
+            }
+        }
+
+        override fun onServicesDiscovered(
+            status: Int,
+            serviceUuids: List<String>,
+            characteristics: List<GattCharacteristicInfo>,
+        ) {
+            if (callbackGeneration !== generation) return
+            recordCaptureEvent(BleCapture.Kind.SERVICE_DISCOVERY, status = status)
+            if (!active || terminationRequested) return
+            val g = connection() ?: return
+            if (status != GattProperties.STATUS_SUCCESS) { finish("Dienstsuche fehlgeschlagen: $status", g); return }
+            val serviceUuid = serviceUuids.firstOrNull { it.equals(GarminMlOffline.SERVICE_UUID, true) }
+            if (serviceUuid == null) {
+                finish("Garmin-ML-GATT-Dienst ${GarminMlOffline.SERVICE_UUID} nicht gefunden.", g)
+                return
+            }
+            val mlCharacteristics = characteristics.filter { it.serviceUuid.equals(serviceUuid, true) }
+            val pairs = GarminMlOffline.characteristicPairCandidates(
+                mlCharacteristics.map { it.characteristicUuid }
+            )
+            if (pairs.isEmpty()) {
+                finish("Im Garmin-ML-Dienst keine unterstützte Daten-Characteristic (0x2810–0x2819) gefunden.", g)
+                return
+            }
+            val selected = pairs.firstNotNullOfOrNull { pair ->
+                val candidateRx = mlCharacteristics.firstOrNull { it.characteristicUuid.equals(pair.rx, true) }
+                val candidateTx = mlCharacteristics.firstOrNull { it.characteristicUuid.equals(pair.tx, true) }
+                if (candidateRx != null && candidateTx != null &&
+                    candidateRx.properties and GattProperties.NOTIFY != 0 &&
+                    candidateRx.hasClientConfigurationDescriptor &&
+                    candidateTx.properties and (GattProperties.WRITE or GattProperties.WRITE_WITHOUT_RESPONSE) != 0
+                ) pair to (candidateRx to candidateTx) else null
+            }
+            if (selected == null) {
+                finish("Garmin-ML-Daten-Characteristics gefunden, aber kein Notify-/Write-kompatibler Connect-Kandidat.", g)
+                return
+            }
+            val (rx, selectedTx) = selected.second
+            tx = selectedTx
+            mlServiceUuid = serviceUuid
+            selectedRxUuid = rx.characteristicUuid
+            selectedTxUuid = selectedTx.characteristicUuid
+            selectedTxProperties = selectedTx.properties
+            mark("ML RX/TX gefunden; CCCD wird aktiviert")
+            try {
+                if (!g.setCharacteristicNotification(serviceUuid, rx.characteristicUuid, true)) {
+                    finish("Garmin ML Notifications konnten nicht aktiviert werden.", g); return
+                }
+                if (!g.writeDescriptor(serviceUuid, rx.characteristicUuid, cccd.toString(), byteArrayOf(1, 0)))
+                    finish("CCCD-Schreibauftrag abgelehnt.", g)
+            } catch (_: SecurityException) { finish("Bluetooth-Berechtigung beim CCCD fehlt.", g) }
+        }
+
+        override fun onCharacteristicRead(characteristicUuid: String, value: ByteArray, status: Int) = Unit
+
+        override fun onDescriptorWrite(descriptorUuid: String, status: Int) {
+            if (callbackGeneration !== generation) return
+            if (!active || terminationRequested || !descriptorUuid.equals(cccd.toString(), true)) return
+            val g = connection() ?: return
+            if (status != GattProperties.STATUS_SUCCESS) { finish("CCCD-Fehler: $status", g); return }
+            val handshake = session ?: return
+            mark("CCCD bestätigt; erster ML-Befehl wird gesendet")
+            send(g, handshake.begin())
+        }
+
+        override fun onCharacteristicChanged(characteristicUuid: String, value: ByteArray) {
+            if (callbackGeneration !== generation) return
+            val copy = value.clone()
+            recordCaptureEvent(BleCapture.Kind.NOTIFICATION, size = copy.size, channel = copy.firstOrNull()?.toInt())
+            connection()?.let { receive(it, copy) }
+        }
+
+        override fun onCharacteristicWrite(characteristicUuid: String, status: Int) =
+            handleGattWrite(generation, connection(), status)
+    }
+
+    private fun handleGattWrite(generation: Any, g: GattConnection?, status: Int) {
+        if (callbackGeneration !== generation || g == null) return
+        recordCaptureEvent(BleCapture.Kind.WRITE, status = status)
+        if (!active || terminationRequested) return
+        val completedSyncWrite = pendingSyncWriteTag
+        pendingSyncWriteTag = null
+        if (status != GattProperties.STATUS_SUCCESS) onSyncWriteCallbackFailed(completedSyncWrite)
+        txTrace.completePendingCallback(status)
+        val hsv1 = historicalSyncV1
+        if (hsv1 != null && hsv1WriteOutstanding) {
+            hsv1WriteOutstanding = false
+            mlWritePending = false
+            hsv1.writeCompleted(hsv1.token, hsv1Type, status == GattProperties.STATUS_SUCCESS,
+                android.os.SystemClock.elapsedRealtime())
+            finishHsv1IfTerminal(g)
+            return
+        }
+        val eventSession = legacy5030Only
+        if (eventSession != null && legacy5030WriteOutstanding) {
+            legacy5030WriteOutstanding = false
+            mlWritePending = false
+            eventSession.writeCompleted(eventSession.token,
+                status == GattProperties.STATUS_SUCCESS, android.os.SystemClock.elapsedRealtime())
+            finish5030IfTerminal(g)
+            return
+        }
+        if (status != GattProperties.STATUS_SUCCESS) finish("ML-Schreibfehler: $status", g)
+        else {
+            writeConfirmed = true
+            mlWritePending = false
+            drainDeferredAcks(g)
+            scheduleLowPowerPriorityRequest()
+            if (bootstrapAckPending) {
+                bootstrapAckPending = false
+                if (bootstrapAckChunks.isEmpty()) bootstrapAckConfirmed = true
+                if (configurationResponseQueued && bootstrapAckChunks.isEmpty() && !configurationResponseConfirmed) {
+                    configurationResponseConfirmed = true
+                    passive5050Session.writeConfirmed()
+                    if (Cirqa5050AckGate.isConfirmed(
+                            configurationResponseQueued,
+                            configurationResponseConfirmed,
+                            Cirqa5050AckEvidence.isNewAck(configurationAckBaseline, fileListProbe.responseStatuses)
+                        )) {
+                        if (!configurationAckReceived) passive5050Session.freshAck()
+                        configurationAckReceived = true
+                        if (!configuration5037ObservationStarted) {
+                            configuration5037Baseline = fileListProbe.validSynchronizationShapes
+                            configuration5037ObservationStarted = true
                         }
-                        val ok = if (Build.VERSION.SDK_INT >= 33)
-                            g.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
-                        else {
-                            @Suppress("DEPRECATION")
-                            descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                            @Suppress("DEPRECATION")
-                            g.writeDescriptor(descriptor)
-                        }
-                        if (!ok) finish("CCCD-Schreibauftrag abgelehnt.", g)
-                    } catch (_: SecurityException) { finish("Bluetooth-Berechtigung beim CCCD fehlt.", g) }
-                }
-                override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-                    if (callbackGeneration !== generation) return
-                    if (!active || terminationRequested || descriptor.uuid != cccd) return
-                    if (status != BluetoothGatt.GATT_SUCCESS) { finish("CCCD-Fehler: $status", g); return }
-                    // close() on the main thread may have cleared the session meanwhile: never crash the BLE thread.
-                    val handshake = session ?: return
-                    mark("CCCD bestätigt; erster ML-Befehl wird gesendet")
-                    send(g, handshake.begin())
-                }
-                @Deprecated("Android compatibility callback")
-                override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-                    if (callbackGeneration !== generation) return
-                    @Suppress("DEPRECATION")
-                    val value = characteristic.value?.clone() ?: byteArrayOf()
-                    recordCaptureEvent(BleCapture.Kind.NOTIFICATION, size = value.size, channel = value.firstOrNull()?.toInt())
-                    receive(g, value)
-                }
-                override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
-                    if (callbackGeneration !== generation) return
-                    recordCaptureEvent(BleCapture.Kind.NOTIFICATION, size = value.size, channel = value.firstOrNull()?.toInt())
-                    receive(g, value)
-                }
-                override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-                    if (callbackGeneration !== generation) return
-                    recordCaptureEvent(BleCapture.Kind.WRITE, status = status)
-                    if (!active || terminationRequested) return
-                    val completedSyncWrite = pendingSyncWriteTag
-                    pendingSyncWriteTag = null
-                    if (status != BluetoothGatt.GATT_SUCCESS) {
-                        onSyncWriteCallbackFailed(completedSyncWrite)
                     }
-                    txTrace.completePendingCallback(status)
-                    val hsv1 = historicalSyncV1
-                    if (hsv1 != null && hsv1WriteOutstanding) {
-                        hsv1WriteOutstanding = false
-                        mlWritePending = false
-                        hsv1.writeCompleted(hsv1.token, hsv1Type, status == BluetoothGatt.GATT_SUCCESS,
-                            android.os.SystemClock.elapsedRealtime())
-                        finishHsv1IfTerminal(g)
-                        return
+                    post5050Evidence.onWriteConfirmed(fileListProbe.frameTypes)
+                    if (configurationTestMode && !configurationObservationExtended) {
+                        configurationObservationExtended = true
+                        serial.removeCallbacks(configurationTimeout)
+                        serial.postDelayed(configurationTimeout, 10_000L)
                     }
-                    val eventSession = legacy5030Only
-                    if (eventSession != null && legacy5030WriteOutstanding) {
-                        legacy5030WriteOutstanding = false
-                        mlWritePending = false
-                        eventSession.writeCompleted(eventSession.token,
-                            status == BluetoothGatt.GATT_SUCCESS, android.os.SystemClock.elapsedRealtime())
-                        finish5030IfTerminal(g)
-                        return
-                    }
-                    if (status != BluetoothGatt.GATT_SUCCESS) finish("ML-Schreibfehler: $status", g)
-                    else {
-                        writeConfirmed = true
-                        mlWritePending = false
-                        drainDeferredAcks(g)
-                        scheduleLowPowerPriorityRequest()
-                        if (bootstrapAckPending) {
-                            bootstrapAckPending = false
-                            if (bootstrapAckChunks.isEmpty()) bootstrapAckConfirmed = true
-                            if (configurationResponseQueued && bootstrapAckChunks.isEmpty() &&
-                                !configurationResponseConfirmed) {
-                                configurationResponseConfirmed = true
-                                passive5050Session.writeConfirmed()
-                                // ACK can arrive before the final GATT callback.
-                                // Re-evaluate existing evidence at write completion.
-                                if (Cirqa5050AckGate.isConfirmed(
-                                        configurationResponseQueued,
-                                        configurationResponseConfirmed,
-                                        Cirqa5050AckEvidence.isNewAck(configurationAckBaseline, fileListProbe.responseStatuses)
-                                    )) {
-                                    if (!configurationAckReceived) passive5050Session.freshAck()
-                                    configurationAckReceived = true
-                                    if (!configuration5037ObservationStarted) {
-                                        configuration5037Baseline = fileListProbe.validSynchronizationShapes
-                                        configuration5037ObservationStarted = true
-                                    }
-                                }
-                                post5050Evidence.onWriteConfirmed(fileListProbe.frameTypes)
-                                // Allow a full 10 seconds after the last confirmed write.
-                                // This replaces, rather than duplicates, the original timeout.
-                                if (configurationTestMode && !configurationObservationExtended) {
-                                    configurationObservationExtended = true
-                                    serial.removeCallbacks(configurationTimeout)
-                                    serial.postDelayed(configurationTimeout, 10_000L)
-                                }
-                                phase = "5050-Schreibfolge bestätigt; beobachte Antworten 10 Sekunden"
-                                mark(phase)
-                            }
-                        }
-                        if (bootstrapAckMode && bootstrapAckSent && bootstrapAckChunks.isNotEmpty()) {
-                            serial.postDelayed({ if (active) sendNextBootstrapAckChunk(g) }, 80L)
-                        } else if (legacyHistoryDownloadMode && legacyCurrentTransferCompleted) {
-                            serial.post {
-                                if (active && legacyHistoryDownloadMode) completeLegacyTransferAndContinue(g)
-                            }
-                        } else {
-                            maybeSendLegacy5030AfterBootstrap(g)
-                            maybeSendLegacy5007AfterBootstrap(g)
-                            maybeSendFileAccessList(g)
-                            maybeSendLegacy5002AfterBootstrap(g)
-                            maybeAdvanceHistoricalSyncV1(g)
-                            if (!legacy5007WriteClaimed) mark("ML-Schreiben bestätigt; warte auf Protokollantwort")
-                        }
-                    }
+                    phase = "5050-Schreibfolge bestätigt; beobachte Antworten 10 Sekunden"
+                    mark(phase)
                 }
-            }, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, serial)
-            if (configurationTestMode && historicalSyncV1 == null) serial.postDelayed(configurationTimeout, 20_000L)
-            /* Legacy timeout for non-configuration modes. */
-            if (!configurationTestMode && !continuousRecordingMode && !activityWatcherMode) serial.postDelayed({ if (active) finish(if (historyDiagnosticMode) "CIRQA Historien-Diagnose: Beobachtungsfenster beendet." else if (realtimeMode) realtimeSummary("Zeitlimit (20 Sekunden)") else "ML-Handshake: Zeitlimit (20 Sekunden). Letzte Phase: $phase; Notifications: $notificationsReceived; GATT-Schreiben bestätigt: $writeConfirmed; Protokollzustand: ${session?.stage}; Antwortformen: ${notificationShapes.joinToString(" | ")}.", gatt) }, 20_000)
-        } catch (_: SecurityException) { finish("Bluetooth-Berechtigung fehlt.", gatt) }
-        catch (e: IllegalArgumentException) { finish("Verbindungsfehler: ${e.javaClass.simpleName}", gatt) }
+            }
+            if (bootstrapAckMode && bootstrapAckSent && bootstrapAckChunks.isNotEmpty()) {
+                serial.postDelayed({ if (active) sendNextBootstrapAckChunk(g) }, 80L)
+            } else if (legacyHistoryDownloadMode && legacyCurrentTransferCompleted) {
+                serial.post { if (active && legacyHistoryDownloadMode) completeLegacyTransferAndContinue(g) }
+            } else {
+                maybeSendLegacy5030AfterBootstrap(g)
+                maybeSendLegacy5007AfterBootstrap(g)
+                maybeSendFileAccessList(g)
+                maybeSendLegacy5002AfterBootstrap(g)
+                maybeAdvanceHistoricalSyncV1(g)
+                if (!legacy5007WriteClaimed) mark("ML-Schreiben bestätigt; warte auf Protokollantwort")
+            }
+        }
     }
 
     private val configurationTimeout = Runnable {
@@ -1114,7 +1140,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun sendNextBootstrapAckChunk(g: BluetoothGatt) {
+    private fun sendNextBootstrapAckChunk(g: GattConnection) {
         if (!active || terminationRequested || !historyRegistered || mlWritePending || bootstrapAckChunks.isEmpty()) return
         bootstrapAckPending = true
         mark(if (configurationResponseQueued) "5050-Test: sende konfigurierte Antwortfolge" else "Bootstrap-Test: sende einmaliges DeviceInformation-ACK")
@@ -1127,13 +1153,13 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var acks5043Queued = 0
     private var ack5004Hex = ""
 
-    private fun queueAck(g: BluetoothGatt, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
+    private fun queueAck(g: GattConnection, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
         deferredAckWrites.enqueue(DeferredAckWrite(bytes, syncTag))
         drainDeferredAcks(g)
         serial.postDelayed({ if (active) drainDeferredAcks(g) }, 80L)
     }
 
-    private fun configureMlrTransfer(g: BluetoothGatt, handle: Int) {
+    private fun configureMlrTransfer(g: GattConnection, handle: Int) {
         if (handle !in 1..127) {
             finish("Ungültiger MLR-Routing-Handle; Transfer gestoppt.", g)
             return
@@ -1160,7 +1186,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         serial.post { mark("MLR-Pipe konfiguriert: handle=$transfer") }
     }
 
-    private fun sendNextSyncFile(g: BluetoothGatt) {
+    private fun sendNextSyncFile(g: GattConnection) {
         if (!active || terminationRequested) return
         val handle = historyHandle
         if (handle == null) {
@@ -1216,7 +1242,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun completeSyncFile(g: BluetoothGatt) {
+    private fun completeSyncFile(g: GattConnection) {
         val item = syncCurrentItem ?: return
         val localId = syncCurrentLocalItemId ?: return
         syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.TRANSFER_COMPLETED)
@@ -1310,7 +1336,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     /** #171: set PulseLibre's flag on [item] – only when its verified local import is recorded. */
-    private fun markTransferred(g: BluetoothGatt, item: CirqaFileAccessItemListParser.Item, verifiedLocalImport: Boolean) {
+    private fun markTransferred(g: GattConnection, item: CirqaFileAccessItemListParser.Item, verifiedLocalImport: Boolean) {
         val flag = releaseFlag() ?: return
         val handle = historyHandle ?: return
         if (!CirqaFileAccessFlags.shouldMark(true, verifiedLocalImport)) return
@@ -1336,7 +1362,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         )
     }
 
-    private fun requestNextSyncItemListPage(g: BluetoothGatt) {
+    private fun requestNextSyncItemListPage(g: GattConnection) {
         if (!active || terminationRequested) return
         emitSyncProgress(HistorySyncStage.LISTING_FILES)
         if (syncQueuedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES ||
@@ -1435,7 +1461,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private fun beginSyncContinuation(
         kind: CirqaSyncContinuationRequest.Kind,
         requestId: Int,
-        g: BluetoothGatt
+        g: GattConnection
     ): Boolean {
         val state = syncContinuationRequest.enqueue(kind, requestId)
         val tracked = state as? CirqaSyncContinuationRequest.State.Tracked
@@ -1447,7 +1473,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         return false
     }
 
-    private fun appendSyncItemListPage(g: BluetoothGatt, page: CirqaFileAccessItemListParser.ItemListPage) {
+    private fun appendSyncItemListPage(g: GattConnection, page: CirqaFileAccessItemListParser.ItemListPage) {
         emitSyncProgress(HistorySyncStage.LISTING_FILES)
         val progress = CirqaItemListProgress.next(page)
         if (progress == CirqaItemListProgress.Next.FAILED) {
@@ -1614,7 +1640,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
      * archives or deletes anything.
      */
     /** Record the band's activity state; with user confirmation end it by stopping, then saving. */
-    private fun onActivityState(g: BluetoothGatt, code: Int) {
+    private fun onActivityState(g: GattConnection, code: Int) {
         syncActivityState = code
         // owner test 29.11.: report each state at once – the UI no longer waits up to 2 min for the end of the download
         onBandActivity?.invoke(code)
@@ -1628,7 +1654,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         serial.post { mark(if (command == CirqaActivityStatus.STOP) "Aktivität anhalten gesendet (vom Nutzer bestätigt)" else "Aktivität speichern gesendet (vom Nutzer bestätigt)") }
     }
 
-    private fun handleDeviceFileAccessPush(g: BluetoothGatt, frame: ByteArray) {
+    private fun handleDeviceFileAccessPush(g: GattConnection, frame: ByteArray) {
         val handle = historyHandle ?: return
         val body = frame.copyOfRange(4, frame.size - 2)
         if (body.size < 14) return
@@ -1671,7 +1697,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         if (idle && syncListPageCount > 0 && !syncContinuationRequest.isOutstanding()) sendNextSyncFile(g)
     }
 
-    private fun drainDeferredAcks(g: BluetoothGatt) {
+    private fun drainDeferredAcks(g: GattConnection) {
         val queued = deferredAckWrites.removeNext(writePending = mlWritePending) ?: return
         send(g, queued.bytes, queued.syncTag)
     }
@@ -1683,13 +1709,13 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun send(g: BluetoothGatt, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
+    private fun send(g: GattConnection, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
         if (!active || terminationRequested) return
         recordCaptureEvent(BleCapture.Kind.WRITE, size = bytes.size)
         val char = tx ?: run { finish("ML-TX fehlt.", g); return }
-        val mode = if (char.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
-            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        val serviceUuid = mlServiceUuid ?: run { finish("ML-Service fehlt.", g); return }
+        val mode = if (char.properties and GattProperties.WRITE_WITHOUT_RESPONSE != 0)
+            GattProperties.WRITE_TYPE_NO_RESPONSE else GattProperties.WRITE_TYPE_DEFAULT
         if (mlWritePending) {
             finish("ML-Schreibvorgang noch aktiv; neuer Schreibauftrag verhindert.", g)
             return
@@ -1706,17 +1732,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             }
         )
         mlWritePending = true
-        pendingSyncWriteTag = if (mode == BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) syncTag else null
+        pendingSyncWriteTag = if (mode == GattProperties.WRITE_TYPE_DEFAULT) syncTag else null
         try {
-            val ok = if (Build.VERSION.SDK_INT >= 33)
-                g.writeCharacteristic(char, bytes, mode) == BluetoothStatusCodes.SUCCESS
-            else {
-                char.writeType = mode
-                @Suppress("DEPRECATION")
-                char.value = bytes
-                @Suppress("DEPRECATION")
-                g.writeCharacteristic(char)
-            }
+            val ok = g.writeCharacteristic(serviceUuid, char.characteristicUuid, bytes, mode)
             if (!ok) {
                 mlWritePending = false
                 pendingSyncWriteTag = null
@@ -1726,7 +1744,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 onSyncWriteAccepted(syncTag)
                 txTrace.record(
                     bytes,
-                    if (mode == BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+                    if (mode == GattProperties.WRITE_TYPE_NO_RESPONSE)
                         "WITHOUT_RESPONSE (API-Auftrag angenommen)"
                     else "WITH_RESPONSE (API-Auftrag angenommen)",
                     (System.nanoTime() - sessionStartedNanos) / 1_000_000
@@ -1786,7 +1804,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun receive(g: BluetoothGatt, bytes: ByteArray) {
+    private fun receive(g: GattConnection, bytes: ByteArray) {
         if (!active || terminationRequested) return
         notificationsReceived++
         archiveRawNotification(bytes)
@@ -2251,7 +2269,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun maybeSendLegacy5030AfterBootstrap(g: BluetoothGatt) {
+    private fun maybeSendLegacy5030AfterBootstrap(g: GattConnection) {
         val model = legacy5030Only ?: return
         if (model.phase != CirqaLegacy5030OnlySession.Phase.BOOTSTRAP) return
         val ready = CirqaLegacy5007BootstrapGate.maySend5007(
@@ -2287,7 +2305,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         send(g, value)
     }
 
-    private fun maybeAdvanceHistoricalSyncV1(g: BluetoothGatt) {
+    private fun maybeAdvanceHistoricalSyncV1(g: GattConnection) {
         val s = historicalSyncV1 ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         val ready = CirqaLegacy5007BootstrapGate.maySend5007(
@@ -2312,7 +2330,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         sendHsv1Frame(g, CirqaHistoricalSyncV1MultiPhaseSession.Phase.WAITING_5030_WRITE)
     }
 
-    private fun sendHsv1Frame(g: BluetoothGatt, phase: CirqaHistoricalSyncV1MultiPhaseSession.Phase) {
+    private fun sendHsv1Frame(g: GattConnection, phase: CirqaHistoricalSyncV1MultiPhaseSession.Phase) {
         val s = historicalSyncV1 ?: return
         val handle = historyHandle
         if (handle == null || handle !in 1..127 || mlWritePending) {
@@ -2344,14 +2362,14 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         send(g, frame)
         // With WRITE_TYPE_NO_RESPONSE Android delivers no onCharacteristicWrite callback.
         // Treat the accepted API call as write-confirmed, exactly like the working 5030-only path.
-        if (tx?.properties?.and(BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
+        if (tx?.properties?.and(GattProperties.WRITE_WITHOUT_RESPONSE) != 0) {
             hsv1WriteOutstanding = false
             s.writeCompleted(s.token, type, true, android.os.SystemClock.elapsedRealtime())
             finishHsv1IfTerminal(g)
         }
     }
 
-    private fun startDirectoryBodyRead(g: BluetoothGatt, size: Int): Boolean {
+    private fun startDirectoryBodyRead(g: GattConnection, size: Int): Boolean {
         val session = CirqaDirectoryReadV2Session()
         if (!session.begin(size)) return false
         dirReadSession = session
@@ -2722,7 +2740,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     @SuppressLint("MissingPermission")
-    private fun maybeSendFileAccessList(g: BluetoothGatt) {
+    private fun maybeSendFileAccessList(g: GattConnection) {
         if (!fileAccessListMode || fileAccessRequestClaimed || mlWritePending) return
         val handle = historyHandle
         if (handle == null) return // wait for the ML register response
@@ -2738,7 +2756,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun handleFileAccessResponse(g: BluetoothGatt, payload: ByteArray) {
+    private fun handleFileAccessResponse(g: GattConnection, payload: ByteArray) {
         for (frame in fileAccessFramer.accept(payload)) {
             val verified = GarminFrameValidator.inspectVerified(frame) ?: continue
             if (syncRequestMode) {
@@ -3045,7 +3063,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     private fun claimAndSendHsv1(
-        g: BluetoothGatt,
+        g: GattConnection,
         s: CirqaHistoricalSyncV1MultiPhaseSession,
         writePhase: CirqaHistoricalSyncV1MultiPhaseSession.Phase
     ) {
@@ -3059,7 +3077,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         if (claimed) sendHsv1Frame(g, writePhase)
     }
 
-    private fun finishHsv1IfTerminal(g: BluetoothGatt) {
+    private fun finishHsv1IfTerminal(g: GattConnection) {
         val s = historicalSyncV1 ?: return
         if (s.phase == CirqaHistoricalSyncV1MultiPhaseSession.Phase.PHASE_A_COMPLETED) {
             if (s.maxPhase <= 1) {
@@ -3096,7 +3114,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun finish5030IfTerminal(g: BluetoothGatt) {
+    private fun finish5030IfTerminal(g: GattConnection) {
         val model = legacy5030Only ?: return
         if (model.phase == CirqaLegacy5030OnlySession.Phase.OBSERVED ||
             model.phase == CirqaLegacy5030OnlySession.Phase.STOPPED) {
@@ -3104,7 +3122,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun maybeSendLegacy5007AfterBootstrap(g: BluetoothGatt) {
+    private fun maybeSendLegacy5007AfterBootstrap(g: GattConnection) {
         if (!legacy5007TestMode || legacy5007WriteClaimed ||
             !CirqaLegacy5007BootstrapGate.maySend5007(
                 bootstrapAckSent,
@@ -3125,7 +3143,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         send(g, CirqaLegacy5007RequestCandidate.mlGattValueCandidate(handle))
     }
 
-    private fun maybeSendLegacy5002AfterBootstrap(g: BluetoothGatt) {
+    private fun maybeSendLegacy5002AfterBootstrap(g: GattConnection) {
         if (!legacyHistoryDownloadMode || legacy5002RequestSent || legacy5002RequestWriteClaimed ||
             legacyHistorySessionStartedAt != 0L ||
             !CirqaLegacy5007BootstrapGate.maySend5007(
@@ -3163,7 +3181,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         ))
     }
 
-    private fun receiveLegacyDirectoryOrFitData(g: BluetoothGatt, payload: ByteArray) {
+    private fun receiveLegacyDirectoryOrFitData(g: GattConnection, payload: ByteArray) {
         if (legacyCurrentAssembler == null) {
             when (legacy5002Response.observeMlPayload(payload)) {
                 CirqaLegacy5002ResponseObserver.Result.PENDING -> Unit
@@ -3292,7 +3310,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         return true
     }
 
-    private fun completeLegacyTransferAndContinue(g: BluetoothGatt) {
+    private fun completeLegacyTransferAndContinue(g: GattConnection) {
         val bytes = legacyCurrentAssembler?.completedBytes() ?: run {
             finish("Transferabschluss ungültig; vollständige CRC-validierte Daten fehlen.", g)
             return
@@ -3388,7 +3406,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun issueNextLegacyFitRequest(g: BluetoothGatt) {
+    private fun issueNextLegacyFitRequest(g: GattConnection) {
         if (!active || terminationRequested) return
         val entry = if (legacyFileQueue.isEmpty()) null else legacyFileQueue.removeFirst()
         if (entry == null) {
@@ -3903,13 +3921,11 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun safeClose(g: BluetoothGatt?) {
+    private fun safeClose(g: GattConnection?) {
         if (g == null) return
-        try { g.disconnect() } catch (_: Exception) {}
-        try { g.close() } catch (_: Exception) {}
+        g.disconnectAndClose()
     }
-    private fun finish(message: String, g: BluetoothGatt?) {
+    private fun finish(message: String, g: GattConnection?) {
         if (!active || terminationRequested) return
         // Fence asynchronous GATT callbacks before snapshotting any state.
         terminationRequested = true
@@ -4034,23 +4050,21 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             // Best-effort MousePods stop command before GATT disconnect; never CLOSE_ALL.
             val stopHandle = if (mousePodsMode && motionStartIssued) motionHandle else null
             val stopCharacteristic = tx
+            val stopServiceUuid = mlServiceUuid
             if (stopHandle != null && g != null && stopCharacteristic != null &&
+                stopServiceUuid != null &&
                 (Build.VERSION.SDK_INT < 31 ||
                     context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED)) {
                 try {
                     val characteristic = stopCharacteristic
                     val stop = byteArrayOf(stopHandle.toByte(), 0x00)
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        g.writeCharacteristic(characteristic, stop,
-                            if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
-                                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
-                    } else {
-                        characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                        @Suppress("DEPRECATION")
-                        characteristic.value = stop
-                        @Suppress("DEPRECATION")
-                        g.writeCharacteristic(characteristic)
-                    }
+                    g.writeCharacteristic(
+                        stopServiceUuid,
+                        characteristic.characteristicUuid,
+                        stop,
+                        if (characteristic.properties and GattProperties.WRITE_WITHOUT_RESPONSE != 0)
+                            GattProperties.WRITE_TYPE_NO_RESPONSE else GattProperties.WRITE_TYPE_DEFAULT,
+                    )
                 } catch (_: Exception) { /* Disconnect remains mandatory even if stop fails. */ }
                 closingGatt = g
                 serial.postDelayed({

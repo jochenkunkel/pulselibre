@@ -59,6 +59,14 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("BluetoothGattService", probe)
         self.assertIn("serviceUuids: List<String>", transport)
 
+    def test_ml_handshake_probe_uses_android_transport_boundary(self):
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        self.assertIn("AndroidGattTransport.connect", probe)
+        self.assertIn("GattConnection.Listener", probe)
+        self.assertNotIn("BluetoothGattCallback", probe)
+        self.assertNotIn("BluetoothGattCharacteristic", probe)
+        self.assertNotIn("BluetoothGattDescriptor", probe)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
