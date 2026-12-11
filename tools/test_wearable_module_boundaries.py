@@ -196,6 +196,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun parse(body: ByteArray)", module_parser)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/Cirqa5024DeviceInformationParserImpl.kt").exists())
 
+    def test_supported_file_types_body_parser_is_owned_by_protocol_module(self):
+        app_parser = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacyFileTypesParser.kt").read_text()
+        module_parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSupportedFileTypesParser.kt").read_text()
+        self.assertIn("CirqaSupportedFileTypesParser.parse(body)", app_parser)
+        self.assertIn("fun parse(body: ByteArray)", module_parser)
+        self.assertNotIn("CharsetDecoder", app_parser)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
