@@ -39,4 +39,17 @@ class DashboardWorkerWatchStepTest {
     @Test fun describeStepReportsMissingThread() {
         assertEquals("none 0s no-thread none", DashboardWorkerWatch.describeStep("none", 0, null, null))
     }
+
+    @Test fun nowNamesStageMinutesStateAndTopFrames() {
+        val stack = arrayOf(
+            StackTraceElement("java.lang.Object", "wait", null, -2),
+            StackTraceElement("android.database.sqlite.SQLiteConnectionPool", "waitForConnection", null, 1),
+            StackTraceElement("a.b", "c", null, 3),
+            StackTraceElement("x.y", "z", null, 4))
+        org.junit.Assert.assertEquals(
+            "app-start/FIT-import/recover 7 min WAITING: Object.wait < SQLiteConnectionPool.waitForConnection < b.c",
+            DashboardWorkerWatch.describeNow("app-start", "FIT-import/recover", 7 * 60_000L + 5, "WAITING", stack))
+        org.junit.Assert.assertEquals("after-sync/start 0 min no-thread: none",
+            DashboardWorkerWatch.describeNow("after-sync", "", 1_000, null, null))
+    }
 }

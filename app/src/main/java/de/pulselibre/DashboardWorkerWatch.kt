@@ -28,6 +28,8 @@ internal object DashboardWorkerWatch {
     private val maintenanceBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var maintenanceLabel = "none"
     @Volatile private var maintenanceSinceMs = 0L
+    /** #875: step name of the running maintenance (no data); shown while the status says "running". */
+    @Volatile var maintenanceStage = ""
 
     /**
      * Runs [task] on the process-wide maintenance thread unless one is already running. Every new MainActivity
@@ -38,6 +40,7 @@ internal object DashboardWorkerWatch {
         if (RestoreQuiescenceGate.isExclusive()) return false
         if (!maintenanceBusy.compareAndSet(false, true)) return false
         maintenanceLabel = label
+        maintenanceStage = ""
         maintenanceSinceMs = (System.nanoTime() / 1_000_000L)
         val writerLease = RestoreQuiescenceGate.beginWriter()
         if (writerLease == null) {
@@ -75,6 +78,23 @@ internal object DashboardWorkerWatch {
      * #1065: names the app method the maintenance thread is in (class.method only, no data), so a restore that
      * timed out waiting for maintenance reports which step held it.
      */
+    /**
+     * #875 (S10 11.12.: "running" for hours, release build without app frame names): the step, its duration, the
+     * thread state and the top three frames (framework frames keep their names under R8). Null when idle.
+     */
+    fun maintenanceNow(): String? {
+        if (!maintenanceBusy.get()) return null
+        val entry = Thread.getAllStackTraces().entries.firstOrNull { it.key.name == MAINTENANCE_THREAD_NAME }
+        return describeNow(maintenanceLabel, maintenanceStage, (System.nanoTime() / 1_000_000L) - maintenanceSinceMs,
+            entry?.key?.state?.name, entry?.value)
+    }
+
+    /** Pure so it can be tested: class and method names only, never values. */
+    fun describeNow(label: String, stage: String, elapsedMs: Long, threadState: String?, stack: Array<StackTraceElement>?): String {
+        val frames = stack?.take(3)?.joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" } ?: "none"
+        return "$label/${stage.ifEmpty { "start" }} ${elapsedMs / 60_000} min ${threadState ?: "no-thread"}: $frames"
+    }
+
     fun maintenanceStep(): String {
         val entry = Thread.getAllStackTraces().entries.firstOrNull { it.key.name == MAINTENANCE_THREAD_NAME }
         return describeStep(maintenanceLabel, (System.nanoTime() / 1_000_000L) - maintenanceSinceMs,
