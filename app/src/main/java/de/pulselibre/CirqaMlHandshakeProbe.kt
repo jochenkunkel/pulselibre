@@ -39,6 +39,7 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyntheticDownloadLimits
+import de.pulselibre.wearable.cirqa.sync.CirqaSyncFileQueuePolicy
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5007ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5031ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5004ResponseObserver
@@ -260,13 +261,13 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var syncListedModifiedMax: Long? = null
     private var syncSessionPageRequestCount = 0
     private var syncPullRequestsQueued = 0
-    private val syncDownloadBudget = CirqaSyntheticDownloadLimits()
+    private val syncFileQueuePolicy = CirqaSyncFileQueuePolicy(
+        maxFileBytes = CirqaVerifiedRawFileStore.MAX_FILE_BYTES
+    )
     private var syncProgressCallback: ((HistorySyncProgress) -> Unit)? = null
     private var syncSkippedFiles = 0
     /** #637: files the band announced itself (FA 12) and that were queued in addition to the list. */
     private var syncPushedFiles = 0
-    /** Exact item-reference digests already queued in this run; changed references are not discarded by UID alone. */
-    private val syncSeenItemReferences = HashSet<String>()
     private var syncIncompleteReason: String? = null
     private val syncGdxmlStrings = linkedMapOf<Long, String>()
     private var mlrHandle: Int? = null
@@ -1396,8 +1397,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private fun requestNextSyncItemListPage(g: CirqaMlGattClient) {
         if (!active || terminationRequested) return
         emitSyncProgress(HistorySyncStage.LISTING_FILES)
-        if (syncDownloadBudget.acceptedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES ||
-            syncDownloadBudget.acceptedBytes >= CirqaSyntheticDownloadLimits.MAX_TOTAL_BYTES
+        if (syncFileQueuePolicy.acceptedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES ||
+            syncFileQueuePolicy.acceptedBytes >= CirqaSyntheticDownloadLimits.MAX_TOTAL_BYTES
         ) {
             syncIncompleteReason = syncIncompleteReason ?: "download-budget-exhausted"
             finish("Downloadlimit erreicht; keine Vollständigkeit behauptet.", g)
@@ -1626,27 +1627,29 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 markTransferred(g, item, verifiedLocalImport = true)
                 continue
             }
-            if (item.dataSize !in 1..CirqaVerifiedRawFileStore.MAX_FILE_BYTES ||
-                !syncDownloadBudget.canAcceptFile(item.dataSize, 0)
-            ) {
-                syncSkippedFiles++
-                syncIncompleteReason = when {
-                    syncDownloadBudget.acceptedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES -> "file-count-budget"
-                    item.dataSize !in 1..CirqaVerifiedRawFileStore.MAX_FILE_BYTES -> "file-size-out-of-range"
-                    else -> "aggregate-byte-budget"
+            // Admission, exact-reference deduplication and byte/count accounting are protocol policy.
+            // A band-pushed item already admitted in this run is not queued again from the list.
+            when (syncFileQueuePolicy.admit(item)) {
+                CirqaSyncFileQueuePolicy.Decision.Duplicate -> continue
+                CirqaSyncFileQueuePolicy.Decision.Accepted -> Unit
+                CirqaSyncFileQueuePolicy.Decision.InvalidSize,
+                CirqaSyncFileQueuePolicy.Decision.FileCountBudget,
+                CirqaSyncFileQueuePolicy.Decision.AggregateByteBudget -> {
+                    syncSkippedFiles++
+                    syncIncompleteReason = when {
+                        item.dataSize !in 1..CirqaVerifiedRawFileStore.MAX_FILE_BYTES -> "file-size-out-of-range"
+                        syncFileQueuePolicy.acceptedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES -> "file-count-budget"
+                        else -> "aggregate-byte-budget"
+                    }
+                    finish("Downloadbudget/Dateigrößenlimit verhindert vollständige Item-List; " +
+                        "keine Vollständigkeit behauptet.", g)
+                    return
                 }
-                finish("Downloadbudget/Dateigrößenlimit verhindert vollständige Item-List; " +
-                    "keine Vollständigkeit behauptet.", g)
-                return
             }
-            // A file the band already pushed in this run (FileAccess 12, queued before the list arrived) is not
-            // queued a second time when it also appears in the list.
-            if (!syncSeenItemReferences.add(CirqaFileAccessItemListParser.pushDeduplicationKey(item))) continue
             val localId = syncPipelineLedger.select()
             syncSelectedFiles++
             syncPendingItems.addLast(SyncQueueItem(item, localId))
             syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.QUEUED)
-            check(syncDownloadBudget.acceptFile(item.dataSize, 0))
             queuedNow++
             bytesNow += item.dataSize
         }
@@ -1699,12 +1702,15 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         val pushed = CirqaFileAccessItemListParser.parseItemAvailable(message.payload) ?: return
         val item = pushed.item
         syncGdxmlStrings.putAll(pushed.gdxmlStrings)
-        if (!syncSeenItemReferences.add(CirqaFileAccessItemListParser.pushDeduplicationKey(item))) return
-        if (item.dataSize !in 1..CirqaVerifiedRawFileStore.MAX_FILE_BYTES ||
-            !syncDownloadBudget.canAcceptFile(item.dataSize, 0, CirqaVerifiedRawFileStore.MAX_FILE_BYTES)
-        ) {
-            syncSkippedFiles++
-            return
+        when (syncFileQueuePolicy.admit(item)) {
+            CirqaSyncFileQueuePolicy.Decision.Duplicate -> return
+            CirqaSyncFileQueuePolicy.Decision.InvalidSize,
+            CirqaSyncFileQueuePolicy.Decision.FileCountBudget,
+            CirqaSyncFileQueuePolicy.Decision.AggregateByteBudget -> {
+                syncSkippedFiles++
+                return
+            }
+            CirqaSyncFileQueuePolicy.Decision.Accepted -> Unit
         }
         val idle = syncPendingItems.isEmpty() && syncCurrentItem == null
         val localId = syncPipelineLedger.select()
@@ -1712,7 +1718,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncPushedFiles++
         syncPendingItems.addLast(SyncQueueItem(item, localId))
         syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.QUEUED)
-        check(syncDownloadBudget.acceptFile(item.dataSize, 0, CirqaVerifiedRawFileStore.MAX_FILE_BYTES))
         syncItemSummary = (syncItemSummary + "|push;" +
             CirqaFileAccessItemListParser.redactedSummary(listOf(item), syncGdxmlStrings)).take(1800)
         serial.post { mark("Band meldet neue Datei; read-only Abruf eingeplant") }
@@ -2588,7 +2593,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncListedModifiedMin = null; syncListedModifiedMax = null
         syncSessionPageRequestCount = 0
         syncPullRequestsQueued = 0
-        syncDownloadBudget.reset()
+        syncFileQueuePolicy.reset()
         syncSkippedFiles = 0
         syncPushedFiles = 0
         syncMonitoringFlushSent = false
@@ -2598,7 +2603,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncActivitySubscribed = false
         syncActivityStopSent = false
         syncActivitySaveSent = false
-        syncSeenItemReferences.clear()
         devicePushReassembler.reset()
         syncIncompleteReason = null
         syncGdxmlStrings.clear()
@@ -4008,7 +4012,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     "transactionFollowupResponseItemCounts=${syncTransactionFollowupResponseItemCounts.joinToString(
                         prefix = "[", postfix = "]"
                     )}," +
-                    "selected=$syncSelectedFiles,queuedTotal=${syncDownloadBudget.acceptedFiles},selectedBytes=${syncDownloadBudget.acceptedBytes},skipped=$syncSkippedFiles,pushed=$syncPushedFiles,battery=${syncBatteryLevel?.let { "$it%" } ?: "none"},bandActivity=${syncActivityState ?: if (syncActivitySubscribed) "subscribed" else "none"},activityEnd=${if (!syncEndActivityRequested) "no" else if (syncActivitySaveSent) "save-sent" else if (syncActivityStopSent) "stop-sent" else "requested"},listedModified=${syncListedModifiedMin?.let { "$it-$syncListedModifiedMax" } ?: "none"},monitoringFlush=${if (syncMonitoringFlushSent) (if (syncMonitoringFlushAnswered) "answered" else "sent") else "no"}," +
+                    "selected=$syncSelectedFiles,queuedTotal=${syncFileQueuePolicy.acceptedFiles},selectedBytes=${syncFileQueuePolicy.acceptedBytes},skipped=$syncSkippedFiles,pushed=$syncPushedFiles,battery=${syncBatteryLevel?.let { "$it%" } ?: "none"},bandActivity=${syncActivityState ?: if (syncActivitySubscribed) "subscribed" else "none"},activityEnd=${if (!syncEndActivityRequested) "no" else if (syncActivitySaveSent) "save-sent" else if (syncActivityStopSent) "stop-sent" else "requested"},listedModified=${syncListedModifiedMin?.let { "$it-$syncListedModifiedMax" } ?: "none"},monitoringFlush=${if (syncMonitoringFlushSent) (if (syncMonitoringFlushAnswered) "answered" else "sent") else "no"}," +
                     "pages=$syncListPageCount,currentBytes=${mlrData.size()},failures=[${syncFailureReasons.joinToString(" | ")}],details=$syncFileResults," +
                     "pipeline=[${syncPipelineLedger.summary()}],pipelineItems=[${syncPipelineLedger.orderedSummary()}]," +
                     "pipelineStageOrder=selected,queued,ble-write-accepted,response-received,transfer-completed," +
@@ -4171,7 +4175,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncTransactionFollowupResponseItems = null
             syncTransactionFollowupResponseItemCounts.clear()
             syncListPageCount = 0
-            syncDownloadBudget.reset()
+            syncFileQueuePolicy.reset()
             syncSkippedFiles = 0
             syncPushedFiles = 0
             syncMonitoringFlushSent = false
@@ -4181,7 +4185,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncActivitySubscribed = false
             syncActivityStopSent = false
             syncActivitySaveSent = false
-            syncSeenItemReferences.clear()
             devicePushReassembler.reset()
             syncIncompleteReason = null
             syncProgressCallback = null
