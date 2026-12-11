@@ -135,6 +135,8 @@ class MainActivity : AppCompatActivity() {
      * A retry that comes due in the background therefore waits here and runs on the next [onResume].
      */
     private var deferredRetry: (() -> Unit)? = null
+    /** S25 11.12.2026: Android refused the restart after a download that ended in the background; redo it on resume. */
+    private var deferredRecordingRestart = false
     private var activitiesRelease: (() -> Unit)? = null
     private var deviceOverviewRef: DeviceOverviewView? = null
     /** Re-reads the profile into the overview card; also needed after saving via the header settings button. */
@@ -362,6 +364,11 @@ class MainActivity : AppCompatActivity() {
             deferredRetry = null
             syncLog("retry resumed: app in foreground")
             retry()
+        }
+        if (deferredRecordingRestart) {
+            deferredRecordingRestart = false
+            syncLog("restart recording resumed: app in foreground")
+            restartRecordingAfterSync()
         }
         if (HistoricalSyncPolicy.AUTOMATIC_SYNC_ENABLED) {
             maybeStartAutomaticHistoricalSync()
@@ -1498,7 +1505,13 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             // #1061: name why the restart failed (class only, no message text)
             syncLog("restart recording failed: action=$action error=${e.javaClass.simpleName} foreground=$activityInForeground")
-            android.widget.Toast.makeText(this, getString(R.string.main_rec_autostart_failed), android.widget.Toast.LENGTH_LONG).show()
+            if (HistorySyncRetryPolicy.deferRestart(activityInForeground)) {
+                // Android forbids starting a foreground service from the background; the next app open restarts it.
+                deferredRecordingRestart = true
+                syncLog("restart recording deferred: app in background")
+            } else {
+                android.widget.Toast.makeText(this, getString(R.string.main_rec_autostart_failed), android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 

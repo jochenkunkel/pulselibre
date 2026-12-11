@@ -54,4 +54,9 @@ class HistorySyncRetryPolicyTest {
         assertFalse(HistorySyncRetryPolicy.waitForForeground(appInForeground = true, recordingStaysPaused = false))
         assertFalse(HistorySyncRetryPolicy.waitForForeground(appInForeground = false, recordingStaysPaused = true))
     }
+
+    @Test fun refusedRestartInTheBackgroundWaitsForTheApp() {
+        assertTrue(HistorySyncRetryPolicy.deferRestart(appInForeground = false))
+        assertFalse(HistorySyncRetryPolicy.deferRestart(appInForeground = true))
+    }
 }
