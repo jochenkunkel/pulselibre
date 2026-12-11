@@ -62,6 +62,9 @@ internal object HistorySyncRetryPolicy {
      * from the background failed twice and left the recording off. Only a quick retry that keeps the recording paused
      * anyway may run in the background.
      */
+    /** A refused recording restart in the background waits for the next app open instead of a toast nobody can act on. */
+    fun deferRestart(appInForeground: Boolean): Boolean = !appInForeground
+
     fun waitForForeground(appInForeground: Boolean, recordingStaysPaused: Boolean): Boolean =
         !appInForeground && !recordingStaysPaused
 }
