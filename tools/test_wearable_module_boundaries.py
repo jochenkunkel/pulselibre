@@ -225,7 +225,8 @@ class WearableModuleBoundaryTests(unittest.TestCase):
 
     def test_legacy_5007_and_5031_response_observers_are_owned_by_protocol_module(self):
         root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"
-        for name in ("CirqaLegacy5007ResponseObserver", "CirqaLegacy5031ResponseObserver"):
+        for name in ("CirqaLegacy5004ResponseObserver", "CirqaLegacy5007ResponseObserver",
+                     "CirqaLegacy5031ResponseObserver", "CirqaLegacyDirectoryObserver"):
             self.assertTrue((root / f"{name}.kt").exists(), name)
             self.assertFalse((REPO_ROOT / f"app/src/main/java/de/pulselibre/{name}.kt").exists(), name)
 

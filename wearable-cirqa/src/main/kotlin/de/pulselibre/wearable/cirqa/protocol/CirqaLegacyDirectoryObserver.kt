@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Passive, privacy-preserving GFDI legacy directory-path counters.
@@ -10,7 +10,7 @@ class CirqaLegacyDirectoryObserver {
     private val relevant = setOf(5007, 5031, 5002, 5004)
 
     fun observeVerified(frame: ByteArray) {
-        if (GarminFrameValidator.inspectVerified(frame) == null || frame.size < 6) return
+        if (GarminGfdiFrameValidator.inspectVerified(frame) == null || frame.size < 6) return
         val wireType = (frame[2].toInt() and 255) or
             ((frame[3].toInt() and 255) shl 8)
         // Only the listed ordinary GFDI message IDs are counted.

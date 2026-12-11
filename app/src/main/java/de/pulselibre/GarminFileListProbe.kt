@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDirectoryObserver
+
 /**
  * Experimental read-only FileSync V2 directory query, derived from public protocol facts
  * documented by MIT-licensed GarminHRM600. Never sends FileRequest or FileSetFlags.

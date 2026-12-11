@@ -6,6 +6,7 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002Codec
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002ResponseObserver
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5004ResponseObserver
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
