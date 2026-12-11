@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+
 /** Structural validator for Smart.core_service.sync_response (CoreService field 2). */
 internal object CirqaSyncResponseParser {
     /**

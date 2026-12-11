@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+
 /**
  * Interprets a FileAccess ItemList response without conflating session
  * pagination with a separate transaction token. This model never emits BLE.

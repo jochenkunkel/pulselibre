@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaItemListContinuationPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

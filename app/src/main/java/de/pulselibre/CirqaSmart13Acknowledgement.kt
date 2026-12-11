@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+
 /** Connect-compatible reply to CoreService's device-initiated Smart 13 field 5 notice. */
 object CirqaSmart13Acknowledgement {
     const val REQUEST_TYPE = 5043

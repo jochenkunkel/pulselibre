@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+
 /**
  * PullItem builder used by the foreground historical sync (manual or automatic).
  *

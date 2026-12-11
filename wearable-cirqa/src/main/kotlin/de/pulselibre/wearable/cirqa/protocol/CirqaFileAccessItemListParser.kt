@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 import java.security.MessageDigest
 
@@ -31,7 +31,7 @@ object CirqaFileAccessItemListParser {
 
     /** Exact-reference key for suppressing duplicate push notices within one run. */
     fun pushDeduplicationKey(item: Item): String =
-        MessageDigest.getInstance("SHA-256").digest(item.referenceBytes).lowerHex()
+        MessageDigest.getInstance("SHA-256").digest(item.referenceBytes).joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 
     data class ItemListPage(
         val items: List<Item>,
