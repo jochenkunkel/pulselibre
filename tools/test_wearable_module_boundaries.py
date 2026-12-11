@@ -228,6 +228,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("while (i < data.size)", request)
         self.assertNotIn("while (i < stream.size)", decoder)
 
+    def test_crc16_arc_calculation_is_owned_by_protocol_module(self):
+        app_validator = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFrameValidator.kt").read_text()
+        module_crc = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminCrc16Arc.kt").read_text()
+        self.assertIn("GarminCrc16Arc.compute(bytes, offset, length)", app_validator)
+        self.assertIn("fun compute(bytes: ByteArray", module_crc)
+        self.assertNotIn("repeat(8)", app_validator)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
