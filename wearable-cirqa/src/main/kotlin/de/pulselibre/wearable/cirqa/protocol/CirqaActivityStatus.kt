@@ -1,10 +1,9 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
- * Parses activity-state updates. This class only subscribes and reads; it does
- * not send stop or save commands. Unrecognized values map to [State.UNKNOWN].
+ * Parses activity-state updates and builds explicit commands. It never sends
+ * them; transport callers decide whether to enqueue returned bytes.
+ * Unrecognized values map to [State.UNKNOWN].
  */
 object CirqaActivityStatus {
     const val SMART_FIELD = 30
@@ -18,7 +17,7 @@ object CirqaActivityStatus {
     fun mlValue(handle: Int, requestId: Int): ByteArray {
         require(handle in 1..127)
         return byteArrayOf(handle.toByte()) +
-            GarminFileListRequest.cobs(CirqaFileAccessListRequest.gfdiFrame(requestId, subscribe()))
+            GarminMlCobsCodec.encodeDelimited(CirqaFileAccessListRequest.gfdiFrame(requestId, subscribe()))
     }
 
     /** Raw state code of a 30.3 state message, or null for other messages (e.g. the per-second statistics). */
@@ -47,7 +46,7 @@ object CirqaActivityStatus {
     fun commandMlValue(handle: Int, requestId: Int, command: Int): ByteArray {
         require(handle in 1..127)
         return byteArrayOf(handle.toByte()) +
-            GarminFileListRequest.cobs(CirqaFileAccessListRequest.gfdiFrame(requestId, command(command)))
+            GarminMlCobsCodec.encodeDelimited(CirqaFileAccessListRequest.gfdiFrame(requestId, command(command)))
     }
 
     const val STOP = 2

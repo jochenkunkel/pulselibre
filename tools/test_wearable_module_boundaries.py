@@ -160,21 +160,21 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaItemListRepeatability.kt").exists())
 
     def test_item_list_request_smart_payload_is_owned_by_cirqa_protocol_module(self):
-        app_request = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaFileAccessListRequest.kt").read_text()
+        app_request = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaFileAccessListRequest.kt").read_text()
         payload = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaFileAccessListRequestPayload.kt").read_text()
         self.assertIn("CirqaFileAccessListRequestPayload.smart", app_request)
         self.assertIn("fun smart(", payload)
-        self.assertNotIn("private fun varintField", app_request)
+        self.assertIn("GarminGfdiFrameEncoder.encode", app_request)
 
     def test_pull_item_smart_payload_is_owned_by_cirqa_protocol_module(self):
-        app_request = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaFileAccessPullRequest.kt").read_text()
+        app_request = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaFileAccessPullRequest.kt").read_text()
         payload = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaFileAccessPullRequestPayload.kt").read_text()
         self.assertIn("CirqaFileAccessPullRequestPayload.smart", app_request)
         self.assertIn("fun smart(", payload)
-        self.assertNotIn("private fun varintField", app_request)
+        self.assertIn("GarminGfdiFrameEncoder.encode", app_request)
 
     def test_monitoring_flush_smart_payload_and_response_shape_are_owned_by_protocol_module(self):
-        app_request = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMonitoringFlushRequest.kt").read_text()
+        app_request = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaMonitoringFlushRequest.kt").read_text()
         payload = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaMonitoringFlushPayload.kt").read_text()
         self.assertIn("CirqaMonitoringFlushPayload.smart()", app_request)
         self.assertIn("CirqaMonitoringFlushPayload.isResponse(smart)", app_request)
@@ -182,11 +182,11 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("CirqaFileAccessItemListParser.fields(smart)", app_request)
 
     def test_smart13_acknowledgement_payload_is_owned_by_protocol_module(self):
-        app_ack = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSmart13Acknowledgement.kt").read_text()
+        app_ack = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSmart13Acknowledgement.kt").read_text()
         payload = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSmart13AcknowledgementPayload.kt").read_text()
         self.assertIn("CirqaSmart13AcknowledgementPayload.responseSmart(requestSmart)", app_ack)
         self.assertIn("fun responseSmart(requestSmart: ByteArray)", payload)
-        self.assertNotIn("private fun varintField", app_ack)
+        self.assertIn("GarminGfdiFrameEncoder.encode", app_ack)
         self.assertNotIn("CirqaFileAccessItemListParser", app_ack)
 
     def test_device_information_body_parser_is_owned_by_protocol_module(self):
@@ -268,17 +268,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
     def test_standard_gfdi_frame_encoding_is_owned_by_protocol_module(self):
         module_encoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminGfdiFrameEncoder.kt").read_text()
         app_frame_builders = (
-            "CirqaSmart13Acknowledgement.kt",
             "CirqaSyncRequestCandidate.kt",
             "CirqaLegacy5002RequestCandidate.kt",
             "CirqaLegacy5030RequestCandidate.kt",
             "Cirqa5050OfflineResponse.kt",
             "CirqaLegacy5007RequestCandidate.kt",
-            "CirqaFileAccessPullRequest.kt",
             "CirqaOfflineGfdiStatusCandidate.kt",
-            "CirqaLegacy5043AckCandidate.kt",
             "GarminDeviceInformationAckCandidate.kt",
-            "CirqaFileAccessListRequest.kt",
             "CirqaLegacy5004AckCandidate.kt",
             "CirqaLegacy5031RequestCandidate.kt",
             "CirqaHistoricalSyncV1Wire.kt",
@@ -352,6 +348,19 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("de.pulselibre.wearable.android.ble.CirqaDeferredWriteQueue", probe)
         self.assertIn("class CirqaDeferredWriteQueue", queue)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/ble/transport/CirqaDeferredWriteQueue.kt").exists())
+
+    def test_activity_channel_and_request_builders_are_owned_by_cirqa_module(self):
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        module_root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"
+        for name in (
+            "CirqaActivityStatus", "CirqaLiveActivityChannel", "CirqaFileAccessListRequest",
+            "CirqaFileAccessPullRequest", "CirqaLegacy5043AckCandidate",
+            "CirqaLegacy5043AckObservation", "CirqaMonitoringFlushRequest", "CirqaSmart13Acknowledgement",
+        ):
+            self.assertTrue((module_root / f"{name}.kt").exists(), name)
+            self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre" / f"{name}.kt").exists(), name)
+        self.assertIn("de.pulselibre.wearable.cirqa.protocol.CirqaLiveActivityChannel", probe)
+        self.assertIn("de.pulselibre.wearable.cirqa.protocol.CirqaActivityStatus", probe)
 
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()

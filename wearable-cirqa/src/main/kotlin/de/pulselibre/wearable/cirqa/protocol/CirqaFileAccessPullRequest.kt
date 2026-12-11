@@ -1,8 +1,5 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessPullRequestPayload
-import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
 
 /**
  * PullItem builder used by the foreground historical sync (manual or automatic).
@@ -43,7 +40,7 @@ object CirqaFileAccessPullRequest {
         requestedCompressionWindow: Int? = null
     ): ByteArray {
         require(handle in 1..127)
-        return byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(
+        return byteArrayOf(handle.toByte()) + GarminMlCobsCodec.encodeDelimited(
             gfdiFrame(requestId, smart(item, requestedCompressionWindow))
         )
     }

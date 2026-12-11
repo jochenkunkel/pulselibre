@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Redacted observation of a CRC-verified GFDI transport ACK for a 5043 chunk.
@@ -6,7 +6,7 @@ package de.pulselibre
  * This is transport evidence only; it does not establish that a FileAccess
  * item-list request was accepted by the device application.
  */
-internal object CirqaLegacy5043AckObservation {
+object CirqaLegacy5043AckObservation {
     data class Ack(
         val gfdiAck: Int,
         val requestId: Int,
@@ -16,7 +16,7 @@ internal object CirqaLegacy5043AckObservation {
     )
 
     fun parse(frame: ByteArray): Ack? {
-        val header = GarminGfdiHeader.inspect(frame) ?: return null
+        val header = GarminGfdiMessageHeader.inspect(frame) ?: return null
         if (header.type != 5000 || header.responseTo != 5043 || frame.size != 17) return null
         return Ack(
             gfdiAck = u8(frame, 6),

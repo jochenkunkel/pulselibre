@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,7 +32,7 @@ class CirqaActivityStatusTest {
     @Test fun statisticsAndOtherServicesHaveNoState() {
         // per-second statistics: container field 3 instead of 2
         assertNull(CirqaActivityStatus.stateCode(smart30(3, "0a0113a23f041a020800")))
-        assertNull(CirqaActivityStatus.stateCode(CirqaMonitoringFlushRequest.smart()))
+        assertNull(CirqaActivityStatus.stateCode(CirqaMonitoringFlushPayload.smart()))
     }
 
     @Test fun subscriptionAnswerIsRecognised() {

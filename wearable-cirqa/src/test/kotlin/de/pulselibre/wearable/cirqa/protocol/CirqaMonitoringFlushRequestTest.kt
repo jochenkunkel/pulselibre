@@ -1,6 +1,4 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+package de.pulselibre.wearable.cirqa.protocol
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,8 +18,8 @@ class CirqaMonitoringFlushRequestTest {
     @Test fun mlValueIsAValidCobsFramedGfdi5043() {
         val ml = CirqaMonitoringFlushRequest.mlValue(7, 42)
         assertEquals(7, ml[0].toInt())
-        val frame = CirqaRfcommStreamFramer().accept(ml.copyOfRange(1, ml.size)).single { it.size > 6 }
-        assertEquals(5043, GarminFrameValidator.inspectVerified(frame)?.messageType)
+        val frame = GarminCobsStreamFramer().accept(ml.copyOfRange(1, ml.size)).single { it.size > 6 }
+        assertEquals(5043, GarminGfdiFrameValidator.inspectVerified(frame)?.messageType)
     }
 
     @Test fun recognisesOnlyTheAnswer() {

@@ -1,17 +1,15 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessListRequestPayload
-import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
 
 /**
- * OFFLINE candidate — not sent automatically, requires explicit approval.
+ * Builds read-only item-list requests. It returns protocol bytes but never
+ * opens a transport or schedules a request; the session owner decides when to call it.
  *
  * The item-list request uses `GDIFileAccess.Service.item_list_request`
  * (field 9), wrapped in `GDISmartProto.Smart.file_access_service` (field 43)
  * and carried by the protobuf messenger (GFDI 5043), not compact transport.
  *
- * The list request itself is read-only; marking files is a separate request ([CirqaFileAccessFlags], #171).
+ * The list request itself is read-only; marking files is a separate operation.
  */
 object CirqaFileAccessListRequest {
     const val MESSAGE_TYPE = 5043
@@ -53,7 +51,7 @@ object CirqaFileAccessListRequest {
     ): ByteArray {
         require(handle in 1..127)
         return byteArrayOf(handle.toByte()) +
-            GarminFileListRequest.cobs(gfdiFrame(requestId, smartRequest(sessionId, transactionId, excludeFlag)))
+            GarminMlCobsCodec.encodeDelimited(gfdiFrame(requestId, smartRequest(sessionId, transactionId, excludeFlag)))
     }
 
     /** Build exactly one separate transaction-context request from a prior response. */

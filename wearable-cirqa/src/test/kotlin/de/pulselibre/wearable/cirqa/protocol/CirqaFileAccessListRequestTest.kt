@@ -1,4 +1,5 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
+
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -7,8 +8,8 @@ class CirqaFileAccessListRequestTest {
     @Test fun wrapsSmartFileAccessRequestInValid5043Transport() {
         val smart = GarminFileListPagination.smartRequest()
         val frame = CirqaFileAccessListRequest.gfdiFrame(0x1234, smart)
-        assertNotNull(GarminFrameValidator.inspectVerified(frame))
-        val h = GarminGfdiHeader.inspect(frame)!!
+        assertNotNull(GarminGfdiFrameValidator.inspectVerified(frame))
+        val h = GarminGfdiMessageHeader.inspect(frame)!!
         assertEquals(5043, h.type)
         val body = frame.copyOfRange(4, frame.size - 2)
         assertEquals(0x1234, (body[0].toInt() and 255) or ((body[1].toInt() and 255) shl 8))
