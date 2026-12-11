@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -10,7 +10,7 @@ class CirqaLegacyFileTypesParserTest {
             70, 73, 84, 95, 84, 89, 80, 69, 95, 52,
             0x80.toByte(), 36, 11,
             70, 73, 84, 95, 84, 89, 80, 69, 95, 51, 54)
-        val types = CirqaLegacyFileTypesParser.parse(bytes)!!
+        val types = CirqaSupportedFileTypesParser.parse(bytes)!!
         assertEquals(2, types.size)
         assertEquals("FIT_TYPE_4", types[0].name)
         assertEquals(36, types[1].subtype)
@@ -18,10 +18,10 @@ class CirqaLegacyFileTypesParserTest {
     }
 
     @Test fun rejectsTruncationAndInvalidUtf8() {
-        assertNull(CirqaLegacyFileTypesParser.parse(byteArrayOf()))
-        assertNull(CirqaLegacyFileTypesParser.parse(byteArrayOf(1, 0x80.toByte(), 4, 2, 65)))
-        assertNull(CirqaLegacyFileTypesParser.parse(byteArrayOf(1, 0x80.toByte(), 4, 1, 0xff.toByte())))
-        assertNull(CirqaLegacyFileTypesParser.parse(byteArrayOf(0, 1)))
-        assertTrue(CirqaLegacyFileTypesParser.parse(byteArrayOf(0))!!.isEmpty())
+        assertNull(CirqaSupportedFileTypesParser.parse(byteArrayOf()))
+        assertNull(CirqaSupportedFileTypesParser.parse(byteArrayOf(1, 0x80.toByte(), 4, 2, 65)))
+        assertNull(CirqaSupportedFileTypesParser.parse(byteArrayOf(1, 0x80.toByte(), 4, 1, 0xff.toByte())))
+        assertNull(CirqaSupportedFileTypesParser.parse(byteArrayOf(0, 1)))
+        assertTrue(CirqaSupportedFileTypesParser.parse(byteArrayOf(0))!!.isEmpty())
     }
 }

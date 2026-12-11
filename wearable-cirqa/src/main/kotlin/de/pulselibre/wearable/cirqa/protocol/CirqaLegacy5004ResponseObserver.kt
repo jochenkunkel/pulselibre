@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /** Bounded stream decoder for exactly one complete uncompressed 5004 GFDI frame. */
 class CirqaLegacy5004ResponseObserver {
@@ -16,10 +16,10 @@ class CirqaLegacy5004ResponseObserver {
             if (byte == 0.toByte()) {
                 if (collecting && encoded.isNotEmpty()) {
                     if (completedFrames > 0) return Result.UNEXPECTED
-                    val frame = decodeCobs(encoded.toByteArray()) ?: return Result.MALFORMED
-                    val verified = GarminFrameValidator.inspectVerified(frame)
+                    val frame = GarminMlCobsCodec.decodeFrame(encoded.toByteArray()) ?: return Result.MALFORMED
+                    val verified = GarminGfdiFrameValidator.inspectVerified(frame)
                         ?: return Result.MALFORMED
-                    val header = GarminGfdiHeader.inspect(frame)
+                    val header = GarminGfdiMessageHeader.inspect(frame)
                         ?: return Result.MALFORMED
                     if (verified.messageType != 5004 || header.type != 5004)
                         return Result.UNEXPECTED
@@ -36,18 +36,6 @@ class CirqaLegacy5004ResponseObserver {
             }
         }
         return result
-    }
-
-    private fun decodeCobs(bytes: ByteArray): ByteArray? {
-        val output = ArrayList<Byte>(bytes.size)
-        var index = 0
-        while (index < bytes.size) {
-            val code = bytes[index++].toInt() and 255
-            if (code == 0 || index + code - 1 > bytes.size) return null
-            repeat(code - 1) { output += bytes[index++] }
-            if (code != 0xff && index < bytes.size) output += 0
-        }
-        return output.toByteArray()
     }
 
     companion object { private const val MAX_ENCODED_BYTES = 32 * 1024 }

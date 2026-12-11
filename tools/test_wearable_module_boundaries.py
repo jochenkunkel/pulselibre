@@ -135,6 +135,53 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun finish(build: () -> String", finalizer)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncTerminalFinalizer.kt").exists())
 
+    def test_file_import_outcome_contract_is_owned_by_cirqa_sync_module(self):
+        contract = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync/CirqaSyncFileCompletion.kt").read_text()
+        self.assertIn("object CirqaSyncFileCompletion", contract)
+        self.assertIn("val successfulForSync", contract)
+        self.assertIn("class StageCounts", contract)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncFileCompletion.kt").exists())
+
+    def test_fileaccess_request_id_sequence_is_owned_by_cirqa_sync_module(self):
+        sequence = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync/CirqaSyncRequestIdSequence.kt").read_text()
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        self.assertIn("class CirqaSyncRequestIdSequence", sequence)
+        self.assertIn("syncRequestIds.next()", probe)
+        self.assertNotIn("syncNextRequestId", probe)
+
+    def test_sync_bootstrap_request_order_is_planned_by_cirqa_sync_module(self):
+        workflow = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync/CirqaSyncBootstrapWorkflow.kt").read_text()
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        self.assertIn("class CirqaSyncBootstrapWorkflow", workflow)
+        self.assertIn("fun planIfReady(", workflow)
+        self.assertIn("syncBootstrapWorkflow.planIfReady(", probe)
+
+    def test_sync_listing_limits_and_followup_decision_are_owned_by_cirqa_sync_module(self):
+        workflow = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync/CirqaSyncListingWorkflow.kt").read_text()
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        self.assertIn("class CirqaSyncListingWorkflow", workflow)
+        self.assertIn("fun next(", workflow)
+        self.assertIn("syncListingWorkflow.next(", probe)
+        self.assertNotIn("MAX_SYNC_ITEM_LIST_PAGES", probe)
+        self.assertNotIn("CirqaItemListContinuationPolicy", probe)
+
+    def test_fileaccess_session_download_budget_is_owned_by_cirqa_protocol_module(self):
+        budget = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSyntheticDownloadLimits.kt").read_text()
+        queue = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync/CirqaSyncFileQueuePolicy.kt").read_text()
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        self.assertIn("fun acceptFile(fileBytes: Long, elapsedMillis: Long, maxFileBytes: Long)", budget)
+        self.assertIn("class CirqaSyncFileQueuePolicy", queue)
+        self.assertIn("fun admit(item: CirqaFileAccessItemListParser.Item", queue)
+        self.assertIn("fun admitPage(", queue)
+        self.assertIn("fun pollNext()", queue)
+        self.assertIn("fun nextPull(", queue)
+        self.assertIn("syncFileQueuePolicy.admitPage(page.items", probe)
+        self.assertIn("syncFileQueuePolicy.nextPull(syncRequestIds)", probe)
+        self.assertNotIn("syncPendingItems", probe)
+        self.assertNotIn("syncSeenItemReferences", probe)
+        self.assertNotIn("syncQueuedFiles", probe)
+        self.assertNotIn("syncQueuedBytes", probe)
+
     def test_fileaccess_protobuf_parser_is_owned_by_cirqa_protocol_module(self):
         parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaFileAccessItemListParser.kt").read_text()
         self.assertIn("object CirqaFileAccessItemListParser", parser)
@@ -205,11 +252,15 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/Cirqa5024DeviceInformationParserImpl.kt").exists())
 
     def test_supported_file_types_body_parser_is_owned_by_protocol_module(self):
-        app_parser = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacyFileTypesParser.kt").read_text()
         module_parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSupportedFileTypesParser.kt").read_text()
-        self.assertIn("CirqaSupportedFileTypesParser.parse(body)", app_parser)
         self.assertIn("fun parse(body: ByteArray)", module_parser)
-        self.assertNotIn("CharsetDecoder", app_parser)
+
+    def test_legacy_5007_and_5031_response_observers_are_owned_by_protocol_module(self):
+        root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"
+        for name in ("CirqaLegacy5004ResponseObserver", "CirqaLegacy5007ResponseObserver",
+                     "CirqaLegacy5031ResponseObserver", "CirqaLegacyDirectoryObserver"):
+            self.assertTrue((root / f"{name}.kt").exists(), name)
+            self.assertFalse((REPO_ROOT / f"app/src/main/java/de/pulselibre/{name}.kt").exists(), name)
 
     def test_5050_bounded_body_parser_is_owned_by_protocol_module(self):
         app_parser = (REPO_ROOT / "app/src/main/java/de/pulselibre/Cirqa5050BodyParser.kt").read_text()

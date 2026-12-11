@@ -32,4 +32,15 @@ class CirqaSyntheticDownloadLimitsTest {
         assertFalse(b.acceptFile(Long.MAX_VALUE, 0))
         assertEquals(0L, b.acceptedBytes)
     }
+
+    @Test fun appliesCallerFileCeilingAndResetsBetweenSessions() {
+        val b = CirqaSyntheticDownloadLimits()
+        assertFalse(b.canAcceptFile(101, 0, 100))
+        assertTrue(b.acceptFile(100, 0, 100))
+        assertEquals(1, b.acceptedFiles)
+        assertEquals(100L, b.acceptedBytes)
+        b.reset()
+        assertEquals(0, b.acceptedFiles)
+        assertEquals(0L, b.acceptedBytes)
+    }
 }

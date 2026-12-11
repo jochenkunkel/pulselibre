@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Bounded COBS/GFDI response inspection for the single authorized 5007 test.
@@ -45,29 +45,18 @@ class CirqaLegacy5007ResponseObserver {
     }
 
     private fun inspectEncoded(bytes: ByteArray): Result {
-        val frame = decodeCobs(bytes) ?: return Result.MALFORMED
-        if (GarminFrameValidator.inspectVerified(frame) == null) return Result.MALFORMED
-        val header = GarminGfdiHeader.inspect(frame) ?: return Result.MALFORMED
+        val frame = GarminMlCobsCodec.decodeFrame(bytes) ?: return Result.MALFORMED
+        if (GarminGfdiFrameValidator.inspectVerified(frame) == null) return Result.MALFORMED
+        val header = GarminGfdiMessageHeader.inspect(frame) ?: return Result.MALFORMED
         responseType = header.type
-        if (header.type != 5000 || header.responseTo != CirqaLegacy5007RequestCandidate.MESSAGE_TYPE ||
+        if (header.type != 5000 || header.responseTo != MESSAGE_TYPE ||
             header.responseStatus == null) return Result.UNEXPECTED
         responseStatus = header.responseStatus
         return if (header.responseStatus == 0) Result.SUPPORTED else Result.NOT_SUPPORTED
     }
 
-    private fun decodeCobs(bytes: ByteArray): ByteArray? {
-        val decoded = ArrayList<Byte>(bytes.size)
-        var index = 0
-        while (index < bytes.size) {
-            val code = bytes[index++].toInt() and 0xff
-            if (code == 0 || index + code - 1 > bytes.size) return null
-            repeat(code - 1) { decoded += bytes[index++] }
-            if (code != 0xff && index < bytes.size) decoded += 0
-        }
-        return decoded.toByteArray()
-    }
-
     companion object {
+        private const val MESSAGE_TYPE = 5007
         private const val MAX_ENCODED_BYTES = 8192
     }
 }
