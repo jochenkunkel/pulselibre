@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5007ResponseObserver
+
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

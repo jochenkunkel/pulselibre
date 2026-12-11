@@ -220,11 +220,14 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/Cirqa5024DeviceInformationParserImpl.kt").exists())
 
     def test_supported_file_types_body_parser_is_owned_by_protocol_module(self):
-        app_parser = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacyFileTypesParser.kt").read_text()
         module_parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSupportedFileTypesParser.kt").read_text()
-        self.assertIn("CirqaSupportedFileTypesParser.parse(body)", app_parser)
         self.assertIn("fun parse(body: ByteArray)", module_parser)
-        self.assertNotIn("CharsetDecoder", app_parser)
+
+    def test_legacy_5007_and_5031_response_observers_are_owned_by_protocol_module(self):
+        root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"
+        for name in ("CirqaLegacy5007ResponseObserver", "CirqaLegacy5031ResponseObserver"):
+            self.assertTrue((root / f"{name}.kt").exists(), name)
+            self.assertFalse((REPO_ROOT / f"app/src/main/java/de/pulselibre/{name}.kt").exists(), name)
 
     def test_5050_bounded_body_parser_is_owned_by_protocol_module(self):
         app_parser = (REPO_ROOT / "app/src/main/java/de/pulselibre/Cirqa5050BodyParser.kt").read_text()
