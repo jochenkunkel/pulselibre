@@ -9,6 +9,7 @@ interface RecorderLink {
     fun startContinuousAllMetrics(result: (String) -> Unit)
     fun startActivityWatcher(result: (String) -> Unit) = startContinuousAllMetrics(result)
     fun startVisibleRealtime(result: (String) -> Unit) = startContinuousAllMetrics(result)
+    fun requestEndActivity(): Boolean = false
     fun close()
 
     /**
