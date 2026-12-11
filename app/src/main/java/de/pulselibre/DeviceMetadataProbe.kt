@@ -3,16 +3,13 @@ package de.pulselibre
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCallback
-import android.bluetooth.BluetoothGattCharacteristic
-import android.bluetooth.BluetoothGattDescriptor
-import android.bluetooth.BluetoothProfile
-import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import de.pulselibre.wearable.android.ble.AndroidGattTransport
+import de.pulselibre.wearable.android.ble.GattCharacteristicInfo
+import de.pulselibre.wearable.android.ble.GattConnection
+import de.pulselibre.wearable.android.ble.GattProperties
 import java.util.ArrayDeque
 import java.util.UUID
 
@@ -29,17 +26,18 @@ import java.util.UUID
 @SuppressLint("MissingPermission")
 internal class DeviceMetadataProbe(private val context: Context, private val adapter: BluetoothAdapter) {
     private val handler = Handler(Looper.getMainLooper())
-    private var gatt: BluetoothGatt? = null
+    private var gatt: GattConnection? = null
     private var active = false
     private var callback: ((ProbeResult) -> Unit)? = null
     private val collected = LinkedHashMap<String, LiveDeviceMetadata>()
-    private val readQueue = ArrayDeque<BluetoothGattCharacteristic>()
+    private val readQueue = ArrayDeque<GattCharacteristicInfo>()
     private var readInFlight = false
     private var gattBatterySeen = false
     private var notes = ArrayList<String>()
 
-    private var rx: BluetoothGattCharacteristic? = null
-    private var tx: BluetoothGattCharacteristic? = null
+    private var rx: GattCharacteristicInfo? = null
+    private var tx: GattCharacteristicInfo? = null
+    private var mlServiceUuid: String? = null
     private var dataHandle: Int? = null
     private var registered = false
     private var statusRequestSent = false
@@ -70,8 +68,8 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
         notes = ArrayList()
         try {
             // Callbacks on the main looper, like every timeout and finish(): all state stays on one thread.
-            gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE,
-                BluetoothDevice.PHY_LE_1M_MASK, handler)
+            gatt = AndroidGattTransport.connect(context, device, handler, gattCallback)
+            if (gatt == null) { finish("GATT-Verbindung nicht möglich."); return }
             handler.postDelayed({ if (active) finish("Gesamt-Zeitlimit (40 s) erreicht.") }, TOTAL_TIMEOUT_MS)
         } catch (_: SecurityException) {
             finish("Bluetooth-Berechtigung fehlt.")
@@ -80,120 +78,103 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
         }
     }
 
-    private val gattCallback = object : BluetoothGattCallback() {
-        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if (!active) { safeClose(g); return }
-            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS)
+    private val gattCallback = object : GattConnection.Listener {
+        override fun onConnectionState(status: Int, newState: Int) {
+            if (!active) { gatt?.disconnectAndClose(); return }
+            if (newState == GattProperties.STATE_CONNECTED && status == GattProperties.STATUS_SUCCESS)
                 BleCapture.record(BleCapture.Kind.CONNECT, status = status)
-            if (newState == BluetoothProfile.STATE_DISCONNECTED)
+            if (newState == GattProperties.STATE_DISCONNECTED)
                 BleCapture.record(BleCapture.Kind.DISCONNECT, status = status)
-            if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                if (status != BluetoothGatt.GATT_SUCCESS)
+            if (status != GattProperties.STATUS_SUCCESS || newState == GattProperties.STATE_DISCONNECTED) {
+                if (status != GattProperties.STATUS_SUCCESS)
                     BleCapture.record(BleCapture.Kind.ERROR, status = status)
                 finish("GATT beendet: Status $status, Zustand $newState")
                 return
             }
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
+            if (newState == GattProperties.STATE_CONNECTED) {
                 try {
-                    if (!g.discoverServices()) finish("Dienstsuche konnte nicht gestartet werden.")
+                    if (gatt?.discoverServices() != true) finish("Dienstsuche konnte nicht gestartet werden.")
                 } catch (_: SecurityException) { finish("Berechtigung bei Dienstsuche entzogen.") }
             }
         }
 
-        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+        override fun onServicesDiscovered(status: Int, serviceCount: Int, characteristics: List<GattCharacteristicInfo>) {
             if (!active) return
             BleCapture.record(BleCapture.Kind.SERVICE_DISCOVERY, status = status)
-            if (status != BluetoothGatt.GATT_SUCCESS) { finish("Dienstsuche fehlgeschlagen: $status"); return }
-            val services = g.services.orEmpty()
-            notes.add("Dienste=${services.size}")
+            if (status != GattProperties.STATUS_SUCCESS) { finish("Dienstsuche fehlgeschlagen: $status"); return }
+            val services = characteristics.groupBy { it.serviceUuid }
+            notes.add("Dienste=$serviceCount")
             // Garmin ML pair for the optional status query fallback.
-            val mlChars = services.firstOrNull {
-                it.uuid.toString().equals(GarminMlOffline.SERVICE_UUID, true)
-            }?.characteristics.orEmpty()
-            val pair = GarminMlOffline.findCharacteristicPair(mlChars.map { it.uuid.toString() })
+            val mlService = services.keys.firstOrNull { it.equals(GarminMlOffline.SERVICE_UUID, true) }
+            mlServiceUuid = mlService
+            val mlChars = services[mlService].orEmpty()
+            val pair = GarminMlOffline.findCharacteristicPair(mlChars.map { it.characteristicUuid })
             if (pair != null) {
-                val service = services.first { it.uuid.toString().equals(GarminMlOffline.SERVICE_UUID, true) }
-                rx = service.getCharacteristic(UUID.fromString(pair.rx))
-                tx = service.getCharacteristic(UUID.fromString(pair.tx))
+                rx = mlChars.firstOrNull { it.characteristicUuid.equals(pair.rx, true) }
+                tx = mlChars.firstOrNull { it.characteristicUuid.equals(pair.tx, true) }
             }
             // Read every readable characteristic, known ones first; bound the count.
-            val all = services.flatMap { it.characteristics.orEmpty() }
-                .filter { it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0 }
+            val all = characteristics.filter { it.properties and GattProperties.READ != 0 }
             readQueue.clear()
-            all.sortedByDescending { known(it.uuid.toString()) }.take(MAX_GATT_READS).forEach { readQueue.add(it) }
+            all.sortedByDescending { known(it.characteristicUuid) }.take(MAX_GATT_READS).forEach { readQueue.add(it) }
             notes.add("Lesbare Characteristics=${all.size}, geplant=${readQueue.size}")
             if (readQueue.isEmpty()) {
                 afterGattReads()
             } else {
-                readNext(g)
+                readNext()
             }
         }
 
-        @Deprecated("Android compatibility callback")
-        override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            @Suppress("DEPRECATION")
-            onRead(g, characteristic, status, characteristic.value?.clone() ?: byteArrayOf())
-        }
+        override fun onCharacteristicRead(characteristicUuid: String, value: ByteArray, status: Int) =
+            onRead(characteristicUuid, status, value)
 
-        override fun onCharacteristicRead(
-            g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int
-        ) = onRead(g, characteristic, status, value)
-
-        override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            if (!active || descriptor.uuid != CCCD_UUID) return
+        override fun onDescriptorWrite(descriptorUuid: String, status: Int) {
+            if (!active || descriptorUuid != CCCD_UUID.toString()) return
             BleCapture.record(BleCapture.Kind.WRITE, status = status)
-            if (status != BluetoothGatt.GATT_SUCCESS) {
+            if (status != GattProperties.STATUS_SUCCESS) {
                 notes.add("CCCD-Fehler $status; kein Status-Request gesendet.")
                 finish("GATT-Akku nicht verfügbar; Garmin-Status nicht abonnierbar.")
                 return
             }
             // Never overlap GATT operations: the TX write must wait for the confirmed CCCD write.
             notes.add("CCCD bestätigt; sende ML-Registrierung")
-            sendRegistration(g)
+            sendRegistration()
         }
 
-        @Deprecated("Android compatibility callback")
-        override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            @Suppress("DEPRECATION")
-            onNotification(g, characteristic.value?.clone() ?: byteArrayOf())
-        }
+        override fun onCharacteristicChanged(characteristicUuid: String, value: ByteArray) = onNotification(characteristicUuid, value)
 
-        override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) =
-            onNotification(g, value)
-
-        override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+        override fun onCharacteristicWrite(characteristicUuid: String, status: Int) {
             if (!active) return
-            if (status != BluetoothGatt.GATT_SUCCESS)
+            if (status != GattProperties.STATUS_SUCCESS)
                 BleCapture.record(BleCapture.Kind.ERROR, status = status)
-            if (status != BluetoothGatt.GATT_SUCCESS) notes.add("ML-Schreibfehler $status")
+            if (status != GattProperties.STATUS_SUCCESS) notes.add("ML-Schreibfehler $status")
         }
     }
 
-    private fun onRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int, value: ByteArray) {
+    private fun onRead(characteristicUuid: String, status: Int, value: ByteArray) {
         if (!active) return
         BleCapture.record(BleCapture.Kind.GATT_READ, size = value.size, status = status)
         readInFlight = false
-        if (status == BluetoothGatt.GATT_SUCCESS) {
+        if (status == GattProperties.STATUS_SUCCESS) {
             val now = System.currentTimeMillis()
-            DeviceMetadataGattDecoder.decode(characteristic.uuid.toString(), value, now)?.let { entry ->
+            DeviceMetadataGattDecoder.decode(characteristicUuid, value, now)?.let { entry ->
                 collected[entry.fieldKey] = entry
                 if (entry.fieldKey == DeviceMetadataFields.BATTERY_LEVEL &&
                     entry.source == DeviceMetadataSources.GATT_BATTERY) gattBatterySeen = true
             }
         } else {
-            notes.add("Lese-Fehler ${characteristic.uuid}: $status")
+            notes.add("Lese-Fehler $characteristicUuid: $status")
         }
-        if (readQueue.isNotEmpty()) readNext(g) else afterGattReads()
+        if (readQueue.isNotEmpty()) readNext() else afterGattReads()
     }
 
-    private fun readNext(g: BluetoothGatt) {
+    private fun readNext() {
         if (!active || readInFlight) return
         val characteristic = readQueue.pollFirst() ?: run { afterGattReads(); return }
         readInFlight = true
         try {
-            @Suppress("DEPRECATION")
-            val ok = g.readCharacteristic(characteristic)
-            if (!ok) { readInFlight = false; notes.add("Leseauftrag abgelehnt: ${characteristic.uuid}"); readNext(g) }
+            val ok = gatt?.readCharacteristic(characteristic.serviceUuid, characteristic.characteristicUuid) == true
+            if (!ok) { readInFlight = false; notes.add("Leseauftrag abgelehnt: ${characteristic.characteristicUuid}"); readNext() }
         } catch (_: SecurityException) {
             readInFlight = false
             finish("Berechtigung beim Lesen entzogen.")
@@ -210,36 +191,30 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
         notes.add("Kein GATT-Akkustand; versuche Garmin-Gerätestatus.")
         val g = gatt ?: run { finish("Kein GATT; Gerätestatus nicht möglich."); return }
         val r = rx; val t = tx
-        if (r == null || t == null || r.getDescriptor(CCCD_UUID) == null ||
-            r.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0 ||
-            t.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or
-                BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) == 0) {
+        val serviceUuid = mlServiceUuid
+        if (r == null || t == null || serviceUuid == null || !r.hasClientConfigurationDescriptor ||
+            r.properties and GattProperties.NOTIFY == 0 ||
+            t.properties and (GattProperties.WRITE or GattProperties.WRITE_WITHOUT_RESPONSE) == 0) {
             finish("Kein geeigneter Garmin-ML-Kanal für den Gerätestatus.")
             return
         }
         try {
-            if (!g.setCharacteristicNotification(r, true)) { finish("ML-Benachrichtigungen nicht aktivierbar."); return }
-            val descriptor = r.getDescriptor(CCCD_UUID)!!
-            val ok = if (Build.VERSION.SDK_INT >= 33)
-                g.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
-            else {
-                @Suppress("DEPRECATION")
-                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                @Suppress("DEPRECATION")
-                g.writeDescriptor(descriptor)
+            if (!g.setCharacteristicNotification(serviceUuid, r.characteristicUuid, true)) {
+                finish("ML-Benachrichtigungen nicht aktivierbar."); return
             }
+            val ok = g.writeDescriptor(serviceUuid, r.characteristicUuid, CCCD_UUID.toString(), byteArrayOf(1, 0))
             if (!ok) finish("CCCD-Schreibauftrag abgelehnt.")
             else handler.postDelayed({ if (active && !registered) finish("Keine ML-Registrierung innerhalb von 18 s.") }, GDI_TIMEOUT_MS)
         } catch (_: SecurityException) { finish("Berechtigung beim Abonnieren entzogen.") }
     }
 
     /** Read-only handshake step: register the GFDI service; no CLOSE_ALL, reset or pairing. */
-    private fun sendRegistration(g: BluetoothGatt) {
+    private fun sendRegistration() {
         val t = tx ?: run { finish("ML-TX fehlt."); return }
-        writeBytes(g, t, GarminMlHandshake.registerRequest(GarminMlHandshake.GFDI_SERVICE))
+        writeBytes(t, GarminMlHandshake.registerRequest(GarminMlHandshake.GFDI_SERVICE))
     }
 
-    private fun sendStatusRequest(g: BluetoothGatt) {
+    private fun sendStatusRequest() {
         if (!active || statusRequestSent) return
         val handle = dataHandle ?: run { finish("Kein Daten-Handle nach ML-Registrierung."); return }
         val t = tx ?: run { finish("ML-TX fehlt."); return }
@@ -255,32 +230,25 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
         statusRequestSent = true
         // WRITE_NO_RESPONSE does not reliably produce a write callback; space the chunks in time.
         chunks.forEachIndexed { index, bytes ->
-            handler.postDelayed({ if (active) writeBytes(g, t, bytes) }, index.toLong() * CHUNK_GAP_MS)
+            handler.postDelayed({ if (active) writeBytes(t, bytes) }, index.toLong() * CHUNK_GAP_MS)
         }
         handler.postDelayed({ if (active) finish("Keine Status-Antwort innerhalb von 18 s.") },
             GDI_TIMEOUT_MS + chunks.size * CHUNK_GAP_MS)
     }
 
-    private fun writeBytes(g: BluetoothGatt, char: BluetoothGattCharacteristic, bytes: ByteArray) {
+    private fun writeBytes(char: GattCharacteristicInfo, bytes: ByteArray) {
         BleCapture.record(BleCapture.Kind.WRITE, size = bytes.size)
-        val mode = if (char.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
-            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        val mode = if (char.properties and GattProperties.WRITE_WITHOUT_RESPONSE != 0)
+            GattProperties.WRITE_TYPE_NO_RESPONSE else GattProperties.WRITE_TYPE_DEFAULT
         try {
-            val ok = if (Build.VERSION.SDK_INT >= 33)
-                g.writeCharacteristic(char, bytes, mode) == BluetoothStatusCodes.SUCCESS
-            else {
-                char.writeType = mode
-                @Suppress("DEPRECATION")
-                char.value = bytes
-                @Suppress("DEPRECATION")
-                g.writeCharacteristic(char)
-            }
+            val ok = gatt?.writeCharacteristic(char.serviceUuid, char.characteristicUuid, bytes, mode) == true
             if (!ok) notes.add("ML-Schreibauftrag abgelehnt")
         } catch (_: SecurityException) { finish("Berechtigung beim Senden entzogen.") }
     }
 
-    private fun onNotification(g: BluetoothGatt, value: ByteArray) {
+    private fun onNotification(characteristicUuid: String, value: ByteArray) {
         if (!active || value.isEmpty()) return
+        if (rx?.characteristicUuid?.equals(characteristicUuid, true) != true) return
         BleCapture.record(BleCapture.Kind.NOTIFICATION, size = value.size,
             channel = value.firstOrNull()?.toInt())
         if (!registered) {
@@ -289,7 +257,7 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
                 registered = true
                 dataHandle = response.handle
                 notes.add("GFDI registriert, Handle=${response.handle}")
-                sendStatusRequest(g)
+                sendStatusRequest()
             }
             return
         }
@@ -306,12 +274,7 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun safeClose(g: BluetoothGatt?) {
-        if (g == null) return
-        try { g.disconnect() } catch (_: Exception) {}
-        try { g.close() } catch (_: Exception) {}
-    }
+    private fun safeClose(g: GattConnection?) { g?.disconnectAndClose() }
 
     private fun finish(summary: String) {
         handler.post {
