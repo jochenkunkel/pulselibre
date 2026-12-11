@@ -1,12 +1,11 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * Interprets a FileAccess ItemList response without conflating session
  * pagination with a separate transaction token. This model never emits BLE.
  */
-internal object CirqaItemListProgress {
+object CirqaItemListProgress {
+    const val ITEM_LIST_SUCCESS_STATUS = 0L
     enum class Next {
         FAILED,
         SESSION_PAGE,
@@ -15,7 +14,7 @@ internal object CirqaItemListProgress {
     }
 
     fun next(page: CirqaFileAccessItemListParser.ItemListPage): Next {
-        if (page.status != CirqaFileAccessListRequest.ITEM_LIST_SUCCESS_STATUS) {
+        if (page.status != ITEM_LIST_SUCCESS_STATUS) {
             return Next.FAILED
         }
         return when {
