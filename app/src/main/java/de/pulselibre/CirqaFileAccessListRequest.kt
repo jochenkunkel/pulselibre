@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+
 /**
  * OFFLINE candidate — not sent automatically, requires explicit approval.
  *

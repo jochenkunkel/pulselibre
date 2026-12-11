@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+
 /**
  * Parses activity-state updates. This class only subscribes and reads; it does
  * not send stop or save commands. Unrecognized values map to [State.UNKNOWN].

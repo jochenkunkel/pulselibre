@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+
 /**
  * The bounded sync may send `Smart{47:{3:{1:0}}}`. The band response is
  * `Smart{47:{4:{1:0}}}`; a resulting monitoring file is announced through
