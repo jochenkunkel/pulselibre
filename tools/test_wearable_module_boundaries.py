@@ -346,6 +346,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncTiming.kt").exists())
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/ble/sync/CirqaSyncWriteObserver.kt").exists())
 
+    def test_deferred_gatt_write_queue_is_owned_by_android_transport_module(self):
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        queue = (REPO_ROOT / "wearable-android/src/main/java/de/pulselibre/wearable/android/ble/CirqaDeferredWriteQueue.kt").read_text()
+        self.assertIn("de.pulselibre.wearable.android.ble.CirqaDeferredWriteQueue", probe)
+        self.assertIn("class CirqaDeferredWriteQueue", queue)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/ble/transport/CirqaDeferredWriteQueue.kt").exists())
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
