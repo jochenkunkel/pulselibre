@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyncContinuationRequest
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyncTerminalFinalizer
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

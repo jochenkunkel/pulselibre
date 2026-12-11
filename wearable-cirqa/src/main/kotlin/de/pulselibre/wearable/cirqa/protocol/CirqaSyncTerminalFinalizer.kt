@@ -1,10 +1,10 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.protocol
 
 /**
  * One-shot, exception-safe terminal report boundary used by production finish().
  * Repeated terminal callbacks return the first immutable report.
  */
-internal class CirqaSyncTerminalFinalizer {
+class CirqaSyncTerminalFinalizer {
     private var finalized: String? = null
 
     @Synchronized
