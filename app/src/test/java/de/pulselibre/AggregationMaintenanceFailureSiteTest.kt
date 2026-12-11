@@ -16,4 +16,11 @@ class AggregationMaintenanceFailureSiteTest {
         val e = RuntimeException("x"); e.stackTrace = emptyArray()
         assertEquals("", AggregationMaintenanceDiagnostics.failureSite(e))
     }
+
+    @Test fun concurrentRefreshIsNamedInTheStage() {
+        org.junit.Assert.assertEquals("FIT-retention [refresh 15s]",
+            AggregationMaintenanceDiagnostics.withConcurrentRefresh("FIT-retention", 15_248L))
+        org.junit.Assert.assertEquals("FIT-retention",
+            AggregationMaintenanceDiagnostics.withConcurrentRefresh("FIT-retention", null))
+    }
 }

@@ -70,6 +70,10 @@ internal object AggregationMaintenanceDiagnostics {
      * the emulator did not reproduce it. Adds only the SQLite result code (e.g. "code 5 SQLITE_BUSY") and the first
      * app stack frame (class.method:line) – never the message text, SQL arguments or data.
      */
+    /** #875: "stage [refresh Ns]" when a measurement refresh ran at failure time; pure so it can be tested. */
+    internal fun withConcurrentRefresh(stage: String, refreshRunningMs: Long?): String =
+        if (refreshRunningMs == null) stage else "$stage [refresh ${refreshRunningMs / 1000}s]"
+
     internal fun failureSite(error: Throwable): String {
         val code = Regex("""code \d+(?: [A-Z_]+)?""").find(error.message.orEmpty())?.value
         val frame = error.stackTrace.firstOrNull { it.className.startsWith("de.pulselibre.") }
