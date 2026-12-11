@@ -1,9 +1,9 @@
-package de.pulselibre.ble.transport
+package de.pulselibre.wearable.android.ble
 
 import java.util.ArrayDeque
 
 /** FIFO for GATT writes that must wait until the current write callback completes. */
-internal class CirqaDeferredWriteQueue<T : Any> {
+class CirqaDeferredWriteQueue<T : Any> {
     private val entries = ArrayDeque<T>()
 
     val isEmpty: Boolean get() = entries.isEmpty()
