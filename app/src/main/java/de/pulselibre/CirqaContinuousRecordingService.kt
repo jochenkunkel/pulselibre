@@ -156,7 +156,7 @@ class CirqaContinuousRecordingService : Service() {
         }
         if (intent?.action == ACTION_END_ACTIVITY) {
             // #791: user-confirmed end over the live channel; the answer arrives as band states (onBandActivity)
-            val ok = probe?.requestEndActivity() == true
+            val ok = (probe as? CirqaMlHandshakeProbe)?.requestEndActivity() == true
             write("end_activity_request", mapOf("sent" to ok))
             return startPolicy()
         }
@@ -360,25 +360,7 @@ class CirqaContinuousRecordingService : Service() {
                 scheduleReconnect(token, "bluetooth_off")
                 return
             }
-            val wearableAdapter = WearableAdapters.registry(this)
-                .adapterFor(de.pulselibre.wearable.core.WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID))
-                ?: error("No wearable adapter is registered")
-            val session = wearableAdapter.openSession(
-                de.pulselibre.wearable.core.WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID),
-            )
-            CirqaRecorderLink(session).also { link ->
-                link.onBandActivity = { code ->
-                    handler.post {
-                        if (attemptGate.accepts(token, link)) {
-                            val prefs = getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE)
-                            val changed = BandActivityStore.code(prefs) != code
-                            BandActivityStore.recordCode(prefs, code, System.currentTimeMillis())
-                            if (changed) write("band_activity", mapOf("code" to code))
-                            PositionTrackFollow.follow(this, BandActivityStore.isActive(prefs, System.currentTimeMillis()))
-                        }
-                    }
-                }
-            }
+            CirqaMlHandshakeProbe(this, adapter)
         }
         probe = current
         check(attemptGate.attach(token, current))
@@ -386,6 +368,18 @@ class CirqaContinuousRecordingService : Service() {
         // changes onto the main looper and reject stale callbacks by generation
         // AND probe ownership, including callbacks queued before a stop/reconnect.
         // #791: activity state from the recorder's own subscription -> same store the UI and position track use
+        (current as? CirqaMlHandshakeProbe)?.onBandActivity = { code ->
+            handler.post {
+                if (attemptGate.accepts(token, current)) {
+                    val prefs = getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE)
+                    val changed = BandActivityStore.code(prefs) != code
+                    BandActivityStore.recordCode(prefs, code, System.currentTimeMillis())
+                    if (changed) write("band_activity", mapOf("code" to code))
+                    // #803/2: also on a repeated code – follow() is idempotent and repairs a track lost with a killed process
+                    PositionTrackFollow.follow(this, BandActivityStore.isActive(prefs, System.currentTimeMillis()))
+                }
+            }
+        }
         current.onReading = { service, reading ->
             handler.post {
                 if (attemptGate.accepts(token, current)) {

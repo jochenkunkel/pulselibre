@@ -6,12 +6,10 @@ The app currently registers one adapter, `cirqa-garmin-ml`. It translates the ex
 
 The current CIRQA matcher uses the app's explicit `cirqa-primary` identity because this flow already resolves the paired CIRQA band. It is not a general BLE discovery classifier. A new band requires its own adapter, verified identification strategy, protocol implementation, and tests. No compatibility with an untested band is implied.
 
-## Ownership and retrieval
-
-`WearableSessionCoordinator` is process-local and permits only one current owner. The existing CIRQA gate delegates to it so older diagnostics and probes continue to participate in the same exclusion policy. This is not a cross-process lock.
+## Retrieval planning
 
 `WearableRetrievalPlanner` is pure Kotlin. It preserves current precedence: a sync resume or live full recording keeps ownership with its existing flow; visible overview selects realtime; otherwise the visible app or enabled background detection selects activity watch; all other states stop collection. Android components remain responsible for lifecycle, permissions, foreground service, persistence, reconnect timing, and user-facing status.
 
 ## Current migration boundary
 
-`CirqaContinuousRecordingService` now creates its realtime link via the adapter registry. A compatibility bridge keeps the existing recorder log schema, watchdog, and recorder test seam intact while the service storage API still uses CIRQA's typed reading model. The CIRQA GATT state machine, diagnostic probes, metadata reader, RFCOMM preparation, and historical FIT storage/import have not all moved into separate Android transport/protocol modules yet. Continue that work in small, independently reviewed steps; keep protocol code and Android Bluetooth APIs out of `wearable-core`.
+The app's lifecycle policies now delegate their decisions to `WearableRetrievalPlanner`; the Bluetooth service and probes remain on their existing CIRQA implementations in this first step. The adapter integration, shared session owner, Android transport boundary, diagnostics, metadata reader, RFCOMM preparation, and historical FIT storage/import are subsequent migration steps. Keep protocol code and Android Bluetooth APIs out of `wearable-core`.

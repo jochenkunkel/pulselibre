@@ -77,7 +77,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
      * User-confirmed end of the running band activity while recording: re-subscribe for a fresh state, then the same
      * stop/save sequence (CirqaActivityStatus.nextEndCommand). False if the channel is not ready.
      */
-    override fun requestEndActivity(): Boolean {
+    fun requestEndActivity(): Boolean {
         val g = gatt ?: return false
         val ch = liveActivity?.takeIf { it.subscribeSent } ?: return false
         serial.post {
