@@ -73,6 +73,17 @@ class CirqaMlGattChannelSelectorTest {
             (foreignService as CirqaMlGattSelection.Failed).reason)
     }
 
+    @Test fun writePolicyPreservesNoResponsePreferenceAndDefaultFallback() {
+        assertEquals(
+            GattProperties.WRITE_TYPE_NO_RESPONSE,
+            CirqaMlGattWritePolicy.writeType(GattProperties.WRITE or GattProperties.WRITE_WITHOUT_RESPONSE),
+        )
+        assertEquals(
+            GattProperties.WRITE_TYPE_DEFAULT,
+            CirqaMlGattWritePolicy.writeType(GattProperties.WRITE),
+        )
+    }
+
     private fun characteristic(
         service: String,
         uuid: String,

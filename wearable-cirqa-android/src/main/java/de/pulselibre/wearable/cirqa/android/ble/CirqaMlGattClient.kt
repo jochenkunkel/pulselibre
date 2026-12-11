@@ -30,11 +30,36 @@ class CirqaMlGattClient private constructor(private val listener: Listener) : Ga
     }
 
     @Volatile
-    var connection: GattConnection? = null
-        private set
+    private var connection: GattConnection? = null
 
     @Volatile
     private var selectedRxUuid: String? = null
+
+    @Volatile
+    private var selectedChannel: CirqaMlGattChannel? = null
+
+    val txProperties: Int? get() = selectedChannel?.tx?.properties
+    val txWriteMode: CirqaMlGattWriteMode? get() = selectedChannel?.let { CirqaMlGattWritePolicy.mode(it.tx.properties) }
+
+    /** Writes to the selected CIRQA ML TX characteristic using its supported GATT write mode. */
+    @SuppressLint("MissingPermission")
+    fun writeTx(value: ByteArray): Boolean? {
+        val channel = selectedChannel ?: return null
+        val gatt = connection ?: return null
+        val writeType = CirqaMlGattWritePolicy.writeType(channel.tx.properties)
+        return gatt.writeCharacteristic(channel.serviceUuid, channel.tx.characteristicUuid, value, writeType)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun requestLowPowerPriority(): Boolean =
+        connection?.requestConnectionPriority(GattProperties.CONNECTION_PRIORITY_LOW_POWER) ?: false
+
+    fun closeSession() {
+        connection?.disconnectAndClose()
+        connection = null
+        selectedRxUuid = null
+        selectedChannel = null
+    }
 
     @SuppressLint("MissingPermission")
     override fun onConnectionState(status: Int, newState: Int) {
@@ -71,6 +96,7 @@ class CirqaMlGattClient private constructor(private val listener: Listener) : Ga
     @SuppressLint("MissingPermission")
     private fun setupChannel(channel: CirqaMlGattChannel) {
         if (!listener.onChannelSelected(channel)) return
+        selectedChannel = channel
         selectedRxUuid = channel.rx.characteristicUuid
         val gatt = connection ?: run {
             listener.onSetupFailure(CirqaMlGattSetupFailure.DISCOVERY_START_REJECTED, null)

@@ -39,7 +39,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
     def test_cirqa_android_adapter_depends_on_protocol_and_generic_transport(self):
         adapter = (REPO_ROOT / "wearable-cirqa-android/build.gradle.kts").read_text()
         app = (REPO_ROOT / "app/build.gradle.kts").read_text()
-        self.assertIn('project(":wearable-android")', adapter)
+        self.assertIn('api(project(":wearable-android"))', adapter)
         self.assertIn('project(":wearable-cirqa")', adapter)
         self.assertNotIn('project(":app")', adapter)
         self.assertIn('project(":wearable-cirqa-android")', app)
@@ -78,6 +78,14 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("BluetoothGattCharacteristic", probe)
         self.assertNotIn("BluetoothGattDescriptor", probe)
         self.assertIn("AndroidGattTransport.connect", adapter)
+        self.assertNotRegex(probe, r"\bGattConnection\b")
+        self.assertNotIn("writeCharacteristic(", probe)
+        self.assertNotIn("requestConnectionPriority(", probe)
+        self.assertNotIn("disconnectAndClose(", probe)
+        self.assertIn("fun writeTx(", adapter)
+        self.assertIn("fun requestLowPowerPriority(", adapter)
+        self.assertIn("fun closeSession(", adapter)
+        self.assertIn("disconnectAndClose()", adapter)
 
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
