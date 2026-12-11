@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.wearable.cirqa.protocol.GarminCrc16Arc
+import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameValidator
 
 /**
  * Pure offline integrity check for a complete GFDI frame.
@@ -12,11 +13,8 @@ object GarminFrameValidator {
         GarminCrc16Arc.compute(bytes, offset, length)
 
     /** Null means incomplete, length mismatch, or CRC failure. */
-    fun inspectVerified(packet: ByteArray): GarminFrameHeader.Header? {
-        val header = GarminFrameHeader.inspect(packet) ?: return null
-        val crcOffset = packet.size - 2
-        val expected = (packet[crcOffset].toInt() and 0xff) or
-            ((packet[crcOffset + 1].toInt() and 0xff) shl 8)
-        return header.takeIf { crc16Arc(packet, 0, crcOffset) == expected }
-    }
+    fun inspectVerified(packet: ByteArray): GarminFrameHeader.Header? =
+        GarminGfdiFrameValidator.inspectVerified(packet)?.let {
+            GarminFrameHeader.Header(it.declaredLength, it.messageType, it.knownType)
+        }
 }
