@@ -1,6 +1,6 @@
 package de.pulselibre
 
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaMonitoringFlushPayload
 
 /**
  * The bounded sync may send `Smart{47:{3:{1:0}}}`. The band response is
@@ -12,10 +12,10 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
  * archive or delete are involved. Sent at most once per sync session.
  */
 object CirqaMonitoringFlushRequest {
-    const val SMART_FIELD = 47
+    const val SMART_FIELD = CirqaMonitoringFlushPayload.SMART_FIELD
 
     /** Smart{47: {3: {1: 0}}} */
-    fun smart(): ByteArray = byteArrayOf(0xFA.toByte(), 0x02, 0x04, 0x1A, 0x02, 0x08, 0x00)
+    fun smart(): ByteArray = CirqaMonitoringFlushPayload.smart()
 
     fun mlValue(handle: Int, requestId: Int): ByteArray {
         require(handle in 1..127)
@@ -25,8 +25,6 @@ object CirqaMonitoringFlushRequest {
 
     /** True for the band's answer Smart{47:{4:{...}}}. */
     fun isResponse(smart: ByteArray): Boolean {
-        val outer = CirqaFileAccessItemListParser.fields(smart) ?: return false
-        val service = outer.firstOrNull { it.number == SMART_FIELD && it.wire == 2 }?.bytes ?: return false
-        return CirqaFileAccessItemListParser.fields(service)?.any { it.number == 4 && it.wire == 2 } == true
+        return CirqaMonitoringFlushPayload.isResponse(smart)
     }
 }
