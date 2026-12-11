@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaItemListProgress
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaItemListContinuationPolicy

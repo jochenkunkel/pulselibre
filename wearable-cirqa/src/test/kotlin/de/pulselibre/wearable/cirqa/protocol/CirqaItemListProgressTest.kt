@@ -1,13 +1,11 @@
-package de.pulselibre
-
-import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+package de.pulselibre.wearable.cirqa.protocol
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CirqaItemListProgressTest {
     private fun page(
-        status: Long? = CirqaFileAccessListRequest.ITEM_LIST_SUCCESS_STATUS,
+        status: Long? = CirqaItemListProgress.ITEM_LIST_SUCCESS_STATUS,
         sessionId: Long? = null,
         nextTransactionId: Long? = null
     ) = CirqaFileAccessItemListParser.ItemListPage(
