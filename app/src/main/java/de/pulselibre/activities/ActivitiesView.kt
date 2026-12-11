@@ -116,14 +116,26 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         })
     }
 
-    private fun render(items: List<Loaded>) {
+    /** Short activities stay hidden until the user asks for them; the choice lasts while the view lives. */
+    private var showShort = false
+
+    private fun render(all: List<Loaded>) {
         releaseMaps()
         list.removeAllViews()
+        val shortCount = all.count { ActivityCatalog.isShort(it.entry) }
+        val items = if (showShort) all else all.filterNot { ActivityCatalog.isShort(it.entry) }
+        if (shortCount > 0) list.addView(TextView(context).apply {
+            text = if (showShort) context.getString(R.string.act_short_hide)
+                else context.resources.getQuantityString(R.plurals.act_short_hidden, shortCount, shortCount)
+            textSize = 13f; setTextColor(palette.accent); tag = "activities_short_toggle"
+            setPadding(0, 8, 0, 8)
+            setOnClickListener { showShort = !showShort; render(all) }
+        })
         if (items.isEmpty()) {
             list.addView(TextView(context).apply { text = context.getString(R.string.act_empty); textSize = 14f; setTextColor(palette.muted) })
             return
         }
-        lastItems = items
+        lastItems = all
         // #812 5.1: ISO calendar weeks (Monday–Sunday, local start time), newest first; the current week is open, older
         // weeks are closed; each week and each activity folds on its own, and the user's choice survives a refresh
         val zone = ZoneId.systemDefault()

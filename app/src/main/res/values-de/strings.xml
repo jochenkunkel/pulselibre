@@ -1585,6 +1585,11 @@
     <string name="act_sport_suggested">Automatisch vorgeschlagen</string>
     <string name="act_sport_frequent">Häufig verwendet</string>
     <string name="act_sport_all">Alle Sportarten</string>
+    <string name="act_short_hide">Kurze Aktivitäten ausblenden</string>
+    <plurals name="act_short_hidden">
+        <item quantity="one">%d kurze Aktivität (unter 1 Minute) ausgeblendet · anzeigen</item>
+        <item quantity="other">%d kurze Aktivitäten (unter 1 Minute) ausgeblendet · anzeigen</item>
+    </plurals>
     <plurals name="act_week_count">
         <item quantity="one">%d Aktivität</item>
         <item quantity="other">%d Aktivitäten</item>
