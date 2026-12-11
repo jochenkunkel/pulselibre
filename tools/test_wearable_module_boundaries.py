@@ -134,6 +134,12 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun parsePullResult", parser)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaFileAccessItemListParser.kt").exists())
 
+    def test_sync_response_shape_validator_is_owned_by_cirqa_protocol_module(self):
+        parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSyncResponseParser.kt").read_text()
+        self.assertIn("object CirqaSyncResponseParser", parser)
+        self.assertIn("CirqaFileAccessItemListParser.fields", parser)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncResponseParser.kt").exists())
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()

@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyncResponseParser
+
 import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
 
 import org.junit.Assert.assertEquals
