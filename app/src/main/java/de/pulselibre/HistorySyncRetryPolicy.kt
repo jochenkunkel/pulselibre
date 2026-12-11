@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaPullRejectionPolicy
+
 /**
  * #637 (S10, 27.11.2026): with the band next to the phone, runs repeatedly failed at connection setup – GATT 133 right
  * after Bluetooth was enabled and on a follow-up run, CCCD error 129 when enabling notifications. The same run in a
