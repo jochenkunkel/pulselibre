@@ -210,6 +210,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun parse(body: ByteArray)", module_parser)
         self.assertNotIn("body.copyOfRange", app_parser)
 
+    def test_legacy_directory_structural_parser_is_owned_by_protocol_module(self):
+        app_parser = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacyDirectoryParser.kt").read_text()
+        module_parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaLegacyDirectoryParser.kt").read_text()
+        self.assertIn("ProtocolDirectoryParser.parse(bytes, CirqaLegacyDownloadLimits.MAX_DIRECTORY_BYTES)", app_parser)
+        self.assertIn("fun parseForDownload(bytes: ByteArray, maxDirectoryBytes: Int)", module_parser)
+        self.assertNotIn("fun u16", app_parser)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
