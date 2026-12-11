@@ -393,7 +393,11 @@ class CirqaContinuousRecordingService : Service() {
                             .putLong(KEY_LAST_READING_MS, nowMs).apply()
                     }
                     writeReading(service, reading)
-                    updateNotification(getString(R.string.svc_received, readings))
+                    // S25 11.12.2026: one post per reading = 100,874 notification posts in a day (top battery user).
+                    if (ReadingNotificationThrottle.due(readings, lastReadingNotifiedMs, nowMs)) {
+                        lastReadingNotifiedMs = nowMs
+                        updateNotification(getString(R.string.svc_received, readings))
+                    }
                 }
             }
         }
@@ -483,6 +487,8 @@ class CirqaContinuousRecordingService : Service() {
         stopSelf()
     }
 
+    @Volatile private var lastReadingNotifiedMs = 0L
+
     @SuppressLint("NotificationPermission") // Runtime permission checked immediately below; foreground service remains active without it.
     private fun updateNotification(message: String) {
         // Foreground-service notification is handled by startForeground; optional updates
@@ -510,4 +516,11 @@ class CirqaContinuousRecordingService : Service() {
         writer.shutdown() // queued writes (e.g. session_end) still complete
         super.onDestroy()
     }
+}
+
+/** The reading counter in the recording notification: the first reading at once, then at most once a minute. */
+internal object ReadingNotificationThrottle {
+    const val INTERVAL_MS = 60_000L
+    fun due(readings: Int, lastNotifiedMs: Long, nowMs: Long): Boolean =
+        readings <= 1 || lastNotifiedMs == 0L || nowMs - lastNotifiedMs >= INTERVAL_MS || nowMs < lastNotifiedMs
 }
