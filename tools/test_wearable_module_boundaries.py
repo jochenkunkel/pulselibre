@@ -305,6 +305,14 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("GarminGfdiFrameValidator.inspectVerified(frame)", module_reassembler)
         self.assertNotIn("private fun u16", app_reassembler)
 
+    def test_filelist_pagination_encoder_is_owned_by_protocol_module(self):
+        app_encoder = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListPagination.kt").read_text()
+        module_encoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminFileListPagination.kt").read_text()
+        self.assertIn("ProtocolGarminFileListPagination.smartRequest", app_encoder)
+        self.assertIn("ProtocolGarminFileListPagination.gfdi", app_encoder)
+        self.assertIn("GarminCompactTransport.frame", module_encoder)
+        self.assertNotIn("private fun varint", app_encoder)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
