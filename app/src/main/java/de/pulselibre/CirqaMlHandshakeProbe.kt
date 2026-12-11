@@ -5,6 +5,7 @@ import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
 
 import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import de.pulselibre.wearable.cirqa.protocol.GarminMlServiceRegistrationSession
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyncContinuationRequest
 import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattChannel
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattClient
