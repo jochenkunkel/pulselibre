@@ -34,6 +34,7 @@ internal class CirqaWearableAdapter(private val context: Context) : WearableAdap
                 WearableCapability.LIVE_METRICS,
                 WearableCapability.ACTIVITY_DETECTION,
                 WearableCapability.ACTIVITY_CONTROL,
+                WearableCapability.HISTORICAL_SYNC,
             ),
         )
     }
@@ -90,16 +91,35 @@ internal class CirqaWearableSession(
     }
 
     override fun syncHistory(reason: WearableSyncReason, listener: WearableEventListener): WearableOperationHandle {
-        // Historical sync keeps its existing dedicated bounded flow until BT-06 migrates its storage contract.
-        listener.onEvent(WearableEvent.Failed(
-            WearableOperation.HISTORICAL_SYNC,
-            de.pulselibre.wearable.core.WearableFailure(
-                de.pulselibre.wearable.core.WearableFailureKind.UNAVAILABLE,
-                retryable = false,
-                safeMessage = "Historical sync is owned by the existing CIRQA sync flow",
-            ),
-        ))
-        return WearableOperationHandle { }
+        check(link == null) { "CIRQA session already started" }
+        val bluetoothAdapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: error("Bluetooth is unavailable")
+        val current = CirqaMlHandshakeProbe(context, bluetoothAdapter)
+        link = current
+        current.onBandActivity = { code ->
+            onBandActivity?.invoke(code)
+            val state = if (code != BandActivityStore.NONE && code != BandActivityStore.READY) {
+                WearableActivityState.ACTIVE
+            } else WearableActivityState.INACTIVE
+            listener.onEvent(WearableEvent.ActivityChanged(state, System.currentTimeMillis()))
+        }
+        current.startHistoricalDownload(
+            userConfirmed = true,
+            progress = { update ->
+                listener.onEvent(WearableEvent.Progress(
+                    operation = WearableOperation.HISTORICAL_SYNC,
+                    completed = update.filesDone?.toLong(),
+                    total = update.filesTotal?.toLong(),
+                    stage = update.stage.name,
+                ))
+            },
+        ) { message ->
+            if (HistorySyncRetryPolicy.isProgressMessage(message)) listener.onEvent(WearableEvent.Status(message))
+            else listener.onEvent(WearableEvent.SessionEnded(message))
+        }
+        return WearableOperationHandle { reason ->
+            current.abort(reason ?: "Historical sync cancelled")
+        }
     }
 
     override fun refreshMetadata(listener: WearableEventListener): WearableOperationHandle {
@@ -111,7 +131,7 @@ internal class CirqaWearableSession(
                 safeMessage = "Metadata refresh is owned by the existing CIRQA metadata flow",
             ),
         ))
-        return WearableOperationHandle { }
+        return WearableOperationHandle { _ -> }
     }
 
     override fun requestEndActivity(): Boolean = link?.requestEndActivity() ?: false
