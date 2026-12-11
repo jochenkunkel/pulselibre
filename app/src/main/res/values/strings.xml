@@ -1585,6 +1585,11 @@
     <string name="act_sport_suggested">Suggested automatically</string>
     <string name="act_sport_frequent">Frequently used</string>
     <string name="act_sport_all">All sports</string>
+    <string name="act_short_hide">Hide short activities</string>
+    <plurals name="act_short_hidden">
+        <item quantity="one">%d short activity (under 1 minute) hidden · show</item>
+        <item quantity="other">%d short activities (under 1 minute) hidden · show</item>
+    </plurals>
     <plurals name="act_week_count">
         <item quantity="one">%d activity</item>
         <item quantity="other">%d activities</item>
