@@ -16,7 +16,6 @@ import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
 import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import de.pulselibre.wearable.cirqa.protocol.GarminMlServiceRegistrationSession
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyncContinuationRequest
-import de.pulselibre.wearable.cirqa.protocol.CirqaItemListContinuationPolicy
 import de.pulselibre.wearable.cirqa.protocol.CirqaPullRejectionPolicy
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyncSessionDeadline
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyncTerminalFinalizer
@@ -38,10 +37,10 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002ResponseObserver
-import de.pulselibre.wearable.cirqa.protocol.CirqaSyntheticDownloadLimits
 import de.pulselibre.wearable.cirqa.sync.CirqaSyncFileQueuePolicy
 import de.pulselibre.wearable.cirqa.sync.CirqaSyncRequestIdSequence
 import de.pulselibre.wearable.cirqa.sync.CirqaSyncBootstrapWorkflow
+import de.pulselibre.wearable.cirqa.sync.CirqaSyncListingWorkflow
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5007ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5031ResponseObserver
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5004ResponseObserver
@@ -252,7 +251,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var syncHasNextTransactionId = false
     private var syncPageSessionId: Long? = null
     private var syncPageNextTransactionId: Long? = null
-    private val syncListContinuation = CirqaItemListContinuationPolicy()
+    private val syncListingWorkflow = CirqaSyncListingWorkflow()
     private var syncTransactionFollowupResponseItems: Int? = null
     private val syncTransactionFollowupResponseItemCounts = mutableListOf<Int>()
     private var syncListPageCount = 0
@@ -1398,34 +1397,35 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private fun requestNextSyncItemListPage(g: CirqaMlGattClient) {
         if (!active || terminationRequested) return
         emitSyncProgress(HistorySyncStage.LISTING_FILES)
-        if (syncFileQueuePolicy.acceptedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES ||
-            syncFileQueuePolicy.acceptedBytes >= CirqaSyntheticDownloadLimits.MAX_TOTAL_BYTES
-        ) {
+        val continuation = syncListingWorkflow.next(
+            sessionId = syncPageSessionId,
+            nextTransactionId = syncPageNextTransactionId,
+            acceptedFiles = syncFileQueuePolicy.acceptedFiles,
+            acceptedBytes = syncFileQueuePolicy.acceptedBytes,
+            pagesRead = syncListPageCount,
+            transactionResponseItems = syncTransactionFollowupResponseItems,
+        )
+        if (continuation == CirqaSyncListingWorkflow.Decision.DownloadBudgetExhausted) {
             syncIncompleteReason = syncIncompleteReason ?: "download-budget-exhausted"
             finish("Downloadlimit erreicht; keine Vollständigkeit behauptet.", g)
             return
         }
-        if (syncListPageCount >= MAX_SYNC_ITEM_LIST_PAGES) {
+        if (continuation == CirqaSyncListingWorkflow.Decision.PageLimitReached) {
             syncIncompleteReason = syncIncompleteReason ?: "item-list-page-limit"
             finish("Item-List-Seitenlimit erreicht; keine Vollständigkeit behauptet.", g)
             return
         }
-        val continuation = syncListContinuation.next(
-            sessionId = syncPageSessionId,
-            nextTransactionId = syncPageNextTransactionId
-        )
-        if (continuation == CirqaItemListContinuationPolicy.Decision.Complete) {
+        if (continuation == CirqaSyncListingWorkflow.Decision.Complete) {
             finish("Item-List abgeschlossen; Datei-Queue abgearbeitet.", g)
             return
         }
-        if (continuation == CirqaItemListContinuationPolicy.Decision.TransactionLimitReached) {
-            val responseItems = syncTransactionFollowupResponseItems
-            syncIncompleteReason = if (responseItems == 0) {
+        if (continuation is CirqaSyncListingWorkflow.Decision.TransactionLimitReached) {
+            syncIncompleteReason = if (continuation.responseWasEmpty) {
                 "next-transaction-followup-empty"
             } else {
                 "next-transaction-followup-limit"
             }
-            val detail = if (responseItems == 0) {
+            val detail = if (continuation.responseWasEmpty) {
                 "Die letzte nextTransaction-Folgeantwort enthielt 0 Einträge"
             } else {
                 "Der begrenzte nextTransaction-Folgeabruf wurde verarbeitet"
@@ -1444,7 +1444,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
         val requestId = syncRequestIds.next()
         when (continuation) {
-            is CirqaItemListContinuationPolicy.Decision.SessionPage -> {
+            is CirqaSyncListingWorkflow.Decision.SessionPage -> {
                 syncPageSessionId = null
                 syncPageNextTransactionId = null
                 syncIncompleteReason = "item-list-session-followup-pending"
@@ -1460,11 +1460,11 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 syncSessionPageRequestCount++
                 serial.post { mark("FileAccess-Item-List-Session-Fortsetzung angefordert (read-only)") }
             }
-            is CirqaItemListContinuationPolicy.Decision.TransactionFollowup -> {
+            is CirqaSyncListingWorkflow.Decision.TransactionFollowup -> {
                 if (!beginSyncContinuation(
                         CirqaSyncContinuationRequest.Kind.TRANSACTION_FOLLOWUP, requestId, g
                     )) return
-                if (!syncListContinuation.recordTransactionFollowupSent()) {
+                if (!syncListingWorkflow.recordTransactionFollowupSent()) {
                     syncIncompleteReason = "next-transaction-followup-limit"
                     finish("nextTransaction-Folgeabruf bereits ausgeschöpft; Stopp.", g)
                     return
@@ -1485,8 +1485,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     mark("Separater nextTransaction-Folgeabruf angefordert; keine automatische Kette")
                 }
             }
-            CirqaItemListContinuationPolicy.Decision.Complete,
-            CirqaItemListContinuationPolicy.Decision.TransactionLimitReached -> Unit
+            CirqaSyncListingWorkflow.Decision.Complete,
+            CirqaSyncListingWorkflow.Decision.DownloadBudgetExhausted,
+            CirqaSyncListingWorkflow.Decision.PageLimitReached,
+            is CirqaSyncListingWorkflow.Decision.TransactionLimitReached -> Unit
         }
     }
 
@@ -2573,7 +2575,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         syncHasNextTransactionId = false
         syncPageSessionId = null
         syncPageNextTransactionId = null
-        syncListContinuation.reset()
+        syncListingWorkflow.reset()
         syncTransactionFollowupResponseItems = null
         syncTransactionFollowupResponseItemCounts.clear()
         syncListPageCount = 0
@@ -3502,7 +3504,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         /** incompleteReason / terminalCause of a run ended by [abort] (screen closed, owner stopped it). */
         const val ABORTED_BY_CALLER = "aborted-by-caller"
         private const val MAX_DIRECTORY_DIAGNOSTIC_ENTRIES = 12
-        private const val MAX_SYNC_ITEM_LIST_PAGES = 64
         // ItemListStatus.SUCCESS is 0; 1 means FAIL_UNKNOWN_SESSION_ID.
         private const val ITEM_LIST_SUCCESS_STATUS = CirqaFileAccessListRequest.ITEM_LIST_SUCCESS_STATUS
     }
@@ -4000,7 +4001,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 "successful=$syncCompletedFiles,notSuccessful=$syncFailedFiles," +
                     "released=[sent=$syncFlagsSent,ok=$syncFlagsOk,failed=$syncFlagsFailed]," +
                     "stages=[${syncFileStageCounts.redactedSummary()}],queued=${syncPendingItems.size}," +
-                    "transactionFollowups=${syncListContinuation.transactionFollowups}," +
+                    "transactionFollowups=${syncListingWorkflow.transactionFollowups}," +
                     "transactionFollowupResponseItems=${syncTransactionFollowupResponseItems ?: "none"}," +
                     "transactionFollowupResponseItemCounts=${syncTransactionFollowupResponseItemCounts.joinToString(
                         prefix = "[", postfix = "]"
@@ -4019,7 +4020,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 listResponses = syncListPageCount,
                 listedItems = syncListedItemCount,
                 sessionPageRequestsQueued = syncSessionPageRequestCount,
-                transactionFollowupsQueued = syncListContinuation.transactionFollowups,
+                transactionFollowupsQueued = syncListingWorkflow.transactionFollowups,
                 lastTransactionResponseItems = syncTransactionFollowupResponseItems,
                 selectedItems = syncSelectedFiles,
                 pullRequestsQueued = syncPullRequestsQueued,
@@ -4165,7 +4166,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             syncHasNextTransactionId = false
             syncPageSessionId = null
             syncPageNextTransactionId = null
-            syncListContinuation.reset()
+            syncListingWorkflow.reset()
             syncTransactionFollowupResponseItems = null
             syncTransactionFollowupResponseItemCounts.clear()
             syncListPageCount = 0
