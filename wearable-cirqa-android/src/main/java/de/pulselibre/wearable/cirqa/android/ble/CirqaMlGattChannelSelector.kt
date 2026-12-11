@@ -51,3 +51,17 @@ object CirqaMlGattChannelSelector {
             ?: CirqaMlGattSelection.Failed(CirqaMlGattSetupFailure.CHANNEL_NOT_COMPATIBLE)
     }
 }
+
+/** Preserves CIRQA's existing preference for write-without-response when the TX property allows it. */
+enum class CirqaMlGattWriteMode { WITH_RESPONSE, WITHOUT_RESPONSE }
+
+object CirqaMlGattWritePolicy {
+    fun mode(characteristicProperties: Int): CirqaMlGattWriteMode =
+        if (characteristicProperties and GattProperties.WRITE_WITHOUT_RESPONSE != 0)
+            CirqaMlGattWriteMode.WITHOUT_RESPONSE else CirqaMlGattWriteMode.WITH_RESPONSE
+
+    fun writeType(characteristicProperties: Int): Int = when (mode(characteristicProperties)) {
+        CirqaMlGattWriteMode.WITH_RESPONSE -> GattProperties.WRITE_TYPE_DEFAULT
+        CirqaMlGattWriteMode.WITHOUT_RESPONSE -> GattProperties.WRITE_TYPE_NO_RESPONSE
+    }
+}

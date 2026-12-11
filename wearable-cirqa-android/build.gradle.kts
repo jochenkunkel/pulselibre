@@ -11,7 +11,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":wearable-android"))
+    api(project(":wearable-android"))
     implementation(project(":wearable-cirqa"))
     testImplementation("junit:junit:4.13.2")
 }

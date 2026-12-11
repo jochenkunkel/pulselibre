@@ -4,12 +4,11 @@ import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
 import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
 
 import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
-import de.pulselibre.wearable.android.ble.GattCharacteristicInfo
-import de.pulselibre.wearable.android.ble.GattConnection
 import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattChannel
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattClient
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattSetupFailure
+import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattWriteMode
 
 import de.pulselibre.ble.sync.CirqaSyncWriteObserver
 import de.pulselibre.ble.sync.CirqaSyncWriteTag
@@ -68,10 +67,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     @Volatile private var active = false
     @Volatile private var terminationRequested = false
     @Volatile private var closeRequested = false
-    @Volatile private var gatt: GattConnection? = null
-    @Volatile private var cirqaGattClient: CirqaMlGattClient? = null
+    @Volatile private var gatt: CirqaMlGattClient? = null
     /** A client still waiting for its delayed close after the MousePods stop command (see [finish]); [close] must reach it too. */
-    @Volatile private var closingGatt: GattConnection? = null
+    @Volatile private var closingGatt: CirqaMlGattClient? = null
     private var callback: ((String) -> Unit)? = null
     override var onReading: ((Int, GarminRealtime.Reading) -> Unit)? = null
     /** #791: band activity state seen by the recorder (BandActivityStore codes; NONE = subscribed, no activity). */
@@ -99,7 +97,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         return true
     }
 
-    private fun continueLiveEnd(g: GattConnection, ch: CirqaLiveActivityChannel, code: Int) {
+    private fun continueLiveEnd(g: CirqaMlGattClient, ch: CirqaLiveActivityChannel, code: Int) {
         if (!liveEndRequested) return
         if (code == BandActivityStore.READY) { liveEndRequested = false; return }
         val command = CirqaActivityStatus.nextEndCommand(code, liveStopSent, liveSaveSent) ?: return
@@ -107,8 +105,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         liveCommandId = if (liveCommandId >= 0xfff0) 40 else liveCommandId + 1
         queueAck(g, CirqaActivityStatus.commandMlValue(ch.handle, liveCommandId, command))
     }
-    private var tx: GattCharacteristicInfo? = null
-    private var mlServiceUuid: String? = null
     private var selectedRxUuid = "nicht ermittelt"
     private var selectedTxUuid = "nicht ermittelt"
     private var selectedTxProperties = 0
@@ -318,9 +314,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             ) && !lowPowerPriorityRequested
         ) {
             try {
-                lowPowerPriorityRequested = connection.requestConnectionPriority(
-                    GattProperties.CONNECTION_PRIORITY_LOW_POWER
-                )
+                lowPowerPriorityRequested = connection.requestLowPowerPriority()
                 if (lowPowerPriorityRequested) mark("Leerlauf: BLE-Verbindungspriorität LOW_POWER angefordert")
             } catch (_: SecurityException) {
                 // A permission change during the active session must not end recording.
@@ -752,7 +746,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         startRealtime(result)
     }
 
-    private fun nextRealtimeService(g: GattConnection) {
+    private fun nextRealtimeService(g: CirqaMlGattClient) {
         registrationIndex++
         if (registrationIndex < servicePlan.size) {
             pendingService = servicePlan[registrationIndex]
@@ -767,7 +761,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun subscribeToActivity(g: GattConnection, channel: CirqaLiveActivityChannel) {
+    private fun subscribeToActivity(g: CirqaMlGattClient, channel: CirqaLiveActivityChannel) {
         queueAck(g, channel.subscribeRequest())
         // Recheck periodically so an activity ending while disconnected is reconciled promptly after reconnect.
         val again = object : Runnable {
@@ -814,8 +808,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         selectedRxUuid = "nicht ermittelt"
         selectedTxUuid = "nicht ermittelt"
         selectedTxProperties = 0
-        tx = null
-        mlServiceUuid = null
         historyRegistered = false
         legacy5007WriteClaimed = false
         legacy5007RequestSent = false
@@ -901,7 +893,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         callback = result
         requestedCloseAll = closeAll
         session = GarminMlHandshake.Session(closeAll)
-        cirqaGattClient = null
         result("ML-Test: Verbinde und suche Garmin-Dienste …")
         if (bootstrapAckMode || configurationTestMode) {
             result(Cirqa5024AndroidHostEvidence.inspect(context).summary())
@@ -916,10 +907,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     serial,
                     createGattCallback(generation),
                 )
-                cirqaGattClient = client
-                val connection = client?.connection
-                gatt = connection
-                if (connection == null) {
+                gatt = client
+                if (client == null) {
                     finish("Verbindungsfehler: GATT-Verbindung nicht möglich.", null)
                     return@post
                 }
@@ -939,9 +928,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     }, 20_000)
                 }
             } catch (_: SecurityException) {
-                finish("Bluetooth-Berechtigung fehlt.", client?.connection)
+                finish("Bluetooth-Berechtigung fehlt.", client)
             } catch (e: IllegalArgumentException) {
-                finish("Verbindungsfehler: ${e.javaClass.simpleName}", client?.connection)
+                finish("Verbindungsfehler: ${e.javaClass.simpleName}", client)
             }
         }
     }
@@ -982,8 +971,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
 
         override fun onChannelSelected(channel: CirqaMlGattChannel): Boolean {
             if (callbackGeneration !== generation || !active || terminationRequested) return false
-            tx = channel.tx
-            mlServiceUuid = channel.serviceUuid
             selectedRxUuid = channel.rx.characteristicUuid
             selectedTxUuid = channel.tx.characteristicUuid
             selectedTxProperties = channel.tx.properties
@@ -1032,7 +1019,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             handleGattWrite(generation, gatt, status)
     }
 
-    private fun handleGattWrite(generation: Any, g: GattConnection?, status: Int) {
+    private fun handleGattWrite(generation: Any, g: CirqaMlGattClient?, status: Int) {
         if (callbackGeneration !== generation || g == null) return
         recordCaptureEvent(BleCapture.Kind.WRITE, status = status)
         if (!active || terminationRequested) return
@@ -1126,7 +1113,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun sendNextBootstrapAckChunk(g: GattConnection) {
+    private fun sendNextBootstrapAckChunk(g: CirqaMlGattClient) {
         if (!active || terminationRequested || !historyRegistered || mlWritePending || bootstrapAckChunks.isEmpty()) return
         bootstrapAckPending = true
         mark(if (configurationResponseQueued) "5050-Test: sende konfigurierte Antwortfolge" else "Bootstrap-Test: sende einmaliges DeviceInformation-ACK")
@@ -1139,13 +1126,13 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private var acks5043Queued = 0
     private var ack5004Hex = ""
 
-    private fun queueAck(g: GattConnection, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
+    private fun queueAck(g: CirqaMlGattClient, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
         deferredAckWrites.enqueue(DeferredAckWrite(bytes, syncTag))
         drainDeferredAcks(g)
         serial.postDelayed({ if (active) drainDeferredAcks(g) }, 80L)
     }
 
-    private fun configureMlrTransfer(g: GattConnection, handle: Int) {
+    private fun configureMlrTransfer(g: CirqaMlGattClient, handle: Int) {
         if (handle !in 1..127) {
             finish("Ungültiger MLR-Routing-Handle; Transfer gestoppt.", g)
             return
@@ -1172,7 +1159,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         serial.post { mark("MLR-Pipe konfiguriert: handle=$transfer") }
     }
 
-    private fun sendNextSyncFile(g: GattConnection) {
+    private fun sendNextSyncFile(g: CirqaMlGattClient) {
         if (!active || terminationRequested) return
         val handle = historyHandle
         if (handle == null) {
@@ -1228,7 +1215,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun completeSyncFile(g: GattConnection) {
+    private fun completeSyncFile(g: CirqaMlGattClient) {
         val item = syncCurrentItem ?: return
         val localId = syncCurrentLocalItemId ?: return
         syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.TRANSFER_COMPLETED)
@@ -1322,7 +1309,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     /** #171: set PulseLibre's flag on [item] – only when its verified local import is recorded. */
-    private fun markTransferred(g: GattConnection, item: CirqaFileAccessItemListParser.Item, verifiedLocalImport: Boolean) {
+    private fun markTransferred(g: CirqaMlGattClient, item: CirqaFileAccessItemListParser.Item, verifiedLocalImport: Boolean) {
         val flag = releaseFlag() ?: return
         val handle = historyHandle ?: return
         if (!CirqaFileAccessFlags.shouldMark(true, verifiedLocalImport)) return
@@ -1348,7 +1335,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         )
     }
 
-    private fun requestNextSyncItemListPage(g: GattConnection) {
+    private fun requestNextSyncItemListPage(g: CirqaMlGattClient) {
         if (!active || terminationRequested) return
         emitSyncProgress(HistorySyncStage.LISTING_FILES)
         if (syncQueuedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES ||
@@ -1447,7 +1434,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private fun beginSyncContinuation(
         kind: CirqaSyncContinuationRequest.Kind,
         requestId: Int,
-        g: GattConnection
+        g: CirqaMlGattClient
     ): Boolean {
         val state = syncContinuationRequest.enqueue(kind, requestId)
         val tracked = state as? CirqaSyncContinuationRequest.State.Tracked
@@ -1459,7 +1446,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         return false
     }
 
-    private fun appendSyncItemListPage(g: GattConnection, page: CirqaFileAccessItemListParser.ItemListPage) {
+    private fun appendSyncItemListPage(g: CirqaMlGattClient, page: CirqaFileAccessItemListParser.ItemListPage) {
         emitSyncProgress(HistorySyncStage.LISTING_FILES)
         val progress = CirqaItemListProgress.next(page)
         if (progress == CirqaItemListProgress.Next.FAILED) {
@@ -1626,7 +1613,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
      * archives or deletes anything.
      */
     /** Record the band's activity state; with user confirmation end it by stopping, then saving. */
-    private fun onActivityState(g: GattConnection, code: Int) {
+    private fun onActivityState(g: CirqaMlGattClient, code: Int) {
         syncActivityState = code
         // owner test 29.11.: report each state at once – the UI no longer waits up to 2 min for the end of the download
         onBandActivity?.invoke(code)
@@ -1640,7 +1627,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         serial.post { mark(if (command == CirqaActivityStatus.STOP) "Aktivität anhalten gesendet (vom Nutzer bestätigt)" else "Aktivität speichern gesendet (vom Nutzer bestätigt)") }
     }
 
-    private fun handleDeviceFileAccessPush(g: GattConnection, frame: ByteArray) {
+    private fun handleDeviceFileAccessPush(g: CirqaMlGattClient, frame: ByteArray) {
         val handle = historyHandle ?: return
         val body = frame.copyOfRange(4, frame.size - 2)
         if (body.size < 14) return
@@ -1683,7 +1670,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         if (idle && syncListPageCount > 0 && !syncContinuationRequest.isOutstanding()) sendNextSyncFile(g)
     }
 
-    private fun drainDeferredAcks(g: GattConnection) {
+    private fun drainDeferredAcks(g: CirqaMlGattClient) {
         val queued = deferredAckWrites.removeNext(writePending = mlWritePending) ?: return
         send(g, queued.bytes, queued.syncTag)
     }
@@ -1695,13 +1682,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun send(g: GattConnection, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
+    private fun send(g: CirqaMlGattClient, bytes: ByteArray, syncTag: CirqaSyncWriteTag? = null) {
         if (!active || terminationRequested) return
         recordCaptureEvent(BleCapture.Kind.WRITE, size = bytes.size)
-        val char = tx ?: run { finish("ML-TX fehlt.", g); return }
-        val serviceUuid = mlServiceUuid ?: run { finish("ML-Service fehlt.", g); return }
-        val mode = if (char.properties and GattProperties.WRITE_WITHOUT_RESPONSE != 0)
-            GattProperties.WRITE_TYPE_NO_RESPONSE else GattProperties.WRITE_TYPE_DEFAULT
+        val mode = g.txWriteMode ?: run { finish("ML-TX fehlt.", g); return }
         if (mlWritePending) {
             finish("ML-Schreibvorgang noch aktiv; neuer Schreibauftrag verhindert.", g)
             return
@@ -1718,10 +1702,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             }
         )
         mlWritePending = true
-        pendingSyncWriteTag = if (mode == GattProperties.WRITE_TYPE_DEFAULT) syncTag else null
+        pendingSyncWriteTag = if (mode == CirqaMlGattWriteMode.WITH_RESPONSE) syncTag else null
         try {
-            val ok = g.writeCharacteristic(serviceUuid, char.characteristicUuid, bytes, mode)
-            if (!ok) {
+            val accepted = g.writeTx(bytes)
+            if (accepted != true) {
                 mlWritePending = false
                 pendingSyncWriteTag = null
                 onSyncWriteRejected(syncTag)
@@ -1730,7 +1714,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 onSyncWriteAccepted(syncTag)
                 txTrace.record(
                     bytes,
-                    if (mode == GattProperties.WRITE_TYPE_NO_RESPONSE)
+                    if (mode == CirqaMlGattWriteMode.WITHOUT_RESPONSE)
                         "WITHOUT_RESPONSE (API-Auftrag angenommen)"
                     else "WITH_RESPONSE (API-Auftrag angenommen)",
                     (System.nanoTime() - sessionStartedNanos) / 1_000_000
@@ -1790,7 +1774,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun receive(g: GattConnection, bytes: ByteArray) {
+    private fun receive(g: CirqaMlGattClient, bytes: ByteArray) {
         if (!active || terminationRequested) return
         notificationsReceived++
         archiveRawNotification(bytes)
@@ -2255,7 +2239,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun maybeSendLegacy5030AfterBootstrap(g: GattConnection) {
+    private fun maybeSendLegacy5030AfterBootstrap(g: CirqaMlGattClient) {
         val model = legacy5030Only ?: return
         if (model.phase != CirqaLegacy5030OnlySession.Phase.BOOTSTRAP) return
         val ready = CirqaLegacy5007BootstrapGate.maySend5007(
@@ -2291,7 +2275,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         send(g, value)
     }
 
-    private fun maybeAdvanceHistoricalSyncV1(g: GattConnection) {
+    private fun maybeAdvanceHistoricalSyncV1(g: CirqaMlGattClient) {
         val s = historicalSyncV1 ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         val ready = CirqaLegacy5007BootstrapGate.maySend5007(
@@ -2316,7 +2300,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         sendHsv1Frame(g, CirqaHistoricalSyncV1MultiPhaseSession.Phase.WAITING_5030_WRITE)
     }
 
-    private fun sendHsv1Frame(g: GattConnection, phase: CirqaHistoricalSyncV1MultiPhaseSession.Phase) {
+    private fun sendHsv1Frame(g: CirqaMlGattClient, phase: CirqaHistoricalSyncV1MultiPhaseSession.Phase) {
         val s = historicalSyncV1 ?: return
         val handle = historyHandle
         if (handle == null || handle !in 1..127 || mlWritePending) {
@@ -2348,14 +2332,14 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         send(g, frame)
         // With WRITE_TYPE_NO_RESPONSE Android delivers no onCharacteristicWrite callback.
         // Treat the accepted API call as write-confirmed, exactly like the working 5030-only path.
-        if (tx?.properties?.and(GattProperties.WRITE_WITHOUT_RESPONSE) != 0) {
+        if (g.txWriteMode == CirqaMlGattWriteMode.WITHOUT_RESPONSE) {
             hsv1WriteOutstanding = false
             s.writeCompleted(s.token, type, true, android.os.SystemClock.elapsedRealtime())
             finishHsv1IfTerminal(g)
         }
     }
 
-    private fun startDirectoryBodyRead(g: GattConnection, size: Int): Boolean {
+    private fun startDirectoryBodyRead(g: CirqaMlGattClient, size: Int): Boolean {
         val session = CirqaDirectoryReadV2Session()
         if (!session.begin(size)) return false
         dirReadSession = session
@@ -2726,7 +2710,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     @SuppressLint("MissingPermission")
-    private fun maybeSendFileAccessList(g: GattConnection) {
+    private fun maybeSendFileAccessList(g: CirqaMlGattClient) {
         if (!fileAccessListMode || fileAccessRequestClaimed || mlWritePending) return
         val handle = historyHandle
         if (handle == null) return // wait for the ML register response
@@ -2742,7 +2726,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun handleFileAccessResponse(g: GattConnection, payload: ByteArray) {
+    private fun handleFileAccessResponse(g: CirqaMlGattClient, payload: ByteArray) {
         for (frame in fileAccessFramer.accept(payload)) {
             val verified = GarminFrameValidator.inspectVerified(frame) ?: continue
             if (syncRequestMode) {
@@ -3049,7 +3033,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     }
 
     private fun claimAndSendHsv1(
-        g: GattConnection,
+        g: CirqaMlGattClient,
         s: CirqaHistoricalSyncV1MultiPhaseSession,
         writePhase: CirqaHistoricalSyncV1MultiPhaseSession.Phase
     ) {
@@ -3063,7 +3047,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         if (claimed) sendHsv1Frame(g, writePhase)
     }
 
-    private fun finishHsv1IfTerminal(g: GattConnection) {
+    private fun finishHsv1IfTerminal(g: CirqaMlGattClient) {
         val s = historicalSyncV1 ?: return
         if (s.phase == CirqaHistoricalSyncV1MultiPhaseSession.Phase.PHASE_A_COMPLETED) {
             if (s.maxPhase <= 1) {
@@ -3100,7 +3084,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun finish5030IfTerminal(g: GattConnection) {
+    private fun finish5030IfTerminal(g: CirqaMlGattClient) {
         val model = legacy5030Only ?: return
         if (model.phase == CirqaLegacy5030OnlySession.Phase.OBSERVED ||
             model.phase == CirqaLegacy5030OnlySession.Phase.STOPPED) {
@@ -3108,7 +3092,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun maybeSendLegacy5007AfterBootstrap(g: GattConnection) {
+    private fun maybeSendLegacy5007AfterBootstrap(g: CirqaMlGattClient) {
         if (!legacy5007TestMode || legacy5007WriteClaimed ||
             !CirqaLegacy5007BootstrapGate.maySend5007(
                 bootstrapAckSent,
@@ -3129,7 +3113,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         send(g, CirqaLegacy5007RequestCandidate.mlGattValueCandidate(handle))
     }
 
-    private fun maybeSendLegacy5002AfterBootstrap(g: GattConnection) {
+    private fun maybeSendLegacy5002AfterBootstrap(g: CirqaMlGattClient) {
         if (!legacyHistoryDownloadMode || legacy5002RequestSent || legacy5002RequestWriteClaimed ||
             legacyHistorySessionStartedAt != 0L ||
             !CirqaLegacy5007BootstrapGate.maySend5007(
@@ -3167,7 +3151,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         ))
     }
 
-    private fun receiveLegacyDirectoryOrFitData(g: GattConnection, payload: ByteArray) {
+    private fun receiveLegacyDirectoryOrFitData(g: CirqaMlGattClient, payload: ByteArray) {
         if (legacyCurrentAssembler == null) {
             when (legacy5002Response.observeMlPayload(payload)) {
                 CirqaLegacy5002ResponseObserver.Result.PENDING -> Unit
@@ -3296,7 +3280,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         return true
     }
 
-    private fun completeLegacyTransferAndContinue(g: GattConnection) {
+    private fun completeLegacyTransferAndContinue(g: CirqaMlGattClient) {
         val bytes = legacyCurrentAssembler?.completedBytes() ?: run {
             finish("Transferabschluss ungültig; vollständige CRC-validierte Daten fehlen.", g)
             return
@@ -3392,7 +3376,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun issueNextLegacyFitRequest(g: GattConnection) {
+    private fun issueNextLegacyFitRequest(g: CirqaMlGattClient) {
         if (!active || terminationRequested) return
         val entry = if (legacyFileQueue.isEmpty()) null else legacyFileQueue.removeFirst()
         if (entry == null) {
@@ -3907,11 +3891,11 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         }
     }
 
-    private fun safeClose(g: GattConnection?) {
+    private fun safeClose(g: CirqaMlGattClient?) {
         if (g == null) return
-        g.disconnectAndClose()
+        g.closeSession()
     }
-    private fun finish(message: String, g: GattConnection?) {
+    private fun finish(message: String, g: CirqaMlGattClient?) {
         if (!active || terminationRequested) return
         // Fence asynchronous GATT callbacks before snapshotting any state.
         terminationRequested = true
@@ -4035,22 +4019,12 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             // Keep the session gate until GATT has actually been closed.
             // Best-effort MousePods stop command before GATT disconnect; never CLOSE_ALL.
             val stopHandle = if (mousePodsMode && motionStartIssued) motionHandle else null
-            val stopCharacteristic = tx
-            val stopServiceUuid = mlServiceUuid
-            if (stopHandle != null && g != null && stopCharacteristic != null &&
-                stopServiceUuid != null &&
+            if (stopHandle != null && g != null && g.txProperties != null &&
                 (Build.VERSION.SDK_INT < 31 ||
                     context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED)) {
                 try {
-                    val characteristic = stopCharacteristic
                     val stop = byteArrayOf(stopHandle.toByte(), 0x00)
-                    g.writeCharacteristic(
-                        stopServiceUuid,
-                        characteristic.characteristicUuid,
-                        stop,
-                        if (characteristic.properties and GattProperties.WRITE_WITHOUT_RESPONSE != 0)
-                            GattProperties.WRITE_TYPE_NO_RESPONSE else GattProperties.WRITE_TYPE_DEFAULT,
-                    )
+                    g.writeTx(stop)
                 } catch (_: Exception) { /* Disconnect remains mandatory even if stop fails. */ }
                 closingGatt = g
                 serial.postDelayed({
@@ -4063,7 +4037,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 CirqaBleSessionGate.release(this)
             }
             gatt = null
-            cirqaGattClient = null
             val finalCallback = callback
             val finalReport: String = (
                 if (syncFinalReport.isNotEmpty()) syncFinalReport
@@ -4086,7 +4059,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             )
             ui.post { finalCallback?.invoke(finalReport) } // result stays on the main thread (A6-35)
             callback = null
-            tx = null
             session = null
             realtimeMode = false
             continuousRecordingMode = false
@@ -4250,7 +4222,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
     private fun clearClosedProbeState() {
         CirqaBleSessionGate.release(this)
         gatt = null
-        cirqaGattClient = null
         callback = null
         session = null
         syncSessionId = null
