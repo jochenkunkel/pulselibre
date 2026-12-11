@@ -74,7 +74,7 @@ internal class EnergyLevelBarView(
         }, LayoutParams(dp(48), dp(48)))
         addView(heading, LayoutParams(-1, -2))
         addView(status, LayoutParams(-1, -2).apply { marginStart = dp(20); topMargin = -dp(10); bottomMargin = dp(4) })
-        addView(scale, LayoutParams(-1, dp(10)).apply { topMargin = dp(1) })
+        addView(scale, LayoutParams(-1, dp(20)))
         // #1022: zones are labelled in text, never by colour alone
         val labels = LinearLayout(context).apply { orientation = HORIZONTAL }
         labels.addView(label(R.string.energy_zone_deficit, EnergyScaleView.LEFT, Gravity.START), LayoutParams(0, -2, 1f))
@@ -204,7 +204,7 @@ private class EnergyScaleView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val height = 5f * density
-        val top = (h - height) / 2f
+        val top = h - height - 2f * density // triangle marker above the bar (owner 11.12.2026)
         track.set(0f, top, w.toFloat(), top + height)
         gradient = if (w > 0) LinearGradient(track.left, 0f, track.right, 0f,
             intArrayOf(LEFT, MIDDLE, MIDDLE, RIGHT), floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP) else null
@@ -222,12 +222,11 @@ private class EnergyScaleView(context: Context) : View(context) {
         paint.shader = null; paint.color = 0x99FFFFFF.toInt()
         canvas.drawRect(track.centerX() - density / 2f, track.top - density, track.centerX() + density / 2f, track.bottom + density, paint)
         if (t == null) return
-        val half = markerOutline.strokeWidth / 2f
+        val half = ScaleMarker.WIDTH_DP * density / 2f
         val x = (track.centerX() + track.width() / 2f * t.position).coerceIn(track.left + half, track.right - half)
         val alpha = if (t.uncertain) 110 else 255
         markerOutline.alpha = alpha; marker.alpha = alpha
-        canvas.drawLine(x, half, x, height - half, markerOutline)
-        canvas.drawLine(x, half, x, height - half, marker)
+        ScaleMarker.draw(canvas, x, track.centerY(), density, marker, markerOutline)
     }
 
     companion object {
