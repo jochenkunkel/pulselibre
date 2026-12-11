@@ -1,7 +1,7 @@
-package de.pulselibre
+package de.pulselibre.wearable.cirqa.sync
 
 /** Typed, per-file outcomes for the existing MLR → verified file → FIT → SQLite path. */
-internal object CirqaSyncFileCompletion {
+object CirqaSyncFileCompletion {
     enum class FailurePhase {
         VALIDATION,
         ORIGINAL_ARCHIVE,

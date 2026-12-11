@@ -135,6 +135,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("fun finish(build: () -> String", finalizer)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncTerminalFinalizer.kt").exists())
 
+    def test_file_import_outcome_contract_is_owned_by_cirqa_sync_module(self):
+        contract = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync/CirqaSyncFileCompletion.kt").read_text()
+        self.assertIn("object CirqaSyncFileCompletion", contract)
+        self.assertIn("val successfulForSync", contract)
+        self.assertIn("class StageCounts", contract)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncFileCompletion.kt").exists())
+
     def test_fileaccess_protobuf_parser_is_owned_by_cirqa_protocol_module(self):
         parser = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaFileAccessItemListParser.kt").read_text()
         self.assertIn("object CirqaFileAccessItemListParser", parser)
