@@ -257,6 +257,13 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("GarminGfdiFrameValidator.inspectVerified(frame)", module_header)
         self.assertNotIn("val compact =", app_header)
 
+    def test_incremental_cobs_stream_framer_is_owned_by_protocol_module(self):
+        app_framer = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaRfcommStreamFramer.kt").read_text()
+        module_framer = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminCobsStreamFramer.kt").read_text()
+        self.assertIn("GarminCobsStreamFramer(maxFrameBytes)", app_framer)
+        self.assertIn("fun accept(bytes: ByteArray)", module_framer)
+        self.assertNotIn("private fun decodeCobs", app_framer)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
