@@ -1,0 +1,44 @@
+from pathlib import Path
+import re
+import unittest
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class WearableModuleBoundaryTests(unittest.TestCase):
+    def test_core_and_cirqa_sources_have_no_android_imports(self):
+        source_roots = (
+            REPO_ROOT / "wearable-core/src/main/kotlin",
+            REPO_ROOT / "wearable-cirqa/src/main/kotlin",
+        )
+        files = [path for root in source_roots for path in root.rglob("*.kt")]
+        self.assertTrue(files, "wearable modules must contain source files")
+        offenders = [
+            str(path.relative_to(REPO_ROOT))
+            for path in files
+            if re.search(r"^\s*import\s+android\.", path.read_text(), re.MULTILINE)
+        ]
+        self.assertEqual([], offenders, "Android APIs must stay outside the JVM wearable modules")
+
+    def test_dependency_direction_stays_core_then_protocol_then_app(self):
+        core_build = (REPO_ROOT / "wearable-core/build.gradle.kts").read_text()
+        cirqa_build = (REPO_ROOT / "wearable-cirqa/build.gradle.kts").read_text()
+        app_build = (REPO_ROOT / "app/build.gradle.kts").read_text()
+
+        self.assertNotIn("project(\":app\")", core_build)
+        self.assertNotIn("project(\":app\")", cirqa_build)
+        self.assertIn('project(":wearable-core")', cirqa_build)
+        self.assertIn('project(":wearable-core")', app_build)
+        self.assertIn('project(":wearable-cirqa")', app_build)
+
+    def test_wearable_modules_use_jvm_plugin_only(self):
+        for module in ("wearable-core", "wearable-cirqa"):
+            build_file = (REPO_ROOT / module / "build.gradle.kts").read_text()
+            self.assertIn('id("org.jetbrains.kotlin.jvm")', build_file)
+            self.assertNotIn("com.android.application", build_file)
+            self.assertNotIn("com.android.library", build_file)
+
+
+if __name__ == "__main__":
+    unittest.main()

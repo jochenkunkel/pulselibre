@@ -10,7 +10,7 @@ The current CIRQA matcher uses the app's explicit `cirqa-primary` identity becau
 
 `WearableRetrievalPlanner` is pure Kotlin. It preserves current precedence: a sync resume or live full recording keeps ownership with its existing flow; visible overview selects realtime; otherwise the visible app or enabled background detection selects activity watch; all other states stop collection. Android components remain responsible for lifecycle, permissions, foreground service, persistence, reconnect timing, and user-facing status.
 
-`WearableSessionCoordinator` owns one process-local session at a time. The existing CIRQA gate delegates to it, so current diagnostics, metadata probes, and recorder operations retain their established mutual exclusion. It is not a cross-process lock, and owners must release only after their transport has become quiescent.
+`WearableSessionCoordinator` owns one process-local session at a time. The existing CIRQA gate delegates to it, so current diagnostics, metadata probes, and recorder operations retain their established mutual exclusion. It is not a cross-process lock, and owners must release only after their transport has become quiescent. Core contract tests replay typed measurement, activity, sync progress, completion, and cancellation events through a fake adapter without Android or BLE hardware; `tools/test_wearable_module_boundaries.py` guards the Android-free module boundary.
 
 ## Current migration boundary
 
