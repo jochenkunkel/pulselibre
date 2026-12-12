@@ -125,6 +125,7 @@ class CirqaContinuousRecordingService : Service() {
         log = CirqaLocalLog(this)
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
             .createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.svc_channel), NotificationManager.IMPORTANCE_LOW))
+        RecordingPausedNotice.cancel(this) // recording runs again, however it was started
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
