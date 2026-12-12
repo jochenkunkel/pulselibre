@@ -21,6 +21,7 @@ import androidx.core.content.edit
 import de.pulselibre.ble.scan.CirqaPassiveScanController
 import de.pulselibre.wearable.core.WearableEvent
 import de.pulselibre.wearable.core.WearableEventListener
+import de.pulselibre.wearable.cirqa.CirqaWearableProfile
 import de.pulselibre.wearable.core.WearableIdentity
 import de.pulselibre.wearable.core.WearableOperation
 import de.pulselibre.wearable.core.WearableOperationHandle
@@ -1294,7 +1295,7 @@ class MainActivity : AppCompatActivity() {
             updateHeader(HistorySyncProgress(HistorySyncStage.FAILED))
             onResult("CIRQA historical sync: terminal=failed,reason=recording-busy")
         }) { paused ->
-        val identity = WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID)
+        val identity = WearableIdentity(CirqaWearableProfile.IDENTITY_ID)
         val wearableAdapter = WearableAdapters.registry(this).adapterFor(identity)
         if (wearableAdapter == null) {
             onResult("CIRQA historical sync: terminal=failed,reason=no-wearable-adapter")
@@ -1613,7 +1614,7 @@ class MainActivity : AppCompatActivity() {
         if (!DeviceMetadataStartPolicy.mayStart(CirqaBleSessionGate.isBusy(),
                 automaticHistoricalSyncActive || manualHistoricalSyncActive)) return
         deviceMetadataHandle?.cancel("A newer metadata refresh replaced this attempt")
-        val identity = WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID)
+        val identity = WearableIdentity(CirqaWearableProfile.IDENTITY_ID)
         val session = WearableAdapters.registry(this).adapterFor(identity)?.openSession(identity) ?: return
         val events = WearableEventListener { event -> runOnUiThread {
             if (destroyed) return@runOnUiThread

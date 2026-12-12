@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+import de.pulselibre.wearable.cirqa.CirqaWearableProfile
 
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -363,10 +364,10 @@ class CirqaContinuousRecordingService : Service() {
                 return
             }
             val wearableAdapter = WearableAdapters.registry(this)
-                .adapterFor(de.pulselibre.wearable.core.WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID))
+                .adapterFor(de.pulselibre.wearable.core.WearableIdentity(CirqaWearableProfile.IDENTITY_ID))
                 ?: error("No wearable adapter is registered")
             val session = wearableAdapter.openSession(
-                de.pulselibre.wearable.core.WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID),
+                de.pulselibre.wearable.core.WearableIdentity(CirqaWearableProfile.IDENTITY_ID),
             )
             CirqaRecorderLink(session).also { link ->
                 link.onBandActivity = { code ->
