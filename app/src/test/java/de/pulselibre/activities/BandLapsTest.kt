@@ -1,0 +1,23 @@
+package de.pulselibre.activities
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class BandLapsTest {
+    @Test fun lapsGoToTheSessionThatContainsThem() {
+        val a = BandSession(startMs = 0, durationSeconds = 600.0)
+        val b = BandSession(startMs = 3_600_000, durationSeconds = 600.0)
+        val laps = listOf(BandLap(300_000, mapOf("lap_total_distance" to 1_000.0)), BandLap(603_000, emptyMap()),
+            BandLap(3_700_000, emptyMap()), BandLap(2_000_000, emptyMap()))
+        val out = BandLaps.assign(listOf(a, b), laps)
+        assertEquals(listOf(300_000L, 603_000L), out[0].laps.map { it.atMs }) // 3 s after the end still belongs
+        assertEquals(listOf(3_700_000L), out[1].laps.map { it.atMs })
+    }
+
+    @Test fun lapRowLeavesMissingValuesOut() {
+        val lap = BandLap(0, mapOf("lap_total_elapsed_time" to 305.4, "lap_total_distance" to 1_234.0,
+            "lap_avg_heart_rate" to 141.0, "lap_max_heart_rate" to 158.0))
+        assertEquals("2. · 5:05 · 1.23 km · Ø 141 / max 158 bpm", BandLapText.row(2, lap))
+        assertEquals("1.", BandLapText.row(1, BandLap(0, mapOf("lap_total_distance" to 0.0))))
+    }
+}

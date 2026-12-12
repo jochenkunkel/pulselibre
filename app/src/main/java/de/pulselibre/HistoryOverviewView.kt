@@ -609,6 +609,31 @@ class HistoryOverviewView(
         "activity_anaerobic_training_effect" -> R.string.ht_m_act_te_an
         "activity_metabolic_calories" -> R.string.ht_m_act_met_kcal
         "activity_lap_count" -> R.string.ht_m_act_laps
+        "activity_total_ascent" -> R.string.ht_m_activity_total_ascent
+        "activity_total_descent" -> R.string.ht_m_activity_total_descent
+        "activity_avg_cadence" -> R.string.ht_m_activity_avg_cadence
+        "activity_max_cadence" -> R.string.ht_m_activity_max_cadence
+        "activity_max_speed" -> R.string.ht_m_activity_max_speed
+        "activity_moving_time" -> R.string.ht_m_activity_moving_time
+        "activity_avg_spo2" -> R.string.ht_m_activity_avg_spo2
+        "activity_avg_stress" -> R.string.ht_m_activity_avg_stress
+        "activity_avg_respiration_rate" -> R.string.ht_m_activity_avg_respiration_rate
+        "activity_max_respiration_rate" -> R.string.ht_m_activity_max_respiration_rate
+        "activity_sdrr_hrv" -> R.string.ht_m_activity_sdrr_hrv
+        "activity_rmssd_hrv" -> R.string.ht_m_activity_rmssd_hrv
+        "activity_avg_step_length" -> R.string.ht_m_activity_avg_step_length
+        "activity_total_cycles" -> R.string.ht_m_activity_total_cycles
+        "lap_start_time" -> R.string.ht_m_lap_start_time
+        "lap_elapsed_time" -> R.string.ht_m_lap_elapsed_time
+        "lap_timer_time" -> R.string.ht_m_lap_timer_time
+        "lap_distance" -> R.string.ht_m_lap_distance
+        "lap_calories" -> R.string.ht_m_lap_calories
+        "lap_avg_heart_rate" -> R.string.ht_m_lap_avg_heart_rate
+        "lap_max_heart_rate" -> R.string.ht_m_lap_max_heart_rate
+        "lap_avg_cadence" -> R.string.ht_m_lap_avg_cadence
+        "lap_avg_speed" -> R.string.ht_m_lap_avg_speed
+        "lap_total_ascent" -> R.string.ht_m_lap_total_ascent
+        "lap_total_descent" -> R.string.ht_m_lap_total_descent
         "sleep_disruption_severity" -> R.string.ht_m_sleep_disruption
         "sleep_disruption_overnight_severity" -> R.string.ht_m_sleep_disruption_night
         "distance" -> R.string.ht_m_distance

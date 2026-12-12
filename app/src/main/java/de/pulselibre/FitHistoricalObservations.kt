@@ -30,7 +30,7 @@ object FitHistoricalObservations {
      * an unchanged version must stay identical; with 10 the archived files failed as "decoder output conflicts with
      * immutable generation identity" (S25 10.12.2026, 157 files skipped, nothing lost) and never got the new fields.
      */
-    const val DECODER_VERSION = "11"
+    const val DECODER_VERSION = "12"
     /** Review candidates evolve independently from the trusted observation decoder. */
     const val REVIEW_CANDIDATE_DECODER_VERSION = "3"
     const val PROFILE_VERSION = "21.222.0"
@@ -110,6 +110,35 @@ object FitHistoricalObservations {
         ACTIVITY_ANAEROBIC_TRAINING_EFFECT("score"),
         ACTIVITY_METABOLIC_CALORIES("kcal"),
         ACTIVITY_LAP_COUNT("count"),
+        /**
+         * #875 K7: more `session` 18 fields and per-lap `lap` 19 fields (time = the message timestamp 253). Field
+         * numbers, base types, scale and units: Garmin FIT SDK profile 21.223.0, owner decision 09.12.2026.
+         */
+        ACTIVITY_TOTAL_ASCENT("m"),
+        ACTIVITY_TOTAL_DESCENT("m"),
+        ACTIVITY_AVG_CADENCE("rpm"),
+        ACTIVITY_MAX_CADENCE("rpm"),
+        ACTIVITY_MAX_SPEED("m/s"),
+        ACTIVITY_MOVING_TIME("s"),
+        ACTIVITY_AVG_SPO2("%"),
+        ACTIVITY_AVG_STRESS("%"),
+        ACTIVITY_AVG_RESPIRATION_RATE("breaths/min"),
+        ACTIVITY_MAX_RESPIRATION_RATE("breaths/min"),
+        ACTIVITY_SDRR_HRV("ms"),
+        ACTIVITY_RMSSD_HRV("ms"),
+        ACTIVITY_AVG_STEP_LENGTH("mm"),
+        ACTIVITY_TOTAL_CYCLES("cycles"),
+        LAP_START_TIME("fit_time_s"),
+        LAP_ELAPSED_TIME("s"),
+        LAP_TIMER_TIME("s"),
+        LAP_DISTANCE("m"),
+        LAP_CALORIES("kcal"),
+        LAP_AVG_HEART_RATE("bpm"),
+        LAP_MAX_HEART_RATE("bpm"),
+        LAP_AVG_CADENCE("rpm"),
+        LAP_AVG_SPEED("m/s"),
+        LAP_TOTAL_ASCENT("m"),
+        LAP_TOTAL_DESCENT("m"),
         /**
          * #875 K2–K5: monitoring_info 103, monitoring 55/2 and 55/29, time_in_zone 216, sleep_assessment 346, nap_event 412.
          * Source: Garmin FIT SDK profile 21.223.0 (field names, base types, scale, units, array layout), taken over openly

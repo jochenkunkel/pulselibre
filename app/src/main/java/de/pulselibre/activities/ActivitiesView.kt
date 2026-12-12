@@ -245,6 +245,25 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             }
             if (summary?.averageSpeedMps == null) b.avgSpeedMps?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_speed, it * 3.6)) }
             b.trainingEffect?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_te, it)) }
+            // #875 K7: further session values as the band wrote them (profile 21.223.0); missing ones stay hidden
+            val x = b.extras
+            val up = x["activity_total_ascent"]; val down = x["activity_total_descent"]
+            if (up != null || down != null) line(context.getString(R.string.act_band_ascent, (up ?: 0.0).toInt(), (down ?: 0.0).toInt()))
+            x["activity_avg_cadence"]?.takeIf { it > 0 }?.let { avg ->
+                line(context.getString(R.string.act_band_cadence, avg.toInt(), (x["activity_max_cadence"] ?: avg).toInt()))
+            }
+            x["activity_max_speed"]?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_max_speed, it * 3.6)) }
+            x["activity_avg_spo2"]?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_spo2, it.toInt())) }
+            x["activity_avg_stress"]?.let { line(context.getString(R.string.act_band_stress, it.toInt())) }
+            x["activity_avg_respiration_rate"]?.takeIf { it > 0 }?.let { avg ->
+                line(context.getString(R.string.act_band_resp, avg, x["activity_max_respiration_rate"] ?: avg))
+            }
+            x["activity_rmssd_hrv"]?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_hrv, it.toInt())) }
+            x["activity_avg_step_length"]?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_step, it / 1000.0)) }
+            if (b.laps.size > 1) {
+                line(context.getString(R.string.act_band_laps_header, b.laps.size))
+                b.laps.forEachIndexed { i, lap -> line(BandLapText.row(i + 1, lap)) }
+            }
         }
         summary?.averageSpeedMps?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_speed, it * 3.6)) }
         if (item.points.size >= 2) {
@@ -656,14 +675,42 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                     "'activity_distance','activity_timer_time','activity_avg_speed','activity_training_effect')",
                 null
             ).use { c -> while (c.moveToNext()) byStart.getOrPut(c.getLong(0)) { HashMap() }[c.getString(1)] = c.getDouble(2) }
-            return byStart.mapNotNull { (start, v) ->
+            // #875 K7: further session values and the laps
+            val extraKeys = SESSION_EXTRAS.joinToString(",") { "'$it'" }
+            db.rawQuery("SELECT measured_at_ms, metric, value FROM observations WHERE metric IN ($extraKeys)", null)
+                .use { c -> while (c.moveToNext()) byStart[c.getLong(0)]?.put(c.getString(1), c.getDouble(2)) }
+            val lapsAt = LinkedHashMap<Long, MutableMap<String, Double>>()
+            db.rawQuery("SELECT measured_at_ms, metric, value FROM observations WHERE metric LIKE 'lap\\_%' ESCAPE '\\'", null)
+                .use { c -> while (c.moveToNext()) lapsAt.getOrPut(c.getLong(0)) { HashMap() }[c.getString(1)] = c.getDouble(2) }
+            val sessions = byStart.mapNotNull { (start, v) ->
                 val d = v["activity_duration"] ?: return@mapNotNull null
                 if (d <= 0) null else BandSession(start, d, v["activity_avg_heart_rate"], v["activity_max_heart_rate"], v["activity_calories"], v["activity_sport"]?.toInt(),
-                    v["activity_distance"], v["activity_timer_time"], v["activity_avg_speed"], v["activity_training_effect"])
+                    v["activity_distance"], v["activity_timer_time"], v["activity_avg_speed"], v["activity_training_effect"],
+                    extras = v.filterKeys { it in SESSION_EXTRAS })
             }
+            return BandLaps.assign(sessions, lapsAt.map { (at, v) -> BandLap(at, v) })
         }
+
+        private val SESSION_EXTRAS = setOf("activity_total_ascent", "activity_total_descent", "activity_avg_cadence",
+            "activity_max_cadence", "activity_max_speed", "activity_avg_spo2", "activity_avg_stress",
+            "activity_avg_respiration_rate", "activity_max_respiration_rate", "activity_rmssd_hrv", "activity_avg_step_length")
     }
 }
 
 /** #1032: no negative zero ("−0 m"). */
 internal fun descentText(m: Int): String = if (m > 0) "−$m m" else "0 m"
+
+/** #875 K7: one lap line "n · mm:ss · km · Ø/max bpm"; missing values are left out, never shown as 0. */
+internal object BandLapText {
+    fun parts(n: Int, lap: BandLap): List<String> {
+        val v = lap.values
+        return listOfNotNull("$n.",
+            v["lap_total_elapsed_time"]?.takeIf { it > 0 }?.let { s -> val t = Math.round(s); "%d:%02d".format(t / 60, t % 60) },
+            v["lap_total_distance"]?.takeIf { it > 0 }?.let { "%.2f km".format(java.util.Locale.ROOT, it / 1000.0) },
+            v["lap_avg_heart_rate"]?.takeIf { it > 0 }?.let { avg ->
+                v["lap_max_heart_rate"]?.takeIf { it > 0 }?.let { "Ø ${avg.toInt()} / max ${it.toInt()} bpm" } ?: "Ø ${avg.toInt()} bpm"
+            })
+    }
+    fun row(n: Int, lap: BandLap): String = parts(n, lap).joinToString(" · ")
+}
+
