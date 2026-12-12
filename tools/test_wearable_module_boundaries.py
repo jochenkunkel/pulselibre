@@ -461,7 +461,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
 
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
-        adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableAdapter.kt").read_text()
+        adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableComposition.kt").read_text()
         android_adapter = (REPO_ROOT / "wearable-cirqa-android/src/main/java/de/pulselibre/wearable/cirqa/android/CirqaWearableAdapter.kt").read_text()
         profile = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/CirqaWearableProfile.kt").read_text()
         self.assertNotIn("DeviceMetadataProbe", activity)
