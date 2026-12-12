@@ -89,7 +89,8 @@ internal object AppSettingsBackup {
         "dashboard_display" to setOf("pulse_context"), // removed legacy derived state
         "recording_settings" to setOf("boot_restore_last"), // device-local boot diagnostic (#1049)
         "position_tracking" to setOf("active_session", "bg_location_asked"),
-        "daily_backup" to setOf("managed_uris", "managed_tree_uri", "pending_uri", "last_success_ms", "last_error_code", "next_run_ms")
+        "daily_backup" to setOf("managed_uris", "managed_tree_uri", "pending_uri", "last_success_ms", "last_error_code", "next_run_ms",
+            "last_error_detail", "last_error_at_ms") // #1147 status, device-local
     )
     /**
      * Keys an older app version wrote that no current code reads (e.g. `fit_raw_fields_keep`, replaced by
