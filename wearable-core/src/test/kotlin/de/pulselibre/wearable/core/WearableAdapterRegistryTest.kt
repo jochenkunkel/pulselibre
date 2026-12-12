@@ -20,6 +20,19 @@ class WearableAdapterRegistryTest {
         assertEquals(false, WearableSessionCoordinator.isBusy())
     }
 
+    @Test fun holderNamesTheOwnerTypeAndHowLongItHeldTheSession() {
+        class SyncProbe
+        val owner = SyncProbe()
+        assertNull(WearableSessionCoordinator.holder())
+        assertEquals(true, WearableSessionCoordinator.acquire(owner, nowMs = 1_000L))
+        try {
+            assertEquals(WearableSessionCoordinator.Holder("SyncProbe", 41_000L), WearableSessionCoordinator.holder(nowMs = 42_000L))
+        } finally {
+            WearableSessionCoordinator.release(owner)
+        }
+        assertNull(WearableSessionCoordinator.holder())
+    }
+
     @Test fun selectsFirstAdapterThatSupportsAnIdentity() {
         val expected = FakeAdapter("example", supports = true)
         val registry = WearableAdapterRegistry(listOf(FakeAdapter("other", false), expected))
