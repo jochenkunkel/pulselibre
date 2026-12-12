@@ -77,6 +77,8 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("de.pulselibre.BleCapture", controller)
         self.assertNotIn("de.pulselibre.BleSessionState", controller)
         self.assertIn("PassiveBleScanController(", main_activity)
+        self.assertNotIn("BleSessionState", main_activity)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/BleSessionState.kt").exists())
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/ble/scan/CirqaPassiveScanController.kt").exists())
         self.assertFalse((REPO_ROOT / "app/src/test/java/de/pulselibre/ble/scan/BleScanLifecycleTest.kt").exists())
 

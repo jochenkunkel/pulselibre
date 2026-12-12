@@ -467,12 +467,7 @@ class MainActivity : AppCompatActivity() {
             handler = handler,
             listener = object : PassiveBleScanController.Listener {
                 override fun onStateChanged(state: ScanState) {
-                    val bleState = when (state) {
-                        ScanState.IDLE -> BleSessionState.IDLE
-                        ScanState.SCANNING -> BleSessionState.SCANNING
-                        ScanState.ERROR -> BleSessionState.ERROR
-                    }
-                    status.text = "Bluetooth: ${bleState.name}"
+                    status.text = "Bluetooth: ${state.name}"
                 }
 
                 override fun onResult(result: ScanResult) = showDevice(result)
