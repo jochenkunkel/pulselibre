@@ -1,5 +1,12 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDirectoryParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002Codec
+import de.pulselibre.wearable.cirqa.protocol.GarminGfdiMessageHeader
+
 import java.io.ByteArrayOutputStream
 
 /**
@@ -63,7 +70,7 @@ class CirqaBoundedLegacyFile(
         if (!current(callbackToken, now)) return false
         if (phase != Phase.AWAITING_RESPONSE || expectedSize != null) return fail("duplicate-read-response")
         if (frame.size != 14) return fail("bad-read-response-size")
-        val h = GarminGfdiHeader.inspect(frame) ?: return fail("bad-envelope")
+        val h = GarminGfdiMessageHeader.inspect(frame) ?: return fail("bad-envelope")
         if (h.compact || h.type != 5000 || h.responseTo != 5002 || h.responseStatus != 0 ||
             frame.size != 14) return fail("bad-read-response")
         val size = CirqaLegacy5002Codec.boundedSuccessSize(frame.copyOfRange(7, 12), limit)

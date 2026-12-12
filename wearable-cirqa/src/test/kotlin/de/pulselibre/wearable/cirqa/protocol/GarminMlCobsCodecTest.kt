@@ -30,4 +30,12 @@ class GarminMlCobsCodecTest {
             GarminMlCobsCodec.decodeDelimitedStream(byteArrayOf(0) + first + second + byteArrayOf(0, 0)).map { it.toList() }
         )
     }
+
+    @Test
+    fun decodesSingleFrameAndRejectsMalformedRuns() {
+        val raw = byteArrayOf(1, 0, 2, 3)
+        val encoded = encodeDelimited(raw).copyOfRange(1, encodeDelimited(raw).lastIndex)
+        assertContentEquals(raw, GarminMlCobsCodec.decodeFrame(encoded))
+        assertEquals(null, GarminMlCobsCodec.decodeFrame(byteArrayOf(4, 1)))
+    }
 }

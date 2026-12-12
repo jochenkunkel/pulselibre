@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002Codec
+
 import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
 
 /** Legacy directory/file read request candidate. */
