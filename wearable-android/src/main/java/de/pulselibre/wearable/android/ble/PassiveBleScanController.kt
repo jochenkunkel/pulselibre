@@ -15,6 +15,12 @@ class PassiveBleScanController(
     private val scanDurationMillis: Long,
     private val observer: Observer = Observer.None,
 ) {
+    init {
+        require(scanDurationMillis in 1L..MAX_SCAN_DURATION_MILLIS) {
+            "Passive scans must have a positive timeout no longer than $MAX_SCAN_DURATION_MILLIS ms"
+        }
+    }
+
     interface Listener {
         fun onStateChanged(state: ScanState)
         fun onResult(result: ScanResult)
@@ -34,6 +40,10 @@ class PassiveBleScanController(
     }
 
     enum class StartResult { STARTED, ALREADY_SCANNING, SCANNER_UNAVAILABLE, PERMISSION_DENIED, NOT_READY, CLOSED }
+
+    companion object {
+        const val MAX_SCAN_DURATION_MILLIS = 60_000L
+    }
 
     private val lifecycle = PassiveBleScanLifecycle()
     private var timeout: Runnable? = null

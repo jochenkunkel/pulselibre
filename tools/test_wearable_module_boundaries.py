@@ -72,6 +72,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         controller = (REPO_ROOT / "wearable-android/src/main/java/de/pulselibre/wearable/android/ble/PassiveBleScanController.kt").read_text()
         main_activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         self.assertIn("class PassiveBleScanController", controller)
+        self.assertIn("MAX_SCAN_DURATION_MILLIS = 60_000L", controller)
         self.assertIn("interface Observer", controller)
         self.assertNotIn("de.pulselibre.BleCapture", controller)
         self.assertNotIn("de.pulselibre.BleSessionState", controller)
