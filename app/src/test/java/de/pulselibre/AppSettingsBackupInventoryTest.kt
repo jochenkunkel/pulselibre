@@ -39,4 +39,14 @@ class AppSettingsBackupInventoryTest {
         assertEquals("unclassified preference stores", emptySet<String>(), discovered - classified)
         assertEquals("classified but no longer present stores", emptySet<String>(), classified - discovered)
     }
+
+    /** #1149 regression: a new daily_backup status key aborted every manual backup until it was classified. */
+    @Test fun everyDailyBackupPreferenceKeyIsPortableOrExcluded() {
+        val prefs = File("src/main/java/de/pulselibre/DailyBackupPreferences.kt").readText()
+        val backup = File("src/main/java/de/pulselibre/AppSettingsBackup.kt").readText()
+        val keys = Regex("const\\s+val\\s+KEY_\\w+\\s*=\\s*\"([^\"]+)\"").findAll(prefs).map { it.groupValues[1] }.toList()
+        assertTrue("no keys found", keys.size >= 10)
+        val missing = keys.filterNot { backup.contains("\"$it\"") }
+        assertEquals("daily_backup keys without backup disposition", emptyList<String>(), missing)
+    }
 }
