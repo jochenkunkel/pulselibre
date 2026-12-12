@@ -35,7 +35,8 @@ class DailyBackupWorker(context: Context, params: WorkerParameters) : Worker(con
             try {
                 check(!isStopped) { "stopped" }
                 if (RestoreQuiescenceGate.isExclusive() || CirqaBleSessionGate.isBusy()) {
-                    DailyBackupPreferences.recordError(context, "busy", state.nextRunMs)
+                    DailyBackupPreferences.recordError(context, "busy", state.nextRunMs,
+                        "attempt ${runAttemptCount + 1}: " + BackupBusyDiagnostics.now())
                     return@synchronized retryOrFinish(context, manual, "busy")
                 }
                 // If a prior process died during output, its pending document was never accepted as managed.
@@ -79,8 +80,12 @@ class DailyBackupWorker(context: Context, params: WorkerParameters) : Worker(con
                     is IllegalArgumentException -> "validation"
                     else -> if (RestoreQuiescenceGate.isExclusive()) "busy" else "unknown"
                 }
+                // #1147: a locked database used to land in "unknown" without saying who held it
+                val detail = "attempt ${runAttemptCount + 1}: ${failure.javaClass.simpleName}" +
+                    (if (failure is android.database.sqlite.SQLiteDatabaseLockedException ||
+                        failure is android.database.sqlite.SQLiteTableLockedException) " · " + BackupBusyDiagnostics.now() else "")
                 DailyBackupPreferences.recordError(context, code,
-                    DailyBackupPreferences.read(context).nextRunMs)
+                    DailyBackupPreferences.read(context).nextRunMs, detail)
                 retryOrFinish(context, manual, code)
             }
         }

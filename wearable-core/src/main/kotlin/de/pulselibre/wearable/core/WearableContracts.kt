@@ -163,10 +163,15 @@ class WearableAdapterRegistry(adapters: Collection<WearableAdapter>) {
 /** Process-wide exclusive session ownership shared by every transport adapter in the app process. */
 object WearableSessionCoordinator {
     private var owner: Any? = null
+    private var ownerSinceMs = 0L
 
-    @Synchronized fun acquire(candidate: Any): Boolean {
+    /** Who holds the session and for how long; only a type name, never device or measurement data. */
+    data class Holder(val name: String, val heldMs: Long)
+
+    @Synchronized fun acquire(candidate: Any, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (owner != null) return false
         owner = candidate
+        ownerSinceMs = nowMs
         return true
     }
 
@@ -175,4 +180,9 @@ object WearableSessionCoordinator {
     }
 
     @Synchronized fun isBusy(): Boolean = owner != null
+
+    @Synchronized fun holder(nowMs: Long = System.currentTimeMillis()): Holder? = owner?.let {
+        val name = it.javaClass.simpleName.ifBlank { it.javaClass.name.substringAfterLast('.') }
+        Holder(name, (nowMs - ownerSinceMs).coerceAtLeast(0L))
+    }
 }
