@@ -1,6 +1,5 @@
-package de.pulselibre.ble.scan
+package de.pulselibre.wearable.android.ble
 
-import de.pulselibre.BleSessionState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -8,44 +7,44 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class BleScanLifecycleTest {
+class PassiveBleScanLifecycleTest {
     @Test fun startIsSingleAndProducesCurrentTimeoutGeneration() {
-        val lifecycle = BleScanLifecycle()
+        val lifecycle = PassiveBleScanLifecycle()
         val generation = lifecycle.begin()
 
         assertNotNull(generation)
         assertNull(lifecycle.begin())
         assertTrue(lifecycle.isScanning)
-        assertEquals(BleSessionState.SCANNING, lifecycle.sessionState)
+        assertEquals(ScanState.SCANNING, lifecycle.state)
         assertTrue(lifecycle.shouldTimeout(requireNotNull(generation)))
     }
 
     @Test fun stopInvalidatesPendingTimeoutAndIsIdempotent() {
-        val lifecycle = BleScanLifecycle()
+        val lifecycle = PassiveBleScanLifecycle()
         val generation = requireNotNull(lifecycle.begin())
 
         assertTrue(lifecycle.end())
         assertFalse(lifecycle.end())
         assertFalse(lifecycle.shouldTimeout(generation))
         assertFalse(lifecycle.acceptsResults())
-        assertEquals(BleSessionState.IDLE, lifecycle.sessionState)
+        assertEquals(ScanState.IDLE, lifecycle.state)
     }
 
     @Test fun failedScanRejectsResultsAndCanBeRestarted() {
-        val lifecycle = BleScanLifecycle()
+        val lifecycle = PassiveBleScanLifecycle()
         val generation = requireNotNull(lifecycle.begin())
         lifecycle.fail()
 
         assertFalse(lifecycle.isScanning)
         assertFalse(lifecycle.acceptsResults())
         assertFalse(lifecycle.shouldTimeout(generation))
-        assertEquals(BleSessionState.ERROR, lifecycle.sessionState)
+        assertEquals(ScanState.ERROR, lifecycle.state)
         assertNotNull(lifecycle.begin())
-        assertEquals(BleSessionState.SCANNING, lifecycle.sessionState)
+        assertEquals(ScanState.SCANNING, lifecycle.state)
     }
 
     @Test fun closeInvalidatesPendingWorkAndCannotRestart() {
-        val lifecycle = BleScanLifecycle()
+        val lifecycle = PassiveBleScanLifecycle()
         val generation = requireNotNull(lifecycle.begin())
 
         assertTrue(lifecycle.close())
@@ -53,6 +52,6 @@ class BleScanLifecycleTest {
         assertFalse(lifecycle.shouldTimeout(generation))
         assertFalse(lifecycle.acceptsResults())
         assertNull(lifecycle.begin())
-        assertEquals(BleSessionState.IDLE, lifecycle.sessionState)
+        assertEquals(ScanState.IDLE, lifecycle.state)
     }
 }

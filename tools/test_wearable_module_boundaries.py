@@ -68,6 +68,17 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("BluetoothGattService", probe)
         self.assertIn("serviceUuids: List<String>", transport)
 
+    def test_passive_scan_lifecycle_is_owned_by_android_wearable_module(self):
+        controller = (REPO_ROOT / "wearable-android/src/main/java/de/pulselibre/wearable/android/ble/PassiveBleScanController.kt").read_text()
+        main_activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
+        self.assertIn("class PassiveBleScanController", controller)
+        self.assertIn("interface Observer", controller)
+        self.assertNotIn("de.pulselibre.BleCapture", controller)
+        self.assertNotIn("de.pulselibre.BleSessionState", controller)
+        self.assertIn("PassiveBleScanController(", main_activity)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/ble/scan/CirqaPassiveScanController.kt").exists())
+        self.assertFalse((REPO_ROOT / "app/src/test/java/de/pulselibre/ble/scan/BleScanLifecycleTest.kt").exists())
+
     def test_ml_handshake_probe_uses_cirqa_android_adapter_boundary(self):
         probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
         adapter = (REPO_ROOT / "wearable-cirqa-android/src/main/java/de/pulselibre/wearable/cirqa/android/ble/CirqaMlGattClient.kt").read_text()

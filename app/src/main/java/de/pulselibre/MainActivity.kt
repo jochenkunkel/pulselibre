@@ -18,7 +18,8 @@ import android.graphics.drawable.LayerDrawable
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
-import de.pulselibre.ble.scan.CirqaPassiveScanController
+import de.pulselibre.wearable.android.ble.PassiveBleScanController
+import de.pulselibre.wearable.android.ble.ScanState
 import de.pulselibre.wearable.core.WearableEvent
 import de.pulselibre.wearable.core.WearableEventListener
 import de.pulselibre.wearable.cirqa.CirqaWearableProfile
@@ -402,7 +403,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var adapter: BluetoothAdapter
-    private lateinit var passiveScanController: CirqaPassiveScanController
+    private lateinit var passiveScanController: PassiveBleScanController
     private val scanning: Boolean
         get() = ::passiveScanController.isInitialized && passiveScanController.isScanning
     private lateinit var status: TextView
@@ -461,10 +462,17 @@ class MainActivity : AppCompatActivity() {
         builtNarrow = resources.configuration.screenWidthDp < 340
         val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
         adapter = manager.adapter
-        passiveScanController = CirqaPassiveScanController(adapter, handler,
-            object : CirqaPassiveScanController.Listener {
-                override fun onSessionStateChanged(state: BleSessionState) {
-                    status.text = "Bluetooth: ${state.name}"
+        passiveScanController = PassiveBleScanController(
+            adapter = adapter,
+            handler = handler,
+            listener = object : PassiveBleScanController.Listener {
+                override fun onStateChanged(state: ScanState) {
+                    val bleState = when (state) {
+                        ScanState.IDLE -> BleSessionState.IDLE
+                        ScanState.SCANNING -> BleSessionState.SCANNING
+                        ScanState.ERROR -> BleSessionState.ERROR
+                    }
+                    status.text = "Bluetooth: ${bleState.name}"
                 }
 
                 override fun onResult(result: ScanResult) = showDevice(result)
@@ -477,7 +485,14 @@ class MainActivity : AppCompatActivity() {
                 override fun onScanFailed(errorCode: Int) {
                     status.text = getString(R.string.main_scan_failed, errorCode)
                 }
-            })
+            },
+            scanDurationMillis = BleSafetyPolicy.scanDurationMillis,
+            observer = object : PassiveBleScanController.Observer {
+                override fun onResultObserved() = BleCapture.record(BleCapture.Kind.SCAN_RESULT)
+                override fun onScanFailed(errorCode: Int) =
+                    BleCapture.record(BleCapture.Kind.ERROR, status = errorCode)
+            },
+        )
         val palette = AppPalette.of(this)
         val ink = palette.ink
         val muted = palette.muted
@@ -1703,14 +1718,14 @@ class MainActivity : AppCompatActivity() {
             refreshCirqaCard()
         }
         when (result) {
-            CirqaPassiveScanController.StartResult.STARTED -> status.text = getString(R.string.main_scan_running)
-            CirqaPassiveScanController.StartResult.ALREADY_SCANNING,
-            CirqaPassiveScanController.StartResult.CLOSED -> Unit
-            CirqaPassiveScanController.StartResult.SCANNER_UNAVAILABLE ->
+            PassiveBleScanController.StartResult.STARTED -> status.text = getString(R.string.main_scan_running)
+            PassiveBleScanController.StartResult.ALREADY_SCANNING,
+            PassiveBleScanController.StartResult.CLOSED -> Unit
+            PassiveBleScanController.StartResult.SCANNER_UNAVAILABLE ->
                 status.text = "BLE-Scanner nicht verfügbar"
-            CirqaPassiveScanController.StartResult.PERMISSION_DENIED ->
+            PassiveBleScanController.StartResult.PERMISSION_DENIED ->
                 status.text = "Bluetooth-Berechtigung fehlt"
-            CirqaPassiveScanController.StartResult.NOT_READY ->
+            PassiveBleScanController.StartResult.NOT_READY ->
                 status.text = "Bluetooth-Scanner momentan nicht bereit"
         }
     }
