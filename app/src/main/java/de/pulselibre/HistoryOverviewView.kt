@@ -62,6 +62,8 @@ class HistoryOverviewView(
     private var activeLoadOffset: Int? = null
     private var activeLoadSections: Set<String>? = null
     private var requestInFlight = false
+    /** False until the first snapshot was drawn: a silent refresh then still shows the overlay instead of a blank tab. */
+    private var hasRendered = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var attached = true
     private var loadingOverlayVisible = false
@@ -132,7 +134,7 @@ class HistoryOverviewView(
         activeLoadOffset = offset
         activeLoadSections = sections
         requestInFlight = true
-        if (!silent) showLoading()
+        if (!silent || !hasRendered) showLoading()
         currentLoad = worker.submit {
             val snapshot = try { load(range, offset, sections) } catch (_: Exception) { null }
             if (Thread.currentThread().isInterrupted) return@submit
@@ -362,6 +364,7 @@ class HistoryOverviewView(
     }
 
     private fun render(snapshot: HistorySnapshot) {
+        hasRendered = true
         hideLoadingOverlay()
         removeAllViews()
         addView(label(context.getString(R.string.nav_history), DesignTokens.TAB_TITLE_SP, palette.ink, true).apply {
