@@ -446,6 +446,18 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("class CirqaDeferredWriteQueue", queue)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/ble/transport/CirqaDeferredWriteQueue.kt").exists())
 
+    def test_device_metadata_model_and_gatt_decoder_are_owned_by_core_module(self):
+        core = REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre/wearable/core/metadata"
+        model = (core / "DeviceMetadata.kt").read_text()
+        decoder = (core / "DeviceMetadataGattDecoder.kt").read_text()
+        self.assertIn("data class LiveDeviceMetadata", model)
+        self.assertIn("object DeviceMetadataSources", model)
+        self.assertIn("object DeviceMetadataGattDecoder", decoder)
+        self.assertNotIn("import android", decoder)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/DeviceMetadataGattDecoder.kt").exists())
+        app_model = (REPO_ROOT / "app/src/main/java/de/pulselibre/DeviceMetadata.kt").read_text()
+        self.assertNotIn("data class LiveDeviceMetadata", app_model)
+
     def test_activity_channel_and_request_builders_are_owned_by_cirqa_module(self):
         probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
         module_root = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol"

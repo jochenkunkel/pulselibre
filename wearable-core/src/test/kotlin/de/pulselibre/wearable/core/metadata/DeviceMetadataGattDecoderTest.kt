@@ -1,4 +1,4 @@
-package de.pulselibre
+package de.pulselibre.wearable.core.metadata
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

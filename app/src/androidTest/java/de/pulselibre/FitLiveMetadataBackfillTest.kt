@@ -1,5 +1,9 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
+
+import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
+
 import android.database.sqlite.SQLiteDatabase
 import de.pulselibre.database.FitLiveMetadataBackfill
 import org.junit.Assert.assertEquals

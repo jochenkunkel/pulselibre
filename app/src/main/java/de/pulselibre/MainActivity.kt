@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.*

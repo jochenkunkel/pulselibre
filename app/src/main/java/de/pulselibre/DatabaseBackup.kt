@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase

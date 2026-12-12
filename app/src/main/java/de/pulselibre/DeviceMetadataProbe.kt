@@ -1,5 +1,13 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataGattDecoder
+
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
+
+import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
+
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
 import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
 

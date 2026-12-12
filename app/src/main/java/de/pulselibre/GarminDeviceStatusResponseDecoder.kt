@@ -1,5 +1,9 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
+
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusResponseDecoder as ProtocolGarminDeviceStatusResponseDecoder
 
 /** App adapter for pure notification decoding plus app-specific metadata extraction. */

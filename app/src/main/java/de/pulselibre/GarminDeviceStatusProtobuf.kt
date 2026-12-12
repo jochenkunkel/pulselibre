@@ -1,5 +1,11 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
+
+import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
+
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusProtobuf as ProtocolGarminDeviceStatusProtobuf
 
 /** App adapter for the pure device-status protobuf codec and app metadata mapping. */

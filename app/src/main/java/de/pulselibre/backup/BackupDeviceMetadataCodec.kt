@@ -1,7 +1,7 @@
 package de.pulselibre.backup
 
 import de.pulselibre.FitHistoricalObservations
-import de.pulselibre.LiveDeviceMetadata
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
 import de.pulselibre.RawDeviceMetadataRecord
 import org.json.JSONObject
 
@@ -33,7 +33,7 @@ internal class BackupDeviceMetadataCodec {
             observedAtMs = item.getLong("observed_at_ms")
         )
         require(value.fieldKey.length in 1..64 && value.valueText.length in 1..256 &&
-            (value.unit == null || value.unit.length in 1..16) &&
+            (value.unit?.length?.let { len -> len in 1..16 } ?: true) &&
             value.source.length in 1..32 && value.observedAtMs >= 0) {
             "Ungültiger Live-Gerätemetadatenwert im Backup"
         }
