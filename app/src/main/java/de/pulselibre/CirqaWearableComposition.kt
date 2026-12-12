@@ -2,12 +2,11 @@ package de.pulselibre
 
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import de.pulselibre.wearable.cirqa.android.CirqaWearableAdapter as CirqaAndroidWearableAdapter
 import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import de.pulselibre.wearable.cirqa.protocol.toGarminRealtimeReading
 import de.pulselibre.wearable.cirqa.protocol.toWearableObservation
-import de.pulselibre.wearable.core.WearableAdapter
 import de.pulselibre.wearable.core.WearableActivityState
-import de.pulselibre.wearable.core.WearableCapability
 import de.pulselibre.wearable.core.WearableCollectionMode
 import de.pulselibre.wearable.core.WearableEvent
 import de.pulselibre.wearable.core.WearableEventListener
@@ -20,40 +19,6 @@ import de.pulselibre.wearable.core.WearableMetadataValue
 import de.pulselibre.wearable.core.WearableProfile
 import de.pulselibre.wearable.core.WearableSession
 import de.pulselibre.wearable.core.WearableSyncReason
-import de.pulselibre.wearable.core.WearableTransport
-
-/** Android boundary and CIRQA realtime adapter. Protocol decoding lives in `wearable-cirqa`. */
-internal class CirqaWearableAdapter(private val context: Context) : WearableAdapter {
-    override val id: String = "cirqa-garmin-ml"
-
-    override fun supports(identity: WearableIdentity): Boolean = identity.id == CIRQA_DEVICE_ID
-
-    override fun profile(identity: WearableIdentity): WearableProfile {
-        require(supports(identity)) { "Unsupported wearable identity" }
-        return WearableProfile(
-            adapterId = id,
-            transports = setOf(WearableTransport.BLE_GATT),
-            capabilities = setOf(
-                WearableCapability.LIVE_METRICS,
-                WearableCapability.ACTIVITY_DETECTION,
-                WearableCapability.ACTIVITY_CONTROL,
-                WearableCapability.HISTORICAL_SYNC,
-                WearableCapability.DEVICE_METADATA,
-            ),
-        )
-    }
-
-    override fun openSession(identity: WearableIdentity): WearableSession {
-        require(supports(identity)) { "Unsupported wearable identity" }
-        check(context.getSystemService(BluetoothManager::class.java)?.adapter != null) { "Bluetooth is unavailable" }
-        return CirqaWearableSession(identity, profile(identity), context)
-    }
-
-    companion object {
-        /** The only supported identity until discovery has a verified CIRQA classifier. */
-        const val CIRQA_DEVICE_ID = "cirqa-primary"
-    }
-}
 
 /** Adapts the existing, tested GATT state machine to the vendor-neutral lifecycle contract. */
 internal class CirqaWearableSession(
@@ -181,7 +146,13 @@ internal class CirqaWearableSession(
 /** App composition root for supported wearable adapters. */
 internal object WearableAdapters {
     fun registry(context: Context): de.pulselibre.wearable.core.WearableAdapterRegistry =
-        de.pulselibre.wearable.core.WearableAdapterRegistry(listOf(CirqaWearableAdapter(context)))
+        de.pulselibre.wearable.core.WearableAdapterRegistry(
+            listOf(
+                CirqaAndroidWearableAdapter(context) { identity, profile ->
+                    CirqaWearableSession(identity, profile, context)
+                },
+            ),
+        )
 }
 
 /** Compatibility bridge while the service's established local log and watchdog remain in the app module. */

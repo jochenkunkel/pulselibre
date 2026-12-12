@@ -18,9 +18,11 @@ import android.graphics.drawable.LayerDrawable
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
-import de.pulselibre.ble.scan.CirqaPassiveScanController
+import de.pulselibre.wearable.android.ble.PassiveBleScanController
+import de.pulselibre.wearable.android.ble.ScanState
 import de.pulselibre.wearable.core.WearableEvent
 import de.pulselibre.wearable.core.WearableEventListener
+import de.pulselibre.wearable.cirqa.CirqaWearableProfile
 import de.pulselibre.wearable.core.WearableIdentity
 import de.pulselibre.wearable.core.WearableOperation
 import de.pulselibre.wearable.core.WearableOperationHandle
@@ -401,7 +403,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var adapter: BluetoothAdapter
-    private lateinit var passiveScanController: CirqaPassiveScanController
+    private lateinit var passiveScanController: PassiveBleScanController
     private val scanning: Boolean
         get() = ::passiveScanController.isInitialized && passiveScanController.isScanning
     private lateinit var status: TextView
@@ -460,9 +462,11 @@ class MainActivity : AppCompatActivity() {
         builtNarrow = resources.configuration.screenWidthDp < 340
         val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
         adapter = manager.adapter
-        passiveScanController = CirqaPassiveScanController(adapter, handler,
-            object : CirqaPassiveScanController.Listener {
-                override fun onSessionStateChanged(state: BleSessionState) {
+        passiveScanController = PassiveBleScanController(
+            adapter = adapter,
+            handler = handler,
+            listener = object : PassiveBleScanController.Listener {
+                override fun onStateChanged(state: ScanState) {
                     status.text = "Bluetooth: ${state.name}"
                 }
 
@@ -476,7 +480,14 @@ class MainActivity : AppCompatActivity() {
                 override fun onScanFailed(errorCode: Int) {
                     status.text = getString(R.string.main_scan_failed, errorCode)
                 }
-            })
+            },
+            scanDurationMillis = BleSafetyPolicy.scanDurationMillis,
+            observer = object : PassiveBleScanController.Observer {
+                override fun onResultObserved() = BleCapture.record(BleCapture.Kind.SCAN_RESULT)
+                override fun onScanFailed(errorCode: Int) =
+                    BleCapture.record(BleCapture.Kind.ERROR, status = errorCode)
+            },
+        )
         val palette = AppPalette.of(this)
         val ink = palette.ink
         val muted = palette.muted
@@ -1294,7 +1305,7 @@ class MainActivity : AppCompatActivity() {
             updateHeader(HistorySyncProgress(HistorySyncStage.FAILED))
             onResult("CIRQA historical sync: terminal=failed,reason=recording-busy")
         }) { paused ->
-        val identity = WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID)
+        val identity = WearableIdentity(CirqaWearableProfile.IDENTITY_ID)
         val wearableAdapter = WearableAdapters.registry(this).adapterFor(identity)
         if (wearableAdapter == null) {
             onResult("CIRQA historical sync: terminal=failed,reason=no-wearable-adapter")
@@ -1613,7 +1624,7 @@ class MainActivity : AppCompatActivity() {
         if (!DeviceMetadataStartPolicy.mayStart(CirqaBleSessionGate.isBusy(),
                 automaticHistoricalSyncActive || manualHistoricalSyncActive)) return
         deviceMetadataHandle?.cancel("A newer metadata refresh replaced this attempt")
-        val identity = WearableIdentity(CirqaWearableAdapter.CIRQA_DEVICE_ID)
+        val identity = WearableIdentity(CirqaWearableProfile.IDENTITY_ID)
         val session = WearableAdapters.registry(this).adapterFor(identity)?.openSession(identity) ?: return
         val events = WearableEventListener { event -> runOnUiThread {
             if (destroyed) return@runOnUiThread
@@ -1702,14 +1713,14 @@ class MainActivity : AppCompatActivity() {
             refreshCirqaCard()
         }
         when (result) {
-            CirqaPassiveScanController.StartResult.STARTED -> status.text = getString(R.string.main_scan_running)
-            CirqaPassiveScanController.StartResult.ALREADY_SCANNING,
-            CirqaPassiveScanController.StartResult.CLOSED -> Unit
-            CirqaPassiveScanController.StartResult.SCANNER_UNAVAILABLE ->
+            PassiveBleScanController.StartResult.STARTED -> status.text = getString(R.string.main_scan_running)
+            PassiveBleScanController.StartResult.ALREADY_SCANNING,
+            PassiveBleScanController.StartResult.CLOSED -> Unit
+            PassiveBleScanController.StartResult.SCANNER_UNAVAILABLE ->
                 status.text = "BLE-Scanner nicht verfügbar"
-            CirqaPassiveScanController.StartResult.PERMISSION_DENIED ->
+            PassiveBleScanController.StartResult.PERMISSION_DENIED ->
                 status.text = "Bluetooth-Berechtigung fehlt"
-            CirqaPassiveScanController.StartResult.NOT_READY ->
+            PassiveBleScanController.StartResult.NOT_READY ->
                 status.text = "Bluetooth-Scanner momentan nicht bereit"
         }
     }

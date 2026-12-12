@@ -1,11 +1,13 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.android.ble.PassiveBleScanController
+
 /**
  * Read-only BLE discovery policy until the wearable protocol is verified.
  * Never pair, bond, reset, write descriptors, or send proprietary commands.
  */
 object BleSafetyPolicy {
-    const val scanDurationMillis = 60_000L
+    const val scanDurationMillis = PassiveBleScanController.MAX_SCAN_DURATION_MILLIS
     const val maximumDiagnosticBytes = 64
 
     fun mayReadCharacteristic(properties: Int): Boolean =
