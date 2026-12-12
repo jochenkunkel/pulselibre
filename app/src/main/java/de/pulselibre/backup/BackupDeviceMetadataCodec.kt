@@ -33,7 +33,7 @@ internal class BackupDeviceMetadataCodec {
             observedAtMs = item.getLong("observed_at_ms")
         )
         require(value.fieldKey.length in 1..64 && value.valueText.length in 1..256 &&
-            (value.unit == null || value.unit.length in 1..16) &&
+            (value.unit?.length?.let { len -> len in 1..16 } ?: true) &&
             value.source.length in 1..32 && value.observedAtMs >= 0) {
             "Ungültiger Live-Gerätemetadatenwert im Backup"
         }

@@ -1684,7 +1684,7 @@ class CirqaDatabase(private val contextRef: Context) :
     ) {
         require(values.all {
             it.fieldKey.length in 1..64 && it.valueText.length in 1..256 &&
-                (it.unit == null || it.unit.length in 1..16) && it.source.length in 1..32 &&
+                (it.unit?.length?.let { len -> len in 1..16 } ?: true) && it.source.length in 1..32 &&
                 it.observedAtMs >= 0 && storedAtMs >= 0
         }) { "Ungültiger Live-Gerätemetadatenwert" }
         if (values.isEmpty()) return
@@ -2485,7 +2485,7 @@ class CirqaDatabase(private val contextRef: Context) :
             )
             liveDeviceMetadata.forEach { item ->
                 require(item.fieldKey.length in 1..64 && item.valueText.length in 1..256 &&
-                    (item.unit == null || item.unit.length in 1..16) &&
+                    (item.unit?.length?.let { len -> len in 1..16 } ?: true) &&
                     item.source.length in 1..32 && item.observedAtMs >= 0) {
                     "Ungültiger Live-Gerätemetadatenwert im Backup"
                 }
