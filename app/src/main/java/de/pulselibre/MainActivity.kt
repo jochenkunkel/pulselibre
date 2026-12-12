@@ -238,7 +238,10 @@ class MainActivity : AppCompatActivity() {
                     // #810/#859: update coarse rollups before the narrowly
                     // proven FIT resting-pulse retention pass.
                     DashboardWorkerWatch.maintenanceStage = "FIT-retention"
-                    try {
+                    // #875 (S10 11.12.2026, 10:24 and 20:39): SQLITE_BUSY in every run while a measurement refresh
+                    // held its write lock 9–15 s ("FIT-retention [refresh 9s]"). Run exclusive of that refresh; no write
+                    // transaction is open here, so taking the lock first keeps the order refresh uses.
+                    try { UnifiedMeasurements.exclusiveOfRefresh {
                         val retentionZone = java.time.ZoneId.systemDefault()
                         val retentionNow = System.currentTimeMillis()
                         val aggregationSettings = AggregationPreferences.read(applicationContext)
@@ -261,7 +264,7 @@ class MainActivity : AppCompatActivity() {
                         ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext))
                         if (thinned > 0 || retentionReport.deleted > 0 || sleepRowsRemoved > 0) getSharedPreferences("storage_maintenance", MODE_PRIVATE).edit().putBoolean("vacuum_pending", true).apply()
-                    } catch (e: Exception) {
+                    } } catch (e: Exception) {
                         // #875: SQLITE_BUSY here on every S10 run; name a concurrent measurement refresh if one holds the lock
                         AggregationMaintenanceDiagnostics.recordFailure(applicationContext,
                             AggregationMaintenanceDiagnostics.withConcurrentRefresh("FIT-retention", UnifiedMeasurements.runningRefreshMs()), e)
