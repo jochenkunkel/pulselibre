@@ -1,5 +1,9 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
+
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface

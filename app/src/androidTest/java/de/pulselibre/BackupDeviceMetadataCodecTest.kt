@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.pulselibre.backup.BackupDeviceMetadataCodec
 import org.junit.Assert.assertEquals

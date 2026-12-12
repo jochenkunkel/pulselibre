@@ -1,5 +1,11 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
+
+import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
+
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 import de.pulselibre.database.FitLiveMetadataBackfill
 import android.content.ContentValues
 import android.content.Context

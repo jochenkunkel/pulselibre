@@ -1,5 +1,9 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
+
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

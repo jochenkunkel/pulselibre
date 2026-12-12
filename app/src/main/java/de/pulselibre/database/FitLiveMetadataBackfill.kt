@@ -1,8 +1,8 @@
 package de.pulselibre.database
 
 import android.database.sqlite.SQLiteDatabase
-import de.pulselibre.DeviceMetadataFields
-import de.pulselibre.DeviceMetadataSources
+import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
 
 /** Idempotently fills the latest-value projection from already stored FIT device metadata. */
 internal object FitLiveMetadataBackfill {

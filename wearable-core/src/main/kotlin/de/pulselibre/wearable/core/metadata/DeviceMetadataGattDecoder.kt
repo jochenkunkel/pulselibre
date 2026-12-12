@@ -1,11 +1,11 @@
-package de.pulselibre
+package de.pulselibre.wearable.core.metadata
 
 /**
  * Pure decoder for read-only GATT metadata characteristics (#142/#159).
  * Known Bluetooth SIG UUIDs get stable field keys; every other readable characteristic is
  * still stored with its UUID as the key and a hex value — nothing offered by the band is dropped.
  */
-internal object DeviceMetadataGattDecoder {
+object DeviceMetadataGattDecoder {
     /** A bounded view of one read characteristic result, or null when it carried no usable value. */
     fun decode(uuid: String, value: ByteArray, nowMs: Long): LiveDeviceMetadata? {
         if (value.isEmpty()) return null
@@ -53,7 +53,7 @@ internal object DeviceMetadataGattDecoder {
             DeviceMetadataSources.GATT_CURRENT_TIME, nowMs)
     }
 
-    private fun hex(value: ByteArray): String = value.take(128).lowerHex()
+    private fun hex(value: ByteArray): String = value.take(128).joinToString("") { "%02x".format(it.toInt() and 0xff) }
     private fun u8(b: Byte): Int = b.toInt() and 0xff
     private fun u16(b: ByteArray, i: Int): Int = u8(b[i]) or (u8(b[i + 1]) shl 8)
 }

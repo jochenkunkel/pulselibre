@@ -1,7 +1,7 @@
 package de.pulselibre.backup
 
 import de.pulselibre.FitHistoricalObservations
-import de.pulselibre.LiveDeviceMetadata
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
 import de.pulselibre.RawDeviceMetadataRecord
 import org.json.JSONObject
 

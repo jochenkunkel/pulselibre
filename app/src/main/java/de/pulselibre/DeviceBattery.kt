@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
+
 import android.content.Context
 
 /**

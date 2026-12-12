@@ -1,5 +1,9 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
+
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 /**
  * What the four fixed rows of the band information card show, and which stored values they already cover (so the list
  * below does not repeat them). Pure and JVM-testable; nothing is invented: a row has a value only when a real
