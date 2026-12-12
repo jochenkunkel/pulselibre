@@ -40,6 +40,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         adapter = (REPO_ROOT / "wearable-cirqa-android/build.gradle.kts").read_text()
         app = (REPO_ROOT / "app/build.gradle.kts").read_text()
         self.assertIn('api(project(":wearable-android"))', adapter)
+        self.assertIn('api(project(":wearable-core"))', adapter)
         self.assertIn('project(":wearable-cirqa")', adapter)
         self.assertNotIn('project(":app")', adapter)
         self.assertIn('project(":wearable-cirqa-android")', app)
