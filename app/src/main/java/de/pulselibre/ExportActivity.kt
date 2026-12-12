@@ -113,7 +113,9 @@ class ExportActivity : AppCompatActivity() {
                         else -> BackupFailure.reason(e)
                     }
                     // Expose technical identifiers for P0 diagnosis, never stored preference values.
-                    val diagnostic = (e as? AppSettingsBackup.ExportException)?.diagnostic().orEmpty()
+                    val diagnostic = (e as? AppSettingsBackup.ExportException)?.diagnostic()
+                        ?: if (e is android.database.sqlite.SQLiteDatabaseLockedException ||
+                            e is android.database.sqlite.SQLiteTableLockedException) BackupBusyDiagnostics.now() else ""
                     val detailedReason = if (diagnostic.isEmpty()) reason else "$reason ($diagnostic)"
                     runOnUiThread {
                         hideProgress()
@@ -687,6 +689,10 @@ class ExportActivity : AppCompatActivity() {
                 else -> R.string.ex_daily_error_unknown
             }
             lines += getString(resource)
+            state.lastErrorDetail?.let { detail ->
+                val at = state.lastErrorAtMs?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) }
+                lines += if (at == null) "[$detail]" else "[$at · $detail]"
+            }
         }
         state.lastSuccessMs?.let {
             lines += getString(R.string.ex_daily_status_success,

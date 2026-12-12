@@ -18,13 +18,17 @@ object DailyBackupPreferences {
     const val KEY_LAST_SUCCESS_MS = "last_success_ms"
     const val KEY_LAST_ERROR = "last_error_code"
     const val KEY_NEXT_RUN_MS = "next_run_ms"
+    const val KEY_LAST_ERROR_DETAIL = "last_error_detail"
+    const val KEY_LAST_ERROR_AT_MS = "last_error_at_ms"
 
     data class State(
         val settings: DailyBackupPolicy.Settings,
         val treeUri: Uri?,
         val lastSuccessMs: Long?,
         val lastErrorCode: String?,
-        val nextRunMs: Long?
+        val nextRunMs: Long?,
+        val lastErrorDetail: String? = null,
+        val lastErrorAtMs: Long? = null,
     )
 
     private fun prefs(context: Context) = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
@@ -45,7 +49,9 @@ object DailyBackupPreferences {
         return State(settings, treeUri,
             p.getLong(KEY_LAST_SUCCESS_MS, -1L).takeIf { it >= 0L },
             p.getString(KEY_LAST_ERROR, null),
-            p.getLong(KEY_NEXT_RUN_MS, -1L).takeIf { it >= 0L })
+            p.getLong(KEY_NEXT_RUN_MS, -1L).takeIf { it >= 0L },
+            p.getString(KEY_LAST_ERROR_DETAIL, null),
+            p.getLong(KEY_LAST_ERROR_AT_MS, -1L).takeIf { it >= 0L })
     }
 
     fun saveSettings(context: Context, settings: DailyBackupPolicy.Settings) {
@@ -81,6 +87,7 @@ object DailyBackupPreferences {
 
     internal fun recordSuccess(context: Context, atMs: Long, nextRunMs: Long?) {
         prefs(context).edit().putLong(KEY_LAST_SUCCESS_MS, atMs).remove(KEY_LAST_ERROR)
+            .remove(KEY_LAST_ERROR_DETAIL).remove(KEY_LAST_ERROR_AT_MS)
             .putLong(KEY_NEXT_RUN_MS, nextRunMs ?: -1L).apply()
     }
 
@@ -88,9 +95,11 @@ object DailyBackupPreferences {
         prefs(context).edit().putLong(KEY_NEXT_RUN_MS, atMs).apply()
     }
 
-    internal fun recordError(context: Context, code: String, nextRunMs: Long? = null) {
+    internal fun recordError(context: Context, code: String, nextRunMs: Long? = null, detail: String? = null) {
         require(code in setOf("permission", "folder", "storage", "validation", "busy", "unknown"))
         prefs(context).edit().putString(KEY_LAST_ERROR, code)
+            .putString(KEY_LAST_ERROR_DETAIL, detail?.take(200))
+            .putLong(KEY_LAST_ERROR_AT_MS, System.currentTimeMillis())
             .putLong(KEY_NEXT_RUN_MS, nextRunMs ?: -1L).apply()
     }
 
