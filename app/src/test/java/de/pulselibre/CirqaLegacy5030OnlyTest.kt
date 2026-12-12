@@ -1,5 +1,9 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030OnlySession
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030Response
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030RequestCandidate
+
 import org.junit.Assert.*
 import org.junit.Test
 

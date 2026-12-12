@@ -1,0 +1,42 @@
+package de.pulselibre.wearable.cirqa.protocol
+
+/**
+ * Builds the GFDI acknowledgement bytes returned by the CIRQA live-channel decoder.
+ * The caller owns transport scheduling and writing.
+ *
+ * Incoming 5043/5044 chunks use a GFDI 5000 ACK (ACK=0) with this body:
+ *   requestId u16LE | receivedOffset u32LE | successFlag u8 | c4z status u8
+ * Status 0 and successFlag 0 indicate success. The responseTo field is 5043.
+ */
+object CirqaLegacy5043AckCandidate {
+    const val MESSAGE_TYPE = 5000
+    const val RESPONSE_TO = 5043
+
+    fun gfdiFrame(
+        requestId: Int, receivedOffset: Long, ok: Boolean = true, status: Int = 0,
+        responseTo: Int = RESPONSE_TO
+    ): ByteArray {
+        require(responseTo in 0..0xffff)
+        require(requestId in 0..0xffff)
+        require(receivedOffset in 0L..0xffffffffL)
+        require(status in 0..255)
+        val body = byteArrayOf(
+            responseTo.toByte(), (responseTo ushr 8).toByte(),
+            0, // GFDI status = ly00.ACK
+            requestId.toByte(), (requestId ushr 8).toByte(),
+            receivedOffset.toByte(), (receivedOffset ushr 8).toByte(),
+            (receivedOffset ushr 16).toByte(), (receivedOffset ushr 24).toByte(),
+            if (ok) 0 else 1, status.toByte()
+        )
+        return GarminGfdiFrameEncoder.encode(MESSAGE_TYPE, body)
+    }
+
+    fun mlGattValueCandidate(
+        dynamicHandle: Int, requestId: Int, receivedOffset: Long, responseTo: Int = RESPONSE_TO
+    ): ByteArray {
+        require(dynamicHandle in 1..127)
+        return byteArrayOf(dynamicHandle.toByte()) + GarminMlCobsCodec.encodeDelimited(
+            gfdiFrame(requestId, receivedOffset, responseTo = responseTo)
+        )
+    }
+}

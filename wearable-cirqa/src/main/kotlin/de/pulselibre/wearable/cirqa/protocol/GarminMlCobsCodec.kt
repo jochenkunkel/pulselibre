@@ -2,6 +2,19 @@ package de.pulselibre.wearable.cirqa.protocol
 
 /** COBS framing dialect used on Garmin ML values, including leading and trailing zero delimiters. */
 object GarminMlCobsCodec {
+    /** Decode one delimiter-stripped COBS frame, rejecting malformed code runs. */
+    fun decodeFrame(encoded: ByteArray): ByteArray? {
+        val out = ArrayList<Byte>()
+        var i = 0
+        while (i < encoded.size) {
+            val n = encoded[i++].toInt() and 0xff
+            if (n == 0 || i + n - 1 > encoded.size) return null
+            repeat(n - 1) { out += encoded[i++] }
+            if (n != 255 && i < encoded.size) out += 0
+        }
+        return out.toByteArray()
+    }
+
     fun encodeDelimited(data: ByteArray): ByteArray {
         val out = ArrayList<Byte>()
         out.add(0)

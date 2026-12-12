@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
+
 /**
  * Offline-only candidate for a minimal GFDI 5024 status ACK.
  *
@@ -10,15 +12,8 @@ package de.pulselibre
  */
 object GarminDeviceInformationAckCandidate {
     fun frame(): ByteArray {
-        val type = 5000
         val body = byteArrayOf(5024.toByte(), (5024 ushr 8).toByte(), 0)
-        val length = 6 + body.size
-        val prefix = byteArrayOf(
-            length.toByte(), (length ushr 8).toByte(),
-            type.toByte(), (type ushr 8).toByte()
-        ) + body
-        val crc = GarminFrameValidator.crc16Arc(prefix)
-        return prefix + byteArrayOf(crc.toByte(), (crc ushr 8).toByte())
+        return GarminGfdiFrameEncoder.encode(5000, body)
     }
 
     /**
@@ -28,15 +23,8 @@ object GarminDeviceInformationAckCandidate {
      */
     fun extendedFrame(extension: ByteArray): ByteArray {
         require(extension.isNotEmpty() && extension.size <= 512)
-        val type = 5000
         val body = byteArrayOf(5024.toByte(), (5024 ushr 8).toByte(), 0) + extension
-        val length = body.size + 6
-        val prefix = byteArrayOf(
-            length.toByte(), (length ushr 8).toByte(),
-            type.toByte(), (type ushr 8).toByte()
-        ) + body
-        val crc = GarminFrameValidator.crc16Arc(prefix)
-        return prefix + byteArrayOf(crc.toByte(), (crc ushr 8).toByte())
+        return GarminGfdiFrameEncoder.encode(5000, body)
     }
 
     fun validCandidate(): Boolean {

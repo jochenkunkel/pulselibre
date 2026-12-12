@@ -1,5 +1,15 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.CirqaDirectoryReadV2Session
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002Codec
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
+import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameValidator
+import de.pulselibre.wearable.cirqa.protocol.GarminGfdiMessageHeader
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
+import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5043AckCandidate
+
 /**
  * Offline-only directory session for a continuous Classic-RFCOMM GFDI stream.
  *
@@ -39,8 +49,8 @@ class CirqaRfcommDirectorySession {
     fun acceptStream(bytes: ByteArray): List<ByteArray> {
         val acks = ArrayList<ByteArray>()
         for (frame in framer.accept(bytes)) {
-            if (GarminFrameValidator.inspectVerified(frame) == null) continue
-            val h = GarminGfdiHeader.inspect(frame) ?: continue
+            if (GarminGfdiFrameValidator.inspectVerified(frame) == null) continue
+            val h = GarminGfdiMessageHeader.inspect(frame) ?: continue
             when (h.type) {
                 5000 -> {
                     controlFrames++
@@ -58,7 +68,7 @@ class CirqaRfcommDirectorySession {
                 }
                 5004 -> {
                     val d = directory ?: continue
-                    val result = d.onNotification(GarminFileListRequest.cobs(frame))
+                    val result = d.onNotification(GarminMlCobsCodec.encodeDelimited(frame))
                     if (result == CirqaDirectoryReadV2Session.Result.ACCEPTED ||
                         result == CirqaDirectoryReadV2Session.Result.DUPLICATE ||
                         result == CirqaDirectoryReadV2Session.Result.COMPLETE) {
