@@ -1330,6 +1330,7 @@
     <string name="act_title">Activities</string>
     <string name="act_intro">Band activities and phone tracks, newest first. Tap one to open it.</string>
     <string name="act_empty">No activities yet. They appear after a history download or a recorded track.</string>
+    <string name="act_loading">Loading activities …</string>
     <string name="act_load_failed">Activities could not be loaded. Your data is not deleted.\n%1$s</string>
     <string name="act_load_retry">Try again</string>
     <string name="act_type_unknown">Unknown</string>

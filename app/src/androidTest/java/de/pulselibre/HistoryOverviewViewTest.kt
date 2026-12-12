@@ -150,6 +150,20 @@ class HistoryOverviewViewTest {
         assertTrue("loading must not run on the main thread", loadThreads.none { it })
     }
 
+    @Test fun silentRefreshShowsLoadingUntilTheFirstSnapshotWasDrawn() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val first = HistoryOverviewView(context) { range -> HistorySnapshot(range, range.startAt(now), now, emptyList(), emptyList()) }
+            first.refresh(silent = true)
+            assertNotNull("opening the tab must not show a blank screen", descendants(first).singleOrNull { it.tag == "history_loading" })
+            val drawn = HistoryOverviewView(context) { range -> HistorySnapshot(range, range.startAt(now), now, emptyList(), emptyList()) }
+            drawn.refreshSynchronously()
+            drawn.refresh(silent = true)
+            assertTrue("a drawn history reloads silently", descendants(drawn).none { it.tag == "history_loading" })
+        }
+    }
+
     @Test fun quickHistoryQueryKeepsTheCenteredLoadingStateVisibleForAtLeastThreeSeconds() {
         val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
         val now = Instant.parse("2026-11-18T12:00:00Z")

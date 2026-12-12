@@ -1338,6 +1338,7 @@
     <string name="act_title">Activités</string>
     <string name="act_intro">Activités du bracelet et traces du téléphone, les plus récentes d’abord. Touchez pour ouvrir.</string>
     <string name="act_empty">Aucune activité pour l’instant. Elles apparaissent après un téléchargement de l’historique ou une trace enregistrée.</string>
+    <string name="act_loading">Chargement des activités …</string>
     <string name="act_load_failed">Impossible de charger les activités. Tes données ne sont pas supprimées.\n%1$s</string>
     <string name="act_load_retry">Réessayer</string>
     <string name="act_type_unknown">Inconnu</string>

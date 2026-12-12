@@ -58,6 +58,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     /** Reads in the background; the tab never blocks on the database. */
     fun refresh() {
         val gen = ++generation
+        if (list.childCount == 0) showLoadingRow()
         Thread {
             // Like the history reader: wait out a busy database (restore rebuild, maintenance, another deletion).
             val loaded = try { Result.success(de.pulselibre.CirqaSqliteBusyRetry.runPatiently { load() }) }
@@ -104,6 +105,20 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
      * A failed read is never shown as "no activities": that looked like every activity had been deleted (S10, 05.12.).
      * The error names its type and the app frame it came from (no measurement values), with a retry.
      */
+    /** First load on a large database takes seconds (S25, 12.12.); show progress instead of an empty list. */
+    private fun showLoadingRow() {
+        list.addView(LinearLayout(context).apply {
+            orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; tag = "activities_loading"
+            setPadding(0, dp(12), 0, dp(12))
+            addView(android.widget.ProgressBar(context), LayoutParams(dp(24), dp(24)))
+            addView(TextView(context).apply {
+                text = context.getString(R.string.act_loading); textSize = 14f; setTextColor(palette.muted)
+                setPadding(dp(12), 0, 0, 0)
+                accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+            })
+        })
+    }
+
     private fun renderLoadError(e: Throwable) {
         releaseMaps()
         list.removeAllViews()
