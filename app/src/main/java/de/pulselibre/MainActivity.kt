@@ -384,6 +384,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (deferredRecordingRestart) {
             deferredRecordingRestart = false
+            RecordingPausedNotice.cancel(this)
             syncLog("restart recording resumed: app in foreground")
             restartRecordingAfterSync()
         }
@@ -1559,6 +1560,7 @@ class MainActivity : AppCompatActivity() {
             if (HistorySyncRetryPolicy.deferRestart(activityInForeground)) {
                 // Android forbids starting a foreground service from the background; the next app open restarts it.
                 deferredRecordingRestart = true
+                RecordingPausedNotice.show(this)
                 syncLog("restart recording deferred: app in background")
             } else {
                 android.widget.Toast.makeText(this, getString(R.string.main_rec_autostart_failed), android.widget.Toast.LENGTH_LONG).show()
