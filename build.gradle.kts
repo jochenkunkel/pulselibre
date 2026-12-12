@@ -4,7 +4,7 @@
 buildscript {
     repositories { google(); mavenCentral() }
     dependencies {
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
         // Keep Android Gradle Plugin transitives inside the patched build-tool constraints below.
         classpath("com.android.tools.build:gradle:9.5.3")
         // SCA (#155): Dependabot alerts #1-#8 concern libraries pulled in by the Android Gradle Plugin's *build* classpath
