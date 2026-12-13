@@ -39,15 +39,9 @@ class DailyBackupWorker(context: Context, params: WorkerParameters) : Worker(con
                         "attempt ${runAttemptCount + 1}: " + BackupBusyDiagnostics.now())
                     return@synchronized retryOrFinish(context, manual, "busy")
                 }
-                // #1149: wait for a running band session instead of giving up, then hold it
-                val sessionHeld = BackupSessionWait.acquire(
-                    tryAcquire = { !RestoreQuiescenceGate.isExclusive() && CirqaBleSessionGate.acquire(sessionToken) },
-                    stopped = { isStopped })
-                if (!sessionHeld) {
-                    DailyBackupPreferences.recordError(context, "busy", state.nextRunMs,
-                        "attempt ${runAttemptCount + 1}: " + BackupBusyDiagnostics.now())
-                    return@synchronized retryOrFinish(context, manual, "busy")
-                }
+                // #1151: no BLE session check. The backup only reads, like the manual export
+                // (ExportActivity), which never needed the gate; the full live recording holds the
+                // session all night, so requiring it blocked every nightly run. Restore stays exclusive above.
                 // If a prior process died during output, its pending document was never accepted as managed.
                 if (!DailyBackupFiles.deletePending(context)) throw IOException("unfinished document could not be removed")
                 val managedBefore = if (DailyBackupPreferences.managedTreeUri(context) == tree.toString())
@@ -96,15 +90,9 @@ class DailyBackupWorker(context: Context, params: WorkerParameters) : Worker(con
                 DailyBackupPreferences.recordError(context, code,
                     DailyBackupPreferences.read(context).nextRunMs, detail)
                 retryOrFinish(context, manual, code)
-            } finally {
-                CirqaBleSessionGate.release(sessionToken)
             }
         }
     }
-
-    /** Names the holder in BackupBusyDiagnostics of other waiters as "DailyBackupSession". */
-    private class DailyBackupSession
-    private val sessionToken = DailyBackupSession()
 
     private fun retryOrFinish(context: Context, manual: Boolean, code: String): Result {
         if (runAttemptCount < MAX_RETRIES && !isStopped) return Result.retry()
