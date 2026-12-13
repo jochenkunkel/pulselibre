@@ -16,6 +16,9 @@ import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusProtobuf as Proto
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusResponseDecoder as ProtocolGarminDeviceStatusResponseDecoder
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusMetadataDecoder
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusRequestEncoder
+import de.pulselibre.wearable.cirqa.protocol.CirqaDeviceStatusChannelCapabilities
+import de.pulselibre.wearable.cirqa.protocol.CirqaDeviceStatusFallbackDecision
+import de.pulselibre.wearable.cirqa.protocol.CirqaDeviceStatusFallbackPolicy
 import de.pulselibre.wearable.core.metadata.DeviceMetadataGattDecoder
 import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
 import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
@@ -217,7 +220,15 @@ class CirqaDeviceMetadataGattSession(
                 CirqaMlGattChannel(serviceUuid, receiveCharacteristic, transmitCharacteristic)
             } else null
         }
-        val selectedChannel = when (val decision = CirqaDeviceStatusFallbackPolicy.decide(gattBatterySeen, channel)) {
+        val capabilities = channel?.let {
+            CirqaDeviceStatusChannelCapabilities(
+                hasClientConfigurationDescriptor = it.rx.hasClientConfigurationDescriptor,
+                supportsNotifications = it.rx.properties and GattProperties.NOTIFY != 0,
+                supportsWrites = it.tx.properties and
+                    (GattProperties.WRITE or GattProperties.WRITE_WITHOUT_RESPONSE) != 0,
+            )
+        }
+        val selectedChannel = when (CirqaDeviceStatusFallbackPolicy.decide(gattBatterySeen, capabilities)) {
             CirqaDeviceStatusFallbackDecision.GattBatteryAvailable -> {
                 finish("GATT-Batterie ${collected[DeviceMetadataFields.BATTERY_LEVEL]?.valueText} % übernommen.")
                 return
@@ -226,7 +237,10 @@ class CirqaDeviceMetadataGattSession(
                 finish("Kein geeigneter Garmin-ML-Kanal für den Gerätestatus.")
                 return
             }
-            is CirqaDeviceStatusFallbackDecision.UseChannel -> decision.channel
+            CirqaDeviceStatusFallbackDecision.UseGarminStatusChannel -> channel ?: run {
+                finish("Kein geeigneter Garmin-ML-Kanal für den Gerätestatus.")
+                return
+            }
         }
         val r = selectedChannel.rx
         val serviceUuid = selectedChannel.serviceUuid
