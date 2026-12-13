@@ -275,6 +275,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             }
             x["activity_rmssd_hrv"]?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_hrv, it.toInt())) }
             x["activity_avg_step_length"]?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_step, it / 1000.0)) }
+            // #875 K8: altitude as the band wrote it; shown only when min and max are both present
+            val lo = x["activity_min_altitude"]; val hi = x["activity_max_altitude"]
+            if (lo != null && hi != null) line(context.getString(R.string.act_band_altitude, Math.round(lo).toInt(), Math.round(hi).toInt()))
             if (b.laps.size > 1) {
                 line(context.getString(R.string.act_band_laps_header, b.laps.size))
                 b.laps.forEachIndexed { i, lap -> line(BandLapText.row(i + 1, lap)) }
@@ -708,7 +711,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
         private val SESSION_EXTRAS = setOf("activity_total_ascent", "activity_total_descent", "activity_avg_cadence",
             "activity_max_cadence", "activity_max_speed", "activity_avg_spo2", "activity_avg_stress",
-            "activity_avg_respiration_rate", "activity_max_respiration_rate", "activity_rmssd_hrv", "activity_avg_step_length")
+            "activity_avg_respiration_rate", "activity_max_respiration_rate", "activity_rmssd_hrv", "activity_avg_step_length",
+            "activity_avg_altitude", "activity_min_altitude", "activity_max_altitude")
     }
 }
 

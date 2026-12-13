@@ -1052,6 +1052,27 @@ class FitHistoricalObservationsTest {
     }
 
     // #875 K7: session 18 extras and lap 19 after Garmin FIT SDK profile 21.223.0. Synthetic values only.
+    // #875 K8: altitude uses profile scale 5 and offset 500 (may be below sea level), lap max speed, metabolic
+    // calories and cycles; Garmin FIT SDK profile 21.223.0. Synthetic values only.
+    @Test fun altitudeUsesProfileOffsetAndLapExtrasAreDecoded() {
+        val ts = 0x10000000 + 960_000
+        val session = byteArrayOf(0x40, 0, 0, 18, 0, 4, 253.toByte(), 4, 0x86.toByte(), 126, 4, 0x86.toByte(),
+                127, 4, 0x86.toByte(), 128.toByte(), 4, 0x86.toByte()) +
+            byteArrayOf(0) + u32(ts) + u32(4_000) + u32(2_450) + u32(8_500)
+        val lap = byteArrayOf(0x41, 0, 0, 19, 0, 5, 253.toByte(), 4, 0x86.toByte(), 111, 4, 0x86.toByte(),
+                155.toByte(), 2, 0x84.toByte(), 10, 4, 0x86.toByte(), 114, 4, 0x86.toByte()) +
+            byteArrayOf(1) + u32(ts + 300) + u32(4_250) + u16(87) + u32(1_234) + u32(-1)
+        val r = FitHistoricalObservations.decode(fit(session + lap))!!
+        fun v(m: FitHistoricalObservations.Metric) = r.observations.filter { it.metric == m }.map { it.value }
+        assertEquals(listOf(300.0), v(FitHistoricalObservations.Metric.ACTIVITY_AVG_ALTITUDE))
+        assertEquals(listOf(-10.0), v(FitHistoricalObservations.Metric.ACTIVITY_MIN_ALTITUDE))
+        assertEquals(listOf(1_200.0), v(FitHistoricalObservations.Metric.ACTIVITY_MAX_ALTITUDE))
+        assertEquals(listOf(4.25), v(FitHistoricalObservations.Metric.LAP_MAX_SPEED))
+        assertEquals(listOf(87.0), v(FitHistoricalObservations.Metric.LAP_METABOLIC_CALORIES))
+        assertEquals(listOf(1_234.0), v(FitHistoricalObservations.Metric.LAP_TOTAL_CYCLES))
+        assertEquals(emptyList<Double>(), v(FitHistoricalObservations.Metric.LAP_MAX_ALTITUDE)) // invalid value
+    }
+
     @Test fun sessionExtrasAndLapFieldsUseProfileScale() {
         val ts = 0x10000000 + 950_000
         val session = byteArrayOf(0x40, 0, 0, 18, 0, 5, 253.toByte(), 4, 0x86.toByte(), 22, 2, 0x84.toByte(),
