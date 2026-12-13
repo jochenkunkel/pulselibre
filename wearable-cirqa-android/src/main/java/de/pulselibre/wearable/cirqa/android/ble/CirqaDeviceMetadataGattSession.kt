@@ -40,7 +40,7 @@ interface CirqaMetadataSessionOwnership {
     fun release(candidate: Any)
 }
 
-fun interface CirqaMetadataDiagnostics {
+interface CirqaMetadataDiagnostics {
     fun record(kind: CirqaMetadataDiagnosticKind, size: Int = 0, status: Int? = null, channel: Int? = null)
 }
 

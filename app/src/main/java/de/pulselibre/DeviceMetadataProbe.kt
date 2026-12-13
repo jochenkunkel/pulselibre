@@ -38,17 +38,19 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
                 override fun acquire(candidate: Any): Boolean = CirqaBleSessionGate.acquire(candidate)
                 override fun release(candidate: Any) = CirqaBleSessionGate.release(candidate)
             },
-            diagnostics = CirqaMetadataDiagnostics { kind, size, status, channel ->
-                val captureKind = when (kind) {
-                    CirqaMetadataDiagnosticKind.CONNECT -> BleCapture.Kind.CONNECT
-                    CirqaMetadataDiagnosticKind.DISCONNECT -> BleCapture.Kind.DISCONNECT
-                    CirqaMetadataDiagnosticKind.SERVICE_DISCOVERY -> BleCapture.Kind.SERVICE_DISCOVERY
-                    CirqaMetadataDiagnosticKind.GATT_READ -> BleCapture.Kind.GATT_READ
-                    CirqaMetadataDiagnosticKind.NOTIFICATION -> BleCapture.Kind.NOTIFICATION
-                    CirqaMetadataDiagnosticKind.WRITE -> BleCapture.Kind.WRITE
-                    CirqaMetadataDiagnosticKind.ERROR -> BleCapture.Kind.ERROR
+            diagnostics = object : CirqaMetadataDiagnostics {
+                override fun record(kind: CirqaMetadataDiagnosticKind, size: Int, status: Int?, channel: Int?) {
+                    val captureKind = when (kind) {
+                        CirqaMetadataDiagnosticKind.CONNECT -> BleCapture.Kind.CONNECT
+                        CirqaMetadataDiagnosticKind.DISCONNECT -> BleCapture.Kind.DISCONNECT
+                        CirqaMetadataDiagnosticKind.SERVICE_DISCOVERY -> BleCapture.Kind.SERVICE_DISCOVERY
+                        CirqaMetadataDiagnosticKind.GATT_READ -> BleCapture.Kind.GATT_READ
+                        CirqaMetadataDiagnosticKind.NOTIFICATION -> BleCapture.Kind.NOTIFICATION
+                        CirqaMetadataDiagnosticKind.WRITE -> BleCapture.Kind.WRITE
+                        CirqaMetadataDiagnosticKind.ERROR -> BleCapture.Kind.ERROR
+                    }
+                    BleCapture.record(captureKind, size = size, status = status, channel = channel)
                 }
-                BleCapture.record(captureKind, size = size, status = status, channel = channel)
             },
         )
         session = current
