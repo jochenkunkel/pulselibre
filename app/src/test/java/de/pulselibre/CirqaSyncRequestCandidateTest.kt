@@ -3,6 +3,7 @@ package de.pulselibre
 import de.pulselibre.wearable.cirqa.protocol.CirqaSyncRequest
 import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
