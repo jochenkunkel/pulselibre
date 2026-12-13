@@ -21,6 +21,10 @@ import de.pulselibre.wearable.android.ble.AndroidGattTransport
 import de.pulselibre.wearable.android.ble.GattCharacteristicInfo
 import de.pulselibre.wearable.android.ble.GattConnection
 import de.pulselibre.wearable.android.ble.GattProperties
+import de.pulselibre.wearable.android.ble.StandardGattMetadataReadPlanner
+import de.pulselibre.wearable.cirqa.android.ble.CirqaDeviceStatusFallbackDecision
+import de.pulselibre.wearable.cirqa.android.ble.CirqaDeviceStatusFallbackPolicy
+import de.pulselibre.wearable.cirqa.android.ble.CirqaMlGattChannel
 import java.util.ArrayDeque
 import java.util.UUID
 
@@ -129,10 +133,10 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
                 tx = mlChars.firstOrNull { it.characteristicUuid.equals(pair.tx, true) }
             }
             // Read every readable characteristic, known ones first; bound the count.
-            val all = characteristics.filter { it.properties and GattProperties.READ != 0 }
+            val readPlan = StandardGattMetadataReadPlanner.plan(characteristics)
             readQueue.clear()
-            all.sortedByDescending { known(it.characteristicUuid) }.take(MAX_GATT_READS).forEach { readQueue.add(it) }
-            notes.add("Lesbare Characteristics=${all.size}, geplant=${readQueue.size}")
+            readQueue.addAll(readPlan.characteristics)
+            notes.add("Lesbare Characteristics=${readPlan.readableCount}, geplant=${readQueue.size}")
             if (readQueue.isEmpty()) {
                 afterGattReads()
             } else {
@@ -205,14 +209,26 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
         }
         notes.add("Kein GATT-Akkustand; versuche Garmin-Gerätestatus.")
         val g = gatt ?: run { finish("Kein GATT; Gerätestatus nicht möglich."); return }
-        val r = rx; val t = tx
-        val serviceUuid = mlServiceUuid
-        if (r == null || t == null || serviceUuid == null || !r.hasClientConfigurationDescriptor ||
-            r.properties and GattProperties.NOTIFY == 0 ||
-            t.properties and (GattProperties.WRITE or GattProperties.WRITE_WITHOUT_RESPONSE) == 0) {
-            finish("Kein geeigneter Garmin-ML-Kanal für den Gerätestatus.")
-            return
+        val channel = mlServiceUuid?.let { serviceUuid ->
+            val receiveCharacteristic = rx
+            val transmitCharacteristic = tx
+            if (receiveCharacteristic != null && transmitCharacteristic != null) {
+                CirqaMlGattChannel(serviceUuid, receiveCharacteristic, transmitCharacteristic)
+            } else null
         }
+        val selectedChannel = when (val decision = CirqaDeviceStatusFallbackPolicy.decide(gattBatterySeen, channel)) {
+            CirqaDeviceStatusFallbackDecision.GattBatteryAvailable -> {
+                finish("GATT-Batterie ${collected[DeviceMetadataFields.BATTERY_LEVEL]?.valueText} % übernommen.")
+                return
+            }
+            CirqaDeviceStatusFallbackDecision.ChannelUnavailable -> {
+                finish("Kein geeigneter Garmin-ML-Kanal für den Gerätestatus.")
+                return
+            }
+            is CirqaDeviceStatusFallbackDecision.UseChannel -> decision.channel
+        }
+        val r = selectedChannel.rx
+        val serviceUuid = selectedChannel.serviceUuid
         try {
             if (!g.setCharacteristicNotification(serviceUuid, r.characteristicUuid, true)) {
                 finish("ML-Benachrichtigungen nicht aktivierbar."); return
@@ -279,16 +295,6 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
         if (statusRequestSent) notifications.add(value.clone())
     }
 
-    private fun known(uuid: String): Int {
-        val k = uuid.lowercase(java.util.Locale.ROOT).let {
-            if (it.startsWith("0000") && it.length >= 8) it.substring(4, 8) else it.take(4)
-        }
-        return when (k) {
-            "2a19", "2a26", "2a27", "2a28", "2a24", "2a25", "2a29", "2a00", "2a2b" -> 1
-            else -> 0
-        }
-    }
-
     private fun safeClose(g: GattConnection?) { g?.disconnectAndClose() }
 
     private fun finish(summary: String) {
@@ -350,7 +356,6 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         const val TOTAL_TIMEOUT_MS = 40_000L
         const val GDI_TIMEOUT_MS = 18_000L
-        const val MAX_GATT_READS = 32
         const val ML_MTU_PAYLOAD = 19
         const val CHUNK_GAP_MS = 60L
     }
