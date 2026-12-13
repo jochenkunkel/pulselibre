@@ -14,6 +14,7 @@ import de.pulselibre.ActivityDataDeletion
 import de.pulselibre.CirqaDatabase
 import de.pulselibre.FoldTiles
 import de.pulselibre.DesignTokens
+import de.pulselibre.FitHistoricalObservations
 import de.pulselibre.R
 import de.pulselibre.UnifiedMeasurements
 import de.pulselibre.positiontracking.PositionPoint
@@ -720,8 +721,8 @@ internal object BandLapText {
     fun parts(n: Int, lap: BandLap): List<String> {
         val v = lap.values
         return listOfNotNull("$n.",
-            v["lap_total_elapsed_time"]?.takeIf { it > 0 }?.let { s -> val t = Math.round(s); "%d:%02d".format(t / 60, t % 60) },
-            v["lap_total_distance"]?.takeIf { it > 0 }?.let { "%.2f km".format(java.util.Locale.ROOT, it / 1000.0) },
+            v[FitHistoricalObservations.Metric.LAP_ELAPSED_TIME.name.lowercase()]?.takeIf { it > 0 }?.let { s -> val t = Math.round(s); "%d:%02d".format(t / 60, t % 60) },
+            v[FitHistoricalObservations.Metric.LAP_DISTANCE.name.lowercase()]?.takeIf { it > 0 }?.let { "%.2f km".format(java.util.Locale.ROOT, it / 1000.0) },
             v["lap_avg_heart_rate"]?.takeIf { it > 0 }?.let { avg ->
                 v["lap_max_heart_rate"]?.takeIf { it > 0 }?.let { "Ø ${avg.toInt()} / max ${it.toInt()} bpm" } ?: "Ø ${avg.toInt()} bpm"
             })
