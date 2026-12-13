@@ -9,6 +9,7 @@ import de.pulselibre.wearable.android.ble.AndroidGattTransport
 import de.pulselibre.wearable.android.ble.GattCharacteristicInfo
 import de.pulselibre.wearable.android.ble.GattConnection
 import de.pulselibre.wearable.android.ble.GattProperties
+import de.pulselibre.wearable.android.ble.SerialGattReadQueue
 import de.pulselibre.wearable.android.ble.StandardGattMetadataReadPlanner
 import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
 import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
@@ -23,7 +24,6 @@ import de.pulselibre.wearable.core.metadata.DeviceMetadataGattDecoder
 import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
 import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
 import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
-import java.util.ArrayDeque
 import java.util.UUID
 
 /**
@@ -59,8 +59,7 @@ class CirqaDeviceMetadataGattSession(
     private var active = false
     private var callback: ((ProbeResult) -> Unit)? = null
     private val collected = LinkedHashMap<String, LiveDeviceMetadata>()
-    private val readQueue = ArrayDeque<GattCharacteristicInfo>()
-    private var readInFlight = false
+    private val readQueue = SerialGattReadQueue()
     private var gattBatterySeen = false
     private var notes = ArrayList<String>()
 
@@ -138,10 +137,9 @@ class CirqaDeviceMetadataGattSession(
             }
             // Read every readable characteristic, known ones first; bound the count.
             val readPlan = StandardGattMetadataReadPlanner.plan(characteristics)
-            readQueue.clear()
-            readQueue.addAll(readPlan.characteristics)
-            notes.add("Lesbare Characteristics=${readPlan.readableCount}, geplant=${readQueue.size}")
-            if (readQueue.isEmpty()) {
+            readQueue.replace(readPlan.characteristics)
+            notes.add("Lesbare Characteristics=${readPlan.readableCount}, geplant=${readQueue.pendingCount}")
+            if (readQueue.pendingCount == 0) {
                 afterGattReads()
             } else {
                 readNext()
@@ -177,7 +175,7 @@ class CirqaDeviceMetadataGattSession(
     private fun onRead(characteristicUuid: String, status: Int, value: ByteArray) {
         if (!active) return
         diagnostics.record(CirqaMetadataDiagnosticKind.GATT_READ, size = value.size, status = status)
-        readInFlight = false
+        readQueue.completeCurrent()
         if (status == GattProperties.STATUS_SUCCESS) {
             val now = System.currentTimeMillis()
             DeviceMetadataGattDecoder.decode(characteristicUuid, value, now)?.let { entry ->
@@ -188,18 +186,21 @@ class CirqaDeviceMetadataGattSession(
         } else {
             notes.add("Lese-Fehler $characteristicUuid: $status")
         }
-        if (readQueue.isNotEmpty()) readNext() else afterGattReads()
+        if (readQueue.pendingCount > 0) readNext() else afterGattReads()
     }
 
     private fun readNext() {
-        if (!active || readInFlight) return
-        val characteristic = readQueue.pollFirst() ?: run { afterGattReads(); return }
-        readInFlight = true
+        if (!active || readQueue.hasInFlight) return
+        val characteristic = readQueue.beginNext() ?: run { afterGattReads(); return }
         try {
             val ok = gatt?.readCharacteristic(characteristic.serviceUuid, characteristic.characteristicUuid) == true
-            if (!ok) { readInFlight = false; notes.add("Leseauftrag abgelehnt: ${characteristic.characteristicUuid}"); readNext() }
+            if (!ok) {
+                readQueue.completeCurrent()
+                notes.add("Leseauftrag abgelehnt: ${characteristic.characteristicUuid}")
+                readNext()
+            }
         } catch (_: SecurityException) {
-            readInFlight = false
+            readQueue.completeCurrent()
             finish("Berechtigung beim Lesen entzogen.")
         }
     }
