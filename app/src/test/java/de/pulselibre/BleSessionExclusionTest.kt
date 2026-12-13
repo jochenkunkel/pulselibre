@@ -33,7 +33,11 @@ class BleSessionExclusionTest {
 
     @Test fun probeAndMetadataReleaseTheGateOnEveryEnd() {
         val metadata = File(src, "DeviceMetadataProbe.kt").readText()
+        val session = File("../wearable-cirqa-android/src/main/java/de/pulselibre/wearable/cirqa/android/ble/CirqaDeviceMetadataGattSession.kt").readText()
         // finish() (both branches) and close() release; a leaked owner would block every later download.
-        assertTrue(Regex("CirqaBleSessionGate\\.release\\(this\\)").findAll(metadata).count() >= 3)
+        assertTrue("app adapter must connect the injected owner port to the process gate",
+            "CirqaBleSessionGate.acquire(candidate)" in metadata && "CirqaBleSessionGate.release(candidate)" in metadata)
+        assertTrue("session must release ownership on finish and close",
+            Regex("ownership\\.release\\(this\\)").findAll(session).count() >= 3)
     }
 }
