@@ -380,7 +380,6 @@ class WearableModuleBoundaryTests(unittest.TestCase):
     def test_standard_gfdi_frame_encoding_is_owned_by_protocol_module(self):
         module_encoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminGfdiFrameEncoder.kt").read_text()
         app_frame_builders = (
-            "CirqaSyncRequestCandidate.kt",
             "CirqaLegacy5002RequestCandidate.kt",
             "Cirqa5050OfflineResponse.kt",
             "CirqaLegacy5007RequestCandidate.kt",
@@ -417,6 +416,16 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         module_encoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminFileListPagination.kt").read_text()
         self.assertIn("GarminCompactTransport.frame", module_encoder)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListPagination.kt").exists())
+
+    def test_sync_request_smart_and_gfdi_encoding_is_owned_by_protocol_module(self):
+        module_request = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSyncRequest.kt").read_text()
+        app_candidate = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncRequestCandidate.kt").read_text()
+        self.assertIn("fun smart()", module_request)
+        self.assertIn("fun gfdiFrame(requestId: Int)", module_request)
+        self.assertIn("CirqaSyncRequest.gfdiFrame(requestId)", app_candidate)
+        self.assertNotIn("GarminGfdiFrameEncoder", app_candidate)
+        self.assertNotIn("fun smart()", app_candidate)
+        self.assertNotIn("fun gfdiFrame(", app_candidate)
 
     def test_device_status_protobuf_codec_is_owned_by_protocol_module(self):
         module_codec = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusProtobuf.kt").read_text()
