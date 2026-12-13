@@ -12,11 +12,10 @@ import de.pulselibre.wearable.android.ble.GattProperties
 import de.pulselibre.wearable.android.ble.StandardGattMetadataReadPlanner
 import de.pulselibre.wearable.cirqa.protocol.GarminMlOffline
 import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
-import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusProtobuf as ProtocolGarminDeviceStatusProtobuf
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusResponseDecoder as ProtocolGarminDeviceStatusResponseDecoder
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusMetadataDecoder
-import de.pulselibre.wearable.cirqa.protocol.GarminCompactTransport as ProtocolGarminCompactTransport
+import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusRequestEncoder
 import de.pulselibre.wearable.core.metadata.DeviceMetadataGattDecoder
 import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
 import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
@@ -251,13 +250,10 @@ class CirqaDeviceMetadataGattSession(
         if (!active || statusRequestSent) return
         val handle = dataHandle ?: run { finish("Kein Daten-Handle nach ML-Registrierung."); return }
         val t = tx ?: run { finish("ML-TX fehlt."); return }
-        // Frame the actual device-status request — never reuse the FileList request builder here.
-        val protobuf = ProtocolGarminDeviceStatusProtobuf.batteryStatusRequest()
-        val frame = ProtocolGarminCompactTransport.frame(0x39, 10, 1, protobuf)
-        val cobs = GarminMlCobsCodec.encodeDelimited(frame)
-        val chunks = cobs.toList().chunked(ML_MTU_PAYLOAD).map { part ->
-            byteArrayOf(handle.toByte()) + part.toByteArray()
-        }
+        // Encode the actual device-status request — never reuse the FileList request builder here.
+        val request = GarminDeviceStatusRequestEncoder.encode(handle)
+        val frame = request.frame
+        val chunks = request.chunks
         if (chunks.isEmpty()) { finish("Status-Request konnte nicht gerahmt werden."); return }
         notes.add("Status-Request an Handle $handle, Frame=${frame.size} B, Chunks=${chunks.size}")
         statusRequestSent = true
@@ -346,7 +342,6 @@ class CirqaDeviceMetadataGattSession(
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         const val TOTAL_TIMEOUT_MS = 40_000L
         const val GDI_TIMEOUT_MS = 18_000L
-        const val ML_MTU_PAYLOAD = 19
         const val CHUNK_GAP_MS = 60L
     }
 }
