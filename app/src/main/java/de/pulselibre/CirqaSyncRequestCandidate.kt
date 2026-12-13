@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
 
 /**
@@ -35,6 +37,6 @@ object CirqaSyncRequestCandidate {
 
     fun mlValue(handle: Int, requestId: Int): ByteArray {
         require(handle in 1..127)
-        return byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(gfdiFrame(requestId))
+        return byteArrayOf(handle.toByte()) + GarminMlCobsCodec.encodeDelimited(gfdiFrame(requestId))
     }
 }

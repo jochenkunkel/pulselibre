@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
 
 /** Positive, read-only acknowledgement for one fully validated uncompressed 5004 chunk. */
@@ -22,6 +24,6 @@ object CirqaLegacy5004AckCandidate {
     fun mlGattValueCandidate(dynamicHandle: Int, nextOffset: Int): ByteArray {
         require(dynamicHandle in 1..127)
         return byteArrayOf(dynamicHandle.toByte()) +
-            GarminFileListRequest.cobs(gfdiFrame(nextOffset))
+            GarminMlCobsCodec.encodeDelimited(gfdiFrame(nextOffset))
     }
 }

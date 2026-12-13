@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaDirectoryReadV2Session
 
 import android.annotation.SuppressLint
@@ -139,7 +141,7 @@ class CirqaRfcommRunner {
         val session = CirqaRfcommDirectorySession()
         // Read-only size request for directory index 0; no handle byte on RFCOMM.
         connected.output.write(
-            GarminFileListRequest.cobs(CirqaLegacy5002RequestCandidate.gfdiFrame(0, false))
+            GarminMlCobsCodec.encodeDelimited(CirqaLegacy5002RequestCandidate.gfdiFrame(0, false))
         )
         connected.output.flush()
         main.post { progress("RFCOMM: verbunden, 5002 gesendet; warte auf Größe und Chunks.") }
@@ -153,7 +155,7 @@ class CirqaRfcommRunner {
                 if (read < 0) break
                 if (read == 0) continue
                 for (ack in session.acceptStream(buffer.copyOfRange(0, read))) {
-                    connected.output.write(GarminFileListRequest.cobs(ack))
+                    connected.output.write(GarminMlCobsCodec.encodeDelimited(ack))
                 }
                 connected.output.flush()
             }
