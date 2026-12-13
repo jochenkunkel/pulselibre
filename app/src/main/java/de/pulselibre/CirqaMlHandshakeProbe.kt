@@ -32,6 +32,7 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaHistoricalSyncV1Wire
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030OnlySession
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030RequestCandidate
 import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusProtobuf as CirqaGarminDeviceStatusProtobuf
 import de.pulselibre.wearable.cirqa.protocol.CirqaDirectoryReadV2Session
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
@@ -2862,8 +2863,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     if (CirqaMonitoringFlushRequest.isResponse(msg)) syncMonitoringFlushAnswered = true
                     if (CirqaActivityStatus.isSubscribed(msg)) syncActivitySubscribed = true
                     CirqaActivityStatus.stateCode(msg)?.let { onActivityState(g, it) }
-                    GarminDeviceStatusProtobuf.parseBatteryResponse(msg)?.let { battery ->
-                        val values = GarminDeviceStatusProtobuf.toLiveMetadata(battery, System.currentTimeMillis())
+                    CirqaGarminDeviceStatusProtobuf.parseBatteryResponse(msg)?.let { battery ->
+                        val values = CirqaGarminDeviceStatusProtobuf.toLiveMetadata(battery, System.currentTimeMillis())
                         if (values.isNotEmpty()) {
                             syncBatteryLevel = battery.batteryLevel
                             try { CirqaDatabase(context).use { it.storeLiveDeviceMetadata(values) } } catch (_: Exception) {}
@@ -2981,7 +2982,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         queueAck(g, byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(
                             CirqaFileAccessListRequest.gfdiFrame(
                                 bootstrapPlan.batteryStatusId,
-                                GarminDeviceStatusProtobuf.batteryStatusRequest(),
+                                CirqaGarminDeviceStatusProtobuf.batteryStatusRequest(),
                             )
                         ))
                         queueAck(g, CirqaActivityStatus.mlValue(handle, bootstrapPlan.activitySubscriptionId))

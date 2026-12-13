@@ -15,6 +15,7 @@ import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
 import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusProtobuf as ProtocolGarminDeviceStatusProtobuf
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusResponseDecoder as ProtocolGarminDeviceStatusResponseDecoder
+import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusMetadataDecoder
 import de.pulselibre.wearable.cirqa.protocol.GarminCompactTransport as ProtocolGarminCompactTransport
 import de.pulselibre.wearable.core.metadata.DeviceMetadataGattDecoder
 import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
@@ -296,33 +297,6 @@ class CirqaDeviceMetadataGattSession(
         if (statusRequestSent) notifications.add(value.clone())
     }
 
-    private fun extraValues(payloads: List<ByteArray>, nowMs: Long, limit: Int = 8): List<LiveDeviceMetadata> {
-        val found = LinkedHashSet<String>()
-        for (payload in payloads) {
-            val candidate = ProtocolGarminDeviceStatusResponseDecoder.stripHandle(payload)
-            val frames = ProtocolGarminDeviceStatusResponseDecoder.cobsFrames(candidate)
-            for (source in frames + listOf(candidate)) {
-                val current = StringBuilder()
-                fun flush() {
-                    val text = current.toString().trim()
-                    current.setLength(0)
-                    if (text.length in 3..256 && text.any { it.isLetter() } &&
-                        text.all { it == ' ' || it.isLetterOrDigit() || it in ".-_+" }) found.add(text)
-                }
-                for (byte in source) {
-                    val value = byte.toInt() and 0xff
-                    if (value in 32..126) current.append(value.toChar()) else flush()
-                }
-                flush()
-            }
-            if (found.size >= limit) break
-        }
-        return found.take(limit).mapIndexed { index, text ->
-            LiveDeviceMetadata("gdi_text_${index + 1}", text, null,
-                DeviceMetadataSources.GARMIN_GDI_OTHER, nowMs)
-        }
-    }
-
     private fun safeClose(g: GattConnection?) { g?.disconnectAndClose() }
 
     private fun finish(summary: String) {
@@ -335,26 +309,14 @@ class CirqaDeviceMetadataGattSession(
                 val parsed = ProtocolGarminDeviceStatusResponseDecoder.decode(notifications)
                 if (parsed != null && parsed.isOk && parsed.batteryLevel != null) {
                     val now = System.currentTimeMillis()
-                    val level = LiveDeviceMetadata(DeviceMetadataFields.BATTERY_LEVEL,
-                        parsed.batteryLevel.toString(), "%", DeviceMetadataSources.GARMIN_GDI_STATUS, now)
-                    collected[level.fieldKey] = level
-                    parsed.batteryStatus?.let { code ->
-                        val status = LiveDeviceMetadata(DeviceMetadataFields.BATTERY_STATUS,
-                            ProtocolGarminDeviceStatusProtobuf.statusName(code), null,
-                            DeviceMetadataSources.GARMIN_GDI_STATUS, now)
-                        collected[status.fieldKey] = status
-                    }
-                    parsed.hoursRemaining?.let { hours ->
-                        val runtime = LiveDeviceMetadata(DeviceMetadataFields.BATTERY_HOURS,
-                            hours.toString(), "h", DeviceMetadataSources.GARMIN_GDI_STATUS, now)
-                        collected[runtime.fieldKey] = runtime
-                    }
+                    ProtocolGarminDeviceStatusProtobuf.toLiveMetadata(parsed, now)
+                        .forEach { collected[it.fieldKey] = it }
                     notes.add("Garmin-Status dekodiert: ${parsed.responseStatusName}")
                 } else {
                     notes.add("Garmin-Status nicht dekodierbar (Notifications=${notifications.size}).")
                 }
                 // Keep every additional value the band offered, even when no battery response came.
-                extraValues(notifications, System.currentTimeMillis())
+                GarminDeviceStatusMetadataDecoder.extraTextValues(notifications, System.currentTimeMillis())
                     .forEach { collected.putIfAbsent(it.fieldKey, it) }
             }
             safeClose(gatt)
