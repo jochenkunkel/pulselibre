@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaDirectoryReadV2Session
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyCrc16
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5002Codec
@@ -36,7 +38,7 @@ class CirqaRfcommDirectorySessionTest {
         assertEquals(32, dir.size)
         val s = CirqaRfcommDirectorySession()
         assertTrue(s.begin(dir.size))
-        val frame = GarminFileListRequest.cobs(chunkFrame(dir, 0, CirqaLegacyCrc16.compute(dir)))
+        val frame = GarminMlCobsCodec.encodeDelimited(chunkFrame(dir, 0, CirqaLegacyCrc16.compute(dir)))
         val acks = ArrayList<ByteArray>()
         // Simulate arbitrary socket chunking, including a split COBS frame.
         var i = 0
@@ -59,7 +61,7 @@ class CirqaRfcommDirectorySessionTest {
     @Test fun beginsDirectoryFrom5002Response() {
         val s = CirqaRfcommDirectorySession()
         val body = byteArrayOf(0x8A.toByte(), 0x13, 0, 0, 32, 0, 0, 0) // responseTo=5002, status 0, size 32
-        val frame = GarminFileListRequest.cobs(gfdiFrame(5000, body))
+        val frame = GarminMlCobsCodec.encodeDelimited(gfdiFrame(5000, body))
         assertTrue(s.acceptStream(frame).isEmpty())
         assertEquals(CirqaDirectoryReadV2Session.Phase.RECEIVING, s.phase)
         assertEquals(32, s.expectedSize)
@@ -70,7 +72,7 @@ class CirqaRfcommDirectorySessionTest {
         assertTrue(s.begin(32))
         val protobuf = byteArrayOf(0x6a, 0x02, 0x0a, 0x00)
         val body = byteArrayOf(0x91.toByte(), 0x0a, 0, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0) + protobuf
-        val frame = GarminFileListRequest.cobs(gfdiFrame(5043, body))
+        val frame = GarminMlCobsCodec.encodeDelimited(gfdiFrame(5043, body))
         val acks = s.acceptStream(frame)
         assertEquals(1, acks.size)
         val h = GarminGfdiHeader.inspect(acks[0])!!

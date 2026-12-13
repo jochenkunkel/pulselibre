@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -16,7 +18,7 @@ class GarminDeviceInformationAckCandidateTest {
 
     @Test fun candidateCanBeCobsFramedAndDecodedPassively() {
         val probe = GarminFileListProbe()
-        probe.observeMlPayload(GarminFileListRequest.cobs(GarminDeviceInformationAckCandidate.frame()))
+        probe.observeMlPayload(GarminMlCobsCodec.encodeDelimited(GarminDeviceInformationAckCandidate.frame()))
         assertEquals(1, probe.frames)
         assertEquals(0, probe.validLists)
         assertEquals(1, probe.bootstrapDiagnosis.statusFrames)

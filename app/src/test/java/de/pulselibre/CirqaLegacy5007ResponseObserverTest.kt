@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5007ResponseObserver
 
 import org.junit.Assert.assertEquals
@@ -8,7 +10,7 @@ import org.junit.Test
 class CirqaLegacy5007ResponseObserverTest {
     @Test fun classifiesOnlyCrcValidResponseToThe5007Request() {
         val observer = CirqaLegacy5007ResponseObserver()
-        val frame = GarminFileListRequest.cobs(CirqaOfflineGfdiStatusCandidate.ackFrame(5007))
+        val frame = GarminMlCobsCodec.encodeDelimited(CirqaOfflineGfdiStatusCandidate.ackFrame(5007))
         assertEquals(
             CirqaLegacy5007ResponseObserver.Result.SUPPORTED,
             observer.observeMlPayload(frame)
@@ -19,7 +21,7 @@ class CirqaLegacy5007ResponseObserverTest {
 
     @Test fun handlesFragmentedNotificationsAndNegativeStatus() {
         val observer = CirqaLegacy5007ResponseObserver()
-        val frame = GarminFileListRequest.cobs(CirqaOfflineGfdiStatusCandidate.ackFrame(5007).let {
+        val frame = GarminMlCobsCodec.encodeDelimited(CirqaOfflineGfdiStatusCandidate.ackFrame(5007).let {
             val changed = it.clone()
             changed[6] = 1
             val prefix = changed.copyOfRange(0, changed.size - 2)
@@ -44,11 +46,11 @@ class CirqaLegacy5007ResponseObserverTest {
         }
         assertEquals(
             CirqaLegacy5007ResponseObserver.Result.MALFORMED,
-            badCrcObserver.observeMlPayload(GarminFileListRequest.cobs(corrupt))
+            badCrcObserver.observeMlPayload(GarminMlCobsCodec.encodeDelimited(corrupt))
         )
 
         val unrelatedObserver = CirqaLegacy5007ResponseObserver()
-        val unrelated = GarminFileListRequest.cobs(CirqaOfflineGfdiStatusCandidate.ackFrame(5031))
+        val unrelated = GarminMlCobsCodec.encodeDelimited(CirqaOfflineGfdiStatusCandidate.ackFrame(5031))
         assertEquals(
             CirqaLegacy5007ResponseObserver.Result.UNEXPECTED,
             unrelatedObserver.observeMlPayload(unrelated)
@@ -57,8 +59,8 @@ class CirqaLegacy5007ResponseObserverTest {
 
     @Test fun abortsWhenMoreThanOneFrameArrivesTogether() {
         val observer = CirqaLegacy5007ResponseObserver()
-        val one = GarminFileListRequest.cobs(CirqaOfflineGfdiStatusCandidate.ackFrame(5007))
-        val two = GarminFileListRequest.cobs(CirqaOfflineGfdiStatusCandidate.ackFrame(5007))
+        val one = GarminMlCobsCodec.encodeDelimited(CirqaOfflineGfdiStatusCandidate.ackFrame(5007))
+        val two = GarminMlCobsCodec.encodeDelimited(CirqaOfflineGfdiStatusCandidate.ackFrame(5007))
         assertEquals(
             CirqaLegacy5007ResponseObserver.Result.UNEXPECTED,
             observer.observeMlPayload(one + two.drop(1).toByteArray())

@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.GarminMlHandshake
 
 import org.junit.Assert.*
@@ -10,7 +12,7 @@ class CirqaGfdiWriteTraceTest {
         val trace = CirqaGfdiWriteTrace()
         trace.record(GarminMlHandshake.registerRequest(GarminMlHandshake.GFDI_SERVICE), "WITH_RESPONSE", 10)
         val response = CirqaOfflineGfdiStatusCandidate.ackFrame(5050)
-        val framed = GarminFileListRequest.cobs(response)
+        val framed = GarminMlCobsCodec.encodeDelimited(response)
         val mlValue = byteArrayOf(31) + framed
         trace.record(mlValue, "WITH_RESPONSE", 25)
         trace.completePendingCallback(android.bluetooth.BluetoothGatt.GATT_SUCCESS)
