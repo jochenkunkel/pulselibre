@@ -5,6 +5,7 @@ import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessPullRequest
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaSetFlagsResponseParser
 
 import android.content.Context
 import java.io.File
@@ -31,7 +32,6 @@ object CirqaFileAccessFlags {
     private const val KEY_UUID = "flag_uuid"
     private const val KEY_ENABLED = "release_enabled"
     private const val FIELD_SET_FLAGS_REQUEST = 15
-    private const val FIELD_SET_FLAGS_RESPONSE = 16
     const val RESULT_OK = 0L
 
     fun enabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
@@ -79,14 +79,8 @@ object CirqaFileAccessFlags {
             GarminMlCobsCodec.encodeDelimited(CirqaFileAccessPullRequest.gfdiFrame(requestId, setFlagsSmart(itemUid, flag)))
     }
 
-    /** Result of a set_flags_response, or null when the message is not one (proto3: a missing result means 0). */
-    fun parseSetFlagsResult(smart: ByteArray): Long? {
-        val service = CirqaFileAccessItemListParser.fields(smart)?.firstOrNull { it.number == 43 && it.wire == 2 }?.bytes ?: return null
-        val response = CirqaFileAccessItemListParser.fields(service)
-            ?.firstOrNull { it.number == FIELD_SET_FLAGS_RESPONSE && it.wire == 2 }?.bytes ?: return null
-        val f = CirqaFileAccessItemListParser.fields(response) ?: return null
-        return f.firstOrNull { it.number == 1 && it.wire == 0 }?.varint ?: RESULT_OK
-    }
+    /** Result of a set_flags_response; pure protobuf parsing is owned by wearable-cirqa. */
+    fun parseSetFlagsResult(smart: ByteArray): Long? = CirqaSetFlagsResponseParser.parse(smart)
 
     /** Only a file whose verified local copy is recorded is ever marked. */
     fun shouldMark(enabled: Boolean, manifestRecorded: Boolean?): Boolean = enabled && manifestRecorded == true
