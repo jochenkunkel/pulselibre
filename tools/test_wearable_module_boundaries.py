@@ -329,16 +329,16 @@ class WearableModuleBoundaryTests(unittest.TestCase):
             self.assertFalse((REPO_ROOT / f"app/src/main/java/de/pulselibre/{name}.kt").exists(), name)
 
     def test_garmin_ml_cobs_codec_is_owned_by_protocol_module(self):
-        request = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListRequest.kt").read_text()
         candidate = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaLegacy5007RequestCandidate.kt").read_text()
         protocol_decoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusResponseDecoder.kt").read_text()
-        self.assertIn("GarminMlCobsCodec.encodeDelimited(data)", request)
         self.assertIn("GarminMlCobsCodec.encodeDelimited(frame)", candidate)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListRequest.kt").exists())
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/GarminCompactTransport.kt").exists())
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListPagination.kt").exists())
         self.assertIn("GarminMlCobsCodec.decodeDelimitedStream(stream)", protocol_decoder)
         self.assertIn("GarminDeviceStatusResponseDecoder.stripHandle(payload)",
                       (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusMetadataDecoder.kt").read_text())
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/GarminDeviceStatusResponseDecoder.kt").exists())
-        self.assertNotIn("while (i < data.size)", request)
         self.assertNotIn("while (i < stream.size)", protocol_decoder)
 
     def test_crc16_arc_calculation_is_owned_by_protocol_module(self):
@@ -401,12 +401,9 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("GarminGfdiFrameEncoder.encode", wire)
 
     def test_compact_gfdi_transport_is_owned_by_protocol_module(self):
-        app_transport = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminCompactTransport.kt").read_text()
         module_transport = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminCompactTransport.kt").read_text()
-        self.assertIn("ProtocolGarminCompactTransport.frame(kind, sequence, counter, protobuf)", app_transport)
-        self.assertIn("ProtocolGarminCompactTransport.Ids(startSequence, startCounter)", app_transport)
         self.assertIn("GarminCrc16Arc.compute(prefix)", module_transport)
-        self.assertNotIn("crc16Arc(prefix)", app_transport)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/GarminCompactTransport.kt").exists())
 
     def test_gfdi_protobuf_reassembly_is_owned_by_protocol_module(self):
         app_reassembler = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminProtobufReassembler.kt").read_text()
@@ -417,12 +414,9 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("private fun u16", app_reassembler)
 
     def test_filelist_pagination_encoder_is_owned_by_protocol_module(self):
-        app_encoder = (REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListPagination.kt").read_text()
         module_encoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminFileListPagination.kt").read_text()
-        self.assertIn("ProtocolGarminFileListPagination.smartRequest", app_encoder)
-        self.assertIn("ProtocolGarminFileListPagination.gfdi", app_encoder)
         self.assertIn("GarminCompactTransport.frame", module_encoder)
-        self.assertNotIn("private fun varint", app_encoder)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/GarminFileListPagination.kt").exists())
 
     def test_device_status_protobuf_codec_is_owned_by_protocol_module(self):
         module_codec = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusProtobuf.kt").read_text()

@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -20,7 +22,7 @@ class GarminFileListProbeSynchronizationTest {
 
     @Test fun passiveParserCountsValid5037BodyAfterCrc() {
         val probe = GarminFileListProbe()
-        probe.observeMlPayload(GarminFileListRequest.cobs(
+        probe.observeMlPayload(GarminMlCobsCodec.encodeDelimited(
             frame(byteArrayOf(2, 4, 8, 0, 0, 4))
         ))
         assertEquals(1, probe.validSynchronizationShapes)
@@ -31,7 +33,7 @@ class GarminFileListProbeSynchronizationTest {
 
     @Test fun malformedBodyIsNotTreatedAsSync() {
         val probe = GarminFileListProbe()
-        probe.observeMlPayload(GarminFileListRequest.cobs(
+        probe.observeMlPayload(GarminMlCobsCodec.encodeDelimited(
             frame(byteArrayOf(2, 4, 8))
         ))
         assertEquals(0, probe.validSynchronizationShapes)
@@ -42,7 +44,7 @@ class GarminFileListProbeSynchronizationTest {
         val probe = GarminFileListProbe()
         val corrupted = frame(byteArrayOf(2, 4, 8, 0, 0, 4))
         corrupted[5] = (corrupted[5].toInt() xor 1).toByte()
-        probe.observeMlPayload(GarminFileListRequest.cobs(corrupted))
+        probe.observeMlPayload(GarminMlCobsCodec.encodeDelimited(corrupted))
         assertEquals(0, probe.validSynchronizationShapes)
         assertEquals(0, probe.malformedSynchronizationShapes)
         assertEquals(1, probe.rejectedFrames)

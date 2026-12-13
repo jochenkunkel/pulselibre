@@ -1,13 +1,17 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminCompactTransport as ProtocolGarminCompactTransport
+
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import org.junit.Assert.*
 import org.junit.Test
 
 class GarminFileListStrictParsingTest {
     private fun probeWithSmart(smart: ByteArray): GarminFileListProbe {
         val probe = GarminFileListProbe()
-        val frame = GarminCompactTransport.frame(0x3a, 10, 1, smart)
-        probe.observeMlPayload(GarminFileListRequest.cobs(frame))
+        val frame = ProtocolGarminCompactTransport.frame(0x3a, 10, 1, smart)
+        probe.observeMlPayload(GarminMlCobsCodec.encodeDelimited(frame))
         return probe
     }
 

@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5031ResponseObserver
 
 import org.junit.Assert.assertEquals
@@ -31,7 +33,7 @@ class CirqaLegacy5031Test {
         val observer = CirqaLegacy5031ResponseObserver()
         assertEquals(
             CirqaLegacy5031ResponseObserver.Result.SUPPORTED,
-            observer.observeMlPayload(GarminFileListRequest.cobs(response))
+            observer.observeMlPayload(GarminMlCobsCodec.encodeDelimited(response))
         )
         assertEquals(0, observer.responseStatus)
         assertEquals("A", observer.fileTypes?.single()?.name)
@@ -42,7 +44,7 @@ class CirqaLegacy5031Test {
         assertEquals(
             CirqaLegacy5031ResponseObserver.Result.NOT_SUPPORTED,
             unsupported.observeMlPayload(
-                GarminFileListRequest.cobs(CirqaOfflineGfdiStatusCandidate.ackFrame(5031).let {
+                GarminMlCobsCodec.encodeDelimited(CirqaOfflineGfdiStatusCandidate.ackFrame(5031).let {
                     it.clone().also { frame ->
                         frame[6] = 2
                         val prefix = frame.copyOfRange(0, frame.size - 2)
@@ -59,7 +61,7 @@ class CirqaLegacy5031Test {
         val malformed = malformedPrefix + byteArrayOf(crc.toByte(), (crc ushr 8).toByte())
         assertEquals(
             CirqaLegacy5031ResponseObserver.Result.MALFORMED,
-            CirqaLegacy5031ResponseObserver().observeMlPayload(GarminFileListRequest.cobs(malformed))
+            CirqaLegacy5031ResponseObserver().observeMlPayload(GarminMlCobsCodec.encodeDelimited(malformed))
         )
     }
 }

@@ -1,11 +1,13 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminCompactTransport as ProtocolGarminCompactTransport
+
 import org.junit.Assert.*
 import org.junit.Test
 
 class CirqaCompactSessionObserverTest {
     private fun frame(seq: Int, counter: Int) =
-        GarminCompactTransport.frame(0x39, seq, counter, byteArrayOf(0x01))
+        ProtocolGarminCompactTransport.frame(0x39, seq, counter, byteArrayOf(0x01))
 
     @Test fun readsValidatedRxIds() {
         val observer = CirqaCompactSessionObserver()

@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessPullRequest
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
@@ -74,7 +76,7 @@ object CirqaFileAccessFlags {
     fun mlValue(handle: Int, requestId: Int, itemUid: ByteArray, flag: ByteArray): ByteArray {
         require(handle in 1..127)
         return byteArrayOf(handle.toByte()) +
-            GarminFileListRequest.cobs(CirqaFileAccessPullRequest.gfdiFrame(requestId, setFlagsSmart(itemUid, flag)))
+            GarminMlCobsCodec.encodeDelimited(CirqaFileAccessPullRequest.gfdiFrame(requestId, setFlagsSmart(itemUid, flag)))
     }
 
     /** Result of a set_flags_response, or null when the message is not one (proto3: a missing result means 0). */

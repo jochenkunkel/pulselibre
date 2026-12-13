@@ -2067,7 +2067,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                             bootstrapAckSent = true
                             fileListProbe.ackAttempted = true
                             bootstrapBaselineFrames = fileListProbe.frames
-                            val framed = GarminFileListRequest.cobs(GarminDeviceInformationAckCandidate.frame())
+                            val framed = GarminMlCobsCodec.encodeDelimited(GarminDeviceInformationAckCandidate.frame())
                             framed.toList().chunked(19).forEach { part ->
                                 bootstrapAckChunks.addLast(byteArrayOf(handle.toByte()) + part.toByteArray())
                             }
@@ -2094,7 +2094,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                                 )
                             )
                             for (candidate in candidates) {
-                                GarminFileListRequest.cobs(candidate).toList().chunked(19).forEach { part ->
+                                GarminMlCobsCodec.encodeDelimited(candidate).toList().chunked(19).forEach { part ->
                                     bootstrapAckChunks.addLast(byteArrayOf(handle.toByte()) + part.toByteArray())
                                 }
                             }
@@ -2979,7 +2979,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         syncMonitoringFlushSent = true
                         queueAck(g, CirqaMonitoringFlushRequest.mlValue(handle, bootstrapPlan.monitoringFlushId))
                         serial.post { mark("Monitoring-Abschluss (Smart 47.3) wie Connect angefragt") }
-                        queueAck(g, byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(
+                        queueAck(g, byteArrayOf(handle.toByte()) + GarminMlCobsCodec.encodeDelimited(
                             CirqaFileAccessListRequest.gfdiFrame(
                                 bootstrapPlan.batteryStatusId,
                                 CirqaGarminDeviceStatusProtobuf.batteryStatusRequest(),

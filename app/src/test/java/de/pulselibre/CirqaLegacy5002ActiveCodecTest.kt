@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDirectoryParser
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
@@ -35,7 +37,7 @@ class CirqaLegacy5002ActiveCodecTest {
         val observer = CirqaLegacy5002ResponseObserver()
         assertEquals(
             CirqaLegacy5002ResponseObserver.Result.SUCCESS,
-            observer.observeMlPayload(GarminFileListRequest.cobs(response))
+            observer.observeMlPayload(GarminMlCobsCodec.encodeDelimited(response))
         )
         assertEquals(16L, observer.response?.unsignedValue)
     }
@@ -106,7 +108,7 @@ class CirqaLegacy5002ActiveCodecTest {
         val prefix = byteArrayOf(14, 0, 0x8C.toByte(), 0x13) + body
         val crc = GarminFrameValidator.crc16Arc(prefix)
         val frame = prefix + byteArrayOf(crc.toByte(), (crc ushr 8).toByte())
-        val wire = GarminFileListRequest.cobs(frame)
+        val wire = GarminMlCobsCodec.encodeDelimited(frame)
         val split = wire.size / 2
         val observer = CirqaLegacy5004ResponseObserver()
         assertEquals(CirqaLegacy5004ResponseObserver.Result.PENDING,
