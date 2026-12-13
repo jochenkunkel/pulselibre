@@ -453,6 +453,16 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("CirqaFileAccessItemListParser.parsePage(msg)", sync_response_branch)
         self.assertNotIn("CirqaSyncResponseParser.isSyncResponse(msg)", sync_response_branch)
 
+    def test_device_status_request_encoding_is_owned_by_protocol_module(self):
+        encoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusRequestEncoder.kt").read_text()
+        session = (REPO_ROOT / "wearable-cirqa-android/src/main/java/de/pulselibre/wearable/cirqa/android/ble/CirqaDeviceMetadataGattSession.kt").read_text()
+        self.assertIn("GarminDeviceStatusRequestEncoder.encode(handle)", session)
+        self.assertIn("GarminCompactTransport.frame", encoder)
+        self.assertIn("GarminMlCobsCodec.encodeDelimited", encoder)
+        self.assertNotIn("GarminCompactTransport.frame", session)
+        self.assertNotIn("GarminMlCobsCodec.encodeDelimited", session)
+        self.assertNotIn("batteryStatusRequest()", session)
+
     def test_device_status_notification_decoder_is_owned_by_protocol_module(self):
         module_decoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusResponseDecoder.kt").read_text()
         metadata_decoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusMetadataDecoder.kt").read_text()
