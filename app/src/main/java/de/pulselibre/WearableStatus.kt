@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.Context
+import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusProtobuf as CirqaGarminDeviceStatusProtobuf
 import org.json.JSONObject
 import java.time.Instant
 
@@ -68,7 +69,7 @@ internal object WearableStatus {
         val observed = reading.observedAtMs?.takeIf { it <= nowMs + 60_000L }
         val age = observed?.let { (nowMs - it).coerceAtLeast(0) }
         val current = online && age != null && age <= BATTERY_MAX_AGE_MS
-        val charging = current && (reading.statusLabel.equals(GarminDeviceStatusProtobuf.STATUS_CHARGING, ignoreCase = true) ||
+        val charging = current && (reading.statusLabel.equals(CirqaGarminDeviceStatusProtobuf.STATUS_CHARGING, ignoreCase = true) ||
             DeviceMetadataFormat.chargingFromFitCode(reading.statusCode))
         return BatteryShown(percent, current, age, charging)
     }

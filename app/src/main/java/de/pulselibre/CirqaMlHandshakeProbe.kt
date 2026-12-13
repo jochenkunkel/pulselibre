@@ -6,7 +6,7 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaItemListFingerprint
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaItemListProgress
 
-import de.pulselibre.wearable.cirqa.protocol.CirqaSyncResponseParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyncSmartResponseDecoder
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
 
@@ -32,6 +32,7 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaHistoricalSyncV1Wire
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030OnlySession
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacy5030RequestCandidate
 import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusProtobuf as CirqaGarminDeviceStatusProtobuf
 import de.pulselibre.wearable.cirqa.protocol.CirqaDirectoryReadV2Session
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyDownloadLimits
 import de.pulselibre.wearable.cirqa.protocol.CirqaLegacyTransferDecoder
@@ -2066,7 +2067,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                             bootstrapAckSent = true
                             fileListProbe.ackAttempted = true
                             bootstrapBaselineFrames = fileListProbe.frames
-                            val framed = GarminFileListRequest.cobs(GarminDeviceInformationAckCandidate.frame())
+                            val framed = GarminMlCobsCodec.encodeDelimited(GarminDeviceInformationAckCandidate.frame())
                             framed.toList().chunked(19).forEach { part ->
                                 bootstrapAckChunks.addLast(byteArrayOf(handle.toByte()) + part.toByteArray())
                             }
@@ -2093,7 +2094,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                                 )
                             )
                             for (candidate in candidates) {
-                                GarminFileListRequest.cobs(candidate).toList().chunked(19).forEach { part ->
+                                GarminMlCobsCodec.encodeDelimited(candidate).toList().chunked(19).forEach { part ->
                                     bootstrapAckChunks.addLast(byteArrayOf(handle.toByte()) + part.toByteArray())
                                 }
                             }
@@ -2842,7 +2843,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     return
                 }
                 if (syncRequestMode) {
-                    val syncResponse = CirqaSyncResponseParser.isSyncResponse(msg)
+                    val responseEvents = CirqaSyncSmartResponseDecoder.decode(msg)
+                    val syncResponse = responseEvents.any { it == CirqaSyncSmartResponseDecoder.Event.SyncResponse }
                     if (!syncResponse && !syncAccepted) {
                         // Fail closed: a 5044 protobuf message is not automatically a
                         // sync acknowledgement. Anything before a verified
@@ -2859,23 +2861,31 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         serial.post { mark("sync_response verifiziert; warte auf Item-Liste") }
                     }
                     syncProtoShapes = (syncProtoShapes + "${CirqaProtobufShapeInspector.nestedShape(msg)};").take(400)
-                    if (CirqaMonitoringFlushRequest.isResponse(msg)) syncMonitoringFlushAnswered = true
-                    if (CirqaActivityStatus.isSubscribed(msg)) syncActivitySubscribed = true
-                    CirqaActivityStatus.stateCode(msg)?.let { onActivityState(g, it) }
-                    GarminDeviceStatusProtobuf.parseBatteryResponse(msg)?.let { battery ->
-                        val values = GarminDeviceStatusProtobuf.toLiveMetadata(battery, System.currentTimeMillis())
+                    if (responseEvents.any { it == CirqaSyncSmartResponseDecoder.Event.MonitoringFlushResponse }) {
+                        syncMonitoringFlushAnswered = true
+                    }
+                    if (responseEvents.any { it == CirqaSyncSmartResponseDecoder.Event.ActivitySubscribed }) {
+                        syncActivitySubscribed = true
+                    }
+                    responseEvents.filterIsInstance<CirqaSyncSmartResponseDecoder.Event.ActivityState>()
+                        .firstOrNull()?.let { onActivityState(g, it.code) }
+                    responseEvents.filterIsInstance<CirqaSyncSmartResponseDecoder.Event.BatteryStatus>()
+                        .firstOrNull()?.response?.let { battery ->
+                        val values = CirqaGarminDeviceStatusProtobuf.toLiveMetadata(battery, System.currentTimeMillis())
                         if (values.isNotEmpty()) {
                             syncBatteryLevel = battery.batteryLevel
                             try { CirqaDatabase(context).use { it.storeLiveDeviceMetadata(values) } } catch (_: Exception) {}
                         }
                     }
-                    // An item_list_response carries real, readable items. Parse it and
+                    // An item_list_response carries real, readable items. Process it and
                     // request the first one; UIDs stay in memory and are never reported.
-                    CirqaFileAccessFlags.parseSetFlagsResult(msg)?.let { result ->
+                    responseEvents.filterIsInstance<CirqaSyncSmartResponseDecoder.Event.SetFlagsResult>()
+                        .firstOrNull()?.result?.let { result ->
                         if (result == CirqaFileAccessFlags.RESULT_OK) syncFlagsOk++ else syncFlagsFailed++
                         syncPullDiag = (syncPullDiag + "|flag:${if (result == CirqaFileAccessFlags.RESULT_OK) "ok" else "r$result"}").take(1000)
                     }
-                    CirqaFileAccessItemListParser.parsePullResult(msg)?.let { pull ->
+                    responseEvents.filterIsInstance<CirqaSyncSmartResponseDecoder.Event.PullResult>()
+                        .firstOrNull()?.result?.let { pull ->
                         syncPullRequestItems[completedMessage.requestId]?.let { localId ->
                             syncPipelineLedger.record(
                                 localId,
@@ -2935,7 +2945,8 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                             CirqaMlrTransferWorkflow.Decision.Configured -> Unit
                         }
                     }
-                    CirqaFileAccessItemListParser.parsePage(msg)?.let { page ->
+                    responseEvents.filterIsInstance<CirqaSyncSmartResponseDecoder.Event.ItemListPage>()
+                        .firstOrNull()?.page?.let { page ->
                         val hadOutstandingContinuation = syncContinuationRequest.isOutstanding()
                         val knownListRequest = syncListRequestKinds.containsKey(completedMessage.requestId)
                         val continuationKind = syncListRequestKinds.remove(completedMessage.requestId)
@@ -2978,10 +2989,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                         syncMonitoringFlushSent = true
                         queueAck(g, CirqaMonitoringFlushRequest.mlValue(handle, bootstrapPlan.monitoringFlushId))
                         serial.post { mark("Monitoring-Abschluss (Smart 47.3) wie Connect angefragt") }
-                        queueAck(g, byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(
+                        queueAck(g, byteArrayOf(handle.toByte()) + GarminMlCobsCodec.encodeDelimited(
                             CirqaFileAccessListRequest.gfdiFrame(
                                 bootstrapPlan.batteryStatusId,
-                                GarminDeviceStatusProtobuf.batteryStatusRequest(),
+                                CirqaGarminDeviceStatusProtobuf.batteryStatusRequest(),
                             )
                         ))
                         queueAck(g, CirqaActivityStatus.mlValue(handle, bootstrapPlan.activitySubscriptionId))

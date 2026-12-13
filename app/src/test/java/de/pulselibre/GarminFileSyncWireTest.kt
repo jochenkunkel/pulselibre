@@ -1,12 +1,16 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminFileListPagination
+
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import org.junit.Assert.*
 import org.junit.Test
 
 /** Offline wire tests: never connect to or write to a CIRQA device. */
 class GarminFileSyncWireTest {
     @Test fun requestMatchesReferenceEnvelopeAndCrc() {
-        val frame = GarminFileListRequest.gfdi()
+        val frame = GarminFileListPagination.gfdi(10, 1)
         assertEquals(13, frame.size)
         assertEquals(0x8A39, u16(frame, 2))
         assertEquals(1, u16(frame, 4))
@@ -18,7 +22,7 @@ class GarminFileSyncWireTest {
     }
 
     @Test fun cobsRoundTripPreservesZerosAndPacketBounds() {
-        val encoded = GarminFileListRequest.cobs(GarminFileListRequest.gfdi())
+        val encoded = GarminMlCobsCodec.encodeDelimited(GarminFileListPagination.gfdi(10, 1))
         assertEquals(0, encoded.first().toInt())
         assertEquals(0, encoded.last().toInt())
         val probe = GarminFileListProbe()
@@ -34,7 +38,7 @@ class GarminFileSyncWireTest {
         val crc = GarminFrameValidator.crc16Arc(partial)
         val frame = partial + byteArrayOf(crc.toByte(), (crc ushr 8).toByte())
         val probe = GarminFileListProbe()
-        probe.observeMlPayload(GarminFileListRequest.cobs(frame))
+        probe.observeMlPayload(GarminMlCobsCodec.encodeDelimited(frame))
         assertEquals(1, probe.frames)
         assertEquals(1, probe.responseErrors)
         assertEquals(1, probe.responseStatuses["request=35385/status=UNSUPPORTED/seq=-1"])

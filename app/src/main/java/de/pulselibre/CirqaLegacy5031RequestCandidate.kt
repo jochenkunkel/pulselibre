@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
+
 import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
 
 /** Offline-only request candidate with an empty 5031 body. */
@@ -14,6 +16,6 @@ object CirqaLegacy5031RequestCandidate {
 
     fun mlGattValueCandidate(dynamicHandle: Int): ByteArray {
         require(dynamicHandle in 1..127)
-        return byteArrayOf(dynamicHandle.toByte()) + GarminFileListRequest.cobs(gfdiFrame())
+        return byteArrayOf(dynamicHandle.toByte()) + GarminMlCobsCodec.encodeDelimited(gfdiFrame())
     }
 }

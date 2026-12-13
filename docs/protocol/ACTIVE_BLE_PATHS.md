@@ -5,7 +5,7 @@ Komponenten und keine Geräteversuche oder externen Befunde.
 
 | Aufgabe | Einstiegspunkte |
 |---|---|
-| Geräteinformationen | `DeviceMetadataProbe.kt`, aufgerufen aus der Geräteoberfläche |
+| Geräteinformationen | `DeviceMetadataProbe.kt` (Auswahl und App-Ports), `CirqaDeviceMetadataGattSession.kt` (GATT-Ablauf), aufgerufen aus der Geräteoberfläche |
 | Laufende Aufzeichnung | `CirqaContinuousRecordingService.kt`, `CirqaMlHandshakeProbe.kt` |
 | Historienablauf | `MainActivity.kt` und `CirqaMlHandshakeProbe.startHistoricalDownload(...)` |
 | Aktivitätssteuerung | `CirqaActivityStatus.kt` |

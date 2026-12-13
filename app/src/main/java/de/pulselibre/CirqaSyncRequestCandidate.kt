@@ -1,40 +1,18 @@
 package de.pulselibre
 
-import de.pulselibre.wearable.cirqa.protocol.GarminGfdiFrameEncoder
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyncRequest
+import de.pulselibre.wearable.cirqa.protocol.GarminMlCobsCodec
 
 /**
- * OFFLINE candidate — not sent automatically, requires explicit approval.
- *
- * Candidate payload: `Smart{ core_service{ sync_request{ use_this_connection=false } } }`
- * through the GFDI protobuf messenger (5043). File transfer is gated on
- * `sync_response`; proto3 omits the default-false bool, so the nested request
- * message is empty on the wire.
- *
- * CAUTION: a sync request may make the device start uploading buffered data and
- * may trigger device-side disposition (e.g. archiving after a successful
- * upload). We never send archive/flag commands ourselves. Explicit release
- * required before any transmission.
+ * Transport adapter for the explicitly gated sync_request candidate. Transmission can start buffered uploads,
+ * so this adapter must only be called from the existing explicit user-approved sync path.
  */
 object CirqaSyncRequestCandidate {
-    const val MESSAGE_TYPE = 5043
-
-    /** Smart{ field13 = CoreService{ field1 = empty SyncRequest } } */
-    fun smart(): ByteArray = byteArrayOf(0x6a, 0x02, 0x0a, 0x00)
-
-    fun gfdiFrame(requestId: Int): ByteArray {
-        require(requestId in 0..0xffff)
-        val smart = smart()
-        val body = byteArrayOf(
-            requestId.toByte(), (requestId ushr 8).toByte(),
-            0, 0, 0, 0,
-            smart.size.toByte(), (smart.size ushr 8).toByte(), (smart.size ushr 16).toByte(), (smart.size ushr 24).toByte(),
-            smart.size.toByte(), (smart.size ushr 8).toByte(), (smart.size ushr 16).toByte(), (smart.size ushr 24).toByte()
-        ) + smart
-        return GarminGfdiFrameEncoder.encode(MESSAGE_TYPE, body)
-    }
-
+    /** Prefix the protocol-owned request with its negotiated ML handle and COBS framing. */
     fun mlValue(handle: Int, requestId: Int): ByteArray {
         require(handle in 1..127)
-        return byteArrayOf(handle.toByte()) + GarminFileListRequest.cobs(gfdiFrame(requestId))
+        return byteArrayOf(handle.toByte()) + GarminMlCobsCodec.encodeDelimited(
+            CirqaSyncRequest.gfdiFrame(requestId)
+        )
     }
 }
