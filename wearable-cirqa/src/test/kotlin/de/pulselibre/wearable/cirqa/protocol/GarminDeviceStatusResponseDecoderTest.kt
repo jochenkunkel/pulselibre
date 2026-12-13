@@ -1,5 +1,6 @@
 package de.pulselibre.wearable.cirqa.protocol
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -62,5 +63,14 @@ class GarminDeviceStatusResponseDecoderTest {
         val foreign = notification(lenField(43, ByteArray(0)))
         assertNull(GarminDeviceStatusResponseDecoder.decode(listOf(foreign)))
         assertNull(GarminDeviceStatusResponseDecoder.decode(emptyList()))
+    }
+
+    @Test
+    fun extractsOnlyBoundedPrintableTextValues() {
+        val payload = byteArrayOf(10.toByte()) + GarminMlCobsCodec.encodeDelimited("TEST BAND".toByteArray())
+        val values = GarminDeviceStatusMetadataDecoder.extraTextValues(listOf(payload), 1_800_000_000_000L)
+        assertEquals("TEST BAND", values.single().valueText)
+        assertEquals(DeviceMetadataSources.GARMIN_GDI_OTHER, values.single().source)
+        assertEquals("gdi_text_1", values.single().fieldKey)
     }
 }

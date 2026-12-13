@@ -1,5 +1,9 @@
 package de.pulselibre.wearable.cirqa.protocol
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
+import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+
 /** Pure protobuf codec for a Garmin device-status battery request and response. */
 object GarminDeviceStatusProtobuf {
     private const val SMART_DEVICE_STATUS_SERVICE = 8
@@ -74,6 +78,23 @@ object GarminDeviceStatusProtobuf {
         RESPONSE_OK -> "OK"
         RESPONSE_NO_REMOTE_DEVICE -> "NO_REMOTE_DEVICE"
         else -> "UNKNOWN_RESPONSE_STATUS"
+    }
+
+    /** Maps only values actually present in a successful response to vendor-neutral metadata. */
+    fun toLiveMetadata(parsed: BatteryResponse, nowMs: Long): List<LiveDeviceMetadata> {
+        if (!parsed.isOk || parsed.batteryLevel == null) return emptyList()
+        return buildList {
+            add(LiveDeviceMetadata(DeviceMetadataFields.BATTERY_LEVEL, parsed.batteryLevel.toString(), "%",
+                DeviceMetadataSources.GARMIN_GDI_STATUS, nowMs))
+            parsed.batteryStatus?.let { code ->
+                add(LiveDeviceMetadata(DeviceMetadataFields.BATTERY_STATUS, statusName(code), null,
+                    DeviceMetadataSources.GARMIN_GDI_STATUS, nowMs))
+            }
+            parsed.hoursRemaining?.let { hours ->
+                add(LiveDeviceMetadata(DeviceMetadataFields.BATTERY_HOURS, hours.toString(), "h",
+                    DeviceMetadataSources.GARMIN_GDI_STATUS, nowMs))
+            }
+        }
     }
 
     private fun bytesField(field: Int, bytes: ByteArray): ByteArray =

@@ -1,5 +1,7 @@
 package de.pulselibre.wearable.cirqa.protocol
 
+import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
+import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -69,5 +71,22 @@ class GarminDeviceStatusProtobufTest {
         assertEquals(GarminDeviceStatusProtobuf.STATUS_FULLY_CHARGED, parsed?.statusName)
         assertNull(GarminDeviceStatusProtobuf.parseBatteryResponse(ByteArray(0)))
         assertFalse(GarminDeviceStatusProtobuf.containsBatteryResponse(lenField(43, ByteArray(0))))
+    }
+
+    @Test
+    fun mapsOnlyPresentValuesFromSuccessfulResponse() {
+        val parsed = GarminDeviceStatusProtobuf.parseBatteryResponse(
+            smart(response(intField(1, 1), intField(2, 23), intField(3, 1)))
+        )!!
+        val values = GarminDeviceStatusProtobuf.toLiveMetadata(parsed, 1_000L)
+        val level = values.single { it.fieldKey == DeviceMetadataFields.BATTERY_LEVEL }
+        assertEquals("23", level.valueText)
+        assertEquals("%", level.unit)
+        assertEquals(DeviceMetadataSources.GARMIN_GDI_STATUS, level.source)
+        assertTrue(values.any { it.fieldKey == DeviceMetadataFields.BATTERY_STATUS })
+        assertTrue(values.none { it.fieldKey == DeviceMetadataFields.BATTERY_HOURS })
+
+        val noDevice = GarminDeviceStatusProtobuf.parseBatteryResponse(smart(response(intField(1, 2))))!!
+        assertTrue(GarminDeviceStatusProtobuf.toLiveMetadata(noDevice, 1L).isEmpty())
     }
 }
