@@ -431,10 +431,27 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         module_codec = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusProtobuf.kt").read_text()
         probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/GarminDeviceStatusProtobuf.kt").exists())
-        self.assertIn("CirqaGarminDeviceStatusProtobuf.parseBatteryResponse(msg)", probe)
+        response_decoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSyncSmartResponseDecoder.kt").read_text()
+        self.assertIn("CirqaSyncSmartResponseDecoder.decode(msg)", probe)
+        self.assertIn("GarminDeviceStatusProtobuf.parseBatteryResponse(smart)", response_decoder)
         self.assertIn("LiveDeviceMetadata", module_codec)
         self.assertIn("fun toLiveMetadata(parsed: BatteryResponse", module_codec)
         self.assertIn("fun containsBatteryResponse(smart: ByteArray)", module_codec)
+
+    def test_completed_sync_smart_response_classification_is_owned_by_protocol_module(self):
+        module_decoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSyncSmartResponseDecoder.kt").read_text()
+        module_set_flags = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaSetFlagsResponseParser.kt").read_text()
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        self.assertIn("sealed interface Event", module_decoder)
+        self.assertIn("data class ItemListPage", module_decoder)
+        self.assertIn("CirqaSetFlagsResponseParser.parse(smart)", module_decoder)
+        self.assertIn("CirqaSyncSmartResponseDecoder.decode(msg)", probe)
+        self.assertIn("CirqaSetFlagsResponseParser.parse(smart)", (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaFileAccessFlags.kt").read_text())
+        self.assertIn("fun parse(smart: ByteArray)", module_set_flags)
+        sync_response_branch = probe[probe.index("CirqaSyncSmartResponseDecoder.decode(msg)"):]
+        self.assertNotIn("CirqaFileAccessItemListParser.parsePullResult(msg)", sync_response_branch)
+        self.assertNotIn("CirqaFileAccessItemListParser.parsePage(msg)", sync_response_branch)
+        self.assertNotIn("CirqaSyncResponseParser.isSyncResponse(msg)", sync_response_branch)
 
     def test_device_status_notification_decoder_is_owned_by_protocol_module(self):
         module_decoder = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/GarminDeviceStatusResponseDecoder.kt").read_text()
