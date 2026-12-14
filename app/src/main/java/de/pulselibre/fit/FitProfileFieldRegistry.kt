@@ -21,9 +21,10 @@ internal object FitProfileFieldRegistry {
         val metric: FitHistoricalObservations.Metric,
         val baseType: Int,
         val divisor: Double = 1.0,
-        val multiplier: Double = 1.0
+        val multiplier: Double = 1.0,
+        val offset: Double = 0.0
     ) {
-        fun scale(raw: Long): Double = raw.toDouble() * multiplier / divisor
+        fun scale(raw: Long): Double = raw.toDouble() * multiplier / divisor - offset
     }
 
     val scalars = listOf(
@@ -195,6 +196,12 @@ internal object FitProfileFieldRegistry {
             6 -> Mapping(FitHistoricalObservations.Metric.SPEED, baseType = 4, divisor = 1_000.0) // uint16, m/s
             7 -> Mapping(FitHistoricalObservations.Metric.POWER, baseType = 4) // uint16, W
             73 -> Mapping(FitHistoricalObservations.Metric.SPEED, baseType = 6, divisor = 1_000.0) // enhanced_speed
+            // Garmin FIT Profile 21.223.0: preserve the fractional cadence as a separate field-provenant component.
+            53 -> Mapping(FitHistoricalObservations.Metric.CADENCE_FRACTION, baseType = 2, divisor = 128.0)
+            // Enhanced altitude is uint32, scale 5, offset 500 m.
+            78 -> Mapping(FitHistoricalObservations.Metric.ALTITUDE, baseType = 6, divisor = 5.0, offset = 500.0)
+            // Enhanced respiration rate is uint16, scale 100 breaths/min.
+            108 -> Mapping(FitHistoricalObservations.Metric.RESPIRATION, baseType = 4, divisor = 100.0)
             else -> null
         }
         GLOBAL_MONITORING -> when (field) {

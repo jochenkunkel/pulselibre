@@ -29,12 +29,13 @@ object FitHistoricalObservations {
      * #875: 11 = K1–K6 profile fields (370/3–6, 103, 55/2, 55/29, 216, 346, 412, session 18 summary). The output of
      * an unchanged version must stay identical; with 10 the archived files failed as "decoder output conflicts with
      * immutable generation identity" (S25 10.12.2026, 157 files skipped, nothing lost) and never got the new fields.
-     * 12 = K7 (session extras, laps). 13 = K8 (altitude with profile offset, lap max speed/metabolic calories/cycles).
+     * 12 = K7 (session extras, laps). 13 = K8 (summary altitude, lap max speed/metabolic calories/cycles).
+     * 14 = K9 (record fractional cadence, enhanced altitude and enhanced respiration, profile 21.223.0).
      */
-    const val DECODER_VERSION = "13"
+    const val DECODER_VERSION = "14"
     /** Review candidates evolve independently from the trusted observation decoder. */
     const val REVIEW_CANDIDATE_DECODER_VERSION = "3"
-    const val PROFILE_VERSION = "21.222.0"
+    const val PROFILE_VERSION = "21.223.0"
     const val MAX_DECODED_FIELDS = 1_000_000
     private const val GLOBAL_RECORD = 20
     private const val GLOBAL_MONITORING = 55
@@ -48,6 +49,10 @@ object FitHistoricalObservations {
     enum class Metric(val unit: String) {
         HEART_RATE("bpm"),
         CADENCE("rpm"),
+        /** #875: record 20/53 fractional cadence component (uint8 / 128 rpm), kept separate for field provenance. */
+        CADENCE_FRACTION("rpm"),
+        /** #875: record 20/78 enhanced altitude (uint32 / 5 - 500 m). */
+        ALTITUDE("m"),
         DISTANCE("m"),
         SPEED("m/s"),
         POWER("W"),

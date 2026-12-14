@@ -658,6 +658,34 @@ class FitHistoricalObservationsTest {
         })
     }
 
+    @Test fun decodesProfileDefinedRecordCadenceFractionAltitudeAndEnhancedRespiration() {
+        val timestamp = 0x10000000 + 210_000
+        val data = byteArrayOf(
+            0x40, 0, 0, 20, 0, 4,
+            253.toByte(), 4, 0x86.toByte(), // timestamp
+            53, 1, 2,                       // fractional_cadence: uint8 / 128 rpm
+            78, 4, 0x86.toByte(),           // enhanced_altitude: uint32 / 5 - 500 m
+            108, 2, 0x84.toByte(),          // enhanced_respiration_rate: uint16 / 100 breaths/min
+            0
+        ) + u32(timestamp) + byteArrayOf(64) + u32(2_512) + u16(1_550)
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(0.5, result.observations.single {
+            it.metric == FitHistoricalObservations.Metric.CADENCE_FRACTION
+        }.value, 0.0)
+        assertEquals(2.4, result.observations.single {
+            it.metric == FitHistoricalObservations.Metric.ALTITUDE
+        }.value, 0.0001)
+        val respiration = result.observations.single {
+            it.metric == FitHistoricalObservations.Metric.RESPIRATION
+        }
+        assertEquals(15.5, respiration.value, 0.0)
+        assertEquals(108, respiration.fieldNumber)
+        assertEquals((timestamp + 631_065_600L) * 1_000L, respiration.timestampEpochMillis)
+        assertFalse(result.unknownFields.any { it.fieldNumber in setOf(53, 78, 108) })
+    }
+
     @Test fun recordsMissingTimestampAndOutOfDisplayRangeHeartRateExplicitly() {
         val missingTimestamp = byteArrayOf(
             0x40, 0, 0, 20, 0, 1,
