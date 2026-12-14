@@ -151,6 +151,22 @@ internal object FitProfileFieldRegistry {
         Scalar(18, 92, "session_avg_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_FRACTIONAL_CADENCE),
         Scalar(18, 93, "session_max_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.ACTIVITY_MAX_FRACTIONAL_CADENCE),
         Scalar(18, 150, "session_min_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.ACTIVITY_MIN_TEMPERATURE),
+        // #875 K12: lap fields explicitly defined by Garmin FIT Profile 21.223.0.
+        Scalar(19, 12, "lap_total_fat_calories", 0x84, 1.0, FitHistoricalObservations.Metric.LAP_TOTAL_FAT_CALORIES),
+        Scalar(19, 18, "lap_max_cadence", 0x02, 1.0, FitHistoricalObservations.Metric.LAP_MAX_CADENCE),
+        Scalar(19, 37, "lap_avg_stroke_distance", 0x84, 100.0, FitHistoricalObservations.Metric.LAP_AVG_STROKE_DISTANCE),
+        Scalar(19, 50, "lap_avg_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.LAP_AVG_TEMPERATURE),
+        Scalar(19, 51, "lap_max_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.LAP_MAX_TEMPERATURE),
+        Scalar(19, 52, "lap_total_moving_time", 0x86, 1000.0, FitHistoricalObservations.Metric.LAP_MOVING_TIME),
+        Scalar(19, 70, "lap_active_time", 0x86, 1000.0, FitHistoricalObservations.Metric.LAP_ACTIVE_TIME),
+        Scalar(19, 80, "lap_avg_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.LAP_AVG_FRACTIONAL_CADENCE),
+        Scalar(19, 81, "lap_max_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.LAP_MAX_FRACTIONAL_CADENCE),
+        Scalar(19, 90, "lap_avg_strokes_per_length", 0x84, 10.0, FitHistoricalObservations.Metric.LAP_AVG_STROKES_PER_LENGTH),
+        Scalar(19, 112, "lap_enhanced_avg_altitude", 0x86, 5.0, FitHistoricalObservations.Metric.LAP_AVG_ALTITUDE, offset = 500.0),
+        Scalar(19, 120, "lap_avg_step_length", 0x84, 10.0, FitHistoricalObservations.Metric.LAP_AVG_STEP_LENGTH),
+        Scalar(19, 124, "lap_min_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.LAP_MIN_TEMPERATURE),
+        Scalar(19, 136, "lap_enhanced_avg_respiration_rate", 0x84, 100.0, FitHistoricalObservations.Metric.LAP_AVG_RESPIRATION_RATE),
+        Scalar(19, 137, "lap_enhanced_max_respiration_rate", 0x84, 100.0, FitHistoricalObservations.Metric.LAP_MAX_RESPIRATION_RATE),
         Scalar(412, 0, "nap_start_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_START_TIME),
         Scalar(412, 2, "nap_end_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_END_TIME),
         Scalar(412, 4, "nap_feedback", 0x00, 1.0, FitHistoricalObservations.Metric.NAP_FEEDBACK),
@@ -196,9 +212,13 @@ internal object FitProfileFieldRegistry {
         FitHistoricalObservations.Metric.ACTIVITY_MAX_ALTITUDE,
         FitHistoricalObservations.Metric.LAP_MIN_ALTITUDE,
         FitHistoricalObservations.Metric.LAP_MAX_ALTITUDE,
+        FitHistoricalObservations.Metric.LAP_AVG_ALTITUDE,
         FitHistoricalObservations.Metric.ACTIVITY_AVG_TEMPERATURE,
         FitHistoricalObservations.Metric.ACTIVITY_MAX_TEMPERATURE,
-        FitHistoricalObservations.Metric.ACTIVITY_MIN_TEMPERATURE
+        FitHistoricalObservations.Metric.ACTIVITY_MIN_TEMPERATURE,
+        FitHistoricalObservations.Metric.LAP_AVG_TEMPERATURE,
+        FitHistoricalObservations.Metric.LAP_MAX_TEMPERATURE,
+        FitHistoricalObservations.Metric.LAP_MIN_TEMPERATURE
     )
 
     fun profileScalarMetric(name: String): FitHistoricalObservations.Metric? = scalarMetrics[name]

@@ -1203,4 +1203,38 @@ class FitHistoricalObservationsTest {
         assertEquals(1, result.invalidMeasurementFieldCount)
         assertTrue(result.unknownFields.isEmpty())
     }
+
+    @Test fun decodesProfileDefinedLapCaloriesCadenceStrokeTimeTemperatureAndMotionFields() {
+        val ts = 0x10000000 + 948_000
+        val data = byteArrayOf(
+            0x40, 0, 0, 19, 0, 16,
+            253.toByte(), 4, 0x86.toByte(),
+            12, 2, 0x84.toByte(), 18, 1, 0x02, 37, 2, 0x84.toByte(),
+            50, 1, 0x01, 51, 1, 0x01, 52, 4, 0x86.toByte(), 70, 4, 0x86.toByte(),
+            80, 1, 0x02, 81, 1, 0x02, 90, 2, 0x84.toByte(),
+            112, 4, 0x86.toByte(), 120, 2, 0x84.toByte(), 124, 1, 0x01,
+            136.toByte(), 2, 0x84.toByte(), 137.toByte(), 2, 0x84.toByte(), 0
+        ) + u32(ts) + u16(321) + byteArrayOf(90) + u16(155) + byteArrayOf((-2).toByte(), 8) +
+            u32(250_000) + u32(240_000) + byteArrayOf(64, 96) + u16(155) + u32(2_500) +
+            u16(7_345) + byteArrayOf((-5).toByte()) + u16(1_550) + u16(2_300)
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(listOf(321.0), values(result, FitHistoricalObservations.Metric.LAP_TOTAL_FAT_CALORIES))
+        assertEquals(listOf(90.0), values(result, FitHistoricalObservations.Metric.LAP_MAX_CADENCE))
+        assertEquals(listOf(1.55), values(result, FitHistoricalObservations.Metric.LAP_AVG_STROKE_DISTANCE))
+        assertEquals(listOf(250.0), values(result, FitHistoricalObservations.Metric.LAP_MOVING_TIME))
+        assertEquals(listOf(240.0), values(result, FitHistoricalObservations.Metric.LAP_ACTIVE_TIME))
+        assertEquals(listOf(-2.0), values(result, FitHistoricalObservations.Metric.LAP_AVG_TEMPERATURE))
+        assertEquals(listOf(8.0), values(result, FitHistoricalObservations.Metric.LAP_MAX_TEMPERATURE))
+        assertEquals(listOf(-5.0), values(result, FitHistoricalObservations.Metric.LAP_MIN_TEMPERATURE))
+        assertEquals(listOf(0.5), values(result, FitHistoricalObservations.Metric.LAP_AVG_FRACTIONAL_CADENCE))
+        assertEquals(listOf(0.75), values(result, FitHistoricalObservations.Metric.LAP_MAX_FRACTIONAL_CADENCE))
+        assertEquals(listOf(15.5), values(result, FitHistoricalObservations.Metric.LAP_AVG_STROKES_PER_LENGTH))
+        assertEquals(listOf(0.0), values(result, FitHistoricalObservations.Metric.LAP_AVG_ALTITUDE))
+        assertEquals(listOf(734.5), values(result, FitHistoricalObservations.Metric.LAP_AVG_STEP_LENGTH))
+        assertEquals(listOf(15.5), values(result, FitHistoricalObservations.Metric.LAP_AVG_RESPIRATION_RATE))
+        assertEquals(listOf(23.0), values(result, FitHistoricalObservations.Metric.LAP_MAX_RESPIRATION_RATE))
+        assertTrue(result.unknownFields.isEmpty())
+    }
 }
