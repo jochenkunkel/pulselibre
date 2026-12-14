@@ -6,7 +6,7 @@ package de.pulselibre
  * a static "läuft …". Called from the worker thread; the UI posts it to the main thread.
  */
 fun interface BackupProgress {
-    enum class Phase { SNAPSHOT, WRITE, COPY, EXTRACT, VALIDATE, REFERENCES, RESTORE, SETTINGS }
+    enum class Phase { SNAPSHOT, WRITE, COPY, EXTRACT, VALIDATE, REFERENCES, ROLLBACK, RESTORE, GPS, SETTINGS }
 
     /** [done] of [total] steps of [phase]; total 0 means "running, size unknown". */
     fun update(phase: Phase, done: Int, total: Int)
@@ -39,7 +39,9 @@ internal object BackupProgressText {
             BackupProgress.Phase.EXTRACT -> strings.get(R.string.ex_progress_extract)
             BackupProgress.Phase.VALIDATE -> strings.get(R.string.ex_progress_validate, done, total)
             BackupProgress.Phase.REFERENCES -> strings.get(R.string.ex_progress_references)
+            BackupProgress.Phase.ROLLBACK -> strings.get(R.string.ex_progress_rollback)
             BackupProgress.Phase.RESTORE -> strings.get(R.string.ex_progress_restore)
+            BackupProgress.Phase.GPS -> strings.get(R.string.ex_progress_gps)
             BackupProgress.Phase.SETTINGS -> strings.get(R.string.ex_progress_settings)
         }
         return percent(phase, done, total)?.let { "$step · $it %" } ?: step

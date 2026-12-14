@@ -749,7 +749,9 @@
     <string name="ex_progress_extract">Décompression de la sauvegarde …</string>
     <string name="ex_progress_validate">Vérification de l’entrée %1$d sur %2$d …</string>
     <string name="ex_progress_references">Vérification des références …</string>
+    <string name="ex_progress_rollback">Création et vérification du point de restauration …</string>
     <string name="ex_progress_restore">Restauration des données (peut prendre une minute) …</string>
+    <string name="ex_progress_gps">Restauration des données de position …</string>
     <string name="ex_progress_settings">Restauration des paramètres …</string>
     <string name="ex_progress_keep_open">Ne fermez pas l’application pendant ce temps.</string>
     <string name="ex_restore_settings_replaced">La sauvegarde contient aussi vos paramètres personnels (%1$d valeurs : profil, thème, langue, etc.). %2$s Vous pouvez restaurer uniquement les paramètres ou les paramètres avec les données de santé.</string>

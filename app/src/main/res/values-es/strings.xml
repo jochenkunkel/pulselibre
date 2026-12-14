@@ -749,7 +749,9 @@
     <string name="ex_progress_extract">Descomprimiendo la copia …</string>
     <string name="ex_progress_validate">Comprobando la entrada %1$d de %2$d …</string>
     <string name="ex_progress_references">Comprobando referencias …</string>
+    <string name="ex_progress_rollback">Creando y validando una copia de recuperación …</string>
     <string name="ex_progress_restore">Restaurando los datos (puede tardar un minuto) …</string>
+    <string name="ex_progress_gps">Restaurando datos de ubicación …</string>
     <string name="ex_progress_settings">Restaurando los ajustes …</string>
     <string name="ex_progress_keep_open">No cierres la app mientras tanto.</string>
     <string name="ex_restore_settings_replaced">La copia también contiene tus ajustes personales (%1$d valores: perfil, tema, idioma y más). %2$s Puedes restaurar solo los ajustes o los ajustes junto con los datos de salud.</string>
