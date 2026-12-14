@@ -1369,6 +1369,7 @@
     <string name="act_band_resp">Respiración (pulsera) media %1$.1f / máx. %2$.1f por min</string>
     <string name="act_band_hrv">VFC RMSSD (pulsera) %1$d ms</string>
     <string name="act_band_step">Longitud de paso media (pulsera) %1$.2f m</string>
+    <string name="act_band_altitude">Altitud (pulsera) mín. %1$d / máx. %2$d m</string>
     <string name="act_band_laps_header">Vueltas (pulsera): %1$d</string>
     <string name="act_band_te">Efecto aeróbico (pulsera) %1$.1f</string>
     <string name="act_speed">Velocidad media %1$.1f km/h</string>
@@ -1416,6 +1417,14 @@
     <string name="ht_m_lap_avg_speed">Vuelta · velocidad media (m/s)</string>
     <string name="ht_m_lap_total_ascent">Vuelta · ascenso (m)</string>
     <string name="ht_m_lap_total_descent">Vuelta · descenso (m)</string>
+    <string name="ht_m_activity_avg_altitude">Actividad · altitud media (m)</string>
+    <string name="ht_m_activity_min_altitude">Actividad · altitud mín. (m)</string>
+    <string name="ht_m_activity_max_altitude">Actividad · altitud máx. (m)</string>
+    <string name="ht_m_lap_min_altitude">Vuelta · altitud mín. (m)</string>
+    <string name="ht_m_lap_max_altitude">Vuelta · altitud máx. (m)</string>
+    <string name="ht_m_lap_max_speed">Vuelta · velocidad máx. (m/s)</string>
+    <string name="ht_m_lap_metabolic_calories">Vuelta · calorías metabólicas (kcal)</string>
+    <string name="ht_m_lap_total_cycles">Vuelta · ciclos</string>
     <string name="ht_m_act_laps">Actividad · vueltas</string>
     <string name="pos_bg_title">Ruta sin abrir la app</string>
     <string name="pos_bg_message">Cuando la pulsera indica una actividad, PulseLibre inicia la ruta por sí misma. Android solo lo permite con el acceso a la ubicación «Permitir siempre». Las posiciones se quedan en este móvil y solo se registran mientras dura una actividad de la pulsera.</string>

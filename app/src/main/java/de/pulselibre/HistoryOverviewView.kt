@@ -637,6 +637,14 @@ class HistoryOverviewView(
         "lap_avg_speed" -> R.string.ht_m_lap_avg_speed
         "lap_total_ascent" -> R.string.ht_m_lap_total_ascent
         "lap_total_descent" -> R.string.ht_m_lap_total_descent
+        "activity_avg_altitude" -> R.string.ht_m_activity_avg_altitude
+        "activity_min_altitude" -> R.string.ht_m_activity_min_altitude
+        "activity_max_altitude" -> R.string.ht_m_activity_max_altitude
+        "lap_min_altitude" -> R.string.ht_m_lap_min_altitude
+        "lap_max_altitude" -> R.string.ht_m_lap_max_altitude
+        "lap_max_speed" -> R.string.ht_m_lap_max_speed
+        "lap_metabolic_calories" -> R.string.ht_m_lap_metabolic_calories
+        "lap_total_cycles" -> R.string.ht_m_lap_total_cycles
         "sleep_disruption_severity" -> R.string.ht_m_sleep_disruption
         "sleep_disruption_overnight_severity" -> R.string.ht_m_sleep_disruption_night
         "distance" -> R.string.ht_m_distance
