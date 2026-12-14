@@ -31,8 +31,9 @@ object FitHistoricalObservations {
      * immutable generation identity" (S25 10.12.2026, 157 files skipped, nothing lost) and never got the new fields.
      * 12 = K7 (session extras, laps). 13 = K8 (summary altitude, lap max speed/metabolic calories/cycles).
      * 14 = K9 (record fractional cadence, enhanced altitude and enhanced respiration, profile 21.223.0).
+     * 15 = K10 (inventory recognizes profile scalar fields already decoded by the semantic registry).
      */
-    const val DECODER_VERSION = "14"
+    const val DECODER_VERSION = "15"
     /** Review candidates evolve independently from the trusted observation decoder. */
     const val REVIEW_CANDIDATE_DECODER_VERSION = "3"
     const val PROFILE_VERSION = "21.223.0"
@@ -403,6 +404,7 @@ object FitHistoricalObservations {
                 baseType = field.baseType,
                 size = field.size,
                 mappedBaseType = FitProfileFieldRegistry.mapping(global, field.number)?.baseType
+                    ?: FitProfileFieldRegistry.decodedScalarBaseType(global, field.number)
             ) ?: return null
             val unknownKind = when (kind) {
                 FitUnknownFieldClassifier.Kind.INCOMPATIBLE_KNOWN_FIELD -> UnknownKind.INCOMPATIBLE_KNOWN_FIELD

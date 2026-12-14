@@ -151,6 +151,8 @@ internal object FitProfileFieldRegistry {
     val scalarMetrics = scalars.associate { it.name to it.metric }
     val candidates = scalars.associate { it.name to it.metric.name.lowercase() }
     val metricKeys = candidates.values.toSet()
+    private val decodedScalarBaseTypes = scalars.filter { it.index == null }
+        .associate { (it.global to it.field) to (it.baseType and 0x1f) }
 
     val zeroIsStatus = setOf(
         FitHistoricalObservations.Metric.HRV,
@@ -187,6 +189,10 @@ internal object FitProfileFieldRegistry {
     )
 
     fun profileScalarMetric(name: String): FitHistoricalObservations.Metric? = scalarMetrics[name]
+
+    /** Base type for a profile scalar handled by the semantic decoder. Indexed array fields are checked separately. */
+    fun decodedScalarBaseType(global: Int, field: Int): Int? =
+        decodedScalarBaseTypes[global to field]
 
     fun mapping(global: Int, field: Int): Mapping? = when (global) {
         GLOBAL_RECORD -> when (field) {

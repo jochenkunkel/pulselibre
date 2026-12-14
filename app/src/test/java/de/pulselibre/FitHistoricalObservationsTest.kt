@@ -1138,4 +1138,21 @@ class FitHistoricalObservationsTest {
         assertEquals(fitTime(ts.toLong()),
             r.observations.first { it.metric == FitHistoricalObservations.Metric.ACTIVITY_DISTANCE }.timestampEpochMillis)
     }
+
+    @Test fun decodedSessionProfileScalarsAreNotReportedAsUnknownMessages() {
+        val ts = 0x10000000 + 945_000
+        val data = byteArrayOf(
+            0x40, 0, 0, 18, 0, 3,
+            253.toByte(), 4, 0x86.toByte(),
+            124, 4, 0x86.toByte(), // enhanced_avg_speed
+            125, 4, 0x86.toByte(), // enhanced_max_speed
+            0
+        ) + u32(ts) + u32(3_250) + u32(5_500)
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(listOf(3.25), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_SPEED))
+        assertEquals(listOf(5.5), values(result, FitHistoricalObservations.Metric.ACTIVITY_MAX_SPEED))
+        assertTrue(result.unknownFields.isEmpty())
+    }
 }
