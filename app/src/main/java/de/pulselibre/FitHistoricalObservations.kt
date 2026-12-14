@@ -29,8 +29,9 @@ object FitHistoricalObservations {
      * #875: 11 = K1–K6 profile fields (370/3–6, 103, 55/2, 55/29, 216, 346, 412, session 18 summary). The output of
      * an unchanged version must stay identical; with 10 the archived files failed as "decoder output conflicts with
      * immutable generation identity" (S25 10.12.2026, 157 files skipped, nothing lost) and never got the new fields.
+     * 12 = K7 (session extras, laps). 13 = K8 (altitude with profile offset, lap max speed/metabolic calories/cycles).
      */
-    const val DECODER_VERSION = "12"
+    const val DECODER_VERSION = "13"
     /** Review candidates evolve independently from the trusted observation decoder. */
     const val REVIEW_CANDIDATE_DECODER_VERSION = "3"
     const val PROFILE_VERSION = "21.222.0"
@@ -139,6 +140,15 @@ object FitHistoricalObservations {
         LAP_AVG_SPEED("m/s"),
         LAP_TOTAL_ASCENT("m"),
         LAP_TOTAL_DESCENT("m"),
+        /** #875 K8: altitude (scale 5, offset 500), lap max speed, metabolic calories and cycles; profile 21.223.0. */
+        ACTIVITY_AVG_ALTITUDE("m"),
+        ACTIVITY_MIN_ALTITUDE("m"),
+        ACTIVITY_MAX_ALTITUDE("m"),
+        LAP_MIN_ALTITUDE("m"),
+        LAP_MAX_ALTITUDE("m"),
+        LAP_MAX_SPEED("m/s"),
+        LAP_METABOLIC_CALORIES("kcal"),
+        LAP_TOTAL_CYCLES("cycles"),
         /**
          * #875 K2–K5: monitoring_info 103, monitoring 55/2 and 55/29, time_in_zone 216, sleep_assessment 346, nap_event 412.
          * Source: Garmin FIT SDK profile 21.223.0 (field names, base types, scale, units, array layout), taken over openly
@@ -758,7 +768,7 @@ object FitHistoricalObservations {
                         if (reviewCandidates.size >= MAX_OBSERVATIONS) return null
                         reviewCandidates += ReviewCandidate(
                             profileFieldName = spec.name,
-                            value = raw.toDouble() / spec.scale,
+                            value = raw.toDouble() / spec.scale - spec.offset,
                             unit = spec.metric.unit,
                             timestampEpochMillis = timestampMillis,
                             sourceFileSha256 = fileSha,

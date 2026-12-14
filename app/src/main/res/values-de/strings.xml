@@ -1359,6 +1359,7 @@
     <string name="act_band_resp">Atemfrequenz (Band) Ø %1$.1f / max. %2$.1f pro min</string>
     <string name="act_band_hrv">HRV RMSSD (Band) %1$d ms</string>
     <string name="act_band_step">Ø Schrittlänge (Band) %1$.2f m</string>
+    <string name="act_band_altitude">Höhe (Band) min %1$d / max %2$d m</string>
     <string name="act_band_laps_header">Runden (Band): %1$d</string>
     <string name="act_band_te">Aerober Trainingseffekt (Band) %1$.1f</string>
     <string name="act_speed">Ø Tempo %1$.1f km/h</string>
@@ -1406,6 +1407,14 @@
     <string name="ht_m_lap_avg_speed">Runde · Ø Geschwindigkeit (m/s)</string>
     <string name="ht_m_lap_total_ascent">Runde · Aufstieg (m)</string>
     <string name="ht_m_lap_total_descent">Runde · Abstieg (m)</string>
+    <string name="ht_m_activity_avg_altitude">Aktivität · Ø Höhe (m)</string>
+    <string name="ht_m_activity_min_altitude">Aktivität · min. Höhe (m)</string>
+    <string name="ht_m_activity_max_altitude">Aktivität · max. Höhe (m)</string>
+    <string name="ht_m_lap_min_altitude">Runde · min. Höhe (m)</string>
+    <string name="ht_m_lap_max_altitude">Runde · max. Höhe (m)</string>
+    <string name="ht_m_lap_max_speed">Runde · max. Geschwindigkeit (m/s)</string>
+    <string name="ht_m_lap_metabolic_calories">Runde · Stoffwechsel-Kalorien (kcal)</string>
+    <string name="ht_m_lap_total_cycles">Runde · Zyklen</string>
     <string name="ht_m_act_laps">Aktivität · Runden</string>
     <string name="pos_bg_title">Spur ohne App-Öffnen</string>
     <string name="pos_bg_message">Meldet das Band eine Aktivität, startet PulseLibre die Positionsspur von selbst. Android erlaubt das nur mit dem Standortzugriff „Immer erlauben“. Die Positionen bleiben auf diesem Handy und werden nur aufgezeichnet, solange eine Bandaktivität läuft.</string>

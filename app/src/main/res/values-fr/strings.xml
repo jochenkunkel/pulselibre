@@ -1367,6 +1367,7 @@
     <string name="act_band_resp">Respiration (bracelet) moy. %1$.1f / max. %2$.1f par min</string>
     <string name="act_band_hrv">VFC RMSSD (bracelet) %1$d ms</string>
     <string name="act_band_step">Longueur de pas moy. (bracelet) %1$.2f m</string>
+    <string name="act_band_altitude">Altitude (bracelet) min %1$d / max %2$d m</string>
     <string name="act_band_laps_header">Tours (bracelet) : %1$d</string>
     <string name="act_band_te">Effet aérobie (bracelet) %1$.1f</string>
     <string name="act_speed">Vitesse moy. %1$.1f km/h</string>
@@ -1414,6 +1415,14 @@
     <string name="ht_m_lap_avg_speed">Tour · vitesse moy. (m/s)</string>
     <string name="ht_m_lap_total_ascent">Tour · montée (m)</string>
     <string name="ht_m_lap_total_descent">Tour · descente (m)</string>
+    <string name="ht_m_activity_avg_altitude">Activité · altitude moy. (m)</string>
+    <string name="ht_m_activity_min_altitude">Activité · altitude min. (m)</string>
+    <string name="ht_m_activity_max_altitude">Activité · altitude max. (m)</string>
+    <string name="ht_m_lap_min_altitude">Tour · altitude min. (m)</string>
+    <string name="ht_m_lap_max_altitude">Tour · altitude max. (m)</string>
+    <string name="ht_m_lap_max_speed">Tour · vitesse max. (m/s)</string>
+    <string name="ht_m_lap_metabolic_calories">Tour · calories métaboliques (kcal)</string>
+    <string name="ht_m_lap_total_cycles">Tour · cycles</string>
     <string name="ht_m_act_laps">Activité · tours</string>
     <string name="pos_bg_title">Trace sans ouvrir l’app</string>
     <string name="pos_bg_message">Quand le bracelet signale une activité, PulseLibre démarre la trace de position tout seul. Android ne le permet qu’avec l’accès à la position « Toujours autoriser ». Les positions restent sur ce téléphone et ne sont enregistrées que pendant une activité du bracelet.</string>

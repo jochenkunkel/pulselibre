@@ -1359,6 +1359,7 @@
     <string name="act_band_resp">Respiration (band) avg %1$.1f / max %2$.1f per min</string>
     <string name="act_band_hrv">HRV RMSSD (band) %1$d ms</string>
     <string name="act_band_step">Avg step length (band) %1$.2f m</string>
+    <string name="act_band_altitude">Altitude (band) min %1$d / max %2$d m</string>
     <string name="act_band_laps_header">Laps (band): %1$d</string>
     <string name="act_band_te">Aerobic training effect (band) %1$.1f</string>
     <string name="act_speed">Avg speed %1$.1f km/h</string>
@@ -1406,6 +1407,14 @@
     <string name="ht_m_lap_avg_speed">Lap · avg speed (m/s)</string>
     <string name="ht_m_lap_total_ascent">Lap · ascent (m)</string>
     <string name="ht_m_lap_total_descent">Lap · descent (m)</string>
+    <string name="ht_m_activity_avg_altitude">Activity · avg altitude (m)</string>
+    <string name="ht_m_activity_min_altitude">Activity · min altitude (m)</string>
+    <string name="ht_m_activity_max_altitude">Activity · max altitude (m)</string>
+    <string name="ht_m_lap_min_altitude">Lap · min altitude (m)</string>
+    <string name="ht_m_lap_max_altitude">Lap · max altitude (m)</string>
+    <string name="ht_m_lap_max_speed">Lap · max speed (m/s)</string>
+    <string name="ht_m_lap_metabolic_calories">Lap · metabolic calories (kcal)</string>
+    <string name="ht_m_lap_total_cycles">Lap · cycles</string>
     <string name="ht_m_act_laps">Activity · laps</string>
     <string name="pos_bg_title">Track without opening the app</string>
     <string name="pos_bg_message">When the band reports an activity, PulseLibre starts the position track by itself. Android allows this only with location access "Allow all the time". Positions stay on this phone and are recorded only while a band activity runs.</string>

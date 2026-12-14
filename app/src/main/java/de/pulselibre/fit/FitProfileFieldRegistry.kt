@@ -12,7 +12,9 @@ internal object FitProfileFieldRegistry {
         val scale: Double,
         val metric: FitHistoricalObservations.Metric,
         /** Array element to read; null for a plain scalar field. */
-        val index: Int? = null
+        val index: Int? = null,
+        /** #875 K8: profile offset, value = raw / scale - offset (e.g. enhanced altitude: scale 5, offset 500). */
+        val offset: Double = 0.0
     )
 
     data class Mapping(
@@ -128,6 +130,16 @@ internal object FitProfileFieldRegistry {
         Scalar(19, 110, "lap_enhanced_avg_speed", 0x86, 1000.0, FitHistoricalObservations.Metric.LAP_AVG_SPEED),
         Scalar(19, 21, "lap_total_ascent", 0x84, 1.0, FitHistoricalObservations.Metric.LAP_TOTAL_ASCENT),
         Scalar(19, 22, "lap_total_descent", 0x84, 1.0, FitHistoricalObservations.Metric.LAP_TOTAL_DESCENT),
+        // #875 K8: altitude, lap max speed, lap metabolic calories and cycles (Garmin FIT SDK profile 21.223.0,
+        // owner decision 09.12.2026)
+        Scalar(18, 126, "session_enhanced_avg_altitude", 0x86, 5.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_ALTITUDE, offset = 500.0),
+        Scalar(18, 127, "session_enhanced_min_altitude", 0x86, 5.0, FitHistoricalObservations.Metric.ACTIVITY_MIN_ALTITUDE, offset = 500.0),
+        Scalar(18, 128, "session_enhanced_max_altitude", 0x86, 5.0, FitHistoricalObservations.Metric.ACTIVITY_MAX_ALTITUDE, offset = 500.0),
+        Scalar(19, 113, "lap_enhanced_min_altitude", 0x86, 5.0, FitHistoricalObservations.Metric.LAP_MIN_ALTITUDE, offset = 500.0),
+        Scalar(19, 114, "lap_enhanced_max_altitude", 0x86, 5.0, FitHistoricalObservations.Metric.LAP_MAX_ALTITUDE, offset = 500.0),
+        Scalar(19, 111, "lap_enhanced_max_speed", 0x86, 1000.0, FitHistoricalObservations.Metric.LAP_MAX_SPEED),
+        Scalar(19, 155, "lap_metabolic_calories", 0x84, 1.0, FitHistoricalObservations.Metric.LAP_METABOLIC_CALORIES),
+        Scalar(19, 10, "lap_total_cycles", 0x86, 1.0, FitHistoricalObservations.Metric.LAP_TOTAL_CYCLES),
         Scalar(412, 0, "nap_start_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_START_TIME),
         Scalar(412, 2, "nap_end_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_END_TIME),
         Scalar(412, 4, "nap_feedback", 0x00, 1.0, FitHistoricalObservations.Metric.NAP_FEEDBACK),
@@ -162,6 +174,15 @@ internal object FitProfileFieldRegistry {
         FitHistoricalObservations.Metric.ZONE_MAX_HEART_RATE,
         FitHistoricalObservations.Metric.ZONE_RESTING_HEART_RATE,
         FitHistoricalObservations.Metric.ZONE_THRESHOLD_HEART_RATE
+    )
+
+    /** #875 K8: altitude may lie below sea level; every other profile scalar stays non-negative. */
+    val mayBeNegative = setOf(
+        FitHistoricalObservations.Metric.ACTIVITY_AVG_ALTITUDE,
+        FitHistoricalObservations.Metric.ACTIVITY_MIN_ALTITUDE,
+        FitHistoricalObservations.Metric.ACTIVITY_MAX_ALTITUDE,
+        FitHistoricalObservations.Metric.LAP_MIN_ALTITUDE,
+        FitHistoricalObservations.Metric.LAP_MAX_ALTITUDE
     )
 
     fun profileScalarMetric(name: String): FitHistoricalObservations.Metric? = scalarMetrics[name]

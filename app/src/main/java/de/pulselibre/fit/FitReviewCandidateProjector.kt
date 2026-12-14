@@ -62,5 +62,5 @@ internal object FitReviewCandidateProjector {
             (metric == FitHistoricalObservations.Metric.SPO2 && value !in 1.0..100.0) ||
             (metric == FitHistoricalObservations.Metric.MONITORING_ACTIVITY_TYPE && value >= 255.0) ||
             (metric in FitProfileFieldRegistry.zeroIsStatus && value <= 0.0) ||
-            (metric in FitProfileFieldRegistry.scalarMetrics.values && value < 0.0)
+            (metric in FitProfileFieldRegistry.scalarMetrics.values && metric !in FitProfileFieldRegistry.mayBeNegative && value < 0.0)
 }

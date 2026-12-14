@@ -111,7 +111,16 @@ internal object FitUnknownFieldClassifier {
         (19 to 17) to (setOf(UINT8) to 1),
         (19 to 110) to (setOf(UINT32) to 4),
         (19 to 21) to (setOf(UINT16) to 2),
-        (19 to 22) to (setOf(UINT16) to 2)
+        (19 to 22) to (setOf(UINT16) to 2),
+        // #875 K8
+        (18 to 126) to (setOf(UINT32) to 4),
+        (18 to 127) to (setOf(UINT32) to 4),
+        (18 to 128) to (setOf(UINT32) to 4),
+        (19 to 113) to (setOf(UINT32) to 4),
+        (19 to 114) to (setOf(UINT32) to 4),
+        (19 to 111) to (setOf(UINT32) to 4),
+        (19 to 155) to (setOf(UINT16) to 2),
+        (19 to 10) to (setOf(UINT32) to 4)
     )
 
     /** #875 K3/K4: array fields read per element; any whole number of elements of the profile base type is accepted. */
