@@ -9,6 +9,18 @@ import android.database.sqlite.SQLiteTableLockedException
  * is still locked leave the compaction pending for the next app entry. Other failures propagate.
  */
 internal object StorageCompaction {
+    /**
+     * A full SQLite VACUUM builds a complete replacement database alongside the current file. On S25, startup
+     * maintenance tried this on a large CIRQA store and native SQLite exhausted Scudo while inserting a B-tree page.
+     * Compaction is optional, so automatic VACUUM is limited to small database+WAL footprints.
+     */
+    const val MAX_AUTOMATIC_VACUUM_BYTES = 64L * 1024L * 1024L
+
+    fun mayRunAutomaticVacuum(databaseBytes: Long, walBytes: Long): Boolean =
+        databaseBytes >= 0L && walBytes >= 0L &&
+            databaseBytes <= MAX_AUTOMATIC_VACUUM_BYTES &&
+            walBytes <= MAX_AUTOMATIC_VACUUM_BYTES - databaseBytes
+
     fun compactOrDefer(
         pause: (Long) -> Unit = { Thread.sleep(it) },
         vacuum: () -> Unit,
