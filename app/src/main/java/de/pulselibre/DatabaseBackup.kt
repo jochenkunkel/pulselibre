@@ -430,6 +430,7 @@ object DatabaseBackup {
                 throw failure
             } catch (failure: Exception) {
                 try {
+                    progress.update(BackupProgress.Phase.ROLLBACK, 0, 0)
                     restoreSnapshot(context, rollback)
                     DatabaseRestoreJournal.restoreAvatarBeforeImage(context, avatarBefore)
                     DatabaseRestoreJournal.complete(context)
@@ -494,6 +495,7 @@ object DatabaseBackup {
             try { CirqaDatabase(context).use { FitOriginalRecovery.recover(context, it.writableDatabase) } } catch (_: Exception) { }
             phaseHook?.invoke(RestorePhase.DATABASE)
             payload.positionTracks?.let { tracks ->
+                progress.update(BackupProgress.Phase.GPS, 0, 0)
                 de.pulselibre.positiontracking.PositionTrackBackup.restore(context, tracks)
             }
             phaseHook?.invoke(RestorePhase.GPS)

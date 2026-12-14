@@ -28,4 +28,11 @@ class BackupProgressTextTest {
         assertEquals("Eintrag 3 von 25 wird geprüft … · 36 %", BackupProgressText.text(GermanStrings, P.VALIDATE, 3, 25))
         assertEquals("Daten werden eingespielt (kann eine Minute dauern) …", BackupProgressText.text(GermanStrings, P.RESTORE, 0, 0))
     }
+
+    @Test fun restoreSafetyPhasesHaveDistinctIndeterminateMessages() {
+        assertNull(BackupProgressText.percent(P.ROLLBACK, 0, 0))
+        assertNull(BackupProgressText.percent(P.GPS, 0, 0))
+        assertEquals("Sicherungsstand für Rücknahme wird erstellt und geprüft …", BackupProgressText.text(GermanStrings, P.ROLLBACK, 0, 0))
+        assertEquals("Positionsdaten werden wiederhergestellt …", BackupProgressText.text(GermanStrings, P.GPS, 0, 0))
+    }
 }

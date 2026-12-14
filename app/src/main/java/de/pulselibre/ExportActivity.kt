@@ -779,10 +779,20 @@ class ExportActivity : AppCompatActivity() {
             return
         }
         databaseFeedback.text = getString(if (includeData) R.string.ex_restore_running else R.string.ex_progress_settings)
+        progressShownKey = null
         executor.execute {
             try {
                 if (includeData) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            progressShownKey = "waiting-for-gps-drain"
+                            databaseFeedback.text = getString(R.string.ex_progress_gps) + "\n" + getString(R.string.ex_progress_keep_open)
+                            databaseProgress.visibility = android.view.View.VISIBLE
+                            databaseProgress.isIndeterminate = true
+                        }
+                    }
                     check(stopGpsAndAwaitDrain()) { "GPS-Dienst hat Schreibvorgänge nicht rechtzeitig beendet" }
+                    progressShownKey = "waiting-for-restore"
                     check(DashboardWorkerWatch.awaitMaintenanceIdle(60_000L)) {
                         "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet (${DashboardWorkerWatch.maintenanceStep()})"
                     }
