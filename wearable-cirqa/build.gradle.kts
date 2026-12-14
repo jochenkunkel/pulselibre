@@ -12,6 +12,7 @@ kotlin {
 
 dependencies {
     implementation(project(":wearable-core"))
+    testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
 }
 
