@@ -1153,6 +1153,54 @@ class FitHistoricalObservationsTest {
 
         assertEquals(listOf(3.25), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_SPEED))
         assertEquals(listOf(5.5), values(result, FitHistoricalObservations.Metric.ACTIVITY_MAX_SPEED))
+        assertTrue(result.unknownFields.toString(), result.unknownFields.isEmpty())
+    }
+
+    @Test fun decodesProfileDefinedSessionPowerLoadTemperatureAndCadenceFields() {
+        val ts = 0x10000000 + 946_000
+        val data = byteArrayOf(
+            0x40, 0, 0, 18, 0, 10,
+            253.toByte(), 4, 0x86.toByte(),
+            20, 2, 0x84.toByte(), // avg_power W
+            21, 2, 0x84.toByte(), // max_power W
+            35, 2, 0x84.toByte(), // training_stress_score / 10
+            42, 2, 0x84.toByte(), // avg_stroke_distance / 100 m
+            57, 1, 0x01,          // avg_temperature, signed °C
+            58, 1, 0x01,          // max_temperature, signed °C
+            92, 1, 0x02,          // avg_fractional_cadence / 128 rpm
+            93, 1, 0x02,          // max_fractional_cadence / 128 rpm
+            150.toByte(), 1, 0x01, // min_temperature, signed °C
+            0
+        ) + u32(ts) + u16(250) + u16(500) + u16(1_234) + u16(123) +
+            byteArrayOf((-3).toByte(), 10, 64, 96, (-8).toByte())
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(listOf(250.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_POWER))
+        assertEquals(listOf(500.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_MAX_POWER))
+        assertEquals(listOf(123.4), values(result, FitHistoricalObservations.Metric.ACTIVITY_TRAINING_STRESS_SCORE))
+        assertEquals(listOf(1.23), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_STROKE_DISTANCE))
+        assertEquals(listOf(-3.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_TEMPERATURE))
+        assertEquals(listOf(10.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_MAX_TEMPERATURE))
+        assertEquals(listOf(-8.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_MIN_TEMPERATURE))
+        assertEquals(listOf(0.5), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_FRACTIONAL_CADENCE))
+        assertEquals(listOf(0.75), values(result, FitHistoricalObservations.Metric.ACTIVITY_MAX_FRACTIONAL_CADENCE))
+        assertTrue(result.unknownFields.toString(), result.unknownFields.isEmpty())
+    }
+
+    @Test fun signedInt8TemperatureKeepsNegativeValueAndRejectsFitInvalidMarker() {
+        val data = byteArrayOf(
+            0x40, 0, 0, 18, 0, 2,
+            253.toByte(), 4, 0x86.toByte(),
+            57, 1, 0x01,
+            0
+        ) + u32(0x10000000 + 947_000) + byteArrayOf((-4).toByte()) +
+            byteArrayOf(0x41, 0, 0, 18, 0, 1, 57, 1, 0x01, 1, 0x7f)
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(listOf(-4.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_TEMPERATURE))
+        assertEquals(1, result.invalidMeasurementFieldCount)
         assertTrue(result.unknownFields.isEmpty())
     }
 }

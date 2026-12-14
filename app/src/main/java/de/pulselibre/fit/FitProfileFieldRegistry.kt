@@ -141,6 +141,16 @@ internal object FitProfileFieldRegistry {
         Scalar(19, 111, "lap_enhanced_max_speed", 0x86, 1000.0, FitHistoricalObservations.Metric.LAP_MAX_SPEED),
         Scalar(19, 155, "lap_metabolic_calories", 0x84, 1.0, FitHistoricalObservations.Metric.LAP_METABOLIC_CALORIES),
         Scalar(19, 10, "lap_total_cycles", 0x86, 1.0, FitHistoricalObservations.Metric.LAP_TOTAL_CYCLES),
+        // #875 K11: activity fields explicitly defined by Garmin FIT Profile 21.223.0.
+        Scalar(18, 20, "session_avg_power", 0x84, 1.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_POWER),
+        Scalar(18, 21, "session_max_power", 0x84, 1.0, FitHistoricalObservations.Metric.ACTIVITY_MAX_POWER),
+        Scalar(18, 35, "session_training_stress_score", 0x84, 10.0, FitHistoricalObservations.Metric.ACTIVITY_TRAINING_STRESS_SCORE),
+        Scalar(18, 42, "session_avg_stroke_distance", 0x84, 100.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_STROKE_DISTANCE),
+        Scalar(18, 57, "session_avg_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_TEMPERATURE),
+        Scalar(18, 58, "session_max_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.ACTIVITY_MAX_TEMPERATURE),
+        Scalar(18, 92, "session_avg_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_FRACTIONAL_CADENCE),
+        Scalar(18, 93, "session_max_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.ACTIVITY_MAX_FRACTIONAL_CADENCE),
+        Scalar(18, 150, "session_min_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.ACTIVITY_MIN_TEMPERATURE),
         Scalar(412, 0, "nap_start_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_START_TIME),
         Scalar(412, 2, "nap_end_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_END_TIME),
         Scalar(412, 4, "nap_feedback", 0x00, 1.0, FitHistoricalObservations.Metric.NAP_FEEDBACK),
@@ -185,7 +195,10 @@ internal object FitProfileFieldRegistry {
         FitHistoricalObservations.Metric.ACTIVITY_MIN_ALTITUDE,
         FitHistoricalObservations.Metric.ACTIVITY_MAX_ALTITUDE,
         FitHistoricalObservations.Metric.LAP_MIN_ALTITUDE,
-        FitHistoricalObservations.Metric.LAP_MAX_ALTITUDE
+        FitHistoricalObservations.Metric.LAP_MAX_ALTITUDE,
+        FitHistoricalObservations.Metric.ACTIVITY_AVG_TEMPERATURE,
+        FitHistoricalObservations.Metric.ACTIVITY_MAX_TEMPERATURE,
+        FitHistoricalObservations.Metric.ACTIVITY_MIN_TEMPERATURE
     )
 
     fun profileScalarMetric(name: String): FitHistoricalObservations.Metric? = scalarMetrics[name]

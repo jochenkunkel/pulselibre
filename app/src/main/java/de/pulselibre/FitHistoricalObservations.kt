@@ -32,8 +32,9 @@ object FitHistoricalObservations {
      * 12 = K7 (session extras, laps). 13 = K8 (summary altitude, lap max speed/metabolic calories/cycles).
      * 14 = K9 (record fractional cadence, enhanced altitude and enhanced respiration, profile 21.223.0).
      * 15 = K10 (inventory recognizes profile scalar fields already decoded by the semantic registry).
+     * 16 = K11 (profile-defined session power, training stress, temperature, stroke distance, and cadence fractions).
      */
-    const val DECODER_VERSION = "15"
+    const val DECODER_VERSION = "16"
     /** Review candidates evolve independently from the trusted observation decoder. */
     const val REVIEW_CANDIDATE_DECODER_VERSION = "3"
     const val PROFILE_VERSION = "21.223.0"
@@ -150,6 +151,15 @@ object FitHistoricalObservations {
         ACTIVITY_AVG_ALTITUDE("m"),
         ACTIVITY_MIN_ALTITUDE("m"),
         ACTIVITY_MAX_ALTITUDE("m"),
+        ACTIVITY_AVG_POWER("W"),
+        ACTIVITY_MAX_POWER("W"),
+        ACTIVITY_TRAINING_STRESS_SCORE("tss"),
+        ACTIVITY_AVG_STROKE_DISTANCE("m"),
+        ACTIVITY_AVG_TEMPERATURE("°C"),
+        ACTIVITY_MAX_TEMPERATURE("°C"),
+        ACTIVITY_MIN_TEMPERATURE("°C"),
+        ACTIVITY_AVG_FRACTIONAL_CADENCE("rpm"),
+        ACTIVITY_MAX_FRACTIONAL_CADENCE("rpm"),
         LAP_MIN_ALTITUDE("m"),
         LAP_MAX_ALTITUDE("m"),
         LAP_MAX_SPEED("m/s"),
