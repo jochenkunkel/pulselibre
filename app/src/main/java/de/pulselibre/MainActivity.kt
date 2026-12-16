@@ -435,17 +435,17 @@ class MainActivity : AppCompatActivity() {
     private val deviceRows = mutableMapOf<String, TextView>()
     private val diagnosticRows = mutableMapOf<String, String>()
     private var cirqaBondAddress: String? = null
-    private var cirqaPairingMessage: String? = null
+    private var cirqaPairingPhase = CirqaPairingFlow.Phase.INSTRUCTIONS
     private val bondStateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             if (intent?.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
             val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
             if (device == null || !CirqaAddressMatch.matches(cirqaBondAddress, device.address)) return
-            cirqaPairingMessage = when (device.bondState) {
-                BluetoothDevice.BOND_BONDED -> getString(R.string.dev_pair_bonded)
-                BluetoothDevice.BOND_BONDING -> getString(R.string.dev_pair_bonding)
-                else -> getString(R.string.dev_pair_cancelled)
+            cirqaPairingPhase = when (device.bondState) {
+                BluetoothDevice.BOND_BONDED -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.BONDED)
+                BluetoothDevice.BOND_BONDING -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.BONDING)
+                else -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.NONE)
             }
             refreshCirqaCard()
         }
@@ -510,8 +510,8 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onScanStopped() {
                     status.text = getString(R.string.main_scan_finished, found.size)
-                    if (cirqaPairingMessage == getString(R.string.dev_pair_scanning))
-                        cirqaPairingMessage = getString(if (pairingCandidates.isEmpty()) R.string.dev_pair_scan_empty else R.string.dev_pair_scan_ready)
+                    if (cirqaPairingPhase == CirqaPairingFlow.Phase.SCANNING)
+                        cirqaPairingPhase = CirqaPairingFlow.scanFinished(pairingCandidates.size)
                     refreshCirqaCard()
                 }
 
@@ -1785,6 +1785,11 @@ class MainActivity : AppCompatActivity() {
             }
             status.text = getString(if (granted) R.string.main_sync_perm_granted else R.string.main_sync_perm_denied)
         }
+        if (requestCode == 15) {
+            cirqaPairingPhase = if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+                CirqaPairingFlow.Phase.INSTRUCTIONS else CirqaPairingFlow.Phase.PERMISSION_REQUIRED
+            if (::adapter.isInitialized) refreshCirqaCard()
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -1819,27 +1824,33 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startInAppPairing() {
-        if (Build.VERSION.SDK_INT >= 31 && ActivityCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            cirqaPairingMessage = getString(R.string.dev_pair_permission)
+        val permissionGranted = Build.VERSION.SDK_INT < 31 ||
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        if (!permissionGranted) {
+            cirqaPairingPhase = CirqaPairingFlow.Phase.PERMISSION_REQUIRED
             refreshCirqaCard()
-            return
-        }
-        if (!adapter.isEnabled) {
-            cirqaPairingMessage = getString(R.string.dev_pair_enable_bluetooth)
-            refreshCirqaCard()
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 15)
             return
         }
         try {
             val candidate = adapter.bondedDevices.orEmpty().firstOrNull { it.name?.contains("CIRQA", true) == true }
-            if (candidate != null) {
-                cirqaBondAddress = candidate.address
-                cirqaPairingMessage = getString(R.string.dev_pair_already_bonded)
-                refreshCirqaCard()
-                return
+            cirqaPairingPhase = CirqaPairingFlow.request(permissionGranted, adapter.isEnabled, candidate != null)
+            when (cirqaPairingPhase) {
+                CirqaPairingFlow.Phase.PERMISSION_REQUIRED,
+                CirqaPairingFlow.Phase.BLUETOOTH_REQUIRED -> {
+                    refreshCirqaCard()
+                    return
+                }
+                CirqaPairingFlow.Phase.ALREADY_BONDED -> {
+                    cirqaBondAddress = candidate?.address
+                    refreshCirqaCard()
+                    return
+                }
+                else -> Unit
             }
             val candidates = pairingCandidates.mapNotNull { address -> runCatching { adapter.getRemoteDevice(address) }.getOrNull() }
             if (candidates.isEmpty()) {
-                cirqaPairingMessage = getString(R.string.dev_pair_scanning)
+                cirqaPairingPhase = CirqaPairingFlow.Phase.SCANNING
                 refreshCirqaCard()
                 startScan()
                 return
@@ -1854,10 +1865,10 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton(R.string.action_cancel, null)
                 .show()
         } catch (_: SecurityException) {
-            cirqaPairingMessage = getString(R.string.dev_pair_permission)
+            cirqaPairingPhase = CirqaPairingFlow.Phase.PERMISSION_REQUIRED
             refreshCirqaCard()
         } catch (_: IllegalArgumentException) {
-            cirqaPairingMessage = getString(R.string.dev_pair_stale)
+            cirqaPairingPhase = CirqaPairingFlow.Phase.STALE_DEVICE
             refreshCirqaCard()
         }
     }
@@ -1865,15 +1876,15 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("MissingPermission")
     private fun requestBond(device: BluetoothDevice) {
         cirqaBondAddress = device.address
-        cirqaPairingMessage = getString(R.string.dev_pair_android_prompt)
+        cirqaPairingPhase = CirqaPairingFlow.Phase.ANDROID_PROMPT
         refreshCirqaCard()
         try {
             if (device.bondState == BluetoothDevice.BOND_NONE && !device.createBond()) {
-                cirqaPairingMessage = getString(R.string.dev_pair_start_failed)
+                cirqaPairingPhase = CirqaPairingFlow.Phase.START_FAILED
                 refreshCirqaCard()
             }
         } catch (_: SecurityException) {
-            cirqaPairingMessage = getString(R.string.dev_pair_permission)
+            cirqaPairingPhase = CirqaPairingFlow.Phase.PERMISSION_REQUIRED
             refreshCirqaCard()
         }
     }
@@ -1926,8 +1937,22 @@ class MainActivity : AppCompatActivity() {
         )
         if (cirqaCard.text.toString() != message) cirqaCard.text = message
         deviceOverviewRef?.setPairingAction(
-            visible = state == CirqaConnectionHistory.State.NOT_PAIRED,
-            status = cirqaPairingMessage,
+            visible = state == CirqaConnectionHistory.State.NOT_PAIRED || state == CirqaConnectionHistory.State.PERMISSION_DENIED,
+            status = getString(when (cirqaPairingPhase) {
+                CirqaPairingFlow.Phase.INSTRUCTIONS -> R.string.dev_pair_instructions
+                CirqaPairingFlow.Phase.PERMISSION_REQUIRED -> R.string.dev_pair_permission
+                CirqaPairingFlow.Phase.BLUETOOTH_REQUIRED -> R.string.dev_pair_enable_bluetooth
+                CirqaPairingFlow.Phase.ALREADY_BONDED -> R.string.dev_pair_already_bonded
+                CirqaPairingFlow.Phase.SCANNING -> R.string.dev_pair_scanning
+                CirqaPairingFlow.Phase.SCAN_EMPTY -> R.string.dev_pair_scan_empty
+                CirqaPairingFlow.Phase.SCAN_READY -> R.string.dev_pair_scan_ready
+                CirqaPairingFlow.Phase.ANDROID_PROMPT -> R.string.dev_pair_android_prompt
+                CirqaPairingFlow.Phase.BONDING -> R.string.dev_pair_bonding
+                CirqaPairingFlow.Phase.BONDED -> R.string.dev_pair_bonded
+                CirqaPairingFlow.Phase.CANCELLED -> R.string.dev_pair_cancelled
+                CirqaPairingFlow.Phase.START_FAILED -> R.string.dev_pair_start_failed
+                CirqaPairingFlow.Phase.STALE_DEVICE -> R.string.dev_pair_stale
+            }),
             onRequest = ::startInAppPairing,
         )
         return state
