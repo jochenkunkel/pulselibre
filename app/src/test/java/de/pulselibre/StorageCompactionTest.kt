@@ -7,6 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StorageCompactionTest {
+    @Test fun automaticVacuumHasACombinedDatabaseAndWalBudget() {
+        val budget = StorageCompaction.MAX_AUTOMATIC_VACUUM_BYTES
+        assertTrue(StorageCompaction.mayRunAutomaticVacuum(budget, 0))
+        assertTrue(StorageCompaction.mayRunAutomaticVacuum(budget - 1, 1))
+        assertFalse(StorageCompaction.mayRunAutomaticVacuum(budget, 1))
+        assertFalse(StorageCompaction.mayRunAutomaticVacuum(budget + 1, 0))
+        assertFalse(StorageCompaction.mayRunAutomaticVacuum(-1, 0))
+        assertFalse(StorageCompaction.mayRunAutomaticVacuum(0, -1))
+    }
+
     @Test fun compactsWhenTheLockIsReleasedDuringTheWait() {
         var calls = 0
         val done = StorageCompaction.compactOrDefer(pause = {}) {

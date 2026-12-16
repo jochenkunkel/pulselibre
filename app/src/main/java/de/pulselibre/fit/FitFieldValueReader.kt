@@ -47,6 +47,7 @@ internal object FitFieldValueReader {
         if (base != expected && !(base in oneByteCodes && expected in oneByteCodes)) return null
         return when (base) {
             ENUM, UINT8, BYTE -> if (size == 1) (bytes[offset].toInt() and 0xff).toLong() else null
+            SINT8 -> if (size == 1) bytes[offset].toLong() else null
             SINT16 -> if (size == 2) {
                 val raw = readU16(bytes, offset, bigEndian)
                 (if (raw and 0x8000 != 0) raw - 0x1_0000 else raw).toLong()
@@ -69,7 +70,7 @@ internal object FitFieldValueReader {
 
     /** Byte width of one element of a supported numeric base type; null otherwise. */
     fun width(baseTypeCode: Int): Int? = when (baseTypeCode and BASE_TYPE_MASK) {
-        ENUM, UINT8, BYTE -> 1
+        ENUM, UINT8, SINT8, BYTE -> 1
         SINT16, UINT16 -> 2
         UINT32 -> 4
         else -> null
@@ -77,6 +78,7 @@ internal object FitFieldValueReader {
 
     fun invalidSentinel(baseTypeCode: Int): Long = when (baseTypeCode and BASE_TYPE_MASK) {
         ENUM, UINT8 -> 0xffL
+        SINT8 -> 0x7fL
         UINT16 -> 0xffffL
         UINT32 -> 0xffff_ffffL
         else -> Long.MIN_VALUE
@@ -101,6 +103,7 @@ internal object FitFieldValueReader {
     private const val BASE_TYPE_MASK = 0x1f
     private const val ENUM = 0
     private const val UINT8 = 2
+    private const val SINT8 = 1
     private const val SINT16 = 3
     private const val UINT16 = 4
     private const val UINT32 = 6

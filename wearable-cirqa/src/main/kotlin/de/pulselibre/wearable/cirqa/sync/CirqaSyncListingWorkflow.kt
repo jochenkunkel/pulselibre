@@ -13,10 +13,14 @@ class CirqaSyncListingWorkflow(
         object Complete : Decision()
         object DownloadBudgetExhausted : Decision()
         object PageLimitReached : Decision()
-        data class TransactionLimitReached(val responseWasEmpty: Boolean) : Decision()
+        data class TransactionLimitReached(val emptyResponseBudgetReached: Boolean) : Decision()
     }
 
     val transactionFollowups: Int get() = continuation.transactionFollowups
+    val stoppedAfterEmptyTransactionResponses: Boolean get() = continuation.stoppedAfterEmptyResponses
+
+    fun recordPageResponse(itemCount: Int, hasSessionCursor: Boolean) =
+        continuation.recordPageResponse(itemCount, hasSessionCursor)
 
     fun next(
         sessionId: Long?,
@@ -24,7 +28,6 @@ class CirqaSyncListingWorkflow(
         acceptedFiles: Int,
         acceptedBytes: Long,
         pagesRead: Int,
-        transactionResponseItems: Int?,
     ): Decision {
         if (acceptedFiles >= CirqaSyntheticDownloadLimits.MAX_FILES ||
             acceptedBytes >= CirqaSyntheticDownloadLimits.MAX_TOTAL_BYTES
@@ -36,7 +39,9 @@ class CirqaSyncListingWorkflow(
                 Decision.TransactionFollowup(next.transactionId)
             CirqaItemListContinuationPolicy.Decision.Complete -> Decision.Complete
             CirqaItemListContinuationPolicy.Decision.TransactionLimitReached ->
-                Decision.TransactionLimitReached(transactionResponseItems == 0)
+                Decision.TransactionLimitReached(
+                    stoppedAfterEmptyTransactionResponses
+                )
         }
     }
 

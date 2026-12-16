@@ -1627,6 +1627,7 @@ class CirqaDatabase(private val contextRef: Context) :
             db.endTransaction()
         }
         TrendCache.invalidate()
+        SleepStages.invalidate()
     }
 
     /** #875: sources that already have a decoder generation for exactly this decoder and profile version. */

@@ -55,9 +55,27 @@ internal object HistorySyncRetryPolicy {
             report.contains("activityEnd=save-sent") && report.contains("files=[successful=0,")
 
     /** Every requested pull was refused with result=3 and nothing was transferred (band not ready, e.g. after an activity). */
-    fun bandBusy(report: String): Boolean =
-        report.contains("pull-rejected(result=3)") && report.contains("Ablehnungen in Folge") &&
-            report.contains("files=[successful=0,")
+    fun bandBusy(report: String): Boolean {
+        if (!report.contains("files=[successful=0,")) return false
+        if (report.contains("pull-rejected(result=3)") && report.contains("Ablehnungen in Folge")) return true
+
+        // A short final ItemList page can contain fewer than MAX_CONSECUTIVE files. If every queued pull was
+        // refused with NO_AVAILABLE_RESOURCES (result=3), the final empty transaction follow-up must not turn that
+        // temporary busy response into a terminal no-retry result. SyncReportStore prioritizes and repeats pull
+        // diagnostics, so deduplicate request IDs before comparing them with the terminal ledger.
+        val terminal = report.substringAfter("terminal=[", "").substringBefore("]")
+        val queued = Regex("(?:^|,)pullRequestsQueued=(\\d+)(?:,|$)").find(terminal)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return false
+        val completed = Regex("(?:^|,)completed=(\\d+)(?:,|$)").find(terminal)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return false
+        val failed = Regex("(?:^|,)failed=(\\d+)(?:,|$)").find(terminal)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return false
+        if (queued <= 0 || completed != 0 || failed < queued) return false
+        val pulls = SyncReportStore.pullResults(report).distinctBy { pull ->
+            Regex("pull#(\\d+):").find(pull)?.groupValues?.get(1)
+        }
+        return pulls.size == queued && pulls.all { it.contains("|result=3,") }
+    }
 
     /**
      * #1061 (S25 10.12.2026): a retry that comes due in the background must not stop the recording, because the restart
