@@ -26,10 +26,34 @@ internal object DashboardWorkerWatch {
 
     private val maintenance by lazy { newMaintenanceWorker() }
     private val maintenanceBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val maintenanceSyncLock = Any()
+    private var activeHistorySyncReservations = 0
+    private var maintenanceSkippedForHistorySync = false
     @Volatile private var maintenanceLabel = "none"
     @Volatile private var maintenanceSinceMs = 0L
     /** #875: step name of the running maintenance (no data); shown while the status says "running". */
     @Volatile var maintenanceStage = ""
+
+    /** Prevents app-start database maintenance from starting while a historical file transfer is active. */
+    class HistoricalSyncLease internal constructor(private val onRelease: () -> Unit) {
+        private val released = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun release() { if (released.compareAndSet(false, true)) onRelease() }
+    }
+
+    fun reserveHistoricalSync(): HistoricalSyncLease = synchronized(maintenanceSyncLock) {
+        activeHistorySyncReservations++
+        HistoricalSyncLease {
+            synchronized(maintenanceSyncLock) { activeHistorySyncReservations-- }
+        }
+    }
+
+    fun isMaintenanceBusy(): Boolean = maintenanceBusy.get()
+
+    fun consumeDeferredMaintenanceRequest(): Boolean = synchronized(maintenanceSyncLock) {
+        val requested = maintenanceSkippedForHistorySync
+        maintenanceSkippedForHistorySync = false
+        requested
+    }
 
     /**
      * Runs [task] on the process-wide maintenance thread unless one is already running. Every new MainActivity
@@ -37,15 +61,19 @@ internal object DashboardWorkerWatch {
      * for minutes. Returns false when the request was skipped.
      */
     fun runMaintenanceOnce(label: String = "unnamed", task: () -> Unit): Boolean {
-        if (RestoreQuiescenceGate.isExclusive()) return false
-        if (!maintenanceBusy.compareAndSet(false, true)) return false
-        maintenanceLabel = label
-        maintenanceStage = ""
-        maintenanceSinceMs = (System.nanoTime() / 1_000_000L)
-        val writerLease = RestoreQuiescenceGate.beginWriter()
-        if (writerLease == null) {
-            maintenanceBusy.set(false)
-            return false
+        val writerLease = synchronized(maintenanceSyncLock) {
+            if (activeHistorySyncReservations > 0) {
+                maintenanceSkippedForHistorySync = true
+                return false
+            }
+            if (RestoreQuiescenceGate.isExclusive() || !maintenanceBusy.compareAndSet(false, true)) return false
+            maintenanceLabel = label
+            maintenanceStage = ""
+            maintenanceSinceMs = (System.nanoTime() / 1_000_000L)
+            RestoreQuiescenceGate.beginWriter() ?: run {
+                maintenanceBusy.set(false)
+                return false
+            }
         }
         try {
             maintenance.execute {
