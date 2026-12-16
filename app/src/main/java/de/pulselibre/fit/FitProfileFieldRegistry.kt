@@ -21,9 +21,10 @@ internal object FitProfileFieldRegistry {
         val metric: FitHistoricalObservations.Metric,
         val baseType: Int,
         val divisor: Double = 1.0,
-        val multiplier: Double = 1.0
+        val multiplier: Double = 1.0,
+        val offset: Double = 0.0
     ) {
-        fun scale(raw: Long): Double = raw.toDouble() * multiplier / divisor
+        fun scale(raw: Long): Double = raw.toDouble() * multiplier / divisor - offset
     }
 
     val scalars = listOf(
@@ -140,6 +141,32 @@ internal object FitProfileFieldRegistry {
         Scalar(19, 111, "lap_enhanced_max_speed", 0x86, 1000.0, FitHistoricalObservations.Metric.LAP_MAX_SPEED),
         Scalar(19, 155, "lap_metabolic_calories", 0x84, 1.0, FitHistoricalObservations.Metric.LAP_METABOLIC_CALORIES),
         Scalar(19, 10, "lap_total_cycles", 0x86, 1.0, FitHistoricalObservations.Metric.LAP_TOTAL_CYCLES),
+        // #875 K11: activity fields explicitly defined by Garmin FIT Profile 21.223.0.
+        Scalar(18, 20, "session_avg_power", 0x84, 1.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_POWER),
+        Scalar(18, 21, "session_max_power", 0x84, 1.0, FitHistoricalObservations.Metric.ACTIVITY_MAX_POWER),
+        Scalar(18, 35, "session_training_stress_score", 0x84, 10.0, FitHistoricalObservations.Metric.ACTIVITY_TRAINING_STRESS_SCORE),
+        Scalar(18, 42, "session_avg_stroke_distance", 0x84, 100.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_STROKE_DISTANCE),
+        Scalar(18, 57, "session_avg_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_TEMPERATURE),
+        Scalar(18, 58, "session_max_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.ACTIVITY_MAX_TEMPERATURE),
+        Scalar(18, 92, "session_avg_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.ACTIVITY_AVG_FRACTIONAL_CADENCE),
+        Scalar(18, 93, "session_max_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.ACTIVITY_MAX_FRACTIONAL_CADENCE),
+        Scalar(18, 150, "session_min_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.ACTIVITY_MIN_TEMPERATURE),
+        // #875 K12: lap fields explicitly defined by Garmin FIT Profile 21.223.0.
+        Scalar(19, 12, "lap_total_fat_calories", 0x84, 1.0, FitHistoricalObservations.Metric.LAP_TOTAL_FAT_CALORIES),
+        Scalar(19, 18, "lap_max_cadence", 0x02, 1.0, FitHistoricalObservations.Metric.LAP_MAX_CADENCE),
+        Scalar(19, 37, "lap_avg_stroke_distance", 0x84, 100.0, FitHistoricalObservations.Metric.LAP_AVG_STROKE_DISTANCE),
+        Scalar(19, 50, "lap_avg_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.LAP_AVG_TEMPERATURE),
+        Scalar(19, 51, "lap_max_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.LAP_MAX_TEMPERATURE),
+        Scalar(19, 52, "lap_total_moving_time", 0x86, 1000.0, FitHistoricalObservations.Metric.LAP_MOVING_TIME),
+        Scalar(19, 70, "lap_active_time", 0x86, 1000.0, FitHistoricalObservations.Metric.LAP_ACTIVE_TIME),
+        Scalar(19, 80, "lap_avg_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.LAP_AVG_FRACTIONAL_CADENCE),
+        Scalar(19, 81, "lap_max_fractional_cadence", 0x02, 128.0, FitHistoricalObservations.Metric.LAP_MAX_FRACTIONAL_CADENCE),
+        Scalar(19, 90, "lap_avg_strokes_per_length", 0x84, 10.0, FitHistoricalObservations.Metric.LAP_AVG_STROKES_PER_LENGTH),
+        Scalar(19, 112, "lap_enhanced_avg_altitude", 0x86, 5.0, FitHistoricalObservations.Metric.LAP_AVG_ALTITUDE, offset = 500.0),
+        Scalar(19, 120, "lap_avg_step_length", 0x84, 10.0, FitHistoricalObservations.Metric.LAP_AVG_STEP_LENGTH),
+        Scalar(19, 124, "lap_min_temperature", 0x01, 1.0, FitHistoricalObservations.Metric.LAP_MIN_TEMPERATURE),
+        Scalar(19, 136, "lap_enhanced_avg_respiration_rate", 0x84, 100.0, FitHistoricalObservations.Metric.LAP_AVG_RESPIRATION_RATE),
+        Scalar(19, 137, "lap_enhanced_max_respiration_rate", 0x84, 100.0, FitHistoricalObservations.Metric.LAP_MAX_RESPIRATION_RATE),
         Scalar(412, 0, "nap_start_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_START_TIME),
         Scalar(412, 2, "nap_end_time", 0x86, 1.0, FitHistoricalObservations.Metric.NAP_END_TIME),
         Scalar(412, 4, "nap_feedback", 0x00, 1.0, FitHistoricalObservations.Metric.NAP_FEEDBACK),
@@ -150,6 +177,8 @@ internal object FitProfileFieldRegistry {
     val scalarMetrics = scalars.associate { it.name to it.metric }
     val candidates = scalars.associate { it.name to it.metric.name.lowercase() }
     val metricKeys = candidates.values.toSet()
+    private val decodedScalarBaseTypes = scalars.filter { it.index == null }
+        .associate { (it.global to it.field) to (it.baseType and 0x1f) }
 
     val zeroIsStatus = setOf(
         FitHistoricalObservations.Metric.HRV,
@@ -182,10 +211,21 @@ internal object FitProfileFieldRegistry {
         FitHistoricalObservations.Metric.ACTIVITY_MIN_ALTITUDE,
         FitHistoricalObservations.Metric.ACTIVITY_MAX_ALTITUDE,
         FitHistoricalObservations.Metric.LAP_MIN_ALTITUDE,
-        FitHistoricalObservations.Metric.LAP_MAX_ALTITUDE
+        FitHistoricalObservations.Metric.LAP_MAX_ALTITUDE,
+        FitHistoricalObservations.Metric.LAP_AVG_ALTITUDE,
+        FitHistoricalObservations.Metric.ACTIVITY_AVG_TEMPERATURE,
+        FitHistoricalObservations.Metric.ACTIVITY_MAX_TEMPERATURE,
+        FitHistoricalObservations.Metric.ACTIVITY_MIN_TEMPERATURE,
+        FitHistoricalObservations.Metric.LAP_AVG_TEMPERATURE,
+        FitHistoricalObservations.Metric.LAP_MAX_TEMPERATURE,
+        FitHistoricalObservations.Metric.LAP_MIN_TEMPERATURE
     )
 
     fun profileScalarMetric(name: String): FitHistoricalObservations.Metric? = scalarMetrics[name]
+
+    /** Base type for a profile scalar handled by the semantic decoder. Indexed array fields are checked separately. */
+    fun decodedScalarBaseType(global: Int, field: Int): Int? =
+        decodedScalarBaseTypes[global to field]
 
     fun mapping(global: Int, field: Int): Mapping? = when (global) {
         GLOBAL_RECORD -> when (field) {
@@ -195,6 +235,12 @@ internal object FitProfileFieldRegistry {
             6 -> Mapping(FitHistoricalObservations.Metric.SPEED, baseType = 4, divisor = 1_000.0) // uint16, m/s
             7 -> Mapping(FitHistoricalObservations.Metric.POWER, baseType = 4) // uint16, W
             73 -> Mapping(FitHistoricalObservations.Metric.SPEED, baseType = 6, divisor = 1_000.0) // enhanced_speed
+            // Garmin FIT Profile 21.223.0: preserve the fractional cadence as a separate field-provenant component.
+            53 -> Mapping(FitHistoricalObservations.Metric.CADENCE_FRACTION, baseType = 2, divisor = 128.0)
+            // Enhanced altitude is uint32, scale 5, offset 500 m.
+            78 -> Mapping(FitHistoricalObservations.Metric.ALTITUDE, baseType = 6, divisor = 5.0, offset = 500.0)
+            // Enhanced respiration rate is uint16, scale 100 breaths/min.
+            108 -> Mapping(FitHistoricalObservations.Metric.RESPIRATION, baseType = 4, divisor = 100.0)
             else -> null
         }
         GLOBAL_MONITORING -> when (field) {

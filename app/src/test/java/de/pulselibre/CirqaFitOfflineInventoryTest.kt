@@ -306,7 +306,7 @@ class CirqaFitOfflineInventoryTest {
                 3, 1, 2
             ))
             repeat(unknownFieldCount) { index ->
-                output.write(byteArrayOf((100 + index).toByte(), 1, 2))
+                output.write(byteArrayOf((150 + index).toByte(), 1, 2))
             }
             output.write(0)
             output.write(u32(100_000))

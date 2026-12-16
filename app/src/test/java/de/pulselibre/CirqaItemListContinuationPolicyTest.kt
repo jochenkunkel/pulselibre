@@ -42,8 +42,8 @@ class CirqaItemListContinuationPolicyTest {
     }
 
     @Test fun allowsBoundedSeparateTransactionFollowups() {
-        val policy = CirqaItemListContinuationPolicy()
-        val limit = CirqaItemListContinuationPolicy.CONNECT_OBSERVED_TRANSACTION_FOLLOWUPS
+        val limit = 3
+        val policy = CirqaItemListContinuationPolicy(maxTransactionFollowups = limit)
 
         repeat(limit) { index ->
             assertEquals(
@@ -51,6 +51,7 @@ class CirqaItemListContinuationPolicyTest {
                 policy.next(sessionId = null, nextTransactionId = 42 + index.toLong())
             )
             assertEquals(true, policy.recordTransactionFollowupSent())
+            policy.recordPageResponse(itemCount = 1, hasSessionCursor = false)
             assertEquals(index + 1, policy.transactionFollowups)
         }
         assertEquals(
@@ -77,7 +78,7 @@ class CirqaItemListContinuationPolicyTest {
 
     @Test fun emptyFollowupsStillAdvertisingTransactionDoNotLoop() {
         val policy = CirqaItemListContinuationPolicy()
-        val limit = CirqaItemListContinuationPolicy.CONNECT_OBSERVED_TRANSACTION_FOLLOWUPS
+        val limit = CirqaItemListContinuationPolicy.CONSECUTIVE_EMPTY_TRANSACTION_RESPONSES
 
         repeat(limit) {
             assertEquals(
@@ -85,6 +86,7 @@ class CirqaItemListContinuationPolicyTest {
                 policy.next(sessionId = null, nextTransactionId = 42)
             )
             assertEquals(true, policy.recordTransactionFollowupSent())
+            policy.recordPageResponse(itemCount = 0, hasSessionCursor = false)
         }
 
         assertEquals(
@@ -116,9 +118,9 @@ class CirqaItemListContinuationPolicyTest {
      * placeholders — the public fixture reproduces only the wire
      * shape, never real tokens, UIDs, sizes, device IDs or health values.
      */
-    @Test fun replayObservedConnectPatternStopsIncompleteAtBoundedFollowupLimit() {
+    @Test fun replayObservedConnectPatternStopsAfterThreeConsecutiveEmptyReplies() {
         val token = 4242L
-        val pages = listOf(1, 0, 0, 0).map { itemCount -> syntheticPage(itemCount, token) }
+        val pages = listOf(2, 1, 0, 0, 0).map { itemCount -> syntheticPage(itemCount, token) }
         val policy = CirqaItemListContinuationPolicy()
         val progress = mutableListOf<CirqaItemListProgress.Next>()
         val sentFollowups = mutableListOf<Long>()
@@ -130,23 +132,24 @@ class CirqaItemListContinuationPolicyTest {
             assertTrue(policy.recordTransactionFollowupSent())
             sentFollowups.add(decision.transactionId)
             progress.add(CirqaItemListProgress.next(page))
+            policy.recordPageResponse(page.items.size, hasSessionCursor = page.sessionId != null)
         }
         val finalDecision = policy.next(pages.last().sessionId, pages.last().nextTransactionId)
 
-        assertEquals(3, sentFollowups.size)
-        assertEquals(listOf(token, token, token), sentFollowups)
+        assertEquals(4, sentFollowups.size)
+        assertEquals(List(4) { token }, sentFollowups)
         assertEquals(
-            List(4) { CirqaItemListProgress.Next.TRANSACTION_PENDING },
+            List(5) { CirqaItemListProgress.Next.TRANSACTION_PENDING },
             progress
         )
         assertEquals(
             CirqaItemListContinuationPolicy.Decision.TransactionLimitReached,
             finalDecision
         )
-        assertEquals(1, pages[0].items.size)
-        assertEquals(0, pages[1].items.size)
-        assertEquals(null, pages[1].sessionId)
-        assertEquals(0L, pages[1].status)
+        assertEquals(1, pages[1].items.size)
+        assertEquals(0, pages[2].items.size)
+        assertEquals(null, pages[2].sessionId)
+        assertEquals(0L, pages[2].status)
     }
 
     @Test fun emptySessionPageAndEmptyTransactionFollowupRemainDifferent() {
@@ -169,6 +172,8 @@ class CirqaItemListContinuationPolicyTest {
             policy.next(emptyTransactionPage.sessionId, emptyTransactionPage.nextTransactionId)
         )
         assertEquals(0, policy.transactionFollowups)
+        policy.recordPageResponse(emptyTransactionPage.items.size, emptyTransactionPage.sessionId != null)
+        assertEquals(1, policy.consecutiveEmptyResponses)
     }
 
     /** Smart{43 = Service{10 = ItemListResponse{2 = session, 3 = token, 4 = refs}}} */

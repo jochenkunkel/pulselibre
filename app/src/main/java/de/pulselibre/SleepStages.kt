@@ -14,9 +14,14 @@ import android.view.View
  */
 internal object SleepStages {
     const val METRIC = "sleep_level"
+    private val CARD_METRICS = setOf(
+        METRIC, "heart_rate", "spo2", "respiration", "hrv_last_night_average", "skin_temperature_deviation"
+    )
+    private val CARD_MESSAGES = setOf(
+        BandSleepAssessment.MSG_ASSESSMENT, BandSleepAssessment.MSG_WINDOW, BandSleepAssessment.MSG_RESTLESS
+    )
     /** Eight days, so the card can step back through the last week of nights (#762). */
     const val WINDOW_MS = 8L * 24L * 3_600_000L
-    private const val CACHE_MS = 60_000L
 
     /** Silence that separates two nights. */
     const val NIGHT_BREAK_MS = 4L * 3_600_000L
@@ -106,22 +111,21 @@ internal object SleepStages {
         .filter { it.third == "profile_code" && it.second.isFinite() && it.second == Math.floor(it.second) && it.second in 0.0..4.0 }
         .map { Event(it.first, it.second.toInt()) }.sortedBy { it.atMs }.toList())
 
-    @Volatile private var cached: Pair<Long, Night>? = null
-
-    /** Band sleep stages of the last 24 h; refreshed at most once a minute because the overview re-renders often. */
-    fun read(context: Context, now: Long = System.currentTimeMillis()): Night {
-        cached?.let { (at, night) -> if (now - at in 0 until CACHE_MS) return night }
-        val night = CirqaDatabase(context).use { db ->
+    /** Read stages from the canonical FIT projection; the overview owns the refreshable display cache. */
+    fun read(context: Context, now: Long = System.currentTimeMillis()): Night =
+        CirqaDatabase(context).use { db ->
             db.ensureHistoricalStoreCopied()
             val unified = UnifiedMeasurements(db.writableDatabase)
             unified.refreshForRead()
             of(unified.points(MeasurementOrigin.BAND, METRIC, now - WINDOW_MS, now + 1))
         }
-        cached = now to night
-        return night
-    }
 
-    fun invalidate() { cached = null }
+    fun invalidate() = SleepCardCache.invalidate()
+
+    /** FIT import/replay uses the decoded projection and retained raw sleep messages after the SQLite commit. */
+    fun invalidateIfChanged(metrics: Iterable<String>, globalMessages: Iterable<Int> = emptyList()) {
+        if (metrics.any { it.lowercase() in CARD_METRICS } || globalMessages.any { it in CARD_MESSAGES }) invalidate()
+    }
 }
 
 /**

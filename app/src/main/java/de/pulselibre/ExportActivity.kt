@@ -123,7 +123,11 @@ class ExportActivity : AppCompatActivity() {
                             "\n" + getString(R.string.ex_backup_reason, detailedReason)
                     }
                 } catch (e: OutOfMemoryError) {
-                    runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
+                    try {
+                        android.provider.DocumentsContract.deleteDocument(contentResolver, uri)
+                    } catch (_: Exception) {
+                        // Preserve the export failure; cleanup is best effort.
+                    }
                     runOnUiThread { hideProgress(); databaseFeedback.text = getString(R.string.ex_backup_failed) + "\n" + getString(R.string.ex_backup_reason, "OutOfMemoryError") }
                 }
             }

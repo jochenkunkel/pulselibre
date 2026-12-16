@@ -15,6 +15,15 @@ internal object CirqaSqliteBusyRetry {
         operation: () -> T
     ): T = runWithDelays(delaysMillis, pause, retryable, operation)
 
+    /** Background-only retry for derived-table refreshes; never call from a BLE callback. */
+    fun <T> runForDatabaseContention(
+        pause: (Long) -> Unit = { Thread.sleep(it) },
+        retryable: (Exception) -> Boolean = {
+            it is SQLiteDatabaseLockedException || it is SQLiteTableLockedException
+        },
+        operation: () -> T
+    ): T = runWithDelays(longArrayOf(250, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000), pause, retryable, operation)
+
     /**
      * One retry for the sync DB open + idempotent import boundary. A native
      * SQLiteOpenHelper busy wait may already take several seconds.

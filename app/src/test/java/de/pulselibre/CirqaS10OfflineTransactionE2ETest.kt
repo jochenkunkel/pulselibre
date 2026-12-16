@@ -57,21 +57,22 @@ class CirqaS10OfflineTransactionE2ETest {
         assertEquals(0L, pullResult.transport)
         assertEquals(11L, pullResult.compressionWindow)
 
-        // 4. Three empty follow-up pages repeat the unchanged token. The policy
-        //    follows all three and then stops, still treating the run incomplete.
-        val followups = List(3) { page(itemCount = 0, nextTransaction = token) }
+        // 4. A populated follow-up resets the empty streak; stop only after
+        //    three consecutive empty replies, while keeping the request budget bounded.
+        val followups = listOf(1, 0, 0, 0).map { page(itemCount = it, nextTransaction = token) }
         val issued = mutableListOf<Long>()
-        for (followup in followups) {
+        for ((index, followup) in followups.withIndex()) {
             val followupPage = CirqaFileAccessItemListParser.parsePage(followup)!!
-            assertEquals(0, followupPage.items.size)
+            assertEquals(if (index == 0) 1 else 0, followupPage.items.size)
             assertEquals(CirqaItemListProgress.Next.TRANSACTION_PENDING, CirqaItemListProgress.next(followupPage))
             val decision = policy.next(followupPage.sessionId, followupPage.nextTransactionId)
             check(decision is CirqaItemListContinuationPolicy.Decision.TransactionFollowup)
             assertTrue(policy.recordTransactionFollowupSent())
+            policy.recordPageResponse(followupPage.items.size, hasSessionCursor = false)
             issued.add(decision.transactionId)
         }
-        assertEquals(listOf(token, token, token), issued)
-        assertEquals(3, policy.transactionFollowups)
+        assertEquals(List(4) { token }, issued)
+        assertEquals(4, policy.transactionFollowups)
         val last = CirqaFileAccessItemListParser.parsePage(followups.last())!!
         assertEquals(
             CirqaItemListContinuationPolicy.Decision.TransactionLimitReached,
