@@ -2030,7 +2030,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(bondStateReceiver) }
+        try {
+            unregisterReceiver(bondStateReceiver)
+        } catch (_: IllegalArgumentException) {
+            // The receiver may already have been unregistered during teardown.
+        }
         if (restoreNoticeOnly) { handler.removeCallbacksAndMessages(null); dashboardWorker.shutdownNow(); super.onDestroy(); return }
         // #803/9: removeCallbacksAndMessages below drops a pending short retry; the paused recording must not stay off
         if (pausedRetryPending && !ExplicitAppExit.isRequested(this)) { pausedRetryPending = false; try { restartRecordingAfterSync() } catch (_: Exception) {} }
