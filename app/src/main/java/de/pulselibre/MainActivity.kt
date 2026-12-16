@@ -443,6 +443,15 @@ class MainActivity : AppCompatActivity() {
             val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
             if (device == null || !CirqaAddressMatch.matches(pairingTargetAddress, device.address)) return
+            if (Build.VERSION.SDK_INT >= 31 && ActivityCompat.checkSelfPermission(
+                    this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                pairingTargetAddress = null
+                cirqaPairingPhase = CirqaPairingFlow.Phase.CANCELLED
+                status.text = "Bluetooth-Berechtigung fehlt; Kopplungsstatus kann nicht gelesen werden."
+                return
+            }
             cirqaPairingPhase = when (device.bondState) {
                 BluetoothDevice.BOND_BONDED -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.BONDED)
                 BluetoothDevice.BOND_BONDING -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.BONDING)
