@@ -183,10 +183,18 @@ class ExportActivity : AppCompatActivity() {
             executor.execute {
                 try {
                     val output = contentResolver.openOutputStream(uri) ?: error("Ziel kann nicht geöffnet werden")
-                    val result = output.use { FitOriginalsArchive.write(java.io.File(filesDir, "verified_fit"), it) }
+                    val expectedSources = runCatching { CirqaDatabase(this).use { it.fitSourceSha256s() } }.getOrNull()
+                    val result = output.use {
+                        FitOriginalsArchive.write(java.io.File(filesDir, "verified_fit"), it, expectedSources)
+                    }
                     runOnUiThread {
                         databaseFeedback.text = getString(R.string.ex_fit_done, result.files) +
                             (if (result.skipped > 0) getString(R.string.ex_fit_skipped, result.skipped) else "") +
+                            (when {
+                                result.missingSources == null -> getString(R.string.ex_fit_completeness_unknown)
+                                result.missingSources > 0 -> getString(R.string.ex_fit_missing, result.missingSources)
+                                else -> ""
+                            }) +
                             getString(R.string.ex_zip_unencrypted)
                     }
                 } catch (_: Exception) {

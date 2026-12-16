@@ -667,6 +667,8 @@
     <string name="ex_fit_running">Exporting FIT originals …</string>
     <string name="ex_fit_done">FIT originals saved: %1$d files</string>
     <string name="ex_fit_skipped">, %1$d skipped because of the size limit</string>
+    <string name="ex_fit_missing">. Incomplete ZIP: %1$d registered originals were not included.</string>
+    <string name="ex_fit_completeness_unknown">. ZIP completeness could not be checked against the database.</string>
     <string name="ex_zip_unencrypted">. The ZIP file is not encrypted.</string>
     <string name="ex_export_failed">Export failed. Please check the storage location; a created target file may be incomplete and should be deleted.</string>
     <string name="ex_raw_cancelled">Raw files export cancelled.</string>

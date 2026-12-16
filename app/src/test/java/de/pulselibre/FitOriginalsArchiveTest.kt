@@ -21,8 +21,9 @@ class FitOriginalsArchiveTest {
             File(root, "c".repeat(64) + ".fit.tmp").writeBytes(byteArrayOf(5))
             File(root, "d".repeat(64) + ".fit").mkdir()               // directory, not a file
             val out = ByteArrayOutputStream()
-            val result = FitOriginalsArchive.write(root, out)
+            val result = FitOriginalsArchive.write(root, out, setOf("a".repeat(64), "b".repeat(64), "c".repeat(64)))
             assertEquals(2, result.files); assertEquals(4L, result.bytes); assertEquals(0, result.skipped)
+            assertEquals(1, result.missingSources)
             val names = mutableMapOf<String, Int>()
             ZipInputStream(out.toByteArray().inputStream()).use { zip ->
                 while (true) { val e = zip.nextEntry ?: break; names[e.name] = zip.readBytes().size }
@@ -43,5 +44,6 @@ class FitOriginalsArchiveTest {
     @Test fun missingFolderGivesAnEmptyArchiveNotAnError() {
         val result = FitOriginalsArchive.write(File("/nonexistent-fit-folder"), ByteArrayOutputStream())
         assertEquals(0, result.files)
+        assertEquals(null, result.missingSources)
     }
 }

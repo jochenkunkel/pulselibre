@@ -667,6 +667,8 @@
     <string name="ex_fit_running">Export des originaux FIT …</string>
     <string name="ex_fit_done">Originaux FIT enregistrés : %1$d fichiers</string>
     <string name="ex_fit_skipped">, %1$d ignorés en raison de la limite de taille</string>
+    <string name="ex_fit_missing">. ZIP incomplet : %1$d originaux enregistrés n’ont pas été inclus.</string>
+    <string name="ex_fit_completeness_unknown">. L’exhaustivité du ZIP n’a pas pu être vérifiée avec la base de données.</string>
     <string name="ex_zip_unencrypted">. Le fichier ZIP n’est pas chiffré.</string>
     <string name="ex_export_failed">Échec de l’export. Vérifiez l’emplacement ; un fichier cible créé peut être incomplet et devrait être supprimé.</string>
     <string name="ex_raw_cancelled">Export des fichiers bruts annulé.</string>

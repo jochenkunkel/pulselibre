@@ -667,6 +667,8 @@
     <string name="ex_fit_running">FIT-Originale werden exportiert …</string>
     <string name="ex_fit_done">FIT-Originale gespeichert: %1$d Dateien</string>
     <string name="ex_fit_skipped">, %1$d wegen der Größengrenze übersprungen</string>
+    <string name="ex_fit_missing">. Unvollständiges ZIP: %1$d registrierte Originale wurden nicht aufgenommen.</string>
+    <string name="ex_fit_completeness_unknown">. Die ZIP-Vollständigkeit konnte nicht mit der Datenbank geprüft werden.</string>
     <string name="ex_zip_unencrypted">. Die ZIP-Datei ist unverschlüsselt.</string>
     <string name="ex_export_failed">Export fehlgeschlagen. Bitte Speicherort prüfen; eine angelegte Zieldatei kann unvollständig sein und sollte gelöscht werden.</string>
     <string name="ex_raw_cancelled">Export der Rohdateien abgebrochen.</string>
