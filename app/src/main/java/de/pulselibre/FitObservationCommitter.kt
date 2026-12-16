@@ -107,6 +107,7 @@ internal object FitObservationCommitter {
                 receivedAtEpochMillis = validatedAtEpochMillis
             )
         }
+        val changedMetrics = records.asSequence().map { it.metric }.toSet()
         db.beginTransaction()
         try {
             db.execSQL(
@@ -342,6 +343,7 @@ internal object FitObservationCommitter {
             db.endTransaction()
         }
         TrendCache.invalidate() // new FIT data: cached trends are outdated (A6-33)
+        SleepStages.invalidateIfChanged(changedMetrics, retainedFields.map { it.globalMessageNumber })
         return records.size
     }
 

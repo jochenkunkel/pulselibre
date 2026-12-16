@@ -20,6 +20,40 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+/** Shared sleep-card projections, invalidated with the underlying SleepStages cache. */
+internal object SleepCardCache {
+    data class Snapshot(
+        val version: Long,
+        val nights: Pair<List<SleepStages.Night>, Long>?,
+        val assessments: List<BandSleepAssessment.Night>,
+        val nightStats: Map<Long, NightStats.Stats>
+    )
+
+    private val lock = Any()
+    @Volatile private var state = Snapshot(0L, null, emptyList(), emptyMap())
+
+    fun snapshot(): Snapshot = state
+
+    /** Returns null if an invalidation happened while the background refresh was reading SQLite. */
+    fun publish(
+        expectedVersion: Long,
+        nights: Pair<List<SleepStages.Night>, Long>,
+        assessments: List<BandSleepAssessment.Night>,
+        nightStats: Map<Long, NightStats.Stats>
+    ): Boolean? = synchronized(lock) {
+        if (state.version != expectedVersion) return@synchronized null
+        val changed = nights.first != state.nights?.first || assessments != state.assessments || nightStats != state.nightStats
+        state = state.copy(nights = nights, assessments = assessments, nightStats = nightStats)
+        changed
+    }
+
+    fun invalidate() {
+        synchronized(lock) {
+            state = Snapshot(state.version + 1, null, emptyList(), emptyMap())
+        }
+    }
+}
+
 /** Read-only cards for locally received observations. No transport or persistence ownership. */
 class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
@@ -446,13 +480,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private companion object {
         /** Selected sleep night (first report time); kept across the overview's re-renders (#762). */
         @Volatile var selectedSleepNightMs: Long? = null
-        @Volatile var sleepNightsCache: Pair<List<SleepStages.Night>, Long>? = null
-        /** #1016: the band's sleep assessments, refreshed together with [sleepNightsCache]. */
-        @Volatile var sleepAssessmentsCache: List<BandSleepAssessment.Night> = emptyList()
         /** #1029: the night whose further sleep details are open; null = all folded. Never carried to another night. */
         var sleepDetailsExpandedFor: Long? = null
-        /** #1016: night values per assessment start, read together with [sleepAssessmentsCache]. */
-        @Volatile var nightStatsCache: Map<Long, NightStats.Stats> = emptyMap()
         private const val SLEEP_CACHE_MS = 60_000L
         private const val LAYOUT_KEY = "layout_v1"
         const val INSIGHT_CACHE_MS = 60_000L
@@ -469,6 +498,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         @Volatile var cachedHrvAt = 0L
         @Volatile var hrvLoaded = false
         @Volatile var hrvLoading = false
+
     }
 
     private fun addNightIndicator(parent: LinearLayout, icon: PlIcon, title: String, value: String, color: Int, description: String? = null) {
@@ -644,18 +674,18 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }
         // #737 flicker: the overview re-renders every 5 s; reading the nights each time hid the card for a moment.
         // Show the last known nights at once; re-read them in the background at most once a minute.
-        val cached = sleepNightsCache
+        val cachedState = SleepCardCache.snapshot()
+        val cached = cachedState.nights
         cached?.let { fill(it.first) }
         if (cached == null || System.currentTimeMillis() - cached.second >= SLEEP_CACHE_MS) Thread {
             val nights = try { SleepStages.nights(SleepStages.read(app)) } catch (_: Exception) { emptyList() }
             val assessments = BandSleepAssessment.read(app)
-            val assessmentsChanged = assessments != sleepAssessmentsCache
-            sleepAssessmentsCache = assessments
             val stats = NightStats.read(app, assessments)
-            val statsChanged = stats != nightStatsCache
-            nightStatsCache = stats
-            sleepNightsCache = nights to System.currentTimeMillis()
-            if (nights != cached?.first || assessmentsChanged || statsChanged) post { if (isAttachedToWindow) fill(nights) }
+            val changed = SleepCardCache.publish(cachedState.version,
+                nights to System.currentTimeMillis(), assessments, stats)
+            if (changed == true) post {
+                if (isAttachedToWindow && SleepCardCache.snapshot().version == cachedState.version) fill(nights)
+            }
         }.start()
     }
 
@@ -718,7 +748,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         box.addView(legend, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         // #1029: score and quality stay visible; everything below is folded and opened per night
         val details = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; tag = "sleep_details" }
-        BandSleepAssessment.forNight(sleepAssessmentsCache, night.firstMs, night.lastMs)?.let { renderAssessment(box, details, it, time, locale) }
+        val sleepCache = SleepCardCache.snapshot()
+        BandSleepAssessment.forNight(sleepCache.assessments, night.firstMs, night.lastMs)?.let {
+            renderAssessment(box, details, it, time, locale, sleepCache)
+        }
         details.addView(label(context.getString(R.string.sleep_band_legend, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0), 11f, muted)
             .apply { tag = "sleep_band_changes" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         details.addView(label(context.getString(R.string.sleep_band_note), 11f, muted).apply { tag = "sleep_band_note" })
@@ -744,7 +777,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     }
 
     /** #1016: the band's own sleep assessment (device values only; no vendor texts, no own estimates). */
-    private fun renderAssessment(box: LinearLayout, details: LinearLayout, a: BandSleepAssessment.Night, time: DateTimeFormatter, locale: java.util.Locale) {
+    private fun renderAssessment(box: LinearLayout, details: LinearLayout, a: BandSleepAssessment.Night,
+                                 time: DateTimeFormatter, locale: java.util.Locale, sleepCache: SleepCardCache.Snapshot) {
         fun word(score: Int) = context.getString(when (BandSleepAssessment.band(score)) {
             BandSleepAssessment.Band.EXCELLENT -> R.string.sleep_word_excellent; BandSleepAssessment.Band.GOOD -> R.string.sleep_word_good
             BandSleepAssessment.Band.FAIR -> R.string.sleep_word_fair; BandSleepAssessment.Band.POOR -> R.string.sleep_word_poor })
@@ -765,7 +799,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         a.avgStress?.let { line(context.getString(R.string.sleep_stress_line, String.format(locale, "%.0f", it)), "sleep_stress") }
         a.awakenings?.let { line(context.getString(R.string.sleep_awakenings_line, it), "sleep_awakenings") }
         a.restlessMoments?.let { line(context.getString(R.string.sleep_restless_line, it), "sleep_restless", muted) }
-        nightStatsCache[a.startMs]?.takeUnless { it.isEmpty }?.let { st ->
+        sleepCache.nightStats[a.startMs]?.takeUnless { it.isEmpty }?.let { st ->
             fun f(v: Double, digits: Int) = String.format(locale, "%.${digits}f", v)
             line(context.getString(R.string.night_stats_title), "night_stats_title", ink, true)
             st.avgHeartRate?.let { line(context.getString(R.string.night_hr_line, f(it, 0)), "night_hr") }
