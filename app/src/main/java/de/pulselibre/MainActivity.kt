@@ -66,6 +66,8 @@ class MainActivity : AppCompatActivity() {
         /** #875: pause before a failed app-entry maintenance is started again on the next resume. */
         const val MAINTENANCE_RETRY_MS = 5 * 60_000L
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
+        const val HISTORY_MAINTENANCE_WAIT_MS = 3 * 60_000L
+        const val POST_SYNC_MAINTENANCE_DELAY_MS = 30_000L
         /** #791: one download this long after an activity ended; the band releases the file only then. */
         const val AFTER_ACTIVITY_DOWNLOAD_MS = 3 * 60_000L
         const val RECORDING_SETTLE_MS = 1_500L
@@ -315,8 +317,14 @@ class MainActivity : AppCompatActivity() {
                     val recording = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
                     val maintenance = getSharedPreferences("storage_maintenance", MODE_PRIVATE)
                     if (!recording && maintenance.getBoolean("vacuum_pending", false)) {
-                        // VACUUM needs every other connection idle; when it stays locked it is deferred (flag kept).
-                        if (StorageCompaction.compactOrDefer { database.compact() }) {
+                        // VACUUM duplicates the entire DB while rebuilding it; large stores can exhaust native memory.
+                        // It is optional cleanup, so drop the request above the strict size budget. Small stores still
+                        // wait for other SQLite users and retain the request if they remain busy.
+                        val databaseFile = getDatabasePath("cirqa_measurements.db")
+                        val walFile = java.io.File(databaseFile.path + "-wal")
+                        if (!StorageCompaction.mayRunAutomaticVacuum(databaseFile.length(), walFile.length())) {
+                            maintenance.edit().putBoolean("vacuum_pending", false).apply()
+                        } else if (StorageCompaction.compactOrDefer { database.compact() }) {
                             maintenance.edit().putBoolean("vacuum_pending", false).apply()
                         }
                     }
@@ -1294,8 +1302,40 @@ class MainActivity : AppCompatActivity() {
         attempt: Int = 1,
         endActivity: Boolean = false,
         recordingPaused: Boolean = false,
+        maintenanceWasBusy: Boolean = false,
+        maintenanceLease: DashboardWorkerWatch.HistoricalSyncLease? = null,
         onResult: (String) -> Unit
     ) {
+        if (maintenanceLease == null) {
+            // Reserve first so a new app-entry maintenance job cannot start between this check and the BLE session.
+            val lease = DashboardWorkerWatch.reserveHistoricalSync()
+            val maintenanceWasBusyAtRequest = DashboardWorkerWatch.isMaintenanceBusy()
+            Thread({
+                val idle = DashboardWorkerWatch.awaitMaintenanceIdle(HISTORY_MAINTENANCE_WAIT_MS)
+                runOnUiThread {
+                    when {
+                        !idle -> {
+                            lease.release()
+                            onResult("CIRQA historical sync: terminal=failed,reason=database-maintenance-busy")
+                        }
+                        destroyed -> {
+                            lease.release()
+                            onResult("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect")
+                        }
+                        else -> runHistoricalDownload(
+                            progress = progress,
+                            attempt = attempt,
+                            endActivity = endActivity,
+                            recordingPaused = recordingPaused,
+                            maintenanceWasBusy = maintenanceWasBusy || maintenanceWasBusyAtRequest,
+                            maintenanceLease = lease,
+                            onResult = onResult
+                        )
+                    }
+                }
+            }, "pulselibre-history-maintenance-wait").start()
+            return
+        }
         if (attempt == 1) deferredRetry = null // a new download supersedes a waiting retry
         val gen = historyDownloadHeaderController.beginAttempt(attempt)
         fun updateHeader(p: HistorySyncProgress, begin: Boolean = false) = runOnUiThread {
@@ -1308,17 +1348,25 @@ class MainActivity : AppCompatActivity() {
         }
         updateHeader(HistorySyncProgress(HistorySyncStage.CONNECTING), begin = true)
         pauseRecordingForSync(recordingPaused, onBusy = {
+            maintenanceLease.release()
             updateHeader(HistorySyncProgress(HistorySyncStage.FAILED))
             onResult("CIRQA historical sync: terminal=failed,reason=recording-busy")
         }) { paused ->
         val identity = WearableIdentity(CirqaWearableProfile.IDENTITY_ID)
         val wearableAdapter = WearableAdapters.registry(this).adapterFor(identity)
         if (wearableAdapter == null) {
+            maintenanceLease.release()
             onResult("CIRQA historical sync: terminal=failed,reason=no-wearable-adapter")
             return@pauseRecordingForSync
         }
         historicalDownloadHandle?.cancel("A newer historical sync replaced this attempt")
-        val session = wearableAdapter.openSession(identity)
+        val session = try {
+            wearableAdapter.openSession(identity)
+        } catch (failure: Exception) {
+            maintenanceLease.release()
+            onResult("CIRQA historical sync: terminal=failed,reason=session-open-${failure.javaClass.simpleName}")
+            return@pauseRecordingForSync
+        }
         historicalDownloadHandle = null
         syncLog("download start attempt=$attempt endActivity=$endActivity recordingPaused=$paused")
         (session as? CirqaWearableSession)?.onBandActivity = { code ->
@@ -1329,6 +1377,7 @@ class MainActivity : AppCompatActivity() {
         fun handleResult(message: String) {
             syncFinishedSynchronously = true
             historicalDownloadHandle = null
+            maintenanceLease.release()
             // #791 (S10 29.11.): the probe also reports progress ("ML-Test: Verbinde …", 5024 host data) through this
             // callback; treating those as the end restarted the recording 2 s into the download -> "Bluetooth belegt".
             syncLog("download result attempt=$attempt " + SyncLogLine.of(message))
@@ -1363,19 +1412,25 @@ class MainActivity : AppCompatActivity() {
                             syncLog("retry deferred: app in background")
                             deferredRetry = {
                                 if (historyDownloadHeaderController.isCurrent(gen))
-                                    runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd, recordingPaused = false, onResult = onResult)
+                                    runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd,
+                                        recordingPaused = false, maintenanceWasBusy = maintenanceWasBusy, onResult = onResult)
                                 else syncLog("retry dropped: newer download")
                             }
                         }
-                        else -> runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd, recordingPaused = paused && keepPaused, onResult = onResult)
+                        else -> runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd,
+                            recordingPaused = paused && keepPaused, maintenanceWasBusy = maintenanceWasBusy, onResult = onResult)
                     }
                 }, delay)
             } else {
                 updateHeader(HistorySyncProgress.fromReport(message))
                 onResult(message)
+                val deferredMaintenance = DashboardWorkerWatch.consumeDeferredMaintenanceRequest()
+                if (maintenanceWasBusy || deferredMaintenance) runOnUiThread {
+                    handler.postDelayed({ if (!destroyed) scheduleUnknownFitInventoryScan() }, POST_SYNC_MAINTENANCE_DELAY_MS)
+                }
             }
         }
-        val operationHandle = session.syncHistory(
+        val operationHandle = try { session.syncHistory(
             reason = if (automaticHistoricalSyncActive) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL,
             listener = WearableEventListener { event ->
                 when (event) {
@@ -1394,7 +1449,10 @@ class MainActivity : AppCompatActivity() {
                     is WearableEvent.Completed, is WearableEvent.Status -> Unit
                 }
             },
-        )
+        ) } catch (failure: Exception) {
+            handleResult("CIRQA historical sync: terminal=failed,reason=sync-start-${failure.javaClass.simpleName}")
+            return@pauseRecordingForSync
+        }
         if (!syncFinishedSynchronously) historicalDownloadHandle = operationHandle
         }
     }

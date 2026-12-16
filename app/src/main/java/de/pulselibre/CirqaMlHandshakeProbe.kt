@@ -1361,7 +1361,6 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             acceptedFiles = syncFileQueuePolicy.acceptedFiles,
             acceptedBytes = syncFileQueuePolicy.acceptedBytes,
             pagesRead = syncListPageCount,
-            transactionResponseItems = syncTransactionFollowupResponseItems,
         )
         if (continuation == CirqaSyncListingWorkflow.Decision.DownloadBudgetExhausted) {
             syncIncompleteReason = syncIncompleteReason ?: "download-budget-exhausted"
@@ -1378,21 +1377,26 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             return
         }
         if (continuation is CirqaSyncListingWorkflow.Decision.TransactionLimitReached) {
-            syncIncompleteReason = if (continuation.responseWasEmpty) {
-                "next-transaction-followup-empty"
+            if (continuation.emptyResponseBudgetReached) {
+                // Three consecutive successful empty transaction responses are the observed client drain condition.
+                // No token-follow-up remains for this bounded run; archive coverage remains unverified.
+                syncPageNextTransactionId = null
+                syncHasNextTransactionId = false
+                syncIncompleteReason = null
+                finish(
+                    "Drei aufeinanderfolgende leere nextTransaction-Folgeantworten; " +
+                        "alle angebotenen Dateien dieses Laufs abgearbeitet. " +
+                        "Die vollständige Gerätehistorie bleibt unbestätigt.",
+                    g
+                )
             } else {
-                "next-transaction-followup-limit"
+                syncIncompleteReason = "next-transaction-followup-limit"
+                finish(
+                    "Gesamtlimit für nextTransaction-Folgeabrufe erreicht; " +
+                        "Historienvollständigkeit unbekannt.",
+                    g
+                )
             }
-            val detail = if (continuation.responseWasEmpty) {
-                "Die letzte nextTransaction-Folgeantwort enthielt 0 Einträge"
-            } else {
-                "Der begrenzte nextTransaction-Folgeabruf wurde verarbeitet"
-            }
-            finish(
-                "$detail; keine weitere Transaktion automatisch angefordert. " +
-                    "Historienvollständigkeit unbekannt.",
-                g
-            )
             return
         }
         val handle = historyHandle ?: run {
@@ -1473,6 +1477,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             finish("Item-List meldete Status ${page.status ?: "fehlt"}; Fortsetzung gestoppt.", g)
             return
         }
+        syncListingWorkflow.recordPageResponse(page.items.size, page.sessionId != null)
         recordCaptureEvent(BleCapture.Kind.FILE_LIST_PAGE, itemCount = page.items.size)
         when (syncIncompleteReason) {
             "next-transaction-followup-pending" -> {

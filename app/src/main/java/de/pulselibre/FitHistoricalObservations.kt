@@ -29,12 +29,16 @@ object FitHistoricalObservations {
      * #875: 11 = K1–K6 profile fields (370/3–6, 103, 55/2, 55/29, 216, 346, 412, session 18 summary). The output of
      * an unchanged version must stay identical; with 10 the archived files failed as "decoder output conflicts with
      * immutable generation identity" (S25 10.12.2026, 157 files skipped, nothing lost) and never got the new fields.
-     * 12 = K7 (session extras, laps). 13 = K8 (altitude with profile offset, lap max speed/metabolic calories/cycles).
+     * 12 = K7 (session extras, laps). 13 = K8 (summary altitude, lap max speed/metabolic calories/cycles).
+     * 14 = K9 (record fractional cadence, enhanced altitude and enhanced respiration, profile 21.223.0).
+     * 15 = K10 (inventory recognizes profile scalar fields already decoded by the semantic registry).
+     * 16 = K11 (profile-defined session power, training stress, temperature, stroke distance, and cadence fractions).
+     * 17 = K12 (profile-defined lap calories, cadence, stroke, time, temperature, altitude, step and respiration fields).
      */
-    const val DECODER_VERSION = "13"
+    const val DECODER_VERSION = "17"
     /** Review candidates evolve independently from the trusted observation decoder. */
     const val REVIEW_CANDIDATE_DECODER_VERSION = "3"
-    const val PROFILE_VERSION = "21.222.0"
+    const val PROFILE_VERSION = "21.223.0"
     const val MAX_DECODED_FIELDS = 1_000_000
     private const val GLOBAL_RECORD = 20
     private const val GLOBAL_MONITORING = 55
@@ -48,6 +52,10 @@ object FitHistoricalObservations {
     enum class Metric(val unit: String) {
         HEART_RATE("bpm"),
         CADENCE("rpm"),
+        /** #875: record 20/53 fractional cadence component (uint8 / 128 rpm), kept separate for field provenance. */
+        CADENCE_FRACTION("rpm"),
+        /** #875: record 20/78 enhanced altitude (uint32 / 5 - 500 m). */
+        ALTITUDE("m"),
         DISTANCE("m"),
         SPEED("m/s"),
         POWER("W"),
@@ -144,11 +152,35 @@ object FitHistoricalObservations {
         ACTIVITY_AVG_ALTITUDE("m"),
         ACTIVITY_MIN_ALTITUDE("m"),
         ACTIVITY_MAX_ALTITUDE("m"),
+        ACTIVITY_AVG_POWER("W"),
+        ACTIVITY_MAX_POWER("W"),
+        ACTIVITY_TRAINING_STRESS_SCORE("tss"),
+        ACTIVITY_AVG_STROKE_DISTANCE("m"),
+        ACTIVITY_AVG_TEMPERATURE("°C"),
+        ACTIVITY_MAX_TEMPERATURE("°C"),
+        ACTIVITY_MIN_TEMPERATURE("°C"),
+        ACTIVITY_AVG_FRACTIONAL_CADENCE("rpm"),
+        ACTIVITY_MAX_FRACTIONAL_CADENCE("rpm"),
         LAP_MIN_ALTITUDE("m"),
         LAP_MAX_ALTITUDE("m"),
         LAP_MAX_SPEED("m/s"),
         LAP_METABOLIC_CALORIES("kcal"),
         LAP_TOTAL_CYCLES("cycles"),
+        LAP_TOTAL_FAT_CALORIES("kcal"),
+        LAP_MAX_CADENCE("rpm"),
+        LAP_AVG_STROKE_DISTANCE("m"),
+        LAP_AVG_TEMPERATURE("°C"),
+        LAP_MAX_TEMPERATURE("°C"),
+        LAP_MIN_TEMPERATURE("°C"),
+        LAP_MOVING_TIME("s"),
+        LAP_ACTIVE_TIME("s"),
+        LAP_AVG_FRACTIONAL_CADENCE("rpm"),
+        LAP_MAX_FRACTIONAL_CADENCE("rpm"),
+        LAP_AVG_STROKES_PER_LENGTH("strokes/length"),
+        LAP_AVG_ALTITUDE("m"),
+        LAP_AVG_STEP_LENGTH("mm"),
+        LAP_AVG_RESPIRATION_RATE("breaths/min"),
+        LAP_MAX_RESPIRATION_RATE("breaths/min"),
         /**
          * #875 K2–K5: monitoring_info 103, monitoring 55/2 and 55/29, time_in_zone 216, sleep_assessment 346, nap_event 412.
          * Source: Garmin FIT SDK profile 21.223.0 (field names, base types, scale, units, array layout), taken over openly
@@ -398,6 +430,7 @@ object FitHistoricalObservations {
                 baseType = field.baseType,
                 size = field.size,
                 mappedBaseType = FitProfileFieldRegistry.mapping(global, field.number)?.baseType
+                    ?: FitProfileFieldRegistry.decodedScalarBaseType(global, field.number)
             ) ?: return null
             val unknownKind = when (kind) {
                 FitUnknownFieldClassifier.Kind.INCOMPATIBLE_KNOWN_FIELD -> UnknownKind.INCOMPATIBLE_KNOWN_FIELD

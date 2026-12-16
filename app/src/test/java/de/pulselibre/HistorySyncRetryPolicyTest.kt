@@ -35,6 +35,26 @@ class HistorySyncRetryPolicyTest {
         org.junit.Assert.assertNull(HistorySyncRetryPolicy.delayFor(busy.replace("successful=0,", "successful=4,"), 1))
     }
 
+    @Test fun everyPullRejectedOnShortListRetriesEvenWithoutThreeConsecutiveRejections() {
+        val shortBusy = "Sync-Beobachtung: runId=x; runDrained=false; " +
+            "incompleteReason=next-transaction-followup-empty; terminal=[cause=next-transaction-followup-empty," +
+            "selected=2,pullRequestsQueued=2,completed=0,failed=2,pendingQueue=0]; " +
+            "pulls=[pull#6:size=19975|result=3,transport=0,handle=0 | pull#7:size=738|result=3,transport=0,handle=0]; " +
+            "files=[successful=0,notSuccessful=2]"
+        assertEquals(HistorySyncRetryPolicy.BUSY_DELAY_MS, HistorySyncRetryPolicy.delayFor(shortBusy, 1))
+        assertEquals(10 * 60_000L, HistorySyncRetryPolicy.delayFor(shortBusy, 2))
+    }
+
+    @Test fun shortListIsNotRetriedWhenAnyPullMovedOrAResponseIsMissing() {
+        val shortBusy = "terminal=[pullRequestsQueued=2,completed=0,failed=2]; " +
+            "pulls=[pull#6:size=10|result=3,transport=0,handle=0 | pull#7:size=10|result=3,transport=0,handle=0]; " +
+            "files=[successful=0,notSuccessful=2]"
+        assertFalse(HistorySyncRetryPolicy.bandBusy(shortBusy.replace("pull#7:size=10|result=3", "pull#7:size=10|result=0")))
+        assertFalse(HistorySyncRetryPolicy.bandBusy(shortBusy.replace("pullRequestsQueued=2", "pullRequestsQueued=3")))
+        assertFalse(HistorySyncRetryPolicy.bandBusy(shortBusy.replace("completed=0", "completed=1")))
+        assertFalse(HistorySyncRetryPolicy.bandBusy(shortBusy.replace("successful=0,", "successful=1,")))
+    }
+
     @Test fun savedActivityWithoutFilesIsRetriedAfterAMinute() {
         val saved = "120-s-Zeitlimit ohne Fortschritt; bandActivity=5,activityEnd=save-sent,monitoringFlush=sent, files=[successful=0,selected=0]"
         org.junit.Assert.assertEquals(HistorySyncRetryPolicy.AFTER_SAVE_DELAY_MS, HistorySyncRetryPolicy.delayFor(saved, 1))

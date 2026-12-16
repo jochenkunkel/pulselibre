@@ -155,7 +155,8 @@ class WearableModuleBoundaryTests(unittest.TestCase):
     def test_item_list_continuation_policy_is_owned_by_cirqa_protocol_module(self):
         policy = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/protocol/CirqaItemListContinuationPolicy.kt").read_text()
         self.assertIn("class CirqaItemListContinuationPolicy", policy)
-        self.assertIn("CONNECT_OBSERVED_TRANSACTION_FOLLOWUPS", policy)
+        self.assertIn("CONSECUTIVE_EMPTY_TRANSACTION_RESPONSES", policy)
+        self.assertIn("MAX_TRANSACTION_FOLLOWUPS", policy)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaItemListContinuationPolicy.kt").exists())
 
     def test_pull_rejection_threshold_is_owned_by_cirqa_protocol_module(self):

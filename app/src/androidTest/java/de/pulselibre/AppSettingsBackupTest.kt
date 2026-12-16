@@ -640,7 +640,10 @@ class BackupProgressReportTest {
                 seen.map { it.first }.distinct())
             seen.clear()
             plan.use { DatabaseBackup.restore(context, it, sink) }
-            assertEquals(listOf(BackupProgress.Phase.RESTORE, BackupProgress.Phase.SETTINGS), seen.map { it.first }.distinct())
+            assertEquals(
+                listOf(BackupProgress.Phase.RESTORE, BackupProgress.Phase.GPS, BackupProgress.Phase.SETTINGS),
+                seen.map { it.first }.distinct()
+            )
         } finally {
             AppSettingsBackup.STORES.forEach { base.deleteSharedPreferences("progress-test-$it") }
             root.deleteRecursively()
