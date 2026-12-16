@@ -1748,4 +1748,21 @@
     <string name="night_skin_line">Température cutanée %1$s °C par rapport à l’habitude</string>
     <string name="ht_resting_daily_note">Une valeur par jour : le pouls au repos journalier du bracelet.</string>
     <string name="ht_resting_daily_live_note">Une valeur par jour : le pouls au repos journalier du bracelet ; %1$d jour(s) sans celui-ci, la dernière valeur en direct.</string>
+    <string name="dev_pair_title">Appairer le bracelet</string>
+    <string name="dev_pair_instructions">Mettez le bracelet en mode appairage. Android vous demandera ensuite de confirmer.</string>
+    <string name="dev_pair_action">Rechercher et appairer CIRQA</string>
+    <string name="dev_pair_candidate">Bracelet Garmin</string>
+    <string name="dev_pair_choose">Choisir un bracelet</string>
+    <string name="dev_pair_bonded">Appairage Android terminé. Poursuivez avec la connexion au bracelet.</string>
+    <string name="dev_pair_bonding">Appairage en cours. Confirmez la boîte de dialogue Android.</string>
+    <string name="dev_pair_cancelled">Appairage annulé. Remettez le bracelet en mode appairage et réessayez.</string>
+    <string name="dev_pair_permission">Autorisation Bluetooth manquante. Autorisez d’abord les appareils à proximité.</string>
+    <string name="dev_pair_enable_bluetooth">Activez le Bluetooth et mettez le bracelet en mode appairage.</string>
+    <string name="dev_pair_already_bonded">CIRQA est déjà appairé avec Android. L’état sera actualisé après la recherche.</string>
+    <string name="dev_pair_scanning">Recherche de bracelets Garmin. Mettez le bracelet en mode appairage.</string>
+    <string name="dev_pair_stale">L’appareil détecté n’est plus disponible. Relancez la recherche.</string>
+    <string name="dev_pair_android_prompt">Ouverture de la boîte de dialogue Android. Confirmez sur le téléphone et le bracelet.</string>
+    <string name="dev_pair_start_failed">Android n’a pas pu démarrer l’appairage. Vérifiez le Bluetooth et le mode appairage.</string>
+    <string name="dev_pair_scan_empty">Aucun bracelet Garmin trouvé. Réessayez en mode appairage.</string>
+    <string name="dev_pair_scan_ready">Bracelet trouvé. Touchez le bouton pour le choisir.</string>
 </resources>

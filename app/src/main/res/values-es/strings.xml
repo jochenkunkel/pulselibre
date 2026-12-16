@@ -1748,4 +1748,21 @@
     <string name="night_skin_line">Temperatura de la piel %1$s °C respecto a lo habitual</string>
     <string name="ht_resting_daily_note">Un valor por día: el pulso en reposo diario de la pulsera.</string>
     <string name="ht_resting_daily_live_note">Un valor por día: el pulso en reposo diario de la pulsera; en %1$d día(s) sin él, el último valor en directo.</string>
+    <string name="dev_pair_title">Emparejar pulsera</string>
+    <string name="dev_pair_instructions">Pon la pulsera en modo de emparejamiento. Android te pedirá que confirmes.</string>
+    <string name="dev_pair_action">Buscar y emparejar CIRQA</string>
+    <string name="dev_pair_candidate">Pulsera Garmin</string>
+    <string name="dev_pair_choose">Elige una pulsera</string>
+    <string name="dev_pair_bonded">Emparejamiento con Android completado. Continúa con la conexión a la pulsera.</string>
+    <string name="dev_pair_bonding">Emparejamiento en curso. Confirma el diálogo de Android.</string>
+    <string name="dev_pair_cancelled">Emparejamiento cancelado. Pon la pulsera en modo de emparejamiento e inténtalo de nuevo.</string>
+    <string name="dev_pair_permission">Falta el permiso de Bluetooth. Permite primero el acceso a dispositivos cercanos.</string>
+    <string name="dev_pair_enable_bluetooth">Activa Bluetooth y pon la pulsera en modo de emparejamiento.</string>
+    <string name="dev_pair_already_bonded">CIRQA ya está emparejada con Android. El estado se actualizará al buscar.</string>
+    <string name="dev_pair_scanning">Buscando pulseras Garmin. Pon la pulsera en modo de emparejamiento.</string>
+    <string name="dev_pair_stale">El dispositivo encontrado ya no está disponible. Vuelve a buscar.</string>
+    <string name="dev_pair_android_prompt">Se abrirá el diálogo de Android. Confirma en el teléfono y en la pulsera.</string>
+    <string name="dev_pair_start_failed">Android no pudo iniciar el emparejamiento. Comprueba Bluetooth y el modo de emparejamiento.</string>
+    <string name="dev_pair_scan_empty">No se encontró ninguna pulsera Garmin. Inténtalo de nuevo en modo de emparejamiento.</string>
+    <string name="dev_pair_scan_ready">Pulsera encontrada. Toca el botón para elegirla.</string>
 </resources>
