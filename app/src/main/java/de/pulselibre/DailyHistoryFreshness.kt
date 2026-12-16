@@ -22,7 +22,11 @@ internal object DailyHistoryFreshness {
     fun latest(context: Context, now: Long = System.currentTimeMillis()): Long? =
         CirqaDatabase(context).use { db ->
             val unified = UnifiedMeasurements(db.writableDatabase)
-            unified.refreshForRead()
+            // A best-effort refresh can skip when history import or app-start maintenance owns SQLite. Retry in
+            // the background for one maintenance window instead of silently showing the previous day's freshness.
+            if (!unified.refreshForRead()) {
+                CirqaSqliteBusyRetry.runForDatabaseContention { unified.refresh() }
+            }
             DAILY_METRICS.mapNotNull { unified.latest(MeasurementOrigin.BAND, it, now) }.maxOrNull()
         }
 

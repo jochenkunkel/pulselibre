@@ -21,4 +21,37 @@ class SleepStagesTest {
             Triple(4L, Double.NaN, "profile_code")))
         assertEquals(0, night.events.size); assertNull(night.firstMs)
     }
+
+    @Test fun importingSleepStagesClearsOverviewCacheButDailyMetricsDoNot() {
+        val staleNight = SleepStages.Night(listOf(SleepStages.Event(1L, SleepStages.LIGHT)))
+        SleepCardCache.invalidate()
+        val initialVersion = SleepCardCache.snapshot().version
+        assertEquals(true, SleepCardCache.publish(initialVersion,
+            listOf(staleNight) to System.currentTimeMillis(), emptyList(), emptyMap()))
+
+        SleepStages.invalidateIfChanged(listOf("active_calories", "steps"))
+        assertEquals(1, SleepCardCache.snapshot().nights?.first?.size)
+
+        val staleRefreshVersion = SleepCardCache.snapshot().version
+        SleepStages.invalidateIfChanged(listOf("heart_rate"))
+        assertNull(SleepCardCache.snapshot().nights)
+        assertEquals(emptyMap<Long, NightStats.Stats>(), SleepCardCache.snapshot().nightStats)
+
+        // A refresh that started before the import must not republish its old snapshot afterwards.
+        assertNull(SleepCardCache.publish(staleRefreshVersion,
+            listOf(staleNight) to System.currentTimeMillis(), emptyList(), emptyMap()))
+        assertNull(SleepCardCache.snapshot().nights)
+
+        val currentVersion = SleepCardCache.snapshot().version
+        assertEquals(true, SleepCardCache.publish(currentVersion,
+            listOf(staleNight) to System.currentTimeMillis(), emptyList(), emptyMap()))
+        SleepStages.invalidateIfChanged(emptyList(), listOf(BandSleepAssessment.MSG_ASSESSMENT))
+        assertNull(SleepCardCache.snapshot().nights)
+
+        val sleepLevelVersion = SleepCardCache.snapshot().version
+        assertEquals(true, SleepCardCache.publish(sleepLevelVersion,
+            listOf(staleNight) to System.currentTimeMillis(), emptyList(), emptyMap()))
+        SleepStages.invalidateIfChanged(listOf("sleep_level"))
+        assertNull(SleepCardCache.snapshot().nights)
+    }
 }

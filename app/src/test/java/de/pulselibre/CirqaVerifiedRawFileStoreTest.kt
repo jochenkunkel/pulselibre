@@ -30,10 +30,8 @@ class CirqaVerifiedRawFileStoreTest {
                 { store.saveExact(byteArrayOf(1), CirqaVerifiedRawFileStore.MAX_FILE_BYTES + 1) },
                 { store.saveExact(byteArrayOf(1), 0) }
             ).forEach { attempt ->
-                try {
-                    attempt()
-                    fail("Expected size rejection")
-                } catch (_: IllegalArgumentException) { }
+                val result = runCatching { attempt() }
+                assertTrue("Expected size rejection", result.exceptionOrNull() is IllegalArgumentException)
             }
             assertTrue(root.listFiles()!!.isEmpty())
         } finally {

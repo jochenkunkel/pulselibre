@@ -658,6 +658,34 @@ class FitHistoricalObservationsTest {
         })
     }
 
+    @Test fun decodesProfileDefinedRecordCadenceFractionAltitudeAndEnhancedRespiration() {
+        val timestamp = 0x10000000 + 210_000
+        val data = byteArrayOf(
+            0x40, 0, 0, 20, 0, 4,
+            253.toByte(), 4, 0x86.toByte(), // timestamp
+            53, 1, 2,                       // fractional_cadence: uint8 / 128 rpm
+            78, 4, 0x86.toByte(),           // enhanced_altitude: uint32 / 5 - 500 m
+            108, 2, 0x84.toByte(),          // enhanced_respiration_rate: uint16 / 100 breaths/min
+            0
+        ) + u32(timestamp) + byteArrayOf(64) + u32(2_512) + u16(1_550)
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(0.5, result.observations.single {
+            it.metric == FitHistoricalObservations.Metric.CADENCE_FRACTION
+        }.value, 0.0)
+        assertEquals(2.4, result.observations.single {
+            it.metric == FitHistoricalObservations.Metric.ALTITUDE
+        }.value, 0.0001)
+        val respiration = result.observations.single {
+            it.metric == FitHistoricalObservations.Metric.RESPIRATION
+        }
+        assertEquals(15.5, respiration.value, 0.0)
+        assertEquals(108, respiration.fieldNumber)
+        assertEquals((timestamp + 631_065_600L) * 1_000L, respiration.timestampEpochMillis)
+        assertFalse(result.unknownFields.any { it.fieldNumber in setOf(53, 78, 108) })
+    }
+
     @Test fun recordsMissingTimestampAndOutOfDisplayRangeHeartRateExplicitly() {
         val missingTimestamp = byteArrayOf(
             0x40, 0, 0, 20, 0, 1,
@@ -1109,5 +1137,104 @@ class FitHistoricalObservationsTest {
         assertEquals(listOf(3.0), v(FitHistoricalObservations.Metric.ACTIVITY_LAP_COUNT))
         assertEquals(fitTime(ts.toLong()),
             r.observations.first { it.metric == FitHistoricalObservations.Metric.ACTIVITY_DISTANCE }.timestampEpochMillis)
+    }
+
+    @Test fun decodedSessionProfileScalarsAreNotReportedAsUnknownMessages() {
+        val ts = 0x10000000 + 945_000
+        val data = byteArrayOf(
+            0x40, 0, 0, 18, 0, 3,
+            253.toByte(), 4, 0x86.toByte(),
+            124, 4, 0x86.toByte(), // enhanced_avg_speed
+            125, 4, 0x86.toByte(), // enhanced_max_speed
+            0
+        ) + u32(ts) + u32(3_250) + u32(5_500)
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(listOf(3.25), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_SPEED))
+        assertEquals(listOf(5.5), values(result, FitHistoricalObservations.Metric.ACTIVITY_MAX_SPEED))
+        assertTrue(result.unknownFields.toString(), result.unknownFields.isEmpty())
+    }
+
+    @Test fun decodesProfileDefinedSessionPowerLoadTemperatureAndCadenceFields() {
+        val ts = 0x10000000 + 946_000
+        val data = byteArrayOf(
+            0x40, 0, 0, 18, 0, 10,
+            253.toByte(), 4, 0x86.toByte(),
+            20, 2, 0x84.toByte(), // avg_power W
+            21, 2, 0x84.toByte(), // max_power W
+            35, 2, 0x84.toByte(), // training_stress_score / 10
+            42, 2, 0x84.toByte(), // avg_stroke_distance / 100 m
+            57, 1, 0x01,          // avg_temperature, signed °C
+            58, 1, 0x01,          // max_temperature, signed °C
+            92, 1, 0x02,          // avg_fractional_cadence / 128 rpm
+            93, 1, 0x02,          // max_fractional_cadence / 128 rpm
+            150.toByte(), 1, 0x01, // min_temperature, signed °C
+            0
+        ) + u32(ts) + u16(250) + u16(500) + u16(1_234) + u16(123) +
+            byteArrayOf((-3).toByte(), 10, 64, 96, (-8).toByte())
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(listOf(250.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_POWER))
+        assertEquals(listOf(500.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_MAX_POWER))
+        assertEquals(listOf(123.4), values(result, FitHistoricalObservations.Metric.ACTIVITY_TRAINING_STRESS_SCORE))
+        assertEquals(listOf(1.23), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_STROKE_DISTANCE))
+        assertEquals(listOf(-3.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_TEMPERATURE))
+        assertEquals(listOf(10.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_MAX_TEMPERATURE))
+        assertEquals(listOf(-8.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_MIN_TEMPERATURE))
+        assertEquals(listOf(0.5), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_FRACTIONAL_CADENCE))
+        assertEquals(listOf(0.75), values(result, FitHistoricalObservations.Metric.ACTIVITY_MAX_FRACTIONAL_CADENCE))
+        assertTrue(result.unknownFields.toString(), result.unknownFields.isEmpty())
+    }
+
+    @Test fun signedInt8TemperatureKeepsNegativeValueAndRejectsFitInvalidMarker() {
+        val data = byteArrayOf(
+            0x40, 0, 0, 18, 0, 2,
+            253.toByte(), 4, 0x86.toByte(),
+            57, 1, 0x01,
+            0
+        ) + u32(0x10000000 + 947_000) + byteArrayOf((-4).toByte()) +
+            byteArrayOf(0x41, 0, 0, 18, 0, 1, 57, 1, 0x01, 1, 0x7f)
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(listOf(-4.0), values(result, FitHistoricalObservations.Metric.ACTIVITY_AVG_TEMPERATURE))
+        assertEquals(1, result.invalidMeasurementFieldCount)
+        assertTrue(result.unknownFields.isEmpty())
+    }
+
+    @Test fun decodesProfileDefinedLapCaloriesCadenceStrokeTimeTemperatureAndMotionFields() {
+        val ts = 0x10000000 + 948_000
+        val data = byteArrayOf(
+            0x40, 0, 0, 19, 0, 16,
+            253.toByte(), 4, 0x86.toByte(),
+            12, 2, 0x84.toByte(), 18, 1, 0x02, 37, 2, 0x84.toByte(),
+            50, 1, 0x01, 51, 1, 0x01, 52, 4, 0x86.toByte(), 70, 4, 0x86.toByte(),
+            80, 1, 0x02, 81, 1, 0x02, 90, 2, 0x84.toByte(),
+            112, 4, 0x86.toByte(), 120, 2, 0x84.toByte(), 124, 1, 0x01,
+            136.toByte(), 2, 0x84.toByte(), 137.toByte(), 2, 0x84.toByte(), 0
+        ) + u32(ts) + u16(321) + byteArrayOf(90) + u16(155) + byteArrayOf((-2).toByte(), 8) +
+            u32(250_000) + u32(240_000) + byteArrayOf(64, 96) + u16(155) + u32(2_500) +
+            u16(7_345) + byteArrayOf((-5).toByte()) + u16(1_550) + u16(2_300)
+
+        val result = FitHistoricalObservations.decode(fit(data))!!
+
+        assertEquals(listOf(321.0), values(result, FitHistoricalObservations.Metric.LAP_TOTAL_FAT_CALORIES))
+        assertEquals(listOf(90.0), values(result, FitHistoricalObservations.Metric.LAP_MAX_CADENCE))
+        assertEquals(listOf(1.55), values(result, FitHistoricalObservations.Metric.LAP_AVG_STROKE_DISTANCE))
+        assertEquals(listOf(250.0), values(result, FitHistoricalObservations.Metric.LAP_MOVING_TIME))
+        assertEquals(listOf(240.0), values(result, FitHistoricalObservations.Metric.LAP_ACTIVE_TIME))
+        assertEquals(listOf(-2.0), values(result, FitHistoricalObservations.Metric.LAP_AVG_TEMPERATURE))
+        assertEquals(listOf(8.0), values(result, FitHistoricalObservations.Metric.LAP_MAX_TEMPERATURE))
+        assertEquals(listOf(-5.0), values(result, FitHistoricalObservations.Metric.LAP_MIN_TEMPERATURE))
+        assertEquals(listOf(0.5), values(result, FitHistoricalObservations.Metric.LAP_AVG_FRACTIONAL_CADENCE))
+        assertEquals(listOf(0.75), values(result, FitHistoricalObservations.Metric.LAP_MAX_FRACTIONAL_CADENCE))
+        assertEquals(listOf(15.5), values(result, FitHistoricalObservations.Metric.LAP_AVG_STROKES_PER_LENGTH))
+        assertEquals(listOf(0.0), values(result, FitHistoricalObservations.Metric.LAP_AVG_ALTITUDE))
+        assertEquals(listOf(734.5), values(result, FitHistoricalObservations.Metric.LAP_AVG_STEP_LENGTH))
+        assertEquals(listOf(15.5), values(result, FitHistoricalObservations.Metric.LAP_AVG_RESPIRATION_RATE))
+        assertEquals(listOf(23.0), values(result, FitHistoricalObservations.Metric.LAP_MAX_RESPIRATION_RATE))
+        assertTrue(result.unknownFields.isEmpty())
     }
 }

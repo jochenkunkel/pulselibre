@@ -69,7 +69,13 @@ class CirqaRfcommRunner {
                 val sdpSuffix = if (sdpSeen.isEmpty()) "" else " sdp=[${sdpSeen.take(160)}]"
                 val finalReport = report + sdpSuffix
                 main.post {
-                    sdpReceiver?.let { runCatching { appContext.unregisterReceiver(it) } }
+                    sdpReceiver?.let { receiver ->
+                        try {
+                            appContext.unregisterReceiver(receiver)
+                        } catch (_: Exception) {
+                            // The receiver may already have been unregistered during cancellation.
+                        }
+                    }
                     sdpReceiver = null
                     result(finalReport)
                 }

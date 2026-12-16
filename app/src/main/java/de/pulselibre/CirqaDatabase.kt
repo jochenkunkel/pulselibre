@@ -1627,6 +1627,7 @@ class CirqaDatabase(private val contextRef: Context) :
             db.endTransaction()
         }
         TrendCache.invalidate()
+        SleepStages.invalidate()
     }
 
     /** #875: sources that already have a decoder generation for exactly this decoder and profile version. */
@@ -2638,7 +2639,13 @@ class CirqaDatabase(private val contextRef: Context) :
         val db = writableDatabase
         db.execSQL("ATTACH DATABASE ? AS legacy", arrayOf(contextRef.getDatabasePath("pulslibre_readings.db").absolutePath))
         return try { block(db) }
-        finally { runCatching { db.execSQL("DETACH DATABASE legacy") } }
+        finally {
+            try {
+                db.execSQL("DETACH DATABASE legacy")
+            } catch (_: Exception) {
+                // Best-effort cleanup: preserve the original block result/failure.
+            }
+        }
     }
 
     companion object {

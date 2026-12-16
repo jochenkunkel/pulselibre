@@ -22,7 +22,13 @@ internal object FitUnknownFieldClassifier {
             return if (base == 6 && size == 4) null else Kind.INCOMPATIBLE_KNOWN_FIELD
         }
         if (mappedBaseType != null) {
-            val expectedSize = when (mappedBaseType) { 2 -> 1; 4 -> 2; 6 -> 4; else -> -1 }
+            val expectedSize = when (mappedBaseType) {
+                0, 1, 2, 10, 13 -> 1
+                3, 4, 11 -> 2
+                5, 6, 8, 12 -> 4
+                14, 15 -> 8
+                else -> -1
+            }
             return if (base != mappedBaseType || size != expectedSize) Kind.INCOMPATIBLE_KNOWN_FIELD else null
         }
         if (globalMessageNumber == GLOBAL_SKIN_TEMP_OVERNIGHT) {
