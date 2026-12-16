@@ -37,4 +37,10 @@ internal object CirqaPairingFlow {
         BondState.BONDING -> Phase.BONDING
         BondState.BONDED -> Phase.BONDED
     }
+
+    fun bondRequestStarted(state: BondState): Phase = when (state) {
+        BondState.NONE -> Phase.ANDROID_PROMPT
+        BondState.BONDING -> Phase.BONDING
+        BondState.BONDED -> Phase.BONDED
+    }
 }

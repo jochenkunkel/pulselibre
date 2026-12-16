@@ -435,18 +435,20 @@ class MainActivity : AppCompatActivity() {
     private val deviceRows = mutableMapOf<String, TextView>()
     private val diagnosticRows = mutableMapOf<String, String>()
     private var cirqaBondAddress: String? = null
+    private var pairingTargetAddress: String? = null
     private var cirqaPairingPhase = CirqaPairingFlow.Phase.INSTRUCTIONS
     private val bondStateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             if (intent?.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
             val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-            if (device == null || !CirqaAddressMatch.matches(cirqaBondAddress, device.address)) return
+            if (device == null || !CirqaAddressMatch.matches(pairingTargetAddress, device.address)) return
             cirqaPairingPhase = when (device.bondState) {
                 BluetoothDevice.BOND_BONDED -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.BONDED)
                 BluetoothDevice.BOND_BONDING -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.BONDING)
                 else -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.NONE)
             }
+            if (cirqaPairingPhase == CirqaPairingFlow.Phase.CANCELLED) pairingTargetAddress = null
             refreshCirqaCard()
         }
     }
@@ -1842,6 +1844,7 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
                 CirqaPairingFlow.Phase.ALREADY_BONDED -> {
+                    pairingTargetAddress = candidate?.address
                     cirqaBondAddress = candidate?.address
                     refreshCirqaCard()
                     return
@@ -1875,11 +1878,17 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun requestBond(device: BluetoothDevice) {
+        pairingTargetAddress = device.address
         cirqaBondAddress = device.address
-        cirqaPairingPhase = CirqaPairingFlow.Phase.ANDROID_PROMPT
+        val bondState = when (device.bondState) {
+            BluetoothDevice.BOND_BONDED -> CirqaPairingFlow.BondState.BONDED
+            BluetoothDevice.BOND_BONDING -> CirqaPairingFlow.BondState.BONDING
+            else -> CirqaPairingFlow.BondState.NONE
+        }
+        cirqaPairingPhase = CirqaPairingFlow.bondRequestStarted(bondState)
         refreshCirqaCard()
         try {
-            if (device.bondState == BluetoothDevice.BOND_NONE && !device.createBond()) {
+            if (bondState == CirqaPairingFlow.BondState.NONE && !device.createBond()) {
                 cirqaPairingPhase = CirqaPairingFlow.Phase.START_FAILED
                 refreshCirqaCard()
             }

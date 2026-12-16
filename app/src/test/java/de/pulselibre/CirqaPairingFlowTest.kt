@@ -22,6 +22,12 @@ class CirqaPairingFlowTest {
         assertEquals(CirqaPairingFlow.Phase.CANCELLED, CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.NONE))
     }
 
+    @Test fun bondRequestReflectsWhetherAndroidMustStartWaitOrReuseTheBond() {
+        assertEquals(CirqaPairingFlow.Phase.ANDROID_PROMPT, CirqaPairingFlow.bondRequestStarted(CirqaPairingFlow.BondState.NONE))
+        assertEquals(CirqaPairingFlow.Phase.BONDING, CirqaPairingFlow.bondRequestStarted(CirqaPairingFlow.BondState.BONDING))
+        assertEquals(CirqaPairingFlow.Phase.BONDED, CirqaPairingFlow.bondRequestStarted(CirqaPairingFlow.BondState.BONDED))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun scanRejectsAnImpossibleNegativeCandidateCount() {
         CirqaPairingFlow.scanFinished(-1)
