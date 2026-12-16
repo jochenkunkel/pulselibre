@@ -32,7 +32,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Resolve Gradle dependencies and generate graph
-        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-version: '9.6.0'
           dependency-graph: generate-and-upload
@@ -54,7 +54,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Resolve Gradle dependencies and submit graph
-        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-version: '9.6.0'
           dependency-graph: generate-and-submit
