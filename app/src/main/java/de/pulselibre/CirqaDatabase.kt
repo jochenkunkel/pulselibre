@@ -2639,7 +2639,13 @@ class CirqaDatabase(private val contextRef: Context) :
         val db = writableDatabase
         db.execSQL("ATTACH DATABASE ? AS legacy", arrayOf(contextRef.getDatabasePath("pulslibre_readings.db").absolutePath))
         return try { block(db) }
-        finally { runCatching { db.execSQL("DETACH DATABASE legacy") } }
+        finally {
+            try {
+                db.execSQL("DETACH DATABASE legacy")
+            } catch (_: Exception) {
+                // Best-effort cleanup: preserve the original block result/failure.
+            }
+        }
     }
 
     companion object {

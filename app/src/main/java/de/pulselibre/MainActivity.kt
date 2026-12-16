@@ -2036,7 +2036,11 @@ class MainActivity : AppCompatActivity() {
         if (pausedRetryPending && !ExplicitAppExit.isRequested(this)) { pausedRetryPending = false; try { restartRecordingAfterSync() } catch (_: Exception) {} }
         dashboardWorker.shutdownNow()
         stopDashboardPolling()
-        runCatching { pollDatabase.close() }
+        try {
+            pollDatabase.close()
+        } catch (_: Exception) {
+            // Activity teardown is best effort; the database may already be closed.
+        }
         dashboardRefresh = null
         connectionIndicatorRefresh = null
         headerStatusController = null
