@@ -28,6 +28,9 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
     private var recorderRunning = false
     private var battery: BatteryReading? = null
     private var metadata: List<LiveDeviceMetadata> = emptyList()
+    private var pairingStatus: String? = null
+    private var onPairingRequested: (() -> Unit)? = null
+    private var showPairingAction = false
 
     // Owner 29.11.2026: hero, then the live recording (slot filled by MainActivity, never rebuilt), then foldable cards
     private val heroBox = LinearLayout(context).apply { orientation = VERTICAL }
@@ -71,6 +74,15 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         val changed = this.link?.kind != link.kind || this.link?.online != link.online || recorderRunning != running
         this.link = link; recorderRunning = running
         if (changed) render() else heroSubtitle?.let { if (it.text.toString() != link.label) it.text = link.label }
+    }
+
+    /** A guided Android system-bond action; proprietary band initialization remains outside this step. */
+    fun setPairingAction(visible: Boolean, status: String?, onRequest: (() -> Unit)?) {
+        val changed = showPairingAction != visible || pairingStatus != status
+        showPairingAction = visible
+        pairingStatus = status
+        onPairingRequested = onRequest
+        if (changed) render()
     }
 
     /**
@@ -145,6 +157,19 @@ internal class DeviceOverviewView(context: Context) : LinearLayout(context) {
         hero.contentDescription = context.getString(if (online) R.string.dev_hero_cd_connected else R.string.dev_hero_cd_not_connected, l?.label.orEmpty())
         hero.isFocusable = true
         heroBox.addView(hero, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+        if (showPairingAction) {
+            val pairing = card()
+            pairing.addView(label(context.getString(R.string.dev_pair_title), 15f, palette.ink, true))
+            pairing.addView(label(pairingStatus ?: context.getString(R.string.dev_pair_instructions),
+                12f, palette.muted).apply { setPadding(0, dp(6), 0, dp(8)) })
+            pairing.addView(android.widget.Button(context).apply {
+                text = context.getString(R.string.dev_pair_action)
+                tag = "device_pair_button"
+                setOnClickListener { onPairingRequested?.invoke() }
+            })
+            heroBox.addView(pairing, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        }
 
         val s = stats
         // --- facts as icon chips (2 per row) ---

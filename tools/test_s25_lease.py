@@ -57,16 +57,22 @@ class DeviceLeaseTests(unittest.TestCase):
             stderr=subprocess.PIPE,
         )
         try:
-            for _ in range(100):
-                if (s25 / "status.json").exists():
+            for _ in range(500):
+                if (s25 / "status.json").exists() or proc.poll() is not None:
                     break
                 time.sleep(0.01)
-            self.assertTrue((s25 / "status.json").exists())
+            if not (s25 / "status.json").exists():
+                stdout, stderr = proc.communicate(timeout=2)
+                self.fail(
+                    "legacy S25 lease did not publish status.json; "
+                    f"exit={proc.returncode}, stdout={stdout!r}, stderr={stderr!r}"
+                )
             status = self.cli("status")
             self.assertEqual(status.returncode, 1)
             self.assertIn("BELEGT (S25)", status.stdout)
         finally:
-            proc.terminate()
+            if proc.poll() is None:
+                proc.terminate()
             proc.communicate(timeout=5)
 
     def test_different_devices_are_independent_and_status_redacts_serial(self):
