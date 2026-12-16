@@ -60,7 +60,7 @@ class StringResourcesParityTest {
             load(dir).forEach { (key, text) ->
                 val args = placeholder.findAll(text).map<MatchResult, Any> { if (it.value.endsWith("d")) 1 else if (it.value.endsWith("f")) 1.5 else "x" }.toList().toTypedArray()
                 val clean = text.replace("\\n", "\n").replace("\\'", "'").replace("\\\"", "\"")
-                try { String.format(java.util.Locale.ROOT, clean, *args) } catch (e: java.util.IllegalFormatException) {
+                try { String.format(java.util.Locale.ROOT, clean, *args).also { assertTrue(it.isNotEmpty() || clean.isEmpty()) } } catch (e: java.util.IllegalFormatException) {
                     // Strings read with plain getString(id) (no arguments) keep a single "%"; those are the same in German.
                     assertEquals("$lang/$key nicht formatierbar, aber in de ebenfalls ohne %%", 0, load("values-de").getValue(key).split("%%").size - 1)
                 }

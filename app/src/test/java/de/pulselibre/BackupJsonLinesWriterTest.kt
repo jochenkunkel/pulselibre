@@ -54,7 +54,11 @@ class BackupJsonLinesWriterTest {
         val result = runCatching {
             writer.write(zip, "invalid.jsonl") { emit -> lines.forEach(emit) }
         }
-        runCatching { zip.close() }
+        try {
+            zip.close()
+        } catch (_: Exception) {
+            // Preserve the assertion result; closing this in-memory ZIP is best effort.
+        }
         assertTrue("Expected invalid JSONL input to be rejected", result.isFailure)
     }
 }

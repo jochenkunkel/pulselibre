@@ -56,7 +56,11 @@ class DailyBackupWorker(context: Context, params: WorkerParameters) : Worker(con
                 val output = context.contentResolver.openOutputStream(target, "w")
                     ?: throw IOException("provider output stream unavailable").also {
                         DailyBackupPreferences.setPendingUri(context, null)
-                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+                        try {
+                            DocumentsContract.deleteDocument(context.contentResolver, target)
+                        } catch (_: Exception) {
+                            // Preserve the stream-open failure; cleanup is best effort.
+                        }
                     }
                 output.use { DatabaseBackup.write(context, it) }
                 check(!isStopped) { "stopped" }
