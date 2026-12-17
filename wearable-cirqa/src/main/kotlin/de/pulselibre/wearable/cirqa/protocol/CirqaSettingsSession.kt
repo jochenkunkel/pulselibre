@@ -83,14 +83,19 @@ class CirqaSettingsSession(
             expected is Awaiting.Definition && response is Response.Definition &&
                 response.screen.screenId == expected.screenId -> {
                 lastStatus = response.status
-                if (response.status != CirqaSettingsScreenProtocol.STATUS_OK) return fail(Outcome.PROTOCOL_ERROR)
+                // A screen this firmware does not offer stays unavailable; the other screens still load.
+                if (response.status != CirqaSettingsScreenProtocol.STATUS_OK) return nextReadRequest() ?: startChangeOrFinish()
                 definitions[expected.screenId] = response.screen
                 return request(Awaiting.State(expected.screenId, readback = false))
             }
             expected is Awaiting.State && response is Response.State &&
                 response.screen.screenId == expected.screenId -> {
                 lastStatus = response.status
-                if (response.status != CirqaSettingsScreenProtocol.STATUS_OK) return fail(Outcome.PROTOCOL_ERROR)
+                if (response.status != CirqaSettingsScreenProtocol.STATUS_OK) {
+                    if (expected.readback) return fail(Outcome.CHANGE_REJECTED)
+                    definitions.remove(expected.screenId)
+                    return nextReadRequest() ?: startChangeOrFinish()
+                }
                 states[expected.screenId] = response.screen
                 if (expected.readback) {
                     val (setting, enabled) = change!!
@@ -121,6 +126,7 @@ class CirqaSettingsSession(
     }
 
     private fun startChangeOrFinish(): ByteArray? {
+        if (states.isEmpty()) return fail(Outcome.PROTOCOL_ERROR)
         val (setting, enabled) = change ?: run { outcome = Outcome.READ_COMPLETE; awaiting = null; return null }
         val reading = CirqaNotificationSettingsCatalog.read(setting, definitions[setting.screenId], states[setting.screenId])
         if (!reading.available || reading.disabledByBand) return fail(Outcome.CHANGE_NOT_ALLOWED)
