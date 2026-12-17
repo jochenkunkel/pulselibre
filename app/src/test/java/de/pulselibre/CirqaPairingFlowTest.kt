@@ -22,6 +22,16 @@ class CirqaPairingFlowTest {
         assertEquals(CirqaPairingFlow.Phase.CANCELLED, CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.NONE))
     }
 
+    @Test fun androidBondSuccessDoesNotClaimGarminInitialization() {
+        val bonded = CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.BONDED)
+        assertEquals(true, bonded.androidBondEstablished)
+        assertEquals(false, bonded.garminInitializationVerified)
+
+        val existingBond = CirqaPairingFlow.request(permissionGranted = true, bluetoothEnabled = true, alreadyBonded = true)
+        assertEquals(true, existingBond.androidBondEstablished)
+        assertEquals(false, existingBond.garminInitializationVerified)
+    }
+
     @Test fun missingConnectPermissionCannotBeReportedAsBondSuccess() {
         assertEquals(CirqaPairingFlow.Phase.PERMISSION_REQUIRED, CirqaPairingFlow.request(false, true, true))
     }
