@@ -96,6 +96,11 @@ build() {
   ci_info "Signierung: $(ci_signing_status)"
   ci_gradle \
     :app:testDebugUnitTest \
+    :datenaggregation:test \
+    :wearable-core:test \
+    :wearable-cirqa:test \
+    :wearable-android:testDebugUnitTest \
+    :wearable-cirqa-android:testDebugUnitTest \
     :app:assembleDebug \
     :app:assembleRelease \
     :app:createDebugUnitTestCoverageReport \

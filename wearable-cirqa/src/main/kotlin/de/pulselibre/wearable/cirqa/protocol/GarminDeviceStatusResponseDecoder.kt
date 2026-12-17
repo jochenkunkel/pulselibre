@@ -13,6 +13,8 @@ object GarminDeviceStatusResponseDecoder {
         val candidates = ArrayList<ByteArray>()
         candidates.add(joined.toBytes())
         payloads.forEach { candidates.add(stripHandle(it)) }
+        // A standard GFDI frame starts with its length byte, which the handle heuristic would strip.
+        payloads.forEach { if (stripHandle(it).size != it.size) candidates.add(it) }
 
         for (candidate in candidates) {
             val frames = cobsFrames(candidate)

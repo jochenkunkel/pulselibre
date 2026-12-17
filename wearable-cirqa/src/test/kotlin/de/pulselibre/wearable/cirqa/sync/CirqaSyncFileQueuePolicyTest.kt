@@ -1,6 +1,7 @@
 package de.pulselibre.wearable.cirqa.sync
 
 import de.pulselibre.wearable.cirqa.protocol.CirqaFileAccessItemListParser
+import de.pulselibre.wearable.cirqa.protocol.CirqaSyntheticDownloadLimits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,9 +25,20 @@ class CirqaSyncFileQueuePolicyTest {
         assertEquals(CirqaSyncFileQueuePolicy.Decision.InvalidSize, policy.admit(item(1, 0)))
         assertEquals(CirqaSyncFileQueuePolicy.Decision.InvalidSize, policy.admit(item(2, 11)))
         assertEquals(CirqaSyncFileQueuePolicy.Decision.Accepted, policy.admit(item(3, 10)))
-        assertEquals(CirqaSyncFileQueuePolicy.Decision.AggregateByteBudget, policy.admit(item(4, 1)))
         assertEquals(1, policy.acceptedFiles)
         assertEquals(10L, policy.acceptedBytes)
+    }
+
+    @Test fun rejectsFilesBeyondTheAggregateSessionBudget() {
+        val policy = CirqaSyncFileQueuePolicy()
+        val maxFile = CirqaSyntheticDownloadLimits.MAX_FILE_BYTES
+        val filesWithinBudget = (CirqaSyntheticDownloadLimits.MAX_TOTAL_BYTES / maxFile).toInt()
+        repeat(filesWithinBudget) { index ->
+            assertEquals(CirqaSyncFileQueuePolicy.Decision.Accepted, policy.admit(item(index + 1, maxFile)))
+        }
+        assertEquals(CirqaSyncFileQueuePolicy.Decision.AggregateByteBudget, policy.admit(item(100, 1)))
+        assertEquals(filesWithinBudget, policy.acceptedFiles)
+        assertEquals(CirqaSyntheticDownloadLimits.MAX_TOTAL_BYTES, policy.acceptedBytes)
     }
 
     @Test fun clearsDeduplicationAndBudgetBetweenSessions() {
