@@ -46,6 +46,27 @@ class UnifiedMeasurementsTest {
             arrayOf<Any>(generation, id, device, ms, value, unit, message, origin))
     }
 
+    @Test fun chartSeriesCountsOnlyValidCatalogRowsOfTheWindow() {
+        val unified = UnifiedMeasurements(db)
+        unified.ensureSchema()
+        fun row(origin: String, metric: String, at: Long, value: Double, id: String, duplicate: Int = 0) = db.execSQL(
+            """INSERT INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, display_duplicate)
+               VALUES(?, 'd', ?, ?, ?, 'u', ?, ?)""", arrayOf<Any>(origin, metric, at, value, id, duplicate))
+        row("live", "bpm", t0 + 1_000, 70.0, "a")
+        row("band", "heart_rate", t0 + 2_000, 72.0, "b")            // second alias of the same chart
+        row("band", "spo2_percent", t0 + 3_000, 97.0, "c")
+        row("live", "stress", t0 + 4_000, 40.0, "d")
+        row("live", "bpm", t0 + 5_000, 300.0, "invalid")             // above the valid range
+        row("band", "bpm", t0 + 6_000, 80.0, "dup", duplicate = 1)   // counted in another file
+        row("live", "steps", t0 + 7_000, 5_000.0, "foreign")         // not a chart metric
+        row("live", "bpm", t0 + day + 1_000, 75.0, "later")          // outside the window
+        val series = unified.historyChartSeries(t0, t0 + day - 1, HistoryResolution.FIFTEEN_MINUTES)
+        assertEquals(2, series.getValue("heart_rate").count)
+        assertEquals(1, series.getValue("spo2").count)
+        assertEquals(1, series.getValue("stress").count)
+        assertEquals(4, series.values.sumOf { it.count })
+    }
+
     @Test fun sameMeasurementInTwoFilesCountsOnceButStaysExported() {
         // R1 (FIT, 25.11.2026): same device, metric, valid time, unit and value in two different files.
         band("a1", 60.0, t0 + 1000, "g1"); band("b1", 60.0, t0 + 1000, "g2")
