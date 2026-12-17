@@ -15,10 +15,12 @@ class GarminMlCobsCodecTest {
         )
         val fullRun = ByteArray(254) { 0x7f }
         val encoded = GarminMlCobsCodec.encodeDelimited(fullRun)
-        assertEquals(258, encoded.size)
+        // Leading delimiter + 0xFF code + 254 data bytes + trailing delimiter; no extra 0x01 block.
+        assertEquals(257, encoded.size)
         assertEquals(0xff.toByte(), encoded[1])
-        assertEquals(1, encoded[256].toInt())
+        assertEquals(0x7f, encoded[256 - 1].toInt())
         assertEquals(0, encoded.last().toInt())
+        assertContentEquals(fullRun, GarminMlCobsCodec.decodeDelimitedStream(encoded).single())
     }
 
     @Test
@@ -34,8 +36,19 @@ class GarminMlCobsCodecTest {
     @Test
     fun decodesSingleFrameAndRejectsMalformedRuns() {
         val raw = byteArrayOf(1, 0, 2, 3)
-        val encoded = encodeDelimited(raw).copyOfRange(1, encodeDelimited(raw).lastIndex)
+        val encoded = GarminMlCobsCodec.encodeDelimited(raw).copyOfRange(1, GarminMlCobsCodec.encodeDelimited(raw).lastIndex)
         assertContentEquals(raw, GarminMlCobsCodec.decodeFrame(encoded))
         assertEquals(null, GarminMlCobsCodec.decodeFrame(byteArrayOf(4, 1)))
+    }
+
+    @Test
+    fun streamDecodingRestoresZeroBytesInsideFrames() {
+        val withZeros = byteArrayOf(0x14, 0, 0xb3.toByte(), 0x13, 0, 0, 1, 0)
+        val gfdiLike = ByteArray(300) { (it % 7).toByte() }
+        val stream = GarminMlCobsCodec.encodeDelimited(withZeros) + GarminMlCobsCodec.encodeDelimited(gfdiLike)
+        val frames = GarminMlCobsCodec.decodeDelimitedStream(stream)
+        assertContentEquals(withZeros, frames[0])
+        assertContentEquals(gfdiLike, frames[1])
+        assertEquals(2, frames.size)
     }
 }

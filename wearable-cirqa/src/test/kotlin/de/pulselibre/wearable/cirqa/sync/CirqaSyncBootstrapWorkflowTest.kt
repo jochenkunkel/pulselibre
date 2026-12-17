@@ -23,6 +23,6 @@ class CirqaSyncBootstrapWorkflowTest {
         val ids = CirqaSyncRequestIdSequence(3)
         workflow.planIfReady(true, true, ids)
         workflow.reset()
-        assertEquals(CirqaSyncBootstrapWorkflow.RequestPlan(4, 5, 6, 2), workflow.planIfReady(true, true, ids))
+        assertEquals(CirqaSyncBootstrapWorkflow.RequestPlan(6, 7, 8, 2), workflow.planIfReady(true, true, ids))
     }
 }

@@ -10,7 +10,7 @@ class CirqaSyncSmartResponseDecoderTest {
         val smart = bytesField(13, bytesField(2, byteArrayOf())) +
             bytesField(47, bytesField(4, bytesField(1, byteArrayOf()))) +
             bytesField(30, bytesField(2, byteArrayOf())) +
-            bytesField(43, bytesField(16, bytesField(1, byteArrayOf(3))))
+            bytesField(43, bytesField(16, byteArrayOf(0x08, 0x03)))
 
         val events = CirqaSyncSmartResponseDecoder.decode(smart)
         assertEquals(

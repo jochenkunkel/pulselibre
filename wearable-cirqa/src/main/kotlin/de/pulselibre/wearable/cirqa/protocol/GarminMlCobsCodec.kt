@@ -36,33 +36,13 @@ object GarminMlCobsCodec {
 
     /** Decode concatenated delimiter-framed data, ignoring empty frames and delimiter padding. */
     fun decodeDelimitedStream(stream: ByteArray): List<ByteArray> {
+        // Split on delimiters and decode each frame with standard COBS zero restoration.
         val frames = ArrayList<ByteArray>()
-        var i = 0
-        while (i < stream.size) {
-            while (i < stream.size && stream[i] == 0.toByte()) i++
-            if (i >= stream.size) break
-            val out = ArrayList<Byte>()
-            var code = stream[i].toInt() and 0xff
-            i++
-            if (code == 0) continue
-            var good = true
-            while (code != 1) {
-                val count = code - 1
-                if (i + count > stream.size) {
-                    good = false
-                    break
-                }
-                for (j in 0 until count) out.add(stream[i + j])
-                i += count
-                if (i >= stream.size) {
-                    good = false
-                    break
-                }
-                code = stream[i].toInt() and 0xff
-                i++
-                if (code == 0) break
-            }
-            if (good && out.isNotEmpty()) frames.add(out.toByteArray())
+        var start = 0
+        for (i in 0..stream.size) {
+            if (i < stream.size && stream[i] != 0.toByte()) continue
+            if (i > start) decodeFrame(stream.copyOfRange(start, i))?.takeIf { it.isNotEmpty() }?.let(frames::add)
+            start = i + 1
         }
         return frames
     }

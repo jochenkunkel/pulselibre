@@ -25,6 +25,12 @@ object CirqaLegacyDirectoryParser {
     fun parseForDownload(bytes: ByteArray): Directory? =
         parseForDownloadProtocol(bytes, CirqaLegacyDownloadLimits.MAX_DIRECTORY_BYTES)
 
+    /** Bound-parameterized entry points so tests can exercise size limits without huge fixtures. */
+    internal fun parse(bytes: ByteArray, maxBytes: Int): Directory? = parseProtocol(bytes, maxBytes)
+
+    internal fun parseForDownload(bytes: ByteArray, maxBytes: Int): Directory? =
+        parseForDownloadProtocol(bytes, maxBytes)
+
     private fun parseProtocol(bytes: ByteArray, maxBytes: Int): Directory? {
         require(maxBytes >= 16)
         if (bytes.size !in 16..maxBytes || (bytes.size - 16) % 16 != 0) return null

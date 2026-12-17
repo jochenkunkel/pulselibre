@@ -33,7 +33,13 @@ class CirqaMlGattChannelSelectorTest {
     }
 
     @Test fun distinguishesMissingPairFromIncompatiblePair() {
+        // No ML RX characteristic in the service: no candidate pair exists at all.
         val missingPair = CirqaMlGattChannelSelector.select(
+            listOf(GarminMlOffline.SERVICE_UUID),
+            listOf(characteristic(GarminMlOffline.SERVICE_UUID, "00002a19-0000-1000-8000-00805f9b34fb", GattProperties.NOTIFY, true)),
+        )
+        // A lone RX falls back to a combined RX/TX pair; without a write property it is incompatible.
+        val loneNotifyOnlyRx = CirqaMlGattChannelSelector.select(
             listOf(GarminMlOffline.SERVICE_UUID),
             listOf(characteristic(GarminMlOffline.SERVICE_UUID, RX, GattProperties.NOTIFY, true)),
         )
@@ -49,6 +55,8 @@ class CirqaMlGattChannelSelectorTest {
             (missingPair as CirqaMlGattSelection.Failed).reason)
         assertEquals(CirqaMlGattSetupFailure.CHANNEL_NOT_COMPATIBLE,
             (incompatiblePair as CirqaMlGattSelection.Failed).reason)
+        assertEquals(CirqaMlGattSetupFailure.CHANNEL_NOT_COMPATIBLE,
+            (loneNotifyOnlyRx as CirqaMlGattSelection.Failed).reason)
     }
 
     @Test fun requiresCccdAndKeepsServiceOwnershipStrict() {
