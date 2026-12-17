@@ -46,4 +46,24 @@ class CirqaPairingFlowTest {
     fun scanRejectsAnImpossibleNegativeCandidateCount() {
         CirqaPairingFlow.scanFinished(-1)
     }
+
+    @Test fun onlyABandAnswerVerifiesGarminInitialization() {
+        assertEquals(true, CirqaPairingFlow.shouldVerify(CirqaPairingFlow.Phase.BONDED))
+        assertEquals(true, CirqaPairingFlow.shouldVerify(CirqaPairingFlow.Phase.ALREADY_BONDED))
+        assertEquals(false, CirqaPairingFlow.shouldVerify(CirqaPairingFlow.Phase.BONDING))
+
+        val verified = CirqaPairingFlow.verificationFinished(bandAnswered = true, busy = false)
+        assertEquals(CirqaPairingFlow.Phase.GARMIN_VERIFIED, verified)
+        assertEquals(true, verified.garminInitializationVerified)
+
+        val busy = CirqaPairingFlow.verificationFinished(bandAnswered = false, busy = true)
+        assertEquals(CirqaPairingFlow.Phase.VERIFY_BUSY, busy)
+        val silent = CirqaPairingFlow.verificationFinished(bandAnswered = false, busy = false)
+        assertEquals(CirqaPairingFlow.Phase.GARMIN_UNVERIFIED, silent)
+        for (phase in listOf(busy, silent, CirqaPairingFlow.Phase.VERIFYING)) {
+            assertEquals(true, phase.androidBondEstablished)
+            assertEquals(false, phase.garminInitializationVerified)
+        }
+        assertEquals(1, CirqaPairingFlow.Phase.values().count { it.garminInitializationVerified })
+    }
 }

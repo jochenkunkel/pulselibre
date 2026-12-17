@@ -1796,4 +1796,8 @@
     <string name="band_setting_hr_high">Alerte fréquence cardiaque élevée</string>
     <string name="band_setting_hr_low">Alerte fréquence cardiaque basse</string>
     <string name="dev_band_settings_action">Notifications et alertes</string>
+    <string name="dev_pair_verifying">Liaison Android présente. Vérification de la réponse du bracelet à PulseLibre dans le protocole Garmin (lecture seule)…</string>
+    <string name="dev_pair_garmin_verified">Prêt : le bracelet a répondu à PulseLibre dans le protocole Garmin. L’enregistrement et les téléchargements peuvent l’utiliser.</string>
+    <string name="dev_pair_garmin_unverified">Liaison Android présente, mais le bracelet n’a pas répondu dans le protocole Garmin. Rapprochez-le et réessayez ; un bracelet neuf peut d’abord nécessiter une configuration dans Garmin Connect.</string>
+    <string name="dev_pair_verify_busy">Liaison Android présente. La vérification attend la fin de l’enregistrement ou du téléchargement en cours.</string>
 </resources>

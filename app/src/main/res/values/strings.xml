@@ -1784,4 +1784,8 @@
     <string name="band_setting_hr_high">High heart rate alert</string>
     <string name="band_setting_hr_low">Low heart rate alert</string>
     <string name="dev_band_settings_action">Notifications and alerts</string>
+    <string name="dev_pair_verifying">Android bond present. Checking whether the band answers PulseLibre in the Garmin protocol (read only)…</string>
+    <string name="dev_pair_garmin_verified">Ready: the band answered PulseLibre in the Garmin protocol. Recording and downloads can use it.</string>
+    <string name="dev_pair_garmin_unverified">Android bond present, but the band did not answer in the Garmin protocol. Keep it close and try again; a factory-new band may first need setup in Garmin Connect.</string>
+    <string name="dev_pair_verify_busy">Android bond present. The check waits until the running recording or download has finished.</string>
 </resources>

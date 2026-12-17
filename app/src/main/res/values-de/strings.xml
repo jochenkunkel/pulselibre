@@ -1784,4 +1784,8 @@
     <string name="band_setting_hr_high">Alarm hohe Herzfrequenz</string>
     <string name="band_setting_hr_low">Alarm niedrige Herzfrequenz</string>
     <string name="dev_band_settings_action">Benachrichtigungen und Alarme</string>
+    <string name="dev_pair_verifying">Android-Kopplung vorhanden. Prüfe, ob das Band PulseLibre im Garmin-Protokoll antwortet (nur lesend) …</string>
+    <string name="dev_pair_garmin_verified">Bereit: Das Band hat PulseLibre im Garmin-Protokoll geantwortet. Aufzeichnung und Downloads können es nutzen.</string>
+    <string name="dev_pair_garmin_unverified">Android-Kopplung vorhanden, aber das Band hat nicht im Garmin-Protokoll geantwortet. Band in die Nähe bringen und erneut versuchen; ein werksneues Band muss ggf. zuerst in Garmin Connect eingerichtet werden.</string>
+    <string name="dev_pair_verify_busy">Android-Kopplung vorhanden. Die Prüfung wartet, bis die laufende Aufzeichnung oder der Download beendet ist.</string>
 </resources>

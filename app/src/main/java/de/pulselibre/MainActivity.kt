@@ -459,6 +459,40 @@ class MainActivity : AppCompatActivity() {
             }
             if (cirqaPairingPhase == CirqaPairingFlow.Phase.CANCELLED) pairingTargetAddress = null
             refreshCirqaCard()
+            // Let the Android stack settle the fresh bond before the first GATT connection.
+            if (CirqaPairingFlow.shouldVerify(cirqaPairingPhase)) status.postDelayed({ verifyGarminProtocol() }, 1500L)
+        }
+    }
+    private var pairingVerification: de.pulselibre.wearable.cirqa.android.ble.CirqaSettingsGattSession? = null
+
+    /** #1167: read-only proof that the bonded band answers PulseLibre in the Garmin protocol. */
+    @SuppressLint("MissingPermission")
+    private fun verifyGarminProtocol() {
+        if (pairingVerification != null || !CirqaPairingFlow.shouldVerify(cirqaPairingPhase)) return
+        val device = try {
+            adapter.bondedDevices.orEmpty().firstOrNull { it.name?.contains("CIRQA", true) == true }
+        } catch (_: SecurityException) { null } ?: return
+        cirqaPairingPhase = CirqaPairingFlow.Phase.VERIFYING
+        refreshCirqaCard()
+        val session = de.pulselibre.wearable.cirqa.android.ble.CirqaSettingsGattSession(
+            this, device,
+            object : de.pulselibre.wearable.cirqa.android.ble.CirqaMetadataSessionOwnership {
+                override fun acquire(candidate: Any): Boolean = CirqaBleSessionGate.acquire(candidate)
+                override fun release(candidate: Any) = CirqaBleSessionGate.release(candidate)
+            },
+            object : de.pulselibre.wearable.cirqa.android.ble.CirqaMetadataDiagnostics {
+                override fun record(kind: de.pulselibre.wearable.cirqa.android.ble.CirqaMetadataDiagnosticKind, size: Int, status: Int?, channel: Int?) = Unit
+            },
+        )
+        pairingVerification = session
+        session.start(java.util.Locale.getDefault().toLanguageTag().replace('-', '_'), null) { result ->
+            if (pairingVerification !== session) return@start
+            pairingVerification = null
+            cirqaPairingPhase = CirqaPairingFlow.verificationFinished(
+                bandAnswered = result.outcome == de.pulselibre.wearable.cirqa.protocol.CirqaSettingsSession.Outcome.READ_COMPLETE,
+                busy = result.failure == de.pulselibre.wearable.cirqa.android.ble.CirqaSettingsGattSession.Failure.BUSY,
+            )
+            refreshCirqaCard()
         }
     }
     private var cirqaScanMatch = false
@@ -1859,6 +1893,7 @@ class MainActivity : AppCompatActivity() {
                     pairingTargetAddress = candidate?.address
                     cirqaBondAddress = candidate?.address
                     refreshCirqaCard()
+                    verifyGarminProtocol()
                     return
                 }
                 else -> Unit
@@ -1958,7 +1993,8 @@ class MainActivity : AppCompatActivity() {
         )
         if (cirqaCard.text.toString() != message) cirqaCard.text = message
         deviceOverviewRef?.setPairingAction(
-            visible = state == CirqaConnectionHistory.State.NOT_PAIRED || state == CirqaConnectionHistory.State.PERMISSION_DENIED,
+            visible = state == CirqaConnectionHistory.State.NOT_PAIRED || state == CirqaConnectionHistory.State.PERMISSION_DENIED ||
+                CirqaPairingFlow.keepsWizardVisible(cirqaPairingPhase),
             status = getString(when (cirqaPairingPhase) {
                 CirqaPairingFlow.Phase.INSTRUCTIONS -> R.string.dev_pair_instructions
                 CirqaPairingFlow.Phase.PERMISSION_REQUIRED -> R.string.dev_pair_permission
@@ -1973,6 +2009,10 @@ class MainActivity : AppCompatActivity() {
                 CirqaPairingFlow.Phase.CANCELLED -> R.string.dev_pair_cancelled
                 CirqaPairingFlow.Phase.START_FAILED -> R.string.dev_pair_start_failed
                 CirqaPairingFlow.Phase.STALE_DEVICE -> R.string.dev_pair_stale
+                CirqaPairingFlow.Phase.VERIFYING -> R.string.dev_pair_verifying
+                CirqaPairingFlow.Phase.GARMIN_VERIFIED -> R.string.dev_pair_garmin_verified
+                CirqaPairingFlow.Phase.GARMIN_UNVERIFIED -> R.string.dev_pair_garmin_unverified
+                CirqaPairingFlow.Phase.VERIFY_BUSY -> R.string.dev_pair_verify_busy
             }),
             onRequest = ::startInAppPairing,
         )
@@ -2042,6 +2082,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pairingVerification?.close()
+        pairingVerification = null
         try {
             unregisterReceiver(bondStateReceiver)
         } catch (_: IllegalArgumentException) {
