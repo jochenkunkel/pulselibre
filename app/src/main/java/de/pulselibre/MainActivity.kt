@@ -819,12 +819,8 @@ class MainActivity : AppCompatActivity() {
         val deviceOverview = DeviceOverviewView(this)
         deviceGroups.beginGroup("band", getString(R.string.dev_group_band), true)
         deviceGroups.add(deviceOverview, 8)
-        deviceGroups.add(actionButton("Benachrichtigungen und Alarme (Protokollstatus)", false) {
-            android.widget.Toast.makeText(
-                this@MainActivity,
-                "Benachrichtigungen: Übergangsformat offline dekodiert; Gerätestatus und Schreibbestätigung sind noch nicht verifiziert. Alarme bleiben deaktiviert.",
-                android.widget.Toast.LENGTH_LONG,
-            ).show()
+        deviceGroups.add(actionButton(getString(R.string.dev_band_settings_action), false) {
+            BandSettingsDialog(this@MainActivity, ::dp).show()
         }, 12)
         deviceOverviewRef = deviceOverview
         // #204 phase B: discreet hint for not-yet-decoded FIT fields (only when the stored inventory has entries).
