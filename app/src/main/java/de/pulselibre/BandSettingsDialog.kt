@@ -5,7 +5,7 @@ import android.app.AlertDialog
 import android.bluetooth.BluetoothManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
+import androidx.appcompat.widget.SwitchCompat
 import android.widget.TextView
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMetadataDiagnosticKind
 import de.pulselibre.wearable.cirqa.android.ble.CirqaMetadataDiagnostics
@@ -25,7 +25,7 @@ internal class BandSettingsDialog(private val activity: Activity, private val dp
     private var session: CirqaSettingsGattSession? = null
     private val status = TextView(activity)
     private val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    private val switches = LinkedHashMap<Setting, Switch>()
+    private val switches = LinkedHashMap<Setting, SwitchCompat>()
 
     fun show() {
         val content = LinearLayout(activity).apply {
@@ -84,7 +84,7 @@ internal class BandSettingsDialog(private val activity: Activity, private val dp
     private fun render(readings: List<Reading>) {
         for (reading in readings) {
             val view = switches.getOrPut(reading.setting) {
-                Switch(activity).apply {
+                SwitchCompat(activity).apply {
                     text = activity.getString(label(reading.setting))
                     setPadding(0, dp(6), 0, dp(6))
                     list.addView(this)
