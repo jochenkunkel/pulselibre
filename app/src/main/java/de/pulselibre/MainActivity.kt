@@ -440,6 +440,15 @@ class MainActivity : AppCompatActivity() {
     private val bondStateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             if (intent?.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+            if (Build.VERSION.SDK_INT >= 31 && ActivityCompat.checkSelfPermission(
+                    this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                pairingTargetAddress = null
+                cirqaPairingPhase = CirqaPairingFlow.Phase.PERMISSION_REQUIRED
+                Toast.makeText(this@MainActivity, R.string.dev_pair_permission, Toast.LENGTH_LONG).show()
+                return
+            }
             val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
             if (device == null || !CirqaAddressMatch.matches(pairingTargetAddress, device.address)) return
