@@ -128,7 +128,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         const val VALID_SQL = "NOT ((metric IN ('bpm', 'resting_bpm', 'heart_rate') AND value <= 0) OR (metric IN ('breaths_per_min', 'stress') AND value < 0))"
 
         /** Layout version of the derived table, kept in `unified_state` under [SCHEMA_KEY]. */
-        const val SCHEMA_VERSION = "4"
+        const val SCHEMA_VERSION = "5"
         private const val SCHEMA_KEY = "schema"
         private const val LIVE_REFRESH_BATCH_SIZE = 2_000
 
@@ -218,6 +218,10 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
             PRIMARY KEY(origin, device_id, metric, measured_at_ms, sample_id)
         ) WITHOUT ROWID""")
         db.execSQL("CREATE INDEX IF NOT EXISTS unified_measurements_by_time ON unified_measurements(measured_at_ms)")
+        // Layout 5 (AP5 performance): per-series lookups (origin + metric [+ time]) – newest band value, band/live counts of
+        // a window, exists – searched the primary key by origin only and scanned every row of that origin on each History
+        // switch. Pure index, no data change; created in place on existing tables (layout 4 -> 5).
+        db.execSQL("CREATE INDEX IF NOT EXISTS unified_measurements_by_series ON unified_measurements(origin, metric, measured_at_ms)")
         if (state(SCHEMA_KEY) != SCHEMA_VERSION) setState(SCHEMA_KEY, SCHEMA_VERSION)
     }
 

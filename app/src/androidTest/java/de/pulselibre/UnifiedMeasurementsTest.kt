@@ -79,6 +79,31 @@ class UnifiedMeasurementsTest {
         assertEquals(listOf(70.0, 71.0, 72.0), unified.points(MeasurementOrigin.LIVE, "bpm", t0, t0 + day).map { it.second })
     }
 
+    @Test fun layoutFourGainsSeriesIndexInPlaceWithoutRebuildingRows() {
+        live(70, t0 + 1000)
+        band("b1", 64.0, t0 + 2000)
+        UnifiedMeasurements(db).refresh()
+        // Simulate a layout-4 table: same rows, no series index, old marker; plus a marker row a rebuild would drop.
+        db.execSQL("DROP INDEX unified_measurements_by_series")
+        db.execSQL("UPDATE unified_state SET value = '4' WHERE key = 'schema'")
+        db.execSQL("INSERT INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id) VALUES('import', 'x', 'bpm', ?, 71, 'bpm', 'kept')",
+            arrayOf<Any>(t0 + 3000))
+        val before = db.rawQuery("SELECT origin, metric, measured_at_ms, value, sample_id FROM unified_measurements ORDER BY 1, 2, 3, 5", null)
+            .use { c -> buildList { while (c.moveToNext()) add((0..4).joinToString("|") { c.getString(it) }) } }
+        val unified = UnifiedMeasurements(db)
+        unified.ensureSchema()
+        val after = db.rawQuery("SELECT origin, metric, measured_at_ms, value, sample_id FROM unified_measurements ORDER BY 1, 2, 3, 5", null)
+            .use { c -> buildList { while (c.moveToNext()) add((0..4).joinToString("|") { c.getString(it) }) } }
+        assertEquals(before, after)
+        assertEquals("5", db.rawQuery("SELECT value FROM unified_state WHERE key = 'schema'", null).use { it.moveToFirst(); it.getString(0) })
+        val plan = db.rawQuery("""EXPLAIN QUERY PLAN SELECT MAX(measured_at_ms) FROM unified_measurements
+            WHERE origin = 'band' AND metric = 'heart_rate' AND measured_at_ms <= 1""", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(3)) }.joinToString() }
+        assertTrue(plan, plan.contains("unified_measurements_by_series"))
+        assertEquals(t0 + 2000, unified.latest(MeasurementOrigin.BAND, "heart_rate", Long.MAX_VALUE / 4))
+        assertEquals(1, unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, t0, t0 + day))
+    }
+
     @Test fun layoutThreeIsRebuiltOnceToDropStaleRows() {
         live(70, t0 + 1000)
         UnifiedMeasurements(db).refresh()
