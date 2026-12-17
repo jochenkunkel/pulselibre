@@ -1783,6 +1783,7 @@
     <string name="band_settings_permission">Autorisation Bluetooth manquante.</string>
     <string name="band_settings_no_band">Aucun bracelet CIRQA appairé trouvé.</string>
     <string name="band_settings_unsupported">Ce bracelet ne propose pas le canal de données Garmin attendu.</string>
+    <string name="band_settings_bootstrap_pending">Le bracelet a demandé une négociation de configuration (5024/5050) à laquelle PulseLibre ne répond pas encore, puis n\'a pas répondu à la demande de réglages. Rien n\'a été modifié sur le bracelet.</string>
     <string name="band_setting_high_stress">Stress élevé</string>
     <string name="band_setting_vo2max">Changement de VO₂max</string>
     <string name="band_setting_fitness_age">Âge physique</string>

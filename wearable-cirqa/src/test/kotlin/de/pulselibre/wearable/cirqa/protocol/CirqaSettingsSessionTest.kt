@@ -148,6 +148,36 @@ class CirqaSettingsSessionTest {
         assertTrue(acks.size >= 2, "a multi-chunk response must be acknowledged chunk by chunk")
     }
 
+    @Test fun bandInitiatedBootstrapFramesAreCountedButNeverAnswered() {
+        val session = CirqaSettingsSession(handle, "de_DE")
+        session.start()
+        // Synthetic shapes only: a 5024 with a short dummy body and a 5050 with an empty body.
+        for ((type, body) in listOf(5024 to byteArrayOf(1, 2, 3, 4), 5050 to ByteArray(0), 5024 to byteArrayOf(9))) {
+            val step = session.accept(GarminMlCobsCodec.encodeDelimited(GarminGfdiFrameEncoder.encode(type, body)))
+            assertTrue(step.writes.isEmpty(), "no ACK or reply may be sent for $type")
+            assertEquals(Outcome.RUNNING, step.outcome)
+        }
+        assertEquals(3, session.bootstrapFrames)
+        assertTrue(session.bootstrapPending, "bootstrap seen, no settings answer yet")
+    }
+
+    @Test fun settingsStillCompleteAfterAnUnansweredBootstrap() {
+        val session = CirqaSettingsSession(handle, "de_DE")
+        session.accept(GarminMlCobsCodec.encodeDelimited(GarminGfdiFrameEncoder.encode(5024, byteArrayOf(1))))
+        runReadPhase(session)
+        assertEquals(Outcome.READ_COMPLETE, session.outcome)
+        assertEquals(1, session.bootstrapFrames)
+        assertTrue(session.bandAnswered)
+        assertFalse(session.bootstrapPending)
+    }
+
+    @Test fun withoutBootstrapNothingIsPending() {
+        val session = CirqaSettingsSession(handle, "de_DE")
+        session.start()
+        assertFalse(session.bootstrapPending)
+        assertFalse(session.bandAnswered)
+    }
+
     @Test fun ignoresResponsesForAnotherScreen() {
         val session = CirqaSettingsSession(handle, "de_DE")
         session.start()

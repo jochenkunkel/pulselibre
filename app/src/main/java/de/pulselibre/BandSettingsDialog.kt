@@ -73,6 +73,7 @@ internal class BandSettingsDialog(private val activity: Activity, private val dp
         result.failure == CirqaSettingsGattSession.Failure.BUSY -> R.string.band_settings_busy
         result.failure == CirqaSettingsGattSession.Failure.PERMISSION -> R.string.band_settings_permission
         result.failure == CirqaSettingsGattSession.Failure.NO_ML_CHANNEL -> R.string.band_settings_unsupported
+        result.failure == CirqaSettingsGattSession.Failure.BOOTSTRAP_PENDING -> R.string.band_settings_bootstrap_pending
         result.failure != null -> if (changing) R.string.band_settings_change_unknown else R.string.band_settings_failed
         result.outcome == Outcome.READ_COMPLETE -> R.string.band_settings_read_ok
         result.outcome == Outcome.CHANGE_CONFIRMED -> R.string.band_settings_change_ok

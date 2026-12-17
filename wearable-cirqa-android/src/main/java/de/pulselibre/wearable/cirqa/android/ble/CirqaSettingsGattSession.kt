@@ -28,13 +28,15 @@ class CirqaSettingsGattSession(
     private val ownership: CirqaMetadataSessionOwnership,
     private val diagnostics: CirqaMetadataDiagnostics,
 ) {
-    enum class Failure { BUSY, PERMISSION, CONNECTION, NO_ML_CHANNEL, REGISTRATION, TIMEOUT }
+    enum class Failure { BUSY, PERMISSION, CONNECTION, NO_ML_CHANNEL, REGISTRATION, TIMEOUT, BOOTSTRAP_PENDING }
 
     data class Result(
         val outcome: CirqaSettingsSession.Outcome?,
         val failure: Failure?,
         val readings: List<CirqaNotificationSettingsCatalog.Reading>,
         val bandStatus: Long?,
+        /** Band-initiated 5024/5050 frames seen; the session never answers them. */
+        val bootstrapFrames: Int = 0,
     )
 
     private val handler = Handler(Looper.getMainLooper())
@@ -190,7 +192,8 @@ class CirqaSettingsGattSession(
         gatt = null
         ownership.release(this)
         val session = conversation
-        val result = Result(session?.outcome, failure, session?.readings().orEmpty(), session?.lastStatus)
+        val reported = if (failure == Failure.TIMEOUT && session?.bootstrapPending == true) Failure.BOOTSTRAP_PENDING else failure
+        val result = Result(session?.outcome, reported, session?.readings().orEmpty(), session?.lastStatus, session?.bootstrapFrames ?: 0)
         val cb = callback
         callback = null
         handler.post { cb?.invoke(result) }
