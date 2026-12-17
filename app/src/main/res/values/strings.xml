@@ -1771,6 +1771,7 @@
     <string name="band_settings_permission">Bluetooth permission is missing.</string>
     <string name="band_settings_no_band">No paired CIRQA band found.</string>
     <string name="band_settings_unsupported">This band does not offer the expected Garmin data channel.</string>
+    <string name="band_settings_bootstrap_pending">The band asked for a setup handshake (5024/5050) that PulseLibre does not answer yet, and then did not answer the settings request. Nothing was changed on the band.</string>
     <string name="band_setting_high_stress">High stress</string>
     <string name="band_setting_vo2max">VO₂max change</string>
     <string name="band_setting_fitness_age">Fitness age</string>

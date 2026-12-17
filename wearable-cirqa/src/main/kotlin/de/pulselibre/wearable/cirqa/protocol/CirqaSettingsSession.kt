@@ -13,6 +13,12 @@ import de.pulselibre.wearable.cirqa.protocol.CirqaSettingsScreenProtocol.Respons
  * verified the entry, the band reported a current value and the entry is not greyed out. The
  * change counts as confirmed only when the change response has status 0 and echoes the requested
  * value for that entry, *and* a subsequent state read-back reports the same value.
+ *
+ * Band-initiated bootstrap frames (5024 DeviceInformation, 5050) are recognised and counted but
+ * deliberately never answered: the only ACK candidates for them are unverified hypotheses, while
+ * the production recorder shows the band answering 5043 requests without that bootstrap. If the
+ * band announces a bootstrap and then never answers a settings request, [bootstrapPending] lets
+ * the caller report that honestly instead of a generic timeout.
  */
 class CirqaSettingsSession(
     val handle: Int,
@@ -37,6 +43,13 @@ class CirqaSettingsSession(
         private set
     var lastStatus: Long? = null
         private set
+    /** Band-initiated 5024/5050 frames seen; never answered (see class comment). */
+    var bootstrapFrames: Int = 0
+        private set
+    /** True once any decodable settings response arrived. */
+    var bandAnswered: Boolean = false
+        private set
+    val bootstrapPending: Boolean get() = bootstrapFrames > 0 && !bandAnswered
 
     private sealed interface Awaiting {
         data class Definition(val screenId: Long) : Awaiting
@@ -62,6 +75,7 @@ class CirqaSettingsSession(
         for (frame in framer.accept(payload)) {
             val verified = GarminGfdiFrameValidator.inspectVerified(frame) ?: continue
             val type = verified.messageType
+            if (type in BOOTSTRAP_TYPES) { bootstrapFrames++; continue }
             if (type != 5043 && type != 5044) continue
             val body = frame.copyOfRange(4, frame.size - 2)
             if (body.size >= 14) {
@@ -72,6 +86,7 @@ class CirqaSettingsSession(
             val message = (if (type == 5044) answers else pushes).acceptMessage(frame) ?: continue
             if (outcome != Outcome.RUNNING) continue
             val response = CirqaSettingsScreenProtocol.decode(message.payload) ?: continue
+            bandAnswered = true
             onResponse(response)?.let(writes::add)
         }
         return Step(writes, outcome)
@@ -152,5 +167,8 @@ class CirqaSettingsSession(
         return null
     }
 
-    private companion object { const val FIRST_REQUEST_ID = 40 }
+    private companion object {
+        const val FIRST_REQUEST_ID = 40
+        val BOOTSTRAP_TYPES = setOf(5024, 5050)
+    }
 }

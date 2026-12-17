@@ -37,3 +37,17 @@ Stop on any unexpected band reaction, any value that differs from Garmin
 Connect after a confirmed change, or any request to unpair/reset. Heart-rate
 thresholds and alarms (wecker) are read-only/not offered until their write
 semantics are captured and verified.
+
+## Bootstrap frames 5024/5050
+
+- The settings session recognises band-initiated 5024 (DeviceInformation) and 5050 frames, counts
+  them and **never answers them**. The only ACK candidates in the repository
+  (`GarminDeviceInformationAckCandidate`, 5050 host capabilities) are unverified hypotheses, and
+  `CirqaConnect531HandshakePreflight` keeps them blocked.
+- Evidence for this choice: the production recorder sends 5043 requests right after GFDI
+  registration without any bootstrap, and the band answered (S10, 2026-11-29).
+- If the band sends 5024/5050 and then answers no settings request before the 45 s timeout, the
+  dialog reports `BOOTSTRAP_PENDING` instead of a generic timeout. The band is not changed.
+- Acceptance check: record `Result.bootstrapFrames` together with the outcome. If
+  `BOOTSTRAP_PENDING` shows up on the device, that is the evidence needed to decide on a 5024 ACK
+  in a separately approved experiment. Do not enable that experiment on the production band.
