@@ -122,11 +122,22 @@ class CirqaSettingsSessionTest {
         assertFalse(unverified.readings().single { it.setting == Setting.FITNESS_AGE }.available)
     }
 
-    @Test fun failedDefinitionStatusStopsTheSession() {
-        val session = CirqaSettingsSession(handle, "de_DE", Setting.FITNESS_AGE to true)
-        session.start()
-        assertTrue(feed(session, definition(notifications, status = 2)).none { kind(it) != null })
-        assertEquals(Outcome.PROTOCOL_ERROR, session.outcome)
+    @Test fun aScreenTheBandDoesNotOfferIsSkippedButNoScreenAtAllIsAnError() {
+        val partial = CirqaSettingsSession(handle, "de_DE")
+        partial.start()
+        feed(partial, definition(notifications))
+        feed(partial, state(notifications, notificationValues))
+        val next = requests(feed(partial, definition(heartRate, status = 2)))
+        assertTrue(next.isEmpty())
+        assertEquals(Outcome.READ_COMPLETE, partial.outcome)
+        assertFalse(partial.readings().single { it.setting == Setting.HIGH_HEART_RATE_ALERT }.available)
+        assertEquals(true, partial.readings().single { it.setting == Setting.HIGH_STRESS }.enabled)
+
+        val none = CirqaSettingsSession(handle, "de_DE", Setting.FITNESS_AGE to true)
+        none.start()
+        feed(none, definition(notifications, status = 2))
+        assertTrue(requests(feed(none, definition(heartRate, status = 2))).none { kind(it) == 5 })
+        assertEquals(Outcome.PROTOCOL_ERROR, none.outcome)
     }
 
     @Test fun acknowledgesEveryIncomingChunk() {
