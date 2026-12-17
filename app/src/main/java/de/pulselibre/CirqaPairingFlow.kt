@@ -2,17 +2,22 @@ package de.pulselibre
 
 /** Pure state decisions for the Android bond entry flow; this does not initialize the band protocol. */
 internal object CirqaPairingFlow {
-    enum class Phase {
+    enum class Phase(
+        val androidBondEstablished: Boolean = false,
+        /** No phase in the Android bond wizard proves Garmin Connect setup or band initialization. */
+        val garminInitializationVerified: Boolean = false,
+    ) {
         INSTRUCTIONS,
         PERMISSION_REQUIRED,
         BLUETOOTH_REQUIRED,
-        ALREADY_BONDED,
+        ALREADY_BONDED(androidBondEstablished = true),
         SCANNING,
         SCAN_EMPTY,
         SCAN_READY,
         ANDROID_PROMPT,
         BONDING,
-        BONDED,
+        /** Android's system bond is complete; Garmin Connect setup/initialization is not verified here. */
+        BONDED(androidBondEstablished = true),
         CANCELLED,
         START_FAILED,
         STALE_DEVICE,
