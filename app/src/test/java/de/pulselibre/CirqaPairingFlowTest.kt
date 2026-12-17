@@ -22,6 +22,10 @@ class CirqaPairingFlowTest {
         assertEquals(CirqaPairingFlow.Phase.CANCELLED, CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.NONE))
     }
 
+    @Test fun missingConnectPermissionCannotBeReportedAsBondSuccess() {
+        assertEquals(CirqaPairingFlow.Phase.PERMISSION_REQUIRED, CirqaPairingFlow.request(false, true, true))
+    }
+
     @Test fun bondRequestReflectsWhetherAndroidMustStartWaitOrReuseTheBond() {
         assertEquals(CirqaPairingFlow.Phase.ANDROID_PROMPT, CirqaPairingFlow.bondRequestStarted(CirqaPairingFlow.BondState.NONE))
         assertEquals(CirqaPairingFlow.Phase.BONDING, CirqaPairingFlow.bondRequestStarted(CirqaPairingFlow.BondState.BONDING))
