@@ -1755,12 +1755,12 @@
     <string name="dev_pair_action">Rechercher et appairer CIRQA</string>
     <string name="dev_pair_candidate">Bracelet Garmin</string>
     <string name="dev_pair_choose">Choisir un bracelet</string>
-    <string name="dev_pair_bonded">Appairage Android terminé. Poursuivez avec la connexion au bracelet.</string>
+    <string name="dev_pair_bonded">La liaison Bluetooth Android est terminée. Cette étape ne vérifie pas la configuration Garmin Connect ni l’initialisation du bracelet. Terminez la configuration dans Garmin Connect, puis revenez ici pour vous connecter.</string>
     <string name="dev_pair_bonding">Appairage en cours. Confirmez la boîte de dialogue Android.</string>
     <string name="dev_pair_cancelled">Appairage annulé. Remettez le bracelet en mode appairage et réessayez.</string>
     <string name="dev_pair_permission">Autorisation Bluetooth manquante. Autorisez d’abord les appareils à proximité.</string>
     <string name="dev_pair_enable_bluetooth">Activez le Bluetooth et mettez le bracelet en mode appairage.</string>
-    <string name="dev_pair_already_bonded">CIRQA est déjà appairé avec Android. L’état sera actualisé après la recherche.</string>
+    <string name="dev_pair_already_bonded">CIRQA possède déjà une liaison Bluetooth Android. La configuration Garmin Connect et l’initialisation du bracelet ne sont pas vérifiées ici. Terminez la configuration dans Garmin Connect, puis revenez ici pour vous connecter.</string>
     <string name="dev_pair_scanning">Recherche de bracelets Garmin. Mettez le bracelet en mode appairage.</string>
     <string name="dev_pair_stale">L’appareil détecté n’est plus disponible. Relancez la recherche.</string>
     <string name="dev_pair_android_prompt">Ouverture de la boîte de dialogue Android. Confirmez sur le téléphone et le bracelet.</string>
