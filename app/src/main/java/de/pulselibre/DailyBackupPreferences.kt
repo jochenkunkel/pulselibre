@@ -17,6 +17,7 @@ object DailyBackupPreferences {
     const val KEY_PENDING_URI = "pending_uri"
     const val KEY_LAST_SUCCESS_MS = "last_success_ms"
     const val KEY_LAST_ERROR = "last_error_code"
+    private val FOLDER_ERRORS = setOf("permission", "folder")
     const val KEY_NEXT_RUN_MS = "next_run_ms"
     const val KEY_LAST_ERROR_DETAIL = "last_error_detail"
     const val KEY_LAST_ERROR_AT_MS = "last_error_at_ms"
@@ -64,8 +65,17 @@ object DailyBackupPreferences {
             .apply()
     }
 
+    /**
+     * A newly chosen folder resolves an earlier folder or permission error; otherwise that stale
+     * error (for example one restored together with the settings) is shown until the next
+     * successful backup even though the folder is writable again.
+     */
     fun saveTreeUri(context: Context, uri: Uri?) {
-        prefs(context).edit().putString(KEY_TREE_URI, uri?.toString()).apply()
+        val editor = prefs(context).edit().putString(KEY_TREE_URI, uri?.toString())
+        if (uri != null && prefs(context).getString(KEY_LAST_ERROR, null) in FOLDER_ERRORS) {
+            editor.remove(KEY_LAST_ERROR).remove(KEY_LAST_ERROR_DETAIL).remove(KEY_LAST_ERROR_AT_MS)
+        }
+        editor.apply()
     }
 
     internal fun managedUris(context: Context): Set<String> =

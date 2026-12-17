@@ -164,38 +164,59 @@ class HistoryOverviewViewTest {
         }
     }
 
-    @Test fun quickHistoryQueryKeepsTheCenteredLoadingStateVisibleForAtLeastThreeSeconds() {
+    @Test fun quickHistoryQueryIsNotDelayedAndNeverShowsTheOverlay() {
         val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
         val now = Instant.parse("2026-11-18T12:00:00Z")
-        val queryFinished = java.util.concurrent.CountDownLatch(1)
         lateinit var view: HistoryOverviewView
         var startedAt = 0L
+        var overlayEverShown = false
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            view = HistoryOverviewView(context) { range ->
-                queryFinished.countDown()
-                HistorySnapshot(range, range.startAt(now), now, emptyList(), emptyList())
-            }
+            view = HistoryOverviewView(context) { range -> HistorySnapshot(range, range.startAt(now), now, emptyList(), emptyList()) }
             startedAt = android.os.SystemClock.elapsedRealtime()
             view.refresh()
-            assertNotNull("loading state starts with the query", descendants(view).singleOrNull { it.tag == "history_loading" })
+            assertNotNull("pending state is announced with the query", descendants(view).singleOrNull { it.tag == "history_loading" })
         }
-        assertTrue("fast query completes", queryFinished.await(5, java.util.concurrent.TimeUnit.SECONDS))
-        Thread.sleep(2_000)
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            assertNotNull("minimum loading time prevents a flash", descendants(view).singleOrNull { it.tag == "history_loading" })
-        }
-        val deadline = startedAt + 5_000
         var finished = false
-        while (android.os.SystemClock.elapsedRealtime() < deadline && !finished) {
-            Thread.sleep(25)
+        while (android.os.SystemClock.elapsedRealtime() < startedAt + 3_000 && !finished) {
+            Thread.sleep(10)
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                overlayEverShown = overlayEverShown || view.loadingOverlayShown
                 finished = descendants(view).none { it.tag == "history_loading" } &&
                     descendants(view).any { it.tag == "history_range_row" }
             }
         }
-        assertTrue("loading ends after the minimum duration", finished)
-        assertTrue("overlay was visible for at least three seconds",
-            android.os.SystemClock.elapsedRealtime() - startedAt >= 3_000)
+        val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+        assertTrue("fast query renders", finished)
+        assertFalse("fast query never shows the pulsing overlay", overlayEverShown)
+        assertTrue("fast query is not artificially extended: ${elapsed}ms", elapsed < 1_500)
+    }
+
+    @Test fun overlayThatAppearsStaysAtLeastThreeSeconds() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val now = Instant.parse("2026-11-18T12:00:00Z")
+        lateinit var view: HistoryOverviewView
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range ->
+                Thread.sleep(900)
+                HistorySnapshot(range, range.startAt(now), now, emptyList(), emptyList())
+            }
+            view.refresh()
+        }
+        var shownAt = 0L
+        var hiddenAt = 0L
+        val deadline = android.os.SystemClock.elapsedRealtime() + 8_000
+        while (android.os.SystemClock.elapsedRealtime() < deadline && hiddenAt == 0L) {
+            Thread.sleep(10)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val shown = view.loadingOverlayShown
+                val t = android.os.SystemClock.elapsedRealtime()
+                if (shown && shownAt == 0L) shownAt = t
+                if (!shown && shownAt != 0L) hiddenAt = t
+            }
+        }
+        assertTrue("a load slower than the delay shows the overlay", shownAt != 0L)
+        assertTrue("overlay closes again", hiddenAt != 0L)
+        assertTrue("overlay stays at least three seconds: ${hiddenAt - shownAt}ms", hiddenAt - shownAt >= 2_950)
     }
 
     @Test fun slowHistoryQueryKeepsTheOverlayUntilTheDatabaseReadFinishes() {
