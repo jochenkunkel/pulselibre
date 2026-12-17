@@ -1755,12 +1755,12 @@
     <string name="dev_pair_action">Buscar y emparejar CIRQA</string>
     <string name="dev_pair_candidate">Pulsera Garmin</string>
     <string name="dev_pair_choose">Elige una pulsera</string>
-    <string name="dev_pair_bonded">Emparejamiento con Android completado. Continúa con la conexión a la pulsera.</string>
+    <string name="dev_pair_bonded">Vínculo Bluetooth de Android completado. Este paso no verifica la configuración de Garmin Connect ni la inicialización de la pulsera. Completa la configuración en Garmin Connect y vuelve aquí para conectarla.</string>
     <string name="dev_pair_bonding">Emparejamiento en curso. Confirma el diálogo de Android.</string>
     <string name="dev_pair_cancelled">Emparejamiento cancelado. Pon la pulsera en modo de emparejamiento e inténtalo de nuevo.</string>
     <string name="dev_pair_permission">Falta el permiso de Bluetooth. Permite primero el acceso a dispositivos cercanos.</string>
     <string name="dev_pair_enable_bluetooth">Activa Bluetooth y pon la pulsera en modo de emparejamiento.</string>
-    <string name="dev_pair_already_bonded">CIRQA ya está emparejada con Android. El estado se actualizará al buscar.</string>
+    <string name="dev_pair_already_bonded">CIRQA ya tiene un vínculo Bluetooth con Android. Aquí no se verifica la configuración de Garmin Connect ni la inicialización de la pulsera. Completa la configuración en Garmin Connect y vuelve aquí para conectarla.</string>
     <string name="dev_pair_scanning">Buscando pulseras Garmin. Pon la pulsera en modo de emparejamiento.</string>
     <string name="dev_pair_stale">El dispositivo encontrado ya no está disponible. Vuelve a buscar.</string>
     <string name="dev_pair_android_prompt">Se abrirá el diálogo de Android. Confirma en el teléfono y en la pulsera.</string>
