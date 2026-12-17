@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.database.sqlite.SQLiteDatabase
+import kotlin.concurrent.withLock
 import org.json.JSONObject
 import java.time.Instant
 
@@ -137,7 +138,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
          * One refresh at a time per process. Several screens refresh from their own threads and connections; run in
          * parallel they parsed the same events several times and raced on the shared cursor in `unified_state`.
          */
-        private val REFRESH_LOCK = Any()
+        private val REFRESH_LOCK = java.util.concurrent.locks.ReentrantLock()
         /** #875: start (elapsed ms) of the refresh now holding [REFRESH_LOCK], 0 when none; diagnostics only. */
         @Volatile private var refreshSinceMs = 0L
 
@@ -156,7 +157,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
          * refresh uses), never inside one. An activity deletion competing with a minutes-long rebuild on another
          * connection gave up with SQLITE_BUSY on the S10 (05.12.); serialized, it simply waits.
          */
-        fun <T> exclusiveOfRefresh(block: () -> T): T = synchronized(REFRESH_LOCK) { block() }
+        fun <T> exclusiveOfRefresh(block: () -> T): T = REFRESH_LOCK.withLock { block() }
 
         /**
          * After source rows of FIT origin were removed: let the next refresh rebuild only the historical origins.
@@ -177,7 +178,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         }
     }
 
-    fun ensureSchema(): Unit = synchronized(REFRESH_LOCK) {
+    fun ensureSchema(): Unit = REFRESH_LOCK.withLock {
         db.execSQL("CREATE TABLE IF NOT EXISTS unified_state(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         val hasTable = query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_measurements'", null)
             .use { it.moveToFirst() }
@@ -234,14 +235,18 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
      */
     fun refreshForRead(): Boolean = bestEffort { refresh() }
 
-    fun refresh(): Unit = synchronized(REFRESH_LOCK) {
-        cancellation?.throwIfCanceled()
-        refreshSinceMs = android.os.SystemClock.elapsedRealtime()
+    fun refresh() {
+        REFRESH_LOCK.lockInterruptibly()
         try {
-            ensureSchema()
-            refreshLive()
-            refreshHistorical()
-        } finally { refreshSinceMs = 0L }
+            cancellation?.throwIfCanceled()
+            refreshSinceMs = android.os.SystemClock.elapsedRealtime()
+            try {
+                ensureSchema()
+                refreshLive()
+                cancellation?.throwIfCanceled()
+                refreshHistorical()
+            } finally { refreshSinceMs = 0L }
+        } finally { REFRESH_LOCK.unlock() }
     }
 
     private fun state(key: String): String? =

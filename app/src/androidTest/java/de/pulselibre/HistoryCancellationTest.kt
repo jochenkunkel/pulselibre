@@ -73,6 +73,38 @@ class HistoryCancellationTest {
         assertTrue("new load remained queued", newest.await(5, TimeUnit.SECONDS))
     }
 
+    @Test fun refreshWaitingForLockCanBeInterrupted() {
+        val locked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val entered = CountDownLatch(1)
+        val interrupted = CountDownLatch(1)
+        val db = SQLiteDatabase.create(null)
+        val holder = Thread {
+            UnifiedMeasurements.exclusiveOfRefresh {
+                locked.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            }
+        }
+        val waiter = Thread {
+            entered.countDown()
+            try { UnifiedMeasurements(db).refresh() }
+            catch (_: InterruptedException) { interrupted.countDown() }
+        }
+        try {
+            holder.start()
+            assertTrue(locked.await(5, TimeUnit.SECONDS))
+            waiter.start()
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            waiter.interrupt()
+            assertTrue("waiting refresh ignored interruption", interrupted.await(5, TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            holder.join(5000)
+            waiter.join(5000)
+            db.close()
+        }
+    }
+
     @Test fun cancelledUnifiedQueryDoesNotBecomeEmptyResult() {
         val db = SQLiteDatabase.create(null)
         val signal = CancellationSignal().apply { cancel() }
