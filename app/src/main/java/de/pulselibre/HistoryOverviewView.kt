@@ -52,7 +52,10 @@ class HistoryOverviewView(
         const val CHART_PREFS = "history_charts"
         const val HISTORY_LAYOUT_KEY = "history_layout_v1"
         const val ALL_DATA_KEY = HistoryMetricCatalog.ALL_DATA_SECTION
+        /** Once the pulsing overlay is shown it stays this long, so it never just flickers (#948). */
         const val MIN_LOADING_VISIBLE_MS = 3_000L
+        /** Loads that finish faster never show the overlay and are not delayed at all. */
+        const val LOADING_OVERLAY_DELAY_MS = 400L
         val worker: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
     }
 
@@ -68,6 +71,9 @@ class HistoryOverviewView(
     private var attached = true
     private var loadingOverlayVisible = false
     private var loadingStartedAtElapsedMs: Long? = null
+    private var pendingOverlayReveal: Runnable? = null
+    /** True only while the drawn pulse overlay is visible (not merely the pending text node). */
+    internal val loadingOverlayShown: Boolean get() = loadingOverlayVisible
     private var loadingPulsePhase = 0f
     private var loadingPulseAnimator: android.animation.ValueAnimator? = null
     private var loadingLabelText = ""
@@ -147,6 +153,8 @@ class HistoryOverviewView(
 
     private fun finishLoadAfterMinimumVisibleTime(token: Int, snapshot: HistorySnapshot?) {
         if (token != generation) return
+        cancelOverlayReveal()
+        if (!loadingOverlayVisible) { finishLoadNow(snapshot); return }
         if (!attached) {
             requestInFlight = false
             activeLoadRange = null
@@ -193,6 +201,7 @@ class HistoryOverviewView(
         requestInFlight = false
         activeLoadRange = null
         activeLoadOffset = null
+        cancelOverlayReveal()
         hideLoadingOverlay()
         super.onDetachedFromWindow()
     }
@@ -251,7 +260,13 @@ class HistoryOverviewView(
         }
     }
 
+    private fun cancelOverlayReveal() {
+        pendingOverlayReveal?.let(mainHandler::removeCallbacks)
+        pendingOverlayReveal = null
+    }
+
     private fun hideLoadingOverlay() {
+        cancelOverlayReveal()
         loadingOverlayVisible = false
         loadingStartedAtElapsedMs = null
         loadingPulseAnimator?.cancel()
@@ -322,10 +337,19 @@ class HistoryOverviewView(
     private fun showLoading() {
         // All History database reads enter through refresh(), so every query gets the same overlay and timing gate.
         loadingLabelText = context.getString(R.string.hv_loading, DomainText.tr(context, selectedRange.label))
-        if (!loadingOverlayVisible) {
-            loadingOverlayVisible = true
-            loadingStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
-            startLoadingPulse()
+        // The text node appears at once; the pulsing overlay only if the load is still running after the delay.
+        if (!loadingOverlayVisible && pendingOverlayReveal == null) {
+            val reveal = Runnable {
+                pendingOverlayReveal = null
+                if (requestInFlight && attached && !loadingOverlayVisible) {
+                    loadingOverlayVisible = true
+                    loadingStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
+                    startLoadingPulse()
+                    invalidate()
+                }
+            }
+            pendingOverlayReveal = reveal
+            mainHandler.postDelayed(reveal, LOADING_OVERLAY_DELAY_MS)
         }
         // Keep a live text node for accessibility and status checks; the centered overlay is drawn above it.
         for (i in 0 until childCount) {
