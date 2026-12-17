@@ -94,7 +94,8 @@ data class UnifiedDaySummary(
  * Origins are kept apart on purpose: the band's clock and the phone's clock are different time bases and values
  * are never merged or interpolated across origins.
  */
-class UnifiedMeasurements(private val db: SQLiteDatabase) {
+class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellation: android.os.CancellationSignal? = null) {
+    private fun query(sql: String, args: Array<String>?): android.database.Cursor = db.rawQuery(sql, args, cancellation)
     companion object {
         /** Runs [block]; a busy/locked database is skipped (false) instead of thrown. Other errors propagate. */
         fun bestEffort(isBusy: (Throwable) -> Boolean = ::isSqliteBusy, block: () -> Unit): Boolean =
@@ -178,9 +179,9 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
 
     fun ensureSchema(): Unit = synchronized(REFRESH_LOCK) {
         db.execSQL("CREATE TABLE IF NOT EXISTS unified_state(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
-        val hasTable = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_measurements'", null)
+        val hasTable = query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_measurements'", null)
             .use { it.moveToFirst() }
-        val columns = if (!hasTable) emptySet() else db.rawQuery("PRAGMA table_info(unified_measurements)", null).use { c ->
+        val columns = if (!hasTable) emptySet() else query("PRAGMA table_info(unified_measurements)", null).use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(1)) }
         }
         if (hasTable && state(SCHEMA_KEY) in setOf("2", "3")) {
@@ -234,6 +235,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
     fun refreshForRead(): Boolean = bestEffort { refresh() }
 
     fun refresh(): Unit = synchronized(REFRESH_LOCK) {
+        cancellation?.throwIfCanceled()
         refreshSinceMs = android.os.SystemClock.elapsedRealtime()
         try {
             ensureSchema()
@@ -243,13 +245,13 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
     }
 
     private fun state(key: String): String? =
-        db.rawQuery("SELECT value FROM unified_state WHERE key = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getString(0) else null }
+        query("SELECT value FROM unified_state WHERE key = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getString(0) else null }
 
     private fun setState(key: String, value: String) {
         db.execSQL("INSERT OR REPLACE INTO unified_state(key, value) VALUES(?, ?)", arrayOf(key, value))
     }
 
-    private fun scalar(sql: String): Long = db.rawQuery(sql, null).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L }
+    private fun scalar(sql: String): Long = query(sql, null).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L }
 
     private fun refreshLive() {
         val maxId = scalar("SELECT MAX(id) FROM events")
@@ -258,7 +260,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         // Events were replaced (restore/reset): rebuild this origin. `events.id` is AUTOINCREMENT, so after a restore or
         // a reset followed by new readings MAX(id) can exceed the old cursor; the cursor's own row is gone then.
         val cursorRowGone = cursor > 0 &&
-            db.rawQuery("SELECT 1 FROM events WHERE id = ?", arrayOf(cursor.toString())).use { !it.moveToFirst() }
+            query("SELECT 1 FROM events WHERE id = ?", arrayOf(cursor.toString())).use { !it.moveToFirst() }
         if (maxId < cursor || cursorRowGone) {
             db.execSQL("DELETE FROM unified_measurements WHERE origin = 'live'")
             cursor = 0L
@@ -268,8 +270,9 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
             """INSERT OR IGNORE INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
                VALUES('live', ?, ?, ?, ?, ?, ?, ?)""")
         while (cursor < maxId) {
+            cancellation?.throwIfCanceled()
             val batch = ArrayList<Pair<Long, String>>()
-            db.rawQuery("SELECT id, payload_json FROM events WHERE kind = 'reading' AND id > ? ORDER BY id LIMIT $LIVE_REFRESH_BATCH_SIZE",
+            query("SELECT id, payload_json FROM events WHERE kind = 'reading' AND id > ? ORDER BY id LIMIT $LIVE_REFRESH_BATCH_SIZE",
                 arrayOf(cursor.toString())).use { rows -> while (rows.moveToNext()) batch += rows.getLong(0) to rows.getString(1) }
             if (batch.isEmpty()) { cursor = maxId; break }
             db.beginTransaction()
@@ -303,7 +306,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
     /** Values of one origin and metric in [startMs, endMs), oldest first, at most [limit] (null = all). */
     fun points(origin: MeasurementOrigin, metric: String, startMs: Long, endMs: Long, limit: Int? = null): List<Triple<Long, Double, String>> {
         val out = ArrayList<Triple<Long, Double, String>>()
-        db.rawQuery(
+        query(
             """SELECT measured_at_ms, value, unit FROM unified_measurements
                WHERE origin = ? AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
                ORDER BY measured_at_ms, device_id, sample_id""" + (limit?.let { " LIMIT $it" } ?: ""),
@@ -314,7 +317,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
 
     /** Newest measurement time of one origin and metric not after [notAfterMs], or null. */
     fun latest(origin: MeasurementOrigin, metric: String, notAfterMs: Long): Long? =
-        db.rawQuery("SELECT MAX(measured_at_ms) FROM unified_measurements WHERE origin = ? AND metric = ? AND measured_at_ms <= ?",
+        query("SELECT MAX(measured_at_ms) FROM unified_measurements WHERE origin = ? AND metric = ? AND measured_at_ms <= ?",
             arrayOf(origin.code, metric, notAfterMs.toString())).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
 
     /**
@@ -326,7 +329,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         if (metrics.isEmpty()) return emptyList()
         val out = ArrayList<Triple<String, Long, Double>>()
         val marks = metrics.joinToString(",") { "?" }
-        db.rawQuery(
+        query(
             """SELECT metric, measured_at_ms, value FROM unified_measurements
                WHERE metric IN ($marks) AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
                ORDER BY measured_at_ms""",
@@ -380,7 +383,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
             }
         }
         val counts = ArrayList<HistoryChartAggregation.CountRow>()
-        db.rawQuery(sql, args.toTypedArray()).use { c ->
+        query(sql, args.toTypedArray()).use { c ->
             while (c.moveToNext()) counts += HistoryChartAggregation.CountRow(c.getString(0), c.getInt(1), c.getInt(2), c.getInt(3))
         }
         counts += additionalRows
@@ -393,7 +396,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         val spec = HistoryMetricCatalog.SPECS.first { it.key == "resting_heart_rate" }
         val marks = RestingPulseDaily.DAY_SOURCES.joinToString(",") { "?" }
         val out = ArrayList<RestingPulseDaily.Candidate>()
-        db.rawQuery(
+        query(
             """SELECT (measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS} AS day, metric = '${RestingPulseDaily.BAND_DAY_METRIC}' AS band, MAX(measured_at_ms), value
                FROM unified_measurements
                WHERE metric IN ($marks) AND measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
@@ -408,7 +411,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
     /** Valid rows for one chart metric and source, used to retain the heart-rate time-basis explanation. */
     internal fun historyMetricCount(metric: String, origin: MeasurementOrigin, startMs: Long, endMs: Long): Int {
         val spec = HistoryMetricCatalog.specFor(metric) ?: return 0
-        return db.rawQuery(
+        return query(
             """SELECT COUNT(*) FROM unified_measurements
                WHERE origin = ? AND metric = ? AND measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
                  AND value >= ? AND value <= ?""",
@@ -418,7 +421,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
 
     fun bandKindCounts(metric: String, startMs: Long, endMs: Long): Map<BandRecordKind, Int> {
         val out = LinkedHashMap<BandRecordKind, Int>()
-        db.rawQuery(
+        query(
             """SELECT fit_message, COUNT(*) FROM unified_measurements
                WHERE origin = 'band' AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
                GROUP BY fit_message""",
@@ -433,14 +436,14 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
     }
 
     fun exists(origin: MeasurementOrigin, metric: String): Boolean =
-        db.rawQuery("SELECT 1 FROM unified_measurements WHERE origin = ? AND metric = ? LIMIT 1", arrayOf(origin.code, metric)).use { it.moveToFirst() }
+        query("SELECT 1 FROM unified_measurements WHERE origin = ? AND metric = ? LIMIT 1", arrayOf(origin.code, metric)).use { it.moveToFirst() }
 
     /**
      * Band values of [metric] in [startMs, endMs) that are also in another FIT file and are therefore counted once (R1);
      * shown as a note so the smaller count is explained.
      */
     fun bandDuplicateCount(metric: String, startMs: Long, endMs: Long): Int =
-        db.rawQuery("""SELECT COUNT(*) FROM unified_measurements WHERE origin = 'band' AND metric = ? AND measured_at_ms >= ?
+        query("""SELECT COUNT(*) FROM unified_measurements WHERE origin = 'band' AND metric = ? AND measured_at_ms >= ?
                        AND measured_at_ms < ? AND display_duplicate = 1""", arrayOf(metric, startMs.toString(), endMs.toString()))
             .use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
@@ -450,7 +453,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
      */
     fun records(startMs: Long, endMs: Long): List<RawExportRecord> {
         val out = ArrayList<RawExportRecord>()
-        db.rawQuery(
+        query(
             """SELECT device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms FROM unified_measurements
                WHERE measured_at_ms >= ? AND measured_at_ms < ? ORDER BY measured_at_ms, device_id, metric, sample_id""",
             arrayOf(startMs.toString(), endMs.toString())
@@ -466,7 +469,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
         // Counts alone are insufficient: activating a replacement immutable FIT generation can
         // leave every count and output_count unchanged while changing the projected measurements.
         val activeGenerations = buildString {
-            db.rawQuery(
+            query(
                 "SELECT source_sha256, generation_id FROM fit_active_generations ORDER BY source_sha256",
                 null
             ).use { rows ->
@@ -513,7 +516,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase) {
      */
     fun dailySummary(startMs: Long, endMs: Long, offsetMs: Long): List<UnifiedDaySummary> {
         val out = ArrayList<UnifiedDaySummary>()
-        db.rawQuery(
+        query(
             """SELECT (measured_at_ms + ?) / 86400000 AS day, origin, metric, unit,
                       COUNT(CASE WHEN $VALID_SQL THEN 1 END), SUM(CASE WHEN $VALID_SQL THEN 0 ELSE 1 END),
                       MIN(CASE WHEN $VALID_SQL THEN value END), AVG(CASE WHEN $VALID_SQL THEN value END),

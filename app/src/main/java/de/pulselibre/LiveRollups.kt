@@ -237,16 +237,16 @@ object LiveRollups {
      * L2: what history shows for the thinned live period [startMs, endMs) – per series the finest stored tier without
      * overlap. Only before the live cutoff; newer live data comes raw.
      */
-    fun forDisplay(db: SQLiteDatabase, startMs: Long, endMs: Long): List<ObservationRollups.Rollup> {
+    fun forDisplay(db: SQLiteDatabase, startMs: Long, endMs: Long, cancellation: android.os.CancellationSignal? = null): List<ObservationRollups.Rollup> {
         val until = minOf(endMs, liveCutoff(db))
         if (until <= startMs) return emptyList()
         ensureSchema(db)
         val rows = db.rawQuery("""SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms, value_count, value_sum,
                 value_min, value_max, first_ms, last_ms, last_value FROM $TABLE WHERE bucket_end_ms > ? AND bucket_start_ms < ?
-                ORDER BY tier_hours, bucket_start_ms""", arrayOf(startMs.toString(), until.toString())).use { c ->
+                ORDER BY tier_hours, bucket_start_ms""", arrayOf(startMs.toString(), until.toString()), cancellation).use { c ->
             buildList { while (c.moveToNext()) add(ObservationRollups.Rollup(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4),
                 c.getLong(5), c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) } }
-        return ObservationRollups.selectDisplay(rows + FineObservationRollups.displayRows(db, startMs, until, live = true),
+        return ObservationRollups.selectDisplay(rows + FineObservationRollups.displayRows(db, startMs, until, live = true, cancellation = cancellation),
             startMs, until, liveCutoff(db))
     }
 

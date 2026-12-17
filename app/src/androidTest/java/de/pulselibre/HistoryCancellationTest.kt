@@ -1,0 +1,89 @@
+package de.pulselibre
+
+import android.database.sqlite.SQLiteDatabase
+import android.os.CancellationSignal
+import android.os.OperationCanceledException
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class HistoryCancellationTest {
+    @Test fun sqliteCancellationReleasesWorkerForNextRequest() {
+        val db = SQLiteDatabase.create(null)
+        val worker = Executors.newSingleThreadExecutor()
+        val started = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val signal = CancellationSignal()
+        try {
+            val first = worker.submit {
+                try {
+                    started.countDown()
+                    db.rawQuery("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n", null, signal).use { it.moveToFirst() }
+                } catch (_: OperationCanceledException) {
+                    cancelled.countDown()
+                }
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            Thread.sleep(250)
+            assertTrue("long query finished before cancellation", !first.isDone)
+            signal.cancel()
+            val next = worker.submit<Boolean> { db.rawQuery("SELECT 1", null).use { it.moveToFirst() } }
+            assertTrue("SQLite did not report cancellation", cancelled.await(5, TimeUnit.SECONDS))
+            assertTrue("new request remained queued", next.get(5, TimeUnit.SECONDS))
+        } finally {
+            worker.shutdownNow()
+            db.close()
+        }
+    }
+
+    @Test fun rapidRangeChangeCancelsOldLoadAndStartsNewLoad() {
+        val started = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val newest = CountDownLatch(1)
+        val now = java.time.Instant.now()
+        lateinit var view: HistoryOverviewView
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            view = HistoryOverviewView(context) { range, _, _, signal ->
+                if (range == HistoryRange.MONTH) {
+                    started.countDown()
+                    while (!signal.isCanceled) {
+                        try { Thread.sleep(10) } catch (_: InterruptedException) { }
+                    }
+                    cancelled.countDown()
+                    signal.throwIfCanceled()
+                }
+                if (range == HistoryRange.WEEK) newest.countDown()
+                HistorySnapshot(range, range.startAt(now), now, emptyList(), emptyList())
+            }
+            view.refreshSynchronously()
+            view.findViewWithTag<android.view.View>("history_range_MONTH").performClick()
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        instrumentation.runOnMainSync {
+            view.findViewWithTag<android.view.View>("history_range_WEEK").performClick()
+        }
+        assertTrue("old load not cancelled", cancelled.await(5, TimeUnit.SECONDS))
+        assertTrue("new load remained queued", newest.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test fun cancelledUnifiedQueryDoesNotBecomeEmptyResult() {
+        val db = SQLiteDatabase.create(null)
+        val signal = CancellationSignal().apply { cancel() }
+        try {
+            var cancelled = false
+            try {
+                UnifiedMeasurements(db, signal).dailySummary(0, 1000, 0)
+            } catch (_: OperationCanceledException) {
+                cancelled = true
+            }
+            assertTrue(cancelled)
+        } finally { db.close() }
+    }
+}

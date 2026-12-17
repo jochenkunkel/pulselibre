@@ -150,12 +150,12 @@ object FineObservationRollups {
 
     /** Convert the persisted fine tier to the common chart/export representation. */
     internal fun displayRows(db: SQLiteDatabase, fromMs: Long, toMs: Long,
-                             live: Boolean = false): List<ObservationRollups.Rollup> {
+                             live: Boolean = false, cancellation: android.os.CancellationSignal? = null): List<ObservationRollups.Rollup> {
         ensureSchema(db, live)
         val source = if (live) LIVE_TABLE else TABLE
         return db.rawQuery("""SELECT device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
             value_count,value_sum,value_min,value_max,last_ms,last_value FROM $source
-            WHERE bucket_end_ms>? AND bucket_start_ms<?""", arrayOf(fromMs.toString(), toMs.toString())).use { c ->
+            WHERE bucket_end_ms>? AND bucket_start_ms<?""", arrayOf(fromMs.toString(), toMs.toString()), cancellation).use { c ->
             buildList { while (c.moveToNext()) add(ObservationRollups.Rollup(
                 c.getString(0), c.getString(1), c.getString(2), 0, c.getLong(4), c.getLong(5),
                 c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(4),
