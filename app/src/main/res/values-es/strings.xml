@@ -1796,4 +1796,8 @@
     <string name="band_setting_hr_high">Alerta de frecuencia cardiaca alta</string>
     <string name="band_setting_hr_low">Alerta de frecuencia cardiaca baja</string>
     <string name="dev_band_settings_action">Notificaciones y alertas</string>
+    <string name="dev_pair_verifying">Vínculo de Android presente. Comprobando si la pulsera responde a PulseLibre en el protocolo Garmin (solo lectura)…</string>
+    <string name="dev_pair_garmin_verified">Lista: la pulsera respondió a PulseLibre en el protocolo Garmin. La grabación y las descargas pueden usarla.</string>
+    <string name="dev_pair_garmin_unverified">Vínculo de Android presente, pero la pulsera no respondió en el protocolo Garmin. Acércala e inténtalo de nuevo; una pulsera nueva puede necesitar configurarse primero en Garmin Connect.</string>
+    <string name="dev_pair_verify_busy">Vínculo de Android presente. La comprobación espera a que termine la grabación o descarga en curso.</string>
 </resources>
