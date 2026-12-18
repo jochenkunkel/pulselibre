@@ -18,24 +18,30 @@ class HistoryCancellationTest {
         val worker = Executors.newSingleThreadExecutor()
         val started = CountDownLatch(1)
         val cancelled = CountDownLatch(1)
+        val releaseSql = CountDownLatch(1)
         val signal = CancellationSignal()
+        db.setCustomScalarFunction("test_barrier") { value ->
+            started.countDown()
+            check(releaseSql.await(5, TimeUnit.SECONDS))
+            value
+        }
         try {
             val first = worker.submit {
                 try {
-                    started.countDown()
-                    db.rawQuery("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n", null, signal).use { it.moveToFirst() }
+                    db.rawQuery("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x + length(test_barrier(CAST(x AS TEXT)))) FROM n", null, signal).use { it.moveToFirst() }
                 } catch (_: OperationCanceledException) {
                     cancelled.countDown()
                 }
             }
             assertTrue(started.await(5, TimeUnit.SECONDS))
-            Thread.sleep(250)
             assertTrue("long query finished before cancellation", !first.isDone)
             signal.cancel()
+            releaseSql.countDown()
             val next = worker.submit<Boolean> { db.rawQuery("SELECT 1", null).use { it.moveToFirst() } }
             assertTrue("SQLite did not report cancellation", cancelled.await(5, TimeUnit.SECONDS))
             assertTrue("new request remained queued", next.get(5, TimeUnit.SECONDS))
         } finally {
+            releaseSql.countDown()
             worker.shutdownNow()
             db.close()
         }
