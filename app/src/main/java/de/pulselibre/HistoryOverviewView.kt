@@ -20,12 +20,13 @@ import kotlin.math.sin
 class HistoryOverviewView(
     context: Context,
     /** (range, window offset, shown layout sections) -> snapshot; hidden sections need not be loaded. */
-    private val load: (HistoryRange, Int, Set<String>) -> HistorySnapshot
+    private val load: (HistoryRange, Int, Set<String>, android.os.CancellationSignal) -> HistorySnapshot
 ) : LinearLayout(context) {
     /** Loader with window navigation that always loads every section. */
-    constructor(context: Context, load: (HistoryRange, Int) -> HistorySnapshot) : this(context, { range, offset, _ -> load(range, offset) })
+    constructor(context: Context, load: (HistoryRange, Int, Set<String>) -> HistorySnapshot) : this(context, { range, offset, sections, _ -> load(range, offset, sections) })
+    constructor(context: Context, load: (HistoryRange, Int) -> HistorySnapshot) : this(context, { range, offset, _, _ -> load(range, offset) })
     /** Loader without window navigation (always the newest window). */
-    constructor(context: Context, load: (HistoryRange) -> HistorySnapshot) : this(context, { range, _, _ -> load(range) })
+    constructor(context: Context, load: (HistoryRange) -> HistorySnapshot) : this(context, { range, _, _, _ -> load(range) })
 
     private val palette = AppPalette.of(context)
     private var selectedRange = HistoryRange.DAY
@@ -61,6 +62,7 @@ class HistoryOverviewView(
 
     private var generation = 0
     private var currentLoad: Future<*>? = null
+    private var currentCancellation: android.os.CancellationSignal? = null
     private var activeLoadRange: HistoryRange? = null
     private var activeLoadOffset: Int? = null
     private var activeLoadSections: Set<String>? = null
@@ -133,6 +135,7 @@ class HistoryOverviewView(
                 // Live polling must not keep cancelling an expensive range query before it can finish.
                 return
             }
+            currentCancellation?.cancel()
             currentLoad?.cancel(true)
         }
         val token = ++generation
@@ -141,8 +144,11 @@ class HistoryOverviewView(
         activeLoadSections = sections
         requestInFlight = true
         if (!silent || !hasRendered) showLoading()
+        val cancellation = android.os.CancellationSignal()
+        currentCancellation = cancellation
         currentLoad = worker.submit {
-            val snapshot = try { load(range, offset, sections) } catch (_: Exception) { null }
+            val snapshot = try { load(range, offset, sections, cancellation) } catch (_: android.os.OperationCanceledException) { return@submit } catch (_: Exception) { null }
+            if (cancellation.isCanceled) return@submit
             if (Thread.currentThread().isInterrupted) return@submit
             mainHandler.post {
                 if (silent && !loadingOverlayVisible) { if (token == generation) finishLoadNow(snapshot) }
@@ -177,6 +183,7 @@ class HistoryOverviewView(
         activeLoadRange = null
         activeLoadOffset = null
         currentLoad = null
+        currentCancellation = null
         if (!attached) return
         if (snapshot == null) showFailure() else render(snapshot)
     }
@@ -184,11 +191,12 @@ class HistoryOverviewView(
     /** Same result as [refresh] but on the caller's thread; for deterministic tests only. */
     internal fun refreshSynchronously() {
         generation++
+        currentCancellation?.cancel()
         currentLoad?.cancel(true)
         requestInFlight = false
         activeLoadRange = null
         activeLoadOffset = null
-        val snapshot = try { load(selectedRange, selectedOffset, visibleSections()) } catch (_: Exception) { null }
+        val snapshot = try { load(selectedRange, selectedOffset, visibleSections(), android.os.CancellationSignal()) } catch (_: Exception) { null }
         if (snapshot == null) showFailure() else render(snapshot)
     }
 
@@ -196,6 +204,7 @@ class HistoryOverviewView(
     override fun onDetachedFromWindow() {
         attached = false
         generation++
+        currentCancellation?.cancel()
         currentLoad?.cancel(true)
         currentLoad = null
         requestInFlight = false

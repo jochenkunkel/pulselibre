@@ -804,8 +804,8 @@ class MainActivity : AppCompatActivity() {
             onOpenAnalyses = { selectMainTab(MainNavigationView.ANALYSEN) },
             onOpenDayTimeline = { showDayTimeline(this@MainActivity, dashboardWorker) },
         ).build().forEach { tabContent.addOverview(it, DesignTokens.GROUP_GAP_DP) }
-        val cirqaHistory = HistoryOverviewView(this) { range, offset, sections ->
-            CirqaHistoryReader(this).read(range, offset = offset, sections = sections)
+        val cirqaHistory = HistoryOverviewView(this) { range, offset, sections, cancellation ->
+            CirqaHistoryReader(this).read(range, offset = offset, sections = sections, cancellation = cancellation)
         }
         // After imports/restores every window may change: reload, but silently. Live polling only touches the newest window.
         historyRefresh = { cirqaHistory.refresh(silent = true) }

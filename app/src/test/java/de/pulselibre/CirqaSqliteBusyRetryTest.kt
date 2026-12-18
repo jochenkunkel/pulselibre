@@ -109,4 +109,20 @@ class CirqaSqliteBusyRetryTest {
         assertEquals("copied", result)
         assertEquals(listOf(250L, 500L, 1000L, 2000L), pauses)
     }
+    @Test fun interruptionDuringBackoffStopsRetriesAndPreservesInterruptFlag() {
+        var attempts = 0
+        try {
+            CirqaSqliteBusyRetry.run(pause = { throw InterruptedException("stop") }, retryable = { it is BusyException }) {
+                attempts++
+                throw BusyException()
+            }
+            throw AssertionError("expected interruption")
+        } catch (_: InterruptedException) {
+            assertEquals(1, attempts)
+            assertEquals(true, Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
 }

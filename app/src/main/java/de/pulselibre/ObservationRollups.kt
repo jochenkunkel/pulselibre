@@ -107,14 +107,15 @@ object ObservationRollups {
     const val STATE_TABLE = "observation_rollup_state"
 
     /** Everything before this time is held only as rollups (0 = nothing thinned yet). */
-    fun rawCutoff(db: SQLiteDatabase): Long = try {
-        db.rawQuery("SELECT value FROM $STATE_TABLE WHERE key = ?", arrayOf(CUTOFF_KEY)).use { if (it.moveToFirst()) it.getLong(0) else 0L }
-    } catch (_: Exception) { 0L }
+    fun rawCutoff(db: SQLiteDatabase, cancellation: android.os.CancellationSignal? = null): Long = try {
+        cancellation?.throwIfCanceled()
+        db.rawQuery("SELECT value FROM $STATE_TABLE WHERE key = ?", arrayOf(CUTOFF_KEY), cancellation).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+    } catch (e: android.os.OperationCanceledException) { throw e } catch (_: Exception) { 0L }
 
     /** Thinning time of one FIT source (0 = not thinned); used by the importer so a re-import does not refill. */
     fun sourceCutoff(db: SQLiteDatabase, sourceSha256: String): Long = try {
         db.rawQuery("SELECT before_ms FROM $THINNING_TABLE WHERE source_sha256 = ?", arrayOf(sourceSha256)).use { if (it.moveToFirst()) it.getLong(0) else 0L }
-    } catch (_: Exception) { 0L }
+    } catch (cancelled: android.os.OperationCanceledException) { throw cancelled } catch (_: Exception) { 0L }
 
     /** Removes rollups, thinning times and the cutoff (database reset, restore of a backup without them). */
     fun clearAll(db: SQLiteDatabase) {
@@ -360,31 +361,35 @@ object ObservationRollups {
      * #810 step 5: what history and export show for the thinned period [startMs, endMs) – for each series the finest stored
      * tier, without overlap (1 h where kept, else 3 h, else the day). Only before the raw cutoff; newer data comes raw.
      */
-    fun forDisplay(db: SQLiteDatabase, startMs: Long, endMs: Long): List<Rollup> {
+    fun forDisplay(db: SQLiteDatabase, startMs: Long, endMs: Long, cancellation: android.os.CancellationSignal? = null): List<Rollup> {
+        cancellation?.throwIfCanceled()
         ensureSchema(db)
-        val cutoff = rawCutoff(db)
-        val hasSelective = FitRetentionLedger.hasEntries(db)
+        val cutoff = rawCutoff(db, cancellation)
+        val hasSelective = FitRetentionLedger.hasEntries(db, cancellation)
         val until = if (hasSelective) endMs else minOf(endMs,cutoff)
         if (until <= startMs) return emptyList()
         val rows = db.rawQuery("""SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms, value_count, value_sum,
                 value_min, value_max, first_ms, last_ms, last_value FROM $TABLE WHERE bucket_end_ms > ? AND bucket_start_ms < ?
-                ORDER BY tier_hours, bucket_start_ms""", arrayOf(startMs.toString(), until.toString())).use { c ->
+                ORDER BY tier_hours, bucket_start_ms""", arrayOf(startMs.toString(), until.toString()), cancellation).use { c ->
             buildList { while (c.moveToNext()) add(Rollup(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4), c.getLong(5),
                 c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) } }
-        val available = (rows + FineObservationRollups.displayRows(db, startMs, until)).filter { r ->
-            r.endMs <= cutoff || (hasSelective && FitRetentionLedger.covered(db,r.deviceId,r.metric,r.unit,r.startMs,r.endMs))
+        cancellation?.throwIfCanceled()
+        val available = (rows + FineObservationRollups.displayRows(db, startMs, until, cancellation = cancellation)).filter { r ->
+            cancellation?.throwIfCanceled()
+            r.endMs <= cutoff || (hasSelective && FitRetentionLedger.covered(db,r.deviceId,r.metric,r.unit,r.startMs,r.endMs,cancellation))
         }
         // The selective-retention ledger covers whole days, but only some sources of a day may be compacted; the other
         // raw values stay in `observations`, and the rollup of that bucket contains them too. Showing both counted
         // them twice (S10 06.12.: an analysis card jumped from 10594 to 23764 values). A bucket that still has raw
         // values of its series is therefore never shown as a rollup: fail-safe, a value may be missing, never doubled.
-        return selectDisplay(available, startMs, until, Long.MAX_VALUE).filterNot { hasRawValues(db, it) }
+        return selectDisplay(available, startMs, until, Long.MAX_VALUE).filterNot { cancellation?.throwIfCanceled(); hasRawValues(db, it, cancellation) }
     }
 
-    internal fun hasRawValues(db: SQLiteDatabase, r: Rollup): Boolean = try {
+    internal fun hasRawValues(db: SQLiteDatabase, r: Rollup, cancellation: android.os.CancellationSignal? = null): Boolean = try {
+        cancellation?.throwIfCanceled()
         db.rawQuery("SELECT 1 FROM observations WHERE device_id=? AND metric=? AND unit=? AND measured_at_ms>=? AND measured_at_ms<? LIMIT 1",
-            arrayOf(r.deviceId, r.metric, r.unit, r.startMs.toString(), r.endMs.toString())).use { it.moveToFirst() }
-    } catch (_: android.database.sqlite.SQLiteException) { false } // no raw table (rollup-only test databases)
+            arrayOf(r.deviceId, r.metric, r.unit, r.startMs.toString(), r.endMs.toString()), cancellation).use { it.moveToFirst() }
+    } catch (cancelled: android.os.OperationCanceledException) { throw cancelled } catch (_: android.database.sqlite.SQLiteException) { false } // no raw table (rollup-only test databases)
 
     /** Refine a coarse bucket only if a finer non-overlapping partition proves the same coverage. */
     internal fun selectDisplay(rows: List<Rollup>, from: Long, until: Long, rawCutoff: Long = until): List<Rollup> {
