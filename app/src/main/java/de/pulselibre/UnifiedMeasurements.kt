@@ -233,7 +233,17 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
      * update) skip it and read the last committed state (WAL) instead of failing the screen. On the S10 (05./06.12.)
      * the activity list and the history were unusable for 5–20 min after an update because of this.
      */
-    fun refreshForRead(): Boolean = bestEffort { refresh() }
+    fun refreshForRead(): Boolean = try {
+        refresh()
+        true
+    } catch (cancelled: android.os.OperationCanceledException) {
+        throw cancelled
+    } catch (interrupted: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw interrupted
+    } catch (failure: Exception) {
+        if (isSqliteBusy(failure)) false else throw failure
+    }
 
     fun refresh() {
         REFRESH_LOCK.lockInterruptibly()

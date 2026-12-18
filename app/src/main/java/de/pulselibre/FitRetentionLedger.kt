@@ -125,9 +125,10 @@ internal object FitRetentionLedger {
             arrayOf(device,metric,unit,end.toString(),start.toString())).use { it.moveToFirst() }
     }
 
-    fun covered(db: SQLiteDatabase, device: String, metric: String, unit: String, start: Long, end: Long): Boolean {
+    fun covered(db: SQLiteDatabase, device: String, metric: String, unit: String, start: Long, end: Long, cancellation: android.os.CancellationSignal? = null): Boolean {
+        cancellation?.throwIfCanceled()
         return db.rawQuery("SELECT 1 FROM $TABLE WHERE device_id=? AND metric=? AND unit=? AND day_start_ms<=? AND day_end_ms>=? LIMIT 1",
-            arrayOf(device,metric,unit,start.toString(),end.toString())).use { it.moveToFirst() }
+            arrayOf(device,metric,unit,start.toString(),end.toString()), cancellation).use { it.moveToFirst() }
     }
 
     /** Same source and exact decoded sample digest only; this also covers a newer decoder generation. */
@@ -194,7 +195,10 @@ internal object FitRetentionLedger {
         return true
     }
 
-    fun hasEntries(db: SQLiteDatabase): Boolean = db.rawQuery("SELECT 1 FROM $TABLE LIMIT 1",null).use { it.moveToFirst() }
+    fun hasEntries(db: SQLiteDatabase, cancellation: android.os.CancellationSignal? = null): Boolean {
+        cancellation?.throwIfCanceled()
+        return db.rawQuery("SELECT 1 FROM $TABLE LIMIT 1", null, cancellation).use { it.moveToFirst() }
+    }
 
     /** Restore is still inside the containing replacement transaction. */
     fun verifyRestored(db: SQLiteDatabase) {

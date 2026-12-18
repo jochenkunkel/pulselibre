@@ -215,10 +215,11 @@ object LiveRollups {
     private const val CUTOFF_KEY = "live_cutoff_ms"
 
     /** Start of the oldest live reading still kept raw (0 = nothing thinned). Stored with the FIT rollup state. */
-    fun liveCutoff(db: SQLiteDatabase): Long = try {
+    fun liveCutoff(db: SQLiteDatabase, cancellation: android.os.CancellationSignal? = null): Long = try {
+        cancellation?.throwIfCanceled()
         ObservationRollups.ensureSchema(db)
-        db.rawQuery("SELECT value FROM ${ObservationRollups.STATE_TABLE} WHERE key = ?", arrayOf(CUTOFF_KEY)).use { if (it.moveToFirst()) it.getLong(0) else 0L }
-    } catch (_: Exception) { 0L }
+        db.rawQuery("SELECT value FROM ${ObservationRollups.STATE_TABLE} WHERE key = ?", arrayOf(CUTOFF_KEY), cancellation).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+    } catch (e: android.os.OperationCanceledException) { throw e } catch (_: Exception) { 0L }
 
     internal fun setCutoff(db: SQLiteDatabase, ms: Long) {
         ObservationRollups.ensureSchema(db)
@@ -238,7 +239,8 @@ object LiveRollups {
      * overlap. Only before the live cutoff; newer live data comes raw.
      */
     fun forDisplay(db: SQLiteDatabase, startMs: Long, endMs: Long, cancellation: android.os.CancellationSignal? = null): List<ObservationRollups.Rollup> {
-        val until = minOf(endMs, liveCutoff(db))
+        cancellation?.throwIfCanceled()
+        val until = minOf(endMs, liveCutoff(db, cancellation))
         if (until <= startMs) return emptyList()
         ensureSchema(db)
         val rows = db.rawQuery("""SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms, value_count, value_sum,
@@ -247,7 +249,8 @@ object LiveRollups {
             buildList { while (c.moveToNext()) add(ObservationRollups.Rollup(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4),
                 c.getLong(5), c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(10), c.getLong(11), c.getDouble(12))) } }
         return ObservationRollups.selectDisplay(rows + FineObservationRollups.displayRows(db, startMs, until, live = true, cancellation = cancellation),
-            startMs, until, liveCutoff(db))
+            startMs, until, liveCutoff(db, cancellation))
+            .also { cancellation?.throwIfCanceled() }
     }
 
     /**

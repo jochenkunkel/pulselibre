@@ -124,4 +124,31 @@ class HistoryCancellationTest {
             assertTrue(cancelled)
         } finally { db.close() }
     }
+    @Test fun cancelledRollupReadsPropagateCancellation() {
+        val db = SQLiteDatabase.create(null)
+        val signal = CancellationSignal().apply { cancel() }
+        try {
+            for (read in listOf<() -> Unit>(
+                { ObservationRollups.forDisplay(db, 0, 1000, signal) },
+                { LiveRollups.forDisplay(db, 0, 1000, signal) },
+                { FineObservationRollups.displayRows(db, 0, 1000, cancellation = signal) }
+            )) {
+                var cancelled = false
+                try { read() } catch (_: OperationCanceledException) { cancelled = true }
+                assertTrue("rollup read swallowed cancellation", cancelled)
+            }
+        } finally { db.close() }
+    }
+
+    @Test fun cancelledRefreshForReadPropagatesCancellation() {
+        val db = SQLiteDatabase.create(null)
+        val signal = CancellationSignal().apply { cancel() }
+        try {
+            var cancelled = false
+            try { UnifiedMeasurements(db, signal).refreshForRead() }
+            catch (_: OperationCanceledException) { cancelled = true }
+            assertTrue("refresh swallowed cancellation", cancelled)
+        } finally { db.close() }
+    }
+
 }
