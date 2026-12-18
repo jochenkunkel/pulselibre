@@ -505,11 +505,13 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         db.beginTransaction()
         try {
             db.execSQL("DELETE FROM unified_measurements WHERE origin IN ('import', 'band')")
+            cancellation?.throwIfCanceled()
             db.execSQL(
                 """INSERT OR IGNORE INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
                    SELECT 'import', r.device_id, r.metric, r.measured_at_ms, r.value, r.unit, r.sample_id, r.received_at_ms
                    FROM observations r LEFT JOIN fit_observation_provenance p ON p.sample_id = r.sample_id
                    WHERE p.sample_id IS NULL""")
+            cancellation?.throwIfCanceled()
             db.execSQL(
                 """INSERT OR IGNORE INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms, fit_message, display_duplicate)
                    SELECT 'band', g.device_id, g.metric, g.measured_at_ms, g.value, g.unit, g.sample_id, g.received_at_ms, g.global_message_number,
@@ -519,7 +521,9 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                                 AND g2.unit = g.unit AND g2.value = g.value AND g2.timestamp_origin <> 'UNKNOWN'
                                 AND a2.source_sha256 < a.source_sha256) THEN 1 ELSE 0 END
                    FROM fit_generation_observations g JOIN fit_active_generations a ON a.generation_id = g.generation_id""")
+            cancellation?.throwIfCanceled()
             setState("historical_signature", signature)
+            cancellation?.throwIfCanceled()
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }

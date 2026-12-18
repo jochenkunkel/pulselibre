@@ -345,6 +345,43 @@ class UnifiedMeasurementsTest {
         val row = unified.dailySummary(t0, t0 + day, 0).single()
         assertEquals(0, row.count); assertEquals(1, row.invalid)
     }
+    @Test fun cancellingHistoricalRebuildRollsBackProjectionAndSignature() {
+        db.execSQL("INSERT INTO observations VALUES('old','steps',1000,5,'steps','a',NULL)")
+        UnifiedMeasurements(db).refresh()
+        val signature = db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature'", null).use {
+            it.moveToFirst(); it.getString(0)
+        }
+        db.execSQL("INSERT INTO observations VALUES('new','steps',2000,7,'steps','b',NULL)")
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val signal = android.os.CancellationSignal()
+        db.setCustomScalarFunction("rebuild_barrier") { value ->
+            entered.countDown()
+            check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            value
+        }
+        db.execSQL("CREATE TRIGGER test_rebuild BEFORE DELETE ON unified_measurements BEGIN SELECT rebuild_barrier(OLD.sample_id); END")
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val result = executor.submit<Boolean> {
+                try { UnifiedMeasurements(db, signal).refresh(); false }
+                catch (_: android.os.OperationCanceledException) { true }
+            }
+            assertTrue("rebuild did not enter transaction", entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            signal.cancel()
+            release.countDown()
+            assertTrue("refresh did not propagate cancellation", result.get(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1L, db.rawQuery("SELECT COUNT(*) FROM unified_measurements WHERE origin='import' AND sample_id='a'", null).use { it.moveToFirst(); it.getLong(0) })
+            assertEquals(signature, db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature'", null).use { it.moveToFirst(); it.getString(0) })
+            db.execSQL("DROP TRIGGER test_rebuild")
+            UnifiedMeasurements(db).refresh()
+            assertEquals(2L, db.rawQuery("SELECT COUNT(*) FROM unified_measurements WHERE origin='import'", null).use { it.moveToFirst(); it.getLong(0) })
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
 }
 
 /** Real-series loading for the dashboard: bucketed valid values, invalid/status flagged, origins kept apart. */
@@ -409,4 +446,6 @@ class ScienceSeriesLoaderTest {
     @Test fun emptyTableGivesAnEmptySeriesNotZeros() {
         assertEquals(SeriesState.EMPTY, SeriesAnalysis.assess(ScienceSeriesLoader.load(db, ScienceSeriesLoader.HEART_RATE_LIVE, t0, t0 + 86_400_000L)).state)
     }
+
+
 }
