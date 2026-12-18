@@ -66,7 +66,7 @@ internal object CirqaSqliteBusyRetry {
                     pause(delay)
                 } catch (interrupted: InterruptedException) {
                     Thread.currentThread().interrupt()
-                    throw failure
+                    throw interrupted
                 }
             }
         }
