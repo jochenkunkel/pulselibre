@@ -151,4 +151,43 @@ class HistoryCancellationTest {
         } finally { db.close() }
     }
 
+    @Test fun cancellingRunningFineRollupQueryReleasesWorker() {
+        val db = SQLiteDatabase.create(null)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val signal = CancellationSignal()
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            FineObservationRollups.ensureSchema(db, live = true)
+            db.execSQL("INSERT INTO live_fine_rollups VALUES('device','bpm','bpm',5,0,300000,1,70,70,70,1000,70,1)")
+            db.execSQL("ALTER TABLE live_fine_rollups RENAME TO test_fine_source")
+            db.setCustomScalarFunction("rollup_barrier") { value ->
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                value
+            }
+            db.execSQL("""CREATE VIEW live_fine_rollups AS SELECT device_id,metric,unit,tier_minutes,
+                bucket_start_ms,bucket_end_ms,value_count,rollup_barrier(value_sum) AS value_sum,
+                value_min,value_max,last_ms,last_value,aggregation_version FROM test_fine_source""")
+            val result = worker.submit<Boolean> {
+                try {
+                    FineObservationRollups.readDisplayRows(db, 0, 300000, true, signal)
+                    false
+                } catch (_: OperationCanceledException) { true }
+            }
+            assertTrue("rollup SQL did not reach barrier", entered.await(5, TimeUnit.SECONDS))
+            signal.cancel()
+            release.countDown()
+            assertTrue("running rollup did not cancel", result.get(5, TimeUnit.SECONDS))
+            assertTrue(worker.submit<Boolean> {
+                FineObservationRollups.readDisplayRows(db, 0, 300000, true, null).size == 1
+            }.get(5, TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            worker.shutdownNow()
+            worker.awaitTermination(5, TimeUnit.SECONDS)
+            db.close()
+        }
+    }
+
 }

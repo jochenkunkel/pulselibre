@@ -153,6 +153,12 @@ object FineObservationRollups {
                              live: Boolean = false, cancellation: android.os.CancellationSignal? = null): List<ObservationRollups.Rollup> {
         cancellation?.throwIfCanceled()
         ensureSchema(db, live)
+        return readDisplayRows(db, fromMs, toMs, live, cancellation)
+    }
+
+    /** Read from an already initialized schema. */
+    internal fun readDisplayRows(db: SQLiteDatabase, fromMs: Long, toMs: Long,
+                                 live: Boolean, cancellation: android.os.CancellationSignal?): List<ObservationRollups.Rollup> {
         val source = if (live) LIVE_TABLE else TABLE
         return db.rawQuery("""SELECT device_id,metric,unit,tier_minutes,bucket_start_ms,bucket_end_ms,
             value_count,value_sum,value_min,value_max,last_ms,last_value FROM $source
