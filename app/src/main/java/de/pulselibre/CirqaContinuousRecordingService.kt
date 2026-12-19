@@ -118,6 +118,8 @@ class CirqaContinuousRecordingService : Service() {
     private var lastReadingPersistedMs = 0L
     private var attemptStartedMs = 0L
     private var lastReadingMs = 0L
+    /** Prevent a chain of silent GATT retries from indefinitely extending the bounded live-first no-sample timeout. */
+    private var reconnectWindowStartedSinceReading = false
     private var currentToken = 0
     private var bluetoothReceiver: BroadcastReceiver? = null
 
@@ -279,10 +281,13 @@ class CirqaContinuousRecordingService : Service() {
         running = true
         activityWatchOnly = requestedActivityWatchOnly
         visibleRealtimeOnly = requestedVisibleRealtimeOnly
+        lastReadingMs = 0L
+        reconnectWindowStartedSinceReading = false
         getSharedPreferences(PREFS, MODE_PRIVATE).edit {
             putBoolean(KEY_RUNNING, true)
             putBoolean(KEY_RESUME_AFTER_SYNC, false)
             putBoolean(KEY_LIVE_RESTART_AFTER_HISTORY, false)
+            putLong(KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS, android.os.SystemClock.elapsedRealtime())
             putLong(KEY_HEARTBEAT_MS, System.currentTimeMillis())
         }
         heartbeat()
@@ -362,11 +367,8 @@ class CirqaContinuousRecordingService : Service() {
         val token = attemptGate.start()
         currentToken = token
         attemptStartedMs = System.currentTimeMillis()
-        // Persist the first decoded reading from every connection attempt so Live-first measures its 80 s
-        // window from the actual post-connect sample, not from an older attempt's five-second throttle.
+        // Reset the throttle for every connection attempt, so its first valid reading is persisted immediately.
         lastReadingPersistedMs = 0L
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putLong(KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS, android.os.SystemClock.elapsedRealtime()).apply()
         val attemptNumber = attempts
         write("attempt_start", mapOf("number" to attemptNumber), stopOnFailure = true)
         val factory = linkFactory
@@ -410,6 +412,7 @@ class CirqaContinuousRecordingService : Service() {
                     val nowMs = System.currentTimeMillis()
                     val nowElapsedMs = android.os.SystemClock.elapsedRealtime()
                     lastReadingMs = nowMs
+                    reconnectWindowStartedSinceReading = false
                     if (nowMs - lastReadingPersistedMs >= 5_000L) {
                         lastReadingPersistedMs = nowMs
                         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -452,6 +455,13 @@ class CirqaContinuousRecordingService : Service() {
 
     private fun scheduleReconnect(token: Int, reason: String) {
         if (ExplicitAppExit.isRequested(this) || !attemptGate.canRetry(token)) return
+        // Start one new live-first opportunity after a stream with real data is lost. Subsequent silent
+        // connection retries keep that timestamp, so they cannot postpone the bounded no-sample timeout forever.
+        if (lastReadingMs > 0L && !reconnectWindowStartedSinceReading) {
+            reconnectWindowStartedSinceReading = true
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putLong(KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS, android.os.SystemClock.elapsedRealtime()).apply()
+        }
         // Bounded backoff: 2, 4, 8, 16, 32, then 60 seconds, counted since the last reading (not since service start).
         val delayMs = RecorderBackoff.delayMs(attemptsSinceReading.coerceAtLeast(1))
         updateNotification(getString(R.string.svc_reconnect, delayMs / 1000))

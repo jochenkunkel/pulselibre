@@ -29,7 +29,7 @@ internal class LiveFirstHistoryStateStore(context: Context) {
         }
     }
 
-    /** A new GATT attempt resets the first-sample window; only a decoded sample marker advances it. */
+    /** A new live-collection/reconnect window resets the first-sample window; decoded readings advance it. */
     fun observe(
         state: State,
         liveAttemptStartedAtElapsedMs: Long,

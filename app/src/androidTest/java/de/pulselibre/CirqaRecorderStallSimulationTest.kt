@@ -99,6 +99,21 @@ class CirqaRecorderStallSimulationTest {
         assertTrue("first link closed", links.first().closed)
     }
 
+    @Test fun repeatedSilentGattRetriesDoNotResetTheBoundedLiveFirstTimeout() {
+        CirqaContinuousRecordingService.linkFactory = { FakeLink(null).also { links += it } }
+        start()
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        assertTrue("initial collection window persisted", await(5_000) {
+            prefs.getLong(CirqaContinuousRecordingService.KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS, 0L) > 0L
+        })
+        val initialWindow = prefs.getLong(CirqaContinuousRecordingService.KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS, 0L)
+        assertTrue("several silent connection attempts occurred", await(20_000) {
+            eventTypes().count { it.optString("type") == "attempt_start" } >= 3
+        })
+        assertEquals("silent GATT retries must not move the no-sample timeout origin", initialWindow,
+            prefs.getLong(CirqaContinuousRecordingService.KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS, 0L))
+    }
+
     @Test fun connectionWithReadingsIsNeverRecycled() {
         CirqaContinuousRecordingService.linkFactory = { FakeLink(500).also { links += it } }
         start()

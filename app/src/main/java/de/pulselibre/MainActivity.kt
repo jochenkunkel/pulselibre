@@ -583,7 +583,10 @@ class MainActivity : AppCompatActivity() {
                     val restartPending = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
                         .getBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
                     if (restartPending) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
-                    else maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
+                    else {
+                        applyConnectionMode(true)
+                        maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
+                    }
                 }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                     handler.removeCallbacks(liveFirstHistoryTick)
