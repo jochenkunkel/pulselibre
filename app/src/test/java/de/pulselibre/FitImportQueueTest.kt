@@ -122,4 +122,21 @@ class FitImportQueueTest {
         assertEquals(FitImportQueue.State.PENDING, queue.reconcile(emptySet()).single().state)
     }
 
+    @Test fun invalidJobCanBeReevaluatedAfterDecoderOrRestoreChange() = withQueue { _, _, queue ->
+        val saved = queue.saveAndEnqueue(fit())
+        assertEquals(FitImportQueue.State.INVALID, queue.process(saved.sha256) { null }.state)
+        assertEquals(FitImportQueue.State.PENDING, queue.reconcile(emptySet()).single().state)
+        assertEquals(FitImportQueue.State.COMPLETED, queue.process(saved.sha256) { 1 }.state)
+    }
+
+    @Test fun restoredDatabaseOverridesStaleQueueForEveryState() = withQueue { _, journal, queue ->
+        val saved = queue.saveAndEnqueue(fit())
+        for (state in FitImportQueue.State.values()) {
+            File(journal, "${saved.sha256}.job").writeText("${state.name} 1\n")
+            assertEquals(FitImportQueue.State.COMPLETED, queue.reconcile(setOf(saved.sha256)).single().state)
+            assertTrue(saved.file.isFile)
+            assertEquals(FitImportQueue.State.PENDING, queue.reconcile(emptySet()).single().state)
+        }
+    }
+
 }

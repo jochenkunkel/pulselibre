@@ -43,6 +43,8 @@ class CirqaVerifiedFitStore(private val root: File) {
                 require(target.isFile && !Files.isSymbolicLink(target.toPath())) { "Unsafe FIT target" }
                 require(target.length() == fileBytes.size.toLong() &&
                     target.readBytes().contentEquals(fileBytes)) { "FIT hash collision or corrupt stored file" }
+                // A previous publication may have failed while syncing the directory.
+                FileChannel.open(root.toPath(), StandardOpenOption.READ).use { it.force(true) }
                 return Saved(target, sha, Outcome.ALREADY_PRESENT)
             }
             existing()?.let { return@synchronized it }

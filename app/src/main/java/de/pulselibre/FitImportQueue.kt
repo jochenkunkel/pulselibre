@@ -94,7 +94,8 @@ class FitImportQueue(private val originals: File, private val journal: File) {
                     val old = previous ?: Job(sha, State.PENDING, 0)
                     val next = when {
                         sha in currentSources -> old.copy(state = State.COMPLETED)
-                        old.state == State.RUNNING || old.state == State.COMPLETED ->
+                        old.state == State.RUNNING || old.state == State.COMPLETED ||
+                            old.state == State.INVALID ->
                             old.copy(state = State.PENDING)
                         else -> old
                     }
