@@ -1,11 +1,11 @@
 package de.pulselibre
 
 import android.content.Context
-import android.content.Intent
 import android.os.Process
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import android.os.ParcelFileDescriptor
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.Executors
@@ -57,11 +57,13 @@ class FitImportProcessCrashMatrixTest {
         var childPid = -1
 
         try {
-            val intent = Intent(context, FitImportCrashTestActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(FitImportCrashTestActivity.EXTRA_ROOT, root.absolutePath)
-                .putExtra(FitImportCrashTestActivity.EXTRA_SHA, saved.sha256)
-            InstrumentationRegistry.getInstrumentation().startActivitySync(intent)
+            val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
+                "am start -n de.pulselibre/.FitImportCrashTestActivity " +
+                    "--es ${FitImportCrashTestActivity.EXTRA_ROOT} ${shellQuote(root.canonicalPath)} " +
+                    "--es ${FitImportCrashTestActivity.EXTRA_SHA} ${shellQuote(saved.sha256)}"
+            )
+            val startOutput = ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
+            assertTrue("Emulator shell could not start crash-test activity: $startOutput", "Starting:" in startOutput)
             awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
             childPid = File(signals, "started").readText().trim().toInt()
             awaitSignal(File(signals, "sqlite_committed"), File(signals, "failure"), 60)
@@ -127,6 +129,11 @@ class FitImportProcessCrashMatrixTest {
             SystemClock.sleep(25)
         }
         error("Crash-test child did not reach ${signal.name} within ${timeoutSeconds}s")
+    }
+
+    private fun shellQuote(value: String): String {
+        require(value.matches(Regex("[A-Za-z0-9_./-]+"))) { "Unsafe emulator test argument" }
+        return "'${value}'"
     }
 
     private fun contextForDatabase(base: Context, root: File): Context {

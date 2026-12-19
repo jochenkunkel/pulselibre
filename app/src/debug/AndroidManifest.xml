@@ -3,7 +3,7 @@
     <application>
         <activity
             android:name=".FitImportCrashTestActivity"
-            android:exported="false"
+            android:exported="true"
             android:process=":fitImportCrashTest"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>

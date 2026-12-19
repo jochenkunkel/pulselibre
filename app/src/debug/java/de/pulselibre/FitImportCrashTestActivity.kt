@@ -21,9 +21,17 @@ class FitImportCrashTestActivity : Activity() {
             finish()
             return
         }
-
         val signals = File(root, "process_crash_signals").apply { mkdirs() }
-        File(signals, "started").writeText(Process.myPid().toString())
+        try {
+            check(root.canonicalPath.startsWith(cacheDir.canonicalPath + File.separator)) {
+                "Crash-test files must remain under the app cache directory"
+            }
+            File(signals, "started").writeText(Process.myPid().toString())
+        } catch (failure: Throwable) {
+            File(signals, "failure").writeText(failure.javaClass.name)
+            finish()
+            return
+        }
         Thread({
             try {
                 val originals = File(root, "verified_fit")
