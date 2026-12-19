@@ -217,6 +217,14 @@
     <string name="main_rec_autostart_failed">Automatic start of recording not possible – please start manually.</string>
     <string name="main_bt_permission_needed">Bluetooth connection permission required for the historical sync.</string>
     <string name="main_auto_sync_running">Automatic historical sync running …</string>
+    <string name="main_live_first_waiting">Waiting for the first live measurement before history download.</string>
+    <string name="main_live_first_warmup">Live recording has priority; history check in %1$d seconds.</string>
+    <string name="main_live_first_timeout">No live measurement arrived within 60 seconds; history download may proceed.</string>
+    <string name="main_live_first_transport_busy">History is ready but another Bluetooth operation is still active. It will retry when the app returns to the foreground.</string>
+    <string name="main_live_first_storage_error">Could not save the automatic sync state; history was not started.</string>
+    <string name="main_live_first_bt_off">Bluetooth is off; live-first history scheduling will resume when it is enabled.</string>
+    <string name="main_live_first_permission_needed">Bluetooth permission is required before automatic history can start.</string>
+    <string name="main_live_first_band_unavailable">Automatic history is waiting for exactly one paired CIRQA band.</string>
 
     <!-- Messgrößen-Namen (Anzeige; Kennungen bleiben deutsch) -->
     <string name="metric_pulse">Heart rate</string>

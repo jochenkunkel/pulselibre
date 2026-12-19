@@ -217,6 +217,14 @@
     <string name="main_rec_autostart_failed">Automatischer Start der Aufzeichnung nicht möglich – bitte manuell starten.</string>
     <string name="main_bt_permission_needed">Bluetooth-Verbindungsberechtigung für den historischen Sync erforderlich.</string>
     <string name="main_auto_sync_running">Automatischer historischer Sync läuft …</string>
+    <string name="main_live_first_waiting">Warte vor dem historischen Download auf den ersten Live-Messwert.</string>
+    <string name="main_live_first_warmup">Live-Erfassung hat Vorrang; historischer Sync in %1$d Sekunden.</string>
+    <string name="main_live_first_timeout">Innerhalb von 60 Sekunden kam kein Live-Messwert; der historische Download kann starten.</string>
+    <string name="main_live_first_transport_busy">Der historische Sync wartet auf eine laufende Bluetooth-Operation. Er wird beim nächsten Wechsel in den Vordergrund erneut geprüft.</string>
+    <string name="main_live_first_storage_error">Automatischer Sync-Status konnte nicht gespeichert werden; der historische Download wurde nicht gestartet.</string>
+    <string name="main_live_first_bt_off">Bluetooth ist ausgeschaltet; Live-first wird nach dem Einschalten fortgesetzt.</string>
+    <string name="main_live_first_permission_needed">Für den automatischen historischen Sync ist eine Bluetooth-Berechtigung erforderlich.</string>
+    <string name="main_live_first_band_unavailable">Der automatische Sync wartet auf genau ein gekoppeltes CIRQA-Armband.</string>
 
     <!-- Messgrößen-Namen (Anzeige; Kennungen bleiben deutsch) -->
     <string name="metric_pulse">Herzfrequenz</string>

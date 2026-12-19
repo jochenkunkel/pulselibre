@@ -217,6 +217,14 @@
     <string name="main_rec_autostart_failed">No es posible iniciar la grabación automáticamente – iníciala manualmente.</string>
     <string name="main_bt_permission_needed">Se necesita el permiso de conexión Bluetooth para la sincronización del historial.</string>
     <string name="main_auto_sync_running">Sincronización automática del historial en curso …</string>
+    <string name="main_live_first_waiting">Esperando la primera medición en vivo antes de descargar el historial.</string>
+    <string name="main_live_first_warmup">La grabación en vivo tiene prioridad; se revisará el historial en %1$d segundos.</string>
+    <string name="main_live_first_timeout">No llegó ninguna medición en vivo en 60 segundos; puede comenzar la descarga del historial.</string>
+    <string name="main_live_first_transport_busy">El historial está listo, pero otra operación Bluetooth sigue activa. Se volverá a intentar al regresar la app al primer plano.</string>
+    <string name="main_live_first_storage_error">No se pudo guardar el estado de sincronización; no se inició la descarga del historial.</string>
+    <string name="main_live_first_bt_off">Bluetooth está desactivado; la prioridad en vivo se reanudará al activarlo.</string>
+    <string name="main_live_first_permission_needed">Se necesita el permiso de Bluetooth antes de iniciar el historial automático.</string>
+    <string name="main_live_first_band_unavailable">El historial automático espera exactamente una pulsera CIRQA emparejada.</string>
 
     <!-- Messgrößen-Namen (Anzeige; Kennungen bleiben deutsch) -->
     <string name="metric_pulse">Frecuencia cardíaca</string>
