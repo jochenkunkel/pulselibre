@@ -361,9 +361,61 @@ class CirqaFitBackfillTest {
             assertEquals(0, CirqaFitBackfill(originals, store, currentSources = setOf(saved.sha256),
                 importQueue = reopened).run().filesImported)
             assertEquals(1, store.commits.size)
-            assertEquals(FitImportQueue.State.COMPLETED, reopened.reconcile(setOf(saved.sha256)).single().state)
+            assertEquals(FitImportQueue.State.COMPLETE, reopened.reconcile(setOf(saved.sha256)).single().state)
             assertTrue(saved.file.isFile)
         } finally { root.deleteRecursively() }
+    }
+
+    @Test fun cancellationAfterDecodeLeavesJobPendingWithoutGenerationCommit() {
+        val root = Files.createTempDirectory("fit-backfill-cancel").toFile()
+        try {
+            val originals = File(root, "verified_fit")
+            val journal = File(root, "fit_import_queue")
+            val saved = FitImportQueue(originals, journal).saveAndEnqueue(fit())
+            val store = RecordingStore()
+            var cancellationChecks = 0
+            val result = CirqaFitBackfill(
+                originals,
+                store,
+                importQueue = FitImportQueue(originals, journal)
+            ).run {
+                ++cancellationChecks >= 3 // loop check, pre-read check, then post-decode/pre-commit check
+            }
+
+            assertTrue(result.truncated)
+            assertEquals(0, result.filesImported)
+            assertTrue(store.commits.isEmpty())
+            val recovered = FitImportQueue(originals, journal).reconcile(emptySet()).single()
+            assertEquals(FitImportQueue.State.PENDING, recovered.state)
+            assertEquals(0, recovered.attempts)
+            assertTrue(saved.file.isFile)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun fitDecodeRunsOnBoundedBackgroundStageAndQueueCompletesAfterCommit() {
+        val root = Files.createTempDirectory("fit-backfill-decode-stage").toFile()
+        try {
+            val bytes = fit()
+            val originals = File(root, "originals")
+            val journal = File(root, "queue")
+            val queue = FitImportQueue(originals, journal)
+            val saved = queue.saveAndEnqueue(bytes)
+            val observedThreads = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            val store = RecordingStore()
+
+            val result = CirqaFitBackfill(
+                originals, store, currentSources = emptySet(), importQueue = queue
+            ).run { observedThreads.add(Thread.currentThread().name); false }
+
+            assertEquals(1, result.filesImported)
+            assertEquals(1, store.commits.size)
+            assertEquals(FitImportQueue.State.COMPLETE,
+                queue.process(saved.sha256) { error("completed FIT job must not be replayed") }.state)
+            assertTrue("decoder must not execute on caller/BLE thread",
+                observedThreads.any { it == "fit-decode" })
+        } finally {
+            root.walkBottomUp().forEach { it.delete() }
+        }
     }
 
 }

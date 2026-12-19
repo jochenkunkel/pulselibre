@@ -6,6 +6,11 @@ import java.security.MessageDigest
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Offline, repeatable import of already-verified FIT originals.
@@ -100,8 +105,8 @@ class CirqaFitBackfill(
                 // Audit must never change import behaviour or discard input.
             }
         }
-        val queuedSources = importQueue?.reconcile(currentSources)
-            ?.filter { it.state == FitImportQueue.State.PENDING || it.state == FitImportQueue.State.FAILED }
+        val queuedSources = importQueue?.reconcile(currentSources, sourceIdentity = deviceKey)
+            ?.filter { it.state == FitImportQueue.State.PENDING }
             ?.mapTo(HashSet()) { it.sha256 }
         val candidates = fitDirectory.listFiles()
             ?.filter { it.name.matches(CONTENT_ADDRESSED_FIT_NAME) && it.name.substringBefore('.') !in currentSources &&
@@ -145,14 +150,15 @@ class CirqaFitBackfill(
             var decodedBeforeFailure: ImportOutcome? = null
             val outcome = try {
                 if (importQueue == null) {
-                    importVerifiedFileDetailed(file, readings, deviceKey, onDecoded = { decodedBeforeFailure = it }, storeFields = storeFields)
+                    importVerifiedFileDetailed(file, readings, deviceKey,
+                        onDecoded = { decodedBeforeFailure = it }, storeFields = storeFields, cancelled = cancelled)
                 } else {
                     var attempted = false
                     var result: ImportOutcome? = null
                     importQueue.process(file.name.removeSuffix(".fit")) {
                         attempted = true
                         result = importVerifiedFileDetailed(it, readings, deviceKey,
-                            onDecoded = { decodedBeforeFailure = it }, storeFields = storeFields)
+                            onDecoded = { decodedBeforeFailure = it }, storeFields = storeFields, cancelled = cancelled)
                         result?.eligibleObservations
                     }
                     if (!attempted) continue
@@ -163,6 +169,9 @@ class CirqaFitBackfill(
                 auditFailure("file-${index + 1}", "READ", file.name.substringBefore('.'), e)
                 fileResults += failedResult(index, FailureStage.READ)
                 continue
+            } catch (_: java.util.concurrent.CancellationException) {
+                truncated = true
+                break
             } catch (e: SQLiteException) {
                 failed++
                 auditFailure("file-${index + 1}", "DATABASE", file.name.substringBefore('.'), e)
@@ -266,6 +275,58 @@ class CirqaFitBackfill(
         const val MAX_TOTAL_BYTES = 64L * 1024L * 1024L
         const val MAX_FIT_FILE_BYTES = 8L * 1024L * 1024L
         private val CONTENT_ADDRESSED_FIT_NAME = Regex("^[0-9a-f]{64}\\.fit$")
+        // One bounded IO stage and one bounded CPU stage. The app already admits
+        // a single maintenance import; bounded queues prevent accidental callers
+        // from accumulating whole-file buffers or decode work without limit.
+        private fun stageExecutor(name: String) = ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(1), { task ->
+                Thread(task, "fit-$name").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }
+            // Rejection is explicit: never fall back to doing file IO or a FIT
+            // decode on the caller (which may be a lifecycle/transport thread).
+            }, ThreadPoolExecutor.AbortPolicy()
+        )
+        private val fitIoExecutor = stageExecutor("io")
+        private val fitDecodeExecutor = stageExecutor("decode")
+
+        private fun <T> awaitStage(
+            executor: ThreadPoolExecutor,
+            worker: Thread,
+            cancelled: () -> Boolean,
+            operation: () -> T
+        ): T {
+            val task = FutureTask(operation)
+            executor.execute(task)
+            try {
+                while (true) {
+                    if (cancelled() || worker.isInterrupted) {
+                        task.cancel(true)
+                        throw java.util.concurrent.CancellationException("FIT stage cancelled")
+                    }
+                    try {
+                        return task.get(50, TimeUnit.MILLISECONDS)
+                    } catch (_: java.util.concurrent.TimeoutException) {
+                        // Poll cancellation at a bounded interval without blocking
+                        // BLE/session lifecycle or the maintenance worker forever.
+                    }
+                }
+            } catch (failure: ExecutionException) {
+                val cause = failure.cause ?: failure
+                when (cause) {
+                    is IOException -> throw cause
+                    is RuntimeException -> throw cause
+                    is Error -> throw cause
+                    else -> throw IllegalStateException("FIT stage failed", cause)
+                }
+            } catch (interrupted: InterruptedException) {
+                task.cancel(true)
+                Thread.currentThread().interrupt()
+                throw java.util.concurrent.CancellationException("FIT stage interrupted").also {
+                    it.initCause(interrupted)
+                }
+            } finally {
+                if (worker.isInterrupted) task.cancel(true)
+            }
+        }
         private data class ImportOutcome(
             val decodedObservations: Int,
             val eligibleObservations: Int,
@@ -319,14 +380,23 @@ class CirqaFitBackfill(
             onBeforeSqliteCommit: () -> Unit = {},
             onAfterSqliteCommit: () -> Unit = {},
             onDecoded: (ImportOutcome) -> Unit = {},
-            storeFields: Boolean = true
+            storeFields: Boolean = true,
+            cancelled: () -> Boolean = { false }
         ): ImportOutcome? {
             require(deviceKey.isNotBlank())
+            val worker = Thread.currentThread()
+            if (cancelled()) throw java.util.concurrent.CancellationException("FIT import cancelled before read")
             if (!file.isFile || file.length() !in 1..MAX_FIT_FILE_BYTES ||
                 java.nio.file.Files.isSymbolicLink(file.toPath())) return null
-            val bytes = file.readBytes()
+            val bytes = awaitStage(fitIoExecutor, worker, cancelled) { file.readBytes() }
             if (file.name != expectedFileName(bytes)) return null
-            val result = FitHistoricalObservations.decode(bytes) ?: return null
+            val stageCancelled = { cancelled() || worker.isInterrupted }
+            val result = awaitStage(fitDecodeExecutor, worker, stageCancelled) {
+                FitHistoricalObservations.decode(bytes, stageCancelled)
+            } ?: return null
+            // Never begin a generation transaction after cancellation. A decode is bounded to one
+            // verified source; cancellation takes effect at this file boundary.
+            if (cancelled()) throw java.util.concurrent.CancellationException("FIT import cancelled after decode")
             return commitDecodedFile(
                 file,
                 bytes,

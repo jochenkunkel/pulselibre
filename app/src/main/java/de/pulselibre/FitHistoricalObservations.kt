@@ -392,7 +392,8 @@ object FitHistoricalObservations {
      * Decodes only Garmin FIT Profile fields with explicit mappings below.
      * Malformed file structure returns null. Invalid/sentinel fields are omitted.
      */
-    fun decode(file: ByteArray): Result? {
+    fun decode(file: ByteArray, cancelled: () -> Boolean = { false }): Result? {
+        if (cancelled()) throw java.util.concurrent.CancellationException("FIT decode cancelled")
         val header = FitFileHeader.inspectVerified(file) ?: return null
         val dataEnd = header.headerSize + header.dataSize.toInt()
         val fileSha = sha256(file)
@@ -458,6 +459,7 @@ object FitHistoricalObservations {
         fun u8(index: Int): Int = file[index].toInt() and 0xff
 
         while (cursor < dataEnd) {
+            if (cancelled()) throw java.util.concurrent.CancellationException("FIT decode cancelled")
             if (!requireBytes(1)) return null
             val recordHeaderOffset = cursor
             val headerByte = u8(cursor++)
