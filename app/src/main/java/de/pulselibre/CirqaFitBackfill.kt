@@ -26,7 +26,8 @@ class CirqaFitBackfill(
      * #875 (S25 10.12.2026): sources already decoded under the current generation. Without this, every run took the
      * same first [MAX_FILES] names, so on a device with 627 sources 371 were never re-decoded after a version bump.
      */
-    private val currentSources: Set<String> = emptySet()
+    private val currentSources: Set<String> = emptySet(),
+    private val importQueue: FitImportQueue? = null
 ) {
     data class Result(
         val filesSeen: Int,
@@ -99,8 +100,12 @@ class CirqaFitBackfill(
                 // Audit must never change import behaviour or discard input.
             }
         }
+        val queuedSources = importQueue?.reconcile(currentSources)
+            ?.filter { it.state == FitImportQueue.State.PENDING || it.state == FitImportQueue.State.FAILED }
+            ?.mapTo(HashSet()) { it.sha256 }
         val candidates = fitDirectory.listFiles()
-            ?.filter { it.name.matches(CONTENT_ADDRESSED_FIT_NAME) && it.name.substringBefore('.') !in currentSources }
+            ?.filter { it.name.matches(CONTENT_ADDRESSED_FIT_NAME) && it.name.substringBefore('.') !in currentSources &&
+                (queuedSources == null || it.name.substringBefore('.') in queuedSources) }
             ?.sortedBy { it.name }
             ?: error("Cannot list FIT source directory")
         var truncated = candidates.size > MAX_FILES
@@ -139,7 +144,20 @@ class CirqaFitBackfill(
             totalBytes += bytes
             var decodedBeforeFailure: ImportOutcome? = null
             val outcome = try {
-                importVerifiedFileDetailed(file, readings, deviceKey, onDecoded = { decodedBeforeFailure = it }, storeFields = storeFields)
+                if (importQueue == null) {
+                    importVerifiedFileDetailed(file, readings, deviceKey, onDecoded = { decodedBeforeFailure = it }, storeFields = storeFields)
+                } else {
+                    var attempted = false
+                    var result: ImportOutcome? = null
+                    importQueue.process(file.name.removeSuffix(".fit")) {
+                        attempted = true
+                        result = importVerifiedFileDetailed(it, readings, deviceKey,
+                            onDecoded = { decodedBeforeFailure = it }, storeFields = storeFields)
+                        result?.eligibleObservations
+                    }
+                    if (!attempted) continue
+                    result
+                }
             } catch (e: IOException) {
                 failed++
                 auditFailure("file-${index + 1}", "READ", file.name.substringBefore('.'), e)
