@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Process
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.Executors
@@ -60,7 +61,7 @@ class FitImportProcessCrashMatrixTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(FitImportCrashTestActivity.EXTRA_ROOT, root.absolutePath)
                 .putExtra(FitImportCrashTestActivity.EXTRA_SHA, saved.sha256)
-            context.startActivity(intent)
+            InstrumentationRegistry.getInstrumentation().startActivitySync(intent)
             awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
             childPid = File(signals, "started").readText().trim().toInt()
             awaitSignal(File(signals, "sqlite_committed"), File(signals, "failure"), 60)
