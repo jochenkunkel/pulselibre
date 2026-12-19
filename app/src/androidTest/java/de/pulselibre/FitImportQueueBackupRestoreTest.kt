@@ -11,6 +11,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -159,9 +163,57 @@ class FitImportQueueBackupRestoreTest {
                 ).use { assertTrue(it.moveToFirst()); it.getInt(0) }
                 assertEquals(4, activeRows)
             }
+
+            // A legacy v10 database backup has no queue journal. Its restored DB is authoritative;
+            // all local originals must become pending and replay safely.
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(emptyVersionTenBackup())).use {
+                DatabaseBackup.restore(context, it)
+            }
+            assertTrue("Legacy backup contains no active FIT generations", activeSources().isEmpty())
+            val afterLegacyRestore = queue.reconcile(activeSources())
+            assertEquals(4, afterLegacyRestore.size)
+            assertTrue(afterLegacyRestore.all { it.state == FitImportQueue.State.PENDING })
+            assertEquals(4, importPending().filesImported)
+            assertEquals(originalsBySha.keys, activeSources())
+            originalsBySha.forEach { (sha, bytes) ->
+                assertArrayEquals("Legacy restore replay preserves original $sha", bytes, File(originals, "$sha.fit").readBytes())
+            }
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    private fun emptyVersionTenBackup(): ByteArray {
+        val entries = listOf(
+            "cirqa_events.jsonl", "legacy_readings.jsonl", "sync_cursors.jsonl", "fit_sources.jsonl",
+            "fit_observation_provenance.jsonl", "canonical_observations.jsonl", "canonical_sync_cursors.jsonl",
+            "canonical_fit_sources.jsonl", "canonical_fit_observation_provenance.jsonl",
+            "canonical_fit_device_metadata.jsonl", "raw_device_metadata.jsonl", "canonical_fit_unmapped_fields.jsonl",
+            "canonical_fit_decoder_generations.jsonl", "canonical_fit_generation_observations.jsonl",
+            "canonical_fit_active_generations.jsonl", "canonical_fit_review_candidates.jsonl",
+            "legacy_fit_review_candidates.jsonl", "live_device_metadata.jsonl", "downloaded_file_archive.jsonl",
+            "canonical_fit_generation_fields.jsonl"
+        )
+        val emptySha = MessageDigest.getInstance("SHA-256").digest(byteArrayOf())
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val manifestEntries = JSONObject()
+        entries.forEach { name -> manifestEntries.put(name, JSONObject().put("records", 0).put("bytes", 0).put("sha256", emptySha)) }
+        val manifest = JSONObject()
+            .put("format", "de.pulselibre.local-database-backup")
+            .put("version", 10)
+            .put("app_id", "de.pulselibre")
+            .put("created_at", "2026-11-18T00:00:00Z")
+            .put("encryption", "none")
+            .put("entries", manifestEntries)
+        return ByteArrayOutputStream().also { bytes ->
+            ZipOutputStream(bytes).use { zip ->
+                (entries + "manifest.json").forEach { name ->
+                    zip.putNextEntry(ZipEntry(name))
+                    if (name == "manifest.json") zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+        }.toByteArray()
     }
 
     private fun queueJournal(root: File) = File(root, "fit_import_queue")
