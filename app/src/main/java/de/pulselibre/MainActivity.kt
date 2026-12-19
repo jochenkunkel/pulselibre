@@ -392,6 +392,8 @@ class MainActivity : AppCompatActivity() {
             handler.postDelayed({
                 if (!destroyed) schedulePendingFitImports(retriesRemaining - 1)
             }, 1_000L)
+        } else if (!scheduled) {
+            maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
         }
     }
     // A restore on the data screen replaces profile, settings and data this screen was built from.
