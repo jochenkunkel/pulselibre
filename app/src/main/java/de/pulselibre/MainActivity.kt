@@ -579,7 +579,12 @@ class MainActivity : AppCompatActivity() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
             when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
-                BluetoothAdapter.STATE_ON -> if (activityInForeground) maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
+                BluetoothAdapter.STATE_ON -> if (activityInForeground) {
+                    val restartPending = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+                        .getBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
+                    if (restartPending) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
+                    else maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
+                }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                     handler.removeCallbacks(liveFirstHistoryTick)
                     if (liveFirstState != null) historicalSyncStatusView?.setText(R.string.main_live_first_bt_off)
@@ -1934,7 +1939,12 @@ class MainActivity : AppCompatActivity() {
         val handover = LiveRecordingHandover(
             nowElapsedMs = android.os.SystemClock::elapsedRealtime,
             transportOwned = CirqaBleSessionGate::isBusy,
-            canRequestLive = { activityInForeground && !destroyed && !ExplicitAppExit.isRequested(this) },
+            canRequestLive = {
+                activityInForeground && !destroyed && !ExplicitAppExit.isRequested(this) &&
+                    permissions().all { ActivityCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED } &&
+                    ::adapter.isInitialized && adapter.isEnabled &&
+                    !RestoreQuiescenceGate.isExclusive() && !PendingRestoreRecovery.isRunning
+            },
             schedule = { delayMs, action -> handler.postDelayed(action, delayMs) },
             requestLive = {
                 liveRecordingHandover = null
@@ -2088,7 +2098,12 @@ class MainActivity : AppCompatActivity() {
                 it == PackageManager.PERMISSION_GRANTED
             }
             status.text = getString(if (granted) R.string.main_sync_perm_granted else R.string.main_sync_perm_denied)
-            if (granted && activityInForeground) maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
+            if (granted && activityInForeground) {
+                val restartPending = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+                    .getBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
+                if (restartPending) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
+                else maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
+            }
             else if (!granted) historicalSyncStatusView?.setText(R.string.main_live_first_permission_needed)
         }
         if (requestCode == 15) {
