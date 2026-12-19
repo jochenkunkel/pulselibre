@@ -121,6 +121,140 @@ class FitImportProcessCrashMatrixTest {
         }
     }
 
+    @Test fun processDeathAtOriginalQueueClaimAndCompletionBoundariesRecoversWithoutLosingOriginal() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val phases = listOf(
+            FitImportCrashTestActivity.PHASE_ORIGINAL_PUBLISHED,
+            FitImportCrashTestActivity.PHASE_QUEUE_ENQUEUED,
+            FitImportCrashTestActivity.PHASE_QUEUE_RUNNING,
+            FitImportCrashTestActivity.PHASE_QUEUE_COMPLETED
+        )
+        phases.forEach { phase ->
+            val root = Files.createTempDirectory(context.cacheDir.toPath(), "fit-crash-$phase-").toFile()
+            val originals = File(root, "verified_fit")
+            val journal = File(root, "fit_import_queue")
+            val queue = FitImportQueue(originals, journal)
+            val bytes = syntheticMonitoringFit()
+            val input = File(root, "source.fit").apply { writeBytes(bytes) }
+            val expectedSha = CirqaVerifiedFitStore(originals).saveVerified(bytes).sha256
+
+            try {
+                when (phase) {
+                    FitImportCrashTestActivity.PHASE_ORIGINAL_PUBLISHED -> {
+                        File(originals, "$expectedSha.fit").delete()
+                        assertProcessKilledAt(root, phase, null, input)
+                        val recovered = queue.reconcile(emptySet()).single()
+                        assertEquals(expectedSha, recovered.sha256)
+                        assertEquals(FitImportQueue.State.PENDING, recovered.state)
+                    }
+                    FitImportCrashTestActivity.PHASE_QUEUE_ENQUEUED -> {
+                        File(originals, "$expectedSha.fit").delete()
+                        assertProcessKilledAt(root, phase, null, input)
+                        val recovered = queue.reconcile(emptySet()).single()
+                        assertEquals(FitImportQueue.State.PENDING, recovered.state)
+                    }
+                    FitImportCrashTestActivity.PHASE_QUEUE_RUNNING -> {
+                        val saved = queue.saveAndEnqueue(bytes)
+                        assertProcessKilledAt(root, phase, saved.sha256, null)
+                        assertEquals("RUNNING 1\n", File(journal, "${saved.sha256}.job").readText())
+                        val recovered = queue.reconcile(emptySet()).single()
+                        assertEquals(FitImportQueue.State.PENDING, recovered.state)
+                        assertEquals(FitImportQueue.State.COMPLETED, queue.process(saved.sha256) { 0 }.state)
+                    }
+                    FitImportCrashTestActivity.PHASE_QUEUE_COMPLETED -> {
+                        val saved = queue.saveAndEnqueue(bytes)
+                        assertProcessKilledAt(root, phase, saved.sha256, null)
+                        assertEquals("COMPLETED 1\n", File(journal, "${saved.sha256}.job").readText())
+                        assertEquals(FitImportQueue.State.COMPLETED, queue.process(saved.sha256) {
+                            error("A completed queue record must not be processed twice")
+                        }.state)
+                    }
+                }
+                val published = File(originals, "$expectedSha.fit")
+                assertArrayEquals("Original bytes after $phase", bytes, published.readBytes())
+                assertEquals(expectedSha, queue.reconcile(emptySet()).single().sha256)
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+    }
+
+    @Test fun sigkillMatrixCoversFsyncRenameAndDirectorySyncBoundaries() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val checkpoints = listOf(
+            "original.temp_synced", "original.renamed", "original.directory_synced",
+            "journal.pending.temp_synced", "journal.pending.renamed", "journal.pending.directory_synced",
+            "journal.running.temp_synced", "journal.running.renamed", "journal.running.directory_synced",
+            "journal.completed.temp_synced", "journal.completed.renamed", "journal.completed.directory_synced"
+        )
+        checkpoints.forEach { checkpoint ->
+            val root = Files.createTempDirectory(context.cacheDir.toPath(), "fit-sync-crash-").toFile()
+            val originals = File(root, "verified_fit")
+            val journal = File(root, "fit_import_queue")
+            val queue = FitImportQueue(originals, journal)
+            val bytes = syntheticMonitoringFit()
+            val input = File(root, "source.fit").apply { writeBytes(bytes) }
+            val phase = when {
+                checkpoint.startsWith("original.") -> FitImportCrashTestActivity.PHASE_ORIGINAL_PUBLISHED
+                checkpoint.startsWith("journal.pending.") -> FitImportCrashTestActivity.PHASE_QUEUE_ENQUEUED
+                checkpoint.startsWith("journal.running.") -> FitImportCrashTestActivity.PHASE_QUEUE_RUNNING
+                else -> FitImportCrashTestActivity.PHASE_QUEUE_COMPLETED
+            }
+            val sha = if (checkpoint.startsWith("original.")) {
+                CirqaVerifiedFitStore(originals).saveVerified(bytes).also { File(originals, "${it.sha256}.fit").delete() }.sha256
+            } else if (checkpoint.startsWith("journal.pending.")) {
+                CirqaVerifiedFitStore(originals).saveVerified(bytes).sha256
+            } else {
+                queue.saveAndEnqueue(bytes).sha256
+            }
+            try {
+                assertProcessKilledAt(root, phase, sha, input, checkpoint)
+                val recovered = queue.reconcile(emptySet()).single()
+                assertEquals("Recovered source at $checkpoint", sha, recovered.sha256)
+                assertEquals("Uncommitted/inactive DB source must remain importable at $checkpoint",
+                    FitImportQueue.State.PENDING, recovered.state)
+                assertArrayEquals("Original bytes at $checkpoint", bytes, File(originals, "$sha.fit").readBytes())
+                val expectedAttempts = if (checkpoint.startsWith("journal.running.") ||
+                    checkpoint.startsWith("journal.completed.")) {
+                    if (checkpoint == "journal.running.temp_synced") 0 else 1
+                } else 0
+                assertEquals("Attempt count at $checkpoint", expectedAttempts, recovered.attempts)
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+    }
+
+    private fun assertProcessKilledAt(root: File, phase: String, sha: String?, source: File?, checkpoint: String? = null) {
+        val signals = File(root, "process_crash_signals").apply { deleteRecursively(); mkdirs() }
+        val command = buildString {
+            append("am start -n de.pulselibre/.FitImportCrashTestActivity ")
+            append("--es ${FitImportCrashTestActivity.EXTRA_ROOT} ${shellArgument(root.canonicalPath)} ")
+            append("--es ${FitImportCrashTestActivity.EXTRA_PHASE} ${shellArgument(phase)} ")
+            if (sha != null) append("--es ${FitImportCrashTestActivity.EXTRA_SHA} ${shellArgument(sha)} ")
+            if (source != null) append("--es ${FitImportCrashTestActivity.EXTRA_SOURCE} ${shellArgument(source.canonicalPath)} ")
+            if (checkpoint != null) append("--es ${FitImportCrashTestActivity.EXTRA_CHECKPOINT} ${shellArgument(checkpoint)}")
+        }
+        val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        val output = ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
+        assertTrue("Emulator shell could not start $phase child: $output", "Starting:" in output)
+        awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
+        val childPid = File(signals, "started").readText().trim().toInt()
+        try {
+            awaitSignal(File(signals, checkpoint ?: phase), File(signals, "failure"), 60)
+            assertTrue("Test must kill a distinct OS process", childPid > 0 && childPid != Process.myPid())
+            Process.killProcess(childPid)
+            val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(10)
+            while (SystemClock.elapsedRealtime() < deadline && ProcessHandleIsAlive(childPid)) SystemClock.sleep(25)
+            assertTrue("Child process must exit after SIGKILL", !ProcessHandleIsAlive(childPid))
+        } finally {
+            if (childPid > 0 && childPid != Process.myPid()) Process.killProcess(childPid)
+        }
+    }
+
+    private fun ProcessHandleIsAlive(pid: Int): Boolean =
+        File("/proc/$pid/stat").let { it.exists() && it.readText().split(' ').getOrNull(2) != "Z" }
+
     private fun awaitSignal(signal: File, failure: File, timeoutSeconds: Long) {
         val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
         while (SystemClock.elapsedRealtime() < deadline) {

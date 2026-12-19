@@ -14,7 +14,10 @@ import java.util.concurrent.ConcurrentHashMap
  * directory (e.g. File(context.filesDir, "verified_fit")). No BLE or device writes.
  * FIT decoding/import is performed separately by [CirqaFitBackfill].
  */
-class CirqaVerifiedFitStore(private val root: File) {
+class CirqaVerifiedFitStore internal constructor(
+    private val root: File,
+    private val onPersistencePoint: (String) -> Unit = {}
+) {
     enum class Outcome { CREATED, ALREADY_PRESENT }
     data class Saved(val file: File, val sha256: String, val outcome: Outcome)
 
@@ -54,10 +57,13 @@ class CirqaVerifiedFitStore(private val root: File) {
                     stream.write(fileBytes)
                     stream.fd.sync()
                 }
+                onPersistencePoint("original.temp_synced")
                 // Atomic rename is supported on Android app-private filesystems;
                 // the lock and content-addressed name avoid same-process replacement.
                 Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                onPersistencePoint("original.renamed")
                 FileChannel.open(root.toPath(), StandardOpenOption.READ).use { it.force(true) }
+                onPersistencePoint("original.directory_synced")
                 require(target.isFile && !Files.isSymbolicLink(target.toPath()) &&
                     target.length() == fileBytes.size.toLong() &&
                     target.readBytes().contentEquals(fileBytes)) {
@@ -66,6 +72,22 @@ class CirqaVerifiedFitStore(private val root: File) {
                 Saved(target, sha, Outcome.CREATED)
             } finally {
                 Files.deleteIfExists(temp.toPath())
+            }
+        }
+    }
+
+    /** Recover complete, already-synced publications left before their atomic rename. */
+    internal fun recoverOrphanedPublications() {
+        if (!root.exists()) return
+        require(root.isDirectory && !Files.isSymbolicLink(root.toPath())) { "Unsafe FIT directory" }
+        val files = checkNotNull(root.listFiles()) { "Cannot list FIT publication directory" }
+        files.filter { it.name.startsWith(".fit-") && it.name.endsWith(".tmp") }.forEach { orphan ->
+            require(orphan.isFile && !Files.isSymbolicLink(orphan.toPath())) { "Unsafe temporary FIT publication" }
+            val bytes = orphan.readBytes()
+            if (FitFileHeader.inspectVerified(bytes) != null) {
+                saveVerified(bytes)
+                Files.delete(orphan.toPath())
+                FileChannel.open(root.toPath(), StandardOpenOption.READ).use { it.force(true) }
             }
         }
     }

@@ -17,7 +17,11 @@ import java.util.concurrent.ConcurrentHashMap
  * decoder generation: an interruption between DB commit and journal update
  * can cause replay. No transaction spans the original archive and SQLite.
  */
-class FitImportQueue(private val originals: File, private val journal: File) {
+class FitImportQueue internal constructor(
+    private val originals: File,
+    private val journal: File,
+    private val onPersistencePoint: (String) -> Unit = {}
+) {
     enum class State { PENDING, RUNNING, FAILED, COMPLETED, INVALID }
     data class Job(val sha256: String, val state: State, val attempts: Int)
 
@@ -61,9 +65,12 @@ class FitImportQueue(private val originals: File, private val journal: File) {
                 stream.write("${job.state.name} ${job.attempts}\n".toByteArray(Charsets.UTF_8))
                 stream.fd.sync()
             }
+            onPersistencePoint("journal.${job.state.name.lowercase()}.temp_synced")
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING)
+            onPersistencePoint("journal.${job.state.name.lowercase()}.renamed")
             FileChannel.open(journal.toPath(), StandardOpenOption.READ).use { it.force(true) }
+            onPersistencePoint("journal.${job.state.name.lowercase()}.directory_synced")
         } finally {
             temp.delete()
         }
@@ -71,7 +78,7 @@ class FitImportQueue(private val originals: File, private val journal: File) {
 
     /** Archive first; reconciliation repairs the gap if enqueue fails. */
     fun saveAndEnqueue(bytes: ByteArray): CirqaVerifiedFitStore.Saved {
-        val saved = CirqaVerifiedFitStore(originals).saveVerified(bytes)
+        val saved = CirqaVerifiedFitStore(originals, onPersistencePoint).saveVerified(bytes)
         exclusive { if (read(saved.sha256) == null) write(Job(saved.sha256, State.PENDING, 0)) }
         return saved
     }
@@ -83,6 +90,7 @@ class FitImportQueue(private val originals: File, private val journal: File) {
      */
     fun reconcile(currentSources: Set<String>): List<Job> = exclusive("worker.lock") {
         exclusive reconcile@{
+            CirqaVerifiedFitStore(originals).recoverOrphanedPublications()
             if (!originals.exists()) return@reconcile emptyList<Job>()
             require(originals.isDirectory && !Files.isSymbolicLink(originals.toPath()))
             val files = checkNotNull(originals.listFiles()) { "Cannot list FIT originals" }

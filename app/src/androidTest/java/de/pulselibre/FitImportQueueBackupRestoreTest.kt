@@ -97,6 +97,12 @@ class FitImportQueueBackupRestoreTest {
             assertEquals(FitImportQueue.State.COMPLETED, queue.reconcile(activeSources())
                 .single { it.sha256 == completedAfterBackup }.state)
 
+            // The archive intentionally excludes the local queue journal and verified originals.
+            // Exercise missing records and a damaged record across the real restore path.
+            File(queueJournal(root), "$includedInBackup.job").delete()
+            File(queueJournal(root), "$completedAfterBackup.job").delete()
+            File(queueJournal(root), "$failedAfterBackup.job").writeText("damaged queue state\n")
+
             DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive)).use {
                 DatabaseBackup.restore(context, it)
             }
@@ -104,11 +110,22 @@ class FitImportQueueBackupRestoreTest {
             // Only A exists in the restored active DB. Journal states cannot override it or assert B is present.
             val restoredActiveSources = activeSources()
             assertEquals(setOf(includedInBackup), restoredActiveSources)
+            try {
+                queue.reconcile(restoredActiveSources)
+                throw AssertionError("A damaged journal must fail closed after restore")
+            } catch (_: IllegalArgumentException) {
+                // A journal parse error cannot be mistaken for successful reconciliation.
+            }
+            originalsBySha.forEach { (sha, bytes) ->
+                assertArrayEquals("Restore must preserve the FIT original $sha", bytes, File(originals, "$sha.fit").readBytes())
+            }
+            // Removing the damaged metadata permits deterministic reconstruction from originals + active DB.
+            File(queueJournal(root), "$failedAfterBackup.job").delete()
             val recovered = queue.reconcile(restoredActiveSources).associateBy { it.sha256 }
             assertEquals(FitImportQueue.State.COMPLETED, recovered.getValue(includedInBackup).state)
             assertEquals(FitImportQueue.State.PENDING, recovered.getValue(completedAfterBackup).state)
             assertEquals(FitImportQueue.State.PENDING, recovered.getValue(interruptedAfterBackup).state)
-            assertEquals(FitImportQueue.State.FAILED, recovered.getValue(failedAfterBackup).state)
+            assertEquals(FitImportQueue.State.PENDING, recovered.getValue(failedAfterBackup).state)
 
             val replay = importPending()
             assertEquals(3, replay.filesImported)
