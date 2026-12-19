@@ -101,7 +101,7 @@ class FitImportQueueBackupRestoreTest {
             } catch (_: IOException) {
                 // The queue must preserve the failed attempt for retry after restore.
             }
-            assertEquals(FitImportQueue.State.COMPLETED, queue.reconcile(activeSources())
+            assertEquals(FitImportQueue.State.COMPLETE, queue.reconcile(activeSources())
                 .single { it.sha256 == completedAfterBackup }.state)
 
             // The archive intentionally excludes the local queue journal and verified originals.
@@ -129,7 +129,7 @@ class FitImportQueueBackupRestoreTest {
             // Removing the damaged metadata permits deterministic reconstruction from originals + active DB.
             File(queueJournal(root), "$failedAfterBackup.job").delete()
             val recovered = queue.reconcile(restoredActiveSources).associateBy { it.sha256 }
-            assertEquals(FitImportQueue.State.COMPLETED, recovered.getValue(includedInBackup).state)
+            assertEquals(FitImportQueue.State.COMPLETE, recovered.getValue(includedInBackup).state)
             assertEquals(FitImportQueue.State.PENDING, recovered.getValue(completedAfterBackup).state)
             assertEquals(FitImportQueue.State.PENDING, recovered.getValue(interruptedAfterBackup).state)
             assertEquals(FitImportQueue.State.PENDING, recovered.getValue(failedAfterBackup).state)
@@ -139,7 +139,7 @@ class FitImportQueueBackupRestoreTest {
             assertTrue("Restore should retain the backed-up active source", includedInBackup in activeSources())
             assertEquals(originalsBySha.keys, activeSources())
             val jobs = queue.reconcile(activeSources()).associateBy { it.sha256 }
-            assertTrue(jobs.values.all { it.state == FitImportQueue.State.COMPLETED })
+            assertTrue(jobs.values.all { it.state == FitImportQueue.State.COMPLETE })
             originalsBySha.forEach { (sha, bytes) ->
                 assertArrayEquals(bytes, File(originals, "$sha.fit").readBytes())
             }
@@ -194,7 +194,7 @@ class FitImportQueueBackupRestoreTest {
         val queue = FitImportQueue(originals, File(context.filesDir, "fit_import_queue"))
         val first = queue.saveAndEnqueue(syntheticMonitoringFit(72))
         CirqaDatabase(context).use { db ->
-            assertEquals(FitImportQueue.State.COMPLETED, queue.process(first.sha256) { original ->
+            assertEquals(FitImportQueue.State.COMPLETE, queue.process(first.sha256) { original ->
                 CirqaFitBackfill.importVerifiedFile(original, db, "restore-inflight-test")
             }.state)
         }
@@ -230,9 +230,9 @@ class FitImportQueueBackupRestoreTest {
             // The import process remains alive across restore and now writes COMPLETED after
             // the restored DB has removed its generation. Reconciliation must distrust that bit.
             continueWorker.countDown()
-            assertEquals(FitImportQueue.State.COMPLETED, worker.get(30, TimeUnit.SECONDS).state)
+            assertEquals(FitImportQueue.State.COMPLETE, worker.get(30, TimeUnit.SECONDS).state)
             val recovered = queue.reconcile(activeSources(context)).associateBy { it.sha256 }
-            assertEquals(FitImportQueue.State.COMPLETED, recovered.getValue(first.sha256).state)
+            assertEquals(FitImportQueue.State.COMPLETE, recovered.getValue(first.sha256).state)
             assertEquals(FitImportQueue.State.PENDING, recovered.getValue(second.sha256).state)
             CirqaDatabase(context).use { db ->
                 val replay = CirqaFitBackfill(
@@ -247,7 +247,7 @@ class FitImportQueueBackupRestoreTest {
                 assertEquals(1, replay.filesImported)
             }
             assertEquals(setOf(first.sha256, second.sha256), activeSources(context))
-            assertEquals(FitImportQueue.State.COMPLETED,
+            assertEquals(FitImportQueue.State.COMPLETE,
                 queue.reconcile(activeSources(context)).single { it.sha256 == second.sha256 }.state)
             assertArrayEquals(syntheticMonitoringFit(73), File(originals, "${second.sha256}.fit").readBytes())
         } finally {
