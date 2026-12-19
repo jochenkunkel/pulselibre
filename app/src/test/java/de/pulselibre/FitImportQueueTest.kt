@@ -107,4 +107,19 @@ class FitImportQueueTest {
         assertEquals(FitImportQueue.State.INVALID, queue.process(saved.sha256) { null }.state)
         assertTrue(saved.file.isFile)
     }
+    @Test fun corruptJournalFailsClosedAndOriginalSurvives() = withQueue { _, journal, queue ->
+        val saved = queue.saveAndEnqueue(fit())
+        File(journal, "${saved.sha256}.job").writeText("corrupt")
+        assertThrows(IllegalArgumentException::class.java) { queue.reconcile(emptySet()) }
+        assertTrue(saved.file.isFile)
+    }
+
+    @Test fun missingJournalIsRebuiltFromOriginalAndActiveState() = withQueue { _, journal, queue ->
+        val saved = queue.saveAndEnqueue(fit())
+        assertTrue(File(journal, "${saved.sha256}.job").delete())
+        assertEquals(FitImportQueue.State.COMPLETED, queue.reconcile(setOf(saved.sha256)).single().state)
+        assertTrue(saved.file.isFile)
+        assertEquals(FitImportQueue.State.PENDING, queue.reconcile(emptySet()).single().state)
+    }
+
 }

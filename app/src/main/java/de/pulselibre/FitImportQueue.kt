@@ -3,6 +3,8 @@ package de.pulselibre
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
@@ -61,6 +63,7 @@ class FitImportQueue(private val originals: File, private val journal: File) {
             }
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING)
+            FileChannel.open(journal.toPath(), StandardOpenOption.READ).use { it.force(true) }
         } finally {
             temp.delete()
         }

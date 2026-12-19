@@ -2,6 +2,8 @@ package de.pulselibre
 
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -53,6 +55,7 @@ class CirqaVerifiedFitStore(private val root: File) {
                 // Atomic rename is supported on Android app-private filesystems;
                 // the lock and content-addressed name avoid same-process replacement.
                 Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                FileChannel.open(root.toPath(), StandardOpenOption.READ).use { it.force(true) }
                 require(target.isFile && !Files.isSymbolicLink(target.toPath()) &&
                     target.length() == fileBytes.size.toLong() &&
                     target.readBytes().contentEquals(fileBytes)) {
