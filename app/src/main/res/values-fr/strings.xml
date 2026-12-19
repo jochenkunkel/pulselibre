@@ -217,6 +217,14 @@
     <string name="main_rec_autostart_failed">Impossible de démarrer automatiquement l’enregistrement – veuillez le démarrer manuellement.</string>
     <string name="main_bt_permission_needed">Autorisation de connexion Bluetooth requise pour la synchronisation de l’historique.</string>
     <string name="main_auto_sync_running">Synchronisation automatique de l’historique en cours …</string>
+    <string name="main_live_first_waiting">En attente de la première mesure en direct avant le téléchargement de l’historique.</string>
+    <string name="main_live_first_warmup">La collecte en direct est prioritaire ; vérification de l’historique dans %1$d secondes.</string>
+    <string name="main_live_first_timeout">Aucune mesure en direct après 60 secondes ; le téléchargement de l’historique peut commencer.</string>
+    <string name="main_live_first_transport_busy">L’historique est prêt, mais une autre opération Bluetooth est encore active. Nouvelle vérification au retour de l’application au premier plan.</string>
+    <string name="main_live_first_storage_error">Impossible d’enregistrer l’état de synchronisation ; le téléchargement de l’historique n’a pas démarré.</string>
+    <string name="main_live_first_bt_off">Bluetooth est désactivé ; la priorité au direct reprendra à son activation.</string>
+    <string name="main_live_first_permission_needed">L’autorisation Bluetooth est requise avant le démarrage automatique de l’historique.</string>
+    <string name="main_live_first_band_unavailable">L’historique automatique attend exactement un bracelet CIRQA associé.</string>
 
     <!-- Messgrößen-Namen (Anzeige; Kennungen bleiben deutsch) -->
     <string name="metric_pulse">Fréquence cardiaque</string>

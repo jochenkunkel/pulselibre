@@ -1,0 +1,71 @@
+package de.pulselibre
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** Private, non-backup state for the foreground-only live-first history window. */
+internal class LiveFirstHistoryStateStore(context: Context) {
+    data class State(
+        val scheduler: LiveFirstHistoryScheduler,
+        val liveAttemptStartedAtElapsedMs: Long,
+        val durable: Boolean,
+    )
+
+    private val preferences: SharedPreferences = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+
+    fun restoreOrBegin(nowElapsedMs: Long): State {
+        val cycleElapsedMs = preferences.getLong(KEY_CYCLE_ELAPSED_MS, 0L)
+        val firstSampleMs = preferences.getLong(KEY_FIRST_SAMPLE_ELAPSED_MS, 0L).takeIf { it > 0L }
+        val attemptElapsedMs = preferences.getLong(KEY_ATTEMPT_ELAPSED_MS, 0L)
+        val restored = if (cycleElapsedMs > 0L) {
+            LiveFirstHistoryScheduler.restore(
+                LiveFirstHistoryScheduler.Saved(cycleElapsedMs, firstSampleMs), nowElapsedMs)
+        } else null
+        return if (restored != null) {
+            State(restored, attemptElapsedMs, durable = true)
+        } else {
+            val fresh = State(LiveFirstHistoryScheduler.begin(nowElapsedMs), 0L, durable = false)
+            fresh.copy(durable = save(fresh))
+        }
+    }
+
+    /** A new GATT attempt resets the first-sample window; only a decoded sample marker advances it. */
+    fun observe(
+        state: State,
+        liveAttemptStartedAtElapsedMs: Long,
+        lastReadingAtElapsedMs: Long,
+        nowElapsedMs: Long,
+    ): State {
+        var current = state
+        var changed = false
+        if (liveAttemptStartedAtElapsedMs in (current.scheduler.cycleStartedAtElapsedMs + 1L)..nowElapsedMs &&
+            liveAttemptStartedAtElapsedMs != current.liveAttemptStartedAtElapsedMs) {
+            val attemptElapsedMs = liveAttemptStartedAtElapsedMs
+            current = State(
+                LiveFirstHistoryScheduler.begin(attemptElapsedMs),
+                attemptElapsedMs,
+                durable = false,
+            )
+            changed = true
+        }
+        if (lastReadingAtElapsedMs in (current.scheduler.cycleStartedAtElapsedMs + 1L)..nowElapsedMs) {
+            if (current.scheduler.noteValidLiveSample(lastReadingAtElapsedMs)) changed = true
+        }
+        return if (changed || !current.durable) current.copy(durable = save(current)) else current
+    }
+
+    fun clear(): Boolean = preferences.edit().clear().commit()
+
+    private fun save(state: State): Boolean = preferences.edit()
+        .putLong(KEY_CYCLE_ELAPSED_MS, state.scheduler.cycleStartedAtElapsedMs)
+        .putLong(KEY_ATTEMPT_ELAPSED_MS, state.liveAttemptStartedAtElapsedMs)
+        .putLong(KEY_FIRST_SAMPLE_ELAPSED_MS, state.scheduler.save().firstLiveSampleAtElapsedMs ?: 0L)
+        .commit()
+
+    companion object {
+        const val STORE = "live_first_history_scheduler"
+        private const val KEY_CYCLE_ELAPSED_MS = "cycle_elapsed_ms"
+        private const val KEY_ATTEMPT_ELAPSED_MS = "attempt_elapsed_ms"
+        private const val KEY_FIRST_SAMPLE_ELAPSED_MS = "first_sample_elapsed_ms"
+    }
+}

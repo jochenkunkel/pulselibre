@@ -45,6 +45,8 @@ class CirqaContinuousRecordingService : Service() {
         const val KEY_STOP_REQUESTED = "stop_requested"
         /** Set while a history download has paused the recording; cleared as soon as the recording runs again. */
         const val KEY_RESUME_AFTER_SYNC = "resume_after_sync"
+        /** Durable handover marker: a history transport paused collection and live must restart after it releases BLE. */
+        const val KEY_LIVE_RESTART_AFTER_HISTORY = "live_restart_after_history"
         /** #1049: set only by a stop the user chose (device tab, notification); cleared by the next full START. */
         const val KEY_USER_STOPPED = "user_stopped"
         /** #1049: marks an [ACTION_STOP] intent as the user's own choice (not an automatic mode change). */
@@ -62,6 +64,9 @@ class CirqaContinuousRecordingService : Service() {
         /** #1049: the user wants the full recording; set by every full START, cleared only by a user stop. Survives reboots. */
         const val KEY_FULL_WANTED = "full_recording_wanted"
         const val KEY_LAST_READING_MS = "last_reading_ms"
+        /** Monotonic markers used by the foreground live-first scheduler across Activity recreation. */
+        const val KEY_LAST_READING_ELAPSED_MS = "last_reading_elapsed_ms"
+        const val KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS = "live_attempt_started_elapsed_ms"
         const val KEY_HEARTBEAT_MS = "heartbeat_ms"
         private const val CHANNEL = "cirqa_collection"
         private const val ID = 1401
@@ -135,6 +140,7 @@ class CirqaContinuousRecordingService : Service() {
             requestedVisibleRealtimeOnly = false
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().apply {
                 putBoolean(KEY_RESUME_AFTER_SYNC, false)
+                putBoolean(KEY_LIVE_RESTART_AFTER_HISTORY, false)
                 putBoolean(KEY_ACTIVITY_WATCH, false)
                 putBoolean(KEY_VISIBLE_REALTIME, false)
                 putBoolean(KEY_STOP_REQUESTED, true)
@@ -276,6 +282,7 @@ class CirqaContinuousRecordingService : Service() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit {
             putBoolean(KEY_RUNNING, true)
             putBoolean(KEY_RESUME_AFTER_SYNC, false)
+            putBoolean(KEY_LIVE_RESTART_AFTER_HISTORY, false)
             putLong(KEY_HEARTBEAT_MS, System.currentTimeMillis())
         }
         heartbeat()
@@ -355,6 +362,11 @@ class CirqaContinuousRecordingService : Service() {
         val token = attemptGate.start()
         currentToken = token
         attemptStartedMs = System.currentTimeMillis()
+        // Persist the first decoded reading from every connection attempt so Live-first measures its 80 s
+        // window from the actual post-connect sample, not from an older attempt's five-second throttle.
+        lastReadingPersistedMs = 0L
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putLong(KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS, android.os.SystemClock.elapsedRealtime()).apply()
         val attemptNumber = attempts
         write("attempt_start", mapOf("number" to attemptNumber), stopOnFailure = true)
         val factory = linkFactory
@@ -396,11 +408,13 @@ class CirqaContinuousRecordingService : Service() {
                     readings++
                     attemptsSinceReading = 0
                     val nowMs = System.currentTimeMillis()
+                    val nowElapsedMs = android.os.SystemClock.elapsedRealtime()
                     lastReadingMs = nowMs
                     if (nowMs - lastReadingPersistedMs >= 5_000L) {
                         lastReadingPersistedMs = nowMs
                         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putLong(KEY_LAST_READING_MS, nowMs).apply()
+                            .putLong(KEY_LAST_READING_MS, nowMs)
+                            .putLong(KEY_LAST_READING_ELAPSED_MS, nowElapsedMs).apply()
                     }
                     writeReading(service, reading)
                     // S25 11.12.2026: one post per reading = 100,874 notification posts in a day (top battery user).

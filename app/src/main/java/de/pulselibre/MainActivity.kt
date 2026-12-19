@@ -172,6 +172,11 @@ class MainActivity : AppCompatActivity() {
     private var headerDownloadStatus: HistoryDownloadHeaderView? = null
     private var automaticHistoricalSyncActive = false
     private var manualHistoricalSyncActive = false
+    private var liveFirstState: LiveFirstHistoryStateStore.State? = null
+    private val liveFirstStateStore by lazy(LazyThreadSafetyMode.NONE) { LiveFirstHistoryStateStore(applicationContext) }
+    private var liveFirstBlockedSinceElapsedMs = 0L
+    private var liveRecordingHandover: LiveRecordingHandover? = null
+    private val liveFirstHistoryTick = Runnable { maybeStartAutomaticHistoricalSync() }
 
     private fun readDashboard(includeTotals: Boolean = false, show: (CirqaDashboardReader.Summary) -> Unit) {
         mainDashboardPollingController.readDashboard(includeTotals, show)
@@ -491,22 +496,28 @@ class MainActivity : AppCompatActivity() {
             syncLog("retry resumed: app in foreground")
             retry()
         }
-        if (deferredRecordingRestart) {
+        val restartAfterHistoryPending = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+            .getBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
+        if (deferredRecordingRestart || restartAfterHistoryPending) {
             deferredRecordingRestart = false
             RecordingPausedNotice.cancel(this)
             syncLog("restart recording resumed: app in foreground")
-            restartRecordingAfterSync()
-        }
-        if (HistoricalSyncPolicy.AUTOMATIC_SYNC_ENABLED) {
-            maybeStartAutomaticHistoricalSync()
+            resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
+            // This persistent handover owns the BLE restart. Do not let the generic mode controller race it.
+            handler.removeCallbacks(liveFirstHistoryTick)
+            return
         }
         // #1049: a full START was just sent; the mode controller would read the stale flags and override it.
-        if (resumeRecordingIfInterrupted()) return
-        applyConnectionMode(true)
+        val recordingResumeRequested = resumeRecordingIfInterrupted()
+        if (!recordingResumeRequested) applyConnectionMode(true)
+        // Live is requested first on every foreground entry/reconnect. Automatic history is
+        // scheduled only after that request, and waits for a real sample or a bounded timeout.
+        if (HistoricalSyncPolicy.AUTOMATIC_SYNC_ENABLED) maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
     }
 
     override fun onPause() {
         if (restoreNoticeOnly) { super.onPause(); return } // the normal screen was never built
+        handler.removeCallbacks(liveFirstHistoryTick)
         stopDashboardPolling()
         activityInForeground = false
         applyConnectionMode(false)
@@ -559,8 +570,21 @@ class MainActivity : AppCompatActivity() {
             }
             if (cirqaPairingPhase == CirqaPairingFlow.Phase.CANCELLED) pairingTargetAddress = null
             refreshCirqaCard()
+            if (activityInForeground) maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
             // Let the Android stack settle the fresh bond before the first GATT connection.
             if (CirqaPairingFlow.shouldVerify(cirqaPairingPhase)) status.postDelayed({ verifyGarminProtocol() }, 1500L)
+        }
+    }
+    private val bluetoothStateReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_ON -> if (activityInForeground) maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    handler.removeCallbacks(liveFirstHistoryTick)
+                    if (liveFirstState != null) historicalSyncStatusView?.setText(R.string.main_live_first_bt_off)
+                }
+            }
         }
     }
     private var pairingVerification: de.pulselibre.wearable.cirqa.android.ble.CirqaSettingsGattSession? = null
@@ -617,6 +641,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         androidx.core.content.ContextCompat.registerReceiver(
             this, bondStateReceiver, android.content.IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, bluetoothStateReceiver, android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         ExplicitAppExit.resumeFromLauncher(this, intent, savedInstanceState)
@@ -999,6 +1027,7 @@ class MainActivity : AppCompatActivity() {
                         return@setPositiveButton
                     }
                     if (manualHistoricalSyncActive) return@setPositiveButton
+                    clearLiveFirstScheduler()
                     manualHistoricalSyncActive = true
                     historicalSyncStatus.text = getString(R.string.main_hist_running)
                     syncProgress.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
@@ -1080,6 +1109,7 @@ class MainActivity : AppCompatActivity() {
                             } catch (_: Exception) { /* fall back to the download path below */ }
                         }
                         if (!HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)) return@setPositiveButton
+                        clearLiveFirstScheduler()
                         manualHistoricalSyncActive = true
                         endingBandActivity = true
                         refreshBandActivity?.invoke()
@@ -1418,51 +1448,129 @@ class MainActivity : AppCompatActivity() {
         return ensureBluetoothEnabled()
     }
 
-    /** Only called by Activity resume/start. Never prompts for permissions or schedules background work. */
-    private fun maybeStartAutomaticHistoricalSync() {
-        if (ExplicitAppExit.isRequested(this)) return
+    /** Only called while foregrounded. Requests live first, then starts history after a sample window or timeout. */
+    private fun maybeStartAutomaticHistoricalSync(verifyBondedTarget: Boolean = false) {
+        if (!activityInForeground || destroyed || ExplicitAppExit.isRequested(this)) return
         val statusView = historicalSyncStatusView ?: return
-        if (!HistorySyncExclusion.canStartAutomatic(manualHistoricalSyncActive) || automaticHistoricalSyncActive || destroyed ||
-            ActivityCompat.checkSelfPermission(
-                this,
-                if (Build.VERSION.SDK_INT >= 31) Manifest.permission.BLUETOOTH_CONNECT
-                else Manifest.permission.ACCESS_FINE_LOCATION
-            ) != PackageManager.PERMISSION_GRANTED ||
-            !::adapter.isInitialized || !adapter.isEnabled ||
-            // a running recording is paused for the download (see pauseRecordingForSync); any other session blocks
-            (CirqaBleSessionGate.isBusy() && !AutoStartRecording.isServiceAlive(this))
-        ) return
+        if (!liveFirstEligibleTarget(verifyBondedTarget || liveFirstState == null)) {
+            if (liveFirstState != null && !manualHistoricalSyncActive && !automaticHistoricalSyncActive) {
+                when {
+                    ActivityCompat.checkSelfPermission(this,
+                        if (Build.VERSION.SDK_INT >= 31) Manifest.permission.BLUETOOTH_CONNECT
+                        else Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ->
+                        statusView.setText(R.string.main_live_first_permission_needed)
+                    ::adapter.isInitialized && !adapter.isEnabled ->
+                        statusView.setText(R.string.main_live_first_bt_off)
+                    else -> statusView.setText(R.string.main_live_first_band_unavailable)
+                }
+            }
+            handler.removeCallbacks(liveFirstHistoryTick)
+            return
+        }
         val prefs = getSharedPreferences("historical_sync_energy_policy", MODE_PRIVATE)
-        val now = System.currentTimeMillis()
+        val nowWallMs = System.currentTimeMillis()
+        val nowElapsedMs = android.os.SystemClock.elapsedRealtime()
         val lastAttempt = prefs.getLong("last_attempt", 0L)
         val lastSuccess = prefs.getLong("last_success", 0L)
-        val afterActivity = prefs.getBoolean("after_activity_pending", false)
-        if (afterActivity && now - lastAttempt >= HistoricalSyncPolicy.MIN_ATTEMPT_INTERVAL_MS) {
-            prefs.edit().putBoolean("after_activity_pending", false).apply() // the freshness rule does not hold back this one
-        } else if (!HistoricalSyncPolicy.isDue(now, lastAttempt, lastSuccess)) return
-        val targetCount = try {
-            adapter.bondedDevices.orEmpty().count { it.name?.contains("CIRQA", ignoreCase = true) == true }
-        } catch (_: SecurityException) { return }
-        if (targetCount != 1) return
-
-        if (!prefs.edit().putLong("last_attempt", now).commit()) return
-        automaticHistoricalSyncActive = true
-        statusView.text = getString(R.string.main_auto_sync_running)
-        syncProgressView?.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
-        runHistoricalDownload(progress = { progress ->
-            if (!destroyed) syncProgressView?.show(progress)
-        }) { message ->
-            runOnUiThread {
-                automaticHistoricalSyncActive = false
-                // Persist success only for a completely drained run; partial/error runs remain retryable
-                // after the five-minute attempt cooldown. Recorded even after the screen closed (abort in onDestroy).
-                recordHistoricalSyncResult(prefs, message)
-                if (destroyed) return@runOnUiThread
-                statusView.text = SyncReportSummary.display(Strings.of(this), SyncReportStore.forStorage(message))
-                syncProgressView?.show(HistorySyncProgress.fromReport(message))
-                historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
+        val afterActivity = prefs.getBoolean("after_activity_pending", false) &&
+            nowWallMs - lastAttempt >= HistoricalSyncPolicy.MIN_ATTEMPT_INTERVAL_MS
+        if (!afterActivity && !HistoricalSyncPolicy.isDue(nowWallMs, lastAttempt, lastSuccess)) {
+            handler.removeCallbacks(liveFirstHistoryTick)
+            return
+        }
+        if (liveFirstState == null) liveFirstState = liveFirstStateStore.restoreOrBegin(nowElapsedMs)
+        val recorderPrefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        liveFirstState = liveFirstStateStore.observe(
+            liveFirstState!!,
+            recorderPrefs.getLong(CirqaContinuousRecordingService.KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS, 0L),
+            recorderPrefs.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_ELAPSED_MS, 0L),
+            nowElapsedMs,
+        )
+        if (liveFirstState?.durable != true) {
+            statusView.setText(R.string.main_live_first_storage_error)
+            handler.removeCallbacks(liveFirstHistoryTick)
+            return
+        }
+        val scheduler = liveFirstState!!.scheduler
+        val evaluation = scheduler.evaluate(nowElapsedMs)
+        when (evaluation.stage) {
+            LiveFirstHistoryScheduler.Stage.WAITING_FOR_LIVE -> statusView.setText(R.string.main_live_first_waiting)
+            LiveFirstHistoryScheduler.Stage.LIVE_WARMUP -> statusView.text = getString(
+                R.string.main_live_first_warmup, ((evaluation.nextCheckInMs ?: 0L) / 1_000L).toInt())
+            LiveFirstHistoryScheduler.Stage.READY_AFTER_TIMEOUT -> statusView.setText(R.string.main_live_first_timeout)
+            LiveFirstHistoryScheduler.Stage.READY_AFTER_LIVE -> Unit
+            LiveFirstHistoryScheduler.Stage.DISPATCHED -> return
+        }
+        if (evaluation.stage == LiveFirstHistoryScheduler.Stage.READY_AFTER_LIVE ||
+            evaluation.stage == LiveFirstHistoryScheduler.Stage.READY_AFTER_TIMEOUT) {
+            // A live recorder owns the BLE session and runHistoricalDownload pauses it safely.
+            // Another short BLE operation must finish before history can claim the transport.
+            if (CirqaBleSessionGate.isBusy() && !AutoStartRecording.isServiceAlive(this)) {
+                if (liveFirstBlockedSinceElapsedMs == 0L) liveFirstBlockedSinceElapsedMs = nowElapsedMs
+                if (nowElapsedMs - liveFirstBlockedSinceElapsedMs >= RECORDING_PAUSE_TIMEOUT_MS) {
+                    statusView.setText(R.string.main_live_first_transport_busy)
+                    handler.removeCallbacks(liveFirstHistoryTick)
+                    return // retry on the next foreground entry; never overlap BLE owners
+                }
+                handler.removeCallbacks(liveFirstHistoryTick)
+                handler.postDelayed(liveFirstHistoryTick, 500L)
+                return
+            }
+            if (scheduler.claimDispatch(nowElapsedMs)) {
+                // Clear the live window first, then commit the cooldown immediately before dispatch.
+                // If either durable write fails, history is not started.
+                if (!clearLiveFirstScheduler()) {
+                    statusView.setText(R.string.main_live_first_storage_error)
+                    handler.removeCallbacks(liveFirstHistoryTick)
+                    return
+                }
+                if (!prefs.edit().putLong("last_attempt", nowWallMs)
+                        .putBoolean("after_activity_pending", false).commit()) {
+                    statusView.setText(R.string.main_live_first_storage_error)
+                    handler.removeCallbacks(liveFirstHistoryTick)
+                    return
+                }
+                automaticHistoricalSyncActive = true
+                statusView.setText(R.string.main_auto_sync_running)
+                syncProgressView?.show(HistorySyncProgress(HistorySyncStage.CONNECTING))
+                runHistoricalDownload(progress = { progress ->
+                    if (!destroyed) syncProgressView?.show(progress)
+                }) { message ->
+                    runOnUiThread {
+                        automaticHistoricalSyncActive = false
+                        // Only the transport is awaited here; queued FIT decode/import remains independent.
+                        recordHistoricalSyncResult(prefs, message)
+                        if (destroyed) return@runOnUiThread
+                        statusView.text = SyncReportSummary.display(Strings.of(this), SyncReportStore.forStorage(message))
+                        syncProgressView?.show(HistorySyncProgress.fromReport(message))
+                        historyRefresh?.invoke(); refreshDailyFreshness?.invoke()
+                    }
+                }
+                return
             }
         }
+        handler.removeCallbacks(liveFirstHistoryTick)
+        handler.postDelayed(liveFirstHistoryTick, 1_000L)
+    }
+
+    private fun liveFirstEligibleTarget(verifyBondedTarget: Boolean): Boolean {
+        if (!HistorySyncExclusion.canStartAutomatic(manualHistoricalSyncActive) || automaticHistoricalSyncActive ||
+            !HistoricalSyncPolicy.AUTOMATIC_SYNC_ENABLED ||
+            ActivityCompat.checkSelfPermission(this,
+                if (Build.VERSION.SDK_INT >= 31) Manifest.permission.BLUETOOTH_CONNECT
+                else Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
+            !::adapter.isInitialized || !adapter.isEnabled) return false
+        if (!verifyBondedTarget) return true
+        return try {
+            adapter.bondedDevices.orEmpty().count { it.name?.contains("CIRQA", ignoreCase = true) == true } == 1
+        } catch (_: SecurityException) { false }
+    }
+
+    private fun clearLiveFirstScheduler(): Boolean {
+        handler.removeCallbacks(liveFirstHistoryTick)
+        liveFirstState = null
+        liveFirstBlockedSinceElapsedMs = 0L
+        return liveFirstStateStore.clear()
     }
 
     /**
@@ -1559,7 +1667,7 @@ class MainActivity : AppCompatActivity() {
             // A quick retry (8 s) keeps the recording paused; before a long wait or at the end it runs again.
             val keepPaused = delay != null && delay <= HistorySyncRetryPolicy.DELAY_MS
             syncLog("retry delayMs=$delay keepPaused=$keepPaused")
-            if (paused && !keepPaused) runOnUiThread { restartRecordingAfterSync() }
+            if (!keepPaused) runOnUiThread { resumeRecordingAfterHistoryTransport(recordingWasPaused = paused) }
             if (delay != null) {
                 // the waiting report is shown meanwhile, so a busy band does not look like a hang
                 if (delay > HistorySyncRetryPolicy.DELAY_MS) {
@@ -1724,7 +1832,8 @@ class MainActivity : AppCompatActivity() {
         syncLog("pause: stopping recording")
         // owner 29.11.: an update/kill during the download must not leave the recording off – remembered until it runs again
         getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE).edit()
-            .putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, true).apply()
+            .putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, true)
+            .putBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, true).commit()
         try {
             startService(Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_STOP))
         } catch (_: Exception) { block(false); return }
@@ -1761,12 +1870,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun restartRecordingAfterSync() {
-        if (ExplicitAppExit.isRequested(this)) return
+    private fun restartRecordingAfterSync(): Boolean {
+        if (ExplicitAppExit.isRequested(this)) return false
         val alive = AutoStartRecording.isServiceAlive(this)
         syncLog("restart recording: alreadyRunning=$alive")
-        if (alive) return
         val state = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        if (alive) {
+            state.edit {
+                putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)
+                putBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
+            }
+            return true
+        }
         val wasWatcher = state.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false)
         val wasVisibleRealtime = state.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
         val action = when {
@@ -1780,13 +1895,17 @@ class MainActivity : AppCompatActivity() {
         }
         if (action == CirqaContinuousRecordingService.ACTION_STOP) {
             syncLog("restart recording: not wanted (stop)")
-            state.edit { putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false) }
-            return
+            state.edit {
+                putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)
+                putBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
+            }
+            return true
         }
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,
                 Intent(this, CirqaContinuousRecordingService::class.java).setAction(action))
             syncLog("restart recording: sent action=$action")
+            return true
         } catch (e: Exception) {
             // #1061: name why the restart failed (class only, no message text)
             syncLog("restart recording failed: action=$action error=${e.javaClass.simpleName} foreground=$activityInForeground")
@@ -1795,10 +1914,44 @@ class MainActivity : AppCompatActivity() {
                 deferredRecordingRestart = true
                 RecordingPausedNotice.show(this)
                 syncLog("restart recording deferred: app in background")
+                return false
             } else {
                 android.widget.Toast.makeText(this, getString(R.string.main_rec_autostart_failed), android.widget.Toast.LENGTH_LONG).show()
+                return false
             }
         }
+    }
+
+    private fun resumeRecordingAfterHistoryTransport(recordingWasPaused: Boolean) {
+        if (liveRecordingHandover != null) return
+        if (!activityInForeground || destroyed) {
+            if (recordingWasPaused) {
+                deferredRecordingRestart = true
+                RecordingPausedNotice.show(this)
+            }
+            return
+        }
+        val handover = LiveRecordingHandover(
+            nowElapsedMs = android.os.SystemClock::elapsedRealtime,
+            transportOwned = CirqaBleSessionGate::isBusy,
+            canRequestLive = { activityInForeground && !destroyed && !ExplicitAppExit.isRequested(this) },
+            schedule = { delayMs, action -> handler.postDelayed(action, delayMs) },
+            requestLive = {
+                liveRecordingHandover = null
+                if (recordingWasPaused) restartRecordingAfterSync() else applyConnectionMode(true)
+            },
+            defer = {
+                liveRecordingHandover = null
+                if (recordingWasPaused) {
+                    deferredRecordingRestart = true
+                    RecordingPausedNotice.show(this)
+                }
+                syncLog("live resume deferred: historical BLE transport did not become quiescent")
+            },
+            onLiveRequested = { delayMs -> syncLog("live request after history transport delayMs=$delayMs") },
+        )
+        liveRecordingHandover = handover
+        handover.onTransportEnded()
     }
 
     private fun recordHistoricalSyncResult(
@@ -1935,6 +2088,8 @@ class MainActivity : AppCompatActivity() {
                 it == PackageManager.PERMISSION_GRANTED
             }
             status.text = getString(if (granted) R.string.main_sync_perm_granted else R.string.main_sync_perm_denied)
+            if (granted && activityInForeground) maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
+            else if (!granted) historicalSyncStatusView?.setText(R.string.main_live_first_permission_needed)
         }
         if (requestCode == 15) {
             cirqaPairingPhase = if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
@@ -2189,12 +2344,15 @@ class MainActivity : AppCompatActivity() {
         pairingVerification = null
         try {
             unregisterReceiver(bondStateReceiver)
+            unregisterReceiver(bluetoothStateReceiver)
         } catch (_: IllegalArgumentException) {
             // The receiver may already have been unregistered during teardown.
         }
         if (restoreNoticeOnly) { handler.removeCallbacksAndMessages(null); dashboardWorker.shutdownNow(); super.onDestroy(); return }
         // #803/9: removeCallbacksAndMessages below drops a pending short retry; the paused recording must not stay off
         if (pausedRetryPending && !ExplicitAppExit.isRequested(this)) { pausedRetryPending = false; try { restartRecordingAfterSync() } catch (_: Exception) {} }
+        liveRecordingHandover?.cancelAndDefer()
+        liveRecordingHandover = null
         dashboardWorker.shutdownNow()
         stopDashboardPolling()
         try {
