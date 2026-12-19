@@ -2,16 +2,11 @@ package de.pulselibre
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
-import android.os.ResultReceiver
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
@@ -19,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import android.os.SystemClock
 
 /** Uses Android SQLite and SIGKILLs a separate app process in the DB-commit/queue-completion window. */
 @RunWith(AndroidJUnit4::class)
@@ -56,34 +52,17 @@ class FitImportProcessCrashMatrixTest {
         val queue = FitImportQueue(originals, journal)
         val bytes = syntheticMonitoringFit()
         val saved = queue.saveAndEnqueue(bytes)
-        val committed = CountDownLatch(1)
+        val signals = File(root, "process_crash_signals")
         var childPid = -1
-        var childFailure: String? = null
-        val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
-            override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
-                when (resultCode) {
-                    FitImportCrashTestService.RESULT_STARTED -> childPid = resultData?.getInt(FitImportCrashTestService.EXTRA_PID) ?: -1
-                    FitImportCrashTestService.RESULT_SQLITE_COMMITTED -> {
-                        childPid = resultData?.getInt(FitImportCrashTestService.EXTRA_PID) ?: childPid
-                        committed.countDown()
-                    }
-                    FitImportCrashTestService.RESULT_FAILED -> {
-                        childFailure = resultData?.getString(FitImportCrashTestService.EXTRA_FAILURE)
-                        committed.countDown()
-                    }
-                    FitImportCrashTestService.RESULT_FINISHED -> committed.countDown()
-                }
-            }
-        }
 
         try {
             val intent = Intent(context, FitImportCrashTestService::class.java)
                 .putExtra(FitImportCrashTestService.EXTRA_ROOT, root.absolutePath)
                 .putExtra(FitImportCrashTestService.EXTRA_SHA, saved.sha256)
-                .putExtra(FitImportCrashTestService.EXTRA_RECEIVER, receiver)
             check(context.startService(intent) != null) { "Could not start isolated crash test service" }
-            assertTrue("Child did not reach the post-SQLite-commit barrier", committed.await(30, TimeUnit.SECONDS))
-            assertTrue("Child failed before commit: $childFailure", childFailure == null)
+            awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
+            childPid = File(signals, "started").readText().trim().toInt()
+            awaitSignal(File(signals, "sqlite_committed"), File(signals, "failure"), 60)
             assertTrue("Test must kill a distinct OS process", childPid > 0 && childPid != Process.myPid())
 
             // The import transaction has returned, but FitImportQueue.process has not written COMPLETED.
@@ -136,6 +115,16 @@ class FitImportProcessCrashMatrixTest {
             if (childPid > 0 && childPid != Process.myPid()) Process.killProcess(childPid)
             root.deleteRecursively()
         }
+    }
+
+    private fun awaitSignal(signal: File, failure: File, timeoutSeconds: Long) {
+        val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (failure.isFile) error("Crash-test child failed before ${signal.name}: ${failure.readText()}")
+            if (signal.isFile) return
+            SystemClock.sleep(25)
+        }
+        error("Crash-test child did not reach ${signal.name} within ${timeoutSeconds}s")
     }
 
     private fun contextForDatabase(base: Context, root: File): Context {

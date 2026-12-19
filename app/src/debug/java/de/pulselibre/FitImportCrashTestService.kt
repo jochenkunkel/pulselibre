@@ -6,10 +6,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
-import android.os.Bundle
-import android.os.Build
 import android.os.Process
-import android.os.ResultReceiver
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -21,19 +18,15 @@ class FitImportCrashTestService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val root = intent?.getStringExtra(EXTRA_ROOT)?.let(::File)
         val sha = intent?.getStringExtra(EXTRA_SHA)
-        val receiver = if (Build.VERSION.SDK_INT >= 33) {
-            intent?.getParcelableExtra(EXTRA_RECEIVER, ResultReceiver::class.java)
-        } else {
-            @Suppress("DEPRECATION") intent?.getParcelableExtra<ResultReceiver>(EXTRA_RECEIVER)
-        }
-        if (root == null || sha == null || receiver == null) {
+        if (root == null || sha == null) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
 
         Thread({
+            val signals = File(root, "process_crash_signals").apply { mkdirs() }
+            File(signals, "started").writeText(Process.myPid().toString())
             try {
-                receiver.send(RESULT_STARTED, Bundle().apply { putInt(EXTRA_PID, Process.myPid()) })
                 val originals = File(root, "verified_fit")
                 val queue = FitImportQueue(originals, File(root, "fit_import_queue"))
                 CirqaDatabase(isolatedContext(File(root, "database"))).use { database ->
@@ -48,9 +41,7 @@ class FitImportCrashTestService : Service() {
                                     arrayOf(sha)
                                 ).use { it.moveToFirst() && it.getInt(0) == 1 }
                                 check(persisted) { "SQLite commit callback fired without an active generation" }
-                                receiver.send(RESULT_SQLITE_COMMITTED, Bundle().apply {
-                                    putInt(EXTRA_PID, Process.myPid())
-                                })
+                                File(signals, "sqlite_committed").writeText(Process.myPid().toString())
                                 // The instrumentation process SIGKILLs this service process while the queue
                                 // is still RUNNING. Reaching this barrier proves SQLite commit returned.
                                 CountDownLatch(1).await(2, TimeUnit.MINUTES)
@@ -58,11 +49,8 @@ class FitImportCrashTestService : Service() {
                         )
                     }
                 }
-                receiver.send(RESULT_FINISHED, Bundle())
             } catch (failure: Throwable) {
-                receiver.send(RESULT_FAILED, Bundle().apply {
-                    putString(EXTRA_FAILURE, failure.javaClass.name)
-                })
+                File(signals, "failure").writeText(failure.javaClass.name)
             } finally {
                 stopSelf(startId)
             }
@@ -91,12 +79,5 @@ class FitImportCrashTestService : Service() {
     companion object {
         const val EXTRA_ROOT = "fit_import_crash_root"
         const val EXTRA_SHA = "fit_import_crash_sha"
-        const val EXTRA_RECEIVER = "fit_import_crash_receiver"
-        const val EXTRA_PID = "fit_import_crash_pid"
-        const val EXTRA_FAILURE = "fit_import_crash_failure"
-        const val RESULT_STARTED = 1
-        const val RESULT_SQLITE_COMMITTED = 2
-        const val RESULT_FINISHED = 3
-        const val RESULT_FAILED = 4
     }
 }
