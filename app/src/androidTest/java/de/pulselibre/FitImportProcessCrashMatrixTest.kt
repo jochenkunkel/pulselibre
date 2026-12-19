@@ -102,9 +102,9 @@ class FitImportProcessCrashMatrixTest {
             }
 
             assertEquals(setOf(saved.sha256), recovered.first)
-            assertEquals(FitImportQueue.State.COMPLETED, recovered.second.single().state)
+            assertEquals(FitImportQueue.State.COMPLETE, recovered.second.single().state)
             assertArrayEquals(bytes, saved.file.readBytes())
-            assertEquals(FitImportQueue.State.COMPLETED,
+            assertEquals(FitImportQueue.State.COMPLETE,
                 queue.process(saved.sha256) { error("Committed source must not be imported twice") }.state)
             CirqaDatabase(contextForDatabase(context, File(root, "database"))).use { database ->
                 val count = database.readableDatabase.rawQuery(
@@ -159,13 +159,13 @@ class FitImportProcessCrashMatrixTest {
                         assertEquals("RUNNING 1\n", File(journal, "${saved.sha256}.job").readText())
                         val recovered = queue.reconcile(emptySet()).single()
                         assertEquals(FitImportQueue.State.PENDING, recovered.state)
-                        assertEquals(FitImportQueue.State.COMPLETED, queue.process(saved.sha256) { 0 }.state)
+                        assertEquals(FitImportQueue.State.COMPLETE, queue.process(saved.sha256) { 0 }.state)
                     }
                     FitImportCrashTestService.PHASE_QUEUE_COMPLETED -> {
                         val saved = queue.saveAndEnqueue(bytes)
                         assertProcessKilledAt(root, phase, saved.sha256, null)
                         assertEquals("COMPLETED 1\n", File(journal, "${saved.sha256}.job").readText())
-                        assertEquals(FitImportQueue.State.COMPLETED, queue.process(saved.sha256) {
+                        assertEquals(FitImportQueue.State.COMPLETE, queue.process(saved.sha256) {
                             error("A completed queue record must not be processed twice")
                         }.state)
                     }
