@@ -139,4 +139,37 @@ class FitImportQueueTest {
         }
     }
 
+    @Test fun abruptTerminationAfterClaimRecoversWithoutDiscardingOriginal() = withQueue { originals, journal, queue ->
+        val bytes = fit()
+        val saved = queue.saveAndEnqueue(bytes)
+        class SimulatedProcessDeath : Error()
+        try {
+            queue.process(saved.sha256) { throw SimulatedProcessDeath() }
+            fail("expected simulated termination")
+        } catch (_: SimulatedProcessDeath) { }
+        val reopened = FitImportQueue(originals, journal)
+        assertEquals(FitImportQueue.State.PENDING, reopened.reconcile(emptySet()).single().state)
+        assertArrayEquals(bytes, saved.file.readBytes())
+        assertEquals(FitImportQueue.State.COMPLETED, reopened.process(saved.sha256) { 1 }.state)
+    }
+
+    @Test fun databaseCommitBeforeJournalCompletionDoesNotReimport() = withQueue { originals, journal, queue ->
+        val bytes = fit()
+        val saved = queue.saveAndEnqueue(bytes)
+        val active = mutableSetOf<String>()
+        class SimulatedProcessDeath : Error()
+        try {
+            queue.process(saved.sha256) {
+                active.add(saved.sha256)
+                throw SimulatedProcessDeath()
+            }
+            fail("expected simulated termination")
+        } catch (_: SimulatedProcessDeath) { }
+        val reopened = FitImportQueue(originals, journal)
+        assertEquals(FitImportQueue.State.COMPLETED, reopened.reconcile(active).single().state)
+        reopened.process(saved.sha256) { fail("committed source must not be reimported"); 1 }
+        assertEquals(1, active.size)
+        assertArrayEquals(bytes, saved.file.readBytes())
+    }
+
 }
