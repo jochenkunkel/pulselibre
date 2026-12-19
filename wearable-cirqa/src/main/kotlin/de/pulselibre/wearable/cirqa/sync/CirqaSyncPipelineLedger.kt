@@ -16,6 +16,7 @@ class CirqaSyncPipelineLedger {
         ARCHIVED,
         ARCHIVE_CONTENT_PREEXISTED,
         ARCHIVE_CONTENT_NEW,
+        FIT_IMPORT_QUEUED,
         FIT_DECODED,
         SQLITE_COMMITTED,
         SUCCESSFUL,
