@@ -184,6 +184,29 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("class StageCounts", contract)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaSyncFileCompletion.kt").exists())
 
+    def test_ble_transfer_queues_verified_fit_and_defers_decoder_and_sqlite_import(self):
+        probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()
+        start = probe.index("private fun mlrValidation()")
+        body_start = probe.index("{", start)
+        depth = 0
+        end = None
+        for index in range(body_start, len(probe)):
+            if probe[index] == "{":
+                depth += 1
+            elif probe[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        self.assertIsNotNone(end, "mlrValidation must remain a complete function")
+        transfer = probe[start:end]
+        self.assertIn("FitImportQueue(", transfer)
+        self.assertIn(".saveAndEnqueue(fitData)", transfer)
+        self.assertNotIn("FitHistoricalObservations.decode(", transfer)
+        self.assertNotIn("importDecodedVerifiedFile(", transfer)
+        self.assertIn("private fun schedulePendingFitImports(",
+                      (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text())
+
     def test_fileaccess_request_id_sequence_is_owned_by_cirqa_sync_module(self):
         sequence = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/wearable/cirqa/sync/CirqaSyncRequestIdSequence.kt").read_text()
         probe = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaMlHandshakeProbe.kt").read_text()

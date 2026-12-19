@@ -352,6 +352,50 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    /** Drain the AP1 journal after BLE transport, without holding the wearable session open. */
+    private fun schedulePendingFitImports(retriesRemaining: Int = 3) {
+        val scheduled = DashboardWorkerWatch.runMaintenanceOnce("post-history-fit-import") {
+            val fitRoot = java.io.File(applicationContext.filesDir, "verified_fit")
+            var stage = "FIT-import-queue"
+            try {
+                CirqaDatabase(applicationContext).use { database ->
+                    val storeFields = FitStorageSettings.keepFields(applicationContext)
+                    database.storeFitParserFields = storeFields
+                    stage = "FIT-import-queue/backfill"
+                    val currentSources = database.fitSourcesWithActiveGeneration(
+                        FitHistoricalObservations.DECODER_VERSION,
+                        FitHistoricalObservations.PROFILE_VERSION
+                    )
+                    CirqaFitBackfill(
+                        fitRoot,
+                        database,
+                        auditDb = database.writableDatabase,
+                        storeFields = storeFields,
+                        currentSources = currentSources,
+                        importQueue = FitImportQueue(
+                            fitRoot,
+                            java.io.File(applicationContext.filesDir, "fit_import_queue")
+                        )
+                    ).run {
+                        Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                    }
+                }
+            } catch (e: Exception) {
+                AggregationMaintenanceDiagnostics.recordFailure(applicationContext, stage, e)
+                maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
+            }
+        }
+        if (!scheduled && retriesRemaining > 0) {
+            // A restore or existing bounded maintenance owns the single writer. Retry a few times;
+            // the app-entry recovery scan remains the durable fallback after process restart.
+            handler.postDelayed({
+                if (!destroyed) schedulePendingFitImports(retriesRemaining - 1)
+            }, 1_000L)
+        } else if (!scheduled) {
+            maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
+        }
+    }
     // A restore on the data screen replaces profile, settings and data this screen was built from.
     private val builtForRestoreGeneration = RestoreGeneration.current()
 
@@ -1498,6 +1542,9 @@ class MainActivity : AppCompatActivity() {
                 updateHeader(HistorySyncProgress.fromReport(message))
                 onResult(message)
                 val deferredMaintenance = DashboardWorkerWatch.consumeDeferredMaintenanceRequest()
+                // The BLE operation ends once the verified files are durably journaled. Decode,
+                // generation activation and SQLite writes run independently on the maintenance worker.
+                handler.postDelayed({ if (!destroyed) schedulePendingFitImports() }, 250L)
                 if (maintenanceWasBusy || deferredMaintenance) runOnUiThread {
                     handler.postDelayed({ if (!destroyed) scheduleUnknownFitInventoryScan() }, POST_SYNC_MAINTENANCE_DELAY_MS)
                 }
