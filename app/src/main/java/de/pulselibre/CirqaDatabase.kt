@@ -1637,6 +1637,20 @@ class CirqaDatabase(private val contextRef: Context) :
             arrayOf(decoderVersion, profileVersion)
         ).use { rows -> buildSet { while (rows.moveToNext()) add(rows.getString(0)) } }
 
+    /** Sources whose active generation matches the requested decoder and profile. */
+    fun fitSourcesWithActiveGeneration(decoderVersion: String, profileVersion: String): Set<String> =
+        activeFitSources(readableDatabase, decoderVersion, profileVersion)
+
+    internal fun activeFitSources(db: SQLiteDatabase, decoderVersion: String, profileVersion: String): Set<String> =
+        db.rawQuery(
+            """SELECT a.source_sha256 FROM fit_active_generations a
+               JOIN fit_decoder_generations g ON g.generation_id = a.generation_id
+               AND g.source_sha256 = a.source_sha256
+               WHERE g.decoder_version = ? AND g.profile_version = ?""",
+            arrayOf(decoderVersion, profileVersion)
+        ).use { rows -> buildSet { while (rows.moveToNext()) add(rows.getString(0)) } }
+
+
     /** Source identities used to report whether a FIT-original export omitted registered files. */
     fun fitSourceSha256s(): Set<String> = readableDatabase.rawQuery(
         "SELECT source_sha256 FROM fit_sources", null

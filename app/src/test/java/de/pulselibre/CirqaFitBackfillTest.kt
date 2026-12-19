@@ -348,4 +348,22 @@ class CirqaFitBackfillTest {
             assertEquals(1, result.filesSeen)
         } finally { root.deleteRecursively() }
     }
+    @Test fun queuedBackfillRecoversOriginalAndSkipsCommittedGeneration() {
+        val root = Files.createTempDirectory("queued-backfill").toFile()
+        try {
+            val originals = File(root, "verified_fit")
+            val journal = File(root, "fit_import_queue")
+            val saved = CirqaVerifiedFitStore(originals).saveVerified(fit())
+            val store = RecordingStore()
+            val queue = FitImportQueue(originals, journal)
+            assertEquals(1, CirqaFitBackfill(originals, store, importQueue = queue).run().filesImported)
+            val reopened = FitImportQueue(originals, journal)
+            assertEquals(0, CirqaFitBackfill(originals, store, currentSources = setOf(saved.sha256),
+                importQueue = reopened).run().filesImported)
+            assertEquals(1, store.commits.size)
+            assertEquals(FitImportQueue.State.COMPLETED, reopened.reconcile(setOf(saved.sha256)).single().state)
+            assertTrue(saved.file.isFile)
+        } finally { root.deleteRecursively() }
+    }
+
 }
