@@ -72,6 +72,7 @@ class FitImportProcessCrashMatrixTest {
             // The import transaction has returned, but FitImportQueue.process has not written COMPLETED.
             assertEquals("RUNNING 1\n", File(journal, "${saved.sha256}.job").readText())
             Process.killProcess(childPid)
+            stopCrashTestPackage()
 
             val executor = Executors.newSingleThreadExecutor()
             val recovered = try {
@@ -116,7 +117,10 @@ class FitImportProcessCrashMatrixTest {
                 assertEquals(1, count)
             }
         } finally {
-            if (childPid > 0 && childPid != Process.myPid()) Process.killProcess(childPid)
+            if (childPid > 0 && childPid != Process.myPid()) {
+                Process.killProcess(childPid)
+                stopCrashTestPackage()
+            }
             root.deleteRecursively()
         }
     }
@@ -244,12 +248,21 @@ class FitImportProcessCrashMatrixTest {
             awaitSignal(File(signals, checkpoint ?: phase), File(signals, "failure"), 60)
             assertTrue("Test must kill a distinct OS process", childPid > 0 && childPid != Process.myPid())
             Process.killProcess(childPid)
+            stopCrashTestPackage()
             val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(10)
             while (SystemClock.elapsedRealtime() < deadline && ProcessHandleIsAlive(childPid)) SystemClock.sleep(25)
             assertTrue("Child process must exit after SIGKILL", !ProcessHandleIsAlive(childPid))
         } finally {
-            if (childPid > 0 && childPid != Process.myPid()) Process.killProcess(childPid)
+            if (childPid > 0 && childPid != Process.myPid()) {
+                Process.killProcess(childPid)
+                stopCrashTestPackage()
+            }
         }
+    }
+
+    private fun stopCrashTestPackage() {
+        val stop = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("am force-stop de.pulselibre")
+        stop.close()
     }
 
     private fun ProcessHandleIsAlive(pid: Int): Boolean =
