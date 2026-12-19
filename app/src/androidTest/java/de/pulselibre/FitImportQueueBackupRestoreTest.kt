@@ -14,6 +14,9 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -181,6 +184,84 @@ class FitImportQueueBackupRestoreTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test fun restoreDuringInflightSqliteImportReconcilesCommittedQueueStateAgainstRestoredDatabase() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "fit-restore-inflight-").toFile()
+        val context = isolatedContext(base, root)
+        val originals = File(context.filesDir, "verified_fit")
+        val queue = FitImportQueue(originals, File(context.filesDir, "fit_import_queue"))
+        val first = queue.saveAndEnqueue(syntheticMonitoringFit(72))
+        CirqaDatabase(context).use { db ->
+            assertEquals(FitImportQueue.State.COMPLETED, queue.process(first.sha256) { original ->
+                CirqaFitBackfill.importVerifiedFile(original, db, "restore-inflight-test")
+            }.state)
+        }
+        val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+        val second = queue.saveAndEnqueue(syntheticMonitoringFit(73))
+        val committed = CountDownLatch(1)
+        val continueWorker = CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor()
+        val worker = executor.submit<FitImportQueue.Job> {
+            queue.process(second.sha256) { original ->
+                CirqaDatabase(context).use { db ->
+                    checkNotNull(CirqaFitBackfill.importVerifiedFile(
+                        original,
+                        db,
+                        "restore-inflight-test",
+                        onAfterSqliteCommit = {
+                            committed.countDown()
+                            check(continueWorker.await(30, TimeUnit.SECONDS)) { "Timed out waiting for restore test" }
+                        }
+                    ))
+                }
+            }
+        }
+
+        try {
+            assertTrue("Worker must commit the second SQLite generation before restore", committed.await(30, TimeUnit.SECONDS))
+            assertEquals(setOf(first.sha256, second.sha256), activeSources(context))
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive)).use {
+                DatabaseBackup.restore(context, it)
+            }
+            assertEquals(setOf(first.sha256), activeSources(context))
+
+            // The import process remains alive across restore and now writes COMPLETED after
+            // the restored DB has removed its generation. Reconciliation must distrust that bit.
+            continueWorker.countDown()
+            assertEquals(FitImportQueue.State.COMPLETED, worker.get(30, TimeUnit.SECONDS).state)
+            val recovered = queue.reconcile(activeSources(context)).associateBy { it.sha256 }
+            assertEquals(FitImportQueue.State.COMPLETED, recovered.getValue(first.sha256).state)
+            assertEquals(FitImportQueue.State.PENDING, recovered.getValue(second.sha256).state)
+            CirqaDatabase(context).use { db ->
+                val replay = CirqaFitBackfill(
+                    originals,
+                    db,
+                    currentSources = db.fitSourcesWithActiveGeneration(
+                        FitHistoricalObservations.DECODER_VERSION,
+                        FitHistoricalObservations.PROFILE_VERSION
+                    ),
+                    importQueue = queue
+                ).run()
+                assertEquals(1, replay.filesImported)
+            }
+            assertEquals(setOf(first.sha256, second.sha256), activeSources(context))
+            assertEquals(FitImportQueue.State.COMPLETED,
+                queue.reconcile(activeSources(context)).single { it.sha256 == second.sha256 }.state)
+            assertArrayEquals(syntheticMonitoringFit(73), File(originals, "${second.sha256}.fit").readBytes())
+        } finally {
+            continueWorker.countDown()
+            executor.shutdownNow()
+            root.deleteRecursively()
+        }
+    }
+
+    private fun activeSources(context: Context): Set<String> = CirqaDatabase(context).use { db ->
+        db.fitSourcesWithActiveGeneration(
+            FitHistoricalObservations.DECODER_VERSION,
+            FitHistoricalObservations.PROFILE_VERSION
+        )
     }
 
     private fun emptyVersionTenBackup(): ByteArray {
