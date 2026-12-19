@@ -133,7 +133,7 @@ class FitImportProcessCrashMatrixTest {
 
     private fun shellArgument(value: String): String {
         require(value.matches(Regex("[A-Za-z0-9_./-]+"))) { "Unsafe emulator test argument" }
-        return "'${value}'"
+        return value
     }
 
     private fun contextForDatabase(base: Context, root: File): Context {
