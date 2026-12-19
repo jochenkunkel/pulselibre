@@ -54,6 +54,23 @@ class CirqaSyncFileCompletionTest {
         assertEquals(0, counts.failed)
     }
 
+    @Test fun verifiedFitQueuedForBackgroundImportIsSuccessfulWithoutClaimingDecodeOrCommit() {
+        val result = fit(
+            decode = CirqaSyncFileCompletion.Stage.NOT_REACHED,
+            sqlite = CirqaSyncFileCompletion.Stage.NOT_REACHED,
+            importable = null
+        )
+        val counts = CirqaSyncFileCompletion.StageCounts()
+        counts.record(result)
+
+        assertEquals(CirqaSyncFileCompletion.Status.QUEUED, result.status)
+        assertTrue(result.successfulForSync)
+        assertEquals(1, counts.queued)
+        assertEquals(0, counts.decoded)
+        assertEquals(0, counts.sqliteCommitted)
+        assertEquals(0, counts.failed)
+    }
+
     @Test fun verifiedRawFileIsNotMisreportedAsDecodedOrImported() {
         val result = CirqaSyncFileCompletion.Result(
             format = CirqaSyncFileCompletion.Format.NON_FIT,
@@ -169,7 +186,7 @@ class CirqaSyncFileCompletionTest {
         assertEquals(14, successful)
         assertEquals(20, failed)
         assertEquals(
-            "transferred=34,verified=34,privateStored=34,decoded=32," +
+            "transferred=34,verified=34,queued=0,privateStored=34,decoded=32," +
                 "sqliteCommitted=12,imported=0,noImportableData=12,unsupported=0,failed=20," +
                 "failureCauses=FIT_IMPORT_COMMIT/SQLiteException:20",
             counts.redactedSummary()
@@ -223,7 +240,7 @@ class CirqaSyncFileCompletionTest {
         counts.reset()
 
         assertEquals(
-            "transferred=0,verified=0,privateStored=0,decoded=0,sqliteCommitted=0," +
+            "transferred=0,verified=0,queued=0,privateStored=0,decoded=0,sqliteCommitted=0," +
                 "imported=0,noImportableData=0,unsupported=0,failed=0,failureCauses=none",
             counts.redactedSummary()
         )

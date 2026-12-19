@@ -1280,6 +1280,9 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
         if (result.decode == CirqaSyncFileCompletion.Stage.SUCCEEDED) {
             syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.FIT_DECODED)
         }
+        if (result.status == CirqaSyncFileCompletion.Status.QUEUED) {
+            syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.FIT_IMPORT_QUEUED)
+        }
         if (result.sqliteCommit == CirqaSyncFileCompletion.Stage.SUCCEEDED) {
             syncPipelineLedger.record(localId, CirqaSyncPipelineLedger.Stage.SQLITE_COMMITTED)
         }
@@ -3778,13 +3781,16 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     "privateRaw=${if (savedRaw.alreadyPresent) "ALREADY_PRESENT" else "CREATED"}"
             )
         }
-        val saved = try {
+        val queuedFit = try {
             measureSyncStage(
                 "item:${syncCurrentLocalItemId ?: 0}:storage",
                 CirqaSyncTiming.Stage.STORAGE
             ) {
-                CirqaVerifiedFitStore(java.io.File(context.filesDir, "verified_fit"))
-                    .saveVerified(fitData)
+                val fitRoot = java.io.File(context.filesDir, "verified_fit")
+                FitImportQueue(
+                    fitRoot,
+                    java.io.File(context.filesDir, "fit_import_queue")
+                ).saveAndEnqueue(fitData)
             }
         } catch (e: Exception) {
             return CirqaSyncFileCompletion.Result(
@@ -3795,96 +3801,23 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 decode = CirqaSyncFileCompletion.Stage.NOT_REACHED,
                 sqliteCommit = CirqaSyncFileCompletion.Stage.NOT_REACHED,
                 detail = "len=${data.size};expected=${item.dataSize};type=$label;$zlibMark;fitHeader=true;" +
-                    "sha256=$sha;privateSaveFailed=${e.javaClass.simpleName}",
+                    "sha256=$sha;queueSaveFailed=${e.javaClass.simpleName}",
                 failure = CirqaSyncFileCompletion.FailureDiagnostic(
-                    CirqaSyncFileCompletion.FailurePhase.VERIFIED_FIT_STORE,
+                    CirqaSyncFileCompletion.FailurePhase.FIT_QUEUE,
                     e.javaClass.simpleName
                 )
             )
-        }
-        val fitDecodeTimingKey = "item:${syncCurrentLocalItemId ?: 0}:fit-decode"
-        syncTiming.start(fitDecodeTimingKey, CirqaSyncTiming.Stage.FIT_IMPORT)
-        val decoded = try {
-            FitHistoricalObservations.decode(fitData)
-        } finally {
-            syncTiming.stop(fitDecodeTimingKey, CirqaSyncTiming.Stage.FIT_IMPORT)
-        }
-            ?: return CirqaSyncFileCompletion.Result(
-                format = CirqaSyncFileCompletion.Format.FIT,
-                transfer = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-                integrity = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-                privateStorage = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-                decode = CirqaSyncFileCompletion.Stage.UNSUPPORTED,
-                sqliteCommit = CirqaSyncFileCompletion.Stage.NOT_REACHED,
-                detail = "len=${data.size};expected=${item.dataSize};type=$label;$zlibMark;fitHeader=true;" +
-                    "sha256=$sha;privateFit=${saved.outcome};decode=unsupported"
-            )
-        val importable = decoded.observations.filter {
-            it.quality == FitHistoricalObservations.Quality.PROFILE_VALID &&
-                it.timestampEpochMillis != null
-        }
-        emitSyncProgress(HistorySyncStage.IMPORTING)
-        val fitImportTimingKey = "item:${syncCurrentLocalItemId ?: 0}:fit-import"
-        val sqliteTimingKey = "item:${syncCurrentLocalItemId ?: 0}:sqlite-commit"
-        syncTiming.start(fitImportTimingKey, CirqaSyncTiming.Stage.FIT_IMPORT)
-        var failurePhase = CirqaSyncFileCompletion.FailurePhase.SQLITE_OPEN
-        val imported = try {
-            CirqaSqliteBusyRetry.runOnce {
-                failurePhase = CirqaSyncFileCompletion.FailurePhase.SQLITE_OPEN
-                CirqaDatabase(context).use { store ->
-                    // Force helper open before entering the broad import/commit boundary. The
-                    // open can itself fail while Android applies WAL mode to a fresh connection.
-                    store.writableDatabase
-                    failurePhase = CirqaSyncFileCompletion.FailurePhase.FIT_IMPORT_COMMIT
-                    CirqaFitBackfill.importDecodedVerifiedFile(
-                        saved.file,
-                        fitData,
-                        decoded,
-                        store,
-                        onBeforeSqliteCommit = {
-                            syncTiming.stop(fitImportTimingKey, CirqaSyncTiming.Stage.FIT_IMPORT)
-                            syncTiming.start(sqliteTimingKey, CirqaSyncTiming.Stage.SQLITE_COMMIT)
-                        },
-                        onAfterSqliteCommit = {
-                            syncTiming.stop(sqliteTimingKey, CirqaSyncTiming.Stage.SQLITE_COMMIT)
-                        }
-                    ) ?: error("verified FIT became invalid before SQLite import")
-                }
-            }
-        } catch (e: Exception) {
-            return CirqaSyncFileCompletion.Result(
-                format = CirqaSyncFileCompletion.Format.FIT,
-                transfer = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-                integrity = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-                privateStorage = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-                decode = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-                sqliteCommit = CirqaSyncFileCompletion.Stage.FAILED,
-                importableObservations = importable.size,
-                detail = "len=${data.size};expected=${item.dataSize};type=$label;$zlibMark;fitHeader=true;" +
-                    "sha256=$sha;privateFit=${saved.outcome};observations=${decoded.observations.size};" +
-                    "importable=${importable.size};sqlite=failed:${e.javaClass.simpleName};" +
-                    // 27.11.2026: the class alone ("IllegalStateException") did not say which commit check failed.
-                    "reason=${ImportAuditRecorder.reasonOf(e).replace(';', ',')}",
-                failure = CirqaSyncFileCompletion.FailureDiagnostic(
-                    failurePhase,
-                    e.javaClass.simpleName
-                )
-            )
-        } finally {
-            syncTiming.stop(fitImportTimingKey, CirqaSyncTiming.Stage.FIT_IMPORT)
-            syncTiming.stop(sqliteTimingKey, CirqaSyncTiming.Stage.SQLITE_COMMIT)
         }
         return CirqaSyncFileCompletion.Result(
             format = CirqaSyncFileCompletion.Format.FIT,
             transfer = CirqaSyncFileCompletion.Stage.SUCCEEDED,
             integrity = CirqaSyncFileCompletion.Stage.SUCCEEDED,
             privateStorage = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-            decode = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-            sqliteCommit = CirqaSyncFileCompletion.Stage.SUCCEEDED,
-            importableObservations = importable.size,
+            decode = CirqaSyncFileCompletion.Stage.NOT_REACHED,
+            sqliteCommit = CirqaSyncFileCompletion.Stage.NOT_REACHED,
             detail = "len=${data.size};expected=${item.dataSize};type=$label;$zlibMark;fitHeader=true;" +
-                "sha256=$sha;privateFit=${saved.outcome};observations=${decoded.observations.size};" +
-                "importable=${importable.size};sqlite=ok:$imported"
+                "sha256=$sha;privateFit=${queuedFit.outcome};" +
+                "queue=PENDING;decode=deferred;sqlite=deferred"
         )
     }
 
@@ -3990,7 +3923,7 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                     "pipeline=[${syncPipelineLedger.summary()}],pipelineItems=[${syncPipelineLedger.orderedSummary()}]," +
                     "pipelineStageOrder=selected,queued,ble-write-accepted,response-received,transfer-completed," +
                     "integrity-verified,archived,archive-content-preexisted,archive-content-new," +
-                    "fit-decoded,sqlite-committed,successful,failed;" +
+                    "fit-import-queued,fit-decoded,sqlite-committed,successful,failed;" +
                     "pipelineEncoding=hex-bitset-lsb-first," +
                     "timing=[measured:${syncTiming.redactedSummary()}]," +
                     "itemTiming=[${syncTiming.perItemSummary()}]"

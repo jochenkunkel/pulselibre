@@ -8,6 +8,7 @@ object CirqaSyncFileCompletion {
         NON_FIT_RAW_STORE,
         FIT_RAW_STORE,
         VERIFIED_FIT_STORE,
+        FIT_QUEUE,
         SQLITE_OPEN,
         FIT_IMPORT_COMMIT
     }
@@ -34,6 +35,7 @@ object CirqaSyncFileCompletion {
     enum class Status {
         TRANSFERRED,
         VERIFIED,
+        QUEUED,
         DECODED,
         IMPORTED,
         NO_IMPORTABLE_DATA,
@@ -63,6 +65,9 @@ object CirqaSyncFileCompletion {
                 transfer == Stage.FAILED || integrity == Stage.FAILED ||
                     privateStorage == Stage.FAILED || sqliteCommit == Stage.FAILED -> Status.FAILED
                 decode == Stage.UNSUPPORTED -> Status.UNSUPPORTED
+                format == Format.FIT && transfer == Stage.SUCCEEDED && integrity == Stage.SUCCEEDED &&
+                    privateStorage == Stage.SUCCEEDED &&
+                    decode == Stage.NOT_REACHED && sqliteCommit == Stage.NOT_REACHED -> Status.QUEUED
                 format == Format.NON_FIT && privateStorage == Stage.SUCCEEDED -> Status.VERIFIED
                 sqliteCommit == Stage.SUCCEEDED && importableObservations == 0 ->
                     Status.NO_IMPORTABLE_DATA
@@ -73,10 +78,10 @@ object CirqaSyncFileCompletion {
                 else -> Status.FAILED
             }
 
-        /** Valid non-FIT files are retained successfully; unsupported FIT is not a completed import. */
+        /** Valid non-FIT files and durable queue entries are transfer successes, not completed FIT imports. */
         val successfulForSync: Boolean
             get() = when (status) {
-                Status.VERIFIED, Status.IMPORTED, Status.NO_IMPORTABLE_DATA -> true
+                Status.VERIFIED, Status.QUEUED, Status.IMPORTED, Status.NO_IMPORTABLE_DATA -> true
                 else -> false
             }
 
@@ -90,6 +95,7 @@ object CirqaSyncFileCompletion {
     data class StageCounts(
         var transferred: Int = 0,
         var verified: Int = 0,
+        var queued: Int = 0,
         var privatelyStored: Int = 0,
         var decoded: Int = 0,
         var sqliteCommitted: Int = 0,
@@ -107,6 +113,7 @@ object CirqaSyncFileCompletion {
             if (result.sqliteCommit == Stage.SUCCEEDED) sqliteCommitted++
             when (result.status) {
                 Status.IMPORTED -> imported++
+                Status.QUEUED -> queued++
                 Status.NO_IMPORTABLE_DATA -> noImportableData++
                 Status.UNSUPPORTED -> unsupported++
                 Status.FAILED -> failed++
@@ -120,6 +127,7 @@ object CirqaSyncFileCompletion {
         fun reset() {
             transferred = 0
             verified = 0
+            queued = 0
             privatelyStored = 0
             decoded = 0
             sqliteCommitted = 0
@@ -131,7 +139,7 @@ object CirqaSyncFileCompletion {
         }
 
         fun redactedSummary(): String =
-            "transferred=$transferred,verified=$verified,privateStored=$privatelyStored," +
+            "transferred=$transferred,verified=$verified,queued=$queued,privateStored=$privatelyStored," +
                 "decoded=$decoded,sqliteCommitted=$sqliteCommitted,imported=$imported," +
                 "noImportableData=$noImportableData,unsupported=$unsupported,failed=$failed," +
                 "failureCauses=${failureCauses.entries.sortedWith(
