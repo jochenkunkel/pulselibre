@@ -59,8 +59,8 @@ class FitImportProcessCrashMatrixTest {
         try {
             val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
                 "am start -n de.pulselibre/.FitImportCrashTestActivity " +
-                    "--es ${FitImportCrashTestActivity.EXTRA_ROOT} ${shellQuote(root.canonicalPath)} " +
-                    "--es ${FitImportCrashTestActivity.EXTRA_SHA} ${shellQuote(saved.sha256)}"
+                    "--es ${FitImportCrashTestActivity.EXTRA_ROOT} ${shellArgument(root.canonicalPath)} " +
+                    "--es ${FitImportCrashTestActivity.EXTRA_SHA} ${shellArgument(saved.sha256)}"
             )
             val startOutput = ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
             assertTrue("Emulator shell could not start crash-test activity: $startOutput", "Starting:" in startOutput)
@@ -131,7 +131,7 @@ class FitImportProcessCrashMatrixTest {
         error("Crash-test child did not reach ${signal.name} within ${timeoutSeconds}s")
     }
 
-    private fun shellQuote(value: String): String {
+    private fun shellArgument(value: String): String {
         require(value.matches(Regex("[A-Za-z0-9_./-]+"))) { "Unsafe emulator test argument" }
         return "'${value}'"
     }
