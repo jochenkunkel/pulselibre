@@ -4,7 +4,9 @@ import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
+import java.io.File
 
 object AppAppearance {
     private const val STORE = "app_appearance"
@@ -29,11 +31,26 @@ object AppAppearance {
 class PulseLibreApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // WorkManager and restore recovery are initialized only in the default app process.
+        // Remote Android components have their own process and must not schedule duplicate work.
+        if (!isDefaultProcess()) return
         // A previous process may have stopped between the database, GPS and settings restore phases.
         // Not on the main thread: a full rollback outlasts Android's startup limit (see PendingRestoreRecovery).
         PendingRestoreRecovery.start(this)
         AppAppearance.apply(AppAppearance.preference(this))
         DailyBackupScheduler.refresh(this)
+    }
+
+    private fun isDefaultProcess(): Boolean {
+        val processName = if (Build.VERSION.SDK_INT >= 28) {
+            getProcessName()
+        } else {
+            File("/proc/self/cmdline").inputStream().use { input ->
+                val bytes = input.readBytes().takeWhile { it != 0.toByte() }.toByteArray()
+                bytes.toString(Charsets.UTF_8)
+            }
+        }
+        return processName == packageName
     }
 }
 
