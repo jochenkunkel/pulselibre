@@ -210,7 +210,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     DashboardWorkerWatch.maintenanceStage = "FIT-import/backfill"
                     CirqaFitBackfill(fitRoot, database, auditDb = database.writableDatabase, storeFields = storeFields,
-                        currentSources = database.fitSourcesWithGeneration(FitHistoricalObservations.DECODER_VERSION,
+                        currentSources = database.fitSourcesWithActiveGeneration(FitHistoricalObservations.DECODER_VERSION,
                             FitHistoricalObservations.PROFILE_VERSION),
                         importQueue = FitImportQueue(fitRoot, java.io.File(applicationContext.filesDir, "fit_import_queue"))).run {
                         Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()

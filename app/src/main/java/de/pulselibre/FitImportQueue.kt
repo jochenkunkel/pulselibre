@@ -108,9 +108,6 @@ class FitImportQueue(private val originals: File, private val journal: File) {
      * Exceptions leave a durable failure; a killed process leaves RUNNING,
      * recovered by reconcile after the OS releases its file lock.
      */
-    fun importVerified(sha: String, store: FitObservationStore, deviceKey: String = "cirqa-fit"): Job =
-        process(sha) { file -> CirqaFitBackfill.importVerifiedFile(file, store, deviceKey) }
-
     internal fun process(sha: String, import: (File) -> Int?): Job = exclusive("worker.lock") {
         val running = exclusive {
             val old = checkNotNull(read(sha)) { "Unknown FIT job" }
