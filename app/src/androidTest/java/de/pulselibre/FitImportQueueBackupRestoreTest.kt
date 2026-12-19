@@ -1,0 +1,165 @@
+package de.pulselibre
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.database.DatabaseErrorHandler
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Exercises the real SQLite backup/restore path with durable FIT originals and queue recovery. */
+@RunWith(AndroidJUnit4::class)
+class FitImportQueueBackupRestoreTest {
+    private fun syntheticMonitoringFit(heartRate: Int): ByteArray {
+        val data = byteArrayOf(
+            0x40, 0, 0, 55, 0, 2,
+            253.toByte(), 4, 0x86.toByte(),
+            27, 1, 0x02,
+            0,
+            0, 0, 0, 0x50, heartRate.toByte()
+        )
+        val file = ByteArray(14 + data.size + 2)
+        file[0] = 14
+        file[1] = 0x20
+        file[2] = 0x64
+        file[4] = data.size.toByte()
+        file[5] = (data.size ushr 8).toByte()
+        ".FIT".toByteArray().copyInto(file, 8)
+        val headerCrc = FitFileHeader.crc16(file, 0, 12)
+        file[12] = headerCrc.toByte()
+        file[13] = (headerCrc ushr 8).toByte()
+        data.copyInto(file, 14)
+        val crc = FitFileHeader.crc16(file, 0, file.size - 2)
+        file[file.size - 2] = crc.toByte()
+        file[file.size - 1] = (crc ushr 8).toByte()
+        return file
+    }
+
+    @Test fun restoredDatabaseGenerationOverridesStaleQueueAndReplaysMissingJobsExactlyOnce() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "fit-queue-restore-").toFile()
+        val context = isolatedContext(base, root)
+        val originals = File(context.filesDir, "verified_fit")
+        val queue = FitImportQueue(originals, File(context.filesDir, "fit_import_queue"))
+        val originalsBySha = linkedMapOf<String, ByteArray>()
+        fun enqueue(rate: Int): String {
+            val bytes = syntheticMonitoringFit(rate)
+            val saved = queue.saveAndEnqueue(bytes)
+            originalsBySha[saved.sha256] = bytes
+            return saved.sha256
+        }
+        fun activeSources(): Set<String> = CirqaDatabase(context).use { db ->
+            db.fitSourcesWithActiveGeneration(
+                FitHistoricalObservations.DECODER_VERSION,
+                FitHistoricalObservations.PROFILE_VERSION
+            )
+        }
+        fun importPending() = CirqaDatabase(context).use { db ->
+            CirqaFitBackfill(
+                originals,
+                db,
+                currentSources = db.fitSourcesWithActiveGeneration(
+                    FitHistoricalObservations.DECODER_VERSION,
+                    FitHistoricalObservations.PROFILE_VERSION
+                ),
+                importQueue = queue
+            ).run()
+        }
+
+        try {
+            val includedInBackup = enqueue(72)
+            assertEquals(1, importPending().filesImported)
+            assertEquals(setOf(includedInBackup), activeSources())
+            val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+
+            // These queue records and B's generation are newer than the backup snapshot.
+            val completedAfterBackup = enqueue(73)
+            assertEquals(1, importPending().filesImported)
+            val interruptedAfterBackup = enqueue(74)
+            File(queueJournal(root), "$interruptedAfterBackup.job").writeText("RUNNING 1\n")
+            val failedAfterBackup = enqueue(75)
+            try {
+                queue.process(failedAfterBackup) { throw IOException("simulated interrupted source read") }
+                throw AssertionError("Expected simulated queue failure")
+            } catch (_: IOException) {
+                // The queue must preserve the failed attempt for retry after restore.
+            }
+            assertEquals(FitImportQueue.State.COMPLETED, queue.reconcile(activeSources())
+                .single { it.sha256 == completedAfterBackup }.state)
+
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive)).use {
+                DatabaseBackup.restore(context, it)
+            }
+
+            // Only A exists in the restored active DB. Journal states cannot override it or assert B is present.
+            val restoredActiveSources = activeSources()
+            assertEquals(setOf(includedInBackup), restoredActiveSources)
+            val recovered = queue.reconcile(restoredActiveSources).associateBy { it.sha256 }
+            assertEquals(FitImportQueue.State.COMPLETED, recovered.getValue(includedInBackup).state)
+            assertEquals(FitImportQueue.State.PENDING, recovered.getValue(completedAfterBackup).state)
+            assertEquals(FitImportQueue.State.PENDING, recovered.getValue(interruptedAfterBackup).state)
+            assertEquals(FitImportQueue.State.FAILED, recovered.getValue(failedAfterBackup).state)
+
+            val replay = importPending()
+            assertEquals(3, replay.filesImported)
+            assertTrue("Restore should retain the backed-up active source", includedInBackup in activeSources())
+            assertEquals(originalsBySha.keys, activeSources())
+            val jobs = queue.reconcile(activeSources()).associateBy { it.sha256 }
+            assertTrue(jobs.values.all { it.state == FitImportQueue.State.COMPLETED })
+            originalsBySha.forEach { (sha, bytes) ->
+                assertArrayEquals(bytes, File(originals, "$sha.fit").readBytes())
+            }
+            CirqaDatabase(context).use { db ->
+                val activeRows = db.readableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM fit_generation_observations o " +
+                        "JOIN fit_active_generations a ON a.generation_id=o.generation_id",
+                    null
+                ).use { assertTrue(it.moveToFirst()); it.getInt(0) }
+                assertEquals("One active observation per distinct source", 4, activeRows)
+                assertEquals(originalsBySha.keys, db.fitSourcesWithActiveGeneration(
+                    FitHistoricalObservations.DECODER_VERSION,
+                    FitHistoricalObservations.PROFILE_VERSION
+                ))
+            }
+
+            // A second pass must be a no-op, including for previously completed journal records.
+            assertEquals(0, importPending().filesImported)
+            CirqaDatabase(context).use { db ->
+                val activeRows = db.readableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM fit_generation_observations o " +
+                        "JOIN fit_active_generations a ON a.generation_id=o.generation_id",
+                    null
+                ).use { assertTrue(it.moveToFirst()); it.getInt(0) }
+                assertEquals(4, activeRows)
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun queueJournal(root: File) = File(root, "fit_import_queue")
+
+    private fun isolatedContext(base: Context, root: File): Context = object : ContextWrapper(base) {
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = root
+        override fun getDatabasePath(name: String): File = File(root, name)
+        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?) =
+            openOrCreateDatabase(name, mode, factory, null)
+        override fun openOrCreateDatabase(
+            name: String,
+            mode: Int,
+            factory: SQLiteDatabase.CursorFactory?,
+            errorHandler: DatabaseErrorHandler?
+        ): SQLiteDatabase = SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+    }
+}
