@@ -70,7 +70,7 @@ class FitImportProcessCrashMatrixTest {
             assertTrue("Test must kill a distinct OS process", childPid > 0 && childPid != Process.myPid())
 
             // The import transaction has returned, but FitImportQueue.process has not written COMPLETED.
-            assertEquals("RUNNING 1\n", File(journal, "${saved.sha256}.job").readText())
+            assertTrue(File(journal, "${saved.sha256}.job").readText().startsWith("v2|RUNNING|1|"))
             Process.killProcess(childPid)
 
             val executor = Executors.newSingleThreadExecutor()
@@ -156,7 +156,7 @@ class FitImportProcessCrashMatrixTest {
                     FitImportCrashTestService.PHASE_QUEUE_RUNNING -> {
                         val saved = queue.saveAndEnqueue(bytes)
                         assertProcessKilledAt(root, phase, saved.sha256, null)
-                        assertEquals("RUNNING 1\n", File(journal, "${saved.sha256}.job").readText())
+                        assertTrue(File(journal, "${saved.sha256}.job").readText().startsWith("v2|RUNNING|1|"))
                         val recovered = queue.reconcile(emptySet()).single()
                         assertEquals(FitImportQueue.State.PENDING, recovered.state)
                         assertEquals(FitImportQueue.State.COMPLETE, queue.process(saved.sha256) { 0 }.state)
@@ -164,7 +164,7 @@ class FitImportProcessCrashMatrixTest {
                     FitImportCrashTestService.PHASE_QUEUE_COMPLETED -> {
                         val saved = queue.saveAndEnqueue(bytes)
                         assertProcessKilledAt(root, phase, saved.sha256, null)
-                        assertEquals("COMPLETED 1\n", File(journal, "${saved.sha256}.job").readText())
+                        assertTrue(File(journal, "${saved.sha256}.job").readText().startsWith("v2|COMPLETE|1|"))
                         assertEquals(FitImportQueue.State.COMPLETE, queue.process(saved.sha256) {
                             error("A completed queue record must not be processed twice")
                         }.state)
@@ -185,7 +185,7 @@ class FitImportProcessCrashMatrixTest {
             "original.temp_synced", "original.renamed", "original.directory_synced",
             "journal.pending.temp_synced", "journal.pending.renamed", "journal.pending.directory_synced",
             "journal.running.temp_synced", "journal.running.renamed", "journal.running.directory_synced",
-            "journal.completed.temp_synced", "journal.completed.renamed", "journal.completed.directory_synced"
+            "journal.complete.temp_synced", "journal.complete.renamed", "journal.complete.directory_synced"
         )
         checkpoints.forEach { checkpoint ->
             val root = Files.createTempDirectory(context.cacheDir.toPath(), "fit-sync-crash-").toFile()
@@ -215,7 +215,7 @@ class FitImportProcessCrashMatrixTest {
                     FitImportQueue.State.PENDING, recovered.state)
                 assertArrayEquals("Original bytes at $checkpoint", bytes, File(originals, "$sha.fit").readBytes())
                 val expectedAttempts = if (checkpoint.startsWith("journal.running.") ||
-                    checkpoint.startsWith("journal.completed.")) {
+                    checkpoint.startsWith("journal.complete.")) {
                     if (checkpoint == "journal.running.temp_synced") 0 else 1
                 } else 0
                 assertEquals("Attempt count at $checkpoint", expectedAttempts, recovered.attempts)
