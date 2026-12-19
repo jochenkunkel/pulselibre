@@ -1,29 +1,29 @@
 package de.pulselibre
 
-import android.app.Activity
+import android.app.Service
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
-import android.os.Bundle
+import android.os.IBinder
 import android.os.Process
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Debug-only second process used by API tests to SIGKILL real import persistence phases. */
-class FitImportCrashTestActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val root = intent.getStringExtra(EXTRA_ROOT)?.let(::File)
-        val sha = intent.getStringExtra(EXTRA_SHA)
-        val phase = intent.getStringExtra(EXTRA_PHASE) ?: PHASE_SQLITE_COMMITTED
-        val source = intent.getStringExtra(EXTRA_SOURCE)?.let(::File)
-        val checkpoint = intent.getStringExtra(EXTRA_CHECKPOINT)
+/** Debug-only non-sticky child process used by API tests to SIGKILL persistence phases. */
+class FitImportCrashTestService : Service() {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val root = intent?.getStringExtra(EXTRA_ROOT)?.let(::File)
+        val sha = intent?.getStringExtra(EXTRA_SHA)
+        val phase = intent?.getStringExtra(EXTRA_PHASE) ?: PHASE_SQLITE_COMMITTED
+        val source = intent?.getStringExtra(EXTRA_SOURCE)?.let(::File)
+        val checkpoint = intent?.getStringExtra(EXTRA_CHECKPOINT)
         if (root == null || (phase !in setOf(PHASE_ORIGINAL_PUBLISHED, PHASE_QUEUE_ENQUEUED) && sha == null) ||
             (phase in setOf(PHASE_ORIGINAL_PUBLISHED, PHASE_QUEUE_ENQUEUED) && source == null)) {
-            finish()
-            return
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         val signals = File(root, "process_crash_signals").apply { mkdirs() }
         try {
@@ -36,8 +36,8 @@ class FitImportCrashTestActivity : Activity() {
             File(signals, "started").writeText(Process.myPid().toString())
         } catch (failure: Throwable) {
             File(signals, "failure").writeText(failure.javaClass.name)
-            finish()
-            return
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         Thread({
             try {
@@ -85,10 +85,13 @@ class FitImportCrashTestActivity : Activity() {
             } catch (failure: Throwable) {
                 File(signals, "failure").writeText(failure.javaClass.name)
             } finally {
-                runOnUiThread { finish() }
+                stopSelf(startId)
             }
         }, "fit-import-crash-test").start()
+        return START_NOT_STICKY
     }
+
+    override fun onBind(intent: Intent?): IBinder? = null
 
     private fun pauseAt(signals: File, name: String) {
         File(signals, name).writeText(Process.myPid().toString())

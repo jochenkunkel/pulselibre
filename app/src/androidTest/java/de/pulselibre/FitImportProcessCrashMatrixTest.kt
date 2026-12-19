@@ -58,12 +58,12 @@ class FitImportProcessCrashMatrixTest {
 
         try {
             val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
-                "am start -n de.pulselibre/.FitImportCrashTestActivity " +
-                    "--es ${FitImportCrashTestActivity.EXTRA_ROOT} ${shellArgument(root.canonicalPath)} " +
-                    "--es ${FitImportCrashTestActivity.EXTRA_SHA} ${shellArgument(saved.sha256)}"
+                "am startservice -n de.pulselibre/.FitImportCrashTestService " +
+                    "--es ${FitImportCrashTestService.EXTRA_ROOT} ${shellArgument(root.canonicalPath)} " +
+                    "--es ${FitImportCrashTestService.EXTRA_SHA} ${shellArgument(saved.sha256)}"
             )
             val startOutput = ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
-            assertTrue("Emulator shell could not start crash-test activity: $startOutput", "Starting:" in startOutput)
+            assertTrue("Emulator shell could not start crash-test service: $startOutput", "Starting service" in startOutput)
             awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
             childPid = File(signals, "started").readText().trim().toInt()
             awaitSignal(File(signals, "sqlite_committed"), File(signals, "failure"), 60)
@@ -72,7 +72,6 @@ class FitImportProcessCrashMatrixTest {
             // The import transaction has returned, but FitImportQueue.process has not written COMPLETED.
             assertEquals("RUNNING 1\n", File(journal, "${saved.sha256}.job").readText())
             Process.killProcess(childPid)
-            stopCrashTestPackage()
 
             val executor = Executors.newSingleThreadExecutor()
             val recovered = try {
@@ -117,10 +116,7 @@ class FitImportProcessCrashMatrixTest {
                 assertEquals(1, count)
             }
         } finally {
-            if (childPid > 0 && childPid != Process.myPid()) {
-                Process.killProcess(childPid)
-                stopCrashTestPackage()
-            }
+            if (childPid > 0 && childPid != Process.myPid()) Process.killProcess(childPid)
             root.deleteRecursively()
         }
     }
@@ -128,10 +124,10 @@ class FitImportProcessCrashMatrixTest {
     @Test fun processDeathAtOriginalQueueClaimAndCompletionBoundariesRecoversWithoutLosingOriginal() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val phases = listOf(
-            FitImportCrashTestActivity.PHASE_ORIGINAL_PUBLISHED,
-            FitImportCrashTestActivity.PHASE_QUEUE_ENQUEUED,
-            FitImportCrashTestActivity.PHASE_QUEUE_RUNNING,
-            FitImportCrashTestActivity.PHASE_QUEUE_COMPLETED
+            FitImportCrashTestService.PHASE_ORIGINAL_PUBLISHED,
+            FitImportCrashTestService.PHASE_QUEUE_ENQUEUED,
+            FitImportCrashTestService.PHASE_QUEUE_RUNNING,
+            FitImportCrashTestService.PHASE_QUEUE_COMPLETED
         )
         phases.forEach { phase ->
             val root = Files.createTempDirectory(context.cacheDir.toPath(), "fit-crash-$phase-").toFile()
@@ -144,20 +140,20 @@ class FitImportProcessCrashMatrixTest {
 
             try {
                 when (phase) {
-                    FitImportCrashTestActivity.PHASE_ORIGINAL_PUBLISHED -> {
+                    FitImportCrashTestService.PHASE_ORIGINAL_PUBLISHED -> {
                         File(originals, "$expectedSha.fit").delete()
                         assertProcessKilledAt(root, phase, null, input)
                         val recovered = queue.reconcile(emptySet()).single()
                         assertEquals(expectedSha, recovered.sha256)
                         assertEquals(FitImportQueue.State.PENDING, recovered.state)
                     }
-                    FitImportCrashTestActivity.PHASE_QUEUE_ENQUEUED -> {
+                    FitImportCrashTestService.PHASE_QUEUE_ENQUEUED -> {
                         File(originals, "$expectedSha.fit").delete()
                         assertProcessKilledAt(root, phase, null, input)
                         val recovered = queue.reconcile(emptySet()).single()
                         assertEquals(FitImportQueue.State.PENDING, recovered.state)
                     }
-                    FitImportCrashTestActivity.PHASE_QUEUE_RUNNING -> {
+                    FitImportCrashTestService.PHASE_QUEUE_RUNNING -> {
                         val saved = queue.saveAndEnqueue(bytes)
                         assertProcessKilledAt(root, phase, saved.sha256, null)
                         assertEquals("RUNNING 1\n", File(journal, "${saved.sha256}.job").readText())
@@ -165,7 +161,7 @@ class FitImportProcessCrashMatrixTest {
                         assertEquals(FitImportQueue.State.PENDING, recovered.state)
                         assertEquals(FitImportQueue.State.COMPLETED, queue.process(saved.sha256) { 0 }.state)
                     }
-                    FitImportCrashTestActivity.PHASE_QUEUE_COMPLETED -> {
+                    FitImportCrashTestService.PHASE_QUEUE_COMPLETED -> {
                         val saved = queue.saveAndEnqueue(bytes)
                         assertProcessKilledAt(root, phase, saved.sha256, null)
                         assertEquals("COMPLETED 1\n", File(journal, "${saved.sha256}.job").readText())
@@ -199,10 +195,10 @@ class FitImportProcessCrashMatrixTest {
             val bytes = syntheticMonitoringFit()
             val input = File(root, "source.fit").apply { writeBytes(bytes) }
             val phase = when {
-                checkpoint.startsWith("original.") -> FitImportCrashTestActivity.PHASE_ORIGINAL_PUBLISHED
-                checkpoint.startsWith("journal.pending.") -> FitImportCrashTestActivity.PHASE_QUEUE_ENQUEUED
-                checkpoint.startsWith("journal.running.") -> FitImportCrashTestActivity.PHASE_QUEUE_RUNNING
-                else -> FitImportCrashTestActivity.PHASE_QUEUE_COMPLETED
+                checkpoint.startsWith("original.") -> FitImportCrashTestService.PHASE_ORIGINAL_PUBLISHED
+                checkpoint.startsWith("journal.pending.") -> FitImportCrashTestService.PHASE_QUEUE_ENQUEUED
+                checkpoint.startsWith("journal.running.") -> FitImportCrashTestService.PHASE_QUEUE_RUNNING
+                else -> FitImportCrashTestService.PHASE_QUEUE_COMPLETED
             }
             val sha = if (checkpoint.startsWith("original.")) {
                 CirqaVerifiedFitStore(originals).saveVerified(bytes).also { File(originals, "${it.sha256}.fit").delete() }.sha256
@@ -232,37 +228,28 @@ class FitImportProcessCrashMatrixTest {
     private fun assertProcessKilledAt(root: File, phase: String, sha: String?, source: File?, checkpoint: String? = null) {
         val signals = File(root, "process_crash_signals").apply { deleteRecursively(); mkdirs() }
         val command = buildString {
-            append("am start -n de.pulselibre/.FitImportCrashTestActivity ")
-            append("--es ${FitImportCrashTestActivity.EXTRA_ROOT} ${shellArgument(root.canonicalPath)} ")
-            append("--es ${FitImportCrashTestActivity.EXTRA_PHASE} ${shellArgument(phase)} ")
-            if (sha != null) append("--es ${FitImportCrashTestActivity.EXTRA_SHA} ${shellArgument(sha)} ")
-            if (source != null) append("--es ${FitImportCrashTestActivity.EXTRA_SOURCE} ${shellArgument(source.canonicalPath)} ")
-            if (checkpoint != null) append("--es ${FitImportCrashTestActivity.EXTRA_CHECKPOINT} ${shellArgument(checkpoint)}")
+            append("am startservice -n de.pulselibre/.FitImportCrashTestService ")
+            append("--es ${FitImportCrashTestService.EXTRA_ROOT} ${shellArgument(root.canonicalPath)} ")
+            append("--es ${FitImportCrashTestService.EXTRA_PHASE} ${shellArgument(phase)} ")
+            if (sha != null) append("--es ${FitImportCrashTestService.EXTRA_SHA} ${shellArgument(sha)} ")
+            if (source != null) append("--es ${FitImportCrashTestService.EXTRA_SOURCE} ${shellArgument(source.canonicalPath)} ")
+            if (checkpoint != null) append("--es ${FitImportCrashTestService.EXTRA_CHECKPOINT} ${shellArgument(checkpoint)}")
         }
         val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
         val output = ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
-        assertTrue("Emulator shell could not start $phase child: $output", "Starting:" in output)
+        assertTrue("Emulator shell could not start $phase child: $output", "Starting service" in output)
         awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
         val childPid = File(signals, "started").readText().trim().toInt()
         try {
             awaitSignal(File(signals, checkpoint ?: phase), File(signals, "failure"), 60)
             assertTrue("Test must kill a distinct OS process", childPid > 0 && childPid != Process.myPid())
             Process.killProcess(childPid)
-            stopCrashTestPackage()
             val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(10)
             while (SystemClock.elapsedRealtime() < deadline && ProcessHandleIsAlive(childPid)) SystemClock.sleep(25)
             assertTrue("Child process must exit after SIGKILL", !ProcessHandleIsAlive(childPid))
         } finally {
-            if (childPid > 0 && childPid != Process.myPid()) {
-                Process.killProcess(childPid)
-                stopCrashTestPackage()
-            }
+            if (childPid > 0 && childPid != Process.myPid()) Process.killProcess(childPid)
         }
-    }
-
-    private fun stopCrashTestPackage() {
-        val stop = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("am force-stop de.pulselibre")
-        stop.close()
     }
 
     private fun ProcessHandleIsAlive(pid: Int): Boolean =
