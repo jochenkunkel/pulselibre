@@ -56,10 +56,11 @@ class FitImportProcessCrashMatrixTest {
         var childPid = -1
 
         try {
-            val intent = Intent(context, FitImportCrashTestService::class.java)
-                .putExtra(FitImportCrashTestService.EXTRA_ROOT, root.absolutePath)
-                .putExtra(FitImportCrashTestService.EXTRA_SHA, saved.sha256)
-            check(context.startService(intent) != null) { "Could not start isolated crash test service" }
+            val intent = Intent(context, FitImportCrashTestActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(FitImportCrashTestActivity.EXTRA_ROOT, root.absolutePath)
+                .putExtra(FitImportCrashTestActivity.EXTRA_SHA, saved.sha256)
+            context.startActivity(intent)
             awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
             childPid = File(signals, "started").readText().trim().toInt()
             awaitSignal(File(signals, "sqlite_committed"), File(signals, "failure"), 60)

@@ -1,31 +1,30 @@
 package de.pulselibre
 
-import android.app.Service
+import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import android.os.Bundle
 import android.os.Process
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Debug-only second process used to kill FIT import after its SQLite commit but before queue completion. */
-class FitImportCrashTestService : Service() {
-    override fun onBind(intent: Intent?) = null
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val root = intent?.getStringExtra(EXTRA_ROOT)?.let(::File)
-        val sha = intent?.getStringExtra(EXTRA_SHA)
+class FitImportCrashTestActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val root = intent.getStringExtra(EXTRA_ROOT)?.let(::File)
+        val sha = intent.getStringExtra(EXTRA_SHA)
         if (root == null || sha == null) {
-            stopSelf(startId)
-            return START_NOT_STICKY
+            finish()
+            return
         }
 
+        val signals = File(root, "process_crash_signals").apply { mkdirs() }
+        File(signals, "started").writeText(Process.myPid().toString())
         Thread({
-            val signals = File(root, "process_crash_signals").apply { mkdirs() }
-            File(signals, "started").writeText(Process.myPid().toString())
             try {
                 val originals = File(root, "verified_fit")
                 val queue = FitImportQueue(originals, File(root, "fit_import_queue"))
@@ -42,8 +41,7 @@ class FitImportCrashTestService : Service() {
                                 ).use { it.moveToFirst() && it.getInt(0) == 1 }
                                 check(persisted) { "SQLite commit callback fired without an active generation" }
                                 File(signals, "sqlite_committed").writeText(Process.myPid().toString())
-                                // The instrumentation process SIGKILLs this service process while the queue
-                                // is still RUNNING. Reaching this barrier proves SQLite commit returned.
+                                // The instrumentation process SIGKILLs this process while the queue is RUNNING.
                                 CountDownLatch(1).await(2, TimeUnit.MINUTES)
                             }
                         )
@@ -52,10 +50,9 @@ class FitImportCrashTestService : Service() {
             } catch (failure: Throwable) {
                 File(signals, "failure").writeText(failure.javaClass.name)
             } finally {
-                stopSelf(startId)
+                runOnUiThread { finish() }
             }
         }, "fit-import-crash-test").start()
-        return START_NOT_STICKY
     }
 
     private fun isolatedContext(root: File): Context {
