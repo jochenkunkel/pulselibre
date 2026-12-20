@@ -501,6 +501,29 @@ class UnifiedMeasurementsTest {
         assertEquals(2, RestingPulseDaily.pick(candidates, zone).picks.size)
     }
 
+    @Test fun historyReadersUseStartInclusiveEndExclusiveWindows() {
+        val start = t0
+        val end = t0 + day
+        val unified = UnifiedMeasurements(db)
+        unified.ensureSchema()
+        listOf(start to "start", (end - 1) to "before-end", end to "at-end").forEachIndexed { index, (at, id) ->
+            db.execSQL("""INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,sample_id)
+                VALUES('live','phone','bpm',?, ?, 'bpm', ?)""", arrayOf<Any>(at, 70 + index, id))
+        }
+        listOf(start to "rest-start", end to "rest-end").forEach { (at, id) ->
+            db.execSQL("""INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,sample_id)
+                VALUES('live','phone','resting_bpm',?, 60, 'bpm', ?)""", arrayOf<Any>(at, id))
+        }
+
+        assertEquals(2, unified.points(MeasurementOrigin.LIVE, "bpm", start, end).size)
+        assertEquals(2, unified.seriesRows(setOf("bpm"), start, end).size)
+        assertEquals(2, unified.dailySummary(start, end, java.time.ZoneOffset.UTC).single { it.metric == "bpm" }.count)
+        assertEquals(2, unified.historyChartSeries(start, end, HistoryResolution.FIFTEEN_MINUTES)
+            .getValue("heart_rate").count)
+        assertEquals(2, unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, start, end))
+        assertEquals(1, unified.restingPulseCandidates(start, end, java.time.ZoneOffset.UTC).size)
+    }
+
     @Test fun readersServeBandPointsExportRecordsAndUnreadableEvents() {
         live(80, t0 + 1000)
         db.execSQL("INSERT INTO events(kind, payload_json) VALUES('reading', 'kaputt')")

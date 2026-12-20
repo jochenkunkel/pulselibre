@@ -383,7 +383,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                     CAST(ROUND(value) AS INTEGER) AS displayed_value, COUNT(*)
                  FROM unified_measurements
                  WHERE metric IN (${metricList.joinToString(",") { "?" }})
-                   AND measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
+                   AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
                    AND (${predicates.joinToString(" OR ")})
                  GROUP BY metric, slot, displayed_value
                  ORDER BY metric, slot, displayed_value"""
@@ -406,7 +406,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
             java.time.Instant.ofEpochMilli(endMs), resolution)
     }
 
-    /** Latest valid resting-pulse row per local day and source (band 211/1 / live); the 7-day average 211/0 is left out; SQLite returns the value of the MAX row. */
+    /** Latest valid resting-pulse row in [startMs, endMs) per local day and source (band 211/1 / live). */
     internal fun restingPulseCandidates(startMs: Long, endMs: Long, offsetMs: Long): List<RestingPulseDaily.Candidate> {
         return restingPulseCandidates(startMs, endMs, localDayExpression(startMs, endMs, java.time.ZoneOffset.ofTotalSeconds((offsetMs / 1000L).toInt())))
     }
@@ -427,7 +427,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         query(
             """SELECT ${localDay.first} AS day, metric = '${RestingPulseDaily.BAND_DAY_METRIC}' AS band, MAX(measured_at_ms), value
                FROM unified_measurements
-               WHERE metric IN ($marks) AND measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
+               WHERE metric IN ($marks) AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
                  AND value >= ? AND value <= ?
                GROUP BY day, band""",
             (localDay.second.toList() + RestingPulseDaily.DAY_SOURCES.sorted() +
@@ -436,12 +436,12 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         return out
     }
 
-    /** Valid rows for one chart metric and source, used to retain the heart-rate time-basis explanation. */
+    /** Valid rows in [startMs, endMs) for one chart metric and source, used to retain the heart-rate time-basis explanation. */
     internal fun historyMetricCount(metric: String, origin: MeasurementOrigin, startMs: Long, endMs: Long): Int {
         val spec = HistoryMetricCatalog.specFor(metric) ?: return 0
         return query(
             """SELECT COUNT(*) FROM unified_measurements
-               WHERE origin = ? AND metric = ? AND measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
+               WHERE origin = ? AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
                  AND value >= ? AND value <= ?""",
             arrayOf(origin.code, metric, startMs.toString(), endMs.toString(), spec.minValid.toString(), spec.maxValid.toString())
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
@@ -625,9 +625,9 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
     }
 
     /**
-     * Per local day, origin, metric and unit: count, minimum, mean and maximum of [startMs, endMs].
-     * Days are counted from the UTC offset [offsetMs] valid at the end of the window (DST changes inside a
-     * 30-day window can move a value at the day boundary by one hour); newest day first.
+     * Per local day, origin, metric and unit: count, minimum, mean and maximum in [startMs, endMs).
+     * This overload applies the fixed UTC offset [offsetMs]; use the ZoneId overload when a window can cross DST.
+     * Newest local day first.
      */
     fun dailySummary(startMs: Long, endMs: Long, offsetMs: Long): List<UnifiedDaySummary> {
         if (endMs < startMs) return emptyList()
@@ -647,7 +647,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                       COUNT(CASE WHEN $VALID_SQL THEN 1 END), SUM(CASE WHEN $VALID_SQL THEN 0 ELSE 1 END),
                       MIN(CASE WHEN $VALID_SQL THEN value END), AVG(CASE WHEN $VALID_SQL THEN value END),
                       MAX(CASE WHEN $VALID_SQL THEN value END)
-               FROM unified_measurements WHERE measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
+               FROM unified_measurements WHERE measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
                GROUP BY day, origin, metric, unit ORDER BY day DESC, origin, metric""",
             (localDay.second.toList() + listOf(startMs.toString(), endMs.toString())).toTypedArray()
         ).use { c ->
