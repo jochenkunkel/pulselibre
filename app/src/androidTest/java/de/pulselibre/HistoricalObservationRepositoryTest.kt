@@ -36,9 +36,18 @@ class HistoricalObservationRepositoryTest {
                     decoderVersion = FitHistoricalObservations.DECODER_VERSION,
                     profileVersion = FitHistoricalObservations.PROFILE_VERSION,
                     observations = listOf(
-                        observation(sha, "hr-a", 1_000, 70.0, ordinal = 1),
-                        observation(sha, "hr-b", 2_000, 72.0, ordinal = 2),
-                        observation(sha, "hr-c", 2_000, 73.0, ordinal = 3)
+                        observation(
+                            sha, "hr-a", 1_000, 70.0, ordinal = 1,
+                            timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT
+                        ),
+                        observation(
+                            sha, "hr-b", 2_000, 72.0, ordinal = 2,
+                            timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT
+                        ),
+                        observation(
+                            sha, "hr-c", 2_000, 73.0, ordinal = 3,
+                            timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT
+                        )
                     ),
                     deviceKey = "repository-test-device"
                 ))
@@ -368,7 +377,8 @@ class HistoricalObservationRepositoryTest {
         id: String,
         timestamp: Long,
         value: Double,
-        ordinal: Int
+        ordinal: Int,
+        timestampOrigin: FitHistoricalObservations.TimestampOrigin = FitHistoricalObservations.TimestampOrigin.UNKNOWN
     ) = FitHistoricalObservations.Observation(
         metric = FitHistoricalObservations.Metric.HEART_RATE,
         timestampEpochMillis = timestamp,
@@ -379,6 +389,7 @@ class HistoricalObservationRepositoryTest {
         globalMessageNumber = 20,
         fieldNumber = 3,
         quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+        timestampOrigin = timestampOrigin,
         idempotencyKey = id,
         duplicateFingerprint = "fingerprint-$id"
     )
