@@ -485,22 +485,27 @@ class HistoryReadBenchmarkTest {
 
             // Exact #1228 candidate: compare its conditional heart-rate aggregate against the
             // two prior catalog-bounded, origin-specific COUNT calls on the same half-open range.
-            fun oldHeartRateCounts() = HistoryHeartRateCounts(
-                live = unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs),
-                fit = unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
-            )
-            fun combinedHeartRateCounts() = unified.historyHeartRateCounts(startMs, endMs)
+            fun oldHeartRateCounts() =
+                unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs) to
+                    unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
+            val combinedHeartRateSql = """SELECT
+                COUNT(CASE WHEN origin = ? AND metric = ? AND value >= ? AND value <= ? THEN 1 END),
+                COUNT(CASE WHEN origin = ? AND metric = ? AND value >= ? AND value <= ? THEN 1 END)
+                FROM unified_measurements WHERE measured_at_ms >= ? AND measured_at_ms < ?
+                  AND display_duplicate = 0 AND ((origin = ? AND metric = ?) OR (origin = ? AND metric = ?))"""
+            fun combinedHeartRateCounts(): Pair<Int, Int> = db.rawQuery(combinedHeartRateSql, arrayOf(
+                MeasurementOrigin.LIVE.code, "bpm", HistoryMetricCatalog.specFor("bpm")!!.minValid.toString(),
+                HistoryMetricCatalog.specFor("bpm")!!.maxValid.toString(), MeasurementOrigin.BAND.code, "heart_rate",
+                HistoryMetricCatalog.specFor("heart_rate")!!.minValid.toString(),
+                HistoryMetricCatalog.specFor("heart_rate")!!.maxValid.toString(), startMs.toString(), endMs.toString(),
+                MeasurementOrigin.LIVE.code, "bpm", MeasurementOrigin.BAND.code, "heart_rate"
+            )).use { c -> check(c.moveToFirst()); c.getInt(0) to c.getInt(1) }
             val expectedHeartRateCounts = oldHeartRateCounts()
             assertEquals("#1228 conditional aggregate changed $range live/FIT counts",
                 expectedHeartRateCounts, combinedHeartRateCounts())
             val oldHeartRateSql = """SELECT COUNT(*) FROM unified_measurements
                 WHERE origin = ? AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ?
                   AND display_duplicate = 0 AND value >= ? AND value <= ?"""
-            val combinedHeartRateSql = """SELECT
-                COUNT(CASE WHEN origin = ? AND metric = ? AND value >= ? AND value <= ? THEN 1 END),
-                COUNT(CASE WHEN origin = ? AND metric = ? AND value >= ? AND value <= ? THEN 1 END)
-                FROM unified_measurements WHERE measured_at_ms >= ? AND measured_at_ms < ?
-                  AND display_duplicate = 0 AND ((origin = ? AND metric = ?) OR (origin = ? AND metric = ?))"""
             for ((label, sql) in listOf(
                 "old_live_count" to oldHeartRateSql,
                 "old_fit_count" to oldHeartRateSql,
