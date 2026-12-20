@@ -96,6 +96,9 @@ data class FitTimestampOriginCounts(
     val unknown: Int = 0
 )
 
+/** Count of valid, nonduplicate live and FIT heart-rate samples in one identical half-open window. */
+internal data class HistoryHeartRateCounts(val live: Int, val fit: Int)
+
 /**
  * Single place to read every measurement: live readings and imported/band history side by side in one table of
  * the same SQLite file (`unified_measurements`). It is DERIVED data: rebuildable from `events`, `observations` and
@@ -454,6 +457,29 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                  AND value >= ? AND value <= ?""",
             arrayOf(origin.code, metric, startMs.toString(), endMs.toString(), spec.minValid.toString(), spec.maxValid.toString())
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+    }
+
+    /** Same semantics as two [historyMetricCount] calls, evaluated by one range scan for the History screen. */
+    internal fun historyHeartRateCounts(startMs: Long, endMs: Long): HistoryHeartRateCounts {
+        val live = checkNotNull(HistoryMetricCatalog.specFor("bpm"))
+        val fit = checkNotNull(HistoryMetricCatalog.specFor("heart_rate"))
+        return query(
+            """SELECT
+                   COUNT(CASE WHEN origin = ? AND metric = ? AND value >= ? AND value <= ? THEN 1 END),
+                   COUNT(CASE WHEN origin = ? AND metric = ? AND value >= ? AND value <= ? THEN 1 END)
+               FROM unified_measurements
+               WHERE measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
+                 AND ((origin = ? AND metric = ?) OR (origin = ? AND metric = ?))""",
+            arrayOf(
+                MeasurementOrigin.LIVE.code, "bpm", live.minValid.toString(), live.maxValid.toString(),
+                MeasurementOrigin.BAND.code, "heart_rate", fit.minValid.toString(), fit.maxValid.toString(),
+                startMs.toString(), endMs.toString(),
+                MeasurementOrigin.LIVE.code, "bpm", MeasurementOrigin.BAND.code, "heart_rate"
+            )
+        ).use { cursor ->
+            if (cursor.moveToFirst()) HistoryHeartRateCounts(cursor.getInt(0), cursor.getInt(1))
+            else HistoryHeartRateCounts(0, 0)
+        }
     }
 
     fun bandKindCounts(metric: String, startMs: Long, endMs: Long): Map<BandRecordKind, Int> {

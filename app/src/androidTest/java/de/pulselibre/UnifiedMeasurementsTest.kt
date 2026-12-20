@@ -98,6 +98,31 @@ class UnifiedMeasurementsTest {
         assertEquals(4, series.values.sumOf { it.count })
     }
 
+    @Test fun batchedHistoryHeartRateCountsMatchIndependentOriginQueries() {
+        val unified = UnifiedMeasurements(db)
+        unified.ensureSchema()
+        fun row(origin: String, metric: String, at: Long, value: Double, id: String, duplicate: Int = 0) = db.execSQL(
+            """INSERT INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, display_duplicate)
+               VALUES(?, 'd', ?, ?, ?, 'bpm', ?, ?)""", arrayOf<Any>(origin, metric, at, value, id, duplicate)
+        )
+        row("live", "bpm", t0, 1.0, "live-start")
+        row("live", "bpm", t0 + 1, 240.0, "live-upper")
+        row("live", "bpm", t0 + 2, 0.0, "live-invalid-low")
+        row("live", "bpm", t0 + 3, 241.0, "live-invalid-high")
+        row("live", "bpm", t0 + day, 70.0, "live-end-excluded")
+        row("band", "heart_rate", t0 + 4, 65.0, "fit-valid")
+        row("band", "heart_rate", t0 + 5, 65.0, "fit-duplicate", duplicate = 1)
+        row("band", "bpm", t0 + 6, 66.0, "fit-wrong-metric")
+        row("live", "heart_rate", t0 + 7, 67.0, "live-wrong-metric")
+
+        val batched = unified.historyHeartRateCounts(t0, t0 + day)
+        assertEquals(HistoryHeartRateCounts(
+            live = unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, t0, t0 + day),
+            fit = unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, t0, t0 + day)
+        ), batched)
+        assertEquals(HistoryHeartRateCounts(live = 2, fit = 1), batched)
+    }
+
     @Test fun dailySummaryReportsTimestampOriginFromTheActiveGenerationOnly() {
         band("direct", 60.0, t0 + 1_000, origin = "DIRECT")
         band("ts16", 61.0, t0 + 2_000, origin = "RECONSTRUCTED_TS16")

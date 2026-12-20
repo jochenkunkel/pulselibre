@@ -69,16 +69,15 @@ class CirqaHistoryReader(private val context: Context) {
             val chartSeries = unified.historyChartSeries(startMs, endMs, resolution, compactedRows, specs)
             val allData = if (HistoryMetricCatalog.includesAllData(sections)) unified.dailySummary(startMs, endMs, dayZone) else emptyList()
             cancellation?.throwIfCanceled()
-            val liveHeartRateCount = unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs)
-            val fitHeartRateCount = unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
+            val heartRateCounts = unified.historyHeartRateCounts(startMs, endMs)
             HistorySnapshot(range, start, windowEnd,
                 heartRate = emptyList(), oxygen = emptyList(),
                 fitHeartRate = emptyList(), fitAvailable = fit?.available ?: false,
                 fitReadFailed = fitFailed, fitNewest = fit?.newest,
                 fitKinds = fit?.kinds.orEmpty(), fitDuplicates = fit?.duplicates ?: 0,
                 allData = allData, unified = emptyMap(), compactedBefore = compactedBefore,
-                chartSeries = chartSeries, liveHeartRateCount = liveHeartRateCount,
-                fitHeartRateCount = fitHeartRateCount, restingLiveDays = resting.liveDays)
+                chartSeries = chartSeries, liveHeartRateCount = heartRateCounts.live,
+                fitHeartRateCount = heartRateCounts.fit, restingLiveDays = resting.liveDays)
         }
     }
 }
