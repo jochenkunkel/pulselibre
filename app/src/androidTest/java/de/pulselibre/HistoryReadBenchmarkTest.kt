@@ -379,6 +379,10 @@ class HistoryReadBenchmarkTest {
             CirqaDatabase(context).use { helper ->
                 report("phase round=$round ensureHistoricalStoreCopied_ms=${ms(measureNanos { helper.ensureHistoricalStoreCopied() })}")
                 val db = helper.writableDatabase
+                // Empty live ranges can make `LiveRollups.forDisplay()` return before schema
+                // creation. The optional plan inventory still needs a stable isolated schema.
+                ObservationRollups.ensureSchema(db)
+                LiveRollups.ensureSchema(db)
                 val unified = UnifiedMeasurements(db)
                 report("phase round=$round refreshForRead_ms=${ms(measureNanos { unified.refreshForRead() })}")
                 report("phase round=$round fitSummary_ms=${ms(measureNanos { FitHistoryReader(context).summary(unified, start, now) })}")
