@@ -116,13 +116,70 @@ class LiveImportPipelineBenchmarkTest {
         }
     }
 
-    private fun syntheticHeartRateFit(): ByteArray {
+    @Test fun smallFitQueueBatchThroughput() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("perfPipelineBatch") == "true")
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "fit-queue-batch-trace-").toFile()
+        val context = isolatedContext(base, root)
+        val originals = File(root, "verified_fit")
+        val queue = FitImportQueue(originals, File(root, "fit_import_queue"))
+        val cpuBefore = Process.getElapsedCpuTime()
+        val batchStarted = SystemClock.elapsedRealtimeNanos()
+        try {
+            val jobs = (0 until BATCH_SIZE).map { index ->
+                val saved = queue.saveAndEnqueue(syntheticHeartRateFit(70 + index))
+                val started = SystemClock.elapsedRealtimeNanos()
+                val completed = queue.process(saved.sha256) { original ->
+                    CirqaDatabase(context).use { database ->
+                        checkNotNull(CirqaFitBackfill.importVerifiedFile(
+                            original, database, "w001-fit-queue-batch"
+                        ))
+                    }
+                }
+                assertEquals("each unique fixture must import once", FitImportQueue.State.COMPLETE, completed.state)
+                assertTrue("verified original must remain after completion",
+                    File(originals, "${saved.sha256}.fit").isFile)
+                QueueSample(index, SystemClock.elapsedRealtimeNanos() - started, saved.sha256)
+            }
+            val batchNanos = SystemClock.elapsedRealtimeNanos() - batchStarted
+            val cpuMs = Process.getElapsedCpuTime() - cpuBefore
+            assertEquals("fixtures must have unique content hashes", BATCH_SIZE, jobs.map { it.sha256 }.toSet().size)
+            CirqaDatabase(context).use { database ->
+                assertEquals("every source must have one active decoder generation", BATCH_SIZE,
+                    database.fitSourcesWithActiveGeneration(
+                        FitHistoricalObservations.DECODER_VERSION,
+                        FitHistoricalObservations.PROFILE_VERSION
+                    ).size)
+                assertEquals("one observation per source must be active", BATCH_SIZE,
+                    database.readableDatabase.rawQuery(
+                        "SELECT COUNT(*) FROM observations", null
+                    ).use { it.moveToFirst(); it.getInt(0) })
+            }
+            val sorted = jobs.map { it.wallNanos }.sorted()
+            val median = sorted[sorted.size / 2]
+            val pssKb = Debug.getPss()
+            val dbBytes = root.walkTopDown().filter { it.isFile && it.name.endsWith(".db") }.sumOf { it.length() }
+            jobs.forEach { sample ->
+                Log.i(BATCH_TAG, "sample index=${sample.index} queue_to_complete_ms=${ms(sample.wallNanos)}")
+            }
+            Log.i(BATCH_TAG, "status=OK api=${Build.VERSION.SDK_INT} fixtures=$BATCH_SIZE " +
+                "batch_wall_ms=${ms(batchNanos)} median_queue_to_complete_ms=${ms(median)} " +
+                "min_queue_to_complete_ms=${ms(sorted.first())} max_queue_to_complete_ms=${ms(sorted.last())} " +
+                "cpu_ms=$cpuMs pss_after_kb=$pssKb db_bytes=$dbBytes " +
+                "integrity=unique_originals_and_hashes_active_generations_observations=$BATCH_SIZE " +
+                "scope=synthetic_serial_queue_no_ble_no_live_no_render")
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun syntheticHeartRateFit(bpm: Int = 72): ByteArray {
         val data = byteArrayOf(
             0x40, 0, 0, 20, 0, 2,
             253.toByte(), 4, 0x86.toByte(),
             3, 1, 2,
             0
-        ) + byteArrayOf(0x10, 0x27, 0, 0x10, 72)
+        ) + byteArrayOf(0x10, 0x27, 0, 0x10, bpm.toByte())
         val file = ByteArray(14 + data.size + 2)
         file[0] = 14
         file[1] = 0x20
@@ -158,5 +215,9 @@ class LiveImportPipelineBenchmarkTest {
 
     companion object {
         private const val TAG = "W001_LIVE_IMPORT"
+        private const val BATCH_TAG = "W001_FIT_BATCH"
+        private const val BATCH_SIZE = 5
     }
+
+    private data class QueueSample(val index: Int, val wallNanos: Long, val sha256: String)
 }
