@@ -501,6 +501,7 @@ class VersionedProjectionStagePublishTest {
         val finalCommitMicros: Long,
         val headRows: Int
     )
+    private data class PreparationMetrics(val complete: Boolean, val transactions: Int, val maxTransactionMicros: Long)
     private data class Segment(val segment: Int, val count: Long, val digest: String, val state: String)
     private data class JobState(val state: String, val targetSource: Long, val targetRestore: Long,
                                 val targetRetention: Long, val version: Long?, val expectedSegments: Int, val preparedSegments: Int)
@@ -606,13 +607,13 @@ class VersionedProjectionStagePublishTest {
             return StageMetrics(txns, maxRows, maxMs)
         }
 
-        fun preparePublish(job: String, headBatchSize: Int = 64): Pair<Int, Long> {
+        fun preparePublish(job: String, headBatchSize: Int = 64): PreparationMetrics {
             require(headBatchSize > 0)
             val segments = segmentManifest(job)
-            if (segments.isEmpty() || segments.any { it.state != "READY" && it.state != "PUBLISHED" }) return 0 to 0
+            if (segments.isEmpty() || segments.any { it.state != "READY" && it.state != "PUBLISHED" }) return PreparationMetrics(false, 0, 0)
             // Stage rows are sealed and immutable. Verify all bytes before acquiring the final
             // publication slot, keeping the expensive scan outside SQLite write transactions.
-            if (segments.any { !segmentMatches(job, it.segment, it.count, it.digest) }) return 0 to 0
+            if (segments.any { !segmentMatches(job, it.segment, it.count, it.digest) }) return PreparationMetrics(false, 0, 0)
             val reserveMs = nanosToMicros(measureNanoTime {
                 write {
                     val manifest = manifestState()
@@ -628,10 +629,10 @@ class VersionedProjectionStagePublishTest {
                     }
                 }
             })
-            val state = jobState(job) ?: return 0 to reserveMs
-            if (state.state == "PREPARED") return 1 to reserveMs
-            if (state.state != "PREPARING") return 0 to reserveMs
-            val version = state.version ?: return 0 to reserveMs
+            val state = jobState(job) ?: return PreparationMetrics(false, 0, reserveMs)
+            if (state.state == "PREPARED") return PreparationMetrics(true, 1, reserveMs)
+            if (state.state != "PREPARING") return PreparationMetrics(false, 0, reserveMs)
+            val version = state.version ?: return PreparationMetrics(false, 0, reserveMs)
             var transactions = 1
             var maxMs = reserveMs
             segments.map { it.segment }.chunked(headBatchSize).forEach { chunk ->
@@ -660,13 +661,16 @@ class VersionedProjectionStagePublishTest {
             })
             maxMs = maxOf(maxMs, finalizePrepareMs)
             transactions++
-            return (if (jobState(job)?.state == "PREPARED") transactions else 0) to maxMs
+            return PreparationMetrics(jobState(job)?.state == "PREPARED", transactions, maxMs)
         }
 
         fun publish(job: String, crashAfterCommit: Boolean = false): PublishMetrics {
             val manifestSegments = segmentManifest(job)
             if (manifestSegments.isEmpty()) return PublishMetrics(false, 0, 0, 0, 0)
-            val (prepareTransactions, prepareMaxMicros) = preparePublish(job)
+            val preparation = preparePublish(job)
+            val prepareTransactions = preparation.transactions
+            val prepareMaxMicros = preparation.maxTransactionMicros
+            if (!preparation.complete) return PublishMetrics(false, prepareTransactions, prepareMaxMicros, 0, 0)
             var published = false
             var headRows = 0
             val finalMs = nanosToMicros(measureNanoTime {
