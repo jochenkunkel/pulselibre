@@ -9,6 +9,7 @@ import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import android.view.View
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -99,6 +100,7 @@ class HistoryReadBenchmarkTest {
             summarize("switch_month_to_day", switchSamples)
             scenarios.forEach { scenario -> summarize(scenario.name, samplesFor(scenario.name)) }
             benchmarkChangedSourceProjection(context, config)
+            benchmarkViewRender(context, reader.read(HistoryRange.DAY, now))
             report("fixture_after_reads footprint=${footprint(context)}")
             phases(context)
         } catch (_: SQLiteFullException) {
@@ -219,6 +221,49 @@ class HistoryReadBenchmarkTest {
         report("summary scenario=$name n=${sorted.size} median_ms=${ms(median)} " +
             "min_ms=${ms(sorted.first())} max_ms=${ms(sorted.last())}$p95 p95Status=" +
             if (sorted.size >= MIN_P95_SAMPLES) "reported" else "insufficient_samples")
+    }
+
+    /** Separates Android view-tree construction, measure/layout and Canvas command recording from database reads. */
+    private fun benchmarkViewRender(context: Context, snapshot: HistorySnapshot) {
+        val view = HistoryOverviewView(context) { _, _, _, _ -> snapshot }
+        val width = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val samples = ArrayList<Triple<Long, Long, Long>>()
+        instrumentation.runOnMainSync {
+            repeat(6) { index ->
+                val cpuBefore = Process.getElapsedCpuTime()
+                val treeStart = SystemClock.elapsedRealtimeNanos()
+                view.refreshSynchronously()
+                val treeNanos = SystemClock.elapsedRealtimeNanos() - treeStart
+                val layoutStart = SystemClock.elapsedRealtimeNanos()
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                view.layout(0, 0, width, view.measuredHeight)
+                val layoutNanos = SystemClock.elapsedRealtimeNanos() - layoutStart
+                val picture = android.graphics.Picture()
+                val canvasStart = SystemClock.elapsedRealtimeNanos()
+                view.draw(picture.beginRecording(width, view.measuredHeight.coerceAtLeast(1)))
+                picture.endRecording()
+                val canvasNanos = SystemClock.elapsedRealtimeNanos() - canvasStart
+                val cpuMs = Process.getElapsedCpuTime() - cpuBefore
+                if (index > 0) samples += Triple(treeNanos, layoutNanos, canvasNanos)
+                report("render sample=$index tree_build_ms=${ms(treeNanos)} measure_layout_ms=${ms(layoutNanos)} " +
+                    "canvas_record_ms=${ms(canvasNanos)} cpu_ms=$cpuMs children=${view.childCount} " +
+                    "height=${view.measuredHeight} resultSha256=${snapshotDigest(snapshot)}")
+            }
+        }
+        fun median(index: Int): Double {
+            val sorted = samples.map { sample -> when (index) {
+                0 -> sample.first; 1 -> sample.second; else -> sample.third
+            } }.sorted()
+            return (sorted[2] + sorted[3]) / 2.0
+        }
+        report("render_warm n=${samples.size} tree_build_median_ms=${ms(median(0))} " +
+            "measure_layout_median_ms=${ms(median(1))} canvas_record_median_ms=${ms(median(2))} " +
+            "warmStatus=estimated_no_gpu_or_frame_submission")
+        view.removeAllViews()
     }
 
     /** Compare a one-source activation with the conservative full rebuild on the same large synthetic database. */
