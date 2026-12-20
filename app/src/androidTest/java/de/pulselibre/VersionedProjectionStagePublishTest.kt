@@ -220,6 +220,37 @@ class VersionedProjectionStagePublishTest {
         assertEquals(currentRows, store.read())
     }
 
+    @Test fun retentionInvalidationAfterPartialHeadPreparationDoesNotLeakStaleRowsOrReuseVersion() {
+        val original = reference(listOf(
+            Row(2, "base", "old-two", 20, false),
+            Row(3, "base", "old-three", 30, false)
+        ))
+        store.installBase(original)
+        val staleRows = listOf(
+            Row(2, "stale", "stale-two", 21, false),
+            Row(4, "stale", "stale-four", 41, false)
+        )
+        val stale = store.begin(Target(2, 0, 0), staleRows.groupBy { it.segment })
+        staleRows.groupBy { it.segment }.forEach { (segment, rows) -> store.stage(stale, segment, rows, batchSize = 1) }
+        val staleVersion = checkNotNull(store.reservePreparing(stale))
+        assertEquals(1L, staleVersion)
+        val beforeInvalidation = store.snapshot()
+        val partiallyPrepared = store.preparePublish(stale, headBatchSize = 1) { batch ->
+            if (batch == 1) store.advanceRetentionFloor(1)
+        }
+        assertFalse("invalidation must cancel the partially prepared publication", partiallyPrepared.complete)
+        assertEquals("the durable stale head remains filtered by publication ownership", original, store.read())
+        assertTrue("a reader snapshot spanning retention invalidation is rejected", runCatching { store.readAt(beforeInvalidation) }.isFailure)
+
+        val currentRows = listOf(Row(3, "current", "current-three", 31, false))
+        val current = store.begin(Target(2, store.restoreRevision(), store.retentionRevision()), mapOf(3 to currentRows))
+        store.stage(current, 3, currentRows, batchSize = 1)
+        assertTrue("a new disjoint publication progresses after partial stale preparation", store.publish(current).published)
+        assertEquals("publication identity is never reused", 2L, store.jobVersion(current))
+        assertEquals(listOf(original.single { it.segment == 2 }, currentRows.single()), store.read())
+        assertFalse(store.read().any { it.source == "stale" })
+    }
+
     @Test fun preparedHeadsFromBeforeRestoreStayInvisibleAfterRestartAndVersionIdsRemainMonotonic() {
         val original = listOf(Row(1, "base", "one", 1, false), Row(2, "base", "two", 2, false))
         store.installBase(original)
