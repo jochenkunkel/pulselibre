@@ -136,6 +136,32 @@ class UnifiedMeasurementsTest {
         assertEquals(12, unified.records(t0, t0 + day).size)
     }
 
+    @Test fun combinedBandSummaryCountsMatchSeparateQueriesAtHalfOpenBoundaries() {
+        band("start", 60.0, t0, message = 55)
+        band("activity", 70.0, t0 + 1_000, message = 20)
+        band("unknown", 80.0, t0 + 2_000, message = 999)
+        band("duplicate", 81.0, t0 + 3_000, message = 20)
+        band("end", 90.0, t0 + day, message = 55)
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        db.execSQL(
+            """INSERT INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, fit_message)
+               VALUES('band', 'legacy', 'heart_rate', ?, 75.0, 'bpm', 'legacy-null-message', NULL)""",
+            arrayOf(t0 + 2_500)
+        )
+        db.execSQL("UPDATE unified_measurements SET display_duplicate = 1 WHERE sample_id = 'duplicate'")
+
+        val separate = unified.bandKindCounts("heart_rate", t0, t0 + day) to
+            unified.bandDuplicateCount("heart_rate", t0, t0 + day)
+        val combined = unified.bandSummaryCounts("heart_rate", t0, t0 + day)
+        assertEquals(mapOf(
+            BandRecordKind.MONITORING to 1,
+            BandRecordKind.ACTIVITY to 1,
+            BandRecordKind.OTHER to 2
+        ) to 1, combined)
+        assertEquals(separate, combined)
+    }
+
     @Test fun completeProjectionMatchesIndependentGoldenRows() {
         live(70, t0 + 1_000)
         db.execSQL("INSERT INTO observations VALUES('legacy-device','steps',?,12,'steps','legacy',NULL)",
