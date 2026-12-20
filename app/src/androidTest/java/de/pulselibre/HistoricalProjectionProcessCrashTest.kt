@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,6 +29,8 @@ class HistoricalProjectionProcessCrashTest {
         val context = isolatedContext(base, databaseRoot)
         val source = "c".repeat(64)
         var childPid = -1
+        var childToken: String? = null
+        val signals = File(root, "process_crash_signals")
         try {
             commit(context, source, "projection-crash-old", 61.0, 1_000L, FitHistoricalObservations.DECODER_VERSION)
             CirqaDatabase(context).use { database -> UnifiedMeasurements(database.writableDatabase).refresh() }
@@ -51,21 +54,23 @@ class HistoricalProjectionProcessCrashTest {
             }
             assertEquals(committedSignature, signature(context))
 
-            val signals = File(root, "process_crash_signals")
+            val runToken = UUID.randomUUID().toString().replace("-", "")
+            childToken = runToken
             val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
                 "am startservice -n de.pulselibre/.FitImportCrashTestService " +
                     "--es ${FitImportCrashTestService.EXTRA_ROOT} ${shellArgument(root.canonicalPath)} " +
                     "--es ${FitImportCrashTestService.EXTRA_SHA} $source " +
-                    "--es ${FitImportCrashTestService.EXTRA_PHASE} ${FitImportCrashTestService.PHASE_PROJECTION_REFRESH}"
+                    "--es ${FitImportCrashTestService.EXTRA_PHASE} ${FitImportCrashTestService.PHASE_PROJECTION_REFRESH} " +
+                    "--es ${FitImportCrashTestService.EXTRA_RUN_TOKEN} $runToken"
             )
             val output = ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
             assertTrue("Emulator shell could not start projection crash child: $output", "Starting service" in output)
-            awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
-            childPid = File(signals, "started").readText().trim().toInt()
-            awaitProjectionBarrier(signals, childPid, 60)
+            childPid = awaitStarted(signals, runToken, 30)
+            awaitProjectionBarrier(signals, childPid, runToken, 60)
             assertTrue("Test must kill a distinct OS process", childPid > 0 && childPid != Process.myPid())
+            assertTrue("PID marker must identify this exact child", ownsChild(childPid, runToken, signals))
             Process.killProcess(childPid)
-            awaitProcessExit(childPid)
+            awaitProcessExit(childPid, runToken, signals)
             childPid = -1
 
             CirqaDatabase(context).use { database ->
@@ -88,7 +93,7 @@ class HistoricalProjectionProcessCrashTest {
             }
             assertTrue(signature(context) != committedSignature)
         } finally {
-            if (childPid > 0 && childPid != Process.myPid()) Process.killProcess(childPid)
+            if (childPid > 0 && childToken != null) killOwnedChild(childPid, childToken, signals)
             root.deleteRecursively()
         }
     }
@@ -127,24 +132,50 @@ class HistoricalProjectionProcessCrashTest {
         ).use { assertTrue(it.moveToFirst()); it.getString(0) }
     }
 
-    private fun awaitSignal(signal: File, failure: File, timeoutSeconds: Long) {
+    private fun awaitStarted(signals: File, token: String, timeoutSeconds: Long): Int {
+        val started = File(signals, "started")
+        val failure = File(signals, "failure")
+        val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (failure.isFile) error("Crash-test child failed before start: ${failure.readText()}")
+            if (started.isFile) {
+                val parts = started.readText().trim().split('|')
+                check(parts.size == 2 && parts[0] == token) { "Started marker did not match this test run" }
+                val pid = parts[1].toIntOrNull() ?: error("Atomic PID marker contains an invalid PID")
+                check(pid > 0 && pid != Process.myPid() && ownsChild(pid, token, signals)) {
+                    "Started marker does not identify this test's isolated child process"
+                }
+                return pid
+            }
+            SystemClock.sleep(25)
+        }
+        error("Crash-test child did not publish its atomic PID marker within ${timeoutSeconds}s")
+    }
+
+    private fun awaitSignal(signal: File, failure: File, token: String, timeoutSeconds: Long) {
         val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
         while (SystemClock.elapsedRealtime() < deadline) {
             if (failure.isFile) error("Crash-test child failed before ${signal.name}: ${failure.readText()}")
-            if (signal.isFile) return
+            if (signal.isFile) {
+                check(signal.readText().startsWith("$token|")) { "Checkpoint marker belongs to another test run" }
+                return
+            }
             SystemClock.sleep(25)
         }
         error("Crash-test child did not reach ${signal.name} within ${timeoutSeconds}s")
     }
 
-    private fun awaitProjectionBarrier(signals: File, pid: Int, timeoutSeconds: Long) {
+    private fun awaitProjectionBarrier(signals: File, pid: Int, token: String, timeoutSeconds: Long) {
         val barrier = File(signals, "projection_in_transaction")
         val returned = File(signals, "projection_refresh_returned")
         val failure = File(signals, "failure")
         val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
         while (SystemClock.elapsedRealtime() < deadline) {
             if (failure.isFile) error("Crash-test child failed before projection barrier: ${failure.readText()}")
-            if (barrier.isFile) return
+            if (barrier.isFile) {
+                check(barrier.readText().startsWith("$token|")) { "SQL barrier belongs to another test run" }
+                return
+            }
             if (returned.isFile) error("Projection refresh returned without visiting the changed source row")
             if (!processAlive(pid)) error("Projection crash child exited before reaching its SQL barrier")
             SystemClock.sleep(25)
@@ -153,14 +184,28 @@ class HistoricalProjectionProcessCrashTest {
         error("Projection crash child timed out before SQL barrier (triggerInstalled=$installed)")
     }
 
-    private fun awaitProcessExit(pid: Int) {
+    private fun awaitProcessExit(pid: Int, token: String, signals: File) {
         val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(10)
-        while (SystemClock.elapsedRealtime() < deadline && processAlive(pid)) SystemClock.sleep(25)
-        assertTrue("SQLite projection child must exit after SIGKILL", !processAlive(pid))
+        while (SystemClock.elapsedRealtime() < deadline && ownsChild(pid, token, signals)) SystemClock.sleep(25)
+        assertTrue("SQLite projection child must exit after SIGKILL", !ownsChild(pid, token, signals))
     }
 
-    private fun processAlive(pid: Int): Boolean = File("/proc/$pid/stat").let {
-        it.exists() && it.readText().split(' ').getOrNull(2) != "Z"
+    private fun ownsChild(pid: Int, token: String, signals: File): Boolean {
+        if (pid <= 0 || !processAlive(pid)) return false
+        val marker = runCatching { File(signals, "started").readText().trim() }.getOrNull() ?: return false
+        if (marker != "$token|$pid") return false
+        val cmdline = runCatching { File("/proc/$pid/cmdline").readBytes().toString(Charsets.UTF_8).trimEnd('\u0000') }.getOrNull() ?: return false
+        return cmdline.startsWith("${ApplicationProvider.getApplicationContext<Context>().packageName}:fitImportCrashTest")
+    }
+
+    private fun processAlive(pid: Int): Boolean = try {
+        File("/proc/$pid/stat").let { it.exists() && it.readText().split(' ').getOrNull(2) != "Z" }
+    } catch (_: java.io.IOException) { false }
+
+    private fun killOwnedChild(pid: Int, token: String, signals: File) {
+        if (!ownsChild(pid, token, signals)) return
+        Process.killProcess(pid)
+        awaitProcessExit(pid, token, signals)
     }
 
     private fun shellArgument(value: String): String {
