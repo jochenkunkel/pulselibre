@@ -8,10 +8,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import android.os.ParcelFileDescriptor
 import java.io.File
 import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,23 +57,26 @@ class FitImportProcessCrashMatrixTest {
         val saved = queue.saveAndEnqueue(bytes)
         val signals = File(root, "process_crash_signals")
         var childPid = -1
+        val runToken = UUID.randomUUID().toString().replace("-", "")
 
         try {
             val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
                 "am startservice -n de.pulselibre/.FitImportCrashTestService " +
                     "--es ${FitImportCrashTestService.EXTRA_ROOT} ${shellArgument(root.canonicalPath)} " +
-                    "--es ${FitImportCrashTestService.EXTRA_SHA} ${shellArgument(saved.sha256)}"
+                    "--es ${FitImportCrashTestService.EXTRA_SHA} ${shellArgument(saved.sha256)} " +
+                    "--es ${FitImportCrashTestService.EXTRA_RUN_TOKEN} $runToken"
             )
             val startOutput = ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
             assertTrue("Emulator shell could not start crash-test service: $startOutput", "Starting service" in startOutput)
-            awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
-            childPid = File(signals, "started").readText().trim().toInt()
-            awaitSignal(File(signals, "sqlite_committed"), File(signals, "failure"), 60)
+            childPid = awaitStarted(signals, runToken, 30)
+            awaitSignal(File(signals, "sqlite_committed"), File(signals, "failure"), runToken, 60)
             assertTrue("Test must kill a distinct OS process", childPid > 0 && childPid != Process.myPid())
 
             // The import transaction has returned, but FitImportQueue.process has not written COMPLETED.
             assertTrue(File(journal, "${saved.sha256}.job").readText().startsWith("v2|RUNNING|1|"))
             Process.killProcess(childPid)
+            awaitProcessExit(childPid, runToken, signals)
+            childPid = -1
 
             val executor = Executors.newSingleThreadExecutor()
             val recovered = try {
@@ -116,7 +121,7 @@ class FitImportProcessCrashMatrixTest {
                 assertEquals(1, count)
             }
         } finally {
-            if (childPid > 0 && childPid != Process.myPid()) Process.killProcess(childPid)
+            if (childPid > 0) killOwnedChild(childPid, runToken, signals)
             root.deleteRecursively()
         }
     }
@@ -227,39 +232,90 @@ class FitImportProcessCrashMatrixTest {
 
     private fun assertProcessKilledAt(root: File, phase: String, sha: String?, source: File?, checkpoint: String? = null) {
         val signals = File(root, "process_crash_signals").apply { deleteRecursively(); mkdirs() }
+        val runToken = UUID.randomUUID().toString().replace("-", "")
         val command = buildString {
             append("am startservice -n de.pulselibre/.FitImportCrashTestService ")
             append("--es ${FitImportCrashTestService.EXTRA_ROOT} ${shellArgument(root.canonicalPath)} ")
             append("--es ${FitImportCrashTestService.EXTRA_PHASE} ${shellArgument(phase)} ")
             if (sha != null) append("--es ${FitImportCrashTestService.EXTRA_SHA} ${shellArgument(sha)} ")
             if (source != null) append("--es ${FitImportCrashTestService.EXTRA_SOURCE} ${shellArgument(source.canonicalPath)} ")
-            if (checkpoint != null) append("--es ${FitImportCrashTestService.EXTRA_CHECKPOINT} ${shellArgument(checkpoint)}")
+            if (checkpoint != null) append("--es ${FitImportCrashTestService.EXTRA_CHECKPOINT} ${shellArgument(checkpoint)} ")
+            append("--es ${FitImportCrashTestService.EXTRA_RUN_TOKEN} $runToken")
         }
         val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
         val output = ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
         assertTrue("Emulator shell could not start $phase child: $output", "Starting service" in output)
-        awaitSignal(File(signals, "started"), File(signals, "failure"), 30)
-        val childPid = File(signals, "started").readText().trim().toInt()
+        var childPid = -1
         try {
-            awaitSignal(File(signals, checkpoint ?: phase), File(signals, "failure"), 60)
+            childPid = awaitStarted(signals, runToken, 30)
+            awaitSignal(File(signals, checkpoint ?: phase), File(signals, "failure"), runToken, 60)
             assertTrue("Test must kill a distinct OS process", childPid > 0 && childPid != Process.myPid())
+            assertTrue("PID marker must identify this exact child", ownsChild(childPid, runToken, signals))
             Process.killProcess(childPid)
-            val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(10)
-            while (SystemClock.elapsedRealtime() < deadline && ProcessHandleIsAlive(childPid)) SystemClock.sleep(25)
-            assertTrue("Child process must exit after SIGKILL", !ProcessHandleIsAlive(childPid))
+            awaitProcessExit(childPid, runToken, signals)
+            childPid = -1
         } finally {
-            if (childPid > 0 && childPid != Process.myPid()) Process.killProcess(childPid)
+            if (childPid > 0) killOwnedChild(childPid, runToken, signals)
         }
     }
 
-    private fun ProcessHandleIsAlive(pid: Int): Boolean =
-        File("/proc/$pid/stat").let { it.exists() && it.readText().split(' ').getOrNull(2) != "Z" }
-
-    private fun awaitSignal(signal: File, failure: File, timeoutSeconds: Long) {
+    private fun awaitStarted(signals: File, runToken: String, timeoutSeconds: Long): Int {
+        val started = File(signals, "started")
+        val failure = File(signals, "failure")
         val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (failure.isFile) error("Crash-test child failed before ${signal.name}: ${failure.readText()}")
-            if (signal.isFile) return
+            if (failure.isFile) error("Crash-test child failed before start: ${failure.readText()}")
+            if (started.isFile) {
+                val parts = started.readText().trim().split('|')
+                check(parts.size == 2 && parts[0] == runToken) { "Started marker did not match this test run" }
+                val pid = parts[1].toIntOrNull() ?: error("Atomic PID marker contains an invalid PID")
+                check(pid > 0 && pid != Process.myPid() && ownsChild(pid, runToken, signals)) {
+                    "Started marker does not identify this test's isolated child process"
+                }
+                return pid
+            }
+            SystemClock.sleep(25)
+        }
+        error("Crash-test child did not publish its atomic PID marker within ${timeoutSeconds}s")
+    }
+
+    private fun ownsChild(pid: Int, runToken: String, signals: File): Boolean {
+        if (pid <= 0 || !ProcessHandleIsAlive(pid)) return false
+        val marker = runCatching { File(signals, "started").readText().trim() }.getOrNull() ?: return false
+        if (marker != "$runToken|$pid") return false
+        val cmdline = runCatching {
+            File("/proc/$pid/cmdline").readBytes().toString(Charsets.UTF_8).trimEnd('\u0000')
+        }.getOrNull() ?: return false
+        return cmdline.startsWith("${ApplicationProvider.getApplicationContext<Context>().packageName}:fitImportCrashTest")
+    }
+
+    private fun awaitProcessExit(pid: Int, runToken: String, signals: File) {
+        val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(10)
+        while (SystemClock.elapsedRealtime() < deadline && ownsChild(pid, runToken, signals)) SystemClock.sleep(25)
+        assertFalse("Owned crash-test child must exit after SIGKILL", ownsChild(pid, runToken, signals))
+    }
+
+    private fun killOwnedChild(pid: Int, runToken: String, signals: File) {
+        if (!ownsChild(pid, runToken, signals)) return
+        Process.killProcess(pid)
+        awaitProcessExit(pid, runToken, signals)
+    }
+
+    private fun ProcessHandleIsAlive(pid: Int): Boolean = try {
+        File("/proc/$pid/stat").let { it.exists() && it.readText().split(' ').getOrNull(2) != "Z" }
+    } catch (_: java.io.IOException) { false }
+
+    private fun awaitSignal(signal: File, failure: File, runToken: String, timeoutSeconds: Long) {
+        val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (failure.isFile) {
+                val details = failure.readText()
+                error("Crash-test child failed before ${signal.name}: $details")
+            }
+            if (signal.isFile) {
+                check(signal.readText().startsWith("$runToken|")) { "Checkpoint marker belongs to another test run" }
+                return
+            }
             SystemClock.sleep(25)
         }
         error("Crash-test child did not reach ${signal.name} within ${timeoutSeconds}s")
