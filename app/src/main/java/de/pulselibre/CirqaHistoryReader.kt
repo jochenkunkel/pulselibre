@@ -35,10 +35,10 @@ class CirqaHistoryReader(private val context: Context) {
             fun slot(timeMs: Long): Int = if (timeMs == endMs) (slotCount - 1L).toInt()
                 else ((timeMs - startMs) / slotMs).toInt().coerceIn(0, (slotCount - 1L).toInt())
             val compactedRows = ArrayList<HistoryChartAggregation.CountRow>()
-            val dayOffset = java.time.ZoneId.systemDefault().rules.getOffset(windowEnd).totalSeconds * 1000L
+            val dayZone = java.time.ZoneId.systemDefault()
             val restingCandidates = ArrayList<RestingPulseDaily.Candidate>()
             val restingShown = specs.any { it.key == "resting_heart_rate" }
-            if (restingShown) restingCandidates += unified.restingPulseCandidates(startMs, endMs, dayOffset)
+            if (restingShown) restingCandidates += unified.restingPulseCandidates(startMs, endMs, dayZone)
             ObservationRollups.forDisplay(db, startMs, endMs, cancellation)
                 .filter { it.metric in metrics && ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
                 .forEach { row ->
@@ -63,12 +63,11 @@ class CirqaHistoryReader(private val context: Context) {
                     compactedRows += HistoryChartAggregation.rollupRows(row.metric, slot((row.startMs + row.endMs) / 2),
                         row.count, row.sum, row.min, row.max)
                 }
-            val resting = RestingPulseDaily.pick(restingCandidates, dayOffset)
+            val resting = RestingPulseDaily.pick(restingCandidates, dayZone)
             resting.picks.forEach { compactedRows += HistoryChartAggregation.CountRow("resting_bpm", slot(it.timeMs), Math.round(it.value).toInt(), 1) }
             cancellation?.throwIfCanceled()
             val chartSeries = unified.historyChartSeries(startMs, endMs, resolution, compactedRows, specs)
-            val offset = java.time.ZoneId.systemDefault().rules.getOffset(windowEnd).totalSeconds * 1000L
-            val allData = if (HistoryMetricCatalog.includesAllData(sections)) unified.dailySummary(startMs, endMs, offset) else emptyList()
+            val allData = if (HistoryMetricCatalog.includesAllData(sections)) unified.dailySummary(startMs, endMs, dayZone) else emptyList()
             cancellation?.throwIfCanceled()
             val liveHeartRateCount = unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs)
             val fitHeartRateCount = unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
