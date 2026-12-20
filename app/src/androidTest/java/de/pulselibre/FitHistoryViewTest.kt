@@ -102,6 +102,51 @@ class FitHistoryViewTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun latestMeasuredAtIgnoresLaterUnattributedObservations() {
+        val base = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "fit-history-latest-source-").toFile()
+        val context = isolatedContext(base, root)
+        val sha = "d".repeat(64)
+        try {
+            CirqaDatabase(context).use { db ->
+                db.commitFitFile(
+                    sourceSha256 = sha, fileBytes = 128, relativePath = "verified_fit/$sha.fit",
+                    validatedAtEpochMillis = 20_000, decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(observation(sha, "fit-heart-rate", 9_000, 75.0, 1)),
+                    deviceKey = "latest-source-device"
+                )
+                db.writableDatabase.execSQL(
+                    "INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any?>("latest-source-device", "heart_rate", 19_000L, 82.0, "bpm", "unattributed-later")
+                )
+            }
+
+            val repository = HistoricalObservationRepository(context)
+            assertEquals("unattributed-later", repository.latest(LatestHistoricalObservationQuery(
+                metric = "heart_rate",
+                deviceId = "latest-source-device"
+            ))?.sampleId)
+            assertEquals("unattributed-later", repository.latest(LatestHistoricalObservationQuery(
+                metric = "heart_rate",
+                deviceId = "latest-source-device",
+                source = HistoricalObservationSource.UNATTRIBUTED
+            ))?.sampleId)
+            assertEquals("fit-heart-rate", repository.latest(LatestHistoricalObservationQuery(
+                metric = "heart_rate",
+                deviceId = "latest-source-device",
+                source = HistoricalObservationSource.FIT
+            ))?.sampleId)
+            assertEquals(Instant.ofEpochMilli(9_000), FitHistoryReader(context).latestMeasuredAt(
+                Instant.ofEpochMilli(20_000)
+            ))
+            assertEquals(Instant.ofEpochMilli(9_000), FitHistoryReader(context).latestMeasuredAt(
+                Instant.ofEpochMilli(9_000)
+            ))
+            assertEquals(null, FitHistoryReader(context).latestMeasuredAt(Instant.ofEpochMilli(8_999)))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun liveAndBandHeartRateShareOneChart() {
         val context = ContextThemeWrapper(AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>()), androidx.appcompat.R.style.Theme_AppCompat)
         context.getSharedPreferences("history_charts", Context.MODE_PRIVATE).edit().clear().commit()

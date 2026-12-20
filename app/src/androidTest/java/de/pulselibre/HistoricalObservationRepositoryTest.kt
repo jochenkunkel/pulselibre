@@ -97,10 +97,16 @@ class HistoricalObservationRepositoryTest {
             assertEquals("hr-c", latest?.sampleId)
             assertEquals(sha, latest?.sourceId)
             assertEquals(HistoricalObservationTimeBasis.FIT_DIRECT, latest?.timeBasis)
+            assertNull(repository.latest(LatestHistoricalObservationQuery(
+                metric = "heart_rate",
+                deviceId = "repository-test-device",
+                source = HistoricalObservationSource.UNATTRIBUTED
+            )))
             assertEquals("hr-a", repository.latest(LatestHistoricalObservationQuery(
                 metric = "heart_rate",
                 deviceId = "repository-test-device",
-                beforeEpochMillisExclusive = 2_000
+                beforeEpochMillisExclusive = 2_000,
+                source = HistoricalObservationSource.FIT
             ))?.sampleId)
             assertNull(repository.latest(LatestHistoricalObservationQuery(
                 metric = "heart_rate",

@@ -105,8 +105,13 @@ class FitHistoryReader(private val context: Context) {
     fun latestMeasuredAt(notAfter: Instant): Instant? = latestMeasuredAt(BandSeries.HEART_RATE, notAfter)
 
     /** Newest band measurement of [series] not after [notAfter] (#1050: every overview tile with a band series). */
-    internal fun latestMeasuredAt(series: BandSeries, notAfter: Instant): Instant? = unified { u ->
-        u.latest(MeasurementOrigin.BAND, series.metric, notAfter.toEpochMilli())?.let { Instant.ofEpochMilli(it) }
+    internal fun latestMeasuredAt(series: BandSeries, notAfter: Instant): Instant? {
+        val notAfterEpochMillis = notAfter.toEpochMilli()
+        return HistoricalObservationRepository(context).latest(LatestHistoricalObservationQuery(
+            metric = series.metric,
+            beforeEpochMillisExclusive = notAfterEpochMillis.takeIf { it != Long.MAX_VALUE }?.plus(1),
+            source = HistoricalObservationSource.FIT
+        ))?.measuredAt
     }
 
     /** Newest band heart-rate measurement regardless of the window (also later than "now" if the band clock is ahead). */
