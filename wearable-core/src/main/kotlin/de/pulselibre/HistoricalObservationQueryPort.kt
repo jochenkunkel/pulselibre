@@ -104,6 +104,20 @@ data class HistoricalObservationPage(
     val snapshotVersion: Long? = null
 )
 
+/** Count over the same canonical half-open range and optional filters as [HistoricalObservationQuery]. */
+data class HistoricalObservationCountQuery(
+    val startInclusive: Instant,
+    val endExclusive: Instant,
+    val metric: String? = null,
+    val deviceId: String? = null
+) {
+    init {
+        require(startInclusive.isBefore(endExclusive)) { "Observation window must be nonempty" }
+        require(metric == null || metric.isNotBlank()) { "Metric must not be blank" }
+        require(deviceId == null || deviceId.isNotBlank()) { "Device ID must not be blank" }
+    }
+}
+
 /** Latest row for one metric, optionally limited to a device and millisecond cutoff. */
 data class LatestHistoricalObservationQuery(
     val metric: String,
@@ -120,4 +134,5 @@ data class LatestHistoricalObservationQuery(
 interface HistoricalObservationQueryPort {
     fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation?
     fun read(query: HistoricalObservationQuery): HistoricalObservationPage
+    fun count(query: HistoricalObservationCountQuery): Long
 }

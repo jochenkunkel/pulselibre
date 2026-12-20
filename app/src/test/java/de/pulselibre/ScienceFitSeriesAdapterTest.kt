@@ -174,6 +174,8 @@ class ScienceFitSeriesAdapterTest {
         val port = object : HistoricalObservationQueryPort {
             override fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation? = null
 
+            override fun count(query: HistoricalObservationCountQuery): Long = 2L
+
             override fun read(query: HistoricalObservationQuery): HistoricalObservationPage {
                 seen += query
                 return if (query.after == null) HistoricalObservationPage(listOf(first), cursor)
