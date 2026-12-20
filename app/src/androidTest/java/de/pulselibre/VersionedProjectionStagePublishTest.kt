@@ -3,6 +3,7 @@ package de.pulselibre
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Debug
+import android.app.ActivityManager
 import android.database.sqlite.SQLiteDatabase
 import android.database.DatabaseErrorHandler
 import androidx.test.core.app.ApplicationProvider
@@ -685,11 +686,25 @@ class VersionedProjectionStagePublishTest {
         android.util.Log.i("ProjectionStagePublish", "fixture_rows=${base.size} stage_txns=${stageMetrics.transactions} stage_max_rows_per_txn=${stageMetrics.maxRowsPerTransaction} stage_max_txn_us=${stageMetrics.maxTransactionMicros} prepare_txns=${published.prepareTransactions} prepare_max_txn_us=${published.prepareMaxTransactionMicros} final_publish_us=${published.finalCommitMicros} five_reader_ms=$readMs pss_before_kb=$memoryBeforeKb pss_after_kb=$memoryAfterKb db_bytes=${file.length()} wal_bytes=${File(file.path + "-wal").length()} staged_rows=${store.rowsStaged(job)} published_heads=${published.headRows}")
     }
 
-    @Test fun benchmarkScaleThirtySevenDayFixtureKeepsWritesBoundedAndLiveWaitSmall() {
+    @Test fun benchmarkScaleFixtureKeepsWritesBoundedAndLiveWaitSmall() {
         val overallStart = System.nanoTime()
         val overallCpuStartMs = android.os.Process.getElapsedCpuTime()
         val pssBeforeKb = Debug.getPss()
-        val minutes = 37 * 1_440
+        val days = InstrumentationRegistry.getArguments().getString("projectionStageDays")?.toIntOrNull() ?: 37
+        require(days == 37 || days == 365) { "projectionStageDays must be 37 or 365" }
+        if (days == 365) {
+            val memory = ActivityManager.MemoryInfo()
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+            val minimumDbAndReserveBytes = 2_000_000_000L
+            val minimumAvailableMemoryBytes = 1_000_000_000L
+            if (testRoot.usableSpace < minimumDbAndReserveBytes || memory.availMem < minimumAvailableMemoryBytes) {
+                android.util.Log.i("ProjectionStagePublish", "status=BLOCKED reason=365d_fixture_resource_budget " +
+                    "usable_bytes=${testRoot.usableSpace} required_disk_bytes=$minimumDbAndReserveBytes " +
+                    "available_memory_bytes=${memory.availMem} required_memory_bytes=$minimumAvailableMemoryBytes")
+                org.junit.Assume.assumeTrue("365-day Stage/Publish fixture exceeds the isolated emulator resource reserve", false)
+            }
+        }
+        val minutes = days * 1_440
         val base = ArrayList<Row>(minutes + minutes / 2 + minutes / 3 + minutes / 15)
         for (minute in 0 until minutes) {
             val segment = minute / 1_440 + 1
@@ -698,10 +713,19 @@ class VersionedProjectionStagePublishTest {
             if (minute % 3 == 0) base += Row(segment, "fit", "stress-$minute", ((minute + 1) * 13) % 100, false)
             if (minute % 15 == 0) base += Row(segment, "fit", "spo2-$minute", 90 + (minute + 1) % 10, false)
         }
-        assertEquals(101_232, base.size) // same 37-day row shape as HistoryReadBenchmarkTest
+        val expectedRows = minutes + (minutes + 1) / 2 + (minutes + 2) / 3 + (minutes + 14) / 15
+        assertEquals(expectedRows, base.size) // same 365-day row shape as HistoryReadBenchmarkTest
+        val totalRows = base.size
         val targetBySegment = base.map { it.copy(value = it.value + 1) }.groupBy { it.segment }
+        val changedSegments = targetBySegment.size
         store.installBase(base)
+        base.clear()
         val baseDbBytes = file.length() + File(file.path + "-wal").length()
+        if (days == 365 && baseDbBytes > 1_500_000_000L) {
+            android.util.Log.i("ProjectionStagePublish", "status=BLOCKED reason=365d_fixture_database_budget " +
+                "base_db_wal_bytes=$baseDbBytes max_database_bytes=1500000000")
+            org.junit.Assume.assumeTrue("365-day Stage/Publish fixture exceeds its database byte budget", false)
+        }
         val job = store.begin(Target(2, 0, 0), targetBySegment)
         val stageStarted = CountDownLatch(1)
         val continueStage = CountDownLatch(1)
@@ -726,7 +750,7 @@ class VersionedProjectionStagePublishTest {
             } catch (failure: Throwable) {
                 stageFailure.set(failure)
             }
-        }, "projection-prototype-37d-stage")
+        }, "projection-prototype-${days}d-stage")
         var liveWaitMicros = -1L
         var warmReadMs = 0L
         var publishMetrics = PublishMetrics(false, 0, 0, 0, 0)
@@ -743,15 +767,21 @@ class VersionedProjectionStagePublishTest {
             continueStage.countDown()
             stageThread.join(120_000L)
             stageElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stageWallStart)
-            assertFalse("37-day stage worker timed out", stageThread.isAlive)
-            stageFailure.get()?.let { throw AssertionError("37-day stage failed", it) }
+            assertFalse("$days-day stage worker timed out", stageThread.isAlive)
+            stageFailure.get()?.let { throw AssertionError("$days-day stage failed", it) }
             postStageDbBytes = file.length() + File(file.path + "-wal").length()
+            if (days == 365 && (postStageDbBytes > 1_500_000_000L || testRoot.usableSpace < 512_000_000L)) {
+                android.util.Log.i("ProjectionStagePublish", "status=BLOCKED reason=365d_fixture_stage_budget " +
+                    "staged_db_wal_bytes=$postStageDbBytes max_database_bytes=1500000000 usable_bytes=${testRoot.usableSpace} " +
+                    "required_free_bytes=512000000")
+                org.junit.Assume.assumeTrue("365-day Stage/Publish fixture exceeded its storage reserve", false)
+            }
             val visibleSnapshot = store.snapshot()
             var readNanos = 0L
             repeat(5) {
                 readNanos += measureNanoTime {
-                    assertEquals(base.size.toLong() + 1L, store.countAt(visibleSnapshot))
-                    assertEquals(38, store.countsBySegmentAt(visibleSnapshot).size)
+                    assertEquals(totalRows.toLong() + 1L, store.countAt(visibleSnapshot))
+                    assertEquals(days + 1, store.countsBySegmentAt(visibleSnapshot).size)
                 }
             }
             warmReadMs = TimeUnit.NANOSECONDS.toMillis(readNanos)
@@ -759,10 +789,10 @@ class VersionedProjectionStagePublishTest {
             postPublishBytes = file.length() + File(file.path + "-wal").length()
             assertTrue(publishMetrics.published)
             val publishedSnapshot = store.snapshot()
-            assertEquals(base.size.toLong() + 1L, store.countAt(publishedSnapshot))
-            assertEquals(38, store.countsBySegmentAt(publishedSnapshot).size)
+            assertEquals(totalRows.toLong() + 1L, store.countAt(publishedSnapshot))
+            assertEquals(days + 1, store.countsBySegmentAt(publishedSnapshot).size)
             assertTrue(stageMetrics.get().all { it.maxRowsPerTransaction <= 256 })
-            assertEquals(37, publishMetrics.headRows)
+            assertEquals(days, publishMetrics.headRows)
             assertTrue("final publication transaction only switches a fixed number of rows", publishMetrics.finalCommitMicros < 100_000)
         } finally {
             continueStage.countDown()
@@ -775,14 +805,15 @@ class VersionedProjectionStagePublishTest {
         val stageTransactions = allStage.sumOf { it.transactions }
         val pssAfterKb = Debug.getPss()
         val totalMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - overallStart)
-        android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-37d rows=${base.size} changed_segments=${targetBySegment.size} stage_txns=$stageTransactions stage_max_txn_us=$maxStageMicros head_prepare_txns=${publishMetrics.prepareTransactions} head_prepare_max_txn_us=${publishMetrics.prepareMaxTransactionMicros} final_publish_us=${publishMetrics.finalCommitMicros} live_writer_wait_us=$liveWaitMicros stage_total_ms=$stageElapsedMs five_warm_count_summary_ms=$warmReadMs pss_before_kb=$pssBeforeKb pss_after_kb=$pssAfterKb base_db_wal_bytes=$baseDbBytes staged_db_wal_bytes=$postStageDbBytes published_db_wal_bytes=$postPublishBytes final_db_bytes=${file.length()} final_wal_bytes=${File(file.path + "-wal").length()} staged_rows=${store.rowsStaged(job)} published_heads=${publishMetrics.headRows} total_ms=$totalMs cpu_total_ms=${android.os.Process.getElapsedCpuTime() - overallCpuStartMs}")
+        android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-${days}d rows=$totalRows changed_segments=$changedSegments stage_txns=$stageTransactions stage_max_txn_us=$maxStageMicros head_prepare_txns=${publishMetrics.prepareTransactions} head_prepare_max_txn_us=${publishMetrics.prepareMaxTransactionMicros} final_publish_us=${publishMetrics.finalCommitMicros} live_writer_wait_us=$liveWaitMicros stage_total_ms=$stageElapsedMs five_warm_count_summary_ms=$warmReadMs pss_before_kb=$pssBeforeKb pss_after_kb=$pssAfterKb base_db_wal_bytes=$baseDbBytes staged_db_wal_bytes=$postStageDbBytes published_db_wal_bytes=$postPublishBytes final_db_bytes=${file.length()} final_wal_bytes=${File(file.path + "-wal").length()} staged_rows=${store.rowsStaged(job)} published_heads=${publishMetrics.headRows} total_ms=$totalMs cpu_total_ms=${android.os.Process.getElapsedCpuTime() - overallCpuStartMs}")
 
         // Production-shaped single-source update: only one day/segment is staged even though the
-        // published fixture contains 37 days. This is intentionally a bounded test prototype,
+        // published fixture contains many days. This is intentionally a bounded test prototype,
         // not an activated production schema or an assertion that FIT files always map to one day.
-        val oneFitSegment = 19
+        val oneFitSegment = days / 2 + 1
         val current = targetBySegment.values.flatten()
         val replacement = targetBySegment.getValue(oneFitSegment).map { it.copy(value = it.value + 1) }
+        targetBySegment.clear()
         val oneFitExpected = reference(current.filter { it.segment != oneFitSegment } + replacement)
         val oneFitPssBeforeKb = Debug.getPss()
         val oneFitCpuBeforeMs = android.os.Process.getElapsedCpuTime()
@@ -833,7 +864,7 @@ class VersionedProjectionStagePublishTest {
         var oneFitReadNanos = 0L
         repeat(5) {
             oneFitReadNanos += measureNanoTime {
-                assertEquals("single-FIT stage leaked before publication", current.size.toLong() + 2L, store.countAt(oneFitReadSnapshot))
+                assertEquals("single-FIT stage leaked before publication", totalRows.toLong() + 2L, store.countAt(oneFitReadSnapshot))
             }
         }
         val oneFitPublish = store.publish(oneFitJob)
@@ -841,7 +872,7 @@ class VersionedProjectionStagePublishTest {
         assertEquals("single-FIT incremental result differs from full reference", oneFitExpected, store.read().filter { it.source != "live" })
         val oneFitPublishedBytes = file.length() + File(file.path + "-wal").length()
         val oneFitPssAfterKb = Debug.getPss()
-        android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-37d-one-fit total_rows=${base.size} affected_segment=$oneFitSegment replaced_rows=${replacement.size} staged_rows=${store.rowsStaged(oneFitJob)} stage_txns=${oneFitStage.transactions} stage_max_txn_us=${oneFitStage.maxTransactionMicros} prepare_txns=${oneFitPublish.prepareTransactions} prepare_max_txn_us=${oneFitPublish.prepareMaxTransactionMicros} final_publish_us=${oneFitPublish.finalCommitMicros} live_writer_wait_us=$oneFitLiveWaitUs stage_total_ms=$oneFitStageMs five_warm_count_summary_ms=${TimeUnit.NANOSECONDS.toMillis(oneFitReadNanos)} pss_before_kb=$oneFitPssBeforeKb pss_after_kb=$oneFitPssAfterKb db_before_bytes=$oneFitDbBeforeBytes wal_before_bytes=$oneFitWalBeforeBytes db_staged_bytes=$oneFitDbStagedBytes wal_staged_bytes=$oneFitWalStagedBytes db_published_bytes=${file.length()} wal_published_bytes=${File(file.path + "-wal").length()} stage_plus_wal_before_bytes=$oneFitBeforeBytes stage_plus_wal_after_bytes=$oneFitStagedBytes publish_plus_wal_after_bytes=$oneFitPublishedBytes cpu_total_ms=${android.os.Process.getElapsedCpuTime() - oneFitCpuBeforeMs} equality_to_full_reference=true")
+        android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-${days}d-one-fit total_rows=$totalRows affected_segment=$oneFitSegment replaced_rows=${replacement.size} staged_rows=${store.rowsStaged(oneFitJob)} stage_txns=${oneFitStage.transactions} stage_max_txn_us=${oneFitStage.maxTransactionMicros} prepare_txns=${oneFitPublish.prepareTransactions} prepare_max_txn_us=${oneFitPublish.prepareMaxTransactionMicros} final_publish_us=${oneFitPublish.finalCommitMicros} live_writer_wait_us=$oneFitLiveWaitUs stage_total_ms=$oneFitStageMs five_warm_count_summary_ms=${TimeUnit.NANOSECONDS.toMillis(oneFitReadNanos)} pss_before_kb=$oneFitPssBeforeKb pss_after_kb=$oneFitPssAfterKb db_before_bytes=$oneFitDbBeforeBytes wal_before_bytes=$oneFitWalBeforeBytes db_staged_bytes=$oneFitDbStagedBytes wal_staged_bytes=$oneFitWalStagedBytes db_published_bytes=${file.length()} wal_published_bytes=${File(file.path + "-wal").length()} stage_plus_wal_before_bytes=$oneFitBeforeBytes stage_plus_wal_after_bytes=$oneFitStagedBytes publish_plus_wal_after_bytes=$oneFitPublishedBytes cpu_total_ms=${android.os.Process.getElapsedCpuTime() - oneFitCpuBeforeMs} equality_to_full_reference=true")
     }
 
     private fun reference(rows: List<Row>): List<Row> = rows
