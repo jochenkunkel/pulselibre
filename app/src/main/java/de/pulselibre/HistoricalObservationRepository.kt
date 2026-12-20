@@ -58,6 +58,10 @@ class HistoricalObservationRepository(private val context: Context) : Historical
                 where.append(" AND o.device_id = ?")
                 args += it
             }
+            query.source?.let {
+                where.append(if (it == HistoricalObservationSource.FIT)
+                    " AND o.source_sha256 IS NOT NULL" else " AND o.source_sha256 IS NULL")
+            }
             query.after?.let { cursor ->
                 where.append(
                     """ AND (o.measured_at_ms > ? OR

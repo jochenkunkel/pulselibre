@@ -78,6 +78,16 @@ class HistoricalObservationRepositoryTest {
             assertEquals(HistoricalObservationValueKind.GAUGE, first.observations.first().valueKind)
             assertNotNull(first.next)
 
+            val fitOnly = repository.read(HistoricalObservationQuery(
+                startInclusive = start,
+                endExclusive = end,
+                metric = "heart_rate",
+                deviceId = "repository-test-device",
+                source = HistoricalObservationSource.FIT
+            ))
+            assertEquals(listOf("hr-a", "hr-b", "hr-c"), fitOnly.observations.map { it.sampleId })
+            assertTrue(fitOnly.observations.all { it.source == HistoricalObservationSource.FIT })
+
             val second = repository.read(HistoricalObservationQuery(
                 startInclusive = start,
                 endExclusive = end,
@@ -146,6 +156,20 @@ class HistoricalObservationRepositoryTest {
             assertEquals("legacy-sample", page.observations.single().sampleId)
             assertNull(page.observations.single().provenance)
             assertTrue(page.next == null)
+            val unattributed = HistoricalObservationRepository(context).read(HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(2_000),
+                endExclusive = Instant.ofEpochMilli(3_000),
+                deviceId = "legacy-device",
+                source = HistoricalObservationSource.UNATTRIBUTED
+            ))
+            assertEquals(listOf("legacy-sample"), unattributed.observations.map { it.sampleId })
+            assertTrue(unattributed.observations.all { it.source == HistoricalObservationSource.UNATTRIBUTED })
+            assertTrue(HistoricalObservationRepository(context).read(HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(2_000),
+                endExclusive = Instant.ofEpochMilli(3_000),
+                deviceId = "legacy-device",
+                source = HistoricalObservationSource.FIT
+            )).observations.isEmpty())
             assertEquals(1L, HistoricalObservationRepository(context).count(HistoricalObservationCountQuery(
                 startInclusive = Instant.ofEpochMilli(2_000),
                 endExclusive = Instant.ofEpochMilli(3_000),

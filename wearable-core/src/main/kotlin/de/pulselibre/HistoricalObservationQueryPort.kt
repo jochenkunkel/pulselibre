@@ -95,7 +95,8 @@ data class HistoricalObservationQuery(
     val metric: String? = null,
     val deviceId: String? = null,
     val limit: Int = 1_000,
-    val after: Cursor? = null
+    val after: Cursor? = null,
+    val source: HistoricalObservationSource? = null
 ) {
     companion object {
         fun forLocalDay(
@@ -104,7 +105,8 @@ data class HistoricalObservationQuery(
             metric: String? = null,
             deviceId: String? = null,
             limit: Int = 1_000,
-            after: Cursor? = null
+            after: Cursor? = null,
+            source: HistoricalObservationSource? = null
         ): HistoricalObservationQuery {
             val window = HistoricalObservationLocalDayWindow(day, zone)
             return HistoricalObservationQuery(
@@ -113,7 +115,8 @@ data class HistoricalObservationQuery(
                 metric = metric,
                 deviceId = deviceId,
                 limit = limit,
-                after = after
+                after = after,
+                source = source
             )
         }
     }
