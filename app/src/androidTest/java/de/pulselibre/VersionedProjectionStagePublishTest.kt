@@ -249,6 +249,7 @@ class VersionedProjectionStagePublishTest {
         val staleRows = listOf(Row(1, "stale", "one", 3, false), Row(2, "stale", "two", 4, false))
         val stale = store.begin(Target(2, 0, 0), mapOf(1 to staleRows.filter { it.segment == 1 }, 2 to staleRows.filter { it.segment == 2 }))
         staleRows.groupBy { it.segment }.forEach { (segment, rows) -> store.stage(stale, segment, rows, batchSize = 1) }
+        val beforeRetention = store.snapshot()
         var batches = 0
         val prepared = store.preparePublish(stale, headBatchSize = 1) { count ->
             batches = count
@@ -256,6 +257,7 @@ class VersionedProjectionStagePublishTest {
         }
         assertFalse(prepared.complete)
         assertEquals(1, batches)
+        assertTrue("retention must invalidate a multi-query reader snapshot", runCatching { store.readAt(beforeRetention) }.isFailure)
         assertFalse(store.publish(stale).published)
         assertTrue(store.read().none { it.segment < 2 && it.source != "live" })
     }
