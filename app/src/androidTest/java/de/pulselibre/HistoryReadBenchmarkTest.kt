@@ -395,7 +395,14 @@ class HistoryReadBenchmarkTest {
                     unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs)
                     unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
                 })}")
-                if (round == 0) benchmarkHeartRateCountAlternatives(db, unified, startMs, endMs)
+                if (round == 0) {
+                    listOf(HistoryRange.DAY, HistoryRange.WEEK, HistoryRange.MONTH).forEach { range ->
+                        val rangeStartMs = range.startAt(now).toEpochMilli()
+                        benchmarkHeartRateCountAlternatives(
+                            db, unified, range.name.lowercase(Locale.ROOT), rangeStartMs, endMs
+                        )
+                    }
+                }
                 val sourceSignatureSql = """SELECT a.source_sha256, a.generation_id, g.output_count
                     FROM fit_active_generations a
                     LEFT JOIN fit_decoder_generations g
@@ -444,6 +451,7 @@ class HistoryReadBenchmarkTest {
     private fun benchmarkHeartRateCountAlternatives(
         db: android.database.sqlite.SQLiteDatabase,
         unified: UnifiedMeasurements,
+        window: String,
         startMs: Long,
         endMs: Long
     ) {
@@ -472,12 +480,12 @@ class HistoryReadBenchmarkTest {
                 wallByCandidate.getValue(candidate).add(wallUs)
                 cpuByCandidate.getValue(candidate).add(cpuUs)
                 assertEquals("$candidate count result changed during timing", expected, actual)
-                report("heart_rate_counts candidate=$candidate repetition=$repetition order=$first operations=10 wall_us_per_operation=$wallUs cpu_us_per_operation=$cpuUs live=${actual.live} fit=${actual.fit}")
+                report("heart_rate_counts window=$window candidate=$candidate repetition=$repetition order=$first operations=10 wall_us_per_operation=$wallUs cpu_us_per_operation=$cpuUs live=${actual.live} fit=${actual.fit}")
             }
         }
         wallByCandidate.forEach { (candidate, timings) ->
             val sorted = timings.sorted()
-            report("heart_rate_counts_summary candidate=$candidate n=${sorted.size} operations_per_sample=10 median_wall_us=${sorted[sorted.size / 2]} min_wall_us=${sorted.first()} max_wall_us=${sorted.last()} median_cpu_us=${cpuByCandidate.getValue(candidate).sorted()[sorted.size / 2]}")
+            report("heart_rate_counts_summary window=$window candidate=$candidate n=${sorted.size} operations_per_sample=10 median_wall_us=${sorted[sorted.size / 2]} min_wall_us=${sorted.first()} max_wall_us=${sorted.last()} median_cpu_us=${cpuByCandidate.getValue(candidate).sorted()[sorted.size / 2]}")
         }
         val separateSql = """SELECT COUNT(*) FROM unified_measurements WHERE origin=? AND metric=? AND measured_at_ms>=? AND measured_at_ms<? AND display_duplicate=0 AND value>=? AND value<=?"""
         val conditionalSql = """SELECT COUNT(CASE WHEN origin=? AND metric=? AND value>=? AND value<=? THEN 1 END),COUNT(CASE WHEN origin=? AND metric=? AND value>=? AND value<=? THEN 1 END) FROM unified_measurements WHERE measured_at_ms>=? AND measured_at_ms<? AND display_duplicate=0 AND ((origin=? AND metric=?) OR (origin=? AND metric=?))"""
@@ -490,8 +498,8 @@ class HistoryReadBenchmarkTest {
         fun plan(sql: String, bind: Array<String>): String = db.rawQuery("EXPLAIN QUERY PLAN $sql", bind).use { c ->
             buildList { while (c.moveToNext()) add(c.getString(3)) }.joinToString(" | ")
         }
-        report("heart_rate_counts_plan candidate=separate_twice first=${plan(separateSql, separateArgs)} second=${plan(separateSql, separateArgs)}")
-        report("heart_rate_counts_plan candidate=conditional_aggregate plan=${plan(conditionalSql, combinedArgs)}")
+        report("heart_rate_counts_plan window=$window candidate=separate_twice first=${plan(separateSql, separateArgs)} second=${plan(separateSql, separateArgs)}")
+        report("heart_rate_counts_plan window=$window candidate=conditional_aggregate plan=${plan(conditionalSql, combinedArgs)}")
     }
     /** Representative query shapes for the separately timed reader phases above. */
     private fun phaseQueryPlans(
