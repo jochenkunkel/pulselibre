@@ -187,7 +187,7 @@ data class HistoricalObservationCountQuery(
 }
 
 /** Latest row for one or more metrics, optionally limited to a device, source and millisecond cutoff. */
-data class LatestHistoricalObservationQuery private constructor(
+data class LatestHistoricalObservationQuery(
     val metrics: Set<String>,
     val deviceId: String? = null,
     val beforeEpochMillisExclusive: Long? = null,
