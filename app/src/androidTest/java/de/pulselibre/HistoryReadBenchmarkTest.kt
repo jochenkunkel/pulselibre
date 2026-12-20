@@ -70,22 +70,22 @@ class HistoryReadBenchmarkTest {
             val reader = CirqaHistoryReader(context)
             val first = timedRead("first_read_projection_cold", 0) { reader.read(HistoryRange.DAY, now) }
             reportSample(first)
-            val expectedResults = HashMap<String, Int>()
+            val expectedResults = HashMap<String, String>()
             val scenarios = scenarios()
             scenarios.forEach { scenario ->
-                var resultHash: Int? = null
+                var resultDigest: String? = null
                 repeat(config.repetitions) { index ->
                     val sample = timedRead(scenario.name, index + 1) {
                         reader.read(scenario.range, now, scenario.offset, scenario.sections)
                     }
                     reportSample(sample)
-                    if (resultHash == null) resultHash = sample.resultHash
-                    else assertEquals("${scenario.name} produced a different result", resultHash, sample.resultHash)
+                    if (resultDigest == null) resultDigest = sample.resultDigest
+                    else assertEquals("${scenario.name} produced a different result", resultDigest, sample.resultDigest)
                 }
-                expectedResults[scenario.name] = checkNotNull(resultHash)
+                expectedResults[scenario.name] = checkNotNull(resultDigest)
             }
             assertEquals("first projection build and warm DAY read differed",
-                first.resultHash, expectedResults.getValue("day"))
+                first.resultDigest, expectedResults.getValue("day"))
 
             // Repeat the specific 30-day -> 24-hour transition as an ordered pair, rather than infer it from isolated reads.
             val switchSamples = ArrayList<Sample>()
@@ -94,7 +94,7 @@ class HistoryReadBenchmarkTest {
                 val sample = timedRead("switch_month_to_day", index + 1) { reader.read(HistoryRange.DAY, now) }
                 switchSamples += sample
                 reportSample(sample)
-                assertEquals("range switch changed DAY result", expectedResults.getValue("day"), sample.resultHash)
+                assertEquals("range switch changed DAY result", expectedResults.getValue("day"), sample.resultDigest)
             }
             summarize("switch_month_to_day", switchSamples)
             scenarios.forEach { scenario -> summarize(scenario.name, samplesFor(scenario.name)) }
@@ -142,7 +142,7 @@ class HistoryReadBenchmarkTest {
         val result = block()
         val elapsedNanos = SystemClock.elapsedRealtimeNanos() - startedAtNanos
         val cpuMs = Process.getElapsedCpuTime() - cpuBeforeMs
-        val sample = Sample(name, repetition, elapsedNanos, cpuMs, pssBefore, currentPssKb(), result.hashCode())
+        val sample = Sample(name, repetition, elapsedNanos, cpuMs, pssBefore, currentPssKb(), snapshotDigest(result))
         recordedSamples.getOrPut(name) { ArrayList() } += sample
         return sample
     }
@@ -150,7 +150,63 @@ class HistoryReadBenchmarkTest {
     private fun reportSample(sample: Sample) {
         report("sample scenario=${sample.scenario} repetition=${sample.repetition} wall_ms=${ms(sample.wallNanos)} " +
             "cpu_ms=${sample.cpuMs} pss_before_kb=${sample.pssBeforeKb} pss_after_kb=${sample.pssAfterKb} " +
-            "resultHash=${sample.resultHash}")
+            "resultSha256=${sample.resultDigest}")
+    }
+
+    /** A stable content digest, independent of JVM object/hash-map implementation details. */
+    private fun snapshotDigest(snapshot: HistorySnapshot): String {
+        val canonical = buildString {
+            fun atom(value: String?) {
+                if (value == null) append("-1:") else append(value.length).append(':').append(value)
+                append('|')
+            }
+            fun number(value: Long) = atom(value.toString())
+            fun number(value: Int) = atom(value.toString())
+            fun decimal(value: Double) = atom(java.lang.Double.toHexString(value))
+            fun points(label: String, values: List<HistoryPoint>) {
+                atom(label); number(values.size)
+                values.forEach { point -> number(point.receivedAt.toEpochMilli()); number(point.value) }
+            }
+
+            atom(snapshot.range.name); number(snapshot.start.toEpochMilli()); number(snapshot.end.toEpochMilli())
+            points("heartRate", snapshot.heartRate)
+            points("oxygen", snapshot.oxygen)
+            points("fitHeartRate", snapshot.fitHeartRate)
+            atom(snapshot.fitAvailable.toString()); atom(snapshot.fitReadFailed.toString())
+            number(snapshot.fitNewest?.toEpochMilli() ?: -1L)
+            snapshot.fitKinds.entries.sortedBy { it.key.name }.forEach { (kind, count) ->
+                atom(kind.name); number(count)
+            }
+            number(snapshot.fitKinds.size); number(snapshot.fitDuplicates)
+            number(snapshot.allData.size)
+            snapshot.allData.forEach { row ->
+                number(row.dayIndex); atom(row.origin.name); atom(row.metric); atom(row.unit); number(row.count)
+                decimal(row.minimum); decimal(row.mean); decimal(row.maximum); number(row.invalid)
+            }
+            val unified = snapshot.unified
+            atom(if (unified == null) "unified:null" else "unified:present")
+            unified?.toSortedMap()?.forEach { (metric, values) -> points(metric, values) }
+            atom(snapshot.compactedBefore?.toEpochMilli()?.toString())
+            val chartSeries = snapshot.chartSeries
+            atom(if (chartSeries == null) "chartSeries:null" else "chartSeries:present")
+            chartSeries?.toSortedMap()?.forEach { (metric, series) ->
+                atom(metric); number(series.count); number(series.buckets.size)
+                series.buckets.forEach { bucket ->
+                    number(bucket.start.toEpochMilli()); number(bucket.end.toEpochMilli())
+                    number(bucket.minimum); decimal(bucket.median); number(bucket.maximum); number(bucket.count)
+                    decimal(bucket.mean)
+                }
+                number(series.valuesBySlot.size)
+                series.valuesBySlot.forEach { slot ->
+                    number(slot.size)
+                    slot.forEach { value -> number(value.value); number(value.count) }
+                }
+            }
+            number(snapshot.liveHeartRateCount ?: -1); number(snapshot.fitHeartRateCount ?: -1)
+            number(snapshot.restingLiveDays)
+        }
+        return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(Locale.ROOT, it) }
     }
 
     private fun summarize(name: String, samples: List<Sample>) {
@@ -359,7 +415,7 @@ class HistoryReadBenchmarkTest {
         val cpuMs: Long,
         val pssBeforeKb: Int,
         val pssAfterKb: Int,
-        val resultHash: Int
+        val resultDigest: String
     )
 
     private data class RowCounts(
