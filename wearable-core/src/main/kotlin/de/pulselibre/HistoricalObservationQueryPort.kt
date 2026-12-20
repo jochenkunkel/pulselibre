@@ -4,6 +4,7 @@ import java.time.Instant
 
 enum class HistoricalObservationSource { FIT, UNATTRIBUTED }
 enum class HistoricalObservationTimeBasis { FIT_DIRECT, FIT_RECONSTRUCTED, UNKNOWN }
+enum class HistoricalObservationQuality { PROFILE_VALID, MISSING_TIMESTAMP, OUTSIDE_DISPLAY_RANGE, UNKNOWN }
 
 /** Stable, schema-independent observation returned to dashboard and analysis consumers. */
 data class HistoricalObservation(
@@ -19,6 +20,13 @@ data class HistoricalObservation(
     val source: HistoricalObservationSource
         get() = if (provenance == null) HistoricalObservationSource.UNATTRIBUTED else HistoricalObservationSource.FIT
     val sourceId: String? get() = provenance?.sourceFileSha256
+    val qualityKind: HistoricalObservationQuality
+        get() = when (provenance?.quality) {
+            "PROFILE_VALID" -> HistoricalObservationQuality.PROFILE_VALID
+            "MISSING_TIMESTAMP" -> HistoricalObservationQuality.MISSING_TIMESTAMP
+            "OUTSIDE_DISPLAY_RANGE" -> HistoricalObservationQuality.OUTSIDE_DISPLAY_RANGE
+            else -> HistoricalObservationQuality.UNKNOWN
+        }
     val timeBasis: HistoricalObservationTimeBasis
         get() = when (provenance?.timestampOrigin) {
             "DIRECT" -> HistoricalObservationTimeBasis.FIT_DIRECT
