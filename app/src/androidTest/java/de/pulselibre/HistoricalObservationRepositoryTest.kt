@@ -70,6 +70,24 @@ class HistoricalObservationRepositoryTest {
             assertEquals(listOf("hr-c"), second.observations.map { it.sampleId })
             assertNull(second.next)
             assertEquals(Instant.ofEpochMilli(2_000), second.observations.single().measuredAt)
+
+            val latest = repository.latest(LatestHistoricalObservationQuery(
+                metric = "heart_rate",
+                deviceId = "repository-test-device"
+            ))
+            assertEquals("hr-c", latest?.sampleId)
+            assertEquals(sha, latest?.sourceId)
+            assertEquals(HistoricalObservationTimeBasis.FIT_DIRECT, latest?.timeBasis)
+            assertEquals("hr-a", repository.latest(LatestHistoricalObservationQuery(
+                metric = "heart_rate",
+                deviceId = "repository-test-device",
+                beforeEpochMillisExclusive = 2_000
+            ))?.sampleId)
+            assertNull(repository.latest(LatestHistoricalObservationQuery(
+                metric = "heart_rate",
+                deviceId = "repository-test-device",
+                beforeEpochMillisExclusive = 1_000
+            )))
         } finally {
             root.deleteRecursively()
         }

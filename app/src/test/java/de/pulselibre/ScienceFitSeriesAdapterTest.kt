@@ -147,6 +147,8 @@ class ScienceFitSeriesAdapterTest {
         val cursor = HistoricalObservationQuery.Cursor(1_100L, "band", "heart_rate", first.sampleId)
         val seen = mutableListOf<HistoricalObservationQuery>()
         val port = object : HistoricalObservationQueryPort {
+            override fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation? = null
+
             override fun read(query: HistoricalObservationQuery): HistoricalObservationPage {
                 seen += query
                 return if (query.after == null) HistoricalObservationPage(listOf(first), cursor)
