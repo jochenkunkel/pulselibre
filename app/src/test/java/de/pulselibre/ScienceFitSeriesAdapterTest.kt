@@ -122,6 +122,16 @@ class ScienceFitSeriesAdapterTest {
         assertEquals(unknownUnit, unknown.unit)
     }
 
+    @Test fun queryPortDtoUsesSharedFitAggregationSemanticsConservatively() {
+        assertEquals(HistoricalObservationValueKind.GAUGE, observation(metric = "heart_rate").valueKind)
+        assertEquals(HistoricalObservationValueKind.COUNTER,
+            observation(metric = "distance", unit = "m").valueKind)
+        assertEquals(HistoricalObservationValueKind.UNKNOWN,
+            observation(metric = "future_metric").valueKind)
+        assertEquals(HistoricalObservationValueKind.UNKNOWN,
+            observation(metric = "heart_rate", withProvenance = false).valueKind)
+    }
+
     @Test fun returnsAnEmptyBandSeriesWhenNoVerifiedFitHeartRateExists() {
         val series = ScienceFitSeriesAdapter.heartRate(emptyList(), 1_000L, 2_000L)
         assertTrue(series.points.isEmpty())
