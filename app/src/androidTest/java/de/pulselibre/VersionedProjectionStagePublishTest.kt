@@ -813,7 +813,6 @@ class VersionedProjectionStagePublishTest {
         val oneFitSegment = days / 2 + 1
         val current = targetBySegment.values.flatten()
         val replacement = targetBySegment.getValue(oneFitSegment).map { it.copy(value = it.value + 1) }
-        targetBySegment.clear()
         val oneFitExpected = reference(current.filter { it.segment != oneFitSegment } + replacement)
         val oneFitPssBeforeKb = Debug.getPss()
         val oneFitCpuBeforeMs = android.os.Process.getElapsedCpuTime()
