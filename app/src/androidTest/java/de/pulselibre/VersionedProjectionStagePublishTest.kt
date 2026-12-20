@@ -12,6 +12,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.system.measureTimeMillis
 
@@ -57,7 +58,7 @@ class VersionedProjectionStagePublishTest {
             Row(1, "a", "same", 60, false), Row(1, "b", "same", 60, false),
             Row(1, "b", "new", 61, false), Row(2, "c", "untouched", 70, false)
         ))
-        val job = store.begin(Target(2, 0, 0), setOf(1))
+        val job = store.begin(Target(2, 0, 0), mapOf(1 to target.filter { it.segment == 1 }))
         val timing = store.stage(job, 1, target.filter { it.segment == 1 }, batchSize = 1)
 
         assertEquals(old, store.read()) // staged rows remain hidden
@@ -93,7 +94,7 @@ class VersionedProjectionStagePublishTest {
         val target = activeProjectionRows()
 
         store.installBase(old)
-        val job = store.begin(Target(2, 0, 0), setOf(1))
+        val job = store.begin(Target(2, 0, 0), mapOf(1 to target.filter { it.segment == 1 }))
         store.stage(job, 1, target.filter { it.segment == 1 }, batchSize = 1)
         assertEquals(old, store.read())
         assertTrue(store.publish(job))
@@ -106,7 +107,7 @@ class VersionedProjectionStagePublishTest {
         val old = reference(listOf(Row(1, "a", "old", 60, false)))
         val target = reference(listOf(Row(1, "a", "old", 60, false), Row(1, "b", "new", 61, false)))
         store.installBase(old)
-        val job = store.begin(Target(2, 0, 0), setOf(1))
+        val job = store.begin(Target(2, 0, 0), mapOf(1 to target))
         try {
             store.stage(job, 1, target, batchSize = 1, failAfterTransactions = 1)
             throw AssertionError("injected stage crash did not occur")
@@ -133,7 +134,7 @@ class VersionedProjectionStagePublishTest {
         val base = reference(listOf(Row(1, "a", "same", 60, false), Row(2, "c", "keep", 70, false)))
         store.installBase(base)
         val staged = reference(listOf(Row(1, "a", "same", 60, false), Row(1, "b", "same", 60, false)))
-        val stale = store.begin(Target(2, 0, 0), setOf(1))
+        val stale = store.begin(Target(2, 0, 0), mapOf(1 to staged.filter { it.segment == 1 }))
         store.stage(stale, 1, staged.filter { it.segment == 1 }, batchSize = 8)
         store.addLive("concurrent-live", 88)
         assertTrue(store.read().any { it.sample == "concurrent-live" })
@@ -141,7 +142,7 @@ class VersionedProjectionStagePublishTest {
         assertFalse(store.publish(stale))
         assertEquals(base, store.read().filter { it.source != "live" })
 
-        val fresh = store.begin(Target(1, store.restoreRevision(), store.retentionRevision()), setOf(1))
+        val fresh = store.begin(Target(1, store.restoreRevision(), store.retentionRevision()), mapOf(1 to staged.filter { it.segment == 1 }))
         store.stage(fresh, 1, staged.filter { it.segment == 1 }, batchSize = 8)
         store.advanceRetentionFloor(2)
         assertFalse(store.publish(fresh))
@@ -152,7 +153,7 @@ class VersionedProjectionStagePublishTest {
         val old = reference(listOf(Row(1, "a", "same", 60, false), Row(2, "c", "keep", 70, false)))
         val target = reference(listOf(Row(1, "a", "same", 60, false), Row(1, "b", "same", 60, false), Row(2, "c", "keep", 70, false)))
         store.installBase(old)
-        val job = store.begin(Target(2, 0, 0), setOf(1))
+        val job = store.begin(Target(2, 0, 0), mapOf(1 to target.filter { it.segment == 1 }))
         store.stage(job, 1, target.filter { it.segment == 1 }, batchSize = 10)
 
         val reader = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
@@ -176,7 +177,7 @@ class VersionedProjectionStagePublishTest {
         val base = (0 until 500).map { Row(it / 100, "s0", "r$it", it, false) }
         val target = base.map { if (it.segment == 2) it.copy(value = it.value + 1) else it }
         store.installBase(base)
-        val job = store.begin(Target(2, 0, 0), setOf(2))
+        val job = store.begin(Target(2, 0, 0), mapOf(2 to target.filter { it.segment == 2 }))
         val stageMetrics = store.stage(job, 2, target.filter { it.segment == 2 }, batchSize = 25)
         assertEquals(25, stageMetrics.maxRowsPerTransaction)
         assertEquals(4, stageMetrics.transactions)
@@ -194,6 +195,14 @@ class VersionedProjectionStagePublishTest {
         .groupBy { Triple(it.segment, it.sample, it.value) }
         .flatMap { (_, copies) -> copies.sortedBy { it.source }.mapIndexed { index, row -> row.copy(duplicate = index > 0) } }
         .sortedWith(compareBy<Row> { it.segment }.thenBy { it.source }.thenBy { it.sample })
+
+    private fun digest(rows: List<Row>): String {
+        val canonical = rows.sortedWith(compareBy<Row> { it.source }.thenBy { it.sample }).joinToString("\n") {
+            "${it.source}\u0000${it.sample}\u0000${it.value}\u0000${if (it.duplicate) 1 else 0}"
+        }
+        return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
 
     private fun createFullProjectionFixture() {
         db.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,payload_json TEXT NOT NULL)")
@@ -227,7 +236,7 @@ class VersionedProjectionStagePublishTest {
             database.execSQL("CREATE TABLE proto_manifest(id INTEGER PRIMARY KEY CHECK(id=1), published INTEGER NOT NULL, source_rev INTEGER NOT NULL, restore_rev INTEGER NOT NULL, retention_rev INTEGER NOT NULL, retention_floor INTEGER NOT NULL)")
             database.execSQL("INSERT INTO proto_manifest VALUES(1,0,0,0,0,0)")
             database.execSQL("CREATE TABLE proto_jobs(id TEXT PRIMARY KEY, target_source INTEGER NOT NULL, target_restore INTEGER NOT NULL, target_retention INTEGER NOT NULL, state TEXT NOT NULL, version INTEGER)")
-            database.execSQL("CREATE TABLE proto_job_segments(job TEXT NOT NULL, segment INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY(job,segment)) WITHOUT ROWID")
+            database.execSQL("CREATE TABLE proto_job_segments(job TEXT NOT NULL, segment INTEGER NOT NULL, expected_count INTEGER NOT NULL, expected_digest TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(job,segment)) WITHOUT ROWID")
             database.execSQL("CREATE TABLE proto_base(segment INTEGER NOT NULL, source TEXT NOT NULL, sample TEXT NOT NULL, value INTEGER NOT NULL, duplicate INTEGER NOT NULL, PRIMARY KEY(segment,source,sample)) WITHOUT ROWID")
             database.execSQL("CREATE TABLE proto_stage(job TEXT NOT NULL, segment INTEGER NOT NULL, source TEXT NOT NULL, sample TEXT NOT NULL, value INTEGER NOT NULL, duplicate INTEGER NOT NULL, PRIMARY KEY(job,segment,source,sample)) WITHOUT ROWID")
             database.execSQL("CREATE TABLE proto_heads(segment INTEGER NOT NULL, version INTEGER NOT NULL, job TEXT NOT NULL, PRIMARY KEY(segment,version)) WITHOUT ROWID")
@@ -235,11 +244,13 @@ class VersionedProjectionStagePublishTest {
         }
 
         fun installBase(rows: List<Row>) { write { database.execSQL("DELETE FROM proto_base"); rows.forEach { insertBase(it) }; database.execSQL("UPDATE proto_manifest SET source_rev=1 WHERE id=1") } }
-        fun begin(target: Target, expectedSegments: Set<Int>): String {
+        fun begin(target: Target, expectedSegments: Map<Int, List<Row>>): String {
             val id = UUID.randomUUID().toString()
             write {
                 database.execSQL("INSERT INTO proto_jobs VALUES(?,?,?,?,'STAGING',NULL)", arrayOf<Any>(id, target.sourceRevision, target.restoreRevision, target.retentionRevision))
-                expectedSegments.forEach { database.execSQL("INSERT INTO proto_job_segments VALUES(?,?,'STAGING')", arrayOf<Any>(id, it)) }
+                expectedSegments.forEach { (segment, rows) ->
+                    database.execSQL("INSERT INTO proto_job_segments VALUES(?,?,?,?,'STAGING')", arrayOf<Any>(id, segment, rows.size, digest(rows)))
+                }
             }
             return id
         }
@@ -255,6 +266,11 @@ class VersionedProjectionStagePublishTest {
                 txns++; maxRows = maxOf(maxRows, chunk.size); maxMs = maxOf(maxMs, elapsed)
                 if (txns == failAfterTransactions) throw SimulatedCrash()
             }
+            val expected = database.rawQuery("SELECT expected_count,expected_digest FROM proto_job_segments WHERE job=? AND segment=?", arrayOf(job, segment.toString())).use { c ->
+                check(c.moveToFirst())
+                c.getLong(0) to c.getString(1)
+            }
+            check(rows.size.toLong() == expected.first && digest(rows) == expected.second) { "staged segment count/digest differs from its durable target" }
             write {
                 database.execSQL("UPDATE proto_job_segments SET state='READY' WHERE job=? AND segment=?", arrayOf<Any>(job, segment))
                 database.execSQL("UPDATE proto_jobs SET state='READY' WHERE id=? AND state='STAGING' AND NOT EXISTS (SELECT 1 FROM proto_job_segments WHERE job=? AND state<>'READY')", arrayOf(job, job))
