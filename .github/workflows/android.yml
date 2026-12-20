@@ -41,6 +41,11 @@ on:
         options:
           - QUICK
           - FULL
+      history_summary_lookup_benchmark:
+        description: 'Nach FULL die FIT-Summary-Abfragen auf der synthetischen 365-Tage-Fixture vergleichen'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
@@ -194,6 +199,7 @@ jobs:
       contents: read
     env:
       CI_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.test_scope || 'FULL' }}
+      RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.history_summary_lookup_benchmark || 'false' }}
       CI_ENVIRONMENT: >-
         ${{ (
           (github.event_name == 'push' &&
@@ -243,7 +249,9 @@ jobs:
           emulator-options: >-
             -no-window -no-audio -no-boot-anim -no-snapshot
             -gpu swiftshader_indirect -camera-back none -camera-front none
-          script: bash tools/ci/run-ci.sh emulator --scope "$CI_SCOPE"
+          script: |
+            bash tools/ci/run-ci.sh emulator --scope "$CI_SCOPE"
+            if [ "$RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK" = "true" ]; then gradle :app:connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=de.pulselibre.HistoryReadBenchmarkTest -Pandroid.testInstrumentationRunnerArguments.perfBenchmark=true -Pandroid.testInstrumentationRunnerArguments.perfHistoryDays=365 -Pandroid.testInstrumentationRunnerArguments.perfRepetitions=5 -Pandroid.testInstrumentationRunnerArguments.perfCommit="$GITHUB_SHA" -Pandroid.testInstrumentationRunnerArguments.perfDeviceAlias=api35-cloud; fi
       - name: Upload instrumentation coverage and reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
