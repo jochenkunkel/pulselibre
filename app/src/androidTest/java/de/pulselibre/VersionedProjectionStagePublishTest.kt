@@ -1323,8 +1323,7 @@ class VersionedProjectionStagePublishTest {
                SELECT st.segment,st.source,st.sample,st.value,st.duplicate FROM proto_stage st JOIN selected s ON s.segment=st.segment
                  JOIN proto_heads h ON h.segment=s.segment AND h.version=s.version AND h.job=st.job AND h.restore_rev=(SELECT restore_rev FROM v)
                  WHERE st.segment >= (SELECT retention_floor FROM proto_manifest WHERE id=1)
-               UNION ALL SELECT segment,source,sample,value,duplicate FROM live
-               ORDER BY 1,2,3"""
+               UNION ALL SELECT segment,source,sample,value,duplicate FROM live"""
 
         fun publishedVersion(): Long = database.rawQuery("SELECT published FROM proto_manifest WHERE id=1", null).use { it.moveToFirst(); it.getLong(0) }
         fun restoreRevision(): Long = database.rawQuery("SELECT restore_rev FROM proto_manifest WHERE id=1", null).use { it.moveToFirst(); it.getLong(0) }
