@@ -194,10 +194,11 @@ class HistoryOverviewViewTest {
         val newFinished = java.util.concurrent.CountDownLatch(1)
         val oldMarker = "stale-old-range-marker"
         val newMarker = "fresh-new-range-marker"
+        var holdDayLoad = false
         lateinit var view: HistoryOverviewView
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             view = HistoryOverviewView(context) { range, _, _, signal ->
-                if (range == HistoryRange.DAY) {
+                if (range == HistoryRange.DAY && holdDayLoad) {
                     signal.setOnCancelListener { oldCancelled.countDown() }
                     oldStarted.countDown()
                     assertTrue("older range load cancellation timed out", oldCancelled.await(5, java.util.concurrent.TimeUnit.SECONDS))
@@ -206,12 +207,18 @@ class HistoryOverviewViewTest {
                         allData = listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
                             MeasurementOrigin.LIVE, oldMarker, "bpm", 1, 60.0, 60.0, 60.0)))
                 } else {
-                    newFinished.countDown()
+                    if (range == HistoryRange.WEEK) newFinished.countDown()
+                    val marker = if (range == HistoryRange.DAY) "initial-range-marker" else newMarker
+                    val rows = listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
+                        MeasurementOrigin.LIVE, marker, "bpm", 1, 70.0, 70.0, 70.0)) +
+                        if (range == HistoryRange.WEEK) listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L - 1,
+                            MeasurementOrigin.LIVE, "$newMarker-second", "bpm", 1, 71.0, 71.0, 71.0)) else emptyList()
                     HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(),
-                        allData = listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
-                            MeasurementOrigin.LIVE, newMarker, "bpm", 1, 70.0, 70.0, 70.0)))
+                        allData = rows)
                 }
             }
+            view.refreshSynchronously()
+            holdDayLoad = true
             view.refresh()
         }
         assertTrue("older range load entered", oldStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
@@ -220,6 +227,17 @@ class HistoryOverviewViewTest {
         }
         assertTrue("older range load observed cancellation", oldCancelled.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue("new range load completed", newFinished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val expectedSummary = context.getString(R.string.ht_summary, 2, 0)
+        val renderedNew = java.util.concurrent.CountDownLatch(1)
+        val renderDeadline = android.os.SystemClock.elapsedRealtime() + 5_000
+        while (renderedNew.count > 0 && android.os.SystemClock.elapsedRealtime() < renderDeadline) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val summary = descendants(view).singleOrNull { it.tag == "history_all_data_status" } as? TextView
+                if (summary?.text == expectedSummary) renderedNew.countDown()
+            }
+            if (renderedNew.count > 0) android.os.SystemClock.sleep(10)
+        }
+        assertEquals("fresh WEEK snapshot was rendered", 0L, renderedNew.count)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             descendants(view).single { it.tag == "history_all_data" }.performClick()
             assertTrue(containsText(view, newMarker))
