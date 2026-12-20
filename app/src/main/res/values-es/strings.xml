@@ -1095,6 +1095,7 @@
     <string name="ht_metric_pulse">Pulso</string>
     <string name="ht_metric_spo2">SpO₂</string>
     <string name="ht_note">En vivo: hora de recepción en el teléfono · Pulsera: hora de medición de la pulsera · Importación: como se guardó. Una fila por día, fuente y medida; no se interpola ni se mezcla nada.</string>
+    <string name="ht_counter_mean_note">Los valores acumulados del contador se muestran tal como se guardaron; no se muestra una media aritmética.</string>
     <string name="ht_empty">No hay valores en este período.</string>
     <string name="ht_summary">Filas locales disponibles: %1$d · filas con valores no válidos: %2$d. Esto no demuestra que el historial del dispositivo esté completo.</string>
     <string name="ht_page_status">Se muestran %1$d de %2$d filas locales · %3$d filas contienen valores no válidos.</string>

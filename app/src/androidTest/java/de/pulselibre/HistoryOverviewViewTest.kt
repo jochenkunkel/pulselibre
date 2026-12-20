@@ -85,6 +85,37 @@ class HistoryOverviewViewTest {
         }
     }
 
+    @Test fun allDataSuppressesCounterMeansButKeepsGaugeMeans() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val preferences = FoldTiles.prefs(context)
+        val previousAllDataOpen = preferences.getBoolean("history_all_data", false)
+        preferences.edit().putBoolean("history_all_data", false).commit()
+        try {
+            val end = Instant.parse("2026-11-17T12:00:00Z")
+            val day = end.toEpochMilli() / 86_400_000L
+            val rows = listOf(
+                UnifiedDaySummary(day, MeasurementOrigin.LIVE, "steps", "count", 3, 10.0, 20.0, 30.0),
+                UnifiedDaySummary(day, MeasurementOrigin.LIVE, "bpm", "bpm", 3, 60.0, 70.0, 80.0),
+                UnifiedDaySummary(day, MeasurementOrigin.BAND, "distance", "m", 2, 100.0, 150.0, 200.0)
+            )
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val view = HistoryOverviewView(context) { range ->
+                    HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(), allData = rows)
+                }
+                view.refreshSynchronously()
+                val counterNote = descendants(view).single { it.tag == "history_all_data_counter_note" } as TextView
+                assertEquals(context.getString(R.string.ht_counter_mean_note), counterNote.text.toString())
+                descendants(view).single { it.tag == "history_all_data" }.performClick()
+                val means = descendants(view).filter { it.tag == "history_all_data_row" }.map {
+                    ((it as ViewGroup).getChildAt(4) as TextView).text.toString()
+                }
+                assertEquals(listOf("–", "70", "–"), means)
+            }
+        } finally {
+            preferences.edit().putBoolean("history_all_data", previousAllDataOpen).commit()
+        }
+    }
+
     @Test fun rangeControlsRefreshAndEmptyStateHasNoSyntheticSamples() {
         val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
         val end = Instant.parse("2026-11-17T12:00:00Z")
