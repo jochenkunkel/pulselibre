@@ -1322,6 +1322,69 @@ class DatabaseBackupTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun restoreRebuildsHistoricalProjectionOnlyFromRestoredActiveGenerations() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "projection-restore-").toFile()
+        val context = isolatedContext(base, root)
+        fun commit(source: String, sample: String, value: Double, at: Long) {
+            val observation = FitHistoricalObservations.Observation(
+                metric = FitHistoricalObservations.Metric.HEART_RATE,
+                timestampEpochMillis = at,
+                value = value,
+                unit = "bpm",
+                sourceFileSha256 = source,
+                recordOrdinal = 1,
+                globalMessageNumber = 20,
+                fieldNumber = 3,
+                quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+                idempotencyKey = sample,
+                duplicateFingerprint = "restore-$sample"
+            )
+            CirqaDatabase(context).use { database ->
+                database.commitFitFile(
+                    sourceSha256 = source,
+                    fileBytes = 100,
+                    relativePath = "verified_fit/$source.fit",
+                    validatedAtEpochMillis = at,
+                    decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(observation)
+                )
+            }
+        }
+        val sourceA = "a".repeat(64)
+        val sourceB = "b".repeat(64)
+        try {
+            commit(sourceA, "projection-restore-a", 61.0, 1_000L)
+            CirqaDatabase(context).use { database ->
+                UnifiedMeasurements(database.writableDatabase).refresh()
+            }
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+
+            // This later source must disappear on restore; an existing projection or queue hint is never authority.
+            commit(sourceB, "projection-restore-b", 72.0, 2_000L)
+            CirqaDatabase(context).use { database ->
+                UnifiedMeasurements(database.writableDatabase).refresh()
+                assertEquals(listOf(61.0, 72.0), UnifiedMeasurements(database.readableDatabase)
+                    .points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.second })
+            }
+
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { plan ->
+                DatabaseBackup.restore(context, plan)
+            }
+
+            CirqaDatabase(context).use { database ->
+                val unified = UnifiedMeasurements(database.writableDatabase)
+                unified.refreshForRead()
+                assertEquals(listOf(61.0), unified.points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.second })
+                assertEquals(1L, database.readableDatabase.rawQuery("SELECT COUNT(*) FROM fit_active_generations", null)
+                    .use { it.moveToFirst(); it.getLong(0) })
+                assertEquals(0L, database.readableDatabase.rawQuery("SELECT COUNT(*) FROM fit_active_generations WHERE source_sha256=?", arrayOf(sourceB))
+                    .use { it.moveToFirst(); it.getLong(0) })
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun resetThrowsPartialResultWhenAnOriginalCannotBeDeleted() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "reset-original-failure-").toFile()
