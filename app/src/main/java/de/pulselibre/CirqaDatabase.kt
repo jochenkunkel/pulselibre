@@ -1777,6 +1777,15 @@ class CirqaDatabase(private val contextRef: Context) :
             }
         }
 
+    internal fun latestDeviceStatusReceivedAtMs(): Long? =
+        readableDatabase.rawQuery(
+            """SELECT MAX(stored_at_ms) FROM live_device_metadata
+               WHERE field_key IN (?, ?) AND stored_at_ms > 0""",
+            arrayOf(DeviceMetadataFields.BATTERY_LEVEL, DeviceMetadataFields.BATTERY_STATUS)
+        ).use { rows ->
+            if (!rows.moveToFirst() || rows.isNull(0)) null else rows.getLong(0)
+        }
+
     @Synchronized fun updateFitUnmappedFieldStatus(
         field: StoredFitUnmappedField,
         status: FitFieldInventoryStatus

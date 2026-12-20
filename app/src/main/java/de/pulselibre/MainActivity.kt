@@ -157,9 +157,33 @@ class MainActivity : AppCompatActivity() {
     private var bodyStressLevelBar: StressLevelBarView? = null
     private var bodyEnergyLevelBar: EnergyLevelBarView? = null
     private var deviceStatsLoadedAt = 0L
-    /** One bounded, read-only metadata operation per visit to the "Geräte" tab (#142/#159). */
+    /** One bounded, read-only metadata operation at a time (#142/#159/#1184). */
     private var deviceMetadataHandle: WearableOperationHandle? = null
-    private var lastDeviceMetadataVisitAt = 0L
+    private lateinit var deviceStatusRefresh: DeviceStatusRefreshController
+    private val deviceStatusRefreshTick: Runnable = Runnable {
+        if (!destroyed && ::deviceStatusRefresh.isInitialized) deviceStatusRefresh.periodic()
+    }
+    private var chargingResumeStartedAtMs = 0L
+    private val chargingResumeTick: Runnable = Runnable {
+        if (destroyed || ExplicitAppExit.isRequested(this)) {
+            chargingResumeStartedAtMs = 0L
+            return@Runnable
+        }
+        val blocked = CirqaBleSessionGate.isBusy() || automaticHistoricalSyncActive ||
+            manualHistoricalSyncActive || liveRecordingHandover != null ||
+            RestoreQuiescenceGate.isExclusive() || PendingRestoreRecovery.isRunning
+        if (blocked) {
+            if (android.os.SystemClock.elapsedRealtime() - chargingResumeStartedAtMs >= RECORDING_PAUSE_TIMEOUT_MS) {
+                chargingResumeStartedAtMs = 0L
+                syncLog("live resume after charging end deferred: BLE transport stayed busy")
+            } else {
+                handler.postDelayed(chargingResumeTick, 250L)
+            }
+            return@Runnable
+        }
+        chargingResumeStartedAtMs = 0L
+        resumeRecordingIfInterrupted()
+    }
     private lateinit var mainTabController: MainTabController
     private lateinit var mainHeaderScrollController: MainHeaderScrollController
     private lateinit var mainDashboardPollingController: MainDashboardPollingController
@@ -406,6 +430,7 @@ class MainActivity : AppCompatActivity() {
         // A newly saved local avatar must appear immediately when returning from the editor.
         bodyBatteryAvatar?.avatar?.reloadAvatar()
         activityInForeground = true
+        if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.foreground()
         if (maintenanceRetryAtMs in 1..System.currentTimeMillis()) {
             maintenanceRetryAtMs = 0L
             scheduleUnknownFitInventoryScan()
@@ -445,6 +470,9 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(liveFirstHistoryTick)
         stopDashboardPolling()
         activityInForeground = false
+        if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.stopped()
+        deviceMetadataHandle?.cancel("Activity paused")
+        deviceMetadataHandle = null
         applyConnectionMode(false)
         super.onPause()
     }
@@ -505,6 +533,7 @@ class MainActivity : AppCompatActivity() {
             if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
             when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
                 BluetoothAdapter.STATE_ON -> if (activityInForeground) {
+                    if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.reconnect()
                     val restartPending = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
                         .getBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
                     if (restartPending) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
@@ -514,7 +543,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.stopped()
                     handler.removeCallbacks(liveFirstHistoryTick)
+                    chargingResumeStartedAtMs = 0L
+                    handler.removeCallbacks(chargingResumeTick)
                     if (liveFirstState != null) historicalSyncStatusView?.setText(R.string.main_live_first_bt_off)
                 }
             }
@@ -630,6 +662,40 @@ class MainActivity : AppCompatActivity() {
                 override fun onResultObserved() = BleCapture.record(BleCapture.Kind.SCAN_RESULT)
                 override fun onScanFailed(errorCode: Int) =
                     BleCapture.record(BleCapture.Kind.ERROR, status = errorCode)
+            },
+        )
+        deviceStatusRefresh = DeviceStatusRefreshController(
+            nowElapsedMs = android.os.SystemClock::elapsedRealtime,
+            nowEpochMs = { System.currentTimeMillis() },
+            statusAgeMs = {
+                try {
+                    pollDatabase.latestDeviceStatusReceivedAtMs()?.let { receivedAtMs ->
+                        (System.currentTimeMillis() - receivedAtMs).coerceAtLeast(0L)
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            },
+            mayProbe = {
+                !destroyed && !ExplicitAppExit.isRequested(this) && activityInForeground &&
+                    ActivityCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+                        PackageManager.PERMISSION_GRANTED &&
+                    adapter.isEnabled &&
+                    DeviceMetadataStartPolicy.mayStart(CirqaBleSessionGate.isBusy(),
+                        automaticHistoricalSyncActive || manualHistoricalSyncActive)
+            },
+            startProbe = { startStatusProbe() },
+            schedule = { delayMs, _ ->
+                handler.removeCallbacks(deviceStatusRefreshTick)
+                handler.postDelayed(deviceStatusRefreshTick, delayMs)
+            },
+            cancelScheduled = { handler.removeCallbacks(deviceStatusRefreshTick) },
+            onChargingEnded = {
+                if (chargingResumeStartedAtMs == 0L) {
+                    chargingResumeStartedAtMs = android.os.SystemClock.elapsedRealtime()
+                    handler.removeCallbacks(chargingResumeTick)
+                    handler.postDelayed(chargingResumeTick, 250L)
+                }
             },
         )
         val palette = AppPalette.of(this)
@@ -969,6 +1035,7 @@ class MainActivity : AppCompatActivity() {
                     // The user's explicit download wins over a running battery/metadata read (it holds the BLE gate).
                     deviceMetadataHandle?.cancel("Historical sync takes Bluetooth ownership")
                     deviceMetadataHandle = null
+                    if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.unavailable()
                     runHistoricalDownload(progress = { progress ->
                         if (!destroyed) syncProgress.show(progress)
                     }) { message ->
@@ -1052,6 +1119,7 @@ class MainActivity : AppCompatActivity() {
                         prefs.edit().putLong("last_attempt", System.currentTimeMillis()).commit()
                         deviceMetadataHandle?.cancel("Historical sync takes Bluetooth ownership")
                         deviceMetadataHandle = null
+                        if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.unavailable()
                         runHistoricalDownload(progress = { progress -> if (!destroyed) syncProgress.show(progress) }, endActivity = true) { message ->
                             runOnUiThread {
                                 manualHistoricalSyncActive = false
@@ -1211,7 +1279,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onDevicesShown() {
                     recorderRefresh?.invoke()
                     refreshUnknownFields()
-                    maybeProbeDeviceMetadata()
+                    if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.viewOpened()
                 }
                 override fun onConnectionIndicatorsRefresh() { connectionIndicatorRefresh?.invoke() }
                 override fun applyVisibleConnectionMode() {
@@ -1243,8 +1311,9 @@ class MainActivity : AppCompatActivity() {
             noPulse = noPulseNow(inputs, now)
         ) {
             // #801: the status probe runs only when the Bluetooth session is free, preserving live recording.
-            lastDeviceMetadataVisitAt = 0L
-            runOnUiThread { maybeProbeDeviceMetadata() }
+            runOnUiThread {
+                if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.manual()
+            }
         }
     }
 
@@ -1961,25 +2030,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * #142/#159: one bounded, read-only metadata query per visit to the device tab. GATT battery
-     * and device information are read first; the Garmin `GDIDeviceStatus` query runs only as a
-     * fallback. Every observed value is persisted with its source and timestamp. No device writes
-     * beyond the approved status query, no pairing, reset, or CLOSE_ALL.
+     * #142/#159/#1184: one bounded, read-only metadata query at a time. GATT battery and device
+     * information are read first; the Garmin `GDIDeviceStatus` query runs only as a fallback. Every
+     * observed value is persisted with its source and timestamp. No device writes beyond the
+     * approved status query, no pairing, reset, or CLOSE_ALL.
      */
-    private fun maybeProbeDeviceMetadata() {
-        if (ExplicitAppExit.isRequested(this)) return
-        val now = System.currentTimeMillis()
-        if (now - lastDeviceMetadataVisitAt < 10_000L) return // ignore rapid tab re-taps
-        lastDeviceMetadataVisitAt = now
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
-            PackageManager.PERMISSION_GRANTED) return
-        if (!::adapter.isInitialized || !adapter.isEnabled) return
-        // Never a second GATT client while a history download or the recorder owns the band (it would disturb that run).
-        if (!DeviceMetadataStartPolicy.mayStart(CirqaBleSessionGate.isBusy(),
-                automaticHistoricalSyncActive || manualHistoricalSyncActive)) return
+    private fun startStatusProbe() {
         deviceMetadataHandle?.cancel("A newer metadata refresh replaced this attempt")
+        deviceMetadataHandle = null
         val identity = WearableIdentity(CirqaWearableProfile.IDENTITY_ID)
-        val session = WearableAdapters.registry(this).adapterFor(identity)?.openSession(identity) ?: return
+        val session = WearableAdapters.registry(this).adapterFor(identity)?.openSession(identity)
+            ?: throw IllegalStateException("No wearable adapter for status refresh")
+        var reported = false
         val events = WearableEventListener { event -> runOnUiThread {
             if (destroyed) return@runOnUiThread
             when (event) {
@@ -1987,12 +2049,14 @@ class MainActivity : AppCompatActivity() {
                     val values = event.values.map {
                         LiveDeviceMetadata(it.fieldKey, it.valueText, it.unit, it.source, it.observedAtEpochMillis)
                     }
-                    if (values.isNotEmpty()) dashboardWorker.execute {
-                        try { pollDatabase.storeLiveDeviceMetadata(values) } catch (_: Exception) {}
-                        runOnUiThread {
-                            if (destroyed) return@runOnUiThread
-                            deviceStatsLoadedAt = 0L // force the next refresh to reload from the store
-                            connectionIndicatorRefresh?.invoke()
+                    if (values.isNotEmpty()) {
+                        reported = true
+                        if (activityInForeground) deviceStatusRefresh.probeSucceeded(values)
+                        else deviceStatusRefresh.stopped()
+                        deviceStatsLoadedAt = 0L // force the next refresh to reload from the store
+                        connectionIndicatorRefresh?.invoke()
+                        dashboardWorker.execute {
+                            try { pollDatabase.storeLiveDeviceMetadata(values) } catch (_: Exception) {}
                         }
                     }
                 }
@@ -2000,6 +2064,10 @@ class MainActivity : AppCompatActivity() {
                 is WearableEvent.Completed, is WearableEvent.Failed -> {
                     deviceMetadataHandle = null
                     session.close()
+                    if (!reported) {
+                        if (activityInForeground) deviceStatusRefresh.probeFinished(emptyList())
+                        else deviceStatusRefresh.stopped()
+                    }
                 }
                 else -> Unit
             }
@@ -2043,6 +2111,7 @@ class MainActivity : AppCompatActivity() {
             val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             status.text = getString(if (granted) R.string.main_perm_granted else R.string.main_perm_denied)
             connectionIndicatorRefresh?.invoke()
+            if (granted && ::deviceStatusRefresh.isInitialized) deviceStatusRefresh.manual()
         }
         if (requestCode == 12 && ::status.isInitialized) {
             val granted = grantResults.isNotEmpty() && grantResults.all {
@@ -2288,6 +2357,7 @@ class MainActivity : AppCompatActivity() {
         // Block new starts before stopping the asynchronous BLE and location services.
         pausedRetryPending = false
         stopDashboardPolling()
+        if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.stopped()
         handler.removeCallbacksAndMessages(null)
         if (::passiveScanController.isInitialized) passiveScanController.stop()
         historicalDownloadHandle?.cancel("Download abgebrochen: App vollständig beendet.")
@@ -2315,6 +2385,9 @@ class MainActivity : AppCompatActivity() {
             // The receiver may already have been unregistered during teardown.
         }
         if (restoreNoticeOnly) { handler.removeCallbacksAndMessages(null); dashboardWorker.shutdownNow(); super.onDestroy(); return }
+        if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.stopped()
+        chargingResumeStartedAtMs = 0L
+        handler.removeCallbacks(chargingResumeTick)
         // #803/9: removeCallbacksAndMessages below drops a pending short retry; the paused recording must not stay off
         if (pausedRetryPending && !ExplicitAppExit.isRequested(this)) { pausedRetryPending = false; try { restartRecordingAfterSync() } catch (_: Exception) {} }
         liveRecordingHandover?.cancelAndDefer()
