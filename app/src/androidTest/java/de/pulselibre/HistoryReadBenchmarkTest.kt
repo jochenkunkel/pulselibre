@@ -326,10 +326,18 @@ class HistoryReadBenchmarkTest {
                     unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs)
                     unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
                 })}")
+                val sourceSignatureSql = """SELECT a.source_sha256, a.generation_id, g.output_count
+                    FROM fit_active_generations a
+                    LEFT JOIN fit_decoder_generations g
+                      ON g.generation_id = a.generation_id AND g.source_sha256 = a.source_sha256
+                    ORDER BY a.source_sha256"""
+                report("phase round=$round activeSourceSignature_ms=${ms(measureNanos {
+                    db.rawQuery(sourceSignatureSql, null).use { c -> while (c.moveToNext()) c.getLong(2) }
+                })}")
                 for ((label, sql) in listOf(
                     "latest" to "SELECT MAX(measured_at_ms) FROM unified_measurements WHERE origin = 'band' AND metric = 'heart_rate' AND measured_at_ms <= 9999999999999",
                     "metricCount" to "SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND metric = 'bpm' AND measured_at_ms >= 0 AND measured_at_ms <= 1 AND display_duplicate = 0",
-                    "signature" to "SELECT COUNT(*) FROM fit_generation_observations"
+                    "activeSourceSignature" to sourceSignatureSql
                 )) db.rawQuery("EXPLAIN QUERY PLAN $sql", null).use { c ->
                     while (c.moveToNext()) report("queryPlan phase=$label ${c.getString(3)}")
                 }

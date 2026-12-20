@@ -1,11 +1,13 @@
 package de.pulselibre
 
 import android.app.Service
+import android.annotation.TargetApi
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import android.os.Build
 import android.os.IBinder
 import android.os.Process
 import java.io.File
@@ -81,16 +83,11 @@ class FitImportCrashTestService : Service() {
                         }
                     }
                     PHASE_PROJECTION_REFRESH -> CirqaDatabase(isolatedContext(File(root, "database"))).use { database ->
-                        val db = database.writableDatabase
-                        db.setCustomScalarFunction("projection_crash_barrier") { value ->
-                            pauseAt(signals, "projection_in_transaction")
-                            value
+                        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            "SQLite projection crash barrier requires API 30 or newer"
                         }
-                        db.execSQL("""CREATE TRIGGER IF NOT EXISTS projection_crash_test_barrier
-                            BEFORE DELETE ON unified_measurements
-                            WHEN OLD.origin = 'band' AND OLD.sample_id = 'projection-crash-old'
-                            BEGIN SELECT projection_crash_barrier(OLD.sample_id); END""")
-                        File(signals, "projection_trigger_installed").writeText("ready")
+                        val db = database.writableDatabase
+                        installProjectionCrashBarrier(db, signals)
                         UnifiedMeasurements(db).refresh()
                         File(signals, "projection_refresh_returned").writeText("returned")
                     }
@@ -111,6 +108,19 @@ class FitImportCrashTestService : Service() {
         File(signals, name).writeText(Process.myPid().toString())
         // The instrumentation process kills this process while it is at the named durable boundary.
         CountDownLatch(1).await(2, TimeUnit.MINUTES)
+    }
+
+    @TargetApi(Build.VERSION_CODES.R)
+    private fun installProjectionCrashBarrier(db: SQLiteDatabase, signals: File) {
+        db.setCustomScalarFunction("projection_crash_barrier") { value ->
+            pauseAt(signals, "projection_in_transaction")
+            value
+        }
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS projection_crash_test_barrier
+            BEFORE DELETE ON unified_measurements
+            WHEN OLD.origin = 'band' AND OLD.sample_id = 'projection-crash-old'
+            BEGIN SELECT projection_crash_barrier(OLD.sample_id); END""")
+        File(signals, "projection_trigger_installed").writeText("ready")
     }
 
     private fun isolatedContext(root: File): Context {

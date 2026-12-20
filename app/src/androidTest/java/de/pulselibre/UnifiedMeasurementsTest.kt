@@ -72,6 +72,8 @@ class UnifiedMeasurementsTest {
         db.execSQL("""INSERT INTO fit_generation_observations(generation_id, sample_id, device_id, metric, measured_at_ms, value,
             unit, received_at_ms, global_message_number, timestamp_origin) VALUES(?, ?, ?, 'heart_rate', ?, ?, ?, NULL, ?, ?)""",
             arrayOf<Any>(generation, id, device, ms, value, unit, message, origin))
+        db.execSQL("UPDATE fit_decoder_generations SET output_count = (SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id = ?) WHERE generation_id = ?",
+            arrayOf(generation, generation))
         db.execSQL("INSERT OR REPLACE INTO fit_observation_provenance(sample_id, source_sha256) VALUES(?, ?)", arrayOf(id, source))
     }
 
@@ -288,11 +290,31 @@ class UnifiedMeasurementsTest {
 
         // Models policy retention editing an otherwise immutable active generation in place.
         db.execSQL("DELETE FROM fit_generation_observations WHERE generation_id='g1' AND sample_id='retired-row'")
+        db.execSQL("UPDATE fit_decoder_generations SET output_count=1 WHERE generation_id='g1'")
         unified.refresh()
         val rows = projectionRows()
         assertTrue(rows.none { it.sampleId == "retired-row" })
         assertEquals(0, rows.single { it.sampleId == "other-source-row" }.duplicate)
         assertTrue(rows.any { it.sampleId == "surviving-row" })
+    }
+
+    @Test fun missingActiveGenerationFailsClosedWithoutAdvancingProjectionSignature() {
+        band("surviving-row", 62.0, t0 + 2_000, "g1")
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        val signature = db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null).use {
+            assertTrue(it.moveToFirst()); it.getString(0)
+        }
+
+        db.execSQL("DELETE FROM fit_decoder_generations WHERE generation_id='g1'")
+        var failed = false
+        try { unified.refresh() } catch (_: IllegalStateException) { failed = true }
+
+        assertTrue("an active generation without its decoder record must not look like an empty projection", failed)
+        assertEquals(signature, db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null).use {
+            assertTrue(it.moveToFirst()); it.getString(0)
+        })
+        assertEquals(listOf(62.0), unified.points(MeasurementOrigin.BAND, "heart_rate", t0, t0 + day).map { it.second })
     }
 
     @Test fun versionOneTableIsUpgradedInPlaceWithoutReReadingLiveEvents() {
