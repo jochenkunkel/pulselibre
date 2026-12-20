@@ -371,6 +371,7 @@ class HistoryReadBenchmarkTest {
                     unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs)
                     unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
                 })}")
+                if (round == 0) benchmarkHeartRateCountAlternatives(db, unified, startMs, endMs)
                 val sourceSignatureSql = """SELECT a.source_sha256, a.generation_id, g.output_count
                     FROM fit_active_generations a
                     LEFT JOIN fit_decoder_generations g
@@ -417,6 +418,59 @@ class HistoryReadBenchmarkTest {
                 }
             }
         }
+    }
+
+    /** Compare the current one-query candidate with the two calls it replaces on this exact fixture. */
+    private fun benchmarkHeartRateCountAlternatives(
+        db: android.database.sqlite.SQLiteDatabase,
+        unified: UnifiedMeasurements,
+        startMs: Long,
+        endMs: Long
+    ) {
+        data class Counts(val live: Int, val fit: Int)
+        fun separate() = Counts(
+            unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs),
+            unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
+        )
+        fun combined(): Counts = unified.historyHeartRateCounts(startMs, endMs).let { Counts(it.live, it.fit) }
+        val expected = separate()
+        assertEquals("conditional aggregate differs from two historical count calls", expected, combined())
+        // Warm both SQL shapes and alternate order so one candidate does not consistently inherit
+        // the colder page-cache state. Results are reported per sample for reproducibility.
+        separate(); combined()
+        val wallByCandidate = mapOf("separate" to ArrayList<Long>(), "conditional" to ArrayList<Long>())
+        val cpuByCandidate = mapOf("separate" to ArrayList<Long>(), "conditional" to ArrayList<Long>())
+        repeat(5) { repetition ->
+            val first = if (repetition % 2 == 0) "separate" else "conditional"
+            listOf(first, if (first == "separate") "conditional" else "separate").forEach { candidate ->
+                val cpuBefore = android.os.Process.getElapsedCpuTime()
+                val started = System.nanoTime()
+                val actual = if (candidate == "separate") separate() else combined()
+                val wallUs = java.util.concurrent.TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - started)
+                val cpuMs = android.os.Process.getElapsedCpuTime() - cpuBefore
+                wallByCandidate.getValue(candidate).add(wallUs)
+                cpuByCandidate.getValue(candidate).add(cpuMs)
+                assertEquals("$candidate count result changed during timing", expected, actual)
+                report("heart_rate_counts candidate=$candidate repetition=$repetition order=$first wall_us=$wallUs cpu_ms=$cpuMs live=${actual.live} fit=${actual.fit}")
+            }
+        }
+        wallByCandidate.forEach { (candidate, timings) ->
+            val sorted = timings.sorted()
+            report("heart_rate_counts_summary candidate=$candidate n=${sorted.size} median_wall_us=${sorted[sorted.size / 2]} min_wall_us=${sorted.first()} max_wall_us=${sorted.last()} aggregate_cpu_ms=${cpuByCandidate.getValue(candidate).sum()}")
+        }
+        val separateSql = """SELECT COUNT(*) FROM unified_measurements WHERE origin=? AND metric=? AND measured_at_ms>=? AND measured_at_ms<? AND display_duplicate=0 AND value>=? AND value<=?"""
+        val conditionalSql = """SELECT COUNT(CASE WHEN origin=? AND metric=? AND value>=? AND value<=? THEN 1 END),COUNT(CASE WHEN origin=? AND metric=? AND value>=? AND value<=? THEN 1 END) FROM unified_measurements WHERE measured_at_ms>=? AND measured_at_ms<? AND display_duplicate=0 AND ((origin=? AND metric=?) OR (origin=? AND metric=?))"""
+        val live = checkNotNull(HistoryMetricCatalog.specFor("bpm"))
+        val fit = checkNotNull(HistoryMetricCatalog.specFor("heart_rate"))
+        val separateArgs = arrayOf(MeasurementOrigin.LIVE.code, "bpm", startMs.toString(), endMs.toString(), live.minValid.toString(), live.maxValid.toString())
+        val combinedArgs = arrayOf(MeasurementOrigin.LIVE.code, "bpm", live.minValid.toString(), live.maxValid.toString(),
+            MeasurementOrigin.BAND.code, "heart_rate", fit.minValid.toString(), fit.maxValid.toString(), startMs.toString(), endMs.toString(),
+            MeasurementOrigin.LIVE.code, "bpm", MeasurementOrigin.BAND.code, "heart_rate")
+        fun plan(sql: String, bind: Array<String>): String = db.rawQuery("EXPLAIN QUERY PLAN $sql", bind).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(3)) }.joinToString(" | ")
+        }
+        report("heart_rate_counts_plan candidate=separate_twice first=${plan(separateSql, separateArgs)} second=${plan(separateSql, separateArgs)}")
+        report("heart_rate_counts_plan candidate=conditional_aggregate plan=${plan(conditionalSql, combinedArgs)}")
     }
 
     private fun populate(context: Context, root: File, config: BenchmarkConfig) {
