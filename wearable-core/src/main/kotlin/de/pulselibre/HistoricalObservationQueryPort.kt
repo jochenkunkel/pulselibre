@@ -3,6 +3,8 @@ package de.pulselibre
 import de.pulselibre.datenaggregation.AggregationMetricPolicy
 import de.pulselibre.datenaggregation.MetricKind
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 enum class HistoricalObservationSource { FIT, UNATTRIBUTED }
 enum class HistoricalObservationTimeBasis { FIT_DIRECT, FIT_RECONSTRUCTED, UNKNOWN }
@@ -95,6 +97,27 @@ data class HistoricalObservationQuery(
     val limit: Int = 1_000,
     val after: Cursor? = null
 ) {
+    companion object {
+        fun forLocalDay(
+            day: LocalDate,
+            zone: ZoneId,
+            metric: String? = null,
+            deviceId: String? = null,
+            limit: Int = 1_000,
+            after: Cursor? = null
+        ): HistoricalObservationQuery {
+            val window = HistoricalObservationLocalDayWindow(day, zone)
+            return HistoricalObservationQuery(
+                startInclusive = window.startInclusive,
+                endExclusive = window.endExclusive,
+                metric = metric,
+                deviceId = deviceId,
+                limit = limit,
+                after = after
+            )
+        }
+    }
+
     data class Cursor(
         val measuredAtEpochMillis: Long,
         val deviceId: String,
@@ -117,6 +140,15 @@ data class HistoricalObservationPage(
     val snapshotVersion: Long? = null
 )
 
+/** Explicit local-calendar-day interval. Its half-open bounds may span 23, 24, or 25 hours. */
+data class HistoricalObservationLocalDayWindow(
+    val day: LocalDate,
+    val zone: ZoneId
+) {
+    val startInclusive: Instant get() = day.atStartOfDay(zone).toInstant()
+    val endExclusive: Instant get() = day.plusDays(1).atStartOfDay(zone).toInstant()
+}
+
 /** Count over the same canonical half-open range and optional filters as [HistoricalObservationQuery]. */
 data class HistoricalObservationCountQuery(
     val startInclusive: Instant,
@@ -124,6 +156,23 @@ data class HistoricalObservationCountQuery(
     val metric: String? = null,
     val deviceId: String? = null
 ) {
+    companion object {
+        fun forLocalDay(
+            day: LocalDate,
+            zone: ZoneId,
+            metric: String? = null,
+            deviceId: String? = null
+        ): HistoricalObservationCountQuery {
+            val window = HistoricalObservationLocalDayWindow(day, zone)
+            return HistoricalObservationCountQuery(
+                startInclusive = window.startInclusive,
+                endExclusive = window.endExclusive,
+                metric = metric,
+                deviceId = deviceId
+            )
+        }
+    }
+
     init {
         require(startInclusive.isBefore(endExclusive)) { "Observation window must be nonempty" }
         require(metric == null || metric.isNotBlank()) { "Metric must not be blank" }
