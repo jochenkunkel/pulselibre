@@ -20,15 +20,13 @@ internal object DailyHistoryFreshness {
      * "nothing stored" (S10 06.12.: right after an update the device page claimed there was no daily history).
      */
     fun latest(context: Context, now: Long = System.currentTimeMillis()): Long? =
-        CirqaDatabase(context).use { db ->
-            val unified = UnifiedMeasurements(db.writableDatabase)
-            // A best-effort refresh can skip when history import or app-start maintenance owns SQLite. Retry in
-            // the background for one maintenance window instead of silently showing the previous day's freshness.
-            if (!unified.refreshForRead()) {
-                CirqaSqliteBusyRetry.runForDatabaseContention { unified.refresh() }
-            }
-            DAILY_METRICS.mapNotNull { unified.latest(MeasurementOrigin.BAND, it, now) }.maxOrNull()
-        }
+        CirqaSqliteBusyRetry.runForDatabaseContention {
+            HistoricalObservationRepository(context).latest(LatestHistoricalObservationQuery.forMetrics(
+                metrics = DAILY_METRICS.toSet(),
+                beforeEpochMillisExclusive = now.takeIf { it != Long.MAX_VALUE }?.plus(1),
+                source = HistoricalObservationSource.FIT
+            ))
+        }?.measuredAt?.toEpochMilli()
 
     /** Text for a load attempt: the freshness line, or an explicit "could not be read" instead of "none stored". */
     fun text(strings: Strings, loaded: Result<Long?>, now: Long, zone: ZoneId, locale: java.util.Locale): String =

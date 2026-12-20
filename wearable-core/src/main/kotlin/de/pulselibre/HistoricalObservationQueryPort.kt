@@ -186,15 +186,33 @@ data class HistoricalObservationCountQuery(
     }
 }
 
-/** Latest row for one metric, optionally limited to a device and millisecond cutoff. */
+/** Latest row for one or more metrics, optionally limited to a device, source and millisecond cutoff. */
 data class LatestHistoricalObservationQuery(
-    val metric: String,
+    val metrics: Set<String>,
     val deviceId: String? = null,
     val beforeEpochMillisExclusive: Long? = null,
     val source: HistoricalObservationSource? = null
 ) {
+    constructor(
+        metric: String,
+        deviceId: String? = null,
+        beforeEpochMillisExclusive: Long? = null,
+        source: HistoricalObservationSource? = null
+    ) : this(setOf(metric), deviceId, beforeEpochMillisExclusive, source)
+
+    companion object {
+        fun forMetrics(
+            metrics: Set<String>,
+            deviceId: String? = null,
+            beforeEpochMillisExclusive: Long? = null,
+            source: HistoricalObservationSource? = null
+        ): LatestHistoricalObservationQuery = LatestHistoricalObservationQuery(
+            metrics, deviceId, beforeEpochMillisExclusive, source
+        )
+    }
+
     init {
-        require(metric.isNotBlank()) { "Metric must not be blank" }
+        require(metrics.isNotEmpty() && metrics.all { it.isNotBlank() }) { "At least one nonblank metric is required" }
         require(deviceId == null || deviceId.isNotBlank()) { "Device ID must not be blank" }
     }
 }
