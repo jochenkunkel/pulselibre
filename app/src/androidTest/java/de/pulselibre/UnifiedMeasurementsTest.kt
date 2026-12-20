@@ -98,6 +98,23 @@ class UnifiedMeasurementsTest {
         assertEquals(4, series.values.sumOf { it.count })
     }
 
+    @Test fun dailySummaryReportsTimestampOriginFromTheActiveGenerationOnly() {
+        band("direct", 60.0, t0 + 1_000, origin = "DIRECT")
+        band("ts16", 61.0, t0 + 2_000, origin = "RECONSTRUCTED_TS16")
+        band("compressed", 62.0, t0 + 3_000, origin = "RECONSTRUCTED_COMPRESSED")
+        band("unknown", 63.0, t0 + 4_000, origin = "UNKNOWN")
+        // An inactive generation must not contaminate the visible provenance counts.
+        db.execSQL("INSERT INTO fit_decoder_generations VALUES('inactive', 1, 'inactive-source')")
+        db.execSQL("INSERT INTO fit_generation_observations(generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,timestamp_origin) VALUES('inactive','inactive-row','fit','heart_rate',?,99,'bpm','RECONSTRUCTED_COMPRESSED')", arrayOf<Any>(t0 + 5_000))
+
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        val row = unified.dailySummary(t0, t0 + day, 0).single { it.origin == MeasurementOrigin.BAND }
+        assertEquals(4, row.count)
+        assertEquals(FitTimestampOriginCounts(direct = 1, reconstructedTs16 = 1,
+            reconstructedCompressed = 1, unknown = 1), row.timestampOrigins)
+    }
+
     @Test fun sameMeasurementInTwoFilesCountsOnceButStaysExported() {
         // R1 (FIT, 25.11.2026): same device, metric, valid time, unit and value in two different files.
         band("a1", 60.0, t0 + 1000, "g1"); band("b1", 60.0, t0 + 1000, "g2")

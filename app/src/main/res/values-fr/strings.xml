@@ -1094,12 +1094,15 @@
     <string name="ht_src_phone">En direct</string>
     <string name="ht_metric_pulse">Pouls</string>
     <string name="ht_metric_spo2">SpO₂</string>
-    <string name="ht_note">En direct : heure de réception sur le téléphone · Bracelet : heure de mesure du bracelet · Import : tel que stocké. Une ligne par jour, source et mesure ; rien n’est interpolé ni mélangé.</string>
+    <string name="ht_note">En direct : heure de réception sur le téléphone · Bracelet : heure enregistrée par l’appareil (les heures FIT reconstruites ou inconnues sont signalées par ligne ; le jour exact peut être incertain) · Import : tel que stocké. Une ligne par jour, source et mesure ; rien n’est interpolé ni mélangé.</string>
     <string name="ht_counter_mean_note">Les valeurs cumulées du compteur sont affichées telles qu’enregistrées ; aucune moyenne arithmétique n’est affichée.</string>
     <string name="ht_empty">Aucune valeur sur cette période.</string>
     <string name="ht_summary">Lignes locales disponibles : %1$d · lignes avec valeurs invalides : %2$d. Cela ne prouve pas l’exhaustivité de l’historique de l’appareil.</string>
     <string name="ht_page_status">%1$d lignes locales affichées sur %2$d · %3$d lignes contiennent des valeurs invalides.</string>
     <string name="ht_load_next">Afficher les %1$d lignes suivantes</string>
+        <string name="ht_timestamp_origin_ts16">%1$d horodatages FIT reconstruits à partir d’une valeur 16 bits.</string>
+        <string name="ht_timestamp_origin_compressed">%1$d horodatages FIT compressés reconstruits ; le jour exact n’est pas vérifié.</string>
+        <string name="ht_timestamp_origin_unknown">%1$d horodatages FIT d’origine inconnue ; le jour exact n’est pas vérifié.</string>
     <string name="ht_row_cd">%1$s, %2$s, %3$s : %4$d valeurs, plage %5$s, moyenne %6$s</string>
     <!-- REVIEW: neue Texte (#142/#159), fr/es Sprachprüfung durch ChatGPT -->
     <string name="dev_meta_gdi_text">Texte supplémentaire %1$d du bracelet</string>
