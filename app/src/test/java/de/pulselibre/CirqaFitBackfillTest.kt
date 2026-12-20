@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.database.sqlite.SQLiteException
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -363,6 +364,78 @@ class CirqaFitBackfillTest {
             assertEquals(1, store.commits.size)
             assertEquals(FitImportQueue.State.COMPLETE, reopened.reconcile(setOf(saved.sha256)).single().state)
             assertTrue(saved.file.isFile)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun oversizedQueuedOriginalIsTerminalAndRetainedWithoutRepeatedPreflight() {
+        val root = Files.createTempDirectory("fit-backfill-oversize-queue").toFile()
+        try {
+            val originals = File(root, "verified_fit")
+            val journal = File(root, "fit_import_queue")
+            val queue = FitImportQueue(originals, journal)
+            val saved = queue.saveAndEnqueue(fit())
+            val oversized = ByteArray(CirqaFitBackfill.MAX_FIT_FILE_BYTES.toInt() + 1) { 0x5a }
+            saved.file.writeBytes(oversized)
+            val store = RecordingStore()
+
+            val first = CirqaFitBackfill(originals, store, importQueue = queue).run()
+            assertEquals(1, first.invalidFiles)
+            assertEquals(CirqaFitBackfill.FileStatus.INVALID_FILE, first.fileResults.single().status)
+            val rejected = queue.reconcile(emptySet()).single()
+            assertEquals(FitImportQueue.State.INVALID, rejected.state)
+            assertEquals("InvalidFileSize", rejected.lastErrorCode)
+            assertArrayEquals(oversized, saved.file.readBytes())
+
+            val second = CirqaFitBackfill(originals, store, importQueue = queue).run()
+            assertEquals("terminal invalid source must not enter the next worker scan", 0, second.filesSeen)
+            assertEquals(FitImportQueue.State.INVALID, queue.reconcile(emptySet()).single().state)
+            assertArrayEquals("preflight must not remove or rewrite the original", oversized, saved.file.readBytes())
+            assertTrue("oversized source must never reach SQLite commit", store.commits.isEmpty())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun batchByteBudgetDefersValidQueuedOriginalAndLaterResumesIt() {
+        val root = Files.createTempDirectory("fit-backfill-byte-budget").toFile()
+        try {
+            val originals = File(root, "verified_fit")
+            val journal = File(root, "fit_import_queue")
+            val queue = FitImportQueue(originals, journal)
+            val first = queue.saveAndEnqueue(fit(heartRate = 72))
+            val second = queue.saveAndEnqueue(fit(heartRate = 73))
+            assertEquals(first.file.length(), second.file.length())
+            val store = RecordingStore()
+
+            val bounded = CirqaFitBackfill(
+                originals,
+                store,
+                importQueue = queue,
+                batchByteBudget = first.file.length()
+            ).run()
+
+            assertEquals(1, bounded.filesImported)
+            assertTrue(bounded.truncated)
+            assertEquals(1, store.commits.size)
+            val committedSha = store.commits.single().sourceSha256
+            val afterFirstPass = queue.reconcile(setOf(committedSha)).associateBy { it.sha256 }
+            assertEquals(FitImportQueue.State.COMPLETE, afterFirstPass[committedSha]?.state)
+            val deferredSha = setOf(first.sha256, second.sha256).single { it != committedSha }
+            assertEquals(FitImportQueue.State.PENDING, afterFirstPass[deferredSha]?.state)
+            assertTrue(File(originals, "$deferredSha.fit").isFile)
+
+            val resumed = CirqaFitBackfill(
+                originals,
+                store,
+                currentSources = setOf(committedSha),
+                importQueue = queue,
+                batchByteBudget = first.file.length()
+            ).run()
+            assertEquals(1, resumed.filesImported)
+            assertFalse(resumed.truncated)
+            assertEquals(2, store.commits.size)
+            assertEquals(setOf(first.sha256, second.sha256), store.commits.map { it.sourceSha256 }.toSet())
+            assertEquals(2, queue.reconcile(setOf(first.sha256, second.sha256)).count {
+                it.state == FitImportQueue.State.COMPLETE
+            })
         } finally { root.deleteRecursively() }
     }
 

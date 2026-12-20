@@ -32,7 +32,9 @@ class CirqaFitBackfill(
      * same first [MAX_FILES] names, so on a device with 627 sources 371 were never re-decoded after a version bump.
      */
     private val currentSources: Set<String> = emptySet(),
-    private val importQueue: FitImportQueue? = null
+    private val importQueue: FitImportQueue? = null,
+    /** A lower-only cap enables deterministic backpressure tests without relaxing the production limit. */
+    private val batchByteBudget: Long = MAX_TOTAL_BYTES
 ) {
     data class Result(
         val filesSeen: Int,
@@ -69,6 +71,7 @@ class CirqaFitBackfill(
 
     init {
         require(deviceKey.isNotBlank())
+        require(batchByteBudget in 1..MAX_TOTAL_BYTES)
     }
 
     fun run(cancelled: () -> Boolean = { false }): Result {
@@ -129,11 +132,14 @@ class CirqaFitBackfill(
                 break
             }
             val bytes = file.length()
-            if (!file.isFile || java.nio.file.Files.isSymbolicLink(file.toPath()) ||
-                bytes !in 1..MAX_FIT_FILE_BYTES || bytes > MAX_TOTAL_BYTES - totalBytes
-            ) {
-                if (bytes > MAX_TOTAL_BYTES - totalBytes) truncated = true
+            val preflightFailure = when {
+                java.nio.file.Files.isSymbolicLink(file.toPath()) || !file.isFile -> "UnsafeOriginal"
+                bytes !in 1..MAX_FIT_FILE_BYTES -> "InvalidFileSize"
+                else -> null
+            }
+            if (preflightFailure != null) {
                 invalid++
+                importQueue?.markInvalid(file.name.substringBefore('.'), preflightFailure)
                 fileResults += FileResult(
                     alias = "file-${(index + 1).toString().padStart(4, '0')}",
                     status = FileStatus.INVALID_FILE,
@@ -143,8 +149,12 @@ class CirqaFitBackfill(
                     missingTimestampObservations = 0,
                     outOfRangeObservations = 0
                 )
-                if (truncated) break
                 continue
+            }
+            if (bytes > batchByteBudget - totalBytes) {
+                // This is a batch-budget deferral, not an invalid source. Leave its durable job pending.
+                truncated = true
+                break
             }
             totalBytes += bytes
             var decodedBeforeFailure: ImportOutcome? = null
