@@ -235,9 +235,7 @@ class MainActivity : AppCompatActivity() {
                             .minOfOrNull { (it.retryAtEpochMillis - now).coerceAtLeast(1_000L) }
                     }
                     if (importFollowUpDelay != null) {
-                        handler.postDelayed({
-                            if (!destroyed && activityInForeground) schedulePendingFitImports()
-                        }, importFollowUpDelay)
+                        FitImportQueueWork.enqueue(applicationContext, importFollowUpDelay)
                     }
                     // #144: superseded decoder generations go after every backfill/redecode; compact only when the
                     // recorder is not writing (VACUUM blocks writers) and something was removed.
@@ -378,83 +376,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Drain the AP1 journal after BLE transport, without holding the wearable session open. */
-    private fun schedulePendingFitImports(retriesRemaining: Int = 3, passesRemaining: Int = 4) {
-        val scheduled = DashboardWorkerWatch.runMaintenanceOnce("post-history-fit-import") {
-            val fitRoot = java.io.File(applicationContext.filesDir, "verified_fit")
-            val queue = FitImportQueue(
-                fitRoot,
-                java.io.File(applicationContext.filesDir, "fit_import_queue")
-            )
-            var stage = "FIT-import-queue"
-            try {
-                CirqaDatabase(applicationContext).use { database ->
-                    val storeFields = FitStorageSettings.keepFields(applicationContext)
-                    database.storeFitParserFields = storeFields
-                    stage = "FIT-import-queue/backfill"
-                    val currentSources = database.fitSourcesWithActiveGeneration(
-                        FitHistoricalObservations.DECODER_VERSION,
-                        FitHistoricalObservations.PROFILE_VERSION
-                    )
-                    val result = CirqaFitBackfill(
-                        fitRoot,
-                        database,
-                        auditDb = database.writableDatabase,
-                        storeFields = storeFields,
-                        currentSources = currentSources,
-                        importQueue = queue
-                    ).run {
-                        Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
-                    }
-                    if (RestoreQuiescenceGate.isExclusive() || Thread.currentThread().isInterrupted) {
-                        maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
-                        return@use
-                    }
-                    val currentAfterImport = database.fitSourcesWithActiveGeneration(
-                        FitHistoricalObservations.DECODER_VERSION,
-                        FitHistoricalObservations.PROFILE_VERSION
-                    )
-                    val remainingJobs = queue.reconcile(currentAfterImport)
-                    val now = System.currentTimeMillis()
-                    val delay = when {
-                        remainingJobs.any { it.state == FitImportQueue.State.PENDING } -> 2_000L
-                        result.truncated -> 2_000L
-                        else -> remainingJobs.filter { it.state == FitImportQueue.State.RETRY }
-                            .minOfOrNull { (it.retryAtEpochMillis - now).coerceAtLeast(1_000L) }
-                    }
-                    if (delay != null) {
-                        handler.postDelayed({
-                            if (!destroyed) {
-                                if (passesRemaining > 0) {
-                                    schedulePendingFitImports(passesRemaining = passesRemaining - 1)
-                                } else {
-                                    // Keep work bounded per foreground burst. Durable jobs remain available
-                                    // for the next app resume if the backlog still exceeds this pass budget.
-                                    maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
-                                    handler.postDelayed({
-                                        if (!destroyed && activityInForeground) {
-                                            maintenanceRetryAtMs = 0L
-                                            schedulePendingFitImports()
-                                        }
-                                    }, MAINTENANCE_RETRY_MS)
-                                }
-                            }
-                        }, delay)
-                    }
-                }
-            } catch (e: Exception) {
-                AggregationMaintenanceDiagnostics.recordFailure(applicationContext, stage, e)
-                maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
-            }
-        }
-        if (!scheduled && retriesRemaining > 0) {
-            // A restore or existing bounded maintenance owns the single writer. Retry a few times;
-            // the app-entry recovery scan remains the durable fallback after process restart.
-            handler.postDelayed({
-                if (!destroyed) schedulePendingFitImports(retriesRemaining - 1)
-            }, 1_000L)
-        } else if (!scheduled) {
-            maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
-        }
+    private fun schedulePendingFitImports() {
+        // WorkManager persists this request across Activity destruction and process death.
+        // The worker still uses the AP1 journal and the active database generation as truth.
+        FitImportQueueWork.enqueue(applicationContext)
     }
     // A restore on the data screen replaces profile, settings and data this screen was built from.
     private val builtForRestoreGeneration = RestoreGeneration.current()
