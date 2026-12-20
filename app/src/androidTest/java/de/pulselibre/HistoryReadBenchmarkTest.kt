@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
 
 /**
  * Opt-in, reproducible timing of the synthetic SQLite history read path. The default fixture is about one million
- * historical observations (365 days); `perfHistoryDays` also accepts 37, 1825, or 3650 days. Larger fixtures require
+ * historical observations (365 days); `perfHistoryDays` also accepts 37, 730, 1825, or 3650 days. Larger fixtures require
  * an explicit `perfMaxDatabaseBytes` budget. Results contain aggregate timings and resource sizes, never sample data.
  *
  * Example on an explicitly selected API-35 emulator after installing the app and test APKs:
@@ -378,7 +378,7 @@ class HistoryReadBenchmarkTest {
         val deviceAlias: String
     ) {
         companion object {
-            private val supportedDays = setOf(37, 365, 1825, 3650)
+            private val supportedDays = setOf(37, 365, 730, 1825, 3650)
             private val commitPattern = Regex("(?:[0-9a-f]{7,40}|unknown)")
             private val aliasPattern = Regex("[A-Za-z0-9._-]{1,48}")
 
