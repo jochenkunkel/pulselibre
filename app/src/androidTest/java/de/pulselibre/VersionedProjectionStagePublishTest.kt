@@ -488,23 +488,19 @@ class VersionedProjectionStagePublishTest {
             assertEquals(SYNTHETIC_FIT_PLACEHOLDER_HEART_RATE_BPM, oldRows.single().value)
             store.installBase(oldRows)
 
-            // Model a decoder generation replacement over the same immutable original. The
+            // Model a decoder generation replacement through the canonical replay API. The
             // changed value is an isolated synthetic decoder output, never a device observation.
             val replacementObservations = initialDecode.observations.map { it.copy(value = 43.0) }
-            canonical.commitFitFile(
+            val replacementGeneration = canonical.storeFitDecoderReplay(
                 sourceSha256 = source,
-                fileBytes = fixture.size.toLong(),
-                relativePath = "verified_fit/$source.fit",
-                validatedAtEpochMillis = 1_790_000_000_001L,
                 decoderVersion = "synthetic-stage-decoder-v2",
                 profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                replayedAtEpochMillis = 1_790_000_000_001L,
                 observations = replacementObservations,
-                deviceMetadata = initialDecode.deviceMetadata,
-                unmappedFields = emptyList(),
                 deviceKey = "synthetic-fit-fixture",
-                reviewCandidates = initialDecode.reviewCandidates,
                 decodedFields = initialDecode.decodedFields
             )
+            canonical.activateFitDecoderGeneration(source, replacementGeneration)
             full.refresh()
             canonicalAfterBytes = canonicalFile.length() + File(canonicalFile.path + "-wal").length()
             targetRows = activeRowsFromCanonical(canonical.writableDatabase)
