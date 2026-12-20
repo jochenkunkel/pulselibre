@@ -129,11 +129,14 @@ class CirqaFitBackfill(
                 break
             }
             val bytes = file.length()
-            if (!file.isFile || java.nio.file.Files.isSymbolicLink(file.toPath()) ||
-                bytes !in 1..MAX_FIT_FILE_BYTES || bytes > MAX_TOTAL_BYTES - totalBytes
-            ) {
-                if (bytes > MAX_TOTAL_BYTES - totalBytes) truncated = true
+            val preflightFailure = when {
+                java.nio.file.Files.isSymbolicLink(file.toPath()) || !file.isFile -> "UnsafeOriginal"
+                bytes !in 1..MAX_FIT_FILE_BYTES -> "InvalidFileSize"
+                else -> null
+            }
+            if (preflightFailure != null) {
                 invalid++
+                importQueue?.markInvalid(file.name.substringBefore('.'), preflightFailure)
                 fileResults += FileResult(
                     alias = "file-${(index + 1).toString().padStart(4, '0')}",
                     status = FileStatus.INVALID_FILE,
@@ -143,8 +146,12 @@ class CirqaFitBackfill(
                     missingTimestampObservations = 0,
                     outOfRangeObservations = 0
                 )
-                if (truncated) break
                 continue
+            }
+            if (bytes > MAX_TOTAL_BYTES - totalBytes) {
+                // This is a batch-budget deferral, not an invalid source. Leave its durable job pending.
+                truncated = true
+                break
             }
             totalBytes += bytes
             var decodedBeforeFailure: ImportOutcome? = null

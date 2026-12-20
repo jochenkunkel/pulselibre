@@ -219,11 +219,39 @@ class FitImportQueueTest {
         assertEquals(FitImportQueue.State.PENDING, queue.reconcile(emptySet()).single().state)
     }
 
-    @Test fun invalidJobCanBeReevaluatedAfterDecoderOrRestoreChange() = withQueue { _, _, queue ->
-        val saved = queue.saveAndEnqueue(fit())
-        assertEquals(FitImportQueue.State.INVALID, queue.process(saved.sha256) { null }.state)
-        assertEquals(FitImportQueue.State.PENDING, queue.reconcile(emptySet()).single().state)
+    @Test fun missingOriginalIsTerminalAndCanRecoverWhenVerifiedOriginalReturns() = withQueue { _, _, queue ->
+        val bytes = fit()
+        val saved = queue.saveAndEnqueue(bytes)
+        assertTrue(saved.file.delete())
+
+        val missing = queue.reconcile(emptySet()).single()
+        assertEquals(FitImportQueue.State.INVALID, missing.state)
+        assertEquals("MissingOriginal", missing.lastErrorCode)
+        assertEquals(FitImportQueue.State.INVALID, queue.reconcile(emptySet()).single().state)
+
+        val restored = queue.saveAndEnqueue(bytes)
+        assertEquals(saved.sha256, restored.sha256)
+        val pending = queue.reconcile(emptySet()).single()
+        assertEquals(FitImportQueue.State.PENDING, pending.state)
+        assertEquals(0, pending.attempts)
         assertEquals(FitImportQueue.State.COMPLETE, queue.process(saved.sha256) { 1 }.state)
+        assertTrue(restored.file.isFile)
+    }
+
+    @Test fun unchangedInvalidJobStaysTerminalUntilDecoderTargetChanges() = withQueue { _, _, queue ->
+        val saved = queue.saveAndEnqueue(fit(), decoderVersion = "16", profileVersion = "21.222.0")
+        assertEquals(FitImportQueue.State.INVALID, queue.process(saved.sha256) { null }.state)
+        val unchanged = queue.reconcile(emptySet(), decoderVersion = "16", profileVersion = "21.222.0").single()
+        assertEquals(FitImportQueue.State.INVALID, unchanged.state)
+        assertEquals("InvalidFit", unchanged.lastErrorCode)
+        assertEquals(1, unchanged.attempts)
+        assertEquals(FitImportQueue.State.INVALID,
+            queue.process(saved.sha256) { fail("terminal invalid source must not be decoded again"); 1 }.state)
+        val targetChange = queue.reconcile(emptySet(), decoderVersion = "17", profileVersion = "21.222.0").single()
+        assertEquals(FitImportQueue.State.PENDING, targetChange.state)
+        assertEquals(0, targetChange.attempts)
+        assertEquals(FitImportQueue.State.COMPLETE, queue.process(saved.sha256) { 1 }.state)
+        assertTrue(saved.file.isFile)
     }
 
     @Test fun restoredDatabaseOverridesStaleQueueForEveryState() = withQueue { _, journal, queue ->

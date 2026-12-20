@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.database.sqlite.SQLiteException
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -363,6 +364,33 @@ class CirqaFitBackfillTest {
             assertEquals(1, store.commits.size)
             assertEquals(FitImportQueue.State.COMPLETE, reopened.reconcile(setOf(saved.sha256)).single().state)
             assertTrue(saved.file.isFile)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun oversizedQueuedOriginalIsTerminalAndRetainedWithoutRepeatedPreflight() {
+        val root = Files.createTempDirectory("fit-backfill-oversize-queue").toFile()
+        try {
+            val originals = File(root, "verified_fit")
+            val journal = File(root, "fit_import_queue")
+            val queue = FitImportQueue(originals, journal)
+            val saved = queue.saveAndEnqueue(fit())
+            val oversized = ByteArray(CirqaFitBackfill.MAX_FIT_FILE_BYTES.toInt() + 1) { 0x5a }
+            saved.file.writeBytes(oversized)
+            val store = RecordingStore()
+
+            val first = CirqaFitBackfill(originals, store, importQueue = queue).run()
+            assertEquals(1, first.invalidFiles)
+            assertEquals(CirqaFitBackfill.FileStatus.INVALID_FILE, first.fileResults.single().status)
+            val rejected = queue.reconcile(emptySet()).single()
+            assertEquals(FitImportQueue.State.INVALID, rejected.state)
+            assertEquals("InvalidFileSize", rejected.lastErrorCode)
+            assertArrayEquals(oversized, saved.file.readBytes())
+
+            val second = CirqaFitBackfill(originals, store, importQueue = queue).run()
+            assertEquals("terminal invalid source must not enter the next worker scan", 0, second.filesSeen)
+            assertEquals(FitImportQueue.State.INVALID, queue.reconcile(emptySet()).single().state)
+            assertArrayEquals("preflight must not remove or rewrite the original", oversized, saved.file.readBytes())
+            assertTrue("oversized source must never reach SQLite commit", store.commits.isEmpty())
         } finally { root.deleteRecursively() }
     }
 

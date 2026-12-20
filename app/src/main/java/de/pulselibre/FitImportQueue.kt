@@ -142,6 +142,9 @@ class FitImportQueue internal constructor(
             ) {
                 Job(saved.sha256, State.PENDING, 0, decoderVersion = decoderVersion,
                     profileVersion = profileVersion, sourceIdentity = sourceIdentity)
+            } else if (previous.state == State.INVALID && previous.lastErrorCode == "MissingOriginal") {
+                previous.copy(state = State.PENDING, attempts = 0, retryAtEpochMillis = 0L,
+                    lastErrorCode = null)
             } else previous
             if (previous != next) write(next)
         }
@@ -166,7 +169,9 @@ class FitImportQueue internal constructor(
             if (!originals.exists()) return@reconcile emptyList<Job>()
             require(originals.isDirectory && !Files.isSymbolicLink(originals.toPath()))
             val files = checkNotNull(originals.listFiles()) { "Cannot list FIT originals" }
-            files.filter { it.name.endsWith(".fit") && name.matches(it.name.removeSuffix(".fit")) }
+            val originalFiles = files.filter { it.name.endsWith(".fit") && name.matches(it.name.removeSuffix(".fit")) }
+            val present = originalFiles.mapTo(HashSet()) { it.name.removeSuffix(".fit") }
+            val existingJobs = originalFiles
                 .sortedBy { it.name }
                 .map { file ->
                     val sha = file.name.removeSuffix(".fit")
@@ -180,8 +185,7 @@ class FitImportQueue internal constructor(
                         sha in currentSources -> old.copy(state = State.COMPLETE, retryAtEpochMillis = 0L,
                             decoderVersion = decoderVersion, profileVersion = profileVersion,
                             sourceIdentity = sourceIdentity, lastErrorCode = null)
-                        targetChanged || old.state == State.RUNNING || old.state == State.COMPLETE ||
-                            old.state == State.INVALID -> old.copy(state = State.PENDING,
+                        targetChanged || old.state == State.RUNNING || old.state == State.COMPLETE -> old.copy(state = State.PENDING,
                                 attempts = if (targetChanged) 0 else old.attempts,
                                 retryAtEpochMillis = 0L, decoderVersion = decoderVersion,
                                 profileVersion = profileVersion, sourceIdentity = sourceIdentity,
@@ -193,6 +197,43 @@ class FitImportQueue internal constructor(
                     if (previous != next) write(next)
                     next
                 }
+            val journalFiles = checkNotNull(journal.listFiles()) { "Cannot list FIT import journal" }
+            val missingJobs = journalFiles.asSequence()
+                .filter { it.name.endsWith(".job") }
+                .map { it.name.removeSuffix(".job") }
+                .filter { name.matches(it) && it !in present }
+                .sorted()
+                .mapNotNull { sha ->
+                    val old = read(sha) ?: return@mapNotNull null
+                    val next = if (sha in currentSources) {
+                        old.copy(state = State.COMPLETE, retryAtEpochMillis = 0L,
+                            decoderVersion = decoderVersion, profileVersion = profileVersion,
+                            sourceIdentity = sourceIdentity, lastErrorCode = null)
+                    } else {
+                        old.copy(state = State.INVALID, retryAtEpochMillis = 0L,
+                            lastErrorCode = "MissingOriginal")
+                    }
+                    if (old != next) write(next)
+                    next
+                }
+            existingJobs + missingJobs
+        }
+    }
+
+    /** Persist a terminal preflight rejection without claiming or decoding an unsafe/oversized original. */
+    internal fun markInvalid(sha: String, errorCode: String): Job = exclusive("worker.lock") {
+        require(errorCode.matches(Regex("[A-Z][A-Za-z0-9_]{0,63}")))
+        exclusive {
+            val old = checkNotNull(read(sha)) { "Unknown FIT job" }
+            when (old.state) {
+                State.COMPLETE, State.FAILED, State.INVALID -> old
+                State.PENDING, State.RETRY -> old.copy(
+                    state = State.INVALID,
+                    retryAtEpochMillis = 0L,
+                    lastErrorCode = errorCode
+                ).also(::write)
+                State.RUNNING -> error("Worker lock allowed a running job to reach preflight rejection")
+            }
         }
     }
 
@@ -220,7 +261,8 @@ class FitImportQueue internal constructor(
         try {
             val result = import(File(originals, "$sha.fit"))
             running.copy(state = if (result == null) State.INVALID else State.COMPLETE,
-                retryAtEpochMillis = 0L, lastErrorCode = null).also { job -> exclusive { write(job) } }
+                retryAtEpochMillis = 0L, lastErrorCode = if (result == null) "InvalidFit" else null)
+                .also { job -> exclusive { write(job) } }
         } catch (cancelled: java.util.concurrent.CancellationException) {
             try {
                 exclusive { write(running.copy(state = State.PENDING, attempts = (running.attempts - 1).coerceAtLeast(0),
