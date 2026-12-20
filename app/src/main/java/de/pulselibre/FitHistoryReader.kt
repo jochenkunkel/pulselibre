@@ -83,7 +83,7 @@ class FitHistoryReader(private val context: Context) {
     private fun summary(unified: UnifiedMeasurements, series: BandSeries, start: Instant, end: Instant): Window =
         unified.bandSummaryCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()).let { (kinds, duplicates) ->
             Window(emptyList(), unified.exists(MeasurementOrigin.BAND, series.metric), false,
-                unified.latest(MeasurementOrigin.BAND, series.metric, Long.MAX_VALUE / 4)?.let { Instant.ofEpochMilli(it) },
+                latestMeasuredAt(series, Instant.ofEpochMilli(Long.MAX_VALUE / 4)),
                 kinds, duplicates)
         }
 
@@ -96,7 +96,7 @@ class FitHistoryReader(private val context: Context) {
             .toList()
         unified.bandSummaryCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()).let { (kinds, duplicates) ->
             Window(points, unified.exists(MeasurementOrigin.BAND, series.metric), truncated,
-                unified.latest(MeasurementOrigin.BAND, series.metric, Long.MAX_VALUE / 4)?.let { Instant.ofEpochMilli(it) },
+                latestMeasuredAt(series, Instant.ofEpochMilli(Long.MAX_VALUE / 4)),
                 kinds, duplicates)
         }
     }
