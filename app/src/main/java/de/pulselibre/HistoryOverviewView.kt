@@ -57,6 +57,8 @@ class HistoryOverviewView(
         const val MIN_LOADING_VISIBLE_MS = 3_000L
         /** Loads that finish faster never show the overlay and are not delayed at all. */
         const val LOADING_OVERLAY_DELAY_MS = 400L
+        /** Render a bounded batch of All Data rows after expansion, then append more only on request. */
+        const val ALL_DATA_PAGE_SIZE = 100
         val worker: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
     }
 
@@ -487,14 +489,7 @@ class HistoryOverviewView(
         val locale = context.resources.configuration.locales[0]
         val dayFormat = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.SHORT).withLocale(locale)
         val number = java.text.NumberFormat.getInstance(locale).apply { maximumFractionDigits = 1 }
-        val card = LinearLayout(context).apply {
-            orientation = VERTICAL
-            FoldTiles.style(context, this, FoldTiles.Level.GROUP)
-            tag = "history_all_data"
-        }
-        card.addView(label(context.getString(R.string.ht_title), DesignTokens.GROUP_TITLE_SP, palette.ink, true).apply {
-            DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, palette.ink)
-        })
+        val invalidRows = rows.count { it.invalid > 0 }
         fun cell(text: String, weight: Float, bold: Boolean = false, color: Int = palette.ink, align: Int = Gravity.START) =
             label(text, 11f, color, bold).apply { gravity = align }.also { it.layoutParams = LinearLayout.LayoutParams(0, -2, weight) }
         fun line(cells: List<TextView>, description: String? = null) = LinearLayout(context).apply {
@@ -505,48 +500,86 @@ class HistoryOverviewView(
             if (description != null) { contentDescription = description; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 cells.forEach { it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO } }
         }
-        if (rows.isEmpty()) {
-            card.addView(label(context.getString(R.string.ht_empty), 14f, palette.muted),
-                LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(6) })
-        } else {
-            card.addView(line(listOf(
-                cell(context.getString(R.string.ht_col_date), 1.0f, true, palette.muted),
-                cell(context.getString(R.string.ht_col_source) + " · " + context.getString(R.string.ht_col_metric), 1.9f, true, palette.muted),
-                cell(context.getString(R.string.ht_col_count), 0.9f, true, palette.muted, Gravity.END),
-                cell(context.getString(R.string.ht_col_range), 1.3f, true, palette.muted, Gravity.END),
-                cell(context.getString(R.string.ht_col_mean), 0.9f, true, palette.muted, Gravity.END))),
-                LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            val offsetMs = ZoneId.systemDefault().rules.getOffset(snapshot.end).totalSeconds * 1000L
-            rows.forEach { row ->
-                val source = context.getString(when (row.origin) {
-                    MeasurementOrigin.BAND -> R.string.ht_src_band
-                    MeasurementOrigin.LIVE -> R.string.ht_src_phone
-                    MeasurementOrigin.IMPORT -> R.string.ht_src_import
-                })
-                val metric = metricLabel(row.metric)?.let { context.getString(it) }
-                    ?: indexedMetricLabel(row.metric) ?: "${row.metric} (${row.unit})"
-                val day = dayFormat.format(java.time.LocalDate.ofEpochDay(row.dayIndex))
-                val noValid = row.count == 0
-                val range = if (noValid) "–" else "${number.format(row.minimum)}–${number.format(row.maximum)}"
-                // Profile codes (sleep level, SpO2 mode/confidence, activity type) are categories: a mean is meaningless.
-                val mean = if (noValid || row.unit == "profile_code") "–" else number.format(row.mean)
-                val invalidNote = if (row.invalid > 0) context.getString(R.string.ht_invalid, row.invalid) else null
-                val label = if (invalidNote == null) "$source · $metric" else "$source · $metric\n$invalidNote"
-                val description = context.getString(R.string.ht_row_cd, day, source, metric, row.count, range, mean) +
-                    (invalidNote?.let { ", $it" } ?: "")
-                card.addView(line(listOf(
-                    cell(day, 1.0f),
-                    cell(label, 1.9f),
-                    cell(row.count.toString(), 0.9f, align = Gravity.END),
-                    cell(range, 1.3f, align = Gravity.END),
-                    cell(mean, 0.9f, align = Gravity.END)),
-                    description),
-                    LayoutParams(-1, -2))
+        val body = LinearLayout(context).apply { orientation = VERTICAL; tag = "history_all_data_body" }
+        var loadedRows = 0
+        var pageStatus: TextView? = null
+        var loadNext: TextView? = null
+        lateinit var appendNextPage: () -> Unit
+        val tile = FoldTiles.create(context, "history_all_data", context.getString(R.string.ht_title),
+            openByDefault = false, level = FoldTiles.Level.GROUP, tag = "history_all_data",
+            onToggle = { _, opened -> if (opened && loadedRows == 0) appendNextPage() })
+        tile.body.addView(body, LinearLayout.LayoutParams(-1, -2))
+        addView(tile.root, LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        addView(label(context.getString(R.string.ht_summary, rows.size, invalidRows), 11f, palette.muted).apply {
+            tag = "history_all_data_status"
+        }, LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        addView(label(context.getString(R.string.ht_note), 11f, palette.muted).apply { tag = "history_all_data_note" },
+            LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+        val offsetMs = ZoneId.systemDefault().rules.getOffset(snapshot.end).totalSeconds * 1000L
+        appendNextPage = {
+            if (rows.isEmpty()) {
+                if (body.childCount == 0) body.addView(label(context.getString(R.string.ht_empty), 14f, palette.muted),
+                    LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(6) })
+            } else {
+                if (body.childCount == 0) {
+                    body.addView(line(listOf(
+                        cell(context.getString(R.string.ht_col_date), 1.0f, true, palette.muted),
+                        cell(context.getString(R.string.ht_col_source) + " · " + context.getString(R.string.ht_col_metric), 1.9f, true, palette.muted),
+                        cell(context.getString(R.string.ht_col_count), 0.9f, true, palette.muted, Gravity.END),
+                        cell(context.getString(R.string.ht_col_range), 1.3f, true, palette.muted, Gravity.END),
+                        cell(context.getString(R.string.ht_col_mean), 0.9f, true, palette.muted, Gravity.END))).apply {
+                        tag = "history_all_data_columns"
+                    }, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                    pageStatus = label("", 11f, palette.muted).apply { tag = "history_all_data_page_status" }
+                    body.addView(pageStatus, LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(4) })
+                }
+                loadNext?.let(body::removeView)
+                val end = minOf(loadedRows + ALL_DATA_PAGE_SIZE, rows.size)
+                rows.subList(loadedRows, end).forEach { row ->
+                    val source = context.getString(when (row.origin) {
+                        MeasurementOrigin.BAND -> R.string.ht_src_band
+                        MeasurementOrigin.LIVE -> R.string.ht_src_phone
+                        MeasurementOrigin.IMPORT -> R.string.ht_src_import
+                    })
+                    val metric = metricLabel(row.metric)?.let { context.getString(it) }
+                        ?: indexedMetricLabel(row.metric) ?: "${row.metric} (${row.unit})"
+                    val day = dayFormat.format(java.time.LocalDate.ofEpochDay(row.dayIndex))
+                    val noValid = row.count == 0
+                    val range = if (noValid) "–" else "${number.format(row.minimum)}–${number.format(row.maximum)}"
+                    // Profile codes (sleep level, SpO2 mode/confidence, activity type) are categories: a mean is meaningless.
+                    val mean = if (noValid || row.unit == "profile_code") "–" else number.format(row.mean)
+                    val invalidNote = if (row.invalid > 0) context.getString(R.string.ht_invalid, row.invalid) else null
+                    val rowLabel = if (invalidNote == null) "$source · $metric" else "$source · $metric\n$invalidNote"
+                    val description = context.getString(R.string.ht_row_cd, day, source, metric, row.count, range, mean) +
+                        (invalidNote?.let { ", $it" } ?: "")
+                    body.addView(line(listOf(
+                        cell(day, 1.0f),
+                        cell(rowLabel, 1.9f),
+                        cell(row.count.toString(), 0.9f, align = Gravity.END),
+                        cell(range, 1.3f, align = Gravity.END),
+                        cell(mean, 0.9f, align = Gravity.END)),
+                        description).apply { tag = "history_all_data_row" }, LayoutParams(-1, -2))
+                }
+                loadedRows = end
+                pageStatus?.text = context.getString(R.string.ht_page_status, loadedRows, rows.size, invalidRows)
+                if (loadedRows < rows.size) {
+                    val nextCount = minOf(ALL_DATA_PAGE_SIZE, rows.size - loadedRows)
+                    loadNext = label(context.getString(R.string.ht_load_next, nextCount), 12f, palette.accent, true).apply {
+                        tag = "history_all_data_more"
+                        minHeight = dp(48)
+                        gravity = Gravity.CENTER
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { appendNextPage() }
+                    }
+                    body.addView(loadNext, LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                } else {
+                    loadNext = null
+                }
             }
         }
-        card.addView(label(context.getString(R.string.ht_note), 11f, palette.muted).apply { tag = "history_all_data_note" },
-            LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        if (tile.isOpen) appendNextPage()
     }
 
     /** #875: array element metrics stored as `<family>_<index>`; shown with the index as stored (0-based). */

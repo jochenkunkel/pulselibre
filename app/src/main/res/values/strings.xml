@@ -1093,6 +1093,9 @@
     <string name="ht_metric_spo2">SpO₂</string>
     <string name="ht_note">Live: reception time on the phone · Band: measurement time of the band · Import: as stored. One row per day, source and measure; nothing is interpolated or merged.</string>
     <string name="ht_empty">No values in this period.</string>
+    <string name="ht_summary">Local rows available: %1$d · rows with invalid values: %2$d. This does not prove complete device history.</string>
+    <string name="ht_page_status">Showing %1$d of %2$d local rows · %3$d rows include invalid values.</string>
+    <string name="ht_load_next">Show next %1$d rows</string>
     <string name="ht_row_cd">%1$s, %2$s, %3$s: %4$d values, range %5$s, mean %6$s</string>
     <!-- #142/#159 live device metadata: labels and provenance -->
     <string name="dev_meta_gdi_text">Extra text %1$d from the band</string>
