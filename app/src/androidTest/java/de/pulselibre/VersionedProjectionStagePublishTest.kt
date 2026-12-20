@@ -99,7 +99,8 @@ class VersionedProjectionStagePublishTest {
         ))
         store.installBase(old)
         val snapshot = store.snapshot()
-        val oldCounts = store.countsBySegmentAt(snapshot)
+        val oldCounts = old.groupingBy { it.segment }.eachCount().mapValues { it.value.toLong() }
+        assertEquals(oldCounts, store.countsBySegmentAt(snapshot))
         val job = store.begin(Target(2, 0, 0), mapOf(
             1 to target.filter { it.segment == 1 },
             2 to emptyList(),
@@ -123,7 +124,9 @@ class VersionedProjectionStagePublishTest {
         assertEquals(oldCounts, store.countsBySegmentAt(snapshot))
         assertEquals(target, store.read())
         assertEquals(target.size.toLong(), store.countAt(store.snapshot()))
-        assertEquals(mapOf(1 to 1L, 3 to 1L), store.countsBySegmentAt(store.snapshot()))
+        val targetCounts = target.groupingBy { it.segment }.eachCount().mapValues { it.value.toLong() }
+        assertEquals(mapOf(1 to 1L, 3 to 1L), targetCounts)
+        assertEquals(targetCounts, store.countsBySegmentAt(store.snapshot()))
         assertEquals(1L, store.publishedVersion())
     }
 
@@ -1281,32 +1284,44 @@ class VersionedProjectionStagePublishTest {
             arrayOf(job, segment.toString())
         ).use { cursor -> buildList { while (cursor.moveToNext()) add(rowFromCursor(cursor)) } }
 
-        fun countAt(snapshot: ReadSnapshot): Long = database.rawQuery(
-            """WITH data AS (${readSql()})
-               SELECT m.restore_rev,m.retention_rev,COUNT(data.segment)
-               FROM proto_manifest m LEFT JOIN data ON 1=1 WHERE m.id=1""",
+        fun countAt(snapshot: ReadSnapshot): Long = countsAndValidateSnapshot(snapshot).values.sum()
+
+        fun countsBySegmentAt(snapshot: ReadSnapshot): Map<Int, Long> = countsAndValidateSnapshot(snapshot)
+
+        /**
+         * Counts use durable sealed segment manifests instead of expanding and sorting every visible
+         * row through readSql(). Selected heads and the manifest revision are still resolved by one
+         * statement, so these summaries remain pinned to the same publication/restore snapshot.
+         */
+        private fun countsAndValidateSnapshot(snapshot: ReadSnapshot): Map<Int, Long> = database.rawQuery(
+            """WITH v AS (SELECT CAST(? AS INTEGER) published, CAST(? AS INTEGER) restore_rev), selected AS (
+                 SELECT h.segment, MAX(h.version) AS version FROM proto_heads h
+                   JOIN proto_jobs j ON j.id=h.job AND j.version=h.version AND j.state='PUBLISHED'
+                   JOIN v ON h.version<=v.published AND h.restore_rev=v.restore_rev GROUP BY h.segment
+               ), counts AS (
+                 SELECT b.segment,COUNT(*) AS row_count FROM proto_base b
+                   WHERE b.segment >= (SELECT retention_floor FROM proto_manifest WHERE id=1)
+                     AND NOT EXISTS (SELECT 1 FROM selected s WHERE s.segment=b.segment)
+                   GROUP BY b.segment
+                 UNION ALL
+                 SELECT s.segment,js.expected_count FROM selected s
+                   JOIN proto_heads h ON h.segment=s.segment AND h.version=s.version
+                     AND h.restore_rev=(SELECT restore_rev FROM v)
+                   JOIN proto_job_segments js ON js.job=h.job AND js.segment=s.segment AND js.state='READY'
+                   WHERE s.segment >= (SELECT retention_floor FROM proto_manifest WHERE id=1)
+                     AND js.expected_count>0
+                 UNION ALL
+                 SELECT -1,COUNT(*) FROM proto_live HAVING COUNT(*)>0
+               )
+               SELECT m.restore_rev,m.retention_rev,c.segment,c.row_count
+               FROM proto_manifest m LEFT JOIN counts c ON 1=1 WHERE m.id=1 ORDER BY c.segment""",
             arrayOf(snapshot.version.toString(), snapshot.restoreRevision.toString())
-        ).use {
-            check(it.moveToFirst())
-            check(it.getLong(0) == snapshot.restoreRevision && it.getLong(1) == snapshot.retentionRevision) {
+        ).use { cursor ->
+            check(cursor.moveToFirst()) { "count snapshot query returned no manifest row" }
+            check(cursor.getLong(0) == snapshot.restoreRevision && cursor.getLong(1) == snapshot.retentionRevision) {
                 "read snapshot was invalidated by restore or retention"
             }
-            it.getLong(2)
-        }
-
-        fun countsBySegmentAt(snapshot: ReadSnapshot): Map<Int, Long> {
-            return database.rawQuery(
-                """WITH data AS (${readSql()})
-                   SELECT m.restore_rev,m.retention_rev,data.segment,COUNT(data.segment)
-                   FROM proto_manifest m LEFT JOIN data ON 1=1 WHERE m.id=1 GROUP BY data.segment""",
-                arrayOf(snapshot.version.toString(), snapshot.restoreRevision.toString())
-            ).use { c ->
-                check(c.moveToFirst()) { "read snapshot query returned no manifest row" }
-                check(c.getLong(0) == snapshot.restoreRevision && c.getLong(1) == snapshot.retentionRevision) {
-                    "read snapshot was invalidated by restore or retention"
-                }
-                buildMap { do { if (!c.isNull(2)) put(c.getInt(2), c.getLong(3)) } while (c.moveToNext()) }
-            }
+            buildMap { do { if (!cursor.isNull(2)) put(cursor.getInt(2), cursor.getLong(3)) } while (cursor.moveToNext()) }
         }
 
         private fun readSql() =
