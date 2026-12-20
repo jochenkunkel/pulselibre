@@ -70,6 +70,7 @@ dependencies {
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.work:work-testing:2.12.0")
 }
 
 // SCA (#155): the lint tool configuration (`androidLintTool`) resolves its own copy of build-tool libraries that the
