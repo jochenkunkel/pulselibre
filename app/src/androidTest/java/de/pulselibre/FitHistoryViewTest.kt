@@ -66,6 +66,7 @@ class FitHistoryViewTest {
             assertFalse(window.truncated)
             assertEquals(listOf(1_000L, 2_000L), window.points.map { it.receivedAt.toEpochMilli() }) // half-open window
             assertEquals(listOf(70, 72), window.points.map { it.value })
+            assertEquals(Instant.ofEpochMilli(9_000), window.newest)
             val reader = FitHistoryReader(context)
             assertEquals(Instant.ofEpochMilli(9_000), reader.latestMeasuredAt(Instant.ofEpochMilli(20_000)))
             assertEquals(Instant.ofEpochMilli(2_000), reader.latestMeasuredAt(Instant.ofEpochMilli(8_000)))
@@ -140,6 +141,16 @@ class FitHistoryViewTest {
             assertEquals(Instant.ofEpochMilli(9_000), FitHistoryReader(context).latestMeasuredAt(
                 Instant.ofEpochMilli(20_000)
             ))
+            assertEquals(Instant.ofEpochMilli(9_000), FitHistoryReader(context).read(
+                BandSeries.HEART_RATE, Instant.ofEpochMilli(0), Instant.ofEpochMilli(10_000)
+            ).newest)
+            val summary = CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                val unified = UnifiedMeasurements(db.writableDatabase)
+                unified.refreshForRead()
+                FitHistoryReader(context).summary(unified, Instant.ofEpochMilli(0), Instant.ofEpochMilli(10_000))
+            }
+            assertEquals(Instant.ofEpochMilli(9_000), summary.newest)
             assertEquals(Instant.ofEpochMilli(9_000), FitHistoryReader(context).latestMeasuredAt(
                 Instant.ofEpochMilli(9_000)
             ))
