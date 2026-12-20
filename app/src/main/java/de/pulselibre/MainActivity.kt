@@ -2358,6 +2358,7 @@ class MainActivity : AppCompatActivity() {
         pausedRetryPending = false
         stopDashboardPolling()
         if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.stopped()
+        chargingResumeStartedAtMs = 0L
         handler.removeCallbacksAndMessages(null)
         if (::passiveScanController.isInitialized) passiveScanController.stop()
         historicalDownloadHandle?.cancel("Download abgebrochen: App vollständig beendet.")
