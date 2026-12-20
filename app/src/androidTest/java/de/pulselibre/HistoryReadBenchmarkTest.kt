@@ -21,6 +21,7 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.ceil
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +38,28 @@ import org.junit.runner.RunWith
 class HistoryReadBenchmarkTest {
     private val now = Instant.parse("2026-12-01T12:00:00Z")
     private val args get() = InstrumentationRegistry.getArguments()
+
+    /** The representative SELECT shapes emitted by the opt-in benchmark, also compiled by a normal instrumentation test. */
+    @Test
+    fun phaseQueryPlansCompileAgainstIsolatedAndroidSchema() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "history-query-plan-").toFile()
+        try {
+            CirqaDatabase(isolated(base, root)).use { helper ->
+                helper.ensureHistoricalStoreCopied()
+                val db = helper.writableDatabase
+                ObservationRollups.ensureSchema(db)
+                LiveRollups.ensureSchema(db)
+                phaseQueryPlans().forEach { (label, sql) ->
+                    db.rawQuery("EXPLAIN QUERY PLAN $sql", null).use { rows ->
+                        assertTrue("$label returned no SQLite query-plan rows", rows.moveToFirst())
+                    }
+                }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test
     fun historyReadTimings() {
@@ -407,17 +430,58 @@ class HistoryReadBenchmarkTest {
                     reportSignatureSqlCost("metadata_backed", metadataSamples)
                     reportSignatureSqlCost("count_scan", countedSamples)
                 }
-                for ((label, sql) in listOf(
-                    "latest" to "SELECT MAX(measured_at_ms) FROM unified_measurements WHERE origin = 'band' AND metric = 'heart_rate' AND measured_at_ms <= 9999999999999",
-                    "metricCount" to "SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND metric = 'bpm' AND measured_at_ms >= 0 AND measured_at_ms <= 1 AND display_duplicate = 0",
-                    "activeSourceSignature.metadata" to sourceSignatureSql,
-                    "activeSourceSignature.count" to countedSourceSignatureSql
-                )) db.rawQuery("EXPLAIN QUERY PLAN $sql", null).use { c ->
+                for ((label, sql) in phaseQueryPlans(sourceSignatureSql, countedSourceSignatureSql))
+                    db.rawQuery("EXPLAIN QUERY PLAN $sql", null).use { c ->
                     while (c.moveToNext()) report("queryPlan phase=$label ${c.getString(3)}")
                 }
             }
         }
     }
+
+    /** Representative query shapes for the separately timed reader phases above. */
+    private fun phaseQueryPlans(
+        sourceSignatureSql: String = """SELECT a.source_sha256, a.generation_id, g.output_count
+            FROM fit_active_generations a LEFT JOIN fit_decoder_generations g
+              ON g.generation_id = a.generation_id AND g.source_sha256 = a.source_sha256
+            ORDER BY a.source_sha256""",
+        countedSourceSignatureSql: String = """SELECT a.source_sha256, a.generation_id,
+            (SELECT COUNT(*) FROM fit_generation_observations g WHERE g.generation_id = a.generation_id)
+            FROM fit_active_generations a ORDER BY a.source_sha256"""
+    ): List<Pair<String, String>> = listOf(
+        "latest" to "SELECT MAX(measured_at_ms) FROM unified_measurements WHERE origin = 'band' AND metric = 'heart_rate' AND measured_at_ms <= 9999999999999",
+        "metricCount" to "SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND metric = 'bpm' AND measured_at_ms >= 0 AND measured_at_ms < 9999999999999 AND display_duplicate = 0",
+        "chartSeries" to """SELECT metric, CAST((measured_at_ms - 0) / 3600000 AS INTEGER) AS slot,
+            CAST(ROUND(value) AS INTEGER) AS displayed_value, COUNT(*) FROM unified_measurements
+            WHERE metric IN ('bpm', 'heart_rate') AND measured_at_ms >= 0 AND measured_at_ms < 9999999999999
+              AND display_duplicate = 0
+              AND ((metric = 'bpm' AND value >= 1 AND value <= 240)
+                OR (metric = 'heart_rate' AND value >= 1 AND value <= 240))
+            GROUP BY metric, slot, displayed_value ORDER BY metric, slot, displayed_value""",
+        "restingCandidates" to """SELECT (u.measured_at_ms + 0) / 86400000 AS day,
+            u.metric = 'resting_bpm' AS band, MAX(u.measured_at_ms), u.value
+            FROM unified_measurements u WHERE u.metric IN ('resting_bpm', 'current_day_resting_heart_rate')
+              AND u.measured_at_ms >= 0 AND u.measured_at_ms < 9999999999999
+              AND u.display_duplicate = 0 AND u.value >= 1 AND u.value <= 240
+            GROUP BY day, band""",
+        "dailySummary" to """SELECT (u.measured_at_ms + 0) / 86400000 AS day, u.origin, u.metric, u.unit,
+            COUNT(*), MIN(u.value), AVG(u.value), MAX(u.value)
+            FROM unified_measurements u
+            LEFT JOIN fit_observation_provenance p ON u.origin = 'band' AND p.sample_id = u.sample_id
+            LEFT JOIN fit_active_generations a ON a.source_sha256 = p.source_sha256
+            LEFT JOIN fit_generation_observations g ON g.generation_id = a.generation_id AND g.sample_id = u.sample_id
+            WHERE u.measured_at_ms >= 0 AND u.measured_at_ms < 9999999999999 AND u.display_duplicate = 0
+            GROUP BY day, u.origin, u.metric, u.unit ORDER BY day DESC, u.origin, u.metric""",
+        "observationRollups" to """SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
+            value_count, value_sum, value_min, value_max, first_ms, last_ms, last_value
+            FROM observation_rollups WHERE bucket_end_ms > 0 AND bucket_start_ms < 9999999999999
+            ORDER BY tier_hours, bucket_start_ms""",
+        "liveRollups" to """SELECT device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
+            value_count, value_sum, value_min, value_max, first_ms, last_ms, last_value
+            FROM live_rollups WHERE bucket_end_ms > 0 AND bucket_start_ms < 9999999999999
+            ORDER BY tier_hours, bucket_start_ms""",
+        "activeSourceSignature.metadata" to sourceSignatureSql,
+        "activeSourceSignature.count" to countedSourceSignatureSql
+    )
 
     private fun populate(context: Context, root: File, config: BenchmarkConfig) {
         val historyMinutes = config.historyDays * MINUTES_PER_DAY
