@@ -483,16 +483,23 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         // The active generation map is a durable dirty-source journal: a generation and its activation
         // commit atomically, and the previous map lives with the projection state. This lets a normal
         // FIT activation replace only that source's rows and duplicate decisions in its old/new ranges.
-        // Older databases and legacy-observation changes still take the conservative full rebuild path.
+        // The generation id catches same-count decoder changes; output_count is rehashed in the same
+        // transaction as retention/deletion, so checking it avoids counting each active generation's
+        // observations on every ordinary history read. Older databases and legacy changes still use
+        // the conservative full rebuild path.
         val active = linkedMapOf<String, ProjectionSignature.ActiveGeneration>()
         query(
-            """SELECT a.source_sha256, a.generation_id,
-                      (SELECT COUNT(*) FROM fit_generation_observations g WHERE g.generation_id = a.generation_id)
-               FROM fit_active_generations a ORDER BY a.source_sha256""",
+            """SELECT a.source_sha256, a.generation_id, g.output_count
+               FROM fit_active_generations a
+               LEFT JOIN fit_decoder_generations g
+                 ON g.generation_id = a.generation_id AND g.source_sha256 = a.source_sha256
+               ORDER BY a.source_sha256""",
             null
         ).use { rows ->
-            while (rows.moveToNext()) active[rows.getString(0)] =
-                ProjectionSignature.ActiveGeneration(rows.getString(1), rows.getLong(2))
+            while (rows.moveToNext()) {
+                check(!rows.isNull(2)) { "Active FIT source has no decoder-generation count: ${rows.getString(0)}" }
+                active[rows.getString(0)] = ProjectionSignature.ActiveGeneration(rows.getString(1), rows.getLong(2))
+            }
         }
         // Only unprovenanced observation rows feed the legacy `import` projection. Provenance row
         // counts grow during every ordinary FIT import and must not turn a source-local refresh into
