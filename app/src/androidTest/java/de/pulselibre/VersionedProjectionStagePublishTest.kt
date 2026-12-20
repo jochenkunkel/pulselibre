@@ -158,17 +158,18 @@ class VersionedProjectionStagePublishTest {
 
         val reader = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
         assertTrue("reader connection must use WAL", reader.enableWriteAheadLogging())
-        reader.beginTransactionNonExclusive()
+        val snapshot = Prototype(reader).readCursor()
         try {
-            assertEquals(old, Prototype(reader).read()) // pins the old WAL snapshot
+            assertTrue(snapshot.moveToFirst()) // starts one statement-level WAL snapshot
             assertTrue(store.publish(job))
-            assertEquals(old, Prototype(reader).read()) // same reader sees no mixed/new head
-            reader.endTransaction()
-            reader.beginTransactionNonExclusive()
+            val rowsFromPinnedStatement = buildList {
+                add(rowFromCursor(snapshot))
+                while (snapshot.moveToNext()) add(rowFromCursor(snapshot))
+            }
+            assertEquals(old, rowsFromPinnedStatement) // open SELECT still returns only the old published version
             assertEquals(target, Prototype(reader).read())
-            reader.setTransactionSuccessful()
         } finally {
-            if (reader.inTransaction()) reader.endTransaction()
+            snapshot.close()
             reader.close()
         }
     }
@@ -208,6 +209,8 @@ class VersionedProjectionStagePublishTest {
         .groupBy { Triple(it.segment, it.sample, it.value) }
         .flatMap { (_, copies) -> copies.sortedBy { it.source }.mapIndexed { index, row -> row.copy(duplicate = index > 0) } }
         .sortedWith(compareBy<Row> { it.segment }.thenBy { it.source }.thenBy { it.sample })
+
+    private fun rowFromCursor(c: android.database.Cursor) = Row(c.getInt(0), c.getString(1), c.getString(2), c.getInt(3), c.getInt(4) != 0)
 
     private fun digest(rows: List<Row>): String {
         val canonical = rows.sortedWith(compareBy<Row> { it.source }.thenBy { it.sample }).joinToString("\n") {
@@ -325,7 +328,7 @@ class VersionedProjectionStagePublishTest {
             return published
         }
 
-        fun read(): List<Row> = database.rawQuery(
+        fun readCursor() = database.rawQuery(
             """WITH v AS (SELECT published FROM proto_manifest WHERE id=1), selected AS (
                  SELECT h.segment, MAX(h.version) AS version FROM proto_heads h, v WHERE h.version <= v.published GROUP BY h.segment
                ), live AS (SELECT -1 segment,'live' source,sample, value,0 duplicate FROM proto_live)
@@ -338,7 +341,9 @@ class VersionedProjectionStagePublishTest {
                  WHERE st.segment >= (SELECT retention_floor FROM proto_manifest WHERE id=1)
                UNION ALL SELECT segment,source,sample,value,duplicate FROM live
                ORDER BY 1,2,3""", null
-        ).use { c -> buildList { while (c.moveToNext()) add(Row(c.getInt(0), c.getString(1), c.getString(2), c.getInt(3), c.getInt(4) != 0)) } }
+        )
+
+        fun read(): List<Row> = readCursor().use { c -> buildList { while (c.moveToNext()) add(rowFromCursor(c)) } }
 
         fun addLive(sample: String, value: Int) { database.execSQL("INSERT INTO proto_live VALUES(?,?)", arrayOf<Any>(sample, value)) }
         fun restore(rows: List<Row>) = write {
