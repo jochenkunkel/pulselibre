@@ -116,6 +116,38 @@ class HistoryOverviewViewTest {
         }
     }
 
+    @Test fun allDataLabelsUncertainBandTimestampProvenanceInTextAndAccessibility() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val preferences = FoldTiles.prefs(context)
+        val previousAllDataOpen = preferences.getBoolean("history_all_data", false)
+        preferences.edit().putBoolean("history_all_data", false).commit()
+        try {
+            val end = Instant.parse("2026-11-17T12:00:00Z")
+            val day = end.toEpochMilli() / 86_400_000L
+            val counts = FitTimestampOriginCounts(reconstructedTs16 = 2, reconstructedCompressed = 3, unknown = 4)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val view = HistoryOverviewView(context) { range ->
+                    HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(), allData = listOf(
+                        UnifiedDaySummary(day, MeasurementOrigin.BAND, "heart_rate", "bpm", 9,
+                            50.0, 60.0, 70.0, timestampOrigins = counts)
+                    ))
+                }
+                view.refreshSynchronously()
+                descendants(view).single { it.tag == "history_all_data" }.performClick()
+                val row = descendants(view).single { it.tag == "history_all_data_row" }
+                val rowText = descendants(row).filterIsInstance<TextView>().joinToString(" ") { it.text }
+                val compressed = context.getString(R.string.ht_timestamp_origin_compressed, 3)
+                val unknown = context.getString(R.string.ht_timestamp_origin_unknown, 4)
+                assertTrue(rowText, rowText.contains(compressed))
+                assertTrue(rowText, rowText.contains(unknown))
+                assertTrue(row.contentDescription.toString(), row.contentDescription.toString().contains(compressed))
+                assertTrue(row.contentDescription.toString(), row.contentDescription.toString().contains(unknown))
+            }
+        } finally {
+            preferences.edit().putBoolean("history_all_data", previousAllDataOpen).commit()
+        }
+    }
+
     @Test fun rangeControlsRefreshAndEmptyStateHasNoSyntheticSamples() {
         val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
         val end = Instant.parse("2026-11-17T12:00:00Z")

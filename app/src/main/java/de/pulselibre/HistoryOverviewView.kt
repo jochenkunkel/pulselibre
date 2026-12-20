@@ -497,6 +497,15 @@ class HistoryOverviewView(
             MeasurementOrigin.LIVE -> AggregationMetricPolicy.liveKind(row.metric) == MetricKind.COUNTER
             MeasurementOrigin.IMPORT -> false // legacy imports have no source-specific metric contract
         }
+        fun timestampOriginNote(row: UnifiedDaySummary): String? {
+            if (row.origin != MeasurementOrigin.BAND) return null
+            val origins = row.timestampOrigins
+            return listOfNotNull(
+                origins.reconstructedTs16.takeIf { it > 0 }?.let { context.getString(R.string.ht_timestamp_origin_ts16, it) },
+                origins.reconstructedCompressed.takeIf { it > 0 }?.let { context.getString(R.string.ht_timestamp_origin_compressed, it) },
+                origins.unknown.takeIf { it > 0 }?.let { context.getString(R.string.ht_timestamp_origin_unknown, it) }
+            ).joinToString("; ").takeIf { it.isNotEmpty() }
+        }
         fun cell(text: String, weight: Float, bold: Boolean = false, color: Int = palette.ink, align: Int = Gravity.START) =
             label(text, 11f, color, bold).apply { gravity = align }.also { it.layoutParams = LinearLayout.LayoutParams(0, -2, weight) }
         fun line(cells: List<TextView>, description: String? = null) = LinearLayout(context).apply {
@@ -562,9 +571,10 @@ class HistoryOverviewView(
                     // Profile codes (sleep level, SpO2 mode/confidence, activity type) are categories: a mean is meaningless.
                     val mean = if (noValid || row.unit == "profile_code" || isCounter(row)) "–" else number.format(row.mean)
                     val invalidNote = if (row.invalid > 0) context.getString(R.string.ht_invalid, row.invalid) else null
-                    val rowLabel = if (invalidNote == null) "$source · $metric" else "$source · $metric\n$invalidNote"
+                    val qualityNotes = listOfNotNull(invalidNote, timestampOriginNote(row)).joinToString("\n")
+                    val rowLabel = if (qualityNotes.isEmpty()) "$source · $metric" else "$source · $metric\n$qualityNotes"
                     val description = context.getString(R.string.ht_row_cd, day, source, metric, row.count, range, mean) +
-                        (invalidNote?.let { ", $it" } ?: "")
+                        (qualityNotes.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: "")
                     body.addView(line(listOf(
                         cell(day, 1.0f),
                         cell(rowLabel, 1.9f),

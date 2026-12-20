@@ -84,7 +84,16 @@ data class UnifiedDaySummary(
     /** Number of VALID values; invalid sentinels (see [UnifiedMeasurements.INVALID_SQL]) are not part of min/mean/max. */
     val count: Int, val minimum: Double, val mean: Double, val maximum: Double,
     /** Values stored for this metric that are not measurements (e.g. heart rate 0, negative respiration/stress codes). */
-    val invalid: Int = 0
+    val invalid: Int = 0,
+    /** FIT timestamp provenance counts; zero for non-FIT rows. */
+    val timestampOrigins: FitTimestampOriginCounts = FitTimestampOriginCounts()
+)
+
+data class FitTimestampOriginCounts(
+    val direct: Int = 0,
+    val reconstructedTs16: Int = 0,
+    val reconstructedCompressed: Int = 0,
+    val unknown: Int = 0
 )
 
 /**
@@ -127,7 +136,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
          * negative Garmin status codes of respiration (-100 off wrist, -200 large motion, -300 invalid) and stress
          * (meaning not yet established). Only these documented cases are excluded; no quality thresholds are invented.
          */
-        const val VALID_SQL = "NOT ((metric IN ('bpm', 'resting_bpm', 'heart_rate') AND value <= 0) OR (metric IN ('breaths_per_min', 'stress') AND value < 0))"
+        const val VALID_SQL = "NOT ((u.metric IN ('bpm', 'resting_bpm', 'heart_rate') AND u.value <= 0) OR (u.metric IN ('breaths_per_min', 'stress') AND u.value < 0))"
 
         /** Layout version of the derived table, kept in `unified_state` under [SCHEMA_KEY]. */
         const val SCHEMA_VERSION = "5"
@@ -425,10 +434,10 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         val marks = RestingPulseDaily.DAY_SOURCES.joinToString(",") { "?" }
         val out = ArrayList<RestingPulseDaily.Candidate>()
         query(
-            """SELECT ${localDay.first} AS day, metric = '${RestingPulseDaily.BAND_DAY_METRIC}' AS band, MAX(measured_at_ms), value
-               FROM unified_measurements
-               WHERE metric IN ($marks) AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
-                 AND value >= ? AND value <= ?
+            """SELECT ${localDay.first} AS day, u.metric = '${RestingPulseDaily.BAND_DAY_METRIC}' AS band, MAX(u.measured_at_ms), u.value
+               FROM unified_measurements u
+               WHERE u.metric IN ($marks) AND u.measured_at_ms >= ? AND u.measured_at_ms < ? AND u.display_duplicate = 0
+                 AND u.value >= ? AND u.value <= ?
                GROUP BY day, band""",
             (localDay.second.toList() + RestingPulseDaily.DAY_SOURCES.sorted() +
                 listOf(startMs.toString(), endMs.toString(), spec.minValid.toString(), spec.maxValid.toString())).toTypedArray()
@@ -631,7 +640,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
      */
     fun dailySummary(startMs: Long, endMs: Long, offsetMs: Long): List<UnifiedDaySummary> {
         if (endMs < startMs) return emptyList()
-        return dailySummary(startMs, endMs, Pair("(measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS}", arrayOf(offsetMs.toString())))
+        return dailySummary(startMs, endMs, Pair("(u.measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS}", arrayOf(offsetMs.toString())))
     }
 
     /** Per actual local day, including 23/25-hour days when [zone] crosses a daylight-saving transition. */
@@ -643,18 +652,27 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
     private fun dailySummary(startMs: Long, endMs: Long, localDay: Pair<String, Array<String>>): List<UnifiedDaySummary> {
         val out = ArrayList<UnifiedDaySummary>()
         query(
-            """SELECT ${localDay.first} AS day, origin, metric, unit,
+            """SELECT ${localDay.first} AS day, u.origin, u.metric, u.unit,
                       COUNT(CASE WHEN $VALID_SQL THEN 1 END), SUM(CASE WHEN $VALID_SQL THEN 0 ELSE 1 END),
-                      MIN(CASE WHEN $VALID_SQL THEN value END), AVG(CASE WHEN $VALID_SQL THEN value END),
-                      MAX(CASE WHEN $VALID_SQL THEN value END)
-               FROM unified_measurements WHERE measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
-               GROUP BY day, origin, metric, unit ORDER BY day DESC, origin, metric""",
+                      MIN(CASE WHEN $VALID_SQL THEN u.value END), AVG(CASE WHEN $VALID_SQL THEN u.value END),
+                      MAX(CASE WHEN $VALID_SQL THEN u.value END),
+                      SUM(CASE WHEN u.origin='band' AND g.timestamp_origin='DIRECT' THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN u.origin='band' AND g.timestamp_origin='RECONSTRUCTED_TS16' THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN u.origin='band' AND g.timestamp_origin='RECONSTRUCTED_COMPRESSED' THEN 1 ELSE 0 END),
+                      SUM(CASE WHEN u.origin='band' AND (g.timestamp_origin IS NULL OR g.timestamp_origin='UNKNOWN') THEN 1 ELSE 0 END)
+               FROM unified_measurements u
+               LEFT JOIN fit_observation_provenance p ON u.origin='band' AND p.sample_id=u.sample_id
+               LEFT JOIN fit_active_generations a ON a.source_sha256=p.source_sha256
+               LEFT JOIN fit_generation_observations g ON g.generation_id=a.generation_id AND g.sample_id=u.sample_id
+               WHERE u.measured_at_ms >= ? AND u.measured_at_ms < ? AND u.display_duplicate = 0
+               GROUP BY day, u.origin, u.metric, u.unit ORDER BY day DESC, u.origin, u.metric""",
             (localDay.second.toList() + listOf(startMs.toString(), endMs.toString())).toTypedArray()
         ).use { c ->
             while (c.moveToNext()) {
                 val origin = MeasurementOrigin.entries.firstOrNull { it.code == c.getString(1) } ?: continue
                 out += UnifiedDaySummary(c.getLong(0), origin, c.getString(2), c.getString(3),
-                    c.getInt(4), c.getDouble(6), c.getDouble(7), c.getDouble(8), c.getInt(5))
+                    c.getInt(4), c.getDouble(6), c.getDouble(7), c.getDouble(8), c.getInt(5),
+                    FitTimestampOriginCounts(c.getInt(9), c.getInt(10), c.getInt(11), c.getInt(12)))
             }
         }
         return out
@@ -670,15 +688,15 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         val sql = StringBuilder("CASE")
         var transition = rules.nextTransition(start)
         while (transition != null && !transition.instant.isAfter(end)) {
-            sql.append(" WHEN measured_at_ms < ? THEN (measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS}")
+            sql.append(" WHEN u.measured_at_ms < ? THEN (u.measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS}")
             args += transition.instant.toEpochMilli().toString()
             args += (offset.totalSeconds * 1000L).toString()
             offset = transition.offsetAfter
             transition = rules.nextTransition(transition.instant)
         }
-        if (args.isEmpty()) return Pair("(measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS}",
+        if (args.isEmpty()) return Pair("(u.measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS}",
             arrayOf((offset.totalSeconds * 1000L).toString()))
-        sql.append(" ELSE (measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS} END")
+        sql.append(" ELSE (u.measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS} END")
         args += (offset.totalSeconds * 1000L).toString()
         return Pair(sql.toString(), args.toTypedArray())
     }
