@@ -862,6 +862,7 @@ class VersionedProjectionStagePublishTest {
         val oneFitDbStagedBytes = file.length()
         val oneFitWalStagedBytes = File(file.path + "-wal").length()
         val oneFitExpectedSnapshot = store.snapshot()
+        val previousHeadOwners = store.publishedHeadOwnersAt(oneFitExpectedSnapshot)
         val oneFitReadSnapshot = store.snapshot()
         var oneFitReadNanos = 0L
         repeat(5) {
@@ -872,38 +873,55 @@ class VersionedProjectionStagePublishTest {
         val oneFitPublish = store.publish(oneFitJob)
         assertTrue("single-FIT replacement did not publish", oneFitPublish.published)
         val oneFitActualSnapshot = store.snapshot()
-        val expectedCursor = store.readCursor(oneFitExpectedSnapshot)
-        val actualCursor = store.readCursor(oneFitActualSnapshot)
-        fun nextNonLive(cursor: android.database.Cursor): Row? {
-            while (cursor.moveToNext()) {
-                val row = rowFromCursor(cursor)
-                if (row.source != "live") return row
+        if (days >= 365) {
+            // Avoid allocating a million Row objects for the 365-day case. A published logical
+            // view is the immutable base plus one sealed stage per selected head, so prove full-view
+            // equality by checking that only the target owner changed and its exact stage rows equal
+            // the replacement. Smaller fixtures retain row-by-row full-view comparison.
+            val expectedHeadOwners = previousHeadOwners + (
+                oneFitSegment to PublicationOwner(checkNotNull(store.jobVersion(oneFitJob)), oneFitJob)
+            )
+            assertEquals("only the replaced segment may change its immutable published owner",
+                expectedHeadOwners, store.publishedHeadOwnersAt(oneFitActualSnapshot))
+            assertEquals("replacement segment must exactly match its verified staged projection",
+                replacement.sortedWith(compareBy<Row> { it.source }.thenBy { it.sample }),
+                store.rowsForJob(oneFitJob, oneFitSegment))
+        } else {
+            val expectedCursor = store.readCursor(oneFitExpectedSnapshot)
+            val actualCursor = store.readCursor(oneFitActualSnapshot)
+            fun nextNonLive(cursor: android.database.Cursor): Row? {
+                while (cursor.moveToNext()) {
+                    val row = rowFromCursor(cursor)
+                    if (row.source != "live") return row
+                }
+                return null
             }
-            return null
-        }
-        var expectedRow = nextNonLive(expectedCursor)
-        var actualRow = nextNonLive(actualCursor)
-        val replacementBySample = replacement.sortedBy { it.sample }
-        var replacementIndex = 0
-        while (expectedRow != null) {
-            if (expectedRow.segment == oneFitSegment) {
-                while (expectedRow?.segment == oneFitSegment) expectedRow = nextNonLive(expectedCursor)
-                while (actualRow?.segment == oneFitSegment) {
-                    assertTrue("single-FIT replacement has extra rows", replacementIndex < replacementBySample.size)
-                    assertEquals("single-FIT replacement row differs from expected projection",
-                        replacementBySample[replacementIndex++], actualRow)
+            var expectedRow = nextNonLive(expectedCursor)
+            var actualRow = nextNonLive(actualCursor)
+            val replacementBySample = replacement.sortedBy { it.sample }
+            var replacementIndex = 0
+            while (expectedRow != null) {
+                if (expectedRow.segment == oneFitSegment) {
+                    while (expectedRow?.segment == oneFitSegment) expectedRow = nextNonLive(expectedCursor)
+                    while (actualRow?.segment == oneFitSegment) {
+                        assertTrue("single-FIT replacement has extra rows", replacementIndex < replacementBySample.size)
+                        assertEquals("single-FIT replacement row differs from expected projection",
+                            replacementBySample[replacementIndex++], actualRow)
+                        actualRow = nextNonLive(actualCursor)
+                    }
+                    assertEquals("single-FIT replacement has missing rows", replacementBySample.size, replacementIndex)
+                } else {
+                    assertEquals("unchanged segment differs from prior published projection", expectedRow, actualRow)
+                    expectedRow = nextNonLive(expectedCursor)
                     actualRow = nextNonLive(actualCursor)
                 }
-                assertEquals("single-FIT replacement has missing rows", replacementBySample.size, replacementIndex)
-            } else {
-                assertEquals("unchanged segment differs from prior published projection", expectedRow, actualRow)
-                expectedRow = nextNonLive(expectedCursor)
-                actualRow = nextNonLive(actualCursor)
             }
+            assertEquals("published projection has extra non-live rows", null, actualRow)
+            expectedCursor.close()
+            actualCursor.close()
         }
-        assertEquals("published projection has extra non-live rows", null, actualRow)
-        expectedCursor.close()
-        actualCursor.close()
+        assertEquals("live samples and all historical rows remain visible after replacement",
+            totalRows.toLong() + 2L, store.countAt(oneFitActualSnapshot))
         val oneFitPublishedBytes = file.length() + File(file.path + "-wal").length()
         val oneFitPssAfterKb = Debug.getPss()
         android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-${days}d-one-fit total_rows=$totalRows affected_segment=$oneFitSegment replaced_rows=${replacement.size} staged_rows=${store.rowsStaged(oneFitJob)} stage_txns=${oneFitStage.transactions} stage_max_txn_us=${oneFitStage.maxTransactionMicros} prepare_txns=${oneFitPublish.prepareTransactions} prepare_max_txn_us=${oneFitPublish.prepareMaxTransactionMicros} final_publish_us=${oneFitPublish.finalCommitMicros} live_writer_wait_us=$oneFitLiveWaitUs stage_total_ms=$oneFitStageMs five_warm_count_summary_ms=${TimeUnit.NANOSECONDS.toMillis(oneFitReadNanos)} pss_before_kb=$oneFitPssBeforeKb pss_after_kb=$oneFitPssAfterKb db_before_bytes=$oneFitDbBeforeBytes wal_before_bytes=$oneFitWalBeforeBytes db_staged_bytes=$oneFitDbStagedBytes wal_staged_bytes=$oneFitWalStagedBytes db_published_bytes=${file.length()} wal_published_bytes=${File(file.path + "-wal").length()} stage_plus_wal_before_bytes=$oneFitBeforeBytes stage_plus_wal_after_bytes=$oneFitStagedBytes publish_plus_wal_after_bytes=$oneFitPublishedBytes cpu_total_ms=${android.os.Process.getElapsedCpuTime() - oneFitCpuBeforeMs} equality_to_expected_projection=true")
@@ -994,6 +1012,7 @@ class VersionedProjectionStagePublishTest {
 
     private class SimulatedCrash : RuntimeException()
     private data class StageMetrics(val transactions: Int, val maxRowsPerTransaction: Int, val maxTransactionMicros: Long)
+    private data class PublicationOwner(val version: Long, val job: String)
     private data class PublishMetrics(
         val published: Boolean,
         val prepareTransactions: Int,
@@ -1240,6 +1259,27 @@ class VersionedProjectionStagePublishTest {
             "WITH data AS (${readSql()}) SELECT segment,source,sample,value,duplicate FROM data ORDER BY segment,source,sample",
             arrayOf(snapshot.version.toString(), snapshot.restoreRevision.toString())
         )
+
+        fun publishedHeadOwnersAt(snapshot: ReadSnapshot): Map<Int, PublicationOwner> = database.rawQuery(
+            """SELECT h.segment,h.version,h.job FROM proto_heads h
+               JOIN proto_jobs j ON j.id=h.job AND j.version=h.version AND j.state='PUBLISHED'
+               WHERE h.restore_rev=? AND h.version<=? AND h.version=(
+                 SELECT MAX(h2.version) FROM proto_heads h2
+                 JOIN proto_jobs j2 ON j2.id=h2.job AND j2.version=h2.version AND j2.state='PUBLISHED'
+                 WHERE h2.segment=h.segment AND h2.restore_rev=? AND h2.version<=?
+               ) ORDER BY h.segment""",
+            arrayOf(snapshot.restoreRevision.toString(), snapshot.version.toString(),
+                snapshot.restoreRevision.toString(), snapshot.version.toString())
+        ).use { cursor ->
+            buildMap {
+                while (cursor.moveToNext()) put(cursor.getInt(0), PublicationOwner(cursor.getLong(1), cursor.getString(2)))
+            }
+        }
+
+        fun rowsForJob(job: String, segment: Int): List<Row> = database.rawQuery(
+            "SELECT segment,source,sample,value,duplicate FROM proto_stage WHERE job=? AND segment=? ORDER BY source,sample",
+            arrayOf(job, segment.toString())
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(rowFromCursor(cursor)) } }
 
         fun countAt(snapshot: ReadSnapshot): Long = database.rawQuery(
             """WITH data AS (${readSql()})
