@@ -154,7 +154,11 @@ class UnifiedMeasurementsTest {
         val separate = unified.bandKindCounts("heart_rate", t0, t0 + day) to
             unified.bandDuplicateCount("heart_rate", t0, t0 + day)
         val combined = unified.bandSummaryCounts("heart_rate", t0, t0 + day)
-        assertEquals(mapOf(BandRecordKind.MONITORING to 1, BandRecordKind.OTHER to 2) to 1, combined)
+        assertEquals(mapOf(
+            BandRecordKind.MONITORING to 1,
+            BandRecordKind.ACTIVITY to 1,
+            BandRecordKind.OTHER to 2
+        ) to 1, combined)
         assertEquals(separate, combined)
     }
 
