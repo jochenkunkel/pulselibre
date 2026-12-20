@@ -14,6 +14,9 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.measureTimeMillis
 
 /**
@@ -149,6 +152,54 @@ class VersionedProjectionStagePublishTest {
         assertTrue(store.read().none { it.segment < 2 && it.source != "live" })
     }
 
+    @Test fun readersAndLiveWriterRemainAvailableWhileStageWorkerIsPausedBetweenTransactions() {
+        val old = reference(listOf(Row(1, "a", "old", 60, false)))
+        val target = reference(listOf(
+            Row(1, "a", "old", 60, false), Row(1, "b", "new-1", 61, false), Row(1, "b", "new-2", 62, false)
+        ))
+        store.installBase(old)
+        val job = store.begin(Target(2, 0, 0), mapOf(1 to target))
+        val stageStarted = CountDownLatch(1)
+        val allowStageToContinue = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>(null)
+        val workerDb = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        val liveDb = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        val stageThread = Thread({
+            try {
+                Prototype(workerDb).stage(job, 1, target, batchSize = 1, afterTransaction = { count ->
+                    if (count == 1) {
+                        stageStarted.countDown()
+                        check(allowStageToContinue.await(5, TimeUnit.SECONDS)) { "stage release timed out" }
+                    }
+                })
+            } catch (problem: Throwable) {
+                failure.set(problem)
+            }
+        }, "projection-prototype-stage")
+
+        try {
+            stageThread.start()
+            assertTrue("first bounded stage transaction did not finish", stageStarted.await(5, TimeUnit.SECONDS))
+            assertEquals(old, Prototype(liveDb).read().filter { it.source != "live" })
+            Prototype(liveDb).addLive("during-stage", 77)
+            assertTrue(Prototype(liveDb).read().any { it.sample == "during-stage" })
+            assertEquals(old, Prototype(liveDb).read().filter { it.source != "live" })
+        } finally {
+            allowStageToContinue.countDown()
+            stageThread.join(5_000L)
+            workerDb.close()
+            liveDb.close()
+        }
+
+        assertFalse("stage worker must finish after release", stageThread.isAlive)
+        failure.get()?.let { throw AssertionError("stage worker failed", it) }
+        assertEquals(old, store.read().filter { it.source != "live" })
+        assertTrue(store.read().any { it.sample == "during-stage" })
+        assertTrue(store.publish(job))
+        assertEquals(target, store.read().filter { it.source != "live" })
+        assertTrue(store.read().any { it.sample == "during-stage" })
+    }
+
     @Test fun readerTransactionCannotObserveMixedProjectionVersionsAcrossPublish() {
         val old = reference(listOf(Row(1, "a", "same", 60, false), Row(2, "c", "keep", 70, false)))
         val target = reference(listOf(Row(1, "a", "same", 60, false), Row(1, "b", "same", 60, false), Row(2, "c", "keep", 70, false)))
@@ -271,7 +322,14 @@ class VersionedProjectionStagePublishTest {
             return id
         }
 
-        fun stage(job: String, segment: Int, rows: List<Row>, batchSize: Int, failAfterTransactions: Int = Int.MAX_VALUE): StageMetrics {
+        fun stage(
+            job: String,
+            segment: Int,
+            rows: List<Row>,
+            batchSize: Int,
+            failAfterTransactions: Int = Int.MAX_VALUE,
+            afterTransaction: ((count: Int) -> Unit)? = null,
+        ): StageMetrics {
             require(batchSize > 0)
             require(rows.all { it.segment == segment })
             check(database.rawQuery("SELECT 1 FROM proto_job_segments WHERE job=? AND segment=?", arrayOf(job, segment.toString())).use { it.moveToFirst() })
@@ -282,6 +340,7 @@ class VersionedProjectionStagePublishTest {
                 }
                 txns++; maxRows = maxOf(maxRows, chunk.size); maxMs = maxOf(maxMs, elapsed)
                 if (txns == failAfterTransactions) throw SimulatedCrash()
+                afterTransaction?.invoke(txns)
             }
             val expected = database.rawQuery("SELECT expected_count,expected_digest FROM proto_job_segments WHERE job=? AND segment=?", arrayOf(job, segment.toString())).use { c ->
                 check(c.moveToFirst())
