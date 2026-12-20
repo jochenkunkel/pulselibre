@@ -24,7 +24,9 @@ class CirqaHistoryReaderTest {
         try {
             CirqaDatabase(context).use { db ->
                 listOf(
-                    row(now, 6, "bpm", 71),
+                    // Keep the synthetic sample strictly inside [start, end); endpoint semantics
+                    // are covered by dedicated range tests and must not affect this count fixture.
+                    row(now.minusSeconds(1), 6, "bpm", 71),
                     row(now.minusSeconds(60), 19, "spo2_percent", 97),
                     row(now.minusSeconds(3600), 6, "bpm", 0),
                     row(now.minusSeconds(3600), 6, "bpm", 75),
@@ -123,7 +125,9 @@ class CirqaHistoryReaderTest {
                 db.beginTransaction()
                 try {
                     repeat(size) { index ->
-                        val at = now.minusSeconds(index * 6L)
+                        // Keep every generated point strictly inside the week window. The first
+                        // point used to sit exactly on the exclusive end boundary.
+                        val at = now.minusSeconds(index * 6L + 1L)
                         val service = if (index % 2 == 0) 6 else 19
                         val field = if (service == 6) "bpm" else "spo2_percent"
                         val value = if (service == 6) 65 + index % 35 else 90 + index % 11
