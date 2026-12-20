@@ -105,6 +105,23 @@ class ScienceFitSeriesAdapterTest {
         assertEquals(null, HistoricalObservationPage(listOf(fit), null).snapshotVersion)
     }
 
+    @Test fun queryPortDtoClassifiesKnownUnitsAndPreservesUnknownUnitStrings() {
+        assertEquals(HistoricalObservationUnitKind.BEATS_PER_MINUTE, observation(unit = "bpm").unitKind)
+        assertEquals(HistoricalObservationUnitKind.MILLISECONDS, observation(unit = "ms").unitKind)
+        assertEquals(HistoricalObservationUnitKind.METERS, observation(unit = "m").unitKind)
+        assertEquals(HistoricalObservationUnitKind.METERS_PER_SECOND, observation(unit = "m/s").unitKind)
+        assertEquals(HistoricalObservationUnitKind.KILOCALORIES, observation(unit = "kcal").unitKind)
+        assertEquals(HistoricalObservationUnitKind.PERCENT, observation(unit = "%").unitKind)
+        assertEquals(HistoricalObservationUnitKind.CELSIUS, observation(unit = "°C").unitKind)
+        assertEquals(HistoricalObservationUnitKind.BREATHS_PER_MINUTE, observation(unit = "breaths/min").unitKind)
+        assertEquals(HistoricalObservationUnitKind.STEPS, observation(unit = "steps").unitKind)
+        assertEquals(HistoricalObservationUnitKind.DEVICE_SCALE, observation(unit = "device_scale").unitKind)
+        val unknownUnit = "vendor-unit-v2"
+        val unknown = observation(unit = unknownUnit)
+        assertEquals(HistoricalObservationUnitKind.UNKNOWN, unknown.unitKind)
+        assertEquals(unknownUnit, unknown.unit)
+    }
+
     @Test fun returnsAnEmptyBandSeriesWhenNoVerifiedFitHeartRateExists() {
         val series = ScienceFitSeriesAdapter.heartRate(emptyList(), 1_000L, 2_000L)
         assertTrue(series.points.isEmpty())

@@ -5,6 +5,19 @@ import java.time.Instant
 enum class HistoricalObservationSource { FIT, UNATTRIBUTED }
 enum class HistoricalObservationTimeBasis { FIT_DIRECT, FIT_RECONSTRUCTED, UNKNOWN }
 enum class HistoricalObservationQuality { PROFILE_VALID, MISSING_TIMESTAMP, OUTSIDE_DISPLAY_RANGE, UNKNOWN }
+enum class HistoricalObservationUnitKind {
+    BEATS_PER_MINUTE,
+    MILLISECONDS,
+    METERS,
+    METERS_PER_SECOND,
+    KILOCALORIES,
+    PERCENT,
+    CELSIUS,
+    BREATHS_PER_MINUTE,
+    STEPS,
+    DEVICE_SCALE,
+    UNKNOWN
+}
 
 /** Stable, schema-independent observation returned to dashboard and analysis consumers. */
 data class HistoricalObservation(
@@ -20,6 +33,21 @@ data class HistoricalObservation(
     val source: HistoricalObservationSource
         get() = if (provenance == null) HistoricalObservationSource.UNATTRIBUTED else HistoricalObservationSource.FIT
     val sourceId: String? get() = provenance?.sourceFileSha256
+    /** Typed classification while retaining the original unit string for unknown/future units. */
+    val unitKind: HistoricalObservationUnitKind
+        get() = when (unit) {
+            "bpm" -> HistoricalObservationUnitKind.BEATS_PER_MINUTE
+            "ms" -> HistoricalObservationUnitKind.MILLISECONDS
+            "m" -> HistoricalObservationUnitKind.METERS
+            "m/s" -> HistoricalObservationUnitKind.METERS_PER_SECOND
+            "kcal" -> HistoricalObservationUnitKind.KILOCALORIES
+            "%" -> HistoricalObservationUnitKind.PERCENT
+            "°C" -> HistoricalObservationUnitKind.CELSIUS
+            "breaths/min" -> HistoricalObservationUnitKind.BREATHS_PER_MINUTE
+            "steps" -> HistoricalObservationUnitKind.STEPS
+            "device_scale" -> HistoricalObservationUnitKind.DEVICE_SCALE
+            else -> HistoricalObservationUnitKind.UNKNOWN
+        }
     val qualityKind: HistoricalObservationQuality
         get() = when (provenance?.quality) {
             "PROFILE_VALID" -> HistoricalObservationQuality.PROFILE_VALID
