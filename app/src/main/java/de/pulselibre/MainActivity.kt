@@ -1560,24 +1560,27 @@ class MainActivity : AppCompatActivity() {
             if (!p.isRunning) historyDownloadHeaderController.finishHeader(gen, attempt)
         }
         updateHeader(HistorySyncProgress(HistorySyncStage.CONNECTING), begin = true)
-        pauseRecordingForSync(recordingPaused, onBusy = {
+        pauseRecordingForSync(recordingPaused, onBusy = { reason ->
             maintenanceLease.release()
             updateHeader(HistorySyncProgress(HistorySyncStage.FAILED))
-            onResult("CIRQA historical sync: terminal=failed,reason=recording-busy")
+            onResult("CIRQA historical sync: terminal=failed,reason=$reason")
         }) { paused ->
+        fun failBeforeTransport(reason: String) {
+            maintenanceLease.release()
+            if (paused) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
+            onResult("CIRQA historical sync: terminal=failed,reason=$reason")
+        }
         val identity = WearableIdentity(CirqaWearableProfile.IDENTITY_ID)
         val wearableAdapter = WearableAdapters.registry(this).adapterFor(identity)
         if (wearableAdapter == null) {
-            maintenanceLease.release()
-            onResult("CIRQA historical sync: terminal=failed,reason=no-wearable-adapter")
+            failBeforeTransport("no-wearable-adapter")
             return@pauseRecordingForSync
         }
         historicalDownloadHandle?.cancel("A newer historical sync replaced this attempt")
         val session = try {
             wearableAdapter.openSession(identity)
         } catch (failure: Exception) {
-            maintenanceLease.release()
-            onResult("CIRQA historical sync: terminal=failed,reason=session-open-${failure.javaClass.simpleName}")
+            failBeforeTransport("session-open-${failure.javaClass.simpleName}")
             return@pauseRecordingForSync
         }
         historicalDownloadHandle = null
@@ -1759,17 +1762,37 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
-    private fun pauseRecordingForSync(alreadyPaused: Boolean, onBusy: () -> Unit, block: (paused: Boolean) -> Unit) {
+    private fun pauseRecordingForSync(alreadyPaused: Boolean, onBusy: (reason: String) -> Unit, block: (paused: Boolean) -> Unit) {
         if (alreadyPaused) { block(true); return }
         if (!AutoStartRecording.isServiceAlive(this)) { syncLog("pause: recording not running"); block(false); return }
         syncLog("pause: stopping recording")
         // owner 29.11.: an update/kill during the download must not leave the recording off – remembered until it runs again
-        getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE).edit()
+        val recorderPrefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        val previousResumeAfterSync = recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)
+        val previousLiveRestartAfterHistory = recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
+        val resumeMarkerSaved = recorderPrefs.edit()
             .putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, true)
-            .putBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, true).commit()
+            .putBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, true)
+            .commit()
+        if (!resumeMarkerSaved) {
+            syncLog("pause: failed to persist live resume marker")
+            onBusy("recording-resume-marker-not-durable")
+            return
+        }
         try {
             startService(Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_STOP))
-        } catch (_: Exception) { block(false); return }
+        } catch (_: Exception) {
+            syncLog("pause: recording stop request failed")
+            // No history session will be opened, so discard the marker we just wrote. If this
+            // cleanup itself fails, the conservative stale marker is harmless: service startup
+            // consumes it only after its normal sync-resume path.
+            recorderPrefs.edit()
+                .putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, previousResumeAfterSync)
+                .putBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, previousLiveRestartAfterHistory)
+                .commit()
+            onBusy("recording-stop-request-failed")
+            return
+        }
         historicalSyncStatusView?.text = getString(R.string.main_hist_recording_paused)
         val deadline = android.os.SystemClock.elapsedRealtime() + RECORDING_PAUSE_TIMEOUT_MS
         fun poll() {
@@ -1782,7 +1805,7 @@ class MainActivity : AppCompatActivity() {
                 // #791: never open a second BLE session next to a recording that did not let go of the band
                 syncLog("pause: timeout, gateBusy=${CirqaBleSessionGate.isBusy()}")
                 restartRecordingAfterSync()
-                onBusy()
+                onBusy("recording-busy")
             } else handler.postDelayed({ poll() }, 500L)
         }
         poll()
