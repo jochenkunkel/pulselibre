@@ -118,7 +118,7 @@ class FitHistoryViewTest {
                 )
                 db.writableDatabase.execSQL(
                     "INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id) VALUES (?, ?, ?, ?, ?, ?)",
-                    arrayOf("latest-source-device", "heart_rate", 19_000, 82.0, "bpm", "unattributed-later")
+                    arrayOf<Any?>("latest-source-device", "heart_rate", 19_000L, 82.0, "bpm", "unattributed-later")
                 )
             }
 
