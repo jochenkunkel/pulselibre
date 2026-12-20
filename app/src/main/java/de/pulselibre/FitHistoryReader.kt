@@ -81,10 +81,11 @@ class FitHistoryReader(private val context: Context) {
         summary(unified, BandSeries.HEART_RATE, start, end)
 
     private fun summary(unified: UnifiedMeasurements, series: BandSeries, start: Instant, end: Instant): Window =
-        Window(emptyList(), unified.exists(MeasurementOrigin.BAND, series.metric), false,
-            unified.latest(MeasurementOrigin.BAND, series.metric, Long.MAX_VALUE / 4)?.let { Instant.ofEpochMilli(it) },
-            unified.bandKindCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()),
-            unified.bandDuplicateCount(series.metric, start.toEpochMilli(), end.toEpochMilli()))
+        unified.bandSummaryCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()).let { (kinds, duplicates) ->
+            Window(emptyList(), unified.exists(MeasurementOrigin.BAND, series.metric), false,
+                unified.latest(MeasurementOrigin.BAND, series.metric, Long.MAX_VALUE / 4)?.let { Instant.ofEpochMilli(it) },
+                kinds, duplicates)
+        }
 
     private fun read(unified: UnifiedMeasurements, series: BandSeries, start: Instant, end: Instant): Window = run {
         val rows = unified.points(MeasurementOrigin.BAND, series.metric, start.toEpochMilli(), end.toEpochMilli(), FitHistoryMapping.MAX_POINTS + 1)
@@ -93,10 +94,11 @@ class FitHistoryReader(private val context: Context) {
             .filter { it.third == series.unit && it.second.isFinite() && it.second > 0 }
             .mapNotNull { (t, v, _) -> Math.round(v).takeIf { it in series.range }?.let { HistoryPoint(Instant.ofEpochMilli(t), it.toInt()) } }
             .toList()
-        Window(points, unified.exists(MeasurementOrigin.BAND, series.metric), truncated,
-            unified.latest(MeasurementOrigin.BAND, series.metric, Long.MAX_VALUE / 4)?.let { Instant.ofEpochMilli(it) },
-            unified.bandKindCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()),
-            unified.bandDuplicateCount(series.metric, start.toEpochMilli(), end.toEpochMilli()))
+        unified.bandSummaryCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()).let { (kinds, duplicates) ->
+            Window(points, unified.exists(MeasurementOrigin.BAND, series.metric), truncated,
+                unified.latest(MeasurementOrigin.BAND, series.metric, Long.MAX_VALUE / 4)?.let { Instant.ofEpochMilli(it) },
+                kinds, duplicates)
+        }
     }
 
     /** Measurement time of the newest band heart-rate observation not after [notAfter], or null when there is none. */

@@ -484,6 +484,31 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                        AND measured_at_ms < ? AND display_duplicate = 1""", arrayOf(metric, startMs.toString(), endMs.toString()))
             .use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
+    /** FIT kind counts and cross-file duplicate count from one bounded window scan. */
+    fun bandSummaryCounts(metric: String, startMs: Long, endMs: Long): Pair<Map<BandRecordKind, Int>, Int> {
+        val kinds = LinkedHashMap<BandRecordKind, Int>()
+        var duplicates = 0
+        query(
+            """SELECT fit_message,
+                      COUNT(CASE WHEN display_duplicate = 0 THEN 1 END),
+                      COUNT(CASE WHEN display_duplicate = 1 THEN 1 END)
+               FROM unified_measurements
+               WHERE origin = 'band' AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ?
+               GROUP BY fit_message""",
+            arrayOf(metric, startMs.toString(), endMs.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val kindCount = cursor.getInt(1)
+                if (kindCount > 0) {
+                    val kind = BandRecordKind.of(if (cursor.isNull(0)) null else cursor.getInt(0))
+                    kinds[kind] = (kinds[kind] ?: 0) + kindCount
+                }
+                duplicates += cursor.getInt(2)
+            }
+        }
+        return kinds to duplicates
+    }
+
     /**
      * Everything in [startMs, endMs) as export records, oldest first; the single source for the CSV export. Cross-file
      * duplicates are exported too: the export keeps every original row.

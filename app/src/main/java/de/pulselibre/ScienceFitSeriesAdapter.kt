@@ -28,10 +28,11 @@ internal object ScienceFitSeriesAdapter {
 
         val points = observations.asSequence()
             .filter { observation ->
+                val provenance = observation.provenance ?: return@filter false
                 observation.metric == metric.key &&
                     observation.unit == metric.unit &&
-                    observation.provenance?.quality == FitHistoricalObservations.Quality.PROFILE_VALID.name &&
-                    observation.provenance.timestampOrigin in setOf(
+                    provenance.quality == FitHistoricalObservations.Quality.PROFILE_VALID.name &&
+                    provenance.timestampOrigin in setOf(
                         FitHistoricalObservations.TimestampOrigin.DIRECT.name,
                         FitHistoricalObservations.TimestampOrigin.RECONSTRUCTED_TS16.name
                     ) &&
@@ -81,7 +82,7 @@ internal object ScienceFitSeriesAdapter {
      * for the complete selected time range.
      */
     fun readVerifiedSeries(
-        repository: HistoricalObservationRepository,
+        repository: HistoricalObservationQueryPort,
         metric: Metric,
         rangeStartMs: Long,
         rangeEndExclusiveMs: Long,
@@ -92,7 +93,7 @@ internal object ScienceFitSeriesAdapter {
 
     /** All stored observations of [metric] in the range (every page), for several projections from one read. */
     fun readVerifiedObservations(
-        repository: HistoricalObservationRepository,
+        repository: HistoricalObservationQueryPort,
         metric: Metric,
         rangeStartMs: Long,
         rangeEndExclusiveMs: Long,

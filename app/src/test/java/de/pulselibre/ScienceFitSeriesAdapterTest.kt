@@ -81,6 +81,47 @@ class ScienceFitSeriesAdapterTest {
         assertTrue(series.points.all { it.quality == SeriesQuality.VALID })
     }
 
+    @Test fun queryPortDtoExposesKnownSourceBasisAndUnavailableSnapshotExplicitly() {
+        val fit = observation(timeMs = 1_100L)
+        val unknown = observation(timeMs = 1_200L, withProvenance = false)
+        val unknownFitTime = observation(timeMs = 1_300L, timestampOrigin = "UNKNOWN")
+        val reconstructed = observation(timeMs = 1_400L, timestampOrigin = "RECONSTRUCTED_TS16")
+        val missingTimestamp = observation(timeMs = 1_500L, quality = "MISSING_TIMESTAMP")
+        val unrecognizedQuality = observation(timeMs = 1_600L, quality = "FUTURE_QUALITY")
+        val outOfRange = observation(timeMs = 1_700L, quality = "OUTSIDE_DISPLAY_RANGE")
+        assertEquals(HistoricalObservationSource.FIT, fit.source)
+        assertEquals("a".repeat(64), fit.sourceId)
+        assertEquals(HistoricalObservationQuality.PROFILE_VALID, fit.qualityKind)
+        assertEquals(HistoricalObservationQuality.MISSING_TIMESTAMP, missingTimestamp.qualityKind)
+        assertEquals(HistoricalObservationQuality.OUTSIDE_DISPLAY_RANGE, outOfRange.qualityKind)
+        assertEquals(HistoricalObservationQuality.UNKNOWN, unknown.qualityKind)
+        assertEquals(HistoricalObservationQuality.UNKNOWN, unrecognizedQuality.qualityKind)
+        assertEquals(HistoricalObservationTimeBasis.FIT_DIRECT, fit.timeBasis)
+        assertEquals(HistoricalObservationTimeBasis.FIT_RECONSTRUCTED, reconstructed.timeBasis)
+        assertEquals(HistoricalObservationTimeBasis.UNKNOWN, unknownFitTime.timeBasis)
+        assertEquals(HistoricalObservationSource.UNATTRIBUTED, unknown.source)
+        assertEquals(null, unknown.sourceId)
+        assertEquals(HistoricalObservationTimeBasis.UNKNOWN, unknown.timeBasis)
+        assertEquals(null, HistoricalObservationPage(listOf(fit), null).snapshotVersion)
+    }
+
+    @Test fun queryPortDtoClassifiesKnownUnitsAndPreservesUnknownUnitStrings() {
+        assertEquals(HistoricalObservationUnitKind.BEATS_PER_MINUTE, observation(unit = "bpm").unitKind)
+        assertEquals(HistoricalObservationUnitKind.MILLISECONDS, observation(unit = "ms").unitKind)
+        assertEquals(HistoricalObservationUnitKind.METERS, observation(unit = "m").unitKind)
+        assertEquals(HistoricalObservationUnitKind.METERS_PER_SECOND, observation(unit = "m/s").unitKind)
+        assertEquals(HistoricalObservationUnitKind.KILOCALORIES, observation(unit = "kcal").unitKind)
+        assertEquals(HistoricalObservationUnitKind.PERCENT, observation(unit = "%").unitKind)
+        assertEquals(HistoricalObservationUnitKind.CELSIUS, observation(unit = "°C").unitKind)
+        assertEquals(HistoricalObservationUnitKind.BREATHS_PER_MINUTE, observation(unit = "breaths/min").unitKind)
+        assertEquals(HistoricalObservationUnitKind.STEPS, observation(unit = "steps").unitKind)
+        assertEquals(HistoricalObservationUnitKind.DEVICE_SCALE, observation(unit = "device_scale").unitKind)
+        val unknownUnit = "vendor-unit-v2"
+        val unknown = observation(unit = unknownUnit)
+        assertEquals(HistoricalObservationUnitKind.UNKNOWN, unknown.unitKind)
+        assertEquals(unknownUnit, unknown.unit)
+    }
+
     @Test fun returnsAnEmptyBandSeriesWhenNoVerifiedFitHeartRateExists() {
         val series = ScienceFitSeriesAdapter.heartRate(emptyList(), 1_000L, 2_000L)
         assertTrue(series.points.isEmpty())
@@ -123,5 +164,34 @@ class ScienceFitSeriesAdapterTest {
 
         assertEquals(listOf(null, cursor), seen)
         assertEquals(listOf(first, second), result)
+    }
+
+    @Test fun rangeReaderConsumesThePureQueryPortWithHalfOpenWindowAndCursor() {
+        val first = observation(timeMs = 1_100L)
+        val second = observation(timeMs = 1_200L)
+        val cursor = HistoricalObservationQuery.Cursor(1_100L, "band", "heart_rate", first.sampleId)
+        val seen = mutableListOf<HistoricalObservationQuery>()
+        val port = object : HistoricalObservationQueryPort {
+            override fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation? = null
+
+            override fun read(query: HistoricalObservationQuery): HistoricalObservationPage {
+                seen += query
+                return if (query.after == null) HistoricalObservationPage(listOf(first), cursor)
+                else HistoricalObservationPage(listOf(second), null)
+            }
+        }
+
+        val rows = ScienceFitSeriesAdapter.readVerifiedObservations(
+            port, ScienceFitSeriesAdapter.Metric.HEART_RATE, 1_000L, 2_000L, pageSize = 1
+        )
+
+        assertEquals(listOf(first, second), rows)
+        assertEquals(2, seen.size)
+        assertEquals(Instant.ofEpochMilli(1_000L), seen[0].startInclusive)
+        assertEquals(Instant.ofEpochMilli(2_000L), seen[0].endExclusive)
+        assertEquals("heart_rate", seen[0].metric)
+        assertEquals(1, seen[0].limit)
+        assertEquals(null, seen[0].after)
+        assertEquals(cursor, seen[1].after)
     }
 }
