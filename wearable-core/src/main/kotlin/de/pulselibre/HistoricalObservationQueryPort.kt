@@ -140,6 +140,12 @@ data class HistoricalObservationPage(
     val snapshotVersion: Long? = null
 )
 
+/** All pages consumed for one logical range read; null means the adapter did not pin a snapshot. */
+data class HistoricalObservationReadResult(
+    val observations: List<HistoricalObservation>,
+    val snapshotVersion: Long?
+)
+
 /** Explicit local-calendar-day interval. Its half-open bounds may span 23, 24, or 25 hours. */
 data class HistoricalObservationLocalDayWindow(
     val day: LocalDate,

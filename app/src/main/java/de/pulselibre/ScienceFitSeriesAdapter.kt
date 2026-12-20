@@ -98,10 +98,28 @@ internal object ScienceFitSeriesAdapter {
         rangeStartMs: Long,
         rangeEndExclusiveMs: Long,
         pageSize: Int = 5_000
-    ): List<HistoricalObservation> {
+    ): List<HistoricalObservation> = readVerifiedPageSet(
+        repository, metric, rangeStartMs, rangeEndExclusiveMs, pageSize
+    ).observations
+
+    /**
+     * Reads every page and preserves the adapter's snapshot identity. A version change, including
+     * a transition between pinned and unpinned pages, is rejected instead of silently combining
+     * different logical reads. A null result version explicitly means the adapter cannot promise
+     * one durable snapshot across pages.
+     */
+    fun readVerifiedPageSet(
+        repository: HistoricalObservationQueryPort,
+        metric: Metric,
+        rangeStartMs: Long,
+        rangeEndExclusiveMs: Long,
+        pageSize: Int = 5_000
+    ): HistoricalObservationReadResult {
         require(rangeStartMs >= 0 && rangeEndExclusiveMs > rangeStartMs)
         require(pageSize in 1..5_000)
-        return readAllPages { cursor ->
+        var firstPage = true
+        var snapshotVersion: Long? = null
+        val observations = readAllPages { cursor ->
             repository.read(
                 HistoricalObservationQuery(
                     startInclusive = Instant.ofEpochMilli(rangeStartMs),
@@ -110,8 +128,18 @@ internal object ScienceFitSeriesAdapter {
                     limit = pageSize,
                     after = cursor
                 )
-            )
+            ).also { page ->
+                if (firstPage) {
+                    snapshotVersion = page.snapshotVersion
+                    firstPage = false
+                } else {
+                    check(page.snapshotVersion == snapshotVersion) {
+                        "Historical observation snapshot changed during paged read"
+                    }
+                }
+            }
         }
+        return HistoricalObservationReadResult(observations, snapshotVersion)
     }
 
     internal fun readAllPages(
