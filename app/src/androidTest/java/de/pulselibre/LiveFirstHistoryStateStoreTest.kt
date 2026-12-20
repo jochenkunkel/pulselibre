@@ -13,6 +13,35 @@ import org.junit.runner.RunWith
 /** Exercises the production SharedPreferences state across recreated Android policy owners. */
 @RunWith(AndroidJUnit4::class)
 class LiveFirstHistoryStateStoreTest {
+    @Test fun bootIdentityRejectsOldElapsedWindowWhenNewUptimeIsAlreadyGreater() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var bootIdentity = "boot-17"
+        val store = LiveFirstHistoryStateStore(context) { bootIdentity }
+        store.clear()
+        try {
+            val initial = store.restoreOrBegin(nowElapsedMs = 1_000L)
+            val sampled = store.observe(
+                initial,
+                liveAttemptStartedAtElapsedMs = 1_100L,
+                lastReadingAtElapsedMs = 1_200L,
+                nowElapsedMs = 1_300L,
+            )
+            assertEquals(1_200L, sampled.scheduler.save().firstLiveSampleAtElapsedMs)
+
+            // Model a reboot after which elapsedRealtime has grown past the old cycle stamp.
+            // Monotonic-stamp-only recovery would otherwise accept and reuse the stale sample.
+            bootIdentity = "boot-18"
+            val rebooted = store.restoreOrBegin(nowElapsedMs = 2_000L)
+
+            assertEquals(2_000L, rebooted.scheduler.cycleStartedAtElapsedMs)
+            assertNull(rebooted.scheduler.save().firstLiveSampleAtElapsedMs)
+            assertEquals(LiveFirstHistoryScheduler.Stage.WAITING_FOR_LIVE,
+                rebooted.scheduler.evaluate(2_000L).stage)
+        } finally {
+            store.clear()
+        }
+    }
+
     @Test fun processRecreationAndReconnectUseActualReadingMarkerNotServiceRequest() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = LiveFirstHistoryStateStore(context)
