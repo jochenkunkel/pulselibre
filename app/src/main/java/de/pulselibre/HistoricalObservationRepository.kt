@@ -14,8 +14,10 @@ class HistoricalObservationRepository(private val context: Context) : Historical
     override fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation? =
         CirqaDatabase(context).use { database ->
             database.ensureHistoricalStoreCopied()
-            val where = StringBuilder("o.metric = ?")
-            val args = mutableListOf(query.metric)
+            val metrics = query.metrics.sorted()
+            val where = StringBuilder(if (metrics.size == 1) "o.metric = ?" else
+                "o.metric IN (${metrics.joinToString(",") { "?" }})")
+            val args = metrics.toMutableList()
             query.deviceId?.let {
                 where.append(" AND o.device_id = ?")
                 args += it

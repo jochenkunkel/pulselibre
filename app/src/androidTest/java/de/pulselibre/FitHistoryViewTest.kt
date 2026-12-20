@@ -23,10 +23,18 @@ import java.time.Instant
 /** #334: FIT history appears in its own card with its own time basis and never mixes with live readings. */
 @RunWith(AndroidJUnit4::class)
 class FitHistoryViewTest {
-    private fun observation(sha: String, id: String, timestamp: Long, value: Double, ordinal: Int) =
+    private fun observation(
+        sha: String,
+        id: String,
+        timestamp: Long,
+        value: Double,
+        ordinal: Int,
+        metric: FitHistoricalObservations.Metric = FitHistoricalObservations.Metric.HEART_RATE,
+        globalMessageNumber: Int = 20
+    ) =
         FitHistoricalObservations.Observation(
-            metric = FitHistoricalObservations.Metric.HEART_RATE, timestampEpochMillis = timestamp, value = value,
-            unit = "bpm", sourceFileSha256 = sha, recordOrdinal = ordinal, globalMessageNumber = 20, fieldNumber = 3,
+            metric = metric, timestampEpochMillis = timestamp, value = value,
+            unit = metric.unit, sourceFileSha256 = sha, recordOrdinal = ordinal, globalMessageNumber = globalMessageNumber, fieldNumber = 3,
             quality = FitHistoricalObservations.Quality.PROFILE_VALID, idempotencyKey = id,
             duplicateFingerprint = "fingerprint-$id")
 
@@ -155,6 +163,39 @@ class FitHistoryViewTest {
                 Instant.ofEpochMilli(9_000)
             ))
             assertEquals(null, FitHistoryReader(context).latestMeasuredAt(Instant.ofEpochMilli(8_999)))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun dailyFreshnessUsesLatestActiveFitAcrossMetricsAndHonorsInclusiveCutoff() {
+        val base = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "daily-freshness-latest-").toFile()
+        val context = isolatedContext(base, root)
+        val sha = "e".repeat(64)
+        try {
+            CirqaDatabase(context).use { db ->
+                db.commitFitFile(
+                    sourceSha256 = sha, fileBytes = 128, relativePath = "verified_fit/$sha.fit",
+                    validatedAtEpochMillis = 12_000, decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(
+                        observation(sha, "daily-stress", 10_000, 40.0, 1,
+                            FitHistoricalObservations.Metric.STRESS, globalMessageNumber = 55),
+                        observation(sha, "daily-spo2", 9_000, 97.0, 2,
+                            FitHistoricalObservations.Metric.SPO2, globalMessageNumber = 55),
+                        observation(sha, "daily-respiration", 11_000, 15.0, 3,
+                            FitHistoricalObservations.Metric.RESPIRATION, globalMessageNumber = 55)
+                    ),
+                    deviceKey = "daily-freshness-test-device"
+                )
+                db.writableDatabase.execSQL(
+                    "INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any?>("daily-freshness-test-device", "stress", 10_500L, 80.0, "device_scale", "unattributed-stress")
+                )
+                db.writableDatabase.execSQL("DELETE FROM fit_observation_provenance")
+            }
+
+            assertEquals(10_000L, DailyHistoryFreshness.latest(context, now = 10_500L))
+            assertEquals(11_000L, DailyHistoryFreshness.latest(context, now = 11_000L))
         } finally { root.deleteRecursively() }
     }
 
