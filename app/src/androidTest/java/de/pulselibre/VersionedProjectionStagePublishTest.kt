@@ -5,6 +5,7 @@ import android.os.Debug
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +32,7 @@ import kotlin.system.measureNanoTime
 @RunWith(AndroidJUnit4::class)
 class VersionedProjectionStagePublishTest {
     private lateinit var context: Context
+    private lateinit var testRoot: File
     private lateinit var file: File
     private lateinit var db: SQLiteDatabase
     private lateinit var store: Prototype
@@ -41,7 +43,8 @@ class VersionedProjectionStagePublishTest {
 
     @Before fun open() {
         context = ApplicationProvider.getApplicationContext()
-        file = File(context.cacheDir, "projection-stage-${UUID.randomUUID()}.db")
+        testRoot = File(context.cacheDir, "projection-stage-${UUID.randomUUID()}").apply { check(mkdirs()) }
+        file = File(testRoot, "projection.db")
         db = SQLiteDatabase.openOrCreateDatabase(file, null)
         assertTrue("prototype requires WAL for readers concurrent with publish", db.enableWriteAheadLogging())
         store = Prototype(db)
@@ -50,11 +53,7 @@ class VersionedProjectionStagePublishTest {
 
     @After fun close() {
         if (::db.isInitialized && db.isOpen) db.close()
-        if (::file.isInitialized) {
-            File(file.path + "-wal").delete()
-            File(file.path + "-shm").delete()
-            file.delete()
-        }
+        if (::testRoot.isInitialized) testRoot.deleteRecursively()
     }
 
     @Test fun stageIsInvisibleUntilAtomicPublishAndMatchesFullReferenceAcrossOverlappingSources() {
@@ -241,6 +240,117 @@ class VersionedProjectionStagePublishTest {
         assertEquals(2L, store.jobVersion(current))
         assertEquals(listOf(restored.single { it.segment == 1 }, replacementRows.single()), store.read())
         assertFalse(store.read().any { it.source == "stale" })
+    }
+
+    @Test fun actualChildProcessDeathInsidePreparedHeadInsertRollsBackAndRetryPublishesOnce() {
+        val old = listOf(Row(1, "base", "one", 1, false), Row(2, "base", "two", 2, false))
+        val target = listOf(Row(1, "new", "one", 3, false), Row(2, "new", "two", 4, false))
+        store.installBase(old)
+        val job = store.begin(Target(2, 0, 0), target.groupBy { it.segment })
+        target.groupBy { it.segment }.forEach { (segment, rows) -> store.stage(job, segment, rows, batchSize = 1) }
+        val version = checkNotNull(store.reservePreparing(job))
+        db.execSQL("CREATE TABLE proto_stage_crash_target(job TEXT NOT NULL)")
+        db.execSQL("INSERT INTO proto_stage_crash_target VALUES(?)", arrayOf(job))
+
+        val signals = File(testRoot, "process_crash_signals")
+        val token = UUID.randomUUID().toString().replace("-", "")
+        val command = "am startservice -n de.pulselibre/.FitImportCrashTestService " +
+            "--es ${FitImportCrashTestService.EXTRA_ROOT} ${shellArgument(testRoot.canonicalPath)} " +
+            "--es ${FitImportCrashTestService.EXTRA_PHASE} ${FitImportCrashTestService.PHASE_STAGE_HEAD_PREPARE} " +
+            "--es ${FitImportCrashTestService.EXTRA_RUN_TOKEN} $token " +
+            "--es ${FitImportCrashTestService.EXTRA_STAGE_JOB} $job " +
+            "--el ${FitImportCrashTestService.EXTRA_STAGE_VERSION} $version " +
+            "--el ${FitImportCrashTestService.EXTRA_STAGE_RESTORE} ${store.restoreRevision()} " +
+            "--ei ${FitImportCrashTestService.EXTRA_STAGE_SEGMENT} 1"
+        val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        val output = android.os.ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
+        assertTrue("emulator shell could not start the isolated stage crash child: $output", "Starting service" in output)
+        val childPid = awaitStageChildStarted(signals, token)
+        try {
+            awaitStageHeadBarrier(signals, childPid, token)
+            assertTrue("barrier must belong to a distinct service process", childPid > 0 && childPid != android.os.Process.myPid())
+            assertTrue("child marker must identify this exact service process", ownsStageChild(childPid, token, signals))
+            android.os.Process.killProcess(childPid)
+            awaitStageChildExit(childPid, token, signals)
+        } finally {
+            if (ownsStageChild(childPid, token, signals)) {
+                android.os.Process.killProcess(childPid)
+                awaitStageChildExit(childPid, token, signals)
+            }
+        }
+
+        // A new connection after SIGKILL sees the uncommitted head rolled back. The already
+        // reserved job/version is durable, so retry prepares the same version and publishes once.
+        db.close()
+        db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        store = Prototype(db)
+        db.execSQL("DROP TRIGGER IF EXISTS proto_stage_head_crash_barrier")
+        db.execSQL("DELETE FROM proto_stage_crash_target")
+        assertEquals(0L, db.rawQuery("SELECT COUNT(*) FROM proto_heads WHERE job=?", arrayOf(job)).use { it.moveToFirst(); it.getLong(0) })
+        assertEquals(old, store.read())
+        assertTrue(store.preparePublish(job, headBatchSize = 1).complete)
+        assertEquals(version, store.jobVersion(job))
+        assertTrue(store.publish(job).published)
+        assertEquals(target, store.read())
+        assertEquals(1L, store.publishedVersion())
+    }
+
+    private fun awaitStageChildStarted(signals: File, token: String): Int {
+        val started = File(signals, "started")
+        val failure = File(signals, "failure")
+        val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(30)
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (failure.isFile) error("stage crash child failed before start: ${failure.readText()}")
+            if (started.isFile) {
+                val parts = started.readText().trim().split('|')
+                check(parts.size == 2 && parts[0] == token) { "started marker did not match test run" }
+                val pid = parts[1].toIntOrNull() ?: error("invalid atomic child PID marker")
+                check(pid > 0 && pid != android.os.Process.myPid() && ownsStageChild(pid, token, signals)) {
+                    "started marker is not owned by this test's service process"
+                }
+                return pid
+            }
+            android.os.SystemClock.sleep(25)
+        }
+        error("stage crash child did not publish its PID marker")
+    }
+
+    private fun awaitStageHeadBarrier(signals: File, pid: Int, token: String) {
+        val barrier = File(signals, "prototype_head_in_transaction")
+        val failure = File(signals, "failure")
+        val returned = File(signals, "prototype_head_insert_returned")
+        val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(60)
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (failure.isFile) error("stage crash child failed before SQLite barrier: ${failure.readText()}")
+            if (barrier.isFile) {
+                check(barrier.readText().startsWith("$token|")) { "stage SQLite barrier belongs to another test" }
+                check(ownsStageChild(pid, token, signals)) { "stage child exited before SIGKILL" }
+                return
+            }
+            if (returned.isFile) error("head INSERT returned without entering the SQLite trigger barrier")
+            if (!ownsStageChild(pid, token, signals)) error("stage child exited before reaching in-transaction SQLite barrier")
+            android.os.SystemClock.sleep(25)
+        }
+        error("stage child timed out before the actual SQLite INSERT barrier")
+    }
+
+    private fun awaitStageChildExit(pid: Int, token: String, signals: File) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(10)
+        while (android.os.SystemClock.elapsedRealtime() < deadline && ownsStageChild(pid, token, signals)) android.os.SystemClock.sleep(25)
+        assertFalse("owned SQLite crash-test child must exit after SIGKILL", ownsStageChild(pid, token, signals))
+    }
+
+    private fun ownsStageChild(pid: Int, token: String, signals: File): Boolean {
+        if (pid <= 0 || !File("/proc/$pid/stat").let { it.exists() && runCatching { it.readText().split(' ').getOrNull(2) != "Z" }.getOrDefault(false) }) return false
+        val marker = runCatching { File(signals, "started").readText().trim() }.getOrNull() ?: return false
+        if (marker != "$token|$pid") return false
+        val command = runCatching { File("/proc/$pid/cmdline").readBytes().toString(Charsets.UTF_8).trimEnd('\u0000') }.getOrNull() ?: return false
+        return command.startsWith("${context.packageName}:fitImportCrashTest")
+    }
+
+    private fun shellArgument(value: String): String {
+        require(value.matches(Regex("[A-Za-z0-9_./-]+"))) { "Unsafe emulator test argument" }
+        return value
     }
 
     @Test fun invalidationBetweenHeadBatchesStopsPreparationAndLeavesNoVisiblePartialVersion() {
@@ -763,24 +873,7 @@ class VersionedProjectionStagePublishTest {
             // Stage rows are sealed and immutable. Verify all bytes before acquiring the final
             // publication slot, keeping the expensive scan outside SQLite write transactions.
             if (segments.any { !segmentMatches(job, it.segment, it.count, it.digest) }) return PreparationMetrics(false, 0, 0)
-            val reserveMs = nanosToMicros(measureNanoTime {
-                write {
-                    val manifest = manifestState()
-                    val current = jobState(job) ?: return@write
-                    if (current.state == "PUBLISHED" || current.state == "PREPARED") return@write
-                    if (current.state == "READY") {
-                        if (manifest.pendingJob != null && manifest.pendingJob != job) return@write
-                        if (current.targetSource != manifest.sourceRevision || current.targetSource <= manifest.publishedSourceRevision || current.targetRestore != manifest.restoreRevision ||
-                            current.targetRetention != manifest.retentionRevision) return@write
-                        val next = manifest.nextVersion
-                        database.execSQL("UPDATE proto_manifest SET pending_job=?,pending_version=?,next_version=next_version+1 WHERE id=1 AND pending_job IS NULL AND next_version=?",
-                            arrayOf<Any>(job, next, next))
-                        val reserved = database.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) == 1 }
-                        if (!reserved) return@write
-                        database.execSQL("UPDATE proto_jobs SET state='PREPARING',version=? WHERE id=? AND state='READY'", arrayOf<Any>(next, job))
-                    }
-                }
-            })
+            val reserveMs = nanosToMicros(measureNanoTime { reservePreparing(job) })
             val state = jobState(job) ?: return PreparationMetrics(false, 0, reserveMs)
             if (state.state == "PREPARED") return PreparationMetrics(true, 1, reserveMs)
             if (state.state != "PREPARING") return PreparationMetrics(false, 0, reserveMs)
@@ -818,6 +911,25 @@ class VersionedProjectionStagePublishTest {
             maxMs = maxOf(maxMs, finalizePrepareMs)
             transactions++
             return PreparationMetrics(jobState(job)?.state == "PREPARED", transactions, maxMs)
+        }
+
+        /** Atomically make the durable identity visible to the preparation worker; retries reuse it. */
+        fun reservePreparing(job: String): Long? {
+            write {
+                val manifest = manifestState()
+                val current = jobState(job) ?: return@write
+                if (current.state == "PREPARING" || current.state == "PREPARED" || current.state == "PUBLISHED") return@write
+                if (current.state != "READY" || (manifest.pendingJob != null && manifest.pendingJob != job)) return@write
+                if (current.targetSource != manifest.sourceRevision || current.targetSource <= manifest.publishedSourceRevision ||
+                    current.targetRestore != manifest.restoreRevision || current.targetRetention != manifest.retentionRevision) return@write
+                val next = manifest.nextVersion
+                database.execSQL("UPDATE proto_manifest SET pending_job=?,pending_version=?,next_version=next_version+1 WHERE id=1 AND pending_job IS NULL AND next_version=?",
+                    arrayOf<Any>(job, next, next))
+                val reserved = database.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) == 1 }
+                if (!reserved) return@write
+                database.execSQL("UPDATE proto_jobs SET state='PREPARING',version=? WHERE id=? AND state='READY'", arrayOf<Any>(next, job))
+            }
+            return jobState(job)?.takeIf { it.state == "PREPARING" }?.version
         }
 
         fun publish(job: String, crashAfterCommit: Boolean = false): PublishMetrics {
