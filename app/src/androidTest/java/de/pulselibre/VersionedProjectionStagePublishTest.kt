@@ -418,6 +418,7 @@ class VersionedProjectionStagePublishTest {
 
     @Test fun benchmarkScaleThirtySevenDayFixtureKeepsWritesBoundedAndLiveWaitSmall() {
         val overallStart = System.nanoTime()
+        val overallCpuStartMs = android.os.Process.getElapsedCpuTime()
         val pssBeforeKb = Debug.getPss()
         val minutes = 37 * 1_440
         val base = ArrayList<Row>(minutes + minutes / 2 + minutes / 3 + minutes / 15)
@@ -505,7 +506,73 @@ class VersionedProjectionStagePublishTest {
         val stageTransactions = allStage.sumOf { it.transactions }
         val pssAfterKb = Debug.getPss()
         val totalMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - overallStart)
-        android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-37d rows=${base.size} changed_segments=${targetBySegment.size} stage_txns=$stageTransactions stage_max_txn_us=$maxStageMicros head_prepare_txns=${publishMetrics.prepareTransactions} head_prepare_max_txn_us=${publishMetrics.prepareMaxTransactionMicros} final_publish_us=${publishMetrics.finalCommitMicros} live_writer_wait_us=$liveWaitMicros stage_total_ms=$stageElapsedMs five_warm_count_summary_ms=$warmReadMs pss_before_kb=$pssBeforeKb pss_after_kb=$pssAfterKb base_db_wal_bytes=$baseDbBytes staged_db_wal_bytes=$postStageDbBytes published_db_wal_bytes=$postPublishBytes staged_rows=${store.rowsStaged(job)} published_heads=${publishMetrics.headRows} total_ms=$totalMs")
+        android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-37d rows=${base.size} changed_segments=${targetBySegment.size} stage_txns=$stageTransactions stage_max_txn_us=$maxStageMicros head_prepare_txns=${publishMetrics.prepareTransactions} head_prepare_max_txn_us=${publishMetrics.prepareMaxTransactionMicros} final_publish_us=${publishMetrics.finalCommitMicros} live_writer_wait_us=$liveWaitMicros stage_total_ms=$stageElapsedMs five_warm_count_summary_ms=$warmReadMs pss_before_kb=$pssBeforeKb pss_after_kb=$pssAfterKb base_db_wal_bytes=$baseDbBytes staged_db_wal_bytes=$postStageDbBytes published_db_wal_bytes=$postPublishBytes final_db_bytes=${file.length()} final_wal_bytes=${File(file.path + "-wal").length()} staged_rows=${store.rowsStaged(job)} published_heads=${publishMetrics.headRows} total_ms=$totalMs cpu_total_ms=${android.os.Process.getElapsedCpuTime() - overallCpuStartMs}")
+
+        // Production-shaped single-source update: only one day/segment is staged even though the
+        // published fixture contains 37 days. This is intentionally a bounded test prototype,
+        // not an activated production schema or an assertion that FIT files always map to one day.
+        val oneFitSegment = 19
+        val current = targetBySegment.values.flatten()
+        val replacement = targetBySegment.getValue(oneFitSegment).map { it.copy(value = it.value + 1) }
+        val oneFitExpected = reference(current.filter { it.segment != oneFitSegment } + replacement)
+        val oneFitPssBeforeKb = Debug.getPss()
+        val oneFitCpuBeforeMs = android.os.Process.getElapsedCpuTime()
+        val oneFitDbBeforeBytes = file.length()
+        val oneFitWalBeforeBytes = File(file.path + "-wal").length()
+        val oneFitBeforeBytes = file.length() + File(file.path + "-wal").length()
+        val oneFitJob = store.begin(Target(3, 0, 0), mapOf(oneFitSegment to replacement))
+        val oneFitStageStarted = CountDownLatch(1)
+        val oneFitContinue = CountDownLatch(1)
+        val oneFitMetrics = AtomicReference<StageMetrics?>(null)
+        val oneFitFailure = AtomicReference<Throwable?>(null)
+        val oneFitDb = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        val oneFitLiveDb = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        var oneFitLiveWaitUs = -1L
+        val oneFitWorker = Thread({
+            try {
+                oneFitMetrics.set(Prototype(oneFitDb).stage(oneFitJob, oneFitSegment, replacement, batchSize = 256, afterTransaction = { count ->
+                    if (count == 1) {
+                        oneFitStageStarted.countDown()
+                        check(oneFitContinue.await(10, TimeUnit.SECONDS)) { "single-FIT stage release timed out" }
+                    }
+                }))
+            } catch (problem: Throwable) { oneFitFailure.set(problem) }
+        }, "projection-prototype-one-fit-stage")
+        val oneFitStarted = System.nanoTime()
+        try {
+            oneFitWorker.start()
+            assertTrue("single-FIT stage did not reach a bounded transaction boundary", oneFitStageStarted.await(10, TimeUnit.SECONDS))
+            oneFitLiveWaitUs = TimeUnit.NANOSECONDS.toMicros(measureNanoTime {
+                Prototype(oneFitLiveDb).addLive("benchmark-one-fit-live", 73)
+            })
+            oneFitContinue.countDown()
+            oneFitWorker.join(120_000L)
+            assertFalse("single-FIT stage worker timed out", oneFitWorker.isAlive)
+            oneFitFailure.get()?.let { throw AssertionError("single-FIT stage failed", it) }
+        } finally {
+            oneFitContinue.countDown()
+            oneFitWorker.join(5_000L)
+            oneFitDb.close()
+            oneFitLiveDb.close()
+        }
+        val oneFitStage = checkNotNull(oneFitMetrics.get())
+        val oneFitStageMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - oneFitStarted)
+        val oneFitStagedBytes = file.length() + File(file.path + "-wal").length()
+        val oneFitDbStagedBytes = file.length()
+        val oneFitWalStagedBytes = File(file.path + "-wal").length()
+        val oneFitReadSnapshot = store.snapshot()
+        var oneFitReadNanos = 0L
+        repeat(5) {
+            oneFitReadNanos += measureNanoTime {
+                assertEquals("single-FIT stage leaked before publication", current.size.toLong() + 2L, store.countAt(oneFitReadSnapshot))
+            }
+        }
+        val oneFitPublish = store.publish(oneFitJob)
+        assertTrue("single-FIT replacement did not publish", oneFitPublish.published)
+        assertEquals("single-FIT incremental result differs from full reference", oneFitExpected, store.read().filter { it.source != "live" })
+        val oneFitPublishedBytes = file.length() + File(file.path + "-wal").length()
+        val oneFitPssAfterKb = Debug.getPss()
+        android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-37d-one-fit total_rows=${base.size} affected_segment=$oneFitSegment replaced_rows=${replacement.size} staged_rows=${store.rowsStaged(oneFitJob)} stage_txns=${oneFitStage.transactions} stage_max_txn_us=${oneFitStage.maxTransactionMicros} prepare_txns=${oneFitPublish.prepareTransactions} prepare_max_txn_us=${oneFitPublish.prepareMaxTransactionMicros} final_publish_us=${oneFitPublish.finalCommitMicros} live_writer_wait_us=$oneFitLiveWaitUs stage_total_ms=$oneFitStageMs five_warm_count_summary_ms=${TimeUnit.NANOSECONDS.toMillis(oneFitReadNanos)} pss_before_kb=$oneFitPssBeforeKb pss_after_kb=$oneFitPssAfterKb db_before_bytes=$oneFitDbBeforeBytes wal_before_bytes=$oneFitWalBeforeBytes db_staged_bytes=$oneFitDbStagedBytes wal_staged_bytes=$oneFitWalStagedBytes db_published_bytes=${file.length()} wal_published_bytes=${File(file.path + "-wal").length()} stage_plus_wal_before_bytes=$oneFitBeforeBytes stage_plus_wal_after_bytes=$oneFitStagedBytes publish_plus_wal_after_bytes=$oneFitPublishedBytes cpu_total_ms=${android.os.Process.getElapsedCpuTime() - oneFitCpuBeforeMs} equality_to_full_reference=true")
     }
 
     private fun reference(rows: List<Row>): List<Row> = rows
