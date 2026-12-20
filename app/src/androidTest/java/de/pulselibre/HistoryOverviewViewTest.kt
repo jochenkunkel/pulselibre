@@ -186,6 +186,49 @@ class HistoryOverviewViewTest {
         }
     }
 
+    @Test fun cancelledOlderRangeResultCannotReplaceNewerRange() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val end = Instant.parse("2026-11-17T12:00:00Z")
+        val oldStarted = java.util.concurrent.CountDownLatch(1)
+        val oldCancelled = java.util.concurrent.CountDownLatch(1)
+        val newFinished = java.util.concurrent.CountDownLatch(1)
+        val oldMarker = "stale-old-range-marker"
+        val newMarker = "fresh-new-range-marker"
+        lateinit var view: HistoryOverviewView
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view = HistoryOverviewView(context) { range, _, _, signal ->
+                if (range == HistoryRange.DAY) {
+                    oldStarted.countDown()
+                    while (!signal.isCanceled) {
+                        try { Thread.sleep(5) } catch (_: InterruptedException) { /* wait for signal */ }
+                    }
+                    oldCancelled.countDown()
+                    signal.throwIfCanceled()
+                    HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(),
+                        allData = listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
+                            MeasurementOrigin.LIVE, oldMarker, "bpm", 1, 60.0, 60.0, 60.0)))
+                } else {
+                    newFinished.countDown()
+                    HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(),
+                        allData = listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
+                            MeasurementOrigin.LIVE, newMarker, "bpm", 1, 70.0, 70.0, 70.0)))
+                }
+            }
+            view.refresh()
+        }
+        assertTrue("older range load entered", oldStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            descendants(view).single { it.contentDescription?.startsWith("7 Tage") == true }.performClick()
+        }
+        assertTrue("older range load observed cancellation", oldCancelled.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue("new range load completed", newFinished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            descendants(view).single { it.tag == "history_all_data" }.performClick()
+            assertTrue(containsText(view, newMarker))
+            assertFalse("obsolete result must never replace the newest range", containsText(view, oldMarker))
+        }
+    }
+
     @Test fun chartCaptionsExplainTimeMedianRangeAndGaps() {
         val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
         val end = Instant.parse("2026-11-17T12:00:00Z")
