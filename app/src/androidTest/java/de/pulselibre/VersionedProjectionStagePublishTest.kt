@@ -520,7 +520,7 @@ class VersionedProjectionStagePublishTest {
             stageMetrics = store.stage(job, affectedSegment, replacement, batchSize = 1) {
                 if (it == 1) liveWaitNs = measureNanoTime { store.addLive("live-during-fit-replacement", 88) }
             }
-            liveWriterWaitUs = nanosToMicros(liveWaitNs)
+            liveWriterWaitUs = TimeUnit.NANOSECONDS.toMicros(liveWaitNs)
             assertEquals("prepared replacement remains hidden", oldRows, store.read().filter { it.source != "live" })
             assertTrue("live row committed between bounded stage transactions", store.read().any { it.sample == "live-during-fit-replacement" })
             publishMetrics = store.publish(job)
