@@ -16,6 +16,9 @@ import org.junit.runner.RunWith
 class HistoryOverviewViewTest {
     @Test fun bandFitMetricsOfIssue696HaveNamesAndCodesHaveNoMean() {
         val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val preferences = FoldTiles.prefs(context)
+        val previousAllDataOpen = preferences.getBoolean("history_all_data", false)
+        preferences.edit().putBoolean("history_all_data", false).commit()
         val end = Instant.parse("2026-11-17T12:00:00Z")
         val day = end.toEpochMilli() / 86_400_000L
         val rows = listOf(
@@ -28,12 +31,57 @@ class HistoryOverviewViewTest {
                 HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(), allData = rows)
             }
             view.refreshSynchronously()
+            descendants(view).single { it.tag == "history_all_data" }.performClick()
             val texts = descendants(view).filterIsInstance<TextView>().map { it.text.toString() }
             assertTrue(texts.toString(), texts.any { it.startsWith("Band · Stress") })
             assertTrue(texts.toString(), texts.any { it.startsWith("Band · Atemfrequenz") })
             val sleep = descendants(view).first { it.contentDescription?.contains("Schlafstufe (Code)") == true }
             assertTrue(sleep.contentDescription.toString(), sleep.contentDescription.endsWith("–"))
             assertFalse("no raw keys shown", texts.any { it.contains("sleep_level") || it.contains("respiration (") })
+            preferences.edit().putBoolean("history_all_data", previousAllDataOpen).commit()
+        }
+    }
+
+    @Test fun allDataRendersRowsOnlyAfterExpansionAndAppendsEveryPage() {
+        val context = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val preferences = FoldTiles.prefs(context)
+        val previousAllDataOpen = preferences.getBoolean("history_all_data", false)
+        preferences.edit().putBoolean("history_all_data", false).commit()
+        val end = Instant.parse("2026-11-17T12:00:00Z")
+        val day = end.toEpochMilli() / 86_400_000L
+        val rows = (0 until 205).map { index ->
+            UnifiedDaySummary(day - index, MeasurementOrigin.LIVE, "metric_$index", "bpm", 1,
+                70.0, 70.0, 70.0, if (index == 0) 1 else 0)
+        }
+        try {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val view = HistoryOverviewView(context) { range ->
+                    HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(), allData = rows)
+                }
+                view.refreshSynchronously()
+                assertEquals(0, descendants(view).count { it.tag == "history_all_data_row" })
+                val summary = descendants(view).single { it.tag == "history_all_data_status" } as TextView
+                assertTrue(summary.text.toString(), summary.text.toString().contains("205"))
+                assertTrue(summary.text.toString(), summary.text.toString().contains("1"))
+
+                descendants(view).single { it.tag == "history_all_data" }.performClick()
+                assertEquals(100, descendants(view).count { it.tag == "history_all_data_row" })
+                descendants(view).single { it.tag == "history_all_data_more" }.performClick()
+                assertEquals(200, descendants(view).count { it.tag == "history_all_data_row" })
+                descendants(view).single { it.tag == "history_all_data_more" }.performClick()
+                assertEquals(205, descendants(view).count { it.tag == "history_all_data_row" })
+                assertTrue(descendants(view).filterIsInstance<TextView>().any {
+                    it.text.toString().contains("metric_204 (bpm)")
+                })
+                val invalidRow = descendants(view).first { it.tag == "history_all_data_row" }
+                assertTrue(invalidRow.contentDescription.toString(),
+                    invalidRow.contentDescription.toString().contains(context.getString(R.string.ht_invalid, 1)))
+                assertTrue(descendants(view).none { it.tag == "history_all_data_more" })
+                assertTrue((descendants(view).single { it.tag == "history_all_data_page_status" } as TextView)
+                    .text.toString().contains("205"))
+            }
+        } finally {
+            preferences.edit().putBoolean("history_all_data", previousAllDataOpen).commit()
         }
     }
 

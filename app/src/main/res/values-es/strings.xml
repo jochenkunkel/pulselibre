@@ -1096,6 +1096,9 @@
     <string name="ht_metric_spo2">SpO₂</string>
     <string name="ht_note">En vivo: hora de recepción en el teléfono · Pulsera: hora de medición de la pulsera · Importación: como se guardó. Una fila por día, fuente y medida; no se interpola ni se mezcla nada.</string>
     <string name="ht_empty">No hay valores en este período.</string>
+    <string name="ht_summary">Filas locales disponibles: %1$d · filas con valores no válidos: %2$d. Esto no demuestra que el historial del dispositivo esté completo.</string>
+    <string name="ht_page_status">Se muestran %1$d de %2$d filas locales · %3$d filas contienen valores no válidos.</string>
+    <string name="ht_load_next">Mostrar las siguientes %1$d filas</string>
     <string name="ht_row_cd">%1$s, %2$s, %3$s: %4$d valores, rango %5$s, media %6$s</string>
     <!-- REVIEW: neue Texte (#142/#159), fr/es Sprachprüfung durch ChatGPT -->
     <string name="dev_meta_gdi_text">Texto adicional %1$d de la pulsera</string>

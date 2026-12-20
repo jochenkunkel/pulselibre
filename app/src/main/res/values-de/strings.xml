@@ -1093,6 +1093,9 @@
     <string name="ht_metric_spo2">SpO₂</string>
     <string name="ht_note">Live: Empfangszeit am Telefon · Band: Messzeit des Bandes · Import: wie gespeichert. Eine Zeile je Tag, Quelle und Messgröße; nichts wird interpoliert oder vermischt.</string>
     <string name="ht_empty">Keine Werte in diesem Zeitraum.</string>
+    <string name="ht_summary">Lokale Zeilen: %1$d · Zeilen mit ungültigen Werten: %2$d. Das belegt keine Vollständigkeit des Geräteverlaufs.</string>
+    <string name="ht_page_status">%1$d von %2$d lokalen Zeilen angezeigt · %3$d Zeilen enthalten ungültige Werte.</string>
+    <string name="ht_load_next">Nächste %1$d Zeilen anzeigen</string>
     <string name="ht_row_cd">%1$s, %2$s, %3$s: %4$d Werte, Bereich %5$s, Mittel %6$s</string>
     <!-- #142/#159 Live-Gerätemetadaten: Bezeichnungen und Herkunft -->
     <string name="dev_meta_gdi_text">Zusatztext %1$d vom Band</string>
