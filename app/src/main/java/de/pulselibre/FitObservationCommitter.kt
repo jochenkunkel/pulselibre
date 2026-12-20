@@ -18,7 +18,8 @@ internal object FitObservationCommitter {
         unmappedFields: List<FitFieldInventoryRecord>,
         deviceKey: String,
         reviewCandidates: List<FitHistoricalObservations.ReviewCandidate> = emptyList(),
-        decodedFields: List<FitHistoricalObservations.DecodedField> = emptyList()
+        decodedFields: List<FitHistoricalObservations.DecodedField> = emptyList(),
+        onAfterFirstWrite: ((SQLiteDatabase) -> Unit)? = null
     ): Int {
         require(readingsTable == "readings" || readingsTable == "observations")
         require(sourceSha256.matches(Regex("[0-9a-f]{64}")))
@@ -118,6 +119,8 @@ internal object FitObservationCommitter {
                     sourceSha256, fileBytes, relativePath, validatedAtEpochMillis, decoderVersion, profileVersion
                 )
             )
+            // Test seam called only after a real write has started the FIT transaction.
+            onAfterFirstWrite?.invoke(db)
             db.rawQuery(
                 """SELECT file_bytes, relative_path
                    FROM fit_sources WHERE source_sha256 = ?""",

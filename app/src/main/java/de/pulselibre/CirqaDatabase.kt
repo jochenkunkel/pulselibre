@@ -22,6 +22,9 @@ import java.security.MessageDigest
 class CirqaDatabase(private val contextRef: Context) :
     SQLiteOpenHelper(contextRef, "cirqa_measurements.db", null, 12), FitObservationStore {
 
+    /** Optional instrumentation seam: observe the FIT transaction after its first actual SQLite write. */
+    @Volatile internal var fitCommitAfterFirstWriteTestHook: ((SQLiteDatabase) -> Unit)? = null
+
     data class ArchivedFitReplayResult(
         val candidatesSeen: Int,
         val generationsActivated: Int,
@@ -1196,7 +1199,8 @@ class CirqaDatabase(private val contextRef: Context) :
         val committed = FitObservationCommitter.commit(
             writableDatabase, "observations", sourceSha256, fileBytes, relativePath,
             validatedAtEpochMillis, decoderVersion, profileVersion, kept, deviceMetadata,
-            unmappedFields, deviceKey, replaySafeCandidates, decodedFields
+            unmappedFields, deviceKey, replaySafeCandidates, decodedFields,
+            onAfterFirstWrite = fitCommitAfterFirstWriteTestHook
         )
         // #859: derived replay is scheduled after the sync/import batch on the
         // maintenance worker. Do not extend every FIT commit by a replay of

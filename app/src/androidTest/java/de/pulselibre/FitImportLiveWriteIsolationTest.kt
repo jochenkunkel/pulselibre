@@ -11,11 +11,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Proves live persistence is not held behind FIT decoding or work before the FIT write transaction. */
+/** Proves live persistence survives both the pre-transaction FIT phase and actual SQLite writer contention. */
 @RunWith(AndroidJUnit4::class)
 class FitImportLiveWriteIsolationTest {
     @Test fun liveEventCommitsWhileVerifiedFitImportIsPausedAfterDecodeBeforeSqliteTransaction() {
@@ -84,6 +85,81 @@ class FitImportLiveWriteIsolationTest {
         } finally {
             allowFitCommit.countDown()
             worker.shutdownNow()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun liveEventRetriesAfterBusyDuringActualFitWriteTransactionWithoutDuplication() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "fit-live-write-transaction-").toFile()
+        val context = isolatedContext(base, root)
+        val originals = File(root, "verified_fit")
+        val queue = FitImportQueue(originals, File(root, "fit_import_queue"))
+        val fit = syntheticHeartRateFit()
+        val saved = queue.saveAndEnqueue(fit)
+        val transactionStarted = CountDownLatch(1)
+        val allowFitCommit = CountDownLatch(1)
+        val liveAttemptBusy = CountDownLatch(1)
+        val importWorker = Executors.newSingleThreadExecutor()
+        val liveWorker = Executors.newSingleThreadExecutor()
+        try {
+            val import = importWorker.submit<FitImportQueue.Job> {
+                queue.process(saved.sha256) { original ->
+                    CirqaDatabase(context).use { database ->
+                        database.fitCommitAfterFirstWriteTestHook = { transactionDb ->
+                            check(transactionDb.inTransaction()) { "FIT transaction must be active after its first SQL write" }
+                            transactionStarted.countDown()
+                            check(allowFitCommit.await(10, TimeUnit.SECONDS)) {
+                                "Timed out waiting to release actual FIT write transaction"
+                            }
+                        }
+                        checkNotNull(CirqaFitBackfill.importVerifiedFile(
+                            original,
+                            database,
+                            "live-during-fit-transaction-test"
+                        ))
+                    }
+                }
+            }
+
+            assertTrue("FIT must reach its actual SQLite write transaction",
+                transactionStarted.await(10, TimeUnit.SECONDS))
+            assertFalse("FIT transaction should remain open while live persistence competes", import.isDone)
+
+            val liveLog = CirqaLocalLog(context).also {
+                it.onSqliteBusyForTest = { liveAttemptBusy.countDown() }
+            }
+            val live = liveWorker.submit<Boolean> {
+                liveLog.append("reading", mapOf("service" to 6, "bpm" to 72))
+            }
+            assertTrue("Live SQL must observe the real competing SQLite writer lock",
+                liveAttemptBusy.await(10, TimeUnit.SECONDS))
+            assertFalse("FIT transaction must still be held when live receives SQLITE_BUSY", import.isDone)
+
+            allowFitCommit.countDown()
+            assertTrue("Live event must persist after the bounded busy retry", live.get(10, TimeUnit.SECONDS))
+            assertEquals(FitImportQueue.State.COMPLETE, import.get(10, TimeUnit.SECONDS).state)
+
+            CirqaDatabase(context).use { database ->
+                assertEquals("live retry must insert exactly once", 1L, database.eventCount())
+                assertEquals(1, database.fitSourcesWithActiveGeneration(
+                    FitHistoricalObservations.DECODER_VERSION,
+                    FitHistoricalObservations.PROFILE_VERSION
+                ).size)
+                assertEquals(1, database.readableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM observations", null
+                ).use { it.moveToFirst(); it.getInt(0) })
+                assertEquals("ok", database.readableDatabase.rawQuery("PRAGMA quick_check", null).use {
+                    it.moveToFirst(); it.getString(0)
+                })
+            }
+            assertTrue("Verified FIT original must remain available", File(originals, "${saved.sha256}.fit").isFile)
+        } finally {
+            allowFitCommit.countDown()
+            importWorker.shutdown()
+            liveWorker.shutdown()
+            if (!importWorker.awaitTermination(10, TimeUnit.SECONDS)) importWorker.shutdownNow()
+            if (!liveWorker.awaitTermination(10, TimeUnit.SECONDS)) liveWorker.shutdownNow()
             root.deleteRecursively()
         }
     }
