@@ -48,6 +48,7 @@ class HistoryReadBenchmarkTest {
             CirqaDatabase(isolated(base, root)).use { helper ->
                 helper.ensureHistoricalStoreCopied()
                 val db = helper.writableDatabase
+                UnifiedMeasurements(db).refreshForRead()
                 ObservationRollups.ensureSchema(db)
                 LiveRollups.ensureSchema(db)
                 phaseQueryPlans().forEach { (label, sql) ->
