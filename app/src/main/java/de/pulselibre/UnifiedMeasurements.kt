@@ -166,7 +166,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         fun invalidateHistorical(db: SQLiteDatabase) {
             val exists = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_state'", null)
                 .use { it.moveToFirst() }
-            if (exists) db.execSQL("DELETE FROM unified_state WHERE key = 'historical_signature'")
+            if (exists) db.execSQL("DELETE FROM unified_state WHERE key IN ('historical_signature', 'historical_signature_v2')")
         }
 
         fun clearDerived(db: SQLiteDatabase, schema: String = "main") {
@@ -202,7 +202,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         if (hasTable && "display_duplicate" !in columns)
             db.execSQL("ALTER TABLE unified_measurements ADD COLUMN display_duplicate INTEGER NOT NULL DEFAULT 0")
         if (hasTable && ("fit_message" !in columns || "display_duplicate" !in columns))
-            db.execSQL("DELETE FROM unified_state WHERE key = 'historical_signature'")
+            db.execSQL("DELETE FROM unified_state WHERE key IN ('historical_signature', 'historical_signature_v2')")
         db.execSQL("""CREATE TABLE IF NOT EXISTS unified_measurements (
             origin TEXT NOT NULL CHECK(origin IN ('live', 'import', 'band')),
             device_id TEXT NOT NULL,
@@ -480,52 +480,126 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
     }
 
     private fun refreshHistorical() {
-        // Cheap change signature; any change rebuilds the two historical origins (they are rebuildable copies).
-        // Counts alone are insufficient: activating a replacement immutable FIT generation can
-        // leave every count and output_count unchanged while changing the projected measurements.
-        val activeGenerations = buildString {
-            query(
-                "SELECT source_sha256, generation_id FROM fit_active_generations ORDER BY source_sha256",
-                null
-            ).use { rows ->
-                while (rows.moveToNext()) {
-                    append(rows.getString(0)).append(':').append(rows.getString(1)).append(';')
-                }
-            }
+        // The active generation map is a durable dirty-source journal: a generation and its activation
+        // commit atomically, and the previous map lives with the projection state. This lets a normal
+        // FIT activation replace only that source's rows and duplicate decisions in its old/new ranges.
+        // Older databases and legacy-observation changes still take the conservative full rebuild path.
+        val active = linkedMapOf<String, ProjectionSignature.ActiveGeneration>()
+        query(
+            """SELECT a.source_sha256, a.generation_id,
+                      (SELECT COUNT(*) FROM fit_generation_observations g WHERE g.generation_id = a.generation_id)
+               FROM fit_active_generations a ORDER BY a.source_sha256""",
+            null
+        ).use { rows ->
+            while (rows.moveToNext()) active[rows.getString(0)] =
+                ProjectionSignature.ActiveGeneration(rows.getString(1), rows.getLong(2))
         }
-        val signature = listOf(
-            scalar("SELECT COUNT(*) FROM observations"),
-            scalar("SELECT COUNT(*) FROM fit_observation_provenance"),
-            scalar("SELECT COUNT(*) FROM fit_generation_observations"),
-            scalar("SELECT COUNT(*) FROM fit_active_generations"),
-            scalar("SELECT COALESCE(SUM(output_count), 0) FROM fit_decoder_generations"),
-            activeGenerations
-        ).joinToString(",")
-        if (state("historical_signature") == signature) return
+        // Only unprovenanced observation rows feed the legacy `import` projection. Provenance row
+        // counts grow during every ordinary FIT import and must not turn a source-local refresh into
+        // a global rebuild.
+        val legacySignature = scalar(
+            """SELECT COUNT(*) FROM observations r LEFT JOIN fit_observation_provenance p ON p.sample_id=r.sample_id
+               WHERE p.sample_id IS NULL"""
+        ).toString()
+        val signature = ProjectionSignature.encode(legacySignature, active)
+        val previous = state(ProjectionSignature.STATE_KEY)
+        if (previous == signature) return
+
+        val previousProjection = ProjectionSignature.decode(previous)
         db.beginTransaction()
         try {
-            db.execSQL("DELETE FROM unified_measurements WHERE origin IN ('import', 'band')")
-            cancellation?.throwIfCanceled()
-            db.execSQL(
-                """INSERT OR IGNORE INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
-                   SELECT 'import', r.device_id, r.metric, r.measured_at_ms, r.value, r.unit, r.sample_id, r.received_at_ms
-                   FROM observations r LEFT JOIN fit_observation_provenance p ON p.sample_id = r.sample_id
-                   WHERE p.sample_id IS NULL""")
-            cancellation?.throwIfCanceled()
-            db.execSQL(
-                """INSERT OR IGNORE INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms, fit_message, display_duplicate)
-                   SELECT 'band', g.device_id, g.metric, g.measured_at_ms, g.value, g.unit, g.sample_id, g.received_at_ms, g.global_message_number,
-                          CASE WHEN g.timestamp_origin <> 'UNKNOWN' AND EXISTS (
-                              SELECT 1 FROM fit_generation_observations g2 JOIN fit_active_generations a2 ON a2.generation_id = g2.generation_id
-                              WHERE g2.measured_at_ms = g.measured_at_ms AND g2.metric = g.metric AND g2.device_id = g.device_id
-                                AND g2.unit = g.unit AND g2.value = g.value AND g2.timestamp_origin <> 'UNKNOWN'
-                                AND a2.source_sha256 < a.source_sha256) THEN 1 ELSE 0 END
-                   FROM fit_generation_observations g JOIN fit_active_generations a ON a.generation_id = g.generation_id""")
-            cancellation?.throwIfCanceled()
-            setState("historical_signature", signature)
+            if (previousProjection == null || previousProjection.legacySignature != legacySignature) {
+                rebuildHistoricalProjection()
+            } else {
+                val changed = (previousProjection.active.keys + active.keys).filter {
+                    previousProjection.active[it] != active[it]
+                }
+                for (source in changed) {
+                    cancellation?.throwIfCanceled()
+                    val range = sourceRange(source)
+                    db.execSQL(
+                        """DELETE FROM unified_measurements
+                           WHERE origin = 'band' AND sample_id IN (
+                               SELECT p.sample_id FROM fit_observation_provenance p WHERE p.source_sha256 = ?
+                           )""",
+                        arrayOf(source)
+                    )
+                    active[source]?.let { generation -> insertActiveGeneration(source, generation.id) }
+                    range?.let { refreshDuplicateFlags(it.first, it.second) }
+                    cancellation?.throwIfCanceled()
+                }
+            }
+            setState(ProjectionSignature.STATE_KEY, signature)
             cancellation?.throwIfCanceled()
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+    }
+
+    private fun rebuildHistoricalProjection() {
+        db.execSQL("DELETE FROM unified_measurements WHERE origin IN ('import', 'band')")
+        cancellation?.throwIfCanceled()
+        db.execSQL(
+            """INSERT OR IGNORE INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+               SELECT 'import', r.device_id, r.metric, r.measured_at_ms, r.value, r.unit, r.sample_id, r.received_at_ms
+               FROM observations r LEFT JOIN fit_observation_provenance p ON p.sample_id = r.sample_id
+               WHERE p.sample_id IS NULL""")
+        cancellation?.throwIfCanceled()
+        db.execSQL(
+            """INSERT OR IGNORE INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms, fit_message, display_duplicate)
+               SELECT 'band', g.device_id, g.metric, g.measured_at_ms, g.value, g.unit, g.sample_id, g.received_at_ms, g.global_message_number,
+                      CASE WHEN g.timestamp_origin <> 'UNKNOWN' AND EXISTS (
+                          SELECT 1 FROM fit_generation_observations g2 JOIN fit_active_generations a2 ON a2.generation_id = g2.generation_id
+                          WHERE g2.measured_at_ms = g.measured_at_ms AND g2.metric = g.metric AND g2.device_id = g.device_id
+                            AND g2.unit = g.unit AND g2.value = g.value AND g2.timestamp_origin <> 'UNKNOWN'
+                            AND a2.source_sha256 < a.source_sha256) THEN 1 ELSE 0 END
+               FROM fit_generation_observations g JOIN fit_active_generations a ON a.generation_id = g.generation_id""")
+        cancellation?.throwIfCanceled()
+    }
+
+    private fun sourceRange(source: String): Pair<Long, Long>? = query(
+        """SELECT MIN(measured_at_ms), MAX(measured_at_ms) FROM (
+               SELECT u.measured_at_ms FROM unified_measurements u
+               JOIN fit_observation_provenance p ON p.sample_id = u.sample_id
+               WHERE u.origin='band' AND p.source_sha256=?
+               UNION ALL
+               SELECT g.measured_at_ms FROM fit_generation_observations g
+               JOIN fit_decoder_generations d ON d.generation_id=g.generation_id WHERE d.source_sha256=?
+           )""",
+        arrayOf(source, source)
+    ).use { rows -> if (!rows.moveToFirst() || rows.isNull(0) || rows.isNull(1)) null else rows.getLong(0) to rows.getLong(1) }
+
+    private fun insertActiveGeneration(source: String, generation: String) {
+        db.execSQL(
+            """INSERT OR IGNORE INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms, fit_message, display_duplicate)
+               SELECT 'band', g.device_id, g.metric, g.measured_at_ms, g.value, g.unit, g.sample_id, g.received_at_ms, g.global_message_number,
+                      CASE WHEN g.timestamp_origin <> 'UNKNOWN' AND EXISTS (
+                          SELECT 1 FROM fit_generation_observations g2 JOIN fit_active_generations a2 ON a2.generation_id = g2.generation_id
+                          WHERE g2.measured_at_ms = g.measured_at_ms AND g2.metric = g.metric AND g2.device_id = g.device_id
+                            AND g2.unit = g.unit AND g2.value = g.value AND g2.timestamp_origin <> 'UNKNOWN'
+                            AND a2.source_sha256 < a.source_sha256) THEN 1 ELSE 0 END
+               FROM fit_generation_observations g JOIN fit_active_generations a ON a.generation_id = g.generation_id
+               WHERE a.source_sha256 = ? AND a.generation_id = ?""",
+            arrayOf(source, generation)
+        )
+    }
+
+    private fun refreshDuplicateFlags(startMs: Long, endMs: Long) {
+        db.execSQL(
+            """UPDATE unified_measurements AS u SET display_duplicate = CASE WHEN EXISTS (
+                   SELECT 1 FROM fit_generation_observations own
+                   JOIN fit_active_generations current ON current.generation_id = own.generation_id
+                   WHERE own.sample_id = u.sample_id AND own.measured_at_ms = u.measured_at_ms
+                     AND own.timestamp_origin <> 'UNKNOWN' AND EXISTS (
+                       SELECT 1 FROM fit_generation_observations other
+                       JOIN fit_active_generations competing ON competing.generation_id = other.generation_id
+                       WHERE other.measured_at_ms = own.measured_at_ms AND other.metric = own.metric
+                         AND other.device_id = own.device_id AND other.unit = own.unit AND other.value = own.value
+                         AND other.timestamp_origin <> 'UNKNOWN' AND competing.source_sha256 < current.source_sha256
+                     )
+               ) THEN 1 ELSE 0 END
+               WHERE u.origin = 'band' AND u.measured_at_ms >= ? AND u.measured_at_ms <= ?""",
+            arrayOf(startMs, endMs)
+        )
     }
 
     /**

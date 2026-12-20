@@ -29,19 +29,33 @@ class UnifiedMeasurementsTest {
         val duplicate: Int,
     )
 
+    private fun projectionRows(): List<ProjectionRow> = db.rawQuery(
+        """SELECT origin,device_id,metric,measured_at_ms,value,unit,sample_id,received_at_ms,fit_message,display_duplicate
+           FROM unified_measurements ORDER BY origin,device_id,metric,measured_at_ms,sample_id""", null
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) add(ProjectionRow(
+                cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getLong(3),
+                cursor.getDouble(4), cursor.getString(5), cursor.getString(6),
+                if (cursor.isNull(7)) null else cursor.getLong(7),
+                if (cursor.isNull(8)) null else cursor.getInt(8), cursor.getInt(9)
+            ))
+        }
+    }
+
     @Before fun open() {
         db = SQLiteDatabase.create(null)
         db.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload_json TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE observations(device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
             value REAL NOT NULL, unit TEXT NOT NULL, sample_id TEXT NOT NULL DEFAULT '', received_at_ms INTEGER,
             PRIMARY KEY(device_id, metric, measured_at_ms, sample_id))""")
-        db.execSQL("CREATE TABLE fit_observation_provenance(sample_id TEXT PRIMARY KEY NOT NULL)")
+        db.execSQL("CREATE TABLE fit_observation_provenance(sample_id TEXT PRIMARY KEY NOT NULL, source_sha256 TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE fit_generation_observations(generation_id TEXT NOT NULL, sample_id TEXT NOT NULL,
             device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
             unit TEXT NOT NULL, received_at_ms INTEGER, global_message_number INTEGER NOT NULL DEFAULT 55,
             timestamp_origin TEXT NOT NULL DEFAULT 'DIRECT', PRIMARY KEY(generation_id, sample_id))""")
         db.execSQL("CREATE TABLE fit_active_generations(source_sha256 TEXT PRIMARY KEY NOT NULL, generation_id TEXT NOT NULL UNIQUE)")
-        db.execSQL("CREATE TABLE fit_decoder_generations(generation_id TEXT PRIMARY KEY NOT NULL, output_count INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE fit_decoder_generations(generation_id TEXT PRIMARY KEY NOT NULL, output_count INTEGER NOT NULL, source_sha256 TEXT NOT NULL)")
     }
 
     @After fun close() = db.close()
@@ -51,12 +65,14 @@ class UnifiedMeasurementsTest {
 
     private fun band(id: String, value: Double, ms: Long, generation: String = "g1", message: Int = 55,
                      origin: String = "DIRECT", device: String = "fit", unit: String = "bpm") {
-        db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES(?, 0)", arrayOf(generation))
+        val source = "s" + generation.drop(1)
+        db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES(?, 0, ?)", arrayOf(generation, source))
         // One active generation per source file; the file of generation gN is "sN".
         db.execSQL("INSERT OR IGNORE INTO fit_active_generations VALUES(?, ?)", arrayOf("s" + generation.drop(1), generation))
         db.execSQL("""INSERT INTO fit_generation_observations(generation_id, sample_id, device_id, metric, measured_at_ms, value,
             unit, received_at_ms, global_message_number, timestamp_origin) VALUES(?, ?, ?, 'heart_rate', ?, ?, ?, NULL, ?, ?)""",
             arrayOf<Any>(generation, id, device, ms, value, unit, message, origin))
+        db.execSQL("INSERT OR REPLACE INTO fit_observation_provenance(sample_id, source_sha256) VALUES(?, ?)", arrayOf(id, source))
     }
 
     @Test fun chartSeriesCountsOnlyValidCatalogRowsOfTheWindow() {
@@ -107,14 +123,14 @@ class UnifiedMeasurementsTest {
             arrayOf<Any>(t0 + 20_000))
         db.execSQL("INSERT INTO observations VALUES('fit','heart_rate',?,60,'bpm','paired',NULL)",
             arrayOf<Any>(t0 + 25_000))
-        db.execSQL("INSERT INTO fit_observation_provenance VALUES('paired')")
+        db.execSQL("INSERT INTO fit_observation_provenance VALUES('paired','s1')")
 
         band("shared-a", 60.0, t0 + 30_000, "g1")
         band("shared-b", 60.0, t0 + 30_000, "g2")
         band("unknown-a", 65.0, t0 + 40_000, "g1", origin = "UNKNOWN")
         band("unknown-b", 65.0, t0 + 40_000, "g2", origin = "UNKNOWN")
         band("different-value", 61.0, t0 + 30_000, "g1")
-        db.execSQL("INSERT INTO fit_decoder_generations VALUES('inactive', 1)")
+        db.execSQL("INSERT INTO fit_decoder_generations VALUES('inactive', 1, 'inactive-source')")
         db.execSQL("""INSERT INTO fit_generation_observations(
             generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,global_message_number,timestamp_origin)
             VALUES('inactive','not-active','fit','heart_rate',?,88,'bpm',55,'DIRECT')""", arrayOf<Any>(t0 + 60_000))
@@ -212,12 +228,13 @@ class UnifiedMeasurementsTest {
         band("old-sample", 60.0, t0 + 1000, generation = "g1")
         // A second immutable decoder output has the same row count but different content.
         db.execSQL("UPDATE fit_decoder_generations SET output_count=1 WHERE generation_id='g1'")
-        db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES('g2', 0)")
+        db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES('g2', 0, 's1')")
         db.execSQL("UPDATE fit_decoder_generations SET output_count=1 WHERE generation_id='g2'")
         db.execSQL("""INSERT INTO fit_generation_observations(generation_id, sample_id, device_id, metric,
             measured_at_ms, value, unit, received_at_ms, global_message_number, timestamp_origin)
             VALUES('g2', 'new-sample', 'fit', 'heart_rate', ?, 75.0, 'bpm', NULL, 55, 'DIRECT')""",
             arrayOf<Any>(t0 + 1000))
+        db.execSQL("INSERT INTO fit_observation_provenance VALUES('new-sample','s1')")
         val unified = UnifiedMeasurements(db)
         unified.refresh()
         assertEquals(listOf(60.0), unified.points(
@@ -229,6 +246,53 @@ class UnifiedMeasurementsTest {
         assertEquals(listOf(75.0), unified.points(
             MeasurementOrigin.BAND, "heart_rate", t0, t0 + day
         ).map { it.second })
+    }
+
+    @Test fun changedActiveGenerationReprojectsOnlyItsRowsAndMatchesFullReference() {
+        band("old-source-row", 60.0, t0 + 1_000, "g1")
+        band("other-source-row", 60.0, t0 + 1_000, "g2")
+        band("unrelated-row", 75.0, t0 + day + 1_000, "g3")
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        assertEquals(1, projectionRows().single { it.sampleId == "other-source-row" }.duplicate)
+
+        db.execSQL("CREATE TABLE projection_delete_audit(sample_id TEXT NOT NULL)")
+        db.execSQL("CREATE TRIGGER count_projection_deletes AFTER DELETE ON unified_measurements WHEN OLD.origin='band' BEGIN INSERT INTO projection_delete_audit VALUES(OLD.sample_id); END")
+        db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES('g4', 1, 's1')")
+        db.execSQL("INSERT INTO fit_generation_observations(generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,global_message_number,timestamp_origin) VALUES('g4','new-source-row','fit','heart_rate',?,70,'bpm',55,'DIRECT')", arrayOf<Any>(t0 + 1_000))
+        db.execSQL("INSERT INTO fit_observation_provenance VALUES('new-source-row','s1')")
+        db.execSQL("UPDATE fit_active_generations SET generation_id='g4' WHERE source_sha256='s1'")
+        unified.refresh()
+
+        assertEquals(listOf("old-source-row"), db.rawQuery("SELECT sample_id FROM projection_delete_audit", null).use {
+            buildList { while (it.moveToNext()) add(it.getString(0)) }
+        })
+        val incremental = projectionRows()
+        assertTrue(incremental.none { it.sampleId == "old-source-row" })
+        assertEquals(0, incremental.single { it.sampleId == "other-source-row" }.duplicate)
+        assertTrue(incremental.any { it.sampleId == "unrelated-row" })
+
+        // The global implementation remains the independent recovery oracle for the same database contents.
+        db.execSQL("DELETE FROM unified_state WHERE key='historical_signature_v2'")
+        unified.refresh()
+        assertEquals(incremental, projectionRows())
+    }
+
+    @Test fun activeGenerationRowRemovalUpdatesProjectionAndDuplicateWinner() {
+        band("retired-row", 60.0, t0 + 1_000, "g1")
+        band("surviving-row", 62.0, t0 + 2_000, "g1")
+        band("other-source-row", 60.0, t0 + 1_000, "g2")
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        assertEquals(1, projectionRows().single { it.sampleId == "other-source-row" }.duplicate)
+
+        // Models policy retention editing an otherwise immutable active generation in place.
+        db.execSQL("DELETE FROM fit_generation_observations WHERE generation_id='g1' AND sample_id='retired-row'")
+        unified.refresh()
+        val rows = projectionRows()
+        assertTrue(rows.none { it.sampleId == "retired-row" })
+        assertEquals(0, rows.single { it.sampleId == "other-source-row" }.duplicate)
+        assertTrue(rows.any { it.sampleId == "surviving-row" })
     }
 
     @Test fun versionOneTableIsUpgradedInPlaceWithoutReReadingLiveEvents() {
@@ -275,10 +339,10 @@ class UnifiedMeasurementsTest {
             // Same schema in a real file so several connections can work on it at once.
             for (sql in listOf("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload_json TEXT NOT NULL)",
                     "CREATE TABLE observations(device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL, sample_id TEXT NOT NULL DEFAULT '', received_at_ms INTEGER, PRIMARY KEY(device_id, metric, measured_at_ms, sample_id))",
-                    "CREATE TABLE fit_observation_provenance(sample_id TEXT PRIMARY KEY NOT NULL)",
+                    "CREATE TABLE fit_observation_provenance(sample_id TEXT PRIMARY KEY NOT NULL, source_sha256 TEXT NOT NULL)",
                     "CREATE TABLE fit_generation_observations(generation_id TEXT NOT NULL, sample_id TEXT NOT NULL, device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL, received_at_ms INTEGER, global_message_number INTEGER NOT NULL DEFAULT 55, timestamp_origin TEXT NOT NULL DEFAULT 'DIRECT', PRIMARY KEY(generation_id, sample_id))",
                     "CREATE TABLE fit_active_generations(source_sha256 TEXT PRIMARY KEY NOT NULL, generation_id TEXT NOT NULL UNIQUE)",
-                    "CREATE TABLE fit_decoder_generations(generation_id TEXT PRIMARY KEY NOT NULL, output_count INTEGER NOT NULL)")) file.execSQL(sql)
+                    "CREATE TABLE fit_decoder_generations(generation_id TEXT PRIMARY KEY NOT NULL, output_count INTEGER NOT NULL, source_sha256 TEXT NOT NULL)")) file.execSQL(sql)
         } finally { file.close() }
         val copy = SQLiteDatabase.openOrCreateDatabase(path, null)
         copy.beginTransaction()
@@ -406,7 +470,7 @@ class UnifiedMeasurementsTest {
     @Test fun cancellingHistoricalRebuildRollsBackProjectionAndSignature() {
         db.execSQL("INSERT INTO observations VALUES('old','steps',1000,5,'steps','a',NULL)")
         UnifiedMeasurements(db).refresh()
-        val signature = db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature'", null).use {
+        val signature = db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null).use {
             it.moveToFirst(); it.getString(0)
         }
         db.execSQL("INSERT INTO observations VALUES('new','steps',2000,7,'steps','b',NULL)")
@@ -430,10 +494,54 @@ class UnifiedMeasurementsTest {
             release.countDown()
             assertTrue("refresh did not propagate cancellation", result.get(5, java.util.concurrent.TimeUnit.SECONDS))
             assertEquals(1L, db.rawQuery("SELECT COUNT(*) FROM unified_measurements WHERE origin='import' AND sample_id='a'", null).use { it.moveToFirst(); it.getLong(0) })
-            assertEquals(signature, db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature'", null).use { it.moveToFirst(); it.getString(0) })
+            assertEquals(signature, db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null).use { it.moveToFirst(); it.getString(0) })
             db.execSQL("DROP TRIGGER test_rebuild")
             UnifiedMeasurements(db).refresh()
             assertEquals(2L, db.rawQuery("SELECT COUNT(*) FROM unified_measurements WHERE origin='import'", null).use { it.moveToFirst(); it.getLong(0) })
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun cancellingSourceLocalProjectionKeepsOldRowsAndRetriesAfterward() {
+        band("old-source-row", 60.0, t0 + 1_000, "g1")
+        band("other-source-row", 60.0, t0 + 1_000, "g2")
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        val signature = db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null).use {
+            it.moveToFirst(); it.getString(0)
+        }
+        db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES('g4', 1, 's1')")
+        db.execSQL("INSERT INTO fit_generation_observations(generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,global_message_number,timestamp_origin) VALUES('g4','new-source-row','fit','heart_rate',?,70,'bpm',55,'DIRECT')", arrayOf<Any>(t0 + 1_000))
+        db.execSQL("INSERT INTO fit_observation_provenance VALUES('new-source-row','s1')")
+        db.execSQL("UPDATE fit_active_generations SET generation_id='g4' WHERE source_sha256='s1'")
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val signal = android.os.CancellationSignal()
+        db.setCustomScalarFunction("projection_barrier") { value ->
+            entered.countDown()
+            check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            value
+        }
+        db.execSQL("CREATE TRIGGER pause_projection_delete BEFORE DELETE ON unified_measurements WHEN OLD.sample_id='old-source-row' BEGIN SELECT projection_barrier(OLD.sample_id); END")
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val result = executor.submit<Boolean> {
+                try { UnifiedMeasurements(db, signal).refresh(); false }
+                catch (_: android.os.OperationCanceledException) { true }
+            }
+            assertTrue("source-local delete did not start", entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            signal.cancel()
+            release.countDown()
+            assertTrue("refresh did not propagate cancellation", result.get(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(signature, db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null).use { it.moveToFirst(); it.getString(0) })
+            assertTrue(projectionRows().any { it.sampleId == "old-source-row" })
+            assertTrue(projectionRows().none { it.sampleId == "new-source-row" })
+            db.execSQL("DROP TRIGGER pause_projection_delete")
+            UnifiedMeasurements(db).refresh()
+            assertTrue(projectionRows().none { it.sampleId == "old-source-row" })
+            assertTrue(projectionRows().any { it.sampleId == "new-source-row" })
         } finally {
             release.countDown()
             executor.shutdownNow()
