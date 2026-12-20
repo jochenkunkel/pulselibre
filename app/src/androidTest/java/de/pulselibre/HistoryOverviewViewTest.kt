@@ -192,8 +192,6 @@ class HistoryOverviewViewTest {
         val oldStarted = java.util.concurrent.CountDownLatch(1)
         val oldCancelled = java.util.concurrent.CountDownLatch(1)
         val newFinished = java.util.concurrent.CountDownLatch(1)
-        val oldMarker = "stale-old-range-marker"
-        val newMarker = "fresh-new-range-marker"
         var holdDayLoad = false
         lateinit var view: HistoryOverviewView
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -205,14 +203,16 @@ class HistoryOverviewViewTest {
                     signal.throwIfCanceled()
                     HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(),
                         allData = listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
-                            MeasurementOrigin.LIVE, oldMarker, "bpm", 1, 60.0, 60.0, 60.0)))
+                            MeasurementOrigin.LIVE, "heart_rate", "bpm", 1, 60.0, 60.0, 60.0)))
                 } else {
                     if (range == HistoryRange.WEEK) newFinished.countDown()
-                    val marker = if (range == HistoryRange.DAY) "initial-range-marker" else newMarker
-                    val rows = listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
-                        MeasurementOrigin.LIVE, marker, "bpm", 1, 70.0, 70.0, 70.0)) +
-                        if (range == HistoryRange.WEEK) listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L - 1,
-                            MeasurementOrigin.LIVE, "$newMarker-second", "bpm", 1, 71.0, 71.0, 71.0)) else emptyList()
+                    val rows = if (range == HistoryRange.WEEK) listOf(
+                        UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
+                            MeasurementOrigin.LIVE, "heart_rate", "bpm", 1, 71.0, 71.0, 71.0),
+                        UnifiedDaySummary(end.toEpochMilli() / 86_400_000L - 1,
+                            MeasurementOrigin.LIVE, "heart_rate", "bpm", 1, 72.0, 72.0, 72.0)
+                    ) else listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
+                        MeasurementOrigin.LIVE, "heart_rate", "bpm", 1, 70.0, 70.0, 70.0))
                     HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(),
                         allData = rows)
                 }
@@ -240,8 +240,12 @@ class HistoryOverviewViewTest {
         assertEquals("fresh WEEK snapshot was rendered", 0L, renderedNew.count)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             descendants(view).single { it.tag == "history_all_data" }.performClick()
-            assertTrue(containsText(view, newMarker))
-            assertFalse("obsolete result must never replace the newest range", containsText(view, oldMarker))
+            val rows = descendants(view).filter { it.tag == "history_all_data_row" }
+            assertEquals("fresh WEEK snapshot rows rendered", 2, rows.size)
+            val means = rows.map { row ->
+                ((row as ViewGroup).getChildAt(4) as TextView).text.toString()
+            }
+            assertEquals(listOf("71", "72"), means.sorted())
         }
     }
 
