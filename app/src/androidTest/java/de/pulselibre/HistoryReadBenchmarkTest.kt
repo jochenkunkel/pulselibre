@@ -482,6 +482,62 @@ class HistoryReadBenchmarkTest {
         for (range in ranges) {
             val endMs = range.windowEnd(now, 0).toEpochMilli()
             val startMs = range.startAt(java.time.Instant.ofEpochMilli(endMs)).toEpochMilli()
+
+            // Exact #1228 candidate: compare its conditional heart-rate aggregate against the
+            // two prior catalog-bounded, origin-specific COUNT calls on the same half-open range.
+            fun oldHeartRateCounts() = HistoryHeartRateCounts(
+                live = unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs),
+                fit = unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
+            )
+            fun combinedHeartRateCounts() = unified.historyHeartRateCounts(startMs, endMs)
+            val expectedHeartRateCounts = oldHeartRateCounts()
+            assertEquals("#1228 conditional aggregate changed $range live/FIT counts",
+                expectedHeartRateCounts, combinedHeartRateCounts())
+            val oldHeartRateSql = """SELECT COUNT(*) FROM unified_measurements
+                WHERE origin = ? AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ?
+                  AND display_duplicate = 0 AND value >= ? AND value <= ?"""
+            val combinedHeartRateSql = """SELECT
+                COUNT(CASE WHEN origin = ? AND metric = ? AND value >= ? AND value <= ? THEN 1 END),
+                COUNT(CASE WHEN origin = ? AND metric = ? AND value >= ? AND value <= ? THEN 1 END)
+                FROM unified_measurements WHERE measured_at_ms >= ? AND measured_at_ms < ?
+                  AND display_duplicate = 0 AND ((origin = ? AND metric = ?) OR (origin = ? AND metric = ?))"""
+            for ((label, sql) in listOf(
+                "old_live_count" to oldHeartRateSql,
+                "old_fit_count" to oldHeartRateSql,
+                "conditional_live_fit_counts" to combinedHeartRateSql
+            )) {
+                val bindArgs = when (label) {
+                    "old_live_count" -> arrayOf(MeasurementOrigin.LIVE.code, "bpm", startMs.toString(), endMs.toString(),
+                        HistoryMetricCatalog.specFor("bpm")!!.minValid.toString(), HistoryMetricCatalog.specFor("bpm")!!.maxValid.toString())
+                    "old_fit_count" -> arrayOf(MeasurementOrigin.BAND.code, "heart_rate", startMs.toString(), endMs.toString(),
+                        HistoryMetricCatalog.specFor("heart_rate")!!.minValid.toString(), HistoryMetricCatalog.specFor("heart_rate")!!.maxValid.toString())
+                    else -> arrayOf(MeasurementOrigin.LIVE.code, "bpm", HistoryMetricCatalog.specFor("bpm")!!.minValid.toString(),
+                        HistoryMetricCatalog.specFor("bpm")!!.maxValid.toString(), MeasurementOrigin.BAND.code, "heart_rate",
+                        HistoryMetricCatalog.specFor("heart_rate")!!.minValid.toString(), HistoryMetricCatalog.specFor("heart_rate")!!.maxValid.toString(),
+                        startMs.toString(), endMs.toString(), MeasurementOrigin.LIVE.code, "bpm", MeasurementOrigin.BAND.code, "heart_rate")
+                }
+                db.rawQuery("EXPLAIN QUERY PLAN $sql", bindArgs).use { c ->
+                    while (c.moveToNext()) report("fit_summary_query_plan range=${range.name} scenario=$label ${c.getString(3)}")
+                }
+            }
+            val oldHeartRateSamples = ArrayList<LookupCostSample>()
+            val combinedHeartRateSamples = ArrayList<LookupCostSample>()
+            repeat(5) { repetition ->
+                val order = if (repetition % 2 == 0) listOf(
+                    "old" to { oldHeartRateCounts() }, "combined" to { combinedHeartRateCounts() }
+                ) else listOf("combined" to { combinedHeartRateCounts() }, "old" to { oldHeartRateCounts() })
+                for ((scenario, operation) in order) {
+                    val cpuBefore = Process.getElapsedCpuTime()
+                    val wall = measureNanos {
+                        assertEquals(expectedHeartRateCounts, operation())
+                    }
+                    val sample = LookupCostSample(wall, Process.getElapsedCpuTime() - cpuBefore)
+                    if (scenario == "old") oldHeartRateSamples += sample else combinedHeartRateSamples += sample
+                }
+            }
+            reportLookupCost("#1228_heart_rate_${range.name.lowercase(Locale.ROOT)}_old_two_queries", oldHeartRateSamples)
+            reportLookupCost("#1228_heart_rate_${range.name.lowercase(Locale.ROOT)}_conditional_aggregate", combinedHeartRateSamples)
+
             fun oldRange(): Pair<Map<BandRecordKind, Int>, Int> =
                 unified.bandKindCounts(metric, startMs, endMs) to unified.bandDuplicateCount(metric, startMs, endMs)
             fun combinedRange(): Pair<Map<BandRecordKind, Int>, Int> {
