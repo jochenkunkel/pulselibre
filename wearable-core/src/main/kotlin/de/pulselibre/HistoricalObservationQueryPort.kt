@@ -3,7 +3,7 @@ package de.pulselibre
 import java.time.Instant
 
 enum class HistoricalObservationSource { FIT, UNATTRIBUTED }
-enum class HistoricalObservationTimeBasis { FIT_BAND_MEASUREMENT, UNKNOWN }
+enum class HistoricalObservationTimeBasis { FIT_DIRECT, FIT_RECONSTRUCTED, UNKNOWN }
 
 /** Stable, schema-independent observation returned to dashboard and analysis consumers. */
 data class HistoricalObservation(
@@ -20,8 +20,11 @@ data class HistoricalObservation(
         get() = if (provenance == null) HistoricalObservationSource.UNATTRIBUTED else HistoricalObservationSource.FIT
     val sourceId: String? get() = provenance?.sourceFileSha256
     val timeBasis: HistoricalObservationTimeBasis
-        get() = if (provenance == null) HistoricalObservationTimeBasis.UNKNOWN
-        else HistoricalObservationTimeBasis.FIT_BAND_MEASUREMENT
+        get() = when (provenance?.timestampOrigin) {
+            "DIRECT" -> HistoricalObservationTimeBasis.FIT_DIRECT
+            "RECONSTRUCTED_TS16", "RECONSTRUCTED_COMPRESSED" -> HistoricalObservationTimeBasis.FIT_RECONSTRUCTED
+            else -> HistoricalObservationTimeBasis.UNKNOWN
+        }
 
     data class Provenance(
         val sourceFileSha256: String,
