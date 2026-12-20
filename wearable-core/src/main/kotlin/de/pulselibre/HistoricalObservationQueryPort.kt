@@ -68,7 +68,20 @@ data class HistoricalObservationPage(
     val snapshotVersion: Long? = null
 )
 
+/** Latest row for one metric, optionally limited to a device and millisecond cutoff. */
+data class LatestHistoricalObservationQuery(
+    val metric: String,
+    val deviceId: String? = null,
+    val beforeEpochMillisExclusive: Long? = null
+) {
+    init {
+        require(metric.isNotBlank()) { "Metric must not be blank" }
+        require(deviceId == null || deviceId.isNotBlank()) { "Device ID must not be blank" }
+    }
+}
+
 /** Pure query port; Android/SQLite implementations live in an adapter module. */
 interface HistoricalObservationQueryPort {
+    fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation?
     fun read(query: HistoricalObservationQuery): HistoricalObservationPage
 }
