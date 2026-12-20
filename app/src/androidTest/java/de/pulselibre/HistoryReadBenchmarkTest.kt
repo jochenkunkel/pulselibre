@@ -331,13 +331,42 @@ class HistoryReadBenchmarkTest {
                     LEFT JOIN fit_decoder_generations g
                       ON g.generation_id = a.generation_id AND g.source_sha256 = a.source_sha256
                     ORDER BY a.source_sha256"""
+                val countedSourceSignatureSql = """SELECT a.source_sha256, a.generation_id,
+                        (SELECT COUNT(*) FROM fit_generation_observations g WHERE g.generation_id = a.generation_id)
+                    FROM fit_active_generations a ORDER BY a.source_sha256"""
                 report("phase round=$round activeSourceSignature_ms=${ms(measureNanos {
                     db.rawQuery(sourceSignatureSql, null).use { c -> while (c.moveToNext()) c.getLong(2) }
                 })}")
+                if (round == 0) {
+                    val metadataRows = sourceSignatureRows(db, sourceSignatureSql)
+                    val countedRows = sourceSignatureRows(db, countedSourceSignatureSql)
+                    assertEquals("metadata signature differs from the previous observation-count query", countedRows, metadataRows)
+                    val digest = sha256(metadataRows.joinToString("\n"))
+                    report("signature_sql_result rows=${metadataRows.size} equal=true sha256=$digest")
+                    val metadataSamples = ArrayList<SignatureSqlSample>()
+                    val countedSamples = ArrayList<SignatureSqlSample>()
+                    repeat(5) { repetition ->
+                        val order = if (repetition % 2 == 0) listOf(
+                            Triple("metadata_backed", sourceSignatureSql, metadataSamples),
+                            Triple("count_scan", countedSourceSignatureSql, countedSamples)
+                        ) else listOf(
+                            Triple("count_scan", countedSourceSignatureSql, countedSamples),
+                            Triple("metadata_backed", sourceSignatureSql, metadataSamples)
+                        )
+                        order.forEach { (scenario, sql, samples) ->
+                            val cpuBefore = Process.getElapsedCpuTime()
+                            val wall = measureNanos { sourceSignatureRows(db, sql) }
+                            samples += SignatureSqlSample(wall, Process.getElapsedCpuTime() - cpuBefore)
+                        }
+                    }
+                    reportSignatureSqlCost("metadata_backed", metadataSamples)
+                    reportSignatureSqlCost("count_scan", countedSamples)
+                }
                 for ((label, sql) in listOf(
                     "latest" to "SELECT MAX(measured_at_ms) FROM unified_measurements WHERE origin = 'band' AND metric = 'heart_rate' AND measured_at_ms <= 9999999999999",
                     "metricCount" to "SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND metric = 'bpm' AND measured_at_ms >= 0 AND measured_at_ms <= 1 AND display_duplicate = 0",
-                    "activeSourceSignature" to sourceSignatureSql
+                    "activeSourceSignature.metadata" to sourceSignatureSql,
+                    "activeSourceSignature.count" to countedSourceSignatureSql
                 )) db.rawQuery("EXPLAIN QUERY PLAN $sql", null).use { c ->
                     while (c.moveToNext()) report("queryPlan phase=$label ${c.getString(3)}")
                 }
@@ -461,6 +490,25 @@ class HistoryReadBenchmarkTest {
         val info = Debug.MemoryInfo()
         Debug.getMemoryInfo(info)
         return info.totalPss
+    }
+
+    private data class SignatureSqlSample(val wallNanos: Long, val cpuMs: Long)
+
+    private fun sourceSignatureRows(db: android.database.sqlite.SQLiteDatabase, sql: String): List<String> =
+        db.rawQuery(sql, null).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    check(!rows.isNull(2)) { "Missing decoder-generation count in benchmark fixture" }
+                    add("${rows.getString(0)}:${rows.getString(1)},${rows.getLong(2)}")
+                }
+            }
+        }
+
+    private fun reportSignatureSqlCost(name: String, samples: List<SignatureSqlSample>) {
+        val wall = samples.map { it.wallNanos }.sorted()
+        val cpu = samples.map { it.cpuMs }.sorted()
+        report("signature_sql_warm scenario=$name n=${samples.size} median_wall_ms=${ms(wall[wall.size / 2])} " +
+            "min_wall_ms=${ms(wall.first())} max_wall_ms=${ms(wall.last())} median_cpu_ms=${cpu[cpu.size / 2]}")
     }
 
     private fun measureNanos(block: () -> Unit): Long {
