@@ -382,6 +382,7 @@ class HistoryReadBenchmarkTest {
                 val unified = UnifiedMeasurements(db)
                 report("phase round=$round refreshForRead_ms=${ms(measureNanos { unified.refreshForRead() })}")
                 report("phase round=$round fitSummary_ms=${ms(measureNanos { FitHistoryReader(context).summary(unified, start, now) })}")
+                benchmarkFitSummaryLookupCandidates(db, unified)
                 report("phase round=$round rollups_ms=${ms(measureNanos {
                     ObservationRollups.forDisplay(db, startMs, endMs)
                     LiveRollups.forDisplay(db, startMs, endMs)
@@ -437,6 +438,114 @@ class HistoryReadBenchmarkTest {
                 }
             }
         }
+    }
+
+    /**
+     * Compare the existing FIT summary lookups with two one-statement candidates on the same
+     * populated benchmark database. These are measurements only: production readers remain
+     * untouched unless a candidate demonstrates parity and a defensible total-cost benefit.
+     */
+    private fun benchmarkFitSummaryLookupCandidates(db: android.database.sqlite.SQLiteDatabase, unified: UnifiedMeasurements) {
+        val metric = "heart_rate"
+        val latestLimit = Long.MAX_VALUE / 4
+        val oldLatestSql = "SELECT MAX(measured_at_ms) FROM unified_measurements WHERE origin = 'band' AND metric = ? AND measured_at_ms <= ?"
+        val newLatestSql = "SELECT COUNT(*), MAX(CASE WHEN measured_at_ms <= ? THEN measured_at_ms END) FROM unified_measurements WHERE origin = 'band' AND metric = ?"
+        fun oldLatest(): Pair<Boolean, Long?> = unified.exists(MeasurementOrigin.BAND, metric) to
+            unified.latest(MeasurementOrigin.BAND, metric, latestLimit)
+        fun newLatest(): Pair<Boolean, Long?> = db.rawQuery(newLatestSql,
+            arrayOf(latestLimit.toString(), metric)).use { c ->
+            check(c.moveToFirst()); (c.getLong(0) > 0) to if (c.isNull(1)) null else c.getLong(1)
+        }
+        val oldLatest = oldLatest()
+        assertEquals("single aggregate must preserve FIT availability and bounded latest time", oldLatest, newLatest())
+        db.rawQuery("EXPLAIN QUERY PLAN SELECT 1 FROM unified_measurements WHERE origin = 'band' AND metric = ? LIMIT 1",
+            arrayOf(metric)).use { c -> while (c.moveToNext()) report("fit_summary_query_plan scenario=old_exists ${c.getString(3)}") }
+        db.rawQuery("EXPLAIN QUERY PLAN $oldLatestSql", arrayOf(metric, latestLimit.toString())).use { c ->
+            while (c.moveToNext()) report("fit_summary_query_plan scenario=old_latest ${c.getString(3)}")
+        }
+        db.rawQuery("EXPLAIN QUERY PLAN $newLatestSql", arrayOf(latestLimit.toString(), metric)).use { c ->
+            while (c.moveToNext()) report("fit_summary_query_plan scenario=combined_exists_latest ${c.getString(3)}")
+        }
+
+        val ranges = listOf(HistoryRange.DAY, HistoryRange.WEEK, HistoryRange.MONTH)
+        val oldRangeSql = "SELECT fit_message, COUNT(*) FROM unified_measurements WHERE origin = 'band' AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0 GROUP BY fit_message"
+        val oldDuplicateSql = "SELECT COUNT(*) FROM unified_measurements WHERE origin = 'band' AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 1"
+        val combinedRangeSql = """SELECT fit_message,
+            COUNT(CASE WHEN display_duplicate = 0 THEN 1 END),
+            COUNT(CASE WHEN display_duplicate = 1 THEN 1 END)
+            FROM unified_measurements WHERE origin = 'band' AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ?
+            GROUP BY fit_message"""
+        for (range in ranges) {
+            val endMs = range.windowEnd(now, 0).toEpochMilli()
+            val startMs = range.startAt(java.time.Instant.ofEpochMilli(endMs)).toEpochMilli()
+            fun oldRange(): Pair<Map<BandRecordKind, Int>, Int> =
+                unified.bandKindCounts(metric, startMs, endMs) to unified.bandDuplicateCount(metric, startMs, endMs)
+            fun combinedRange(): Pair<Map<BandRecordKind, Int>, Int> {
+                val kinds = LinkedHashMap<BandRecordKind, Int>()
+                var duplicates = 0
+                db.rawQuery(combinedRangeSql, arrayOf(metric, startMs.toString(), endMs.toString())).use { c ->
+                    while (c.moveToNext()) {
+                        val kindCount = c.getInt(1)
+                        if (kindCount > 0) {
+                            val kind = BandRecordKind.of(if (c.isNull(0)) null else c.getInt(0))
+                            kinds[kind] = (kinds[kind] ?: 0) + kindCount
+                        }
+                        duplicates += c.getInt(2)
+                    }
+                }
+                return kinds to duplicates
+            }
+            val expected = oldRange()
+            assertEquals("combined $range FIT kind/duplicate aggregate changed output", expected, combinedRange())
+            val oldSamples = ArrayList<LookupCostSample>()
+            val combinedSamples = ArrayList<LookupCostSample>()
+            repeat(5) { repetition ->
+                val order = if (repetition % 2 == 0) listOf(
+                    "old" to { oldRange() }, "combined" to { combinedRange() }
+                ) else listOf("combined" to { combinedRange() }, "old" to { oldRange() })
+                for ((scenario, operation) in order) {
+                    val cpuBefore = Process.getElapsedCpuTime()
+                    val wall = measureNanos { assertEquals(expected, operation()) }
+                    val sample = LookupCostSample(wall, Process.getElapsedCpuTime() - cpuBefore)
+                    if (scenario == "old") oldSamples += sample else combinedSamples += sample
+                }
+            }
+            db.rawQuery("EXPLAIN QUERY PLAN $oldRangeSql", arrayOf(metric, startMs.toString(), endMs.toString())).use { c ->
+                while (c.moveToNext()) report("fit_summary_query_plan range=${range.name} scenario=old_kind_count ${c.getString(3)}")
+            }
+            db.rawQuery("EXPLAIN QUERY PLAN $oldDuplicateSql", arrayOf(metric, startMs.toString(), endMs.toString())).use { c ->
+                while (c.moveToNext()) report("fit_summary_query_plan range=${range.name} scenario=old_duplicate_count ${c.getString(3)}")
+            }
+            db.rawQuery("EXPLAIN QUERY PLAN $combinedRangeSql", arrayOf(metric, startMs.toString(), endMs.toString())).use { c ->
+                while (c.moveToNext()) report("fit_summary_query_plan range=${range.name} scenario=combined_range_count ${c.getString(3)}")
+            }
+            reportLookupCost("fit_range_counts_${range.name.lowercase(Locale.ROOT)}_old_two_queries", oldSamples)
+            reportLookupCost("fit_range_counts_${range.name.lowercase(Locale.ROOT)}_combined", combinedSamples)
+        }
+        val oldMetadata = ArrayList<LookupCostSample>()
+        val combinedMetadata = ArrayList<LookupCostSample>()
+        repeat(5) { repetition ->
+            val order = if (repetition % 2 == 0) listOf("old" to { oldLatest() }, "combined" to { newLatest() })
+                else listOf("combined" to { newLatest() }, "old" to { oldLatest() })
+            for ((scenario, operation) in order) {
+                val cpuBefore = Process.getElapsedCpuTime()
+                val wall = measureNanos { assertEquals(oldLatest, operation()) }
+                val sample = LookupCostSample(wall, Process.getElapsedCpuTime() - cpuBefore)
+                if (scenario == "old") oldMetadata += sample else combinedMetadata += sample
+            }
+        }
+        reportLookupCost("fit_exists_latest_old_two_queries", oldMetadata)
+        reportLookupCost("fit_exists_latest_combined", combinedMetadata)
+    }
+
+    private data class LookupCostSample(val wallNanos: Long, val cpuMs: Long)
+
+    private fun reportLookupCost(name: String, samples: List<LookupCostSample>) {
+        val wall = samples.map { it.wallNanos }.sorted()
+        val cpu = samples.map { it.cpuMs }.sorted()
+        report("fit_summary_lookup_cost scenario=$name n=${samples.size} median_wall_ms=${ms(wall[wall.size / 2])} " +
+            "min_wall_ms=${ms(wall.first())} max_wall_ms=${ms(wall.last())} median_cpu_ms=${cpu[cpu.size / 2]} " +
+            "min_cpu_ms=${cpu.first()} max_cpu_ms=${cpu.last()}")
     }
 
     /** Representative query shapes for the separately timed reader phases above. */
