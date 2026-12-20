@@ -15,6 +15,8 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.Future
 import kotlin.math.PI
 import kotlin.math.sin
+import de.pulselibre.datenaggregation.AggregationMetricPolicy
+import de.pulselibre.datenaggregation.MetricKind
 
 /** Local-only summaries of stored observations; no missing windows are filled or connected. */
 class HistoryOverviewView(
@@ -490,6 +492,11 @@ class HistoryOverviewView(
         val dayFormat = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.SHORT).withLocale(locale)
         val number = java.text.NumberFormat.getInstance(locale).apply { maximumFractionDigits = 1 }
         val invalidRows = rows.count { it.invalid > 0 }
+        fun isCounter(row: UnifiedDaySummary): Boolean = when (row.origin) {
+            MeasurementOrigin.BAND -> AggregationMetricPolicy.fitKind(row.metric) == MetricKind.COUNTER
+            MeasurementOrigin.LIVE -> AggregationMetricPolicy.liveKind(row.metric) == MetricKind.COUNTER
+            MeasurementOrigin.IMPORT -> false // legacy imports have no source-specific metric contract
+        }
         fun cell(text: String, weight: Float, bold: Boolean = false, color: Int = palette.ink, align: Int = Gravity.START) =
             label(text, 11f, color, bold).apply { gravity = align }.also { it.layoutParams = LinearLayout.LayoutParams(0, -2, weight) }
         fun line(cells: List<TextView>, description: String? = null) = LinearLayout(context).apply {
@@ -515,6 +522,11 @@ class HistoryOverviewView(
         }, LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         addView(label(context.getString(R.string.ht_note), 11f, palette.muted).apply { tag = "history_all_data_note" },
             LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        if (rows.any(::isCounter)) {
+            addView(label(context.getString(R.string.ht_counter_mean_note), 11f, palette.muted).apply {
+                tag = "history_all_data_counter_note"
+            }, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        }
 
         val offsetMs = ZoneId.systemDefault().rules.getOffset(snapshot.end).totalSeconds * 1000L
         appendNextPage = {
@@ -548,7 +560,7 @@ class HistoryOverviewView(
                     val noValid = row.count == 0
                     val range = if (noValid) "–" else "${number.format(row.minimum)}–${number.format(row.maximum)}"
                     // Profile codes (sleep level, SpO2 mode/confidence, activity type) are categories: a mean is meaningless.
-                    val mean = if (noValid || row.unit == "profile_code") "–" else number.format(row.mean)
+                    val mean = if (noValid || row.unit == "profile_code" || isCounter(row)) "–" else number.format(row.mean)
                     val invalidNote = if (row.invalid > 0) context.getString(R.string.ht_invalid, row.invalid) else null
                     val rowLabel = if (invalidNote == null) "$source · $metric" else "$source · $metric\n$invalidNote"
                     val description = context.getString(R.string.ht_row_cd, day, source, metric, row.count, range, mean) +

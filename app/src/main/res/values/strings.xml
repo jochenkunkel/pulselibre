@@ -1092,6 +1092,7 @@
     <string name="ht_metric_pulse">Pulse</string>
     <string name="ht_metric_spo2">SpO₂</string>
     <string name="ht_note">Live: reception time on the phone · Band: measurement time of the band · Import: as stored. One row per day, source and measure; nothing is interpolated or merged.</string>
+    <string name="ht_counter_mean_note">Cumulative counter samples are shown as stored; an arithmetic mean is not displayed.</string>
     <string name="ht_empty">No values in this period.</string>
     <string name="ht_summary">Local rows available: %1$d · rows with invalid values: %2$d. This does not prove complete device history.</string>
     <string name="ht_page_status">Showing %1$d of %2$d local rows · %3$d rows include invalid values.</string>

@@ -1092,6 +1092,7 @@
     <string name="ht_metric_pulse">Puls</string>
     <string name="ht_metric_spo2">SpO₂</string>
     <string name="ht_note">Live: Empfangszeit am Telefon · Band: Messzeit des Bandes · Import: wie gespeichert. Eine Zeile je Tag, Quelle und Messgröße; nichts wird interpoliert oder vermischt.</string>
+    <string name="ht_counter_mean_note">Kumulative Zählerwerte bleiben wie gespeichert; ein arithmetischer Mittelwert wird nicht angezeigt.</string>
     <string name="ht_empty">Keine Werte in diesem Zeitraum.</string>
     <string name="ht_summary">Lokale Zeilen: %1$d · Zeilen mit ungültigen Werten: %2$d. Das belegt keine Vollständigkeit des Geräteverlaufs.</string>
     <string name="ht_page_status">%1$d von %2$d lokalen Zeilen angezeigt · %3$d Zeilen enthalten ungültige Werte.</string>
