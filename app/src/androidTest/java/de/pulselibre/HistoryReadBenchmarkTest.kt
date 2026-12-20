@@ -98,6 +98,7 @@ class HistoryReadBenchmarkTest {
             }
             summarize("switch_month_to_day", switchSamples)
             scenarios.forEach { scenario -> summarize(scenario.name, samplesFor(scenario.name)) }
+            benchmarkChangedSourceProjection(context, config)
             report("fixture_after_reads footprint=${footprint(context)}")
             phases(context)
         } catch (_: SQLiteFullException) {
@@ -219,6 +220,86 @@ class HistoryReadBenchmarkTest {
             "min_ms=${ms(sorted.first())} max_ms=${ms(sorted.last())}$p95 p95Status=" +
             if (sorted.size >= MIN_P95_SAMPLES) "reported" else "insufficient_samples")
     }
+
+    /** Compare a one-source activation with the conservative full rebuild on the same large synthetic database. */
+    private fun benchmarkChangedSourceProjection(context: Context, config: BenchmarkConfig) {
+        val source = "%064x".format(Locale.ROOT, 1)
+        val generation = FitDecoderGeneration.id(source, "bench-incremental", "bench")
+        val sample = "projection-benchmark-${config.historyDays}"
+        val measuredAt = now.toEpochMilli() - config.historyDays * 86_400_000L + 60_000L
+        CirqaDatabase(context).use { helper ->
+            val db = helper.writableDatabase
+            val fullRowsBefore = scalar(db, "SELECT COUNT(*) FROM unified_measurements WHERE origin IN ('import','band')")
+            val changedSourceRows = scalar(db, """SELECT COUNT(*) FROM unified_measurements u
+                JOIN fit_observation_provenance p ON p.sample_id=u.sample_id
+                WHERE u.origin='band' AND p.source_sha256=?""", arrayOf(source))
+            db.beginTransaction()
+            try {
+                db.execSQL("""INSERT INTO fit_decoder_generations(generation_id,source_sha256,decoder_version,profile_version,
+                    output_digest,output_count,decoded_field_count,completed_at_ms) VALUES(?,?, 'bench-incremental','bench',?,1,0,?)""",
+                    arrayOf<Any>(generation, source, sha256("benchmark-output"), now.toEpochMilli()))
+                db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id,received_at_ms) VALUES('cirqa-fit','heart_rate',?,61,'bpm',?,NULL)",
+                    arrayOf<Any>(measuredAt, sample))
+                db.execSQL("""INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,
+                    record_ordinal,global_message_number,field_number,quality,decoder_version)
+                    VALUES(?,'cirqa-fit','heart_rate',?,?,0,20,3,'PROFILE_VALID','bench-incremental')""",
+                    arrayOf<Any>(sample, measuredAt, source))
+                db.execSQL("""INSERT INTO fit_generation_observations(generation_id,sample_id,device_id,metric,measured_at_ms,
+                    value,unit,received_at_ms,record_ordinal,global_message_number,field_number,quality,timestamp_origin)
+                    VALUES(?,?,'cirqa-fit','heart_rate',?,61,'bpm',NULL,0,20,3,'PROFILE_VALID','DIRECT')""",
+                    arrayOf<Any>(generation, sample, measuredAt))
+                db.execSQL("UPDATE fit_active_generations SET generation_id=? WHERE source_sha256=?", arrayOf(generation, source))
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+
+            val incremental = timedProjectionRefresh(db, "incremental_source_refresh")
+            val incrementalDigest = projectionDigest(db)
+            val incrementalRows = scalar(db, "SELECT COUNT(*) FROM unified_measurements WHERE origin IN ('import','band')")
+            db.execSQL("DELETE FROM unified_state WHERE key='historical_signature_v2'")
+            val full = timedProjectionRefresh(db, "full_rebuild_reference")
+            val fullDigest = projectionDigest(db)
+            assertEquals("incremental projection differs from full reference", fullDigest, incrementalDigest)
+            report("projection_work historyDays=${config.historyDays} sourceRowsBefore=$changedSourceRows " +
+                "fullHistoricalRows=$fullRowsBefore incrementalDeletedRows=$changedSourceRows " +
+                "incrementalRowsAfter=$incrementalRows fullRowsAfter=" +
+                scalar(db, "SELECT COUNT(*) FROM unified_measurements WHERE origin IN ('import','band')") +
+                " resultSha256=$incrementalDigest equality=true")
+            report("projection_cost scenario=incremental_source_refresh wall_ms=${incremental.wallMs} " +
+                "cpu_ms=${incremental.cpuMs} pss_before_kb=${incremental.pssBeforeKb} pss_after_kb=${incremental.pssAfterKb}")
+            report("projection_cost scenario=full_rebuild_reference wall_ms=${full.wallMs} cpu_ms=${full.cpuMs} " +
+                "pss_before_kb=${full.pssBeforeKb} pss_after_kb=${full.pssAfterKb}")
+        }
+    }
+
+    private fun timedProjectionRefresh(db: android.database.sqlite.SQLiteDatabase, name: String): ProjectionCost {
+        val pssBefore = currentPssKb()
+        val cpuBefore = Process.getElapsedCpuTime()
+        val started = SystemClock.elapsedRealtimeNanos()
+        UnifiedMeasurements(db).refreshForRead()
+        val wallMs = ms(SystemClock.elapsedRealtimeNanos() - started)
+        return ProjectionCost(name, wallMs, Process.getElapsedCpuTime() - cpuBefore, pssBefore, currentPssKb())
+    }
+
+    private fun projectionDigest(db: android.database.sqlite.SQLiteDatabase): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        db.rawQuery("""SELECT origin,device_id,metric,measured_at_ms,value,unit,sample_id,received_at_ms,fit_message,display_duplicate
+            FROM unified_measurements ORDER BY origin,device_id,metric,measured_at_ms,sample_id""", null).use { rows ->
+            while (rows.moveToNext()) for (column in 0 until rows.columnCount) {
+                val value = if (rows.isNull(column)) "<null>" else rows.getString(column)
+                digest.update(value.toByteArray(Charsets.UTF_8)); digest.update(0)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+    }
+
+    private fun scalar(db: android.database.sqlite.SQLiteDatabase, sql: String, args: Array<String>? = null): Long =
+        db.rawQuery(sql, args).use { rows -> check(rows.moveToFirst()); rows.getLong(0) }
+
+    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(Locale.ROOT, it) }
+
+    private data class ProjectionCost(val scenario: String, val wallMs: String, val cpuMs: Long,
+                                      val pssBeforeKb: Int, val pssAfterKb: Int)
 
     /** Times phase boundaries using the same read components as CirqaHistoryReader, outside production code. */
     private fun phases(context: Context) {

@@ -517,12 +517,12 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                 for (source in changed) {
                     cancellation?.throwIfCanceled()
                     val range = sourceRange(source)
-                    db.execSQL(
+                    if (range != null) db.execSQL(
                         """DELETE FROM unified_measurements
-                           WHERE origin = 'band' AND sample_id IN (
+                           WHERE origin = 'band' AND measured_at_ms >= ? AND measured_at_ms <= ? AND sample_id IN (
                                SELECT p.sample_id FROM fit_observation_provenance p WHERE p.source_sha256 = ?
                            )""",
-                        arrayOf(source)
+                        arrayOf<Any>(range.first, range.second, source)
                     )
                     active[source]?.let { generation -> insertActiveGeneration(source, generation.id) }
                     range?.let { refreshDuplicateFlags(it.first, it.second) }
@@ -586,9 +586,11 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
     private fun refreshDuplicateFlags(startMs: Long, endMs: Long) {
         db.execSQL(
             """UPDATE unified_measurements AS u SET display_duplicate = CASE WHEN EXISTS (
-                   SELECT 1 FROM fit_generation_observations own
-                   JOIN fit_active_generations current ON current.generation_id = own.generation_id
-                   WHERE own.sample_id = u.sample_id AND own.measured_at_ms = u.measured_at_ms
+                   SELECT 1 FROM fit_observation_provenance provenance
+                   JOIN fit_active_generations current ON current.source_sha256 = provenance.source_sha256
+                   JOIN fit_generation_observations own ON own.generation_id = current.generation_id
+                     AND own.sample_id = provenance.sample_id
+                   WHERE provenance.sample_id = u.sample_id AND own.measured_at_ms = u.measured_at_ms
                      AND own.timestamp_origin <> 'UNKNOWN' AND EXISTS (
                        SELECT 1 FROM fit_generation_observations other
                        JOIN fit_active_generations competing ON competing.generation_id = other.generation_id
