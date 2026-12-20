@@ -716,7 +716,7 @@ class VersionedProjectionStagePublishTest {
         val expectedRows = minutes + (minutes + 1) / 2 + (minutes + 2) / 3 + (minutes + 14) / 15
         assertEquals(expectedRows, base.size) // same 365-day row shape as HistoryReadBenchmarkTest
         val totalRows = base.size
-        val targetBySegment = base.map { it.copy(value = it.value + 1) }.groupBy { it.segment }
+        var targetBySegment = base.map { it.copy(value = it.value + 1) }.groupBy { it.segment }
         val changedSegments = targetBySegment.size
         store.installBase(base)
         base.clear()
@@ -811,9 +811,11 @@ class VersionedProjectionStagePublishTest {
         // published fixture contains many days. This is intentionally a bounded test prototype,
         // not an activated production schema or an assertion that FIT files always map to one day.
         val oneFitSegment = days / 2 + 1
-        val current = targetBySegment.values.flatten()
         val replacement = targetBySegment.getValue(oneFitSegment).map { it.copy(value = it.value + 1) }
-        val oneFitExpected = reference(current.filter { it.segment != oneFitSegment } + replacement)
+        // Release the scale fixture's million-row in-memory staging map before checking the one-source
+        // replacement. Equality is verified with streaming SQLite cursors against the prior published
+        // projection, substituting only this segment's expected rows; this keeps the check bounded.
+        targetBySegment = emptyMap()
         val oneFitPssBeforeKb = Debug.getPss()
         val oneFitCpuBeforeMs = android.os.Process.getElapsedCpuTime()
         val oneFitDbBeforeBytes = file.length()
@@ -859,6 +861,7 @@ class VersionedProjectionStagePublishTest {
         val oneFitStagedBytes = file.length() + File(file.path + "-wal").length()
         val oneFitDbStagedBytes = file.length()
         val oneFitWalStagedBytes = File(file.path + "-wal").length()
+        val oneFitExpectedSnapshot = store.snapshot()
         val oneFitReadSnapshot = store.snapshot()
         var oneFitReadNanos = 0L
         repeat(5) {
@@ -868,10 +871,42 @@ class VersionedProjectionStagePublishTest {
         }
         val oneFitPublish = store.publish(oneFitJob)
         assertTrue("single-FIT replacement did not publish", oneFitPublish.published)
-        assertEquals("single-FIT incremental result differs from full reference", oneFitExpected, store.read().filter { it.source != "live" })
+        val oneFitActualSnapshot = store.snapshot()
+        val expectedCursor = store.readCursor(oneFitExpectedSnapshot)
+        val actualCursor = store.readCursor(oneFitActualSnapshot)
+        fun nextNonLive(cursor: android.database.Cursor): Row? {
+            while (cursor.moveToNext()) {
+                val row = rowFromCursor(cursor)
+                if (row.source != "live") return row
+            }
+            return null
+        }
+        var expectedRow = nextNonLive(expectedCursor)
+        var actualRow = nextNonLive(actualCursor)
+        val replacementBySample = replacement.sortedBy { it.sample }
+        var replacementIndex = 0
+        while (expectedRow != null) {
+            if (expectedRow.segment == oneFitSegment) {
+                while (expectedRow?.segment == oneFitSegment) expectedRow = nextNonLive(expectedCursor)
+                while (actualRow?.segment == oneFitSegment) {
+                    assertTrue("single-FIT replacement has extra rows", replacementIndex < replacementBySample.size)
+                    assertEquals("single-FIT replacement row differs from expected projection",
+                        replacementBySample[replacementIndex++], actualRow)
+                    actualRow = nextNonLive(actualCursor)
+                }
+                assertEquals("single-FIT replacement has missing rows", replacementBySample.size, replacementIndex)
+            } else {
+                assertEquals("unchanged segment differs from prior published projection", expectedRow, actualRow)
+                expectedRow = nextNonLive(expectedCursor)
+                actualRow = nextNonLive(actualCursor)
+            }
+        }
+        assertEquals("published projection has extra non-live rows", null, actualRow)
+        expectedCursor.close()
+        actualCursor.close()
         val oneFitPublishedBytes = file.length() + File(file.path + "-wal").length()
         val oneFitPssAfterKb = Debug.getPss()
-        android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-${days}d-one-fit total_rows=$totalRows affected_segment=$oneFitSegment replaced_rows=${replacement.size} staged_rows=${store.rowsStaged(oneFitJob)} stage_txns=${oneFitStage.transactions} stage_max_txn_us=${oneFitStage.maxTransactionMicros} prepare_txns=${oneFitPublish.prepareTransactions} prepare_max_txn_us=${oneFitPublish.prepareMaxTransactionMicros} final_publish_us=${oneFitPublish.finalCommitMicros} live_writer_wait_us=$oneFitLiveWaitUs stage_total_ms=$oneFitStageMs five_warm_count_summary_ms=${TimeUnit.NANOSECONDS.toMillis(oneFitReadNanos)} pss_before_kb=$oneFitPssBeforeKb pss_after_kb=$oneFitPssAfterKb db_before_bytes=$oneFitDbBeforeBytes wal_before_bytes=$oneFitWalBeforeBytes db_staged_bytes=$oneFitDbStagedBytes wal_staged_bytes=$oneFitWalStagedBytes db_published_bytes=${file.length()} wal_published_bytes=${File(file.path + "-wal").length()} stage_plus_wal_before_bytes=$oneFitBeforeBytes stage_plus_wal_after_bytes=$oneFitStagedBytes publish_plus_wal_after_bytes=$oneFitPublishedBytes cpu_total_ms=${android.os.Process.getElapsedCpuTime() - oneFitCpuBeforeMs} equality_to_full_reference=true")
+        android.util.Log.i("ProjectionStagePublish", "fixture=benchmark-${days}d-one-fit total_rows=$totalRows affected_segment=$oneFitSegment replaced_rows=${replacement.size} staged_rows=${store.rowsStaged(oneFitJob)} stage_txns=${oneFitStage.transactions} stage_max_txn_us=${oneFitStage.maxTransactionMicros} prepare_txns=${oneFitPublish.prepareTransactions} prepare_max_txn_us=${oneFitPublish.prepareMaxTransactionMicros} final_publish_us=${oneFitPublish.finalCommitMicros} live_writer_wait_us=$oneFitLiveWaitUs stage_total_ms=$oneFitStageMs five_warm_count_summary_ms=${TimeUnit.NANOSECONDS.toMillis(oneFitReadNanos)} pss_before_kb=$oneFitPssBeforeKb pss_after_kb=$oneFitPssAfterKb db_before_bytes=$oneFitDbBeforeBytes wal_before_bytes=$oneFitWalBeforeBytes db_staged_bytes=$oneFitDbStagedBytes wal_staged_bytes=$oneFitWalStagedBytes db_published_bytes=${file.length()} wal_published_bytes=${File(file.path + "-wal").length()} stage_plus_wal_before_bytes=$oneFitBeforeBytes stage_plus_wal_after_bytes=$oneFitStagedBytes publish_plus_wal_after_bytes=$oneFitPublishedBytes cpu_total_ms=${android.os.Process.getElapsedCpuTime() - oneFitCpuBeforeMs} equality_to_expected_projection=true")
     }
 
     private fun reference(rows: List<Row>): List<Row> = rows
