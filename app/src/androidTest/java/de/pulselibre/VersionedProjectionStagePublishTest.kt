@@ -76,6 +76,32 @@ class VersionedProjectionStagePublishTest {
         assertEquals(target, reference(target))
     }
 
+    @Test fun stagedRowsMatchExistingFullProjectionForOverlappingFitSources() {
+        createFullProjectionFixture()
+        val full = UnifiedMeasurements(db)
+        full.ensureSchema()
+        addFit("a", "g-a", "a-sample", 60.0, 1_000L)
+        addFit("c", "g-c", "c-sample", 70.0, 86_401_000L)
+        full.refresh()
+        val old = activeProjectionRows()
+        addFit("b", "g-b", "b-sample", 60.0, 1_000L)
+        full.refresh()
+        // Independently rebuild the full reference after the source change, rather than using only
+        // the incremental result that the prototype is meant to replace eventually.
+        db.execSQL("DELETE FROM unified_state WHERE key=?", arrayOf(ProjectionSignature.STATE_KEY))
+        full.refresh()
+        val target = activeProjectionRows()
+
+        store.installBase(old)
+        val job = store.begin(Target(2, 0, 0), setOf(1))
+        store.stage(job, 1, target.filter { it.segment == 1 }, batchSize = 1)
+        assertEquals(old, store.read())
+        assertTrue(store.publish(job))
+        assertEquals(target, store.read())
+        assertFalse(target.single { it.source == "a" }.duplicate)
+        assertTrue(target.single { it.source == "b" }.duplicate)
+    }
+
     @Test fun crashDuringStageResumesIdempotentlyAndCrashAfterPublishKeepsPublishedVersion() {
         val old = reference(listOf(Row(1, "a", "old", 60, false)))
         val target = reference(listOf(Row(1, "a", "old", 60, false), Row(1, "b", "new", 61, false)))
@@ -168,6 +194,30 @@ class VersionedProjectionStagePublishTest {
         .groupBy { Triple(it.segment, it.sample, it.value) }
         .flatMap { (_, copies) -> copies.sortedBy { it.source }.mapIndexed { index, row -> row.copy(duplicate = index > 0) } }
         .sortedWith(compareBy<Row> { it.segment }.thenBy { it.source }.thenBy { it.sample })
+
+    private fun createFullProjectionFixture() {
+        db.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,payload_json TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE observations(device_id TEXT NOT NULL,metric TEXT NOT NULL,measured_at_ms INTEGER NOT NULL,value REAL NOT NULL,unit TEXT NOT NULL,sample_id TEXT NOT NULL DEFAULT '',received_at_ms INTEGER,PRIMARY KEY(device_id,metric,measured_at_ms,sample_id))")
+        db.execSQL("CREATE TABLE fit_observation_provenance(sample_id TEXT PRIMARY KEY NOT NULL,source_sha256 TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE fit_generation_observations(generation_id TEXT NOT NULL,sample_id TEXT NOT NULL,device_id TEXT NOT NULL,metric TEXT NOT NULL,measured_at_ms INTEGER NOT NULL,value REAL NOT NULL,unit TEXT NOT NULL,received_at_ms INTEGER,global_message_number INTEGER NOT NULL DEFAULT 55,timestamp_origin TEXT NOT NULL DEFAULT 'DIRECT',PRIMARY KEY(generation_id,sample_id))")
+        db.execSQL("CREATE TABLE fit_active_generations(source_sha256 TEXT PRIMARY KEY NOT NULL,generation_id TEXT NOT NULL UNIQUE)")
+        db.execSQL("CREATE TABLE fit_decoder_generations(generation_id TEXT PRIMARY KEY NOT NULL,output_count INTEGER NOT NULL,source_sha256 TEXT NOT NULL)")
+    }
+
+    private fun addFit(source: String, generation: String, sample: String, value: Double, atMs: Long) {
+        db.execSQL("INSERT INTO fit_decoder_generations VALUES(?,?,?)", arrayOf<Any>(generation, 1, source))
+        db.execSQL("INSERT INTO fit_active_generations VALUES(?,?)", arrayOf(source, generation))
+        db.execSQL("INSERT INTO fit_observation_provenance VALUES(?,?)", arrayOf(sample, source))
+        db.execSQL("INSERT INTO fit_generation_observations(generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,global_message_number,timestamp_origin) VALUES(?,?,'fit','heart_rate',?,?,'bpm',55,'DIRECT')", arrayOf<Any>(generation, sample, atMs, value))
+    }
+
+    private fun activeProjectionRows(): List<Row> = db.rawQuery(
+        """SELECT u.measured_at_ms,p.source_sha256,u.sample_id,CAST(u.value AS INTEGER),u.display_duplicate
+           FROM unified_measurements u JOIN fit_observation_provenance p ON p.sample_id=u.sample_id
+           WHERE u.origin='band' ORDER BY u.measured_at_ms,p.source_sha256,u.sample_id""", null
+    ).use { cursor -> buildList {
+        while (cursor.moveToNext()) add(Row(((cursor.getLong(0) / 86_400_000L) + 1).toInt(), cursor.getString(1), cursor.getString(2), cursor.getInt(3), cursor.getInt(4) != 0))
+    } }
 
     private class SimulatedCrash : RuntimeException()
     private data class StageMetrics(val transactions: Int, val maxRowsPerTransaction: Int, val maxTransactionMs: Long)
