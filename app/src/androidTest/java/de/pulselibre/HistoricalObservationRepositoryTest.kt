@@ -54,6 +54,12 @@ class HistoricalObservationRepositoryTest {
             }
 
             val repository = HistoricalObservationRepository(context)
+            assertEquals(3L, repository.count(HistoricalObservationCountQuery(
+                startInclusive = start,
+                endExclusive = end,
+                metric = "heart_rate",
+                deviceId = "repository-test-device"
+            )))
             val first = repository.read(HistoricalObservationQuery(
                 startInclusive = start,
                 endExclusive = end,
@@ -79,6 +85,10 @@ class HistoricalObservationRepositoryTest {
             assertEquals(listOf("hr-c"), second.observations.map { it.sampleId })
             assertNull(second.next)
             assertEquals(Instant.ofEpochMilli(2_000), second.observations.single().measuredAt)
+            assertEquals(
+                first.observations.size.toLong() + second.observations.size.toLong(),
+                repository.count(HistoricalObservationCountQuery(start, end, "heart_rate", "repository-test-device"))
+            )
 
             val latest = repository.latest(LatestHistoricalObservationQuery(
                 metric = "heart_rate",
@@ -122,6 +132,11 @@ class HistoricalObservationRepositoryTest {
             assertEquals("legacy-sample", page.observations.single().sampleId)
             assertNull(page.observations.single().provenance)
             assertTrue(page.next == null)
+            assertEquals(1L, HistoricalObservationRepository(context).count(HistoricalObservationCountQuery(
+                startInclusive = Instant.ofEpochMilli(2_000),
+                endExclusive = Instant.ofEpochMilli(3_000),
+                deviceId = "legacy-device"
+            )))
         } finally {
             root.deleteRecursively()
         }

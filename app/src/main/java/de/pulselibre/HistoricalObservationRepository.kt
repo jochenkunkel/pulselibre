@@ -98,6 +98,31 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             HistoricalObservationPage(page, next)
         }
 
+    override fun count(query: HistoricalObservationCountQuery): Long =
+        CirqaDatabase(context).use { database ->
+            database.ensureHistoricalStoreCopied()
+            val where = StringBuilder("o.measured_at_ms >= ? AND o.measured_at_ms < ?")
+            val args = mutableListOf(
+                query.startInclusive.toEpochMilli().toString(),
+                query.endExclusive.toEpochMilli().toString()
+            )
+            query.metric?.let {
+                where.append(" AND o.metric = ?")
+                args += it
+            }
+            query.deviceId?.let {
+                where.append(" AND o.device_id = ?")
+                args += it
+            }
+            database.readableDatabase.rawQuery(
+                "SELECT COUNT(*) FROM ($OBSERVATION_SOURCE) AS o WHERE $where",
+                args.toTypedArray()
+            ).use { cursor ->
+                check(cursor.moveToFirst()) { "observation count query returned no result" }
+                cursor.getLong(0)
+            }
+        }
+
     private fun Cursor.toObservation(): HistoricalObservation {
         val provenance = if (isNull(7)) null else HistoricalObservation.Provenance(
             sourceFileSha256 = getString(7),
