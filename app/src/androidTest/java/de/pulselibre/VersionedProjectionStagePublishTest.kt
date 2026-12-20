@@ -1,8 +1,10 @@
 package de.pulselibre
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.os.Debug
 import android.database.sqlite.SQLiteDatabase
+import android.database.DatabaseErrorHandler
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,6 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -398,6 +401,107 @@ class VersionedProjectionStagePublishTest {
         assertTrue(target.single { it.source == "b" }.duplicate)
     }
 
+    @Test fun syntheticFitDecoderGenerationReplacementMatchesFreshCanonicalProjection() {
+        val canonicalRoot = Files.createTempDirectory(testRoot.toPath(), "canonical-fit-").toFile()
+        val isolatedContext = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir(): File = canonicalRoot
+            override fun getDatabasePath(name: String): File = File(canonicalRoot, name)
+            override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
+                SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, null)
+            override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?,
+                                              errorHandler: DatabaseErrorHandler?): SQLiteDatabase =
+                SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+        }
+        val fixture = SyntheticFitFixtures.heartRatePlaceholder
+        val source = fixture.expectedSha256
+        val original = File(canonicalRoot, "verified_fit/$source.fit").apply {
+            parentFile?.mkdirs()
+            writeBytes(fixture.bytes)
+        }
+        val initialDecode = requireNotNull(FitHistoricalObservations.decode(fixture.bytes))
+        val initialCpu = android.os.Process.getElapsedCpuTime()
+        val pssBeforeKb = Debug.getPss()
+        var oldRows = emptyList<Row>()
+        var targetRows = emptyList<Row>()
+        var stageMetrics = StageMetrics(0, 0, 0)
+        var publishMetrics = PublishMetrics(false, 0, 0, 0, 0)
+        var liveWriterWaitUs = -1L
+        var stagedRowCount = 0L
+        var canonicalBeforeBytes = 0L
+        var canonicalAfterBytes = 0L
+        CirqaDatabase(isolatedContext).use { canonical ->
+            canonical.ensureHistoricalStoreCopied()
+            canonical.commitFitFile(
+                sourceSha256 = source,
+                fileBytes = fixture.bytes.size.toLong(),
+                relativePath = "verified_fit/$source.fit",
+                validatedAtEpochMillis = 1_790_000_000_000L,
+                decoderVersion = "synthetic-stage-decoder-v1",
+                profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                observations = initialDecode.observations,
+                deviceMetadata = initialDecode.deviceMetadata,
+                unmappedFields = emptyList(),
+                deviceKey = "synthetic-fit-fixture",
+                reviewCandidates = initialDecode.reviewCandidates,
+                decodedFields = initialDecode.decodedFields
+            )
+            val canonicalFile = File(canonicalRoot, "cirqa_measurements.db")
+            val full = UnifiedMeasurements(canonical.writableDatabase)
+            full.ensureSchema()
+            full.refresh()
+            oldRows = activeRowsFromCanonical(canonical.writableDatabase)
+            canonicalBeforeBytes = canonicalFile.length() + File(canonicalFile.path + "-wal").length()
+            assertEquals("verified synthetic FIT fixture decodes to one active row", 1, oldRows.size)
+            assertEquals(SyntheticFitFixtures.PLACEHOLDER_HEART_RATE_BPM, oldRows.single().value)
+            store.installBase(oldRows)
+
+            // Model a decoder generation replacement over the same immutable original. The
+            // changed value is an isolated synthetic decoder output, never a device observation.
+            val replacementObservations = initialDecode.observations.map { it.copy(value = 43.0) }
+            canonical.commitFitFile(
+                sourceSha256 = source,
+                fileBytes = fixture.bytes.size.toLong(),
+                relativePath = "verified_fit/$source.fit",
+                validatedAtEpochMillis = 1_790_000_000_001L,
+                decoderVersion = "synthetic-stage-decoder-v2",
+                profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                observations = replacementObservations,
+                deviceMetadata = initialDecode.deviceMetadata,
+                unmappedFields = emptyList(),
+                deviceKey = "synthetic-fit-fixture",
+                reviewCandidates = initialDecode.reviewCandidates,
+                decodedFields = initialDecode.decodedFields
+            )
+            full.refresh()
+            canonicalAfterBytes = canonicalFile.length() + File(canonicalFile.path + "-wal").length()
+            targetRows = activeRowsFromCanonical(canonical.writableDatabase)
+            assertEquals("replacement activates one canonical row", 1, targetRows.size)
+            assertEquals(43, targetRows.single().value)
+            assertEquals(oldRows.single().source, targetRows.single().source)
+            assertEquals(oldRows.single().sample, targetRows.single().sample)
+
+            val affectedSegment = targetRows.single().segment
+            val replacement = targetRows.filter { it.segment == affectedSegment }
+            val job = store.begin(Target(2, 0, 0), mapOf(affectedSegment to replacement))
+            var liveWaitNs = 0L
+            stageMetrics = store.stage(job, affectedSegment, replacement, batchSize = 1) {
+                if (it == 1) liveWaitNs = measureNanoTime { store.addLive("live-during-fit-replacement", 88) }
+            }
+            liveWriterWaitUs = nanosToMicros(liveWaitNs)
+            assertEquals("prepared replacement remains hidden", oldRows, store.read().filter { it.source != "live" })
+            assertTrue("live row committed between bounded stage transactions", store.read().any { it.sample == "live-during-fit-replacement" })
+            publishMetrics = store.publish(job)
+            assertTrue(publishMetrics.published)
+            stagedRowCount = store.rowsStaged(job)
+            assertEquals("staged replacement equals a fresh full canonical projection", targetRows, store.read().filter { it.source != "live" })
+            assertTrue("verified original remains byte-identical after replacement", original.isFile &&
+                original.readBytes().contentEquals(fixture.bytes) && SyntheticFitFixtures.sha256(original.readBytes()) == source)
+        }
+        val stageBytes = file.length() + File(file.path + "-wal").length()
+        Log.i("ProjectionStagePublish", "fixture=verified-synthetic-fit-generation-replacement original_bytes=${fixture.bytes.size} canonical_old_rows=${oldRows.size} canonical_replacement_rows=${targetRows.size} stage_rows=$stagedRowCount stage_txns=${stageMetrics.transactions} max_stage_txn_us=${stageMetrics.maxTransactionMicros} live_writer_wait_us=$liveWriterWaitUs final_publish_us=${publishMetrics.finalCommitMicros} pss_before_kb=$pssBeforeKb pss_after_kb=${Debug.getPss()} canonical_db_plus_wal_before_bytes=$canonicalBeforeBytes canonical_db_plus_wal_after_bytes=$canonicalAfterBytes stage_db_plus_wal_bytes=$stageBytes cpu_total_ms=${android.os.Process.getElapsedCpuTime() - initialCpu} equality_to_full_reference=true original_preserved=true")
+    }
+
     @Test fun crashDuringStageResumesIdempotentlyAndCrashAfterPublishKeepsPublishedVersion() {
         val old = reference(listOf(Row(1, "a", "old", 60, false)))
         val target = reference(listOf(Row(1, "a", "old", 60, false), Row(1, "b", "new", 61, false)))
@@ -749,6 +853,15 @@ class VersionedProjectionStagePublishTest {
            WHERE u.origin='band' ORDER BY u.measured_at_ms,p.source_sha256,u.sample_id""", null
     ).use { cursor -> buildList {
         while (cursor.moveToNext()) add(Row(((cursor.getLong(0) / 86_400_000L) + 1).toInt(), cursor.getString(1), cursor.getString(2), cursor.getInt(3), cursor.getInt(4) != 0))
+    } }
+
+    private fun activeRowsFromCanonical(database: SQLiteDatabase): List<Row> = database.rawQuery(
+        """SELECT u.measured_at_ms,p.source_sha256,u.sample_id,CAST(u.value AS INTEGER),u.display_duplicate
+           FROM unified_measurements u JOIN fit_observation_provenance p ON p.sample_id=u.sample_id
+           WHERE u.origin='band' ORDER BY u.measured_at_ms,p.source_sha256,u.sample_id""", null
+    ).use { cursor -> buildList {
+        while (cursor.moveToNext()) add(Row(((cursor.getLong(0) / 86_400_000L) + 1).toInt(),
+            cursor.getString(1), cursor.getString(2), cursor.getInt(3), cursor.getInt(4) != 0))
     } }
 
     private class SimulatedCrash : RuntimeException()
