@@ -413,13 +413,14 @@ class VersionedProjectionStagePublishTest {
                                               errorHandler: DatabaseErrorHandler?): SQLiteDatabase =
                 SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
         }
-        val fixture = SyntheticFitFixtures.heartRatePlaceholder
-        val source = fixture.expectedSha256
+        val fixture = syntheticHeartRateFixture()
+        val source = sha256(fixture)
+        assertEquals("Android instrumentation fixture matches the pinned JVM fixture", EXPECTED_SYNTHETIC_FIT_SHA256, source)
         val original = File(canonicalRoot, "verified_fit/$source.fit").apply {
             parentFile?.mkdirs()
-            writeBytes(fixture.bytes)
+            writeBytes(fixture)
         }
-        val initialDecode = requireNotNull(FitHistoricalObservations.decode(fixture.bytes))
+        val initialDecode = requireNotNull(FitHistoricalObservations.decode(fixture))
         val initialCpu = android.os.Process.getElapsedCpuTime()
         val pssBeforeKb = Debug.getPss()
         var oldRows = emptyList<Row>()
@@ -434,7 +435,7 @@ class VersionedProjectionStagePublishTest {
             canonical.ensureHistoricalStoreCopied()
             canonical.commitFitFile(
                 sourceSha256 = source,
-                fileBytes = fixture.bytes.size.toLong(),
+                fileBytes = fixture.size.toLong(),
                 relativePath = "verified_fit/$source.fit",
                 validatedAtEpochMillis = 1_790_000_000_000L,
                 decoderVersion = "synthetic-stage-decoder-v1",
@@ -453,7 +454,7 @@ class VersionedProjectionStagePublishTest {
             oldRows = activeRowsFromCanonical(canonical.writableDatabase)
             canonicalBeforeBytes = canonicalFile.length() + File(canonicalFile.path + "-wal").length()
             assertEquals("verified synthetic FIT fixture decodes to one active row", 1, oldRows.size)
-            assertEquals(SyntheticFitFixtures.PLACEHOLDER_HEART_RATE_BPM, oldRows.single().value)
+            assertEquals(SYNTHETIC_FIT_PLACEHOLDER_HEART_RATE_BPM, oldRows.single().value)
             store.installBase(oldRows)
 
             // Model a decoder generation replacement over the same immutable original. The
@@ -461,7 +462,7 @@ class VersionedProjectionStagePublishTest {
             val replacementObservations = initialDecode.observations.map { it.copy(value = 43.0) }
             canonical.commitFitFile(
                 sourceSha256 = source,
-                fileBytes = fixture.bytes.size.toLong(),
+                fileBytes = fixture.size.toLong(),
                 relativePath = "verified_fit/$source.fit",
                 validatedAtEpochMillis = 1_790_000_000_001L,
                 decoderVersion = "synthetic-stage-decoder-v2",
@@ -496,10 +497,10 @@ class VersionedProjectionStagePublishTest {
             stagedRowCount = store.rowsStaged(job)
             assertEquals("staged replacement equals a fresh full canonical projection", targetRows, store.read().filter { it.source != "live" })
             assertTrue("verified original remains byte-identical after replacement", original.isFile &&
-                original.readBytes().contentEquals(fixture.bytes) && SyntheticFitFixtures.sha256(original.readBytes()) == source)
+                original.readBytes().contentEquals(fixture) && sha256(original.readBytes()) == source)
         }
         val stageBytes = file.length() + File(file.path + "-wal").length()
-        Log.i("ProjectionStagePublish", "fixture=verified-synthetic-fit-generation-replacement original_bytes=${fixture.bytes.size} canonical_old_rows=${oldRows.size} canonical_replacement_rows=${targetRows.size} stage_rows=$stagedRowCount stage_txns=${stageMetrics.transactions} max_stage_txn_us=${stageMetrics.maxTransactionMicros} live_writer_wait_us=$liveWriterWaitUs final_publish_us=${publishMetrics.finalCommitMicros} pss_before_kb=$pssBeforeKb pss_after_kb=${Debug.getPss()} canonical_db_plus_wal_before_bytes=$canonicalBeforeBytes canonical_db_plus_wal_after_bytes=$canonicalAfterBytes stage_db_plus_wal_bytes=$stageBytes cpu_total_ms=${android.os.Process.getElapsedCpuTime() - initialCpu} equality_to_full_reference=true original_preserved=true")
+        Log.i("ProjectionStagePublish", "fixture=verified-synthetic-fit-generation-replacement original_bytes=${fixture.size} canonical_old_rows=${oldRows.size} canonical_replacement_rows=${targetRows.size} stage_rows=$stagedRowCount stage_txns=${stageMetrics.transactions} max_stage_txn_us=${stageMetrics.maxTransactionMicros} live_writer_wait_us=$liveWriterWaitUs final_publish_us=${publishMetrics.finalCommitMicros} pss_before_kb=$pssBeforeKb pss_after_kb=${Debug.getPss()} canonical_db_plus_wal_before_bytes=$canonicalBeforeBytes canonical_db_plus_wal_after_bytes=$canonicalAfterBytes stage_db_plus_wal_bytes=$stageBytes cpu_total_ms=${android.os.Process.getElapsedCpuTime() - initialCpu} equality_to_full_reference=true original_preserved=true")
     }
 
     @Test fun crashDuringStageResumesIdempotentlyAndCrashAfterPublishKeepsPublishedVersion() {
@@ -863,6 +864,41 @@ class VersionedProjectionStagePublishTest {
         while (cursor.moveToNext()) add(Row(((cursor.getLong(0) / 86_400_000L) + 1).toInt(),
             cursor.getString(1), cursor.getString(2), cursor.getInt(3), cursor.getInt(4) != 0))
     } }
+
+    /** Same fully synthetic byte sequence as SyntheticFitFixtures.heartRatePlaceholder in the JVM source set. */
+    private fun syntheticHeartRateFixture(): ByteArray {
+        val payload = byteArrayOf(
+            0x40, 0x00, 0x00, 20, 0x00, 0x02,
+            0xfd.toByte(), 0x04, 0x86.toByte(), 0x03, 0x01, 0x02, 0x00,
+            0x10, 0x27, 0x00, 0x10, SYNTHETIC_FIT_PLACEHOLDER_HEART_RATE_BPM.toByte()
+        )
+        val file = ByteArray(14 + payload.size + 2)
+        file[0] = 14
+        file[1] = 0x20
+        file[2] = 100
+        file[3] = 0
+        file[4] = payload.size.toByte()
+        file[5] = (payload.size ushr 8).toByte()
+        file[6] = 0
+        file[7] = 0
+        ".FIT".toByteArray(Charsets.US_ASCII).copyInto(file, 8)
+        val headerCrc = FitFileHeader.crc16(file, 0, 12)
+        file[12] = headerCrc.toByte()
+        file[13] = (headerCrc ushr 8).toByte()
+        payload.copyInto(file, 14)
+        val fileCrc = FitFileHeader.crc16(file, 0, file.size - 2)
+        file[file.lastIndex - 1] = fileCrc.toByte()
+        file[file.lastIndex] = (fileCrc ushr 8).toByte()
+        return file
+    }
+
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        const val SYNTHETIC_FIT_PLACEHOLDER_HEART_RATE_BPM = 42
+        const val EXPECTED_SYNTHETIC_FIT_SHA256 = "9c6f9a7c2ecfa337cf99faf224df82c117300d06ece28f79af0cc63c1c813c8e"
+    }
 
     private class SimulatedCrash : RuntimeException()
     private data class StageMetrics(val transactions: Int, val maxRowsPerTransaction: Int, val maxTransactionMicros: Long)
