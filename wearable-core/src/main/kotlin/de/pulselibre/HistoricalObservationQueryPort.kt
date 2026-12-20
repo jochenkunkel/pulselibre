@@ -1,5 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.datenaggregation.AggregationMetricPolicy
+import de.pulselibre.datenaggregation.MetricKind
 import java.time.Instant
 
 enum class HistoricalObservationSource { FIT, UNATTRIBUTED }
@@ -18,6 +20,7 @@ enum class HistoricalObservationUnitKind {
     DEVICE_SCALE,
     UNKNOWN
 }
+enum class HistoricalObservationValueKind { GAUGE, COUNTER, UNKNOWN }
 
 /** Stable, schema-independent observation returned to dashboard and analysis consumers. */
 data class HistoricalObservation(
@@ -33,6 +36,16 @@ data class HistoricalObservation(
     val source: HistoricalObservationSource
         get() = if (provenance == null) HistoricalObservationSource.UNATTRIBUTED else HistoricalObservationSource.FIT
     val sourceId: String? get() = provenance?.sourceFileSha256
+    /** FIT-only semantics come from the shared aggregation policy; unattributed rows remain unknown. */
+    val valueKind: HistoricalObservationValueKind
+        get() {
+            if (source != HistoricalObservationSource.FIT) return HistoricalObservationValueKind.UNKNOWN
+            return when (AggregationMetricPolicy.fitKind(metric)) {
+                MetricKind.GAUGE -> HistoricalObservationValueKind.GAUGE
+                MetricKind.COUNTER -> HistoricalObservationValueKind.COUNTER
+                null -> HistoricalObservationValueKind.UNKNOWN
+            }
+        }
     /** Typed classification while retaining the original unit string for unknown/future units. */
     val unitKind: HistoricalObservationUnitKind
         get() = when (unit) {
