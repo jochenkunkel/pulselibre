@@ -144,12 +144,17 @@ class UnifiedMeasurementsTest {
         band("end", 90.0, t0 + day, message = 55)
         val unified = UnifiedMeasurements(db)
         unified.refresh()
+        db.execSQL(
+            """INSERT INTO unified_measurements(origin, device_id, metric, measured_at_ms, value, unit, sample_id, fit_message)
+               VALUES('band', 'legacy', 'heart_rate', ?, 75.0, 'bpm', 'legacy-null-message', NULL)""",
+            arrayOf(t0 + 2_500)
+        )
         db.execSQL("UPDATE unified_measurements SET display_duplicate = 1 WHERE sample_id = 'duplicate'")
 
         val separate = unified.bandKindCounts("heart_rate", t0, t0 + day) to
             unified.bandDuplicateCount("heart_rate", t0, t0 + day)
         val combined = unified.bandSummaryCounts("heart_rate", t0, t0 + day)
-        assertEquals(mapOf(BandRecordKind.MONITORING to 1, BandRecordKind.OTHER to 1) to 1, combined)
+        assertEquals(mapOf(BandRecordKind.MONITORING to 1, BandRecordKind.OTHER to 2) to 1, combined)
         assertEquals(separate, combined)
     }
 
