@@ -251,7 +251,7 @@ jobs:
             -gpu swiftshader_indirect -camera-back none -camera-front none
           script: |
             bash tools/ci/run-ci.sh emulator --scope "$CI_SCOPE"
-            if [ "$RUN_HISTORY_COUNTS_BENCHMARK" = "true" ]; then ./gradlew :app:connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=de.pulselibre.HistoryReadBenchmarkTest -Pandroid.testInstrumentationRunnerArguments.perfBenchmark=true -Pandroid.testInstrumentationRunnerArguments.perfHistoryDays=365 -Pandroid.testInstrumentationRunnerArguments.perfRepetitions=5 -Pandroid.testInstrumentationRunnerArguments.perfCommit="$GITHUB_SHA" -Pandroid.testInstrumentationRunnerArguments.perfDeviceAlias=api35-cloud; fi
+            if [ "$RUN_HISTORY_COUNTS_BENCHMARK" = "true" ]; then gradle :app:connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=de.pulselibre.HistoryReadBenchmarkTest -Pandroid.testInstrumentationRunnerArguments.perfBenchmark=true -Pandroid.testInstrumentationRunnerArguments.perfHistoryDays=365 -Pandroid.testInstrumentationRunnerArguments.perfRepetitions=5 -Pandroid.testInstrumentationRunnerArguments.perfCommit="$GITHUB_SHA" -Pandroid.testInstrumentationRunnerArguments.perfDeviceAlias=api35-cloud; fi
       - name: Upload instrumentation coverage and reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
