@@ -253,7 +253,12 @@ class FitImportProcessCrashMatrixTest {
     }
 
     private fun ProcessHandleIsAlive(pid: Int): Boolean =
-        File("/proc/$pid/stat").let { it.exists() && it.readText().split(' ').getOrNull(2) != "Z" }
+        try {
+            File("/proc/$pid/stat").let { it.exists() && it.readText().split(' ').getOrNull(2) != "Z" }
+        } catch (_: java.io.IOException) {
+            // /proc can disappear between exists() and readText() immediately after SIGKILL.
+            false
+        }
 
     private fun awaitSignal(signal: File, failure: File, timeoutSeconds: Long) {
         val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds)

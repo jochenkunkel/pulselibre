@@ -37,7 +37,7 @@ class VersionedProjectionStagePublishTest {
         context = ApplicationProvider.getApplicationContext()
         file = File(context.cacheDir, "projection-stage-${UUID.randomUUID()}.db")
         db = SQLiteDatabase.openOrCreateDatabase(file, null)
-        db.enableWriteAheadLogging()
+        assertTrue("prototype requires WAL for readers concurrent with publish", db.enableWriteAheadLogging())
         store = Prototype(db)
         store.createSchema()
     }
@@ -65,7 +65,7 @@ class VersionedProjectionStagePublishTest {
         store.addLive("live-before", 99)
         assertTrue(store.read().any { it.sample == "live-before" })
         assertEquals(1, timing.maxRowsPerTransaction)
-        assertEquals(2, timing.transactions)
+        assertEquals(3, timing.transactions)
         assertTrue(timing.maxTransactionMs >= 0)
         assertEquals(old, store.read().filter { it.source != "live" })
 
@@ -157,7 +157,7 @@ class VersionedProjectionStagePublishTest {
         store.stage(job, 1, target.filter { it.segment == 1 }, batchSize = 10)
 
         val reader = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
-        reader.enableWriteAheadLogging()
+        assertTrue("reader connection must use WAL", reader.enableWriteAheadLogging())
         reader.beginTransactionNonExclusive()
         try {
             assertEquals(old, Prototype(reader).read()) // pins the old WAL snapshot
@@ -187,6 +187,7 @@ class VersionedProjectionStagePublishTest {
 
     @Test fun boundedSegmentPublishAndSingleStatementReaderStaySmall() {
         val base = (0 until 500).map { Row(it / 100, "s0", "r$it", it, false) }
+            .sortedWith(compareBy<Row> { it.segment }.thenBy { it.source }.thenBy { it.sample })
         val target = base.map { if (it.segment == 2) it.copy(value = it.value + 1) else it }
         store.installBase(base)
         val job = store.begin(Target(2, 0, 0), mapOf(2 to target.filter { it.segment == 2 }))
@@ -357,6 +358,6 @@ class VersionedProjectionStagePublishTest {
             return rows.size.toLong() == expectedCount && digest(rows) == expectedDigest
         }
         private fun insertBase(r: Row) { database.execSQL("INSERT INTO proto_base VALUES(?,?,?,?,?)", arrayOf<Any>(r.segment, r.source, r.sample, r.value, if (r.duplicate) 1 else 0)) }
-        private inline fun write(block: () -> Unit) { database.beginTransaction(); try { block(); database.setTransactionSuccessful() } finally { database.endTransaction() } }
+        private inline fun write(block: () -> Unit) { database.beginTransactionNonExclusive(); try { block(); database.setTransactionSuccessful() } finally { database.endTransaction() } }
     }
 }

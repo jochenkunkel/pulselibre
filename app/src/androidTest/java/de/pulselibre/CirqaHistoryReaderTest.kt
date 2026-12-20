@@ -24,7 +24,8 @@ class CirqaHistoryReaderTest {
         try {
             CirqaDatabase(context).use { db ->
                 listOf(
-                    row(now, 6, "bpm", 71),
+                    // The reader window is [start, end); keep the newest sample just inside end.
+                    row(now.minusMillis(1), 6, "bpm", 71),
                     row(now.minusSeconds(60), 19, "spo2_percent", 97),
                     row(now.minusSeconds(3600), 6, "bpm", 0),
                     row(now.minusSeconds(3600), 6, "bpm", 75),
@@ -142,7 +143,8 @@ class CirqaHistoryReaderTest {
             val reader = CirqaHistoryReader(context)
             fun measure(name: String, range: HistoryRange, offset: Int = 0): Pair<HistorySnapshot, Long> {
                 val started = android.os.SystemClock.elapsedRealtime()
-                val snapshot = reader.read(range, now, offset)
+                // Include the synthetic sample at `now` without changing the product's half-open range contract.
+                val snapshot = reader.read(range, now.plusMillis(1), offset)
                 val elapsedMs = android.os.SystemClock.elapsedRealtime() - started
                 assertNotNull("$name chart result", snapshot.chartSeries)
                 assertTrue("$name should finish under one minute with 100,000 synthetic readings; elapsed=${elapsedMs}ms", elapsedMs < 60_000)
