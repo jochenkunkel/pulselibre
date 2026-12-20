@@ -218,6 +218,31 @@ class VersionedProjectionStagePublishTest {
         assertEquals(currentRows, store.read())
     }
 
+    @Test fun preparedHeadsFromBeforeRestoreStayInvisibleAfterRestartAndVersionIdsRemainMonotonic() {
+        val original = listOf(Row(1, "base", "one", 1, false), Row(2, "base", "two", 2, false))
+        store.installBase(original)
+        val staleRows = listOf(Row(1, "stale", "one", 3, false), Row(2, "stale", "two", 4, false))
+        val stale = store.begin(Target(2, 0, 0), staleRows.groupBy { it.segment })
+        staleRows.groupBy { it.segment }.forEach { (segment, rows) -> store.stage(stale, segment, rows, batchSize = 1) }
+        assertTrue(store.preparePublish(stale, headBatchSize = 1).complete)
+        assertEquals(1L, store.jobVersion(stale))
+
+        val restored = listOf(Row(1, "restored", "one-restored", 8, false), Row(2, "base", "two", 2, false))
+        store.restore(restored)
+        db.close()
+        db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        store = Prototype(db)
+        assertEquals(restored, store.read())
+
+        val replacementRows = listOf(Row(2, "current", "two-current", 9, false))
+        val current = store.begin(Target(1, store.restoreRevision(), store.retentionRevision()), mapOf(2 to replacementRows))
+        store.stage(current, 2, replacementRows, batchSize = 1)
+        assertTrue("post-restore publication must ignore old-restore heads", store.publish(current).published)
+        assertEquals(2L, store.jobVersion(current))
+        assertEquals(listOf(restored.single { it.segment == 1 }, replacementRows.single()), store.read())
+        assertFalse(store.read().any { it.source == "stale" })
+    }
+
     @Test fun invalidationBetweenHeadBatchesStopsPreparationAndLeavesNoVisiblePartialVersion() {
         val old = listOf(Row(1, "base", "one", 1, false), Row(2, "base", "two", 2, false))
         store.installBase(old)
