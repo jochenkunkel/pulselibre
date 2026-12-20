@@ -2,6 +2,11 @@ package de.pulselibre
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.database.sqlite.SQLiteFullException
+import android.os.Build
+import android.os.Bundle
+import android.os.Debug
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.core.app.ApplicationProvider
@@ -9,137 +14,378 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
+import kotlin.math.ceil
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Reproducible timing of the History read path ([CirqaHistoryReader.read]) on a large SYNTHETIC database
- * (1 year of 1-minute band data in 365 FIT sources, ~1 M values per table, plus 7 days of 1-minute live readings).
- * No real health data is used. Opt-in only, because it takes minutes:
+ * Opt-in, reproducible timing of the synthetic SQLite history read path. The default fixture is about one million
+ * historical observations (365 days); `perfHistoryDays` also accepts 37, 730, 1825, or 3650 days. Larger fixtures require
+ * an explicit `perfMaxDatabaseBytes` budget. Results contain aggregate timings and resource sizes, never sample data.
  *
- *   adb -s <emulator> shell am instrument -w -e class de.pulselibre.HistoryReadBenchmarkTest -e perfBenchmark true \
- *       de.pulselibre.test/de.pulselibre.GermanTestRunner
- *
- * Results are printed to logcat (tag `PulseLibreBench`) and to the instrumentation status output.
+ * Example on an explicitly selected API-35 emulator after installing the app and test APKs:
+ * `adb -s "$ANDROID_SERIAL" shell am instrument -w -e class de.pulselibre.HistoryReadBenchmarkTest -e perfBenchmark true -e perfHistoryDays 365 -e perfRepetitions 5 -e perfCommit <sha> -e perfDeviceAlias api35-emulator de.pulselibre.test/de.pulselibre.GermanTestRunner`
  */
 @RunWith(AndroidJUnit4::class)
 class HistoryReadBenchmarkTest {
     private val now = Instant.parse("2026-12-01T12:00:00Z")
-    private val days = 365
-    private val liveDays = 7
+    private val args get() = InstrumentationRegistry.getArguments()
 
-    @Test fun historyReadTimings() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("perfBenchmark") == "true")
+    @Test
+    fun historyReadTimings() {
+        assumeTrue(args.getString("perfBenchmark") == "true")
+        val config = BenchmarkConfig.from(args)
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "history-bench-").toFile()
-        val context = isolated(base, root)
         try {
-            val populateMs = measure { populate(context) }
-            report("populate synthetic db: ${populateMs} ms")
-            // First read builds the derived unified table once; not part of a range switch.
-            report("first read (builds derived table): ${measure { CirqaHistoryReader(context).read(HistoryRange.DAY, now) }} ms")
-            report("second read (warm): ${measure { CirqaHistoryReader(context).read(HistoryRange.DAY, now) }} ms")
-            val switches = listOf(HistoryRange.DAY to 0, HistoryRange.WEEK to 0, HistoryRange.DAY to 0,
-                HistoryRange.DAY to 1, HistoryRange.DAY to 2, HistoryRange.DAY to 3, HistoryRange.WEEK to 1,
-                HistoryRange.MONTH to 0)
-            val totals = ArrayList<Long>()
-            for ((range, offset) in switches) {
-                val ms = measure { CirqaHistoryReader(context).read(range, now, offset) }
-                totals += ms
-                report("switch read $range offset=$offset: $ms ms")
+            if (root.usableSpace < config.maxDatabaseBytes + MIN_FREE_RESERVE_BYTES) {
+                blockForResources("insufficient_initial_space", root.usableSpace,
+                    config.maxDatabaseBytes + MIN_FREE_RESERVE_BYTES)
             }
-            report("switch read median: ${totals.sorted()[totals.size / 2]} ms, sum: ${totals.sum()} ms")
+            val context = isolated(base, root)
+            reportRunMetadata(config, root)
+            val populateNanos = measureNanos { populate(context, root, config) }
+            report("fixture_build wall_ms=${ms(populateNanos)} footprint=${footprint(context)}")
+            if (root.usableSpace < MIN_READ_RESERVE_BYTES) {
+                blockForResources("insufficient_read_reserve", root.usableSpace, MIN_READ_RESERVE_BYTES)
+            }
+
+            val counts = rowCounts(context)
+            val expectedRows = observationCount(config.historyDays)
+            assertEquals("synthetic observation count", expectedRows, counts.observations)
+            assertEquals("generation observation count", expectedRows, counts.generationObservations)
+            assertEquals("FIT source count", config.historyDays.toLong(), counts.fitSources)
+            assertEquals("active generation count", config.historyDays.toLong(), counts.activeGenerations)
+            assertEquals("synthetic live event count", (LIVE_DAYS * MINUTES_PER_DAY).toLong(), counts.events)
+            report("fixture_rows logical_observations=${counts.observations} " +
+                "generation_observations=${counts.generationObservations} events=${counts.events} " +
+                "fit_sources=${counts.fitSources} active_generations=${counts.activeGenerations}")
+
+            val reader = CirqaHistoryReader(context)
+            val first = timedRead("first_read_projection_cold", 0) { reader.read(HistoryRange.DAY, now) }
+            reportSample(first)
+            val expectedResults = HashMap<String, String>()
+            val scenarios = scenarios()
+            scenarios.forEach { scenario ->
+                var resultDigest: String? = null
+                repeat(config.repetitions) { index ->
+                    val sample = timedRead(scenario.name, index + 1) {
+                        reader.read(scenario.range, now, scenario.offset, scenario.sections)
+                    }
+                    reportSample(sample)
+                    if (resultDigest == null) resultDigest = sample.resultDigest
+                    else assertEquals("${scenario.name} produced a different result", resultDigest, sample.resultDigest)
+                }
+                expectedResults[scenario.name] = checkNotNull(resultDigest)
+            }
+            assertEquals("first projection build and warm DAY read differed",
+                first.resultDigest, expectedResults.getValue("day"))
+
+            // Repeat the specific 30-day -> 24-hour transition as an ordered pair, rather than infer it from isolated reads.
+            val switchSamples = ArrayList<Sample>()
+            repeat(config.repetitions) { index ->
+                reader.read(HistoryRange.MONTH, now)
+                val sample = timedRead("switch_month_to_day", index + 1) { reader.read(HistoryRange.DAY, now) }
+                switchSamples += sample
+                reportSample(sample)
+                assertEquals("range switch changed DAY result", expectedResults.getValue("day"), sample.resultDigest)
+            }
+            summarize("switch_month_to_day", switchSamples)
+            scenarios.forEach { scenario -> summarize(scenario.name, samplesFor(scenario.name)) }
+            report("fixture_after_reads footprint=${footprint(context)}")
             phases(context)
+        } catch (_: SQLiteFullException) {
+            report("status=BLOCKED reason=sqlite_full fixture_cleanup=scheduled")
+            assumeTrue("Synthetic benchmark reached emulator SQLite/storage capacity", false)
         } finally {
             root.deleteRecursively()
         }
     }
 
-    /** Times every phase of one DAY read separately, using the same calls as [CirqaHistoryReader]. */
+    private fun reportRunMetadata(config: BenchmarkConfig, root: File) {
+        val packageInfo = ApplicationProvider.getApplicationContext<Context>().packageManager
+            .getPackageInfo(ApplicationProvider.getApplicationContext<Context>().packageName, 0)
+        val descriptor = "history-fixture-v2|days=${config.historyDays}|liveDays=$LIVE_DAYS|seed=$FIXTURE_SEED|now=$now"
+        val descriptorHash = MessageDigest.getInstance("SHA-256").digest(descriptor.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        report("run commit=${config.commit} alias=${config.deviceAlias} api=${Build.VERSION.SDK_INT} " +
+            "abi=${Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"} versionCode=${packageInfo.longVersionCode} " +
+            "runStartedUtc=${Instant.now()} historyDays=${config.historyDays} repetitions=${config.repetitions} " +
+            "fixtureDescriptorSha256=$descriptorHash maxDatabaseBytes=${config.maxDatabaseBytes} " +
+            "usableBytes=${root.usableSpace} zone=${ZoneId.systemDefault().id} " +
+            "projectionCold=true osPageCache=uncontrolled")
+    }
+
+    private fun scenarios(): List<ReadScenario> = listOf(
+        ReadScenario("day", HistoryRange.DAY),
+        ReadScenario("day_offset_1", HistoryRange.DAY, offset = 1),
+        ReadScenario("week", HistoryRange.WEEK),
+        ReadScenario("month", HistoryRange.MONTH),
+        ReadScenario("all_data", HistoryRange.MONTH, sections = setOf(HistoryMetricCatalog.ALL_DATA_SECTION)),
+        ReadScenario("charts_hidden", HistoryRange.MONTH, sections = emptySet())
+    )
+
+    private fun samplesFor(name: String): List<Sample> = recordedSamples.getValue(name).toList()
+
+    private val recordedSamples = LinkedHashMap<String, MutableList<Sample>>()
+
+    private fun timedRead(name: String, repetition: Int, block: () -> HistorySnapshot): Sample {
+        val pssBefore = currentPssKb()
+        val cpuBeforeMs = Process.getElapsedCpuTime()
+        val startedAtNanos = SystemClock.elapsedRealtimeNanos()
+        val result = block()
+        val elapsedNanos = SystemClock.elapsedRealtimeNanos() - startedAtNanos
+        val cpuMs = Process.getElapsedCpuTime() - cpuBeforeMs
+        val sample = Sample(name, repetition, elapsedNanos, cpuMs, pssBefore, currentPssKb(), snapshotDigest(result))
+        recordedSamples.getOrPut(name) { ArrayList() } += sample
+        return sample
+    }
+
+    private fun reportSample(sample: Sample) {
+        report("sample scenario=${sample.scenario} repetition=${sample.repetition} wall_ms=${ms(sample.wallNanos)} " +
+            "cpu_ms=${sample.cpuMs} pss_before_kb=${sample.pssBeforeKb} pss_after_kb=${sample.pssAfterKb} " +
+            "resultSha256=${sample.resultDigest}")
+    }
+
+    /** A stable content digest, independent of JVM object/hash-map implementation details. */
+    private fun snapshotDigest(snapshot: HistorySnapshot): String {
+        val canonical = buildString {
+            fun atom(value: String?) {
+                if (value == null) append("-1:") else append(value.length).append(':').append(value)
+                append('|')
+            }
+            fun number(value: Long) = atom(value.toString())
+            fun number(value: Int) = atom(value.toString())
+            fun decimal(value: Double) = atom(java.lang.Double.toHexString(value))
+            fun points(label: String, values: List<HistoryPoint>) {
+                atom(label); number(values.size)
+                values.forEach { point -> number(point.receivedAt.toEpochMilli()); number(point.value) }
+            }
+
+            atom(snapshot.range.name); number(snapshot.start.toEpochMilli()); number(snapshot.end.toEpochMilli())
+            points("heartRate", snapshot.heartRate)
+            points("oxygen", snapshot.oxygen)
+            points("fitHeartRate", snapshot.fitHeartRate)
+            atom(snapshot.fitAvailable.toString()); atom(snapshot.fitReadFailed.toString())
+            number(snapshot.fitNewest?.toEpochMilli() ?: -1L)
+            snapshot.fitKinds.entries.sortedBy { it.key.name }.forEach { (kind, count) ->
+                atom(kind.name); number(count)
+            }
+            number(snapshot.fitKinds.size); number(snapshot.fitDuplicates)
+            number(snapshot.allData.size)
+            snapshot.allData.forEach { row ->
+                number(row.dayIndex); atom(row.origin.name); atom(row.metric); atom(row.unit); number(row.count)
+                decimal(row.minimum); decimal(row.mean); decimal(row.maximum); number(row.invalid)
+            }
+            val unified = snapshot.unified
+            atom(if (unified == null) "unified:null" else "unified:present")
+            unified?.toSortedMap()?.forEach { (metric, values) -> points(metric, values) }
+            atom(snapshot.compactedBefore?.toEpochMilli()?.toString())
+            val chartSeries = snapshot.chartSeries
+            atom(if (chartSeries == null) "chartSeries:null" else "chartSeries:present")
+            chartSeries?.toSortedMap()?.forEach { (metric, series) ->
+                atom(metric); number(series.count); number(series.buckets.size)
+                series.buckets.forEach { bucket ->
+                    number(bucket.start.toEpochMilli()); number(bucket.end.toEpochMilli())
+                    number(bucket.minimum); decimal(bucket.median); number(bucket.maximum); number(bucket.count)
+                    decimal(bucket.mean)
+                }
+                number(series.valuesBySlot.size)
+                series.valuesBySlot.forEach { slot ->
+                    number(slot.size)
+                    slot.forEach { value -> number(value.value); number(value.count) }
+                }
+            }
+            number(snapshot.liveHeartRateCount ?: -1); number(snapshot.fitHeartRateCount ?: -1)
+            number(snapshot.restingLiveDays)
+        }
+        return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(Locale.ROOT, it) }
+    }
+
+    private fun summarize(name: String, samples: List<Sample>) {
+        val sorted = samples.map { it.wallNanos }.sorted()
+        check(sorted.isNotEmpty()) { "No timing samples for $name" }
+        val middle = sorted.size / 2
+        val median = if (sorted.size % 2 == 0) (sorted[middle - 1] + sorted[middle]) / 2.0 else sorted[middle].toDouble()
+        val p95 = if (sorted.size >= MIN_P95_SAMPLES) " p95_ms=${ms(sorted[ceil(sorted.size * 0.95).toInt() - 1])} p95Method=nearest_rank" else ""
+        report("summary scenario=$name n=${sorted.size} median_ms=${ms(median)} " +
+            "min_ms=${ms(sorted.first())} max_ms=${ms(sorted.last())}$p95 p95Status=" +
+            if (sorted.size >= MIN_P95_SAMPLES) "reported" else "insufficient_samples")
+    }
+
+    /** Times phase boundaries using the same read components as CirqaHistoryReader, outside production code. */
     private fun phases(context: Context) {
-        val end = now
-        val start = HistoryRange.DAY.startAt(end)
-        val s = start.toEpochMilli(); val e = end.toEpochMilli()
+        val start = HistoryRange.DAY.startAt(now)
+        val startMs = start.toEpochMilli()
+        val endMs = now.toEpochMilli()
         repeat(2) { round ->
             CirqaDatabase(context).use { helper ->
-                report("[$round] phase ensureHistoricalStoreCopied: ${measure { helper.ensureHistoricalStoreCopied() }} ms")
+                report("phase round=$round ensureHistoricalStoreCopied_ms=${ms(measureNanos { helper.ensureHistoricalStoreCopied() })}")
                 val db = helper.writableDatabase
                 val unified = UnifiedMeasurements(db)
-                report("[$round] phase refreshForRead: ${measure { unified.refreshForRead() }} ms")
-                report("[$round] phase fit summary: ${measure { FitHistoryReader(context).summary(unified, start, end) }} ms")
-                report("[$round] phase rollups: ${measure { ObservationRollups.forDisplay(db, s, e); LiveRollups.forDisplay(db, s, e) }} ms")
-                report("[$round] phase resting candidates: ${measure { unified.restingPulseCandidates(s, e, 0) }} ms")
-                report("[$round] phase chart series: ${measure { unified.historyChartSeries(s, e, HistoryResolution.forRange(HistoryRange.DAY)) }} ms")
-                report("[$round] phase dailySummary: ${measure { unified.dailySummary(s, e, 0) }} ms")
-                report("[$round] phase metric counts: ${measure {
-                    unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, s, e)
-                    unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, s, e) }} ms")
+                report("phase round=$round refreshForRead_ms=${ms(measureNanos { unified.refreshForRead() })}")
+                report("phase round=$round fitSummary_ms=${ms(measureNanos { FitHistoryReader(context).summary(unified, start, now) })}")
+                report("phase round=$round rollups_ms=${ms(measureNanos {
+                    ObservationRollups.forDisplay(db, startMs, endMs)
+                    LiveRollups.forDisplay(db, startMs, endMs)
+                })}")
+                report("phase round=$round restingCandidates_ms=${ms(measureNanos { unified.restingPulseCandidates(startMs, endMs, 0) })}")
+                report("phase round=$round chartSeries_ms=${ms(measureNanos {
+                    unified.historyChartSeries(startMs, endMs, HistoryResolution.forRange(HistoryRange.DAY))
+                })}")
+                report("phase round=$round dailySummary_ms=${ms(measureNanos { unified.dailySummary(startMs, endMs, 0) })}")
+                report("phase round=$round metricCounts_ms=${ms(measureNanos {
+                    unified.historyMetricCount("bpm", MeasurementOrigin.LIVE, startMs, endMs)
+                    unified.historyMetricCount("heart_rate", MeasurementOrigin.BAND, startMs, endMs)
+                })}")
                 for ((label, sql) in listOf(
                     "latest" to "SELECT MAX(measured_at_ms) FROM unified_measurements WHERE origin = 'band' AND metric = 'heart_rate' AND measured_at_ms <= 9999999999999",
                     "metricCount" to "SELECT COUNT(*) FROM unified_measurements WHERE origin = 'live' AND metric = 'bpm' AND measured_at_ms >= 0 AND measured_at_ms <= 1 AND display_duplicate = 0",
                     "signature" to "SELECT COUNT(*) FROM fit_generation_observations"
                 )) db.rawQuery("EXPLAIN QUERY PLAN $sql", null).use { c ->
-                    while (c.moveToNext()) report("plan $label: ${c.getString(3)}")
+                    while (c.moveToNext()) report("queryPlan phase=$label ${c.getString(3)}")
                 }
             }
         }
     }
 
-    private fun populate(context: Context) {
-        val startMs = now.toEpochMilli() - days * 86_400_000L
+    private fun populate(context: Context, root: File, config: BenchmarkConfig) {
+        val historyMinutes = config.historyDays * MINUTES_PER_DAY
+        val startMs = now.toEpochMilli() - config.historyDays * 86_400_000L
         CirqaDatabase(context).use { helper ->
-            helper.ensureHistoricalStoreCopied() // empty legacy store: records the (empty) one-time copy first
+            helper.ensureHistoricalStoreCopied()
             val db = helper.writableDatabase
+            for (firstDay in 0 until config.historyDays step DAYS_PER_BATCH) {
+                val lastDayExclusive = minOf(firstDay + DAYS_PER_BATCH, config.historyDays)
+                val firstMinute = firstDay * MINUTES_PER_DAY
+                val lastMinuteExclusive = lastDayExclusive * MINUTES_PER_DAY
+                db.beginTransaction()
+                try {
+                    db.execSQL("""WITH RECURSIVE d(n) AS (SELECT $firstDay UNION ALL SELECT n + 1 FROM d WHERE n < ${lastDayExclusive - 1})
+                        INSERT INTO fit_sources SELECT printf('%064x', n + 1), 1000, 'synthetic/' || n || '.fit', 0, 'bench', 'bench' FROM d""")
+                    db.execSQL("""WITH RECURSIVE d(n) AS (SELECT $firstDay UNION ALL SELECT n + 1 FROM d WHERE n < ${lastDayExclusive - 1})
+                        INSERT INTO fit_decoder_generations(generation_id, source_sha256, decoder_version, profile_version,
+                            output_digest, output_count, decoded_field_count, completed_at_ms)
+                        SELECT printf('%064x', n + 100000), printf('%064x', n + 1), 'bench', 'bench', printf('%064x', 0),
+                            $OBSERVATIONS_PER_DAY, 0, 0 FROM d""")
+                    db.execSQL("""WITH RECURSIVE d(n) AS (SELECT $firstDay UNION ALL SELECT n + 1 FROM d WHERE n < ${lastDayExclusive - 1})
+                        INSERT INTO fit_active_generations(source_sha256, generation_id)
+                        SELECT printf('%064x', n + 1), printf('%064x', n + 100000) FROM d""")
+                    db.execSQL("DROP TABLE IF EXISTS temp.bench_rows")
+                    db.execSQL("""CREATE TEMP TABLE bench_rows AS
+                        WITH RECURSIVE m(n) AS (SELECT $firstMinute UNION ALL SELECT n + 1 FROM m WHERE n < ${lastMinuteExclusive - 1})
+                        SELECT n, 'heart_rate' AS metric, 'bpm' AS unit, 50 + ((n + $FIXTURE_SEED) * 7) % 60 AS value FROM m
+                        UNION ALL SELECT n, 'respiration', 'breaths/min', 10 + (n + $FIXTURE_SEED) % 8 FROM m WHERE n % 2 = 0
+                        UNION ALL SELECT n, 'stress', 'device_scale', ((n + $FIXTURE_SEED) * 13) % 100 FROM m WHERE n % 3 = 0
+                        UNION ALL SELECT n, 'spo2', 'percent', 90 + (n + $FIXTURE_SEED) % 10 FROM m WHERE n % 15 = 0""")
+                    db.execSQL("""INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                        SELECT 'cirqa-fit', metric, $startMs + n * 60000, value, unit, metric || '-' || n, NULL FROM temp.bench_rows""")
+                    db.execSQL("""INSERT INTO fit_observation_provenance(sample_id, device_id, metric, measured_at_ms, source_sha256,
+                            record_ordinal, global_message_number, field_number, quality, decoder_version)
+                        SELECT metric || '-' || n, 'cirqa-fit', metric, $startMs + n * 60000, printf('%064x', n / $MINUTES_PER_DAY + 1),
+                            n % $MINUTES_PER_DAY, 55, 27, 'PROFILE_VALID', 'bench' FROM temp.bench_rows""")
+                    db.execSQL("""INSERT INTO fit_generation_observations(generation_id, sample_id, device_id, metric, measured_at_ms,
+                            value, unit, received_at_ms, record_ordinal, global_message_number, field_number, quality, timestamp_origin)
+                        SELECT printf('%064x', n / $MINUTES_PER_DAY + 100000), metric || '-' || n, 'cirqa-fit', metric,
+                            $startMs + n * 60000, value, unit, NULL, n % $MINUTES_PER_DAY, 55, 27, 'PROFILE_VALID', 'DIRECT'
+                        FROM temp.bench_rows""")
+                    db.execSQL("DROP TABLE temp.bench_rows")
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+                enforceDiskBudget(root, context, config.maxDatabaseBytes)
+            }
+
+            val liveStart = now.toEpochMilli() - LIVE_DAYS * 86_400_000L
             db.beginTransaction()
             try {
-                db.execSQL("""WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM d WHERE n < ${days - 1})
-                    INSERT INTO fit_sources SELECT printf('%064x', n + 1), 1000, 'synthetic/' || n || '.fit', 0, 'bench', 'bench' FROM d""")
-                db.execSQL("""WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM d WHERE n < ${days - 1})
-                    INSERT INTO fit_decoder_generations(generation_id, source_sha256, decoder_version, profile_version,
-                        output_digest, output_count, decoded_field_count, completed_at_ms)
-                    SELECT printf('%064x', n + 100000), printf('%064x', n + 1), 'bench', 'bench', printf('%064x', 0), 2832, 0, 0 FROM d""")
-                db.execSQL("""INSERT INTO fit_active_generations(source_sha256, generation_id)
-                    SELECT source_sha256, generation_id FROM fit_decoder_generations""")
-                // heart_rate every minute, respiration every 2, stress every 3, SpO2 every 15 minutes.
-                db.execSQL("DROP TABLE IF EXISTS temp.bench_rows")
-                db.execSQL("""CREATE TEMP TABLE bench_rows AS
-                    WITH RECURSIVE m(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM m WHERE n < ${days * 1440 - 1})
-                    SELECT n, 'heart_rate' AS metric, 'bpm' AS unit, 50 + (n * 7) % 60 AS value FROM m
-                    UNION ALL SELECT n, 'respiration', 'breaths/min', 10 + n % 8 FROM m WHERE n % 2 = 0
-                    UNION ALL SELECT n, 'stress', 'device_scale', (n * 13) % 100 FROM m WHERE n % 3 = 0
-                    UNION ALL SELECT n, 'spo2', 'percent', 90 + n % 10 FROM m WHERE n % 15 = 0""")
-                db.execSQL("""INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
-                    SELECT 'cirqa-fit', metric, $startMs + n * 60000, value, unit, metric || '-' || n, NULL FROM temp.bench_rows""")
-                db.execSQL("""INSERT INTO fit_observation_provenance(sample_id, device_id, metric, measured_at_ms, source_sha256,
-                        record_ordinal, global_message_number, field_number, quality, decoder_version)
-                    SELECT metric || '-' || n, 'cirqa-fit', metric, $startMs + n * 60000, printf('%064x', n / 1440 + 1),
-                        n % 1440, 55, 27, 'PROFILE_VALID', 'bench' FROM temp.bench_rows""")
-                db.execSQL("""INSERT INTO fit_generation_observations(generation_id, sample_id, device_id, metric, measured_at_ms,
-                        value, unit, received_at_ms, record_ordinal, global_message_number, field_number, quality, timestamp_origin)
-                    SELECT printf('%064x', n / 1440 + 100000), metric || '-' || n, 'cirqa-fit', metric, $startMs + n * 60000,
-                        value, unit, NULL, n % 1440, 55, 27, 'PROFILE_VALID', 'DIRECT' FROM temp.bench_rows""")
-                db.execSQL("DROP TABLE temp.bench_rows")
-                val liveStart = now.toEpochMilli() - liveDays * 86_400_000L
-                db.execSQL("""WITH RECURSIVE m(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM m WHERE n < ${liveDays * 1440 - 1})
+                db.execSQL("""WITH RECURSIVE m(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM m WHERE n < ${LIVE_DAYS * MINUTES_PER_DAY - 1})
                     INSERT INTO events(line_sha256, received_at_utc, dashboard_time, kind, service, payload_json)
                     SELECT printf('%064x', n), strftime('%Y-%m-%dT%H:%M:%SZ', ($liveStart + n * 60000) / 1000, 'unixepoch'), NULL,
                         'reading', 6, '{"schema":1,"type":"reading","service":6,"received_at_utc":"' ||
                         strftime('%Y-%m-%dT%H:%M:%SZ', ($liveStart + n * 60000) / 1000, 'unixepoch') || '","bpm":' || (55 + n % 50) || '}'
                     FROM m""")
                 db.setTransactionSuccessful()
-            } finally { db.endTransaction() }
+            } finally {
+                db.endTransaction()
+            }
+            enforceDiskBudget(root, context, config.maxDatabaseBytes)
+        }
+        check(historyMinutes > 0) { "empty fixture" }
+    }
+
+    private fun enforceDiskBudget(root: File, context: Context, maxDatabaseBytes: Long) {
+        val currentBytes = footprintBytes(context)
+        if (currentBytes > maxDatabaseBytes) {
+            report("status=BLOCKED reason=database_budget_exceeded currentBytes=$currentBytes maxBytes=$maxDatabaseBytes")
+            assumeTrue("Synthetic benchmark reached its configured database budget", false)
+        }
+        if (root.usableSpace < MIN_FREE_RESERVE_BYTES) {
+            blockForResources("free_space_reserve", root.usableSpace, MIN_FREE_RESERVE_BYTES)
         }
     }
 
-    private inline fun measure(block: () -> Unit): Long {
-        val t = SystemClock.elapsedRealtime(); block(); return SystemClock.elapsedRealtime() - t
+    private fun blockForResources(reason: String, usableBytes: Long, requiredBytes: Long): Nothing {
+        report("status=BLOCKED reason=$reason usableBytes=$usableBytes requiredBytes=$requiredBytes fixture_cleanup=scheduled")
+        assumeTrue("Synthetic benchmark resource budget is unavailable: $reason", false)
+        error("unreachable")
     }
+
+    private fun rowCounts(context: Context): RowCounts = CirqaDatabase(context).use { helper ->
+        val db = helper.readableDatabase
+        fun count(table: String): Long = db.rawQuery("SELECT COUNT(*) FROM $table", null).use { c ->
+            check(c.moveToFirst())
+            c.getLong(0)
+        }
+        RowCounts(count("observations"), count("fit_generation_observations"), count("events"),
+            count("fit_sources"), count("fit_active_generations"))
+    }
+
+    private fun footprint(context: Context): String {
+        val database = context.getDatabasePath("cirqa_measurements.db")
+        val wal = File(database.path + "-wal")
+        val shm = File(database.path + "-shm")
+        return "db=${database.length()} wal=${wal.length()} shm=${shm.length()} total=${database.length() + wal.length() + shm.length()}"
+    }
+
+    private fun footprintBytes(context: Context): Long {
+        val database = context.getDatabasePath("cirqa_measurements.db")
+        return database.length() + File(database.path + "-wal").length() + File(database.path + "-shm").length()
+    }
+
+    private fun observationCount(days: Int): Long {
+        val minutes = days.toLong() * MINUTES_PER_DAY
+        return minutes + ceilDiv(minutes, 2) + ceilDiv(minutes, 3) + ceilDiv(minutes, 15)
+    }
+
+    private fun ceilDiv(value: Long, divisor: Long): Long = (value + divisor - 1) / divisor
+
+    private fun currentPssKb(): Int {
+        val info = Debug.MemoryInfo()
+        Debug.getMemoryInfo(info)
+        return info.totalPss
+    }
+
+    private fun measureNanos(block: () -> Unit): Long {
+        val started = SystemClock.elapsedRealtimeNanos()
+        block()
+        return SystemClock.elapsedRealtimeNanos() - started
+    }
+
+    private fun ms(nanos: Long): String = String.format(Locale.ROOT, "%.3f", nanos / 1_000_000.0)
+    private fun ms(nanos: Double): String = String.format(Locale.ROOT, "%.3f", nanos / 1_000_000.0)
 
     private fun report(line: String) {
         Log.i("PulseLibreBench", line)
-        InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply { putString("stream", "$line\n") })
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString("stream", "$line\n") })
     }
 
     private fun isolated(base: Context, root: File): Context = object : ContextWrapper(base) {
@@ -153,5 +399,83 @@ class HistoryReadBenchmarkTest {
         override fun openOrCreateDatabase(name: String, mode: Int, factory: android.database.sqlite.SQLiteDatabase.CursorFactory?,
             errorHandler: android.database.DatabaseErrorHandler?) =
             android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+    }
+
+    private data class ReadScenario(
+        val name: String,
+        val range: HistoryRange,
+        val offset: Int = 0,
+        val sections: Set<String>? = null
+    )
+
+    private data class Sample(
+        val scenario: String,
+        val repetition: Int,
+        val wallNanos: Long,
+        val cpuMs: Long,
+        val pssBeforeKb: Int,
+        val pssAfterKb: Int,
+        val resultDigest: String
+    )
+
+    private data class RowCounts(
+        val observations: Long,
+        val generationObservations: Long,
+        val events: Long,
+        val fitSources: Long,
+        val activeGenerations: Long
+    )
+
+    private data class BenchmarkConfig(
+        val historyDays: Int,
+        val repetitions: Int,
+        val maxDatabaseBytes: Long,
+        val commit: String,
+        val deviceAlias: String
+    ) {
+        companion object {
+            private val supportedDays = setOf(37, 365, 730, 1825, 3650)
+            private val commitPattern = Regex("(?:[0-9a-f]{7,40}|unknown)")
+            private val aliasPattern = Regex("[A-Za-z0-9._-]{1,48}")
+
+            fun from(args: Bundle): BenchmarkConfig {
+                val days = args.getString("perfHistoryDays")?.toIntOrNull() ?: DEFAULT_HISTORY_DAYS
+                require(days in supportedDays) { "perfHistoryDays must be one of ${supportedDays.sorted()}" }
+                val repetitions = args.getString("perfRepetitions")?.toIntOrNull() ?: DEFAULT_REPETITIONS
+                require(repetitions in MIN_REPETITIONS..MAX_REPETITIONS) {
+                    "perfRepetitions must be in $MIN_REPETITIONS..$MAX_REPETITIONS"
+                }
+                require(days <= DEFAULT_HISTORY_DAYS || args.containsKey("perfMaxDatabaseBytes")) {
+                    "Fixtures larger than one year need an explicit perfMaxDatabaseBytes budget"
+                }
+                val maxBytes = args.getString("perfMaxDatabaseBytes")?.toLongOrNull() ?: DEFAULT_DATABASE_BUDGET_BYTES
+                require(maxBytes in MIN_DATABASE_BUDGET_BYTES..MAX_DATABASE_BUDGET_BYTES) {
+                    "perfMaxDatabaseBytes must be in $MIN_DATABASE_BUDGET_BYTES..$MAX_DATABASE_BUDGET_BYTES"
+                }
+                val commit = args.getString("perfCommit") ?: "unknown"
+                require(commitPattern.matches(commit)) { "perfCommit must be a hexadecimal git SHA or unknown" }
+                val alias = args.getString("perfDeviceAlias") ?: "unspecified"
+                require(aliasPattern.matches(alias)) { "perfDeviceAlias must be a non-identifying short alias" }
+                return BenchmarkConfig(days, repetitions, maxBytes, commit, alias)
+            }
+        }
+    }
+
+    private companion object {
+        const val FIXTURE_SEED = 1
+        const val MINUTES_PER_DAY = 1440
+        const val DAYS_PER_BATCH = 30
+        const val LIVE_DAYS = 7
+        const val OBSERVATIONS_PER_DAY = 2736
+        const val DEFAULT_HISTORY_DAYS = 365
+        const val MIN_REPETITIONS = 5
+        const val DEFAULT_REPETITIONS = 5
+        const val MAX_REPETITIONS = 30
+        const val MIN_P95_SAMPLES = 20
+        const val DEFAULT_DATABASE_BUDGET_BYTES = 1_500_000_000L
+        const val MIN_DATABASE_BUDGET_BYTES = 100_000_000L
+        const val MAX_DATABASE_BUDGET_BYTES = 8_000_000_000L
+        const val MIN_FREE_RESERVE_BYTES = 512_000_000L
+        const val MIN_READ_RESERVE_BYTES = 2_000_000_000L
     }
 }
