@@ -16,6 +16,19 @@ class UnifiedMeasurementsTest {
     private val day = 86_400_000L
     private val t0 = 1_795_000_000_000L - 1_795_000_000_000L % day // midnight UTC of some day
 
+    private data class ProjectionRow(
+        val origin: String,
+        val device: String,
+        val metric: String,
+        val measuredAtMs: Long,
+        val value: Double,
+        val unit: String,
+        val sampleId: String,
+        val receivedAtMs: Long?,
+        val fitMessage: Int?,
+        val duplicate: Int,
+    )
+
     @Before fun open() {
         db = SQLiteDatabase.create(null)
         db.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload_json TEXT NOT NULL)")
@@ -86,6 +99,51 @@ class UnifiedMeasurementsTest {
         assertEquals(10, unified.dailySummary(t0, t0 + day, 0).single { it.unit == "bpm" }.count)
         // The export keeps every original row, the duplicate included.
         assertEquals(12, unified.records(t0, t0 + day).size)
+    }
+
+    @Test fun completeProjectionMatchesIndependentGoldenRows() {
+        live(70, t0 + 1_000)
+        db.execSQL("INSERT INTO observations VALUES('legacy-device','steps',?,12,'steps','legacy',NULL)",
+            arrayOf<Any>(t0 + 20_000))
+        db.execSQL("INSERT INTO observations VALUES('fit','heart_rate',?,60,'bpm','paired',NULL)",
+            arrayOf<Any>(t0 + 25_000))
+        db.execSQL("INSERT INTO fit_observation_provenance VALUES('paired')")
+
+        band("shared-a", 60.0, t0 + 30_000, "g1")
+        band("shared-b", 60.0, t0 + 30_000, "g2")
+        band("unknown-a", 65.0, t0 + 40_000, "g1", origin = "UNKNOWN")
+        band("unknown-b", 65.0, t0 + 40_000, "g2", origin = "UNKNOWN")
+        band("different-value", 61.0, t0 + 30_000, "g1")
+        db.execSQL("INSERT INTO fit_decoder_generations VALUES('inactive', 1)")
+        db.execSQL("""INSERT INTO fit_generation_observations(
+            generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,global_message_number,timestamp_origin)
+            VALUES('inactive','not-active','fit','heart_rate',?,88,'bpm',55,'DIRECT')""", arrayOf<Any>(t0 + 60_000))
+
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        val actual = db.rawQuery(
+            """SELECT origin,device_id,metric,measured_at_ms,value,unit,sample_id,received_at_ms,fit_message,display_duplicate
+               FROM unified_measurements ORDER BY origin,device_id,metric,measured_at_ms,sample_id""", null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(ProjectionRow(
+                    cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getLong(3),
+                    cursor.getDouble(4), cursor.getString(5), cursor.getString(6),
+                    if (cursor.isNull(7)) null else cursor.getLong(7),
+                    if (cursor.isNull(8)) null else cursor.getInt(8), cursor.getInt(9)
+                ))
+            }
+        }
+        val expected = listOf(
+            ProjectionRow("band", "fit", "heart_rate", t0 + 30_000, 61.0, "bpm", "different-value", null, 55, 0),
+            ProjectionRow("band", "fit", "heart_rate", t0 + 30_000, 60.0, "bpm", "shared-a", null, 55, 0),
+            ProjectionRow("band", "fit", "heart_rate", t0 + 30_000, 60.0, "bpm", "shared-b", null, 55, 1),
+            ProjectionRow("band", "fit", "heart_rate", t0 + 40_000, 65.0, "bpm", "unknown-a", null, 55, 0),
+            ProjectionRow("band", "fit", "heart_rate", t0 + 40_000, 65.0, "bpm", "unknown-b", null, 55, 0),
+            ProjectionRow("import", "legacy-device", "steps", t0 + 20_000, 12.0, "steps", "legacy", null, null, 0),
+            ProjectionRow("live", "CIRQA", "bpm", t0 + 1_000, 70.0, "bpm", "event-1-bpm", t0 + 1_000, null, 0),
+        )
+        assertEquals(expected, actual)
     }
 
     @Test fun restoredEventsWithNewIdsDoNotDoubleTheLiveRows() {
