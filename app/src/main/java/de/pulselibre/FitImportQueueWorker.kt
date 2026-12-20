@@ -2,6 +2,7 @@ package de.pulselibre
 
 import android.content.Context
 import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -20,6 +21,10 @@ internal object FitImportQueueWork {
         require(delayMs >= 0L)
         val request = OneTimeWorkRequestBuilder<FitImportQueueWorker>()
             .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+            .setConstraints(Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
+                .build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60L, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
