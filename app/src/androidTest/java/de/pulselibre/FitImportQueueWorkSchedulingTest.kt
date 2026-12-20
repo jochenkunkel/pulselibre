@@ -25,6 +25,8 @@ class FitImportQueueWorkSchedulingTest {
             assertEquals(1, work.size)
             assertEquals(WorkInfo.State.ENQUEUED, work.single().state)
             assertEquals(FitImportQueueWorker::class.java.name, work.single().workerClassName)
+            assertTrue(work.single().constraints.requiresBatteryNotLow())
+            assertTrue(work.single().constraints.requiresStorageNotLow())
         } finally {
             workManager.cancelUniqueWork(FitImportQueueWork.UNIQUE_WORK).result.get(10, TimeUnit.SECONDS)
         }
