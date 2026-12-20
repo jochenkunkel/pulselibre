@@ -445,6 +445,62 @@ class UnifiedMeasurementsTest {
         assertEquals(t0 / day + 1, rows[1].dayIndex) // +1 h pushes 23:59:59 UTC to the next local day
     }
 
+    @Test fun dailySummariesAndRestingPulseUseActualLocalDayAcrossDst() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val times = listOf(
+            java.time.Instant.parse("2026-03-08T04:30:00Z").toEpochMilli(), // Mar 7, 23:30 EST
+            java.time.Instant.parse("2026-03-08T05:30:00Z").toEpochMilli(), // Mar 8, 00:30 EST
+            java.time.Instant.parse("2026-03-09T03:30:00Z").toEpochMilli()  // Mar 8, 23:30 EDT
+        )
+        val start = java.time.Instant.parse("2026-03-08T04:00:00Z").toEpochMilli()
+        val end = java.time.Instant.parse("2026-03-09T04:00:00Z").toEpochMilli()
+        val unified = UnifiedMeasurements(db)
+        unified.ensureSchema()
+        times.forEachIndexed { index, at ->
+            db.execSQL("""INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,sample_id)
+                VALUES('live','phone','bpm',?, ?, 'bpm', ?)""", arrayOf<Any>(at, 70 + index, "b$index"))
+            db.execSQL("""INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,sample_id)
+                VALUES('live','phone','resting_bpm',?, ?, 'bpm', ?)""", arrayOf<Any>(at, 60 + index, "r$index"))
+        }
+
+        val pulse = unified.dailySummary(start, end, zone).filter { it.metric == "bpm" }.associateBy { it.dayIndex }
+        assertEquals(setOf(java.time.LocalDate.of(2026, 3, 7).toEpochDay(), java.time.LocalDate.of(2026, 3, 8).toEpochDay()), pulse.keys)
+        assertEquals(1, pulse.getValue(java.time.LocalDate.of(2026, 3, 7).toEpochDay()).count)
+        assertEquals(2, pulse.getValue(java.time.LocalDate.of(2026, 3, 8).toEpochDay()).count)
+
+        val candidates = unified.restingPulseCandidates(start, end, zone)
+        assertEquals(2, candidates.size)
+        assertEquals(2, RestingPulseDaily.pick(candidates, zone).picks.size)
+    }
+
+    @Test fun localDayGroupingKeepsRepeatedFallBackHourOnTheSameDay() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val times = listOf(
+            "2026-11-01T03:30:00Z", // Oct 31, 23:30 EDT
+            "2026-11-01T04:30:00Z", // Nov 1, 00:30 EDT
+            "2026-11-01T05:30:00Z", // Nov 1, 01:30 EDT
+            "2026-11-01T06:30:00Z", // Nov 1, 01:30 EST (repeated wall time)
+            "2026-11-02T04:30:00Z"  // Nov 1, 23:30 EST
+        ).map { java.time.Instant.parse(it).toEpochMilli() }
+        val start = java.time.Instant.parse("2026-11-01T03:00:00Z").toEpochMilli()
+        val end = java.time.Instant.parse("2026-11-02T05:00:00Z").toEpochMilli()
+        val unified = UnifiedMeasurements(db)
+        unified.ensureSchema()
+        times.forEachIndexed { index, at ->
+            db.execSQL("""INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,sample_id)
+                VALUES('live','phone','bpm',?, ?, 'bpm', ?)""", arrayOf<Any>(at, 70 + index, "fall-b$index"))
+            db.execSQL("""INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,sample_id)
+                VALUES('live','phone','resting_bpm',?, ?, 'bpm', ?)""", arrayOf<Any>(at, 60 + index, "fall-r$index"))
+        }
+
+        val days = unified.dailySummary(start, end, zone).filter { it.metric == "bpm" }.associateBy { it.dayIndex }
+        assertEquals(2, days.size)
+        assertEquals(1, days.getValue(java.time.LocalDate.of(2026, 10, 31).toEpochDay()).count)
+        assertEquals(4, days.getValue(java.time.LocalDate.of(2026, 11, 1).toEpochDay()).count)
+        val candidates = unified.restingPulseCandidates(start, end, zone)
+        assertEquals(2, RestingPulseDaily.pick(candidates, zone).picks.size)
+    }
+
     @Test fun readersServeBandPointsExportRecordsAndUnreadableEvents() {
         live(80, t0 + 1000)
         db.execSQL("INSERT INTO events(kind, payload_json) VALUES('reading', 'kaputt')")

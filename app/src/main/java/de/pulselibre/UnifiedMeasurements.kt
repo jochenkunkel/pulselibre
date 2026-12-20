@@ -408,16 +408,29 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
 
     /** Latest valid resting-pulse row per local day and source (band 211/1 / live); the 7-day average 211/0 is left out; SQLite returns the value of the MAX row. */
     internal fun restingPulseCandidates(startMs: Long, endMs: Long, offsetMs: Long): List<RestingPulseDaily.Candidate> {
+        return restingPulseCandidates(startMs, endMs, localDayExpression(startMs, endMs, java.time.ZoneOffset.ofTotalSeconds((offsetMs / 1000L).toInt())))
+    }
+
+    internal fun restingPulseCandidates(startMs: Long, endMs: Long, zone: java.time.ZoneId): List<RestingPulseDaily.Candidate> {
+        if (endMs < startMs) return emptyList()
+        return restingPulseCandidates(startMs, endMs, localDayExpression(startMs, endMs, zone))
+    }
+
+    private fun restingPulseCandidates(
+        startMs: Long,
+        endMs: Long,
+        localDay: Pair<String, Array<String>>
+    ): List<RestingPulseDaily.Candidate> {
         val spec = HistoryMetricCatalog.SPECS.first { it.key == "resting_heart_rate" }
         val marks = RestingPulseDaily.DAY_SOURCES.joinToString(",") { "?" }
         val out = ArrayList<RestingPulseDaily.Candidate>()
         query(
-            """SELECT (measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS} AS day, metric = '${RestingPulseDaily.BAND_DAY_METRIC}' AS band, MAX(measured_at_ms), value
+            """SELECT ${localDay.first} AS day, metric = '${RestingPulseDaily.BAND_DAY_METRIC}' AS band, MAX(measured_at_ms), value
                FROM unified_measurements
                WHERE metric IN ($marks) AND measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
                  AND value >= ? AND value <= ?
                GROUP BY day, band""",
-            (listOf(offsetMs.toString()) + RestingPulseDaily.DAY_SOURCES.sorted() +
+            (localDay.second.toList() + RestingPulseDaily.DAY_SOURCES.sorted() +
                 listOf(startMs.toString(), endMs.toString(), spec.minValid.toString(), spec.maxValid.toString())).toTypedArray()
         ).use { c -> while (c.moveToNext()) out += RestingPulseDaily.Candidate(c.getLong(2), c.getDouble(3), c.getInt(1) == 1) }
         return out
@@ -617,15 +630,26 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
      * 30-day window can move a value at the day boundary by one hour); newest day first.
      */
     fun dailySummary(startMs: Long, endMs: Long, offsetMs: Long): List<UnifiedDaySummary> {
+        if (endMs < startMs) return emptyList()
+        return dailySummary(startMs, endMs, Pair("(measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS}", arrayOf(offsetMs.toString())))
+    }
+
+    /** Per actual local day, including 23/25-hour days when [zone] crosses a daylight-saving transition. */
+    fun dailySummary(startMs: Long, endMs: Long, zone: java.time.ZoneId): List<UnifiedDaySummary> {
+        if (endMs < startMs) return emptyList()
+        return dailySummary(startMs, endMs, localDayExpression(startMs, endMs, zone))
+    }
+
+    private fun dailySummary(startMs: Long, endMs: Long, localDay: Pair<String, Array<String>>): List<UnifiedDaySummary> {
         val out = ArrayList<UnifiedDaySummary>()
         query(
-            """SELECT (measured_at_ms + ?) / 86400000 AS day, origin, metric, unit,
+            """SELECT ${localDay.first} AS day, origin, metric, unit,
                       COUNT(CASE WHEN $VALID_SQL THEN 1 END), SUM(CASE WHEN $VALID_SQL THEN 0 ELSE 1 END),
                       MIN(CASE WHEN $VALID_SQL THEN value END), AVG(CASE WHEN $VALID_SQL THEN value END),
                       MAX(CASE WHEN $VALID_SQL THEN value END)
                FROM unified_measurements WHERE measured_at_ms >= ? AND measured_at_ms <= ? AND display_duplicate = 0
                GROUP BY day, origin, metric, unit ORDER BY day DESC, origin, metric""",
-            arrayOf(offsetMs.toString(), startMs.toString(), endMs.toString())
+            (localDay.second.toList() + listOf(startMs.toString(), endMs.toString())).toTypedArray()
         ).use { c ->
             while (c.moveToNext()) {
                 val origin = MeasurementOrigin.entries.firstOrNull { it.code == c.getString(1) } ?: continue
@@ -634,5 +658,28 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
             }
         }
         return out
+    }
+
+    /** Build a query-time mapping from UTC milliseconds to the applicable local offset for each zone transition. */
+    private fun localDayExpression(startMs: Long, endMs: Long, zone: java.time.ZoneId): Pair<String, Array<String>> {
+        val start = java.time.Instant.ofEpochMilli(startMs)
+        val end = java.time.Instant.ofEpochMilli(endMs)
+        val rules = zone.rules
+        var offset = rules.getOffset(start)
+        val args = ArrayList<String>()
+        val sql = StringBuilder("CASE")
+        var transition = rules.nextTransition(start)
+        while (transition != null && !transition.instant.isAfter(end)) {
+            sql.append(" WHEN measured_at_ms < ? THEN (measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS}")
+            args += transition.instant.toEpochMilli().toString()
+            args += (offset.totalSeconds * 1000L).toString()
+            offset = transition.offsetAfter
+            transition = rules.nextTransition(transition.instant)
+        }
+        if (args.isEmpty()) return Pair("(measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS}",
+            arrayOf((offset.totalSeconds * 1000L).toString()))
+        sql.append(" ELSE (measured_at_ms + ?) / ${RestingPulseDaily.DAY_MS} END")
+        args += (offset.totalSeconds * 1000L).toString()
+        return Pair(sql.toString(), args.toTypedArray())
     }
 }
