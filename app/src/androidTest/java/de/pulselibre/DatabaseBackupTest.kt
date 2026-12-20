@@ -1382,6 +1382,20 @@ class DatabaseBackupTest {
                 assertEquals(0L, database.readableDatabase.rawQuery("SELECT COUNT(*) FROM fit_active_generations WHERE source_sha256=?", arrayOf(sourceB))
                     .use { it.moveToFirst(); it.getLong(0) })
             }
+
+            val restored = HistoricalObservationRepository(context).read(HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(0),
+                endExclusive = Instant.ofEpochMilli(10_000),
+                metric = "heart_rate"
+            )).observations
+            assertEquals(listOf("projection-restore-a"), restored.map { it.sampleId })
+            assertEquals(sourceA, restored.single().sourceId)
+            assertEquals(HistoricalObservationSource.FIT, restored.single().source)
+            assertEquals(HistoricalObservationQuality.PROFILE_VALID, restored.single().qualityKind)
+            assertEquals(HistoricalObservationValueKind.GAUGE, restored.single().valueKind)
+            assertEquals("projection-restore-a", HistoricalObservationRepository(context).latest(
+                LatestHistoricalObservationQuery(metric = "heart_rate", source = HistoricalObservationSource.FIT)
+            )?.sampleId)
         } finally { root.deleteRecursively() }
     }
 
