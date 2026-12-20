@@ -188,16 +188,17 @@ class ScienceFitSeriesAdapterTest {
 
             override fun read(query: HistoricalObservationQuery): HistoricalObservationPage {
                 seen += query
-                return if (query.after == null) HistoricalObservationPage(listOf(first), cursor)
-                else HistoricalObservationPage(listOf(second), null)
+                return if (query.after == null) HistoricalObservationPage(listOf(first), cursor, snapshotVersion = 7L)
+                else HistoricalObservationPage(listOf(second), null, snapshotVersion = 7L)
             }
         }
 
-        val rows = ScienceFitSeriesAdapter.readVerifiedObservations(
+        val result = ScienceFitSeriesAdapter.readVerifiedPageSet(
             port, ScienceFitSeriesAdapter.Metric.HEART_RATE, 1_000L, 2_000L, pageSize = 1
         )
 
-        assertEquals(listOf(first, second), rows)
+        assertEquals(listOf(first, second), result.observations)
+        assertEquals(7L, result.snapshotVersion)
         assertEquals(2, seen.size)
         assertEquals(Instant.ofEpochMilli(1_000L), seen[0].startInclusive)
         assertEquals(Instant.ofEpochMilli(2_000L), seen[0].endExclusive)
@@ -205,5 +206,39 @@ class ScienceFitSeriesAdapterTest {
         assertEquals(1, seen[0].limit)
         assertEquals(null, seen[0].after)
         assertEquals(cursor, seen[1].after)
+    }
+
+    @Test fun pagedReadRejectsChangedSnapshotAndReportsUnpinnedAdapter() {
+        val first = observation(timeMs = 1_100L)
+        val second = observation(timeMs = 1_200L)
+        val cursor = HistoricalObservationQuery.Cursor(1_100L, "band", "heart_rate", first.sampleId)
+        var call = 0
+        val changingPort = object : HistoricalObservationQueryPort {
+            override fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation? = null
+            override fun count(query: HistoricalObservationCountQuery): Long = 2L
+            override fun read(query: HistoricalObservationQuery): HistoricalObservationPage =
+                if (call++ == 0) HistoricalObservationPage(listOf(first), cursor, snapshotVersion = 7L)
+                else HistoricalObservationPage(listOf(second), null, snapshotVersion = 8L)
+        }
+
+        val failure = runCatching {
+            ScienceFitSeriesAdapter.readVerifiedPageSet(
+                changingPort, ScienceFitSeriesAdapter.Metric.HEART_RATE, 1_000L, 2_000L, pageSize = 1
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals("Historical observation snapshot changed during paged read", failure?.message)
+
+        val unpinnedPort = object : HistoricalObservationQueryPort {
+            override fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation? = null
+            override fun count(query: HistoricalObservationCountQuery): Long = 1L
+            override fun read(query: HistoricalObservationQuery): HistoricalObservationPage =
+                HistoricalObservationPage(listOf(first), null, snapshotVersion = null)
+        }
+        val unpinned = ScienceFitSeriesAdapter.readVerifiedPageSet(
+            unpinnedPort, ScienceFitSeriesAdapter.Metric.HEART_RATE, 1_000L, 2_000L, pageSize = 1
+        )
+        assertEquals(listOf(first), unpinned.observations)
+        assertEquals(null, unpinned.snapshotVersion)
     }
 }
