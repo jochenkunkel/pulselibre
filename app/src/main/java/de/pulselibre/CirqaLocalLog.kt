@@ -11,6 +11,9 @@ import java.time.Instant
  * raw GATT payloads, cloud, or external storage permission.
  */
 class CirqaLocalLog(private val context: Context) {
+    /** Test observation for a real SQLite BUSY result, used to release a competing FIT transaction deterministically. */
+    @Volatile internal var onSqliteBusyForTest: (() -> Unit)? = null
+
     @Synchronized fun append(type: String, fields: Map<String, Any?> = emptyMap()): Boolean {
         val item = JSONObject()
             .put("schema", 1)
@@ -23,6 +26,7 @@ class CirqaLocalLog(private val context: Context) {
             try {
                 return CirqaDatabase(context).use { db -> db.insertLine(item.toString()) }
             } catch (_: android.database.sqlite.SQLiteDatabaseLockedException) {
+                onSqliteBusyForTest?.invoke()
                 if (attempt < BUSY_RETRIES - 1) Thread.sleep(BUSY_RETRY_DELAY_MS)
             } catch (_: Exception) {
                 return false
