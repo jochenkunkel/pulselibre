@@ -81,6 +81,18 @@ class ScienceFitSeriesAdapterTest {
         assertTrue(series.points.all { it.quality == SeriesQuality.VALID })
     }
 
+    @Test fun queryPortDtoExposesKnownSourceBasisAndUnavailableSnapshotExplicitly() {
+        val fit = observation(timeMs = 1_100L)
+        val unknown = observation(timeMs = 1_200L, withProvenance = false)
+        assertEquals(HistoricalObservationSource.FIT, fit.source)
+        assertEquals("a".repeat(64), fit.sourceId)
+        assertEquals(HistoricalObservationTimeBasis.FIT_BAND_MEASUREMENT, fit.timeBasis)
+        assertEquals(HistoricalObservationSource.UNATTRIBUTED, unknown.source)
+        assertEquals(null, unknown.sourceId)
+        assertEquals(HistoricalObservationTimeBasis.UNKNOWN, unknown.timeBasis)
+        assertEquals(null, HistoricalObservationPage(listOf(fit), null).snapshotVersion)
+    }
+
     @Test fun returnsAnEmptyBandSeriesWhenNoVerifiedFitHeartRateExists() {
         val series = ScienceFitSeriesAdapter.heartRate(emptyList(), 1_000L, 2_000L)
         assertTrue(series.points.isEmpty())
@@ -123,5 +135,32 @@ class ScienceFitSeriesAdapterTest {
 
         assertEquals(listOf(null, cursor), seen)
         assertEquals(listOf(first, second), result)
+    }
+
+    @Test fun rangeReaderConsumesThePureQueryPortWithHalfOpenWindowAndCursor() {
+        val first = observation(timeMs = 1_100L)
+        val second = observation(timeMs = 1_200L)
+        val cursor = HistoricalObservationQuery.Cursor(1_100L, "band", "heart_rate", first.sampleId)
+        val seen = mutableListOf<HistoricalObservationQuery>()
+        val port = object : HistoricalObservationQueryPort {
+            override fun read(query: HistoricalObservationQuery): HistoricalObservationPage {
+                seen += query
+                return if (query.after == null) HistoricalObservationPage(listOf(first), cursor)
+                else HistoricalObservationPage(listOf(second), null)
+            }
+        }
+
+        val rows = ScienceFitSeriesAdapter.readVerifiedObservations(
+            port, ScienceFitSeriesAdapter.Metric.HEART_RATE, 1_000L, 2_000L, pageSize = 1
+        )
+
+        assertEquals(listOf(first, second), rows)
+        assertEquals(2, seen.size)
+        assertEquals(Instant.ofEpochMilli(1_000L), seen[0].startInclusive)
+        assertEquals(Instant.ofEpochMilli(2_000L), seen[0].endExclusive)
+        assertEquals("heart_rate", seen[0].metric)
+        assertEquals(1, seen[0].limit)
+        assertEquals(null, seen[0].after)
+        assertEquals(cursor, seen[1].after)
     }
 }
