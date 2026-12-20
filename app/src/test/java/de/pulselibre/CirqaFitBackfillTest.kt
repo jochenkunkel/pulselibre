@@ -394,6 +394,51 @@ class CirqaFitBackfillTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun batchByteBudgetDefersValidQueuedOriginalAndLaterResumesIt() {
+        val root = Files.createTempDirectory("fit-backfill-byte-budget").toFile()
+        try {
+            val originals = File(root, "verified_fit")
+            val journal = File(root, "fit_import_queue")
+            val queue = FitImportQueue(originals, journal)
+            val first = queue.saveAndEnqueue(fit(heartRate = 72))
+            val second = queue.saveAndEnqueue(fit(heartRate = 73))
+            assertEquals(first.file.length(), second.file.length())
+            val store = RecordingStore()
+
+            val bounded = CirqaFitBackfill(
+                originals,
+                store,
+                importQueue = queue,
+                batchByteBudget = first.file.length()
+            ).run()
+
+            assertEquals(1, bounded.filesImported)
+            assertTrue(bounded.truncated)
+            assertEquals(1, store.commits.size)
+            val committedSha = store.commits.single().sourceSha256
+            val afterFirstPass = queue.reconcile(setOf(committedSha)).associateBy { it.sha256 }
+            assertEquals(FitImportQueue.State.COMPLETE, afterFirstPass[committedSha]?.state)
+            val deferredSha = setOf(first.sha256, second.sha256).single { it != committedSha }
+            assertEquals(FitImportQueue.State.PENDING, afterFirstPass[deferredSha]?.state)
+            assertTrue(File(originals, "$deferredSha.fit").isFile)
+
+            val resumed = CirqaFitBackfill(
+                originals,
+                store,
+                currentSources = setOf(committedSha),
+                importQueue = queue,
+                batchByteBudget = first.file.length()
+            ).run()
+            assertEquals(1, resumed.filesImported)
+            assertFalse(resumed.truncated)
+            assertEquals(2, store.commits.size)
+            assertEquals(setOf(first.sha256, second.sha256), store.commits.map { it.sourceSha256 }.toSet())
+            assertEquals(2, queue.reconcile(setOf(first.sha256, second.sha256)).count {
+                it.state == FitImportQueue.State.COMPLETE
+            })
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun cancellationAfterDecodeLeavesJobPendingWithoutGenerationCommit() {
         val root = Files.createTempDirectory("fit-backfill-cancel").toFile()
         try {

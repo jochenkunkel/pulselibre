@@ -32,7 +32,9 @@ class CirqaFitBackfill(
      * same first [MAX_FILES] names, so on a device with 627 sources 371 were never re-decoded after a version bump.
      */
     private val currentSources: Set<String> = emptySet(),
-    private val importQueue: FitImportQueue? = null
+    private val importQueue: FitImportQueue? = null,
+    /** A lower-only cap enables deterministic backpressure tests without relaxing the production limit. */
+    private val batchByteBudget: Long = MAX_TOTAL_BYTES
 ) {
     data class Result(
         val filesSeen: Int,
@@ -69,6 +71,7 @@ class CirqaFitBackfill(
 
     init {
         require(deviceKey.isNotBlank())
+        require(batchByteBudget in 1..MAX_TOTAL_BYTES)
     }
 
     fun run(cancelled: () -> Boolean = { false }): Result {
@@ -148,7 +151,7 @@ class CirqaFitBackfill(
                 )
                 continue
             }
-            if (bytes > MAX_TOTAL_BYTES - totalBytes) {
+            if (bytes > batchByteBudget - totalBytes) {
                 // This is a batch-budget deferral, not an invalid source. Leave its durable job pending.
                 truncated = true
                 break
