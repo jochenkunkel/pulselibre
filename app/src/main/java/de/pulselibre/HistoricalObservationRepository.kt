@@ -3,64 +3,14 @@ package de.pulselibre
 import android.content.Context
 import java.time.Instant
 
-/** Stable, schema-independent observation returned to dashboard and analysis consumers. */
-data class HistoricalObservation(
-    val deviceId: String,
-    val metric: String,
-    val measuredAt: Instant,
-    val value: Double,
-    val unit: String,
-    val sampleId: String,
-    val receivedAt: Instant?,
-    val provenance: Provenance?
-) {
-    data class Provenance(
-        val sourceFileSha256: String,
-        val recordOrdinal: Int,
-        val globalMessageNumber: Int,
-        val fieldNumber: Int,
-        val quality: String,
-        val decoderVersion: String,
-        val timestampOrigin: String = "UNKNOWN"
-    )
-}
-
-data class HistoricalObservationQuery(
-    val startInclusive: Instant,
-    val endExclusive: Instant,
-    val metric: String? = null,
-    val deviceId: String? = null,
-    val limit: Int = 1_000,
-    val after: Cursor? = null
-) {
-    data class Cursor(
-        val measuredAtEpochMillis: Long,
-        val deviceId: String,
-        val metric: String,
-        val sampleId: String
-    )
-
-    init {
-        require(startInclusive.isBefore(endExclusive)) { "Observation window must be nonempty" }
-        require(limit in 1..5_000) { "Page size must be between 1 and 5000" }
-        require(metric == null || metric.isNotBlank()) { "Metric must not be blank" }
-        require(deviceId == null || deviceId.isNotBlank()) { "Device ID must not be blank" }
-    }
-}
-
-data class HistoricalObservationPage(
-    val observations: List<HistoricalObservation>,
-    val next: HistoricalObservationQuery.Cursor?
-)
-
 /**
  * Read-only, time-bounded access to canonical historical observations.
  *
  * The repository performs the additive legacy copy before reading, so callers
  * need not know which SQLite file originally held a migrated observation.
  */
-class HistoricalObservationRepository(private val context: Context) {
-    fun read(query: HistoricalObservationQuery): HistoricalObservationPage =
+class HistoricalObservationRepository(private val context: Context) : HistoricalObservationQueryPort {
+    override fun read(query: HistoricalObservationQuery): HistoricalObservationPage =
         CirqaDatabase(context).use { database ->
             database.ensureHistoricalStoreCopied()
             val where = StringBuilder("o.measured_at_ms >= ? AND o.measured_at_ms < ?")

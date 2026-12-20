@@ -12,7 +12,7 @@ internal object CrossFileDuplicates {
     private data class Key(val device: String, val metric: String, val timeMs: Long, val unit: String, val valueBits: Long)
 
     fun countOnce(observations: List<HistoricalObservation>): List<HistoricalObservation> {
-        fun eligible(o: HistoricalObservation) = o.provenance != null && o.provenance.timestampOrigin != "UNKNOWN"
+        fun eligible(o: HistoricalObservation) = o.provenance?.timestampOrigin?.let { it != "UNKNOWN" } == true
         fun key(o: HistoricalObservation) =
             Key(o.deviceId, o.metric, o.measuredAt.toEpochMilli(), o.unit, (o.value + 0.0).toBits())
         val keeper = HashMap<Key, String>()
