@@ -198,11 +198,9 @@ class HistoryOverviewViewTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             view = HistoryOverviewView(context) { range, _, _, signal ->
                 if (range == HistoryRange.DAY) {
+                    signal.setOnCancelListener { oldCancelled.countDown() }
                     oldStarted.countDown()
-                    while (!signal.isCanceled) {
-                        try { Thread.sleep(5) } catch (_: InterruptedException) { /* wait for signal */ }
-                    }
-                    oldCancelled.countDown()
+                    assertTrue("older range load cancellation timed out", oldCancelled.await(5, java.util.concurrent.TimeUnit.SECONDS))
                     signal.throwIfCanceled()
                     HistorySnapshot(range, range.startAt(end), end, emptyList(), emptyList(),
                         allData = listOf(UnifiedDaySummary(end.toEpochMilli() / 86_400_000L,
