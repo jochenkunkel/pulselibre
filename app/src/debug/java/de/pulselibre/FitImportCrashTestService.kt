@@ -80,6 +80,20 @@ class FitImportCrashTestService : Service() {
                             )
                         }
                     }
+                    PHASE_PROJECTION_REFRESH -> CirqaDatabase(isolatedContext(File(root, "database"))).use { database ->
+                        val db = database.writableDatabase
+                        db.setCustomScalarFunction("projection_crash_barrier") { value ->
+                            pauseAt(signals, "projection_in_transaction")
+                            value
+                        }
+                        db.execSQL("""CREATE TRIGGER IF NOT EXISTS projection_crash_test_barrier
+                            BEFORE DELETE ON unified_measurements
+                            WHEN OLD.origin = 'band' AND OLD.sample_id = 'projection-crash-old'
+                            BEGIN SELECT projection_crash_barrier(OLD.sample_id); END""")
+                        File(signals, "projection_trigger_installed").writeText("ready")
+                        UnifiedMeasurements(db).refresh()
+                        File(signals, "projection_refresh_returned").writeText("returned")
+                    }
                     else -> error("Unknown crash-test phase: $phase")
                 }
             } catch (failure: Throwable) {
@@ -128,5 +142,6 @@ class FitImportCrashTestService : Service() {
         const val PHASE_QUEUE_RUNNING = "queue_running"
         const val PHASE_SQLITE_COMMITTED = "sqlite_committed"
         const val PHASE_QUEUE_COMPLETED = "queue_completed"
+        const val PHASE_PROJECTION_REFRESH = "projection_refresh"
     }
 }
