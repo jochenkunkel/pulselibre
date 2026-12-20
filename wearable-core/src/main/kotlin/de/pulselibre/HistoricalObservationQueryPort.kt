@@ -190,7 +190,8 @@ data class HistoricalObservationCountQuery(
 data class LatestHistoricalObservationQuery(
     val metric: String,
     val deviceId: String? = null,
-    val beforeEpochMillisExclusive: Long? = null
+    val beforeEpochMillisExclusive: Long? = null,
+    val source: HistoricalObservationSource? = null
 ) {
     init {
         require(metric.isNotBlank()) { "Metric must not be blank" }
