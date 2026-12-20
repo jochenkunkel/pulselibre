@@ -173,6 +173,18 @@ class VersionedProjectionStagePublishTest {
         }
     }
 
+    @Test fun publishRejectsStageRowsChangedAfterReady() {
+        val old = reference(listOf(Row(1, "a", "original", 60, false)))
+        val target = reference(listOf(Row(1, "a", "original", 60, false), Row(1, "b", "overlap", 61, false)))
+        store.installBase(old)
+        val job = store.begin(Target(2, 0, 0), mapOf(1 to target))
+        store.stage(job, 1, target, batchSize = 10)
+        db.execSQL("UPDATE proto_stage SET value=62 WHERE job=? AND sample='overlap'", arrayOf(job))
+        assertFalse(store.publish(job))
+        assertEquals(0L, store.publishedVersion())
+        assertEquals(old, store.read())
+    }
+
     @Test fun boundedSegmentPublishAndSingleStatementReaderStaySmall() {
         val base = (0 until 500).map { Row(it / 100, "s0", "r$it", it, false) }
         val target = base.map { if (it.segment == 2) it.copy(value = it.value + 1) else it }
@@ -257,6 +269,7 @@ class VersionedProjectionStagePublishTest {
 
         fun stage(job: String, segment: Int, rows: List<Row>, batchSize: Int, failAfterTransactions: Int = Int.MAX_VALUE): StageMetrics {
             require(batchSize > 0)
+            require(rows.all { it.segment == segment })
             check(database.rawQuery("SELECT 1 FROM proto_job_segments WHERE job=? AND segment=?", arrayOf(job, segment.toString())).use { it.moveToFirst() })
             var txns = 0; var maxRows = 0; var maxMs = 0L
             rows.chunked(batchSize).forEach { chunk ->
@@ -270,7 +283,13 @@ class VersionedProjectionStagePublishTest {
                 check(c.moveToFirst())
                 c.getLong(0) to c.getString(1)
             }
-            check(rows.size.toLong() == expected.first && digest(rows) == expected.second) { "staged segment count/digest differs from its durable target" }
+            val durableRows = database.rawQuery(
+                "SELECT source,sample,value,duplicate FROM proto_stage WHERE job=? AND segment=? ORDER BY source,sample",
+                arrayOf(job, segment.toString())
+            ).use { c -> buildList { while (c.moveToNext()) add(Row(segment, c.getString(0), c.getString(1), c.getInt(2), c.getInt(3) != 0)) } }
+            check(durableRows.size.toLong() == expected.first && digest(durableRows) == expected.second) {
+                "staged segment count/digest differs from its durable target"
+            }
             write {
                 database.execSQL("UPDATE proto_job_segments SET state='READY' WHERE job=? AND segment=?", arrayOf<Any>(job, segment))
                 database.execSQL("UPDATE proto_jobs SET state='READY' WHERE id=? AND state='STAGING' AND NOT EXISTS (SELECT 1 FROM proto_job_segments WHERE job=? AND state<>'READY')", arrayOf(job, job))
@@ -284,7 +303,11 @@ class VersionedProjectionStagePublishTest {
                 val row = database.rawQuery("SELECT target_source,target_restore,target_retention,state,version FROM proto_jobs WHERE id=?", arrayOf(job)).use { c ->
                     if (!c.moveToFirst()) return@write
                     if (c.getString(3) == "PUBLISHED") { published = true; return@write }
-                    if (c.getString(3) != "READY" || database.rawQuery("SELECT 1 FROM proto_job_segments WHERE job=? AND state<>'READY' LIMIT 1", arrayOf(job)).use { it.moveToFirst() }) return@write
+                    if (c.getString(3) != "READY") return@write
+                    val segments = database.rawQuery("SELECT segment,expected_count,expected_digest,state FROM proto_job_segments WHERE job=?", arrayOf(job)).use { rows ->
+                        buildList { while (rows.moveToNext()) add(Triple(rows.getInt(0), rows.getLong(1) to rows.getString(2), rows.getString(3))) }
+                    }
+                    if (segments.any { (segment, expected, state) -> state != "READY" || !segmentMatches(job, segment, expected.first, expected.second) }) return@write
                     val targetSource = c.getLong(0); val targetRestore = c.getLong(1); val targetRetention = c.getLong(2)
                     val version = database.rawQuery("SELECT published,source_rev,restore_rev,retention_rev,retention_floor FROM proto_manifest WHERE id=1", null).use { m -> m.moveToFirst(); LongArray(5) { i -> m.getLong(i) } }
                     if (targetSource != version[1] + 1 || targetRestore != version[2] || targetRetention != version[3]) return@write
@@ -327,6 +350,12 @@ class VersionedProjectionStagePublishTest {
         fun restoreRevision(): Long = database.rawQuery("SELECT restore_rev FROM proto_manifest WHERE id=1", null).use { it.moveToFirst(); it.getLong(0) }
         fun retentionRevision(): Long = database.rawQuery("SELECT retention_rev FROM proto_manifest WHERE id=1", null).use { it.moveToFirst(); it.getLong(0) }
         fun rowsStaged(job: String): Long = database.rawQuery("SELECT COUNT(*) FROM proto_stage WHERE job=?", arrayOf(job)).use { it.moveToFirst(); it.getLong(0) }
+        private fun segmentMatches(job: String, segment: Int, expectedCount: Long, expectedDigest: String): Boolean {
+            val rows = database.rawQuery("SELECT source,sample,value,duplicate FROM proto_stage WHERE job=? AND segment=? ORDER BY source,sample", arrayOf(job, segment.toString())).use { c ->
+                buildList { while (c.moveToNext()) add(Row(segment, c.getString(0), c.getString(1), c.getInt(2), c.getInt(3) != 0)) }
+            }
+            return rows.size.toLong() == expectedCount && digest(rows) == expectedDigest
+        }
         private fun insertBase(r: Row) { database.execSQL("INSERT INTO proto_base VALUES(?,?,?,?,?)", arrayOf<Any>(r.segment, r.source, r.sample, r.value, if (r.duplicate) 1 else 0)) }
         private inline fun write(block: () -> Unit) { database.beginTransaction(); try { block(); database.setTransactionSuccessful() } finally { database.endTransaction() } }
     }
