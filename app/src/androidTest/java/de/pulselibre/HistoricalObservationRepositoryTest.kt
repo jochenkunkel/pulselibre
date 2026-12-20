@@ -72,6 +72,10 @@ class HistoricalObservationRepositoryTest {
             assertEquals("bpm", first.observations.first().unit)
             assertEquals(sha, first.observations.first().provenance?.sourceFileSha256)
             assertEquals(1, first.observations.first().provenance?.recordOrdinal)
+            assertEquals(HistoricalObservationSource.FIT, first.observations.first().source)
+            assertEquals(HistoricalObservationQuality.PROFILE_VALID, first.observations.first().qualityKind)
+            assertEquals(HistoricalObservationUnitKind.BEATS_PER_MINUTE, first.observations.first().unitKind)
+            assertEquals(HistoricalObservationValueKind.GAUGE, first.observations.first().valueKind)
             assertNotNull(first.next)
 
             val second = repository.read(HistoricalObservationQuery(
@@ -96,6 +100,10 @@ class HistoricalObservationRepositoryTest {
             ))
             assertEquals("hr-c", latest?.sampleId)
             assertEquals(sha, latest?.sourceId)
+            assertEquals(HistoricalObservationSource.FIT, latest?.source)
+            assertEquals(HistoricalObservationQuality.PROFILE_VALID, latest?.qualityKind)
+            assertEquals(HistoricalObservationUnitKind.BEATS_PER_MINUTE, latest?.unitKind)
+            assertEquals(HistoricalObservationValueKind.GAUGE, latest?.valueKind)
             assertEquals(HistoricalObservationTimeBasis.FIT_DIRECT, latest?.timeBasis)
             assertNull(repository.latest(LatestHistoricalObservationQuery(
                 metric = "heart_rate",
