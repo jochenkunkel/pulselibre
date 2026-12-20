@@ -37,7 +37,7 @@ class VersionedProjectionStagePublishTest {
 
     private data class Row(val segment: Int, val source: String, val sample: String, val value: Int, val duplicate: Boolean)
     private data class Target(val sourceRevision: Long, val restoreRevision: Long, val retentionRevision: Long)
-    private data class ReadSnapshot(val version: Long, val restoreRevision: Long)
+    private data class ReadSnapshot(val version: Long, val restoreRevision: Long, val retentionRevision: Long)
 
     @Before fun open() {
         context = ApplicationProvider.getApplicationContext()
@@ -180,6 +180,61 @@ class VersionedProjectionStagePublishTest {
         assertEquals(0L, store.publishedVersion())
     }
 
+    @Test fun invalidatedPreparedHeadsAreInvisibleAndVersionIdsAreNeverReusedForDisjointSegment() {
+        val old = reference(listOf(Row(1, "base", "old-one", 10, false), Row(2, "base", "old-two", 20, false)))
+        store.installBase(old)
+        val staleRows = listOf(Row(1, "stale", "stale-one", 11, false))
+        val stale = store.begin(Target(2, 0, 0), mapOf(1 to staleRows))
+        store.stage(stale, 1, staleRows, batchSize = 1)
+        assertTrue(store.preparePublish(stale, headBatchSize = 1).complete)
+        assertEquals(1L, store.jobVersion(stale))
+
+        // A's durable version-1 head exists when the source revision invalidates it. B is
+        // disjoint and can now reserve a fresh version; readers must not join A's old head.
+        store.advanceSourceRevision()
+        val currentRows = listOf(Row(2, "current", "new-two", 21, false))
+        val current = store.begin(Target(3, 0, 0), mapOf(2 to currentRows))
+        store.stage(current, 2, currentRows, batchSize = 1)
+        assertTrue(store.publish(current).published)
+        assertEquals(2L, store.jobVersion(current))
+        assertEquals(listOf(Row(1, "base", "old-one", 10, false), currentRows.single()), store.read())
+        assertFalse(store.read().any { it.source == "stale" })
+    }
+
+    @Test fun invalidatedPreparedHeadsCannotConflictWithReplacementForOverlappingSegment() {
+        val old = listOf(Row(1, "base", "same", 10, false))
+        store.installBase(old)
+        val staleRows = listOf(Row(1, "stale", "same", 11, false))
+        val stale = store.begin(Target(2, 0, 0), mapOf(1 to staleRows))
+        store.stage(stale, 1, staleRows, batchSize = 1)
+        assertTrue(store.preparePublish(stale, headBatchSize = 1).complete)
+        store.advanceSourceRevision()
+
+        val currentRows = listOf(Row(1, "current", "same", 12, false))
+        val current = store.begin(Target(3, 0, 0), mapOf(1 to currentRows))
+        store.stage(current, 1, currentRows, batchSize = 1)
+        assertTrue("replacement must publish despite stale same-segment head", store.publish(current).published)
+        assertEquals(2L, store.jobVersion(current))
+        assertEquals(currentRows, store.read())
+    }
+
+    @Test fun invalidationBetweenHeadBatchesStopsPreparationAndLeavesNoVisiblePartialVersion() {
+        val old = listOf(Row(1, "base", "one", 1, false), Row(2, "base", "two", 2, false))
+        store.installBase(old)
+        val staleRows = listOf(Row(1, "stale", "one", 3, false), Row(2, "stale", "two", 4, false))
+        val stale = store.begin(Target(2, 0, 0), mapOf(1 to staleRows.filter { it.segment == 1 }, 2 to staleRows.filter { it.segment == 2 }))
+        staleRows.groupBy { it.segment }.forEach { (segment, rows) -> store.stage(stale, segment, rows, batchSize = 1) }
+        var batches = 0
+        val prepared = store.preparePublish(stale, headBatchSize = 1) { count ->
+            batches = count
+            if (count == 1) store.advanceRetentionFloor(2)
+        }
+        assertFalse(prepared.complete)
+        assertEquals(1, batches)
+        assertFalse(store.publish(stale).published)
+        assertTrue(store.read().none { it.segment < 2 && it.source != "live" })
+    }
+
     @Test fun stagedRowsMatchExistingFullProjectionForOverlappingFitSources() {
         createFullProjectionFixture()
         val full = UnifiedMeasurements(db)
@@ -311,7 +366,7 @@ class VersionedProjectionStagePublishTest {
 
         val reader = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
         assertTrue("reader connection must use WAL", reader.enableWriteAheadLogging())
-        val snapshot = Prototype(reader).readCursor()
+        val snapshot = Prototype(reader).readCursor(Prototype(reader).snapshot())
         try {
             assertTrue(snapshot.moveToFirst()) // starts one statement-level WAL snapshot
             assertTrue(store.publish(job).published)
@@ -505,14 +560,14 @@ class VersionedProjectionStagePublishTest {
     private data class Segment(val segment: Int, val count: Long, val digest: String, val state: String)
     private data class JobState(val state: String, val targetSource: Long, val targetRestore: Long,
                                 val targetRetention: Long, val version: Long?, val expectedSegments: Int, val preparedSegments: Int)
-    private data class ManifestState(val published: Long, val sourceRevision: Long, val publishedSourceRevision: Long, val restoreRevision: Long,
+    private data class ManifestState(val published: Long, val nextVersion: Long, val sourceRevision: Long, val publishedSourceRevision: Long, val restoreRevision: Long,
                                      val retentionRevision: Long, val retentionFloor: Int,
                                      val pendingJob: String?, val pendingVersion: Long?)
 
     private inner class Prototype(private val database: SQLiteDatabase) {
         fun createSchema() {
-            database.execSQL("CREATE TABLE proto_manifest(id INTEGER PRIMARY KEY CHECK(id=1), published INTEGER NOT NULL, source_rev INTEGER NOT NULL, published_source_rev INTEGER NOT NULL, restore_rev INTEGER NOT NULL, retention_rev INTEGER NOT NULL, retention_floor INTEGER NOT NULL, pending_job TEXT, pending_version INTEGER)")
-            database.execSQL("INSERT INTO proto_manifest VALUES(1,0,0,0,0,0,0,NULL,NULL)")
+            database.execSQL("CREATE TABLE proto_manifest(id INTEGER PRIMARY KEY CHECK(id=1), published INTEGER NOT NULL, next_version INTEGER NOT NULL, source_rev INTEGER NOT NULL, published_source_rev INTEGER NOT NULL, restore_rev INTEGER NOT NULL, retention_rev INTEGER NOT NULL, retention_floor INTEGER NOT NULL, pending_job TEXT, pending_version INTEGER)")
+            database.execSQL("INSERT INTO proto_manifest VALUES(1,0,1,0,0,0,0,0,NULL,NULL)")
             database.execSQL("CREATE TABLE proto_jobs(id TEXT PRIMARY KEY, target_source INTEGER NOT NULL, target_restore INTEGER NOT NULL, target_retention INTEGER NOT NULL, state TEXT NOT NULL, version INTEGER, expected_segments INTEGER NOT NULL, prepared_segments INTEGER NOT NULL DEFAULT 0)")
             database.execSQL("CREATE TABLE proto_job_segments(job TEXT NOT NULL, segment INTEGER NOT NULL, expected_count INTEGER NOT NULL, expected_digest TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(job,segment)) WITHOUT ROWID")
             database.execSQL("CREATE TABLE proto_base(segment INTEGER NOT NULL, source TEXT NOT NULL, sample TEXT NOT NULL, value INTEGER NOT NULL, duplicate INTEGER NOT NULL, PRIMARY KEY(segment,source,sample)) WITHOUT ROWID")
@@ -607,7 +662,7 @@ class VersionedProjectionStagePublishTest {
             return StageMetrics(txns, maxRows, maxMs)
         }
 
-        fun preparePublish(job: String, headBatchSize: Int = 64): PreparationMetrics {
+        fun preparePublish(job: String, headBatchSize: Int = 64, afterHeadBatch: ((Int) -> Unit)? = null): PreparationMetrics {
             require(headBatchSize > 0)
             val segments = segmentManifest(job)
             if (segments.isEmpty() || segments.any { it.state != "READY" && it.state != "PUBLISHED" }) return PreparationMetrics(false, 0, 0)
@@ -623,8 +678,11 @@ class VersionedProjectionStagePublishTest {
                         if (manifest.pendingJob != null && manifest.pendingJob != job) return@write
                         if (current.targetSource != manifest.sourceRevision || current.targetSource <= manifest.publishedSourceRevision || current.targetRestore != manifest.restoreRevision ||
                             current.targetRetention != manifest.retentionRevision) return@write
-                        val next = manifest.published + 1
-                        database.execSQL("UPDATE proto_manifest SET pending_job=?,pending_version=? WHERE id=1 AND pending_job IS NULL", arrayOf<Any>(job, next))
+                        val next = manifest.nextVersion
+                        database.execSQL("UPDATE proto_manifest SET pending_job=?,pending_version=?,next_version=next_version+1 WHERE id=1 AND pending_job IS NULL AND next_version=?",
+                            arrayOf<Any>(job, next, next))
+                        val reserved = database.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) == 1 }
+                        if (!reserved) return@write
                         database.execSQL("UPDATE proto_jobs SET state='PREPARING',version=? WHERE id=? AND state='READY'", arrayOf<Any>(next, job))
                     }
                 }
@@ -635,13 +693,14 @@ class VersionedProjectionStagePublishTest {
             val version = state.version ?: return PreparationMetrics(false, 0, reserveMs)
             var transactions = 1
             var maxMs = reserveMs
-            segments.map { it.segment }.chunked(headBatchSize).forEach { chunk ->
+            var completedBatches = 0
+            for (chunk in segments.map { it.segment }.chunked(headBatchSize)) {
+                val beforeBatch = jobState(job)
+                if (beforeBatch?.state != "PREPARING" || beforeBatch.version != version) break
                 val elapsed = measureNanoTime {
                     write {
                         val manifest = manifestState()
-                        check(manifest.pendingJob == job && manifest.pendingVersion == version && jobState(job)?.state == "PREPARING") {
-                            "publication reservation changed during head preparation"
-                        }
+                        if (manifest.pendingJob != job || manifest.pendingVersion != version || jobState(job)?.state != "PREPARING") return@write
                         chunk.forEach { segment ->
                             database.execSQL("INSERT OR IGNORE INTO proto_heads VALUES(?,?,?,?)", arrayOf<Any>(manifest.restoreRevision, segment, version, job))
                         }
@@ -649,12 +708,15 @@ class VersionedProjectionStagePublishTest {
                 }
                 transactions++
                 maxMs = maxOf(maxMs, nanosToMicros(elapsed))
+                if (jobState(job)?.state != "PREPARING") break
+                completedBatches++
+                afterHeadBatch?.invoke(completedBatches)
             }
             val finalizePrepareMs = nanosToMicros(measureNanoTime {
                 write {
                     val manifest = manifestState()
                     val prepared = countPreparedHeads(job, version)
-                    if (manifest.pendingJob == job && manifest.pendingVersion == version && prepared == segments.size) {
+                    if (manifest.pendingJob == job && manifest.pendingVersion == version && jobState(job)?.state == "PREPARING" && prepared == segments.size) {
                         database.execSQL("UPDATE proto_jobs SET state='PREPARED',prepared_segments=? WHERE id=? AND state='PREPARING'", arrayOf<Any>(prepared, job))
                     }
                 }
@@ -697,34 +759,75 @@ class VersionedProjectionStagePublishTest {
             return PublishMetrics(published, prepareTransactions, prepareMaxMicros, finalMs, headRows)
         }
 
-        fun snapshot(): ReadSnapshot = ReadSnapshot(publishedVersion(), restoreRevision())
-
-        fun readAt(snapshot: ReadSnapshot): List<Row> {
-            check(snapshot.restoreRevision == restoreRevision()) { "read snapshot was invalidated by restore" }
-            return readCursor(snapshot.version, snapshot.restoreRevision).use { c -> buildList { while (c.moveToNext()) add(rowFromCursor(c)) } }
+        fun snapshot(): ReadSnapshot = database.rawQuery("SELECT published,restore_rev,retention_rev FROM proto_manifest WHERE id=1", null).use { c ->
+            check(c.moveToFirst()); ReadSnapshot(c.getLong(0), c.getLong(1), c.getLong(2))
         }
 
-        fun readAt(version: Long): List<Row> = readCursor(version, restoreRevision()).use { c -> buildList { while (c.moveToNext()) add(rowFromCursor(c)) } }
-
-        fun read(): List<Row> = readAt(snapshot())
-
-        fun countAt(snapshot: ReadSnapshot): Long = database.rawQuery("SELECT COUNT(*) FROM (${readSql()})", arrayOf(snapshot.version.toString(), snapshot.restoreRevision.toString())).use {
-            check(snapshot.restoreRevision == restoreRevision()) { "read snapshot was invalidated by restore" }
-            check(it.moveToFirst()); it.getLong(0)
-        }
-
-        fun countsBySegmentAt(snapshot: ReadSnapshot): Map<Int, Long> {
-            check(snapshot.restoreRevision == restoreRevision()) { "read snapshot was invalidated by restore" }
-            return database.rawQuery("SELECT segment,COUNT(*) FROM (${readSql()}) GROUP BY segment", arrayOf(snapshot.version.toString(), snapshot.restoreRevision.toString())).use { c ->
-                buildMap { while (c.moveToNext()) put(c.getInt(0), c.getLong(1)) }
+        fun readAt(snapshot: ReadSnapshot): List<Row> = database.rawQuery(
+            """WITH data AS (${readSql()})
+               SELECT m.restore_rev,m.retention_rev,d.segment,d.source,d.sample,d.value,d.duplicate
+               FROM proto_manifest m LEFT JOIN data d ON 1=1 WHERE m.id=1
+               ORDER BY d.segment,d.source,d.sample""",
+            arrayOf(snapshot.version.toString(), snapshot.restoreRevision.toString())
+        ).use { c ->
+            check(c.moveToFirst()) { "read snapshot query returned no manifest row" }
+            check(c.getLong(0) == snapshot.restoreRevision && c.getLong(1) == snapshot.retentionRevision) {
+                "read snapshot was invalidated by restore or retention"
+            }
+            buildList {
+                do { if (!c.isNull(2)) add(Row(c.getInt(2), c.getString(3), c.getString(4), c.getInt(5), c.getInt(6) != 0)) }
+                while (c.moveToNext())
             }
         }
 
-        private fun readCursor(version: Long, restoreRevision: Long) = database.rawQuery(readSql(), arrayOf(version.toString(), restoreRevision.toString()), null)
+        fun readAt(version: Long): List<Row> {
+            val snapshot = database.rawQuery("SELECT ?,restore_rev,retention_rev FROM proto_manifest WHERE id=1", arrayOf(version.toString())).use { c ->
+                check(c.moveToFirst()); ReadSnapshot(c.getLong(0), c.getLong(1), c.getLong(2))
+            }
+            return readAt(snapshot)
+        }
+
+        fun read(): List<Row> = readAt(snapshot())
+
+        fun readCursor(snapshot: ReadSnapshot): android.database.Cursor = database.rawQuery(
+            "WITH data AS (${readSql()}) SELECT segment,source,sample,value,duplicate FROM data ORDER BY segment,source,sample",
+            arrayOf(snapshot.version.toString(), snapshot.restoreRevision.toString())
+        )
+
+        fun countAt(snapshot: ReadSnapshot): Long = database.rawQuery(
+            """WITH data AS (${readSql()})
+               SELECT m.restore_rev,m.retention_rev,COUNT(data.segment)
+               FROM proto_manifest m LEFT JOIN data ON 1=1 WHERE m.id=1""",
+            arrayOf(snapshot.version.toString(), snapshot.restoreRevision.toString())
+        ).use {
+            check(it.moveToFirst())
+            check(it.getLong(0) == snapshot.restoreRevision && it.getLong(1) == snapshot.retentionRevision) {
+                "read snapshot was invalidated by restore or retention"
+            }
+            it.getLong(2)
+        }
+
+        fun countsBySegmentAt(snapshot: ReadSnapshot): Map<Int, Long> {
+            return database.rawQuery(
+                """WITH data AS (${readSql()})
+                   SELECT m.restore_rev,m.retention_rev,data.segment,COUNT(data.segment)
+                   FROM proto_manifest m LEFT JOIN data ON 1=1 WHERE m.id=1 GROUP BY data.segment""",
+                arrayOf(snapshot.version.toString(), snapshot.restoreRevision.toString())
+            ).use { c ->
+                check(c.moveToFirst()) { "read snapshot query returned no manifest row" }
+                check(c.getLong(0) == snapshot.restoreRevision && c.getLong(1) == snapshot.retentionRevision) {
+                    "read snapshot was invalidated by restore or retention"
+                }
+                buildMap { do { if (!c.isNull(2)) put(c.getInt(2), c.getLong(3)) } while (c.moveToNext()) }
+            }
+        }
 
         private fun readSql() =
             """WITH v AS (SELECT CAST(? AS INTEGER) AS published, CAST(? AS INTEGER) AS restore_rev), selected AS (
-                 SELECT h.segment, MAX(h.version) AS version FROM proto_heads h, v WHERE h.version <= v.published AND h.restore_rev=v.restore_rev GROUP BY h.segment
+               SELECT h.segment, MAX(h.version) AS version FROM proto_heads h
+                 JOIN proto_jobs j ON j.id=h.job AND j.version=h.version AND j.state='PUBLISHED'
+                 JOIN v ON h.version <= v.published AND h.restore_rev=v.restore_rev
+                 GROUP BY h.segment
                ), live AS (SELECT -1 segment,'live' source,sample, value,0 duplicate FROM proto_live)
                SELECT b.segment,b.source,b.sample,b.value,b.duplicate FROM proto_base b
                  WHERE b.segment >= (SELECT retention_floor FROM proto_manifest WHERE id=1)
@@ -735,8 +838,6 @@ class VersionedProjectionStagePublishTest {
                  WHERE st.segment >= (SELECT retention_floor FROM proto_manifest WHERE id=1)
                UNION ALL SELECT segment,source,sample,value,duplicate FROM live
                ORDER BY 1,2,3"""
-
-        fun readCursor() = snapshot().let { readCursor(it.version, it.restoreRevision) }
 
         fun publishedVersion(): Long = database.rawQuery("SELECT published FROM proto_manifest WHERE id=1", null).use { it.moveToFirst(); it.getLong(0) }
         fun restoreRevision(): Long = database.rawQuery("SELECT restore_rev FROM proto_manifest WHERE id=1", null).use { it.moveToFirst(); it.getLong(0) }
@@ -777,8 +878,10 @@ class VersionedProjectionStagePublishTest {
         ).use { c -> if (!c.moveToFirst()) null else JobState(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3), if (c.isNull(4)) null else c.getLong(4), c.getInt(5), c.getInt(6)) }
 
         private fun manifestState(): ManifestState = database.rawQuery(
-            "SELECT published,source_rev,published_source_rev,restore_rev,retention_rev,retention_floor,pending_job,pending_version FROM proto_manifest WHERE id=1", null
-        ).use { c -> check(c.moveToFirst()); ManifestState(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getLong(4), c.getInt(5), c.getString(6), if (c.isNull(7)) null else c.getLong(7)) }
+            "SELECT published,next_version,source_rev,published_source_rev,restore_rev,retention_rev,retention_floor,pending_job,pending_version FROM proto_manifest WHERE id=1", null
+        ).use { c -> check(c.moveToFirst()); ManifestState(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getLong(4), c.getLong(5), c.getInt(6), c.getString(7), if (c.isNull(8)) null else c.getLong(8)) }
+
+        fun jobVersion(job: String): Long? = jobState(job)?.version
 
         private fun countPreparedHeads(job: String, version: Long): Int = database.rawQuery(
             "SELECT COUNT(*) FROM proto_heads WHERE job=? AND version=?", arrayOf(job, version.toString())
