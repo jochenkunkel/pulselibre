@@ -2,7 +2,6 @@ package de.pulselibre
 
 import android.content.Context
 import android.content.ContextWrapper
-import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
 import androidx.test.core.app.ApplicationProvider
@@ -31,17 +30,9 @@ class ScienceDashboardBatchReadTest {
         fun opens(name: String): Int = counts.get(name)
         override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = root
-        override fun getDatabasePath(name: String): File = File(root, name).also { it.parentFile?.mkdirs() }
-        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
-            openOrCreateDatabase(name, mode, factory, null)
-        override fun openOrCreateDatabase(
-            name: String,
-            mode: Int,
-            factory: SQLiteDatabase.CursorFactory?,
-            errorHandler: DatabaseErrorHandler?
-        ): SQLiteDatabase {
+        override fun getDatabasePath(name: String): File {
             counts.opened(name)
-            return SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+            return File(root, name).also { it.parentFile?.mkdirs() }
         }
     }
 
