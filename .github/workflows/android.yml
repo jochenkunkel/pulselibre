@@ -263,6 +263,7 @@ jobs:
             -gpu swiftshader_indirect -camera-back none -camera-front none
           script: |
             if [ -n "$INSTRUMENTATION_CLASS" ]; then
+              bash .github/scripts/require-emulator-serial.sh
               gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
               gradle :app:connectedDebugAndroidTest --stacktrace \
                 -Pandroid.testInstrumentationRunnerArguments.class="$INSTRUMENTATION_CLASS"
