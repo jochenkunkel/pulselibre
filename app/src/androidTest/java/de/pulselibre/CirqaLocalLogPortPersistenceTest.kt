@@ -43,7 +43,6 @@ class CirqaLocalLogPortPersistenceTest {
     }
 
     private fun isolatedContext(base: Context, root: File): Context = object : ContextWrapper(base) {
-        override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = root
         override fun getDatabasePath(name: String): File = File(root, name)
         override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?) =

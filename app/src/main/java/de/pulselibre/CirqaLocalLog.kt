@@ -20,9 +20,9 @@ class CirqaLocalLog private constructor(
     private val lineBuilder: (type: String, fields: Map<String, Any?>) -> String,
 ) {
     constructor(context: Context) : this(
-        context = context.applicationContext,
+        context = context,
         lineStore = CirqaEventLineStore { line ->
-            CirqaDatabase(context.applicationContext).use { db -> db.insertLine(line) }
+            CirqaDatabase(context).use { db -> db.insertLine(line) }
         },
         lineBuilder = Companion::buildLine,
     )
