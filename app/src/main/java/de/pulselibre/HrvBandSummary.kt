@@ -57,11 +57,13 @@ internal object HrvBandSummary {
                 startInclusive = Instant.ofEpochMilli(nowMs - MAX_AGE_MS),
                 endExclusive = Instant.ofEpochMilli(nowMs + 1),
                 limit = 5_000,
-                source = HistoricalObservationSource.FIT,
                 metrics = METRICS
             ))
-            // The repository cannot pin a second page to the same projection snapshot. Preserve the old complete
-            // projection path for unusually dense windows rather than computing a summary from a partial range.
+            // UnifiedMeasurements.seriesRows has no origin filter. For these HRV summary metrics its historical
+            // projection consists of imported observations without FIT provenance plus active FIT generations.
+            // The repository's unfiltered historical source is exactly that union; live event fields do not include
+            // these summary metrics. Preserve the old complete projection path when the range exceeds one page,
+            // because the repository cannot pin a second page to the same projection snapshot.
             if (page.next == null) CrossFileDuplicates.countOnce(page.observations) else null
         }.getOrNull()
         if (observations != null) {

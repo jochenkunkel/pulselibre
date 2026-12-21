@@ -371,6 +371,16 @@ class FitHistoryViewTest {
                     arrayOf<Any?>("hrv-summary-device", HrvBandSummary.LAST_NIGHT, now, 99.0, "ms", "unattributed-hrv")
                 )
             }
+            val queryRows = HistoricalObservationRepository(context).read(HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(now - HrvBandSummary.MAX_AGE_MS),
+                endExclusive = Instant.ofEpochMilli(now + 1), limit = 5_000, metrics = HrvBandSummary.METRICS
+            ))
+            assertEquals(null, queryRows.next)
+            assertEquals(setOf(HistoricalObservationSource.FIT, HistoricalObservationSource.UNATTRIBUTED),
+                queryRows.observations.map { it.source }.toSet())
+            assertTrue(queryRows.observations.any {
+                it.sampleId == "unattributed-hrv" && it.source == HistoricalObservationSource.UNATTRIBUTED && it.value == 99.0
+            })
             val expected = CirqaDatabase(context).use { db ->
                 val unified = UnifiedMeasurements(db.writableDatabase)
                 unified.refreshForRead()
@@ -378,8 +388,8 @@ class FitHistoryViewTest {
             }
             val actual = requireNotNull(HrvBandSummary.read(context, now))
             assertEquals(expected, actual)
-            assertEquals(latestValue, actual.measuredAtMs)
-            assertEquals(51.0, actual.lastNightMs!!, 0.0)
+            assertEquals(now, actual.measuredAtMs)
+            assertEquals(99.0, actual.lastNightMs!!, 0.0)
             assertEquals(null, actual.weeklyMs)
         } finally { root.deleteRecursively() }
     }
