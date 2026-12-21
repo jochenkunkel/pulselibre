@@ -79,6 +79,34 @@ class WearableJobReservationTest {
         assertEquals(listOf("start", "close"), transport.history)
     }
 
+    @Test fun historyWaitsForExistingShortGattOwnerAndThenClaimsSameReservation() {
+        val statusOwner = Any()
+        assertTrue(acquire(statusOwner, WearableSessionCoordinator.JobKind.DEVICE_STATUS))
+        val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
+        var starts = 0
+        var historyOwner: Any? = null
+
+        val readiness = coordinator.whenReservationOwnerReleased(history) {
+            val candidate = Any()
+            assertTrue(coordinator.withReservation(history) { coordinator.acquire(candidate) })
+            historyOwner = candidate
+            starts++
+        }
+        assertEquals(WearableSessionCoordinator.ReservationReadiness.WAITING, readiness)
+        assertEquals(0, starts)
+        assertEquals(WearableSessionCoordinator.JobKind.DEVICE_STATUS, coordinator.snapshot().ownerKind)
+
+        coordinator.release(statusOwner)
+        owners.remove(statusOwner)
+        assertEquals(1, starts)
+        assertEquals(WearableSessionCoordinator.JobKind.HISTORY, coordinator.snapshot().ownerKind)
+        assertEquals(history.id, coordinator.snapshot().reservationId)
+
+        coordinator.releaseReservation(history)
+        coordinator.release(historyOwner!!)
+        assertTrue(coordinator.isAvailable())
+    }
+
     @Test fun simultaneousTransportClaimsProduceOneOwner() {
         val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
         val contenders = 12
@@ -166,6 +194,8 @@ class WearableJobReservationTest {
     @Test fun releasedReservationCannotAuthorizeLateCallbackOrClaim() {
         val stale = reserve(WearableSessionCoordinator.JobKind.HISTORY)
         coordinator.releaseReservation(stale)
+        assertEquals(WearableSessionCoordinator.ReservationReadiness.STALE,
+            coordinator.whenReservationOwnerReleased(stale) { throw AssertionError("stale job resumed") })
         val current = reserve(WearableSessionCoordinator.JobKind.HISTORY)
 
         try {

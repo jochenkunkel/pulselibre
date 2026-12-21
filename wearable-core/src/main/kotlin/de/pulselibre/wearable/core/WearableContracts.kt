@@ -171,6 +171,7 @@ object WearableSessionCoordinator {
     private var reservation: Reservation? = null
     private val scopedReservation = ThreadLocal<Reservation?>()
     private val availabilityWaiters = mutableListOf<() -> Unit>()
+    private val reservationOwnerWaiters = mutableMapOf<Long, MutableList<() -> Unit>>()
 
     enum class JobKind { LIVE, HISTORY, RECONNECT, DEVICE_STATUS, CHARGE_END, PAIRING, SETTINGS, MANUAL_SYNC, DATABASE_MAINTENANCE, DIAGNOSTIC, OTHER }
 
@@ -195,6 +196,8 @@ object WearableSessionCoordinator {
         val transportHeld: Boolean,
     )
 
+    enum class ReservationReadiness { READY, WAITING, STALE }
+
     /** Returns null when another queued/active job already owns admission. */
     @Synchronized fun reserve(kind: JobKind): Reservation? {
         if (reservation != null) return null
@@ -205,11 +208,30 @@ object WearableSessionCoordinator {
     fun releaseReservation(candidate: Reservation) {
         val callbacks = synchronized(this) {
             if (reservation === candidate) {
-                if (candidate.claimedBy == null) reservation = null else candidate.cancelWhenReleased = true
+                if (candidate.claimedBy == null) {
+                    reservation = null
+                    reservationOwnerWaiters.remove(candidate.id)
+                } else candidate.cancelWhenReleased = true
             }
             takeAvailabilityWaitersIfFree()
         }
         callbacks.forEach { it() }
+    }
+
+    /** Waits for an already active non-Live GATT owner while retaining this job's admission reservation. */
+    fun whenReservationOwnerReleased(candidate: Reservation, callback: () -> Unit): ReservationReadiness {
+        val readiness = synchronized(this) {
+            when {
+                reservation !== candidate -> ReservationReadiness.STALE
+                owner == null -> ReservationReadiness.READY
+                else -> {
+                    reservationOwnerWaiters.getOrPut(candidate.id) { mutableListOf() }.add(callback)
+                    ReservationReadiness.WAITING
+                }
+            }
+        }
+        if (readiness == ReservationReadiness.READY) callback()
+        return readiness
     }
 
     /** Scopes the imminent synchronous GATT admission to a previously accepted job. */
@@ -239,15 +261,22 @@ object WearableSessionCoordinator {
 
     fun release(candidate: Any) {
         val callbacks = synchronized(this) {
+            val reservationCallbacks = mutableListOf<() -> Unit>()
             if (owner === candidate) {
                 owner = null
                 ownerKind = null
                 reservation?.takeIf { it.claimedBy === candidate }?.let {
                     it.claimedBy = null
-                    if (it.cancelWhenReleased) reservation = null
+                    if (it.cancelWhenReleased) {
+                        reservationOwnerWaiters.remove(it.id)
+                        reservation = null
+                    }
+                }
+                reservation?.let { activeReservation ->
+                    reservationCallbacks += reservationOwnerWaiters.remove(activeReservation.id).orEmpty()
                 }
             }
-            takeAvailabilityWaitersIfFree()
+            reservationCallbacks + takeAvailabilityWaitersIfFree()
         }
         callbacks.forEach { it() }
     }

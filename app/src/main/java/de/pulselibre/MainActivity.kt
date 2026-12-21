@@ -1643,6 +1643,30 @@ class MainActivity : AppCompatActivity() {
             }, "pulselibre-history-maintenance-wait").start()
             return
         }
+        val transportOwner = CirqaBleSessionGate.snapshot().ownerKind
+        if (transportOwner != null && transportOwner !=
+            de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.LIVE) {
+            historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_transport)
+            val readiness = de.pulselibre.wearable.core.WearableSessionCoordinator
+                .whenReservationOwnerReleased(acceptedReservation) {
+                    runHistoricalDownload(
+                        progress = progress,
+                        attempt = attempt,
+                        endActivity = endActivity,
+                        recordingPaused = recordingPaused,
+                        maintenanceWasBusy = maintenanceWasBusy,
+                        maintenanceLease = maintenanceLease,
+                        bleReservation = acceptedReservation,
+                        onResult = onResult,
+                    )
+                }
+            if (readiness == de.pulselibre.wearable.core.WearableSessionCoordinator.ReservationReadiness.STALE) {
+                maintenanceLease.release()
+                releaseHistoryReservation(acceptedReservation)
+                onResult("CIRQA historical sync: terminal=failed,reason=history-reservation-stale")
+            }
+            return
+        }
         if (attempt == 1) deferredRetry = null // a new download supersedes a waiting retry
         val gen = historyDownloadHeaderController.beginAttempt(attempt)
         fun updateHeader(p: HistorySyncProgress, begin: Boolean = false) = runOnUiThread {
