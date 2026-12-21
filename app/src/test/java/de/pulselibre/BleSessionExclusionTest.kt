@@ -63,6 +63,9 @@ class BleSessionExclusionTest {
             main.contains("R.string.main_hist_waiting_for_transport"))
         assertTrue("charge-end live resume must wait for pending reservations as well as open GATT",
             main.contains("val blocked = !CirqaBleSessionGate.isAvailable()"))
+        assertTrue("history must remain in waiting status until transport progress is actually received",
+            main.indexOf("R.string.main_hist_waiting_for_transport") < main.indexOf("is WearableEvent.Progress") &&
+                main.indexOf("is WearableEvent.Progress") < main.lastIndexOf("R.string.main_hist_running"))
     }
 
     @Test fun delayedGattCallbackCannotActOnNewerProbeGeneration() {

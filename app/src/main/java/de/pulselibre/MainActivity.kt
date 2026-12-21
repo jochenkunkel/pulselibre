@@ -1644,7 +1644,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (attempt == 1) deferredRetry = null // a new download supersedes a waiting retry
-        historicalSyncStatusView?.setText(R.string.main_hist_running)
         val gen = historyDownloadHeaderController.beginAttempt(attempt)
         fun updateHeader(p: HistorySyncProgress, begin: Boolean = false) = runOnUiThread {
             if (destroyed) return@runOnUiThread
@@ -1770,6 +1769,9 @@ class MainActivity : AppCompatActivity() {
                 when (event) {
                     is WearableEvent.Progress -> {
                         if (event.operation != WearableOperation.HISTORICAL_SYNC) return@WearableEventListener
+                        runOnUiThread {
+                            if (!destroyed) historicalSyncStatusView?.setText(R.string.main_hist_running)
+                        }
                         val stage = event.stage?.let { runCatching { HistorySyncStage.valueOf(it) }.getOrNull() }
                             ?: return@WearableEventListener
                         val p = HistorySyncProgress(stage, event.completed?.toInt(), event.total?.toInt())
