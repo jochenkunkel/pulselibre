@@ -36,7 +36,7 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
             callback("Bluetooth-Berechtigung fehlt."); return
         }
         if (!CirqaBleSessionGate.acquire(
-                this, de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.OTHER,
+                this, de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.DIAGNOSTIC,
             )) {
             callback("Bluetooth ist durch einen anderen Auftrag belegt. Keine Verbindung aufgebaut.")
             return

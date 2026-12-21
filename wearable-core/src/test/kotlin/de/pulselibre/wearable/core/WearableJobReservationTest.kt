@@ -109,6 +109,7 @@ class WearableJobReservationTest {
             WearableSessionCoordinator.JobKind.CHARGE_END,
             WearableSessionCoordinator.JobKind.PAIRING,
             WearableSessionCoordinator.JobKind.SETTINGS,
+            WearableSessionCoordinator.JobKind.DIAGNOSTIC,
             WearableSessionCoordinator.JobKind.MANUAL_SYNC,
         ).forEach { kind -> assertFalse("$kind entered beside history", coordinator.acquire(Any(), kind = kind)) }
         coordinator.releaseReservation(history)

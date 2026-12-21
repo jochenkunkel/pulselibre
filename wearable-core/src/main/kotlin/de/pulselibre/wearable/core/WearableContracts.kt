@@ -172,7 +172,7 @@ object WearableSessionCoordinator {
     private val scopedReservation = ThreadLocal<Reservation?>()
     private val availabilityWaiters = mutableListOf<() -> Unit>()
 
-    enum class JobKind { LIVE, HISTORY, RECONNECT, DEVICE_STATUS, CHARGE_END, PAIRING, SETTINGS, MANUAL_SYNC, DATABASE_MAINTENANCE, OTHER }
+    enum class JobKind { LIVE, HISTORY, RECONNECT, DEVICE_STATUS, CHARGE_END, PAIRING, SETTINGS, MANUAL_SYNC, DATABASE_MAINTENANCE, DIAGNOSTIC, OTHER }
 
     /** A history request owns admission before it reaches GATT, e.g. while DB maintenance drains. */
     class Reservation internal constructor(
