@@ -79,6 +79,26 @@ class WearableJobReservationTest {
         assertNull(coordinator.reservedJob())
     }
 
+    @Test fun cancelledHistoryKeepsAdmissionUntilActiveGattOwnerCloses() {
+        val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
+        val gattOwner = Any()
+        assertTrue(coordinator.withReservation(history) { acquire(gattOwner) })
+
+        var liveResumes = 0
+        coordinator.whenAvailable { liveResumes++ }
+        coordinator.releaseReservation(history) // cancel arrives while the transport is still closing
+        assertFalse(coordinator.isAvailable())
+        assertNull(coordinator.reserve(WearableSessionCoordinator.JobKind.LIVE))
+        assertEquals(0, liveResumes)
+
+        coordinator.release(gattOwner) // GATT owner confirms its close path
+        owners.remove(gattOwner)
+        assertTrue(coordinator.isAvailable())
+        assertEquals(1, liveResumes)
+        val next = reserve(WearableSessionCoordinator.JobKind.LIVE)
+        coordinator.releaseReservation(next)
+    }
+
     @Test fun duplicateHistoryAndStatusOrSettingsJobsCannotStartBesideAcceptedHistory() {
         val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
         assertNull(coordinator.reserve(WearableSessionCoordinator.JobKind.MANUAL_SYNC))
