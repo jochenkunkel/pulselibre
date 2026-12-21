@@ -139,7 +139,7 @@ class RecorderWriteEfficiencyInstrumentedTest {
                     ?: TimeUnit.NANOSECONDS.toMillis(unboundedQueueWaitNs.get()),
                 maxQueueWaitMs = snapshot?.maxQueueWaitMs
                     ?: TimeUnit.NANOSECONDS.toMillis(unboundedMaxQueueWaitNs.get()),
-                queueExecutionMs = snapshot?.totalExecutionMs?.let(TimeUnit.NANOSECONDS::toMillis),
+                queueExecutionMs = snapshot?.totalExecutionMs,
                 peakQueueDepth = snapshot?.peakInFlight ?: unboundedPeak.get(),
                 rejected = snapshot?.rejected ?: 0L,
             )
