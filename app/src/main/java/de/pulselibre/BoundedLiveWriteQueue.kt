@@ -48,6 +48,9 @@ internal class BoundedLiveWriteQueue(
     )
     data class Snapshot(
         val inFlight: Int,
+        val accepting: Boolean,
+        /** Maximum active-plus-waiting depth reached by this queue instance. */
+        val peakInFlight: Int,
         val oldestAgeMs: Long?,
         /** Task bodies that returned or threw; executor-level rejections are not finished tasks. */
         val finished: Long,
@@ -57,6 +60,12 @@ internal class BoundedLiveWriteQueue(
         val failed: Long,
         val totalTaskLatencyMs: Long,
         val maxTaskLatencyMs: Long,
+        /** Time from admission until the task began running. */
+        val totalQueueWaitMs: Long,
+        val maxQueueWaitMs: Long,
+        /** Time inside task bodies, excluding queue wait. */
+        val totalExecutionMs: Long,
+        val maxExecutionMs: Long,
         /** Admission or executor scheduling rejections; never counted as persisted. */
         val rejected: Long,
     )
@@ -78,6 +87,11 @@ internal class BoundedLiveWriteQueue(
     private val rejected = AtomicLong(0)
     private val totalTaskLatencyNs = AtomicLong(0)
     private val maxTaskLatencyNs = AtomicLong(0)
+    private val totalQueueWaitNs = AtomicLong(0)
+    private val maxQueueWaitNs = AtomicLong(0)
+    private val totalExecutionNs = AtomicLong(0)
+    private val maxExecutionNs = AtomicLong(0)
+    private val peakInFlight = java.util.concurrent.atomic.AtomicInteger(0)
     private val shutdownCallbacks = ArrayList<() -> Unit>()
     private var inFlight = 0
     private var taskRunning = false
@@ -96,6 +110,7 @@ internal class BoundedLiveWriteQueue(
             val submittedAt = nanoTime()
             val queuedTask = PendingTask(id, submittedAt, task, onComplete)
             inFlight++
+            peakInFlight.accumulateAndGet(inFlight) { current, value -> maxOf(current, value) }
             acceptedAtNs[id] = submittedAt
             pending.addLast(queuedTask)
             if (!taskRunning) {
@@ -114,15 +129,21 @@ internal class BoundedLiveWriteQueue(
 
     fun snapshot(nowNs: Long = nanoTime()): Snapshot {
         val oldest = acceptedAtNs.values.minOrNull()
-        val currentInFlight = synchronized(monitor) { inFlight }
+        val (currentInFlight, currentAccepting) = synchronized(monitor) { inFlight to accepting }
         return Snapshot(
             inFlight = currentInFlight,
+            accepting = currentAccepting,
+            peakInFlight = peakInFlight.get(),
             oldestAgeMs = oldest?.let { TimeUnit.NANOSECONDS.toMillis((nowNs - it).coerceAtLeast(0L)) },
             finished = finished.get(),
             persisted = persisted.get(),
             failed = failed.get(),
             totalTaskLatencyMs = TimeUnit.NANOSECONDS.toMillis(totalTaskLatencyNs.get()),
             maxTaskLatencyMs = TimeUnit.NANOSECONDS.toMillis(maxTaskLatencyNs.get()),
+            totalQueueWaitMs = TimeUnit.NANOSECONDS.toMillis(totalQueueWaitNs.get()),
+            maxQueueWaitMs = TimeUnit.NANOSECONDS.toMillis(maxQueueWaitNs.get()),
+            totalExecutionMs = TimeUnit.NANOSECONDS.toMillis(totalExecutionNs.get()),
+            maxExecutionMs = TimeUnit.NANOSECONDS.toMillis(maxExecutionNs.get()),
             rejected = rejected.get(),
         )
     }
@@ -174,6 +195,8 @@ internal class BoundedLiveWriteQueue(
     }
 
     private fun runTask(task: PendingTask) {
+        val startedAtNs = nanoTime()
+        val queueWaitNs = (startedAtNs - task.submittedAtNs).coerceAtLeast(0L)
         var threw = false
         val outcome = try {
             task.task()
@@ -181,7 +204,9 @@ internal class BoundedLiveWriteQueue(
             threw = true
             LiveWriteOutcome.NOT_PERSISTED
         }
-        val latencyNs = (nanoTime() - task.submittedAtNs).coerceAtLeast(0L)
+        val finishedAtNs = nanoTime()
+        val executionNs = (finishedAtNs - startedAtNs).coerceAtLeast(0L)
+        val latencyNs = (finishedAtNs - task.submittedAtNs).coerceAtLeast(0L)
         finished.incrementAndGet()
         val result = when {
             threw -> {
@@ -199,6 +224,10 @@ internal class BoundedLiveWriteQueue(
         }
         totalTaskLatencyNs.addAndGet(latencyNs)
         maxTaskLatencyNs.accumulateAndGet(latencyNs) { current, value -> maxOf(current, value) }
+        totalQueueWaitNs.addAndGet(queueWaitNs)
+        maxQueueWaitNs.accumulateAndGet(queueWaitNs) { current, value -> maxOf(current, value) }
+        totalExecutionNs.addAndGet(executionNs)
+        maxExecutionNs.accumulateAndGet(executionNs) { current, value -> maxOf(current, value) }
         complete(task, result)?.let(::dispatchInOrder)
     }
 

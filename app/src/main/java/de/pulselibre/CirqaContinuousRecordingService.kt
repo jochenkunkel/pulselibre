@@ -24,6 +24,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Foreground BLE lifecycle for Connect-style overview metrics, the activity watcher, and the explicitly user-started
@@ -79,6 +80,8 @@ class CirqaContinuousRecordingService : Service() {
         @Volatile internal var heartbeatIntervalMs: Long = RecorderStatus.HEARTBEAT_INTERVAL_MS
         /** Test seam for deterministic queue pressure/drain tests; production uses the default bounded queue. */
         @Volatile internal var writerQueueFactory: (() -> BoundedLiveWriteQueue)? = null
+        /** Test seam for deterministic persistence failures; production always uses the SQLite-backed log. */
+        @Volatile internal var logFactory: ((Context) -> CirqaLocalLog)? = null
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -90,32 +93,57 @@ class CirqaContinuousRecordingService : Service() {
     private var writerLease: RestoreQuiescenceGate.WriterLease? = null
     private var writerDrainScheduled = false
 
-    private fun write(type: String, fields: Map<String, Any?> = emptyMap(), stopOnFailure: Boolean = false) {
+    private val storageStopPosted = AtomicBoolean(false)
+    @Volatile private var stopPending = false
+
+    private fun write(type: String, fields: Map<String, Any?> = emptyMap()) {
         if (activityWatchOnly && type != "band_activity") return
         val l = log
         val result = writer.submit(onComplete = { completion ->
-            val mustStop = completion == LiveWriteTaskResult.FAILED ||
-                completion == LiveWriteTaskResult.REJECTED ||
-                (completion == LiveWriteTaskResult.NOT_PERSISTED && stopOnFailure)
-            if (mustStop) requestStorageStop()
+            if (completion != LiveWriteTaskResult.PERSISTED) {
+                reportStorageFault(storageFaultReason(completion), droppedReadings = 0)
+            }
         }) {
             if (l.append(type, fields)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
         }
-        if (!result.accepted && !result.completionReported) requestStorageStop()
+        if (!result.accepted && !result.completionReported) {
+            reportStorageFault(storageFaultReason(LiveWriteTaskResult.REJECTED), droppedReadings = 0)
+        }
     }
 
     private fun writeReading(service: Int, reading: GarminRealtime.Reading) {
         val l = log
         val result = writer.submit(onComplete = { completion ->
-            if (completion != LiveWriteTaskResult.PERSISTED) requestStorageStop()
+            if (completion != LiveWriteTaskResult.PERSISTED) {
+                reportStorageFault(storageFaultReason(completion), droppedReadings = 1)
+            }
         }) {
             if (l.reading(service, reading)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
         }
-        if (!result.accepted && !result.completionReported) requestStorageStop()
+        if (!result.accepted && !result.completionReported) {
+            reportStorageFault(storageFaultReason(LiveWriteTaskResult.REJECTED), droppedReadings = 1)
+        }
     }
 
-    private fun requestStorageStop() {
-        handler.post { if (running) stopCollection("storage_limit") }
+    private fun storageFaultReason(result: LiveWriteTaskResult): String = when {
+        stopPending -> "storage_drain_failed"
+        result == LiveWriteTaskResult.REJECTED -> "storage_queue_full"
+        else -> "storage_write_failed"
+    }
+
+    /**
+     * Fault reporting deliberately bypasses the saturated/closing writer. SharedPreferences publishes the fault
+     * immediately in-process and persists it asynchronously; failure to save a database row is never represented as
+     * a successful event. Rejected reading count is kept separately for the user-visible warning.
+     */
+    private fun reportStorageFault(reason: String, droppedReadings: Int) {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        RecorderStorageFaultStore.record(prefs, reason, droppedReadings)
+        if (storageStopPosted.compareAndSet(false, true)) {
+            handler.post {
+                if (running && !stopPending) stopCollection("storage_limit")
+            }
+        }
     }
     private var probe: RecorderLink? = null
     private var running = false
@@ -123,7 +151,6 @@ class CirqaContinuousRecordingService : Service() {
     private var visibleRealtimeOnly = false
     private var requestedActivityWatchOnly = false
     private var requestedVisibleRealtimeOnly = false
-    private var stopPending = false
     /** A START that arrived while the previous session was still closing; honoured once the stop completed. */
     private var restartAfterStop = false
     private lateinit var log: CirqaLocalLog
@@ -147,7 +174,7 @@ class CirqaContinuousRecordingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        log = CirqaLocalLog(this)
+        log = logFactory?.invoke(this) ?: CirqaLocalLog(this)
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
             .createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.svc_channel), NotificationManager.IMPORTANCE_LOW))
         RecordingPausedNotice.cancel(this) // recording runs again, however it was started
@@ -310,7 +337,8 @@ class CirqaContinuousRecordingService : Service() {
         }
         heartbeat()
         registerBluetoothStateReceiver()
-        if (!activityWatchOnly && !visibleRealtimeOnly) write("session_start", mapOf("mode" to "continuous_notifications"), stopOnFailure = true)
+        storageStopPosted.set(false)
+        if (!activityWatchOnly && !visibleRealtimeOnly) write("session_start", mapOf("mode" to "continuous_notifications"))
         else updateNotification(getString(if (activityWatchOnly) R.string.svc_activity_watch else R.string.svc_realtime_visible))
         sample()
         return startPolicy()
@@ -400,7 +428,7 @@ class CirqaContinuousRecordingService : Service() {
         // Reset the throttle for every connection attempt, so its first valid reading is persisted immediately.
         lastReadingPersistedMs = 0L
         val attemptNumber = attempts
-        write("attempt_start", mapOf("number" to attemptNumber), stopOnFailure = true)
+        write("attempt_start", mapOf("number" to attemptNumber))
         val factory = linkFactory
         val current: RecorderLink = if (factory != null) factory(this) else {
             val adapter = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -475,7 +503,7 @@ class CirqaContinuousRecordingService : Service() {
                         val reconnectToken = attemptGate.finish(token, current)
                             ?: return@post
                         probe = null
-                        write("attempt", mapOf("number" to attemptNumber, "result" to result.take(600)), stopOnFailure = true)
+                        write("attempt", mapOf("number" to attemptNumber, "result" to result.take(600)))
                         scheduleReconnect(reconnectToken, "connection_ended")
                     }
                 }

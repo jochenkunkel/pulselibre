@@ -131,6 +131,8 @@ class FitImportLiveWriteIsolationTest {
             val liveLog = CirqaLocalLog(context).also {
                 it.onSqliteBusyForTest = { liveAttemptBusy.countDown() }
             }
+            val appendMetrics = AtomicReference<CirqaAppendMetrics>()
+            liveLog.onAppendMetrics = { appendMetrics.set(it) }
             val liveFinished = CountDownLatch(1)
             val liveOutcome = AtomicReference<LiveWriteOutcome>()
             val submitted = liveQueue.submit {
@@ -160,6 +162,12 @@ class FitImportLiveWriteIsolationTest {
             liveQueue.shutdown()
             assertTrue("queue executor did not drain", liveWorker.awaitTermination(10, TimeUnit.SECONDS))
             assertEquals(LiveWriteOutcome.PERSISTED, liveOutcome.get())
+            assertTrue("real SQLite retry count is measured", appendMetrics.get().busyRetries >= 1)
+            assertTrue("real SQLite retry wait is separated from append duration",
+                appendMetrics.get().busyRetryWaitNs >= TimeUnit.MILLISECONDS.toNanos(200))
+            assertTrue("time inside actual SQLite calls is recorded", appendMetrics.get().sqliteCallNs > 0L)
+            assertTrue("append duration includes the actual lock contention",
+                appendMetrics.get().elapsedNs >= appendMetrics.get().busyRetryWaitNs + appendMetrics.get().sqliteCallNs)
             assertEquals(1L, liveQueue.snapshot().persisted)
             assertEquals(1L, liveQueue.snapshot().rejected)
             assertEquals(0, liveQueue.snapshot().inFlight)

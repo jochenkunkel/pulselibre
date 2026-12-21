@@ -10,6 +10,15 @@ fun interface CirqaEventLineStore {
     fun appendLine(line: String): Boolean
 }
 
+/** Timing for one append attempt; retry wait is isolated from line building and SQLite operation time. */
+internal data class CirqaAppendMetrics(
+    val elapsedNs: Long,
+    /** Sum of time spent inside the SQLite store call, including calls that return SQLITE_BUSY. */
+    val sqliteCallNs: Long,
+    val busyRetryWaitNs: Long,
+    val busyRetries: Int,
+)
+
 /**
  * SQLite-backed CIRQA event store. No device IDs, MACs,
  * raw GATT payloads, cloud, or external storage permission.
@@ -34,22 +43,59 @@ class CirqaLocalLog private constructor(
 
     /** Test observation for a real SQLite BUSY result, used to release a competing FIT transaction deterministically. */
     @Volatile internal var onSqliteBusyForTest: (() -> Unit)? = null
+    /** Test/diagnostic observation; callers must not block or throw from this callback. */
+    @Volatile internal var onAppendMetrics: ((CirqaAppendMetrics) -> Unit)? = null
 
     @Synchronized fun append(type: String, fields: Map<String, Any?> = emptyMap()): Boolean {
-        val line = lineBuilder(type, fields)
-        // A transient SQLITE_BUSY ("database is locked") from a concurrent connection of this process must not look
-        // like a full store: the recorder stops on `false` (S10 test 23.11.: stop after 40 s, reason storage_limit).
-        repeat(BUSY_RETRIES) { attempt ->
+        val startedNs = System.nanoTime()
+        var sqliteCallNs = 0L
+        var retryWaitNs = 0L
+        var retries = 0
+        try {
+            val line = lineBuilder(type, fields)
+            // A transient SQLITE_BUSY ("database is locked") from a concurrent connection of this process must not
+            // look like a full store: the recorder stops if the bounded retry cannot persist the row.
+            repeat(BUSY_RETRIES) { attempt ->
+                try {
+                    val callStartedNs = System.nanoTime()
+                    try {
+                        return lineStore.appendLine(line)
+                    } finally {
+                        sqliteCallNs += (System.nanoTime() - callStartedNs).coerceAtLeast(0L)
+                    }
+                } catch (_: android.database.sqlite.SQLiteDatabaseLockedException) {
+                    retries++
+                    try { onSqliteBusyForTest?.invoke() } catch (_: Exception) { }
+                    if (attempt < BUSY_RETRIES - 1) {
+                        val waitStartedNs = System.nanoTime()
+                        try {
+                            Thread.sleep(BUSY_RETRY_DELAY_MS)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return false
+                        } finally {
+                            retryWaitNs += (System.nanoTime() - waitStartedNs).coerceAtLeast(0L)
+                        }
+                    }
+                } catch (_: Exception) {
+                    return false
+                }
+            }
+            return false
+        } finally {
             try {
-                return lineStore.appendLine(line)
-            } catch (_: android.database.sqlite.SQLiteDatabaseLockedException) {
-                onSqliteBusyForTest?.invoke()
-                if (attempt < BUSY_RETRIES - 1) Thread.sleep(BUSY_RETRY_DELAY_MS)
+                onAppendMetrics?.invoke(
+                    CirqaAppendMetrics(
+                        elapsedNs = (System.nanoTime() - startedNs).coerceAtLeast(0L),
+                        sqliteCallNs = sqliteCallNs,
+                        busyRetryWaitNs = retryWaitNs,
+                        busyRetries = retries,
+                    )
+                )
             } catch (_: Exception) {
-                return false
+                // Observability must never affect write outcome or queue drain.
             }
         }
-        return false
     }
 
     private companion object {

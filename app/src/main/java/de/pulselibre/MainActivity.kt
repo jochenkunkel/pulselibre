@@ -1243,7 +1243,13 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                     output.text = getString(R.string.main_rec_stop_failed)
                 }
-            }
+            },
+            onStorageFaultAcknowledged = {
+                RecorderStorageFaultStore.acknowledge(
+                    getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+                )
+                recorderRefresh?.invoke()
+            },
         )
         deviceGroups.beginGroup("recording", getString(R.string.dev_group_recording), true, deviceOverview.recordingSlot)
         deviceGroups.add(recorderControls, 0)
@@ -1260,8 +1266,11 @@ class MainActivity : AppCompatActivity() {
             confirmExplicitExit()
         }, 12)
         recorderRefresh = {
-            val running = RecorderStatus.isRunning(getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE))
+            val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+            val running = RecorderStatus.isRunning(prefs)
             recorderControls.showRunning(running)
+            val fault = RecorderStorageFaultStore.read(prefs)
+            recorderControls.showStorageFault(fault.failedWrites, fault.droppedReadings, fault.active)
         }
         recorderRefresh?.invoke()
         val disabledFileSyncV2 = actionButton("CIRQA: FileSync V2 dauerhaft gesperrt", false) {}
