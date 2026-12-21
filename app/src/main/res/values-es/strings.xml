@@ -210,6 +210,8 @@
     <string name="main_rec_stop">Detener</string>
     <string name="main_rec_stop_failed">No se pudo solicitar la detención.</string>
     <string name="main_rec_start_failed">Error al iniciar. Revisa el Bluetooth y los permisos de Android.</string>
+    <string name="main_rec_storage_fault">La grabación se detuvo por errores de escritura local. %1$d escritura(s) no guardada(s); %2$d medición(es) descartada(s).</string>
+    <string name="main_rec_storage_fault_acknowledge">Confirmar aviso de almacenamiento</string>
     <string name="main_rec_confirm_title">Iniciar la recopilación de CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_rec_confirm_message">PulseLibre se conecta activamente a la pulsera CIRQA por Bluetooth y recibe las mediciones en tiempo real disponibles a través de una conexión continua. Si la conexión se interrumpe, la app intenta reconectar. Las mediciones se guardan localmente en este dispositivo. No se cargan datos históricos FIT. Mientras tanto, Android muestra una notificación permanente con un botón de detención (Android 13+: las notificaciones deben estar permitidas); el sistema aún puede finalizar el servicio. Otras apps pueden afectar a la conexión Bluetooth. ¿Iniciar ahora?</string>

@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -17,7 +18,8 @@ import de.pulselibre.R
 class CirqaRecorderControlsView(
     context: Context,
     onStartRequested: () -> Unit,
-    onStopRequested: () -> Unit
+    onStopRequested: () -> Unit,
+    onStorageFaultAcknowledged: () -> Unit = {},
 ) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val stateLabel = TextView(context).apply {
@@ -39,8 +41,25 @@ class CirqaRecorderControlsView(
         icon = PlIcon.RECORD_STOP,
         action = onStopRequested
     ).apply { tag = STOP_TAG }
+    private val storageFaultLabel = TextView(context).apply {
+        tag = STORAGE_FAULT_TAG
+        textSize = 14f
+        setTextColor(palette.pulse)
+        setTypeface(null, Typeface.BOLD)
+        visibility = View.GONE
+    }
+    private val storageFaultAcknowledge = actionButton(
+        label = context.getString(R.string.main_rec_storage_fault_acknowledge),
+        primary = false,
+        icon = PlIcon.STORAGE,
+        action = onStorageFaultAcknowledged
+    ).apply {
+        tag = STORAGE_FAULT_ACK_TAG
+        visibility = View.GONE
+    }
 
     private var lastRunning: Boolean? = null
+    private var lastStorageFaultText: String? = null
 
     init {
         orientation = VERTICAL
@@ -51,6 +70,8 @@ class CirqaRecorderControlsView(
             addView(stopButton, LayoutParams(0, -2, 1f))
         }
         addView(buttons, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        addView(storageFaultLabel, LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        addView(storageFaultAcknowledge, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         showRunning(false)
     }
 
@@ -72,6 +93,28 @@ class CirqaRecorderControlsView(
     fun showStarting() = showState(context.getString(R.string.main_rec_starting), PlIcon.HOURGLASS)
 
     fun showStopping() = showState(context.getString(R.string.main_rec_stopping), PlIcon.HOURGLASS)
+
+    fun showStorageFault(failedWrites: Int, droppedReadings: Int, active: Boolean) {
+        if (!active) {
+            if (lastStorageFaultText != null) {
+                lastStorageFaultText = null
+                storageFaultLabel.visibility = View.GONE
+                storageFaultAcknowledge.visibility = View.GONE
+            }
+            return
+        }
+        val message = context.getString(
+            R.string.main_rec_storage_fault,
+            failedWrites,
+            droppedReadings,
+        )
+        if (message != lastStorageFaultText) {
+            lastStorageFaultText = message
+            storageFaultLabel.text = message
+            storageFaultLabel.visibility = View.VISIBLE
+            storageFaultAcknowledge.visibility = View.VISIBLE
+        }
+    }
 
     private fun showState(text: String, icon: PlIcon) {
         stateLabel.text = text
@@ -116,5 +159,7 @@ class CirqaRecorderControlsView(
         const val STATE_TAG = "cirqa_recorder_state"
         const val START_TAG = "cirqa_recorder_start"
         const val STOP_TAG = "cirqa_recorder_stop"
+        const val STORAGE_FAULT_TAG = "cirqa_recorder_storage_fault"
+        const val STORAGE_FAULT_ACK_TAG = "cirqa_recorder_storage_fault_acknowledge"
     }
 }

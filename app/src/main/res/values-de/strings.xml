@@ -210,6 +210,8 @@
     <string name="main_rec_stop">Stoppen</string>
     <string name="main_rec_stop_failed">Stopp konnte nicht angefordert werden.</string>
     <string name="main_rec_start_failed">Start fehlgeschlagen. Bluetooth- und Android-Berechtigungen prüfen.</string>
+    <string name="main_rec_storage_fault">Aufzeichnung wegen lokaler Schreibfehler gestoppt. %1$d Schreibvorgang/-vorgänge nicht gespeichert; %2$d Messwert(e) verworfen.</string>
+    <string name="main_rec_storage_fault_acknowledge">Speicherhinweis bestätigen</string>
     <string name="main_rec_confirm_title">CIRQA-Sammlung starten</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_rec_confirm_message">PulseLibre verbindet sich aktiv per Bluetooth mit dem CIRQA-Armband und empfängt verfügbare Echtzeitmesswerte über eine laufende Verbindung. Bei Verbindungsabbrüchen versucht die App die Verbindung erneut. Die Messwerte werden lokal auf diesem Gerät gespeichert. Es werden keine historischen FIT-Daten geladen. Android zeigt währenddessen eine dauerhafte Benachrichtigung mit Stopp-Taste (Android 13+: Benachrichtigungen müssen erlaubt sein); das System kann den Dienst dennoch beenden. Andere Apps können die Bluetooth-Verbindung beeinflussen. Jetzt starten?</string>
