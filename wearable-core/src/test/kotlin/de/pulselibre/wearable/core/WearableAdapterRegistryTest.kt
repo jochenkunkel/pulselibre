@@ -26,7 +26,9 @@ class WearableAdapterRegistryTest {
         assertNull(WearableSessionCoordinator.holder())
         assertEquals(true, WearableSessionCoordinator.acquire(owner, nowMs = 1_000L))
         try {
-            assertEquals(WearableSessionCoordinator.Holder("SyncProbe", 41_000L), WearableSessionCoordinator.holder(nowMs = 42_000L))
+            assertEquals(WearableSessionCoordinator.Holder(
+                "SyncProbe", 41_000L, WearableSessionCoordinator.JobKind.OTHER,
+            ), WearableSessionCoordinator.holder(nowMs = 42_000L))
         } finally {
             WearableSessionCoordinator.release(owner)
         }

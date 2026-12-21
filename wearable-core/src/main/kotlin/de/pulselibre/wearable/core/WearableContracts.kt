@@ -136,6 +136,9 @@ interface WearableSession {
 
     fun startCollection(mode: WearableCollectionMode, listener: WearableEventListener)
 
+    /** Binds an already accepted transport job to this session before its first GATT operation. */
+    fun bindTransportReservation(reservation: WearableSessionCoordinator.Reservation)
+
     fun syncHistory(reason: WearableSyncReason, listener: WearableEventListener): WearableOperationHandle
 
     fun refreshMetadata(listener: WearableEventListener): WearableOperationHandle
@@ -160,29 +163,157 @@ class WearableAdapterRegistry(adapters: Collection<WearableAdapter>) {
         byId.values.firstOrNull { it.supports(identity) }
 }
 
-/** Process-wide exclusive session ownership shared by every transport adapter in the app process. */
+/** Process-wide vendor-neutral job reservation and exclusive transport ownership. */
 object WearableSessionCoordinator {
     private var owner: Any? = null
     private var ownerSinceMs = 0L
+    private var ownerKind: JobKind? = null
+    private var reservation: Reservation? = null
+    private val scopedReservation = ThreadLocal<Reservation?>()
+    private val availabilityWaiters = mutableListOf<() -> Unit>()
+    private val reservationOwnerWaiters = mutableMapOf<Long, MutableList<() -> Unit>>()
+
+    enum class JobKind { LIVE, HISTORY, RECONNECT, DEVICE_STATUS, CHARGE_END, PAIRING, SETTINGS, MANUAL_SYNC, DATABASE_MAINTENANCE, DIAGNOSTIC, OTHER }
+
+    /** A history request owns admission before it reaches GATT, e.g. while DB maintenance drains. */
+    class Reservation internal constructor(
+        val id: Long,
+        val kind: JobKind,
+        internal var claimedBy: Any? = null,
+        internal var cancelWhenReleased: Boolean = false,
+    )
+
+    private var nextReservationId = 0L
 
     /** Who holds the session and for how long; only a type name, never device or measurement data. */
-    data class Holder(val name: String, val heldMs: Long)
+    data class Holder(val name: String, val heldMs: Long, val kind: JobKind? = null)
 
-    @Synchronized fun acquire(candidate: Any, nowMs: Long = System.currentTimeMillis()): Boolean {
+    data class Snapshot(
+        val reservationId: Long?,
+        val reservedKind: JobKind?,
+        val ownerKind: JobKind?,
+        val ownerName: String?,
+        val transportHeld: Boolean,
+    )
+
+    enum class ReservationReadiness { READY, WAITING, STALE }
+
+    /** Returns null when another queued/active job already owns admission. */
+    @Synchronized fun reserve(kind: JobKind): Reservation? {
+        if (reservation != null) return null
+        return Reservation(++nextReservationId, kind).also { reservation = it }
+    }
+
+    /** Releases a waiting reservation. A transport owner is released separately by [release]. */
+    fun releaseReservation(candidate: Reservation) {
+        val callbacks = synchronized(this) {
+            val reservationCallbacks = mutableListOf<() -> Unit>()
+            if (reservation === candidate) {
+                if (candidate.claimedBy == null) {
+                    reservation = null
+                    reservationCallbacks += reservationOwnerWaiters.remove(candidate.id).orEmpty()
+                } else candidate.cancelWhenReleased = true
+            }
+            reservationCallbacks + takeAvailabilityWaitersIfFree()
+        }
+        callbacks.forEach { it() }
+    }
+
+    /** Waits for an already active non-Live GATT owner while retaining this job's admission reservation. */
+    fun whenReservationOwnerReleased(candidate: Reservation, callback: () -> Unit): ReservationReadiness {
+        val readiness = synchronized(this) {
+            when {
+                reservation !== candidate -> ReservationReadiness.STALE
+                owner == null -> ReservationReadiness.READY
+                else -> {
+                    reservationOwnerWaiters.getOrPut(candidate.id) { mutableListOf() }.add(callback)
+                    ReservationReadiness.WAITING
+                }
+            }
+        }
+        if (readiness == ReservationReadiness.READY) callback()
+        return readiness
+    }
+
+    /** Scopes the imminent synchronous GATT admission to a previously accepted job. */
+    fun <T> withReservation(candidate: Reservation, block: () -> T): T {
+        synchronized(this) { check(reservation === candidate) { "stale wearable job reservation" } }
+        val previous = scopedReservation.get()
+        scopedReservation.set(candidate)
+        return try { block() } finally { scopedReservation.set(previous) }
+    }
+
+    @Synchronized fun acquire(
+        candidate: Any,
+        nowMs: Long = System.currentTimeMillis(),
+        kind: JobKind = JobKind.OTHER,
+    ): Boolean {
+        if (owner === candidate) return true
         if (owner != null) return false
+        val reserved = reservation
+        if (reserved == null && scopedReservation.get() != null) return false
+        if (reserved != null && scopedReservation.get() !== reserved) return false
         owner = candidate
         ownerSinceMs = nowMs
+        ownerKind = reserved?.kind ?: kind
+        if (reserved != null) reserved.claimedBy = candidate
         return true
     }
 
-    @Synchronized fun release(candidate: Any) {
-        if (owner === candidate) owner = null
+    fun release(candidate: Any) {
+        val callbacks = synchronized(this) {
+            val reservationCallbacks = mutableListOf<() -> Unit>()
+            if (owner === candidate) {
+                owner = null
+                ownerKind = null
+                reservation?.takeIf { it.claimedBy === candidate }?.let {
+                    it.claimedBy = null
+                    if (it.cancelWhenReleased) {
+                        reservationCallbacks += reservationOwnerWaiters.remove(it.id).orEmpty()
+                        reservation = null
+                    }
+                }
+                reservation?.let { activeReservation ->
+                    reservationCallbacks += reservationOwnerWaiters.remove(activeReservation.id).orEmpty()
+                }
+            }
+            reservationCallbacks + takeAvailabilityWaitersIfFree()
+        }
+        callbacks.forEach { it() }
     }
 
     @Synchronized fun isBusy(): Boolean = owner != null
 
+    @Synchronized fun isAvailable(): Boolean = owner == null && reservation == null
+
     @Synchronized fun holder(nowMs: Long = System.currentTimeMillis()): Holder? = owner?.let {
         val name = it.javaClass.simpleName.ifBlank { it.javaClass.name.substringAfterLast('.') }
-        Holder(name, (nowMs - ownerSinceMs).coerceAtLeast(0L))
+        Holder(name, (nowMs - ownerSinceMs).coerceAtLeast(0L), ownerKind)
+    }
+
+    @Synchronized fun reservedJob(): Pair<Long, JobKind>? = reservation?.let { it.id to it.kind }
+
+    @Synchronized fun snapshot(): Snapshot {
+        val reserved = reservation
+        val currentOwner = owner
+        val name = currentOwner?.let { it.javaClass.simpleName.ifBlank { it.javaClass.name.substringAfterLast('.') } }
+        return Snapshot(reserved?.id, reserved?.kind, ownerKind, name, currentOwner != null)
+    }
+
+    /** Registers one deferred retry instead of opening GATT while a higher-level job is admitted. */
+    fun whenAvailable(callback: () -> Unit): Boolean {
+        val available = synchronized(this) {
+            if (owner == null && reservation == null) true else {
+                availabilityWaiters += callback
+                false
+            }
+        }
+        if (available) callback()
+        return !available
+    }
+
+    private fun takeAvailabilityWaitersIfFree(): List<() -> Unit> {
+        if (owner != null || reservation != null || availabilityWaiters.isEmpty()) return emptyList()
+        return availabilityWaiters.toList().also { availabilityWaiters.clear() }
     }
 }

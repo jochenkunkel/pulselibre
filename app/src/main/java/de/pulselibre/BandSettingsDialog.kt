@@ -113,7 +113,9 @@ internal class BandSettingsDialog(private val activity: Activity, private val dp
     }
 
     private val ownership = object : CirqaMetadataSessionOwnership {
-        override fun acquire(candidate: Any): Boolean = CirqaBleSessionGate.acquire(candidate)
+        override fun acquire(candidate: Any): Boolean = CirqaBleSessionGate.acquire(
+            candidate, de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.SETTINGS,
+        )
         override fun release(candidate: Any) = CirqaBleSessionGate.release(candidate)
     }
 
