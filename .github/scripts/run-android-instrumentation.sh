@@ -15,7 +15,7 @@ if [[ "$instrumentation_class" != "ALL" ]]; then
     exit 1
   fi
   case "$instrumentation_class" in
-    de.pulselibre.RecorderDashboardPipelineInstrumentedTest|de.pulselibre.CirqaRecorderQueueIntegrationTest|de.pulselibre.MainDashboardPollingControllerTest) ;;
+    de.pulselibre.RecorderDashboardPipelineInstrumentedTest|de.pulselibre.CirqaRecorderQueueIntegrationTest|de.pulselibre.MainDashboardPollingControllerTest|de.pulselibre.FitImportLiveWriteIsolationTest|de.pulselibre.RecorderWriteEfficiencyInstrumentedTest) ;;
     *)
       echo "::error::Instrumentation class is not allowlisted."
       exit 1
