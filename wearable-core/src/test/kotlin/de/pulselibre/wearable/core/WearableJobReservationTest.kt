@@ -108,6 +108,29 @@ class WearableJobReservationTest {
         assertTrue(coordinator.isAvailable())
     }
 
+    @Test fun historyWaitsForPairingJobAndStartsAfterBondOwnerReleases() {
+        val pairingOwner = Any()
+        assertTrue(acquire(pairingOwner, WearableSessionCoordinator.JobKind.PAIRING))
+        val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
+        var historyStarts = 0
+        var historyOwner: Any? = null
+        assertEquals(WearableSessionCoordinator.ReservationReadiness.WAITING,
+            coordinator.whenReservationOwnerReleased(history) {
+                val candidate = Any()
+                assertTrue(coordinator.withReservation(history) { coordinator.acquire(candidate) })
+                historyOwner = candidate
+                historyStarts++
+            })
+
+        coordinator.release(pairingOwner)
+        owners.remove(pairingOwner)
+        assertEquals(1, historyStarts)
+        assertEquals(WearableSessionCoordinator.JobKind.HISTORY, coordinator.snapshot().ownerKind)
+        coordinator.releaseReservation(history)
+        coordinator.release(historyOwner!!)
+        assertTrue(coordinator.isAvailable())
+    }
+
     @Test fun cancellingHistoryWhileWaitingNotifiesContinuationForLeaseCleanup() {
         val statusOwner = Any()
         assertTrue(acquire(statusOwner, WearableSessionCoordinator.JobKind.DEVICE_STATUS))

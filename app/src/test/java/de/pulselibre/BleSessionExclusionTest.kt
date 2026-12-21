@@ -154,5 +154,21 @@ class BleSessionExclusionTest {
         assertTrue("pending exit must release the same reservation", main.contains("pendingHistoryReservation?.let(::releaseHistoryReservation)"))
     }
 
+    @Test fun systemPairingIsAdmittedByTypedCoordinatorAndHasBoundedRelease() {
+        val main = File(src, "MainActivity.kt").readText()
+        val pairingStart = main.indexOf("JobKind.PAIRING")
+        val bondStart = main.indexOf("device.createBond()")
+        assertTrue("system pairing must own the central gate before createBond", pairingStart >= 0 && pairingStart < bondStart)
+        assertTrue("bond terminal state releases only the current pairing owner",
+            main.contains("device.bondState != BluetoothDevice.BOND_BONDING) releasePairingTransportOwner()") &&
+                main.contains("pairingTransportOwner !== expected"))
+        assertTrue("pairing timeout is bounded", main.contains("handler.postDelayed(timeout, PAIRING_TRANSPORT_TIMEOUT_MS)"))
+        assertTrue("permission revocation and Bluetooth-off release the pairing job",
+            main.contains("releasePairingTransportOwner()\n                pairingTargetAddress = null") &&
+                main.contains("if (pairingTransportOwner != null) {\n                        releasePairingTransportOwner()"))
+        assertTrue("Activity destruction releases an outstanding pairing job",
+            main.substringAfter("override fun onDestroy()").contains("releasePairingTransportOwner()"))
+    }
+
     private fun String.countOccurrences(needle: String): Int = windowed(needle.length).count { it == needle }
 }

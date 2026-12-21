@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         const val MAINTENANCE_RETRY_MS = 5 * 60_000L
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
         const val HISTORY_MAINTENANCE_WAIT_MS = 3 * 60_000L
+        const val PAIRING_TRANSPORT_TIMEOUT_MS = 3 * 60_000L
         const val POST_SYNC_MAINTENANCE_DELAY_MS = 30_000L
         /** #791: one download this long after an activity ended; the band releases the file only then. */
         const val AFTER_ACTIVITY_DOWNLOAD_MS = 3 * 60_000L
@@ -501,6 +502,8 @@ class MainActivity : AppCompatActivity() {
     private val diagnosticRows = mutableMapOf<String, String>()
     private var cirqaBondAddress: String? = null
     private var pairingTargetAddress: String? = null
+    private var pairingTransportOwner: Any? = null
+    private var pairingTransportTimeout: Runnable? = null
     private var cirqaPairingPhase = CirqaPairingFlow.Phase.INSTRUCTIONS
     private val bondStateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
@@ -509,6 +512,7 @@ class MainActivity : AppCompatActivity() {
                     this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
+                releasePairingTransportOwner()
                 pairingTargetAddress = null
                 cirqaPairingPhase = CirqaPairingFlow.Phase.PERMISSION_REQUIRED
                 Toast.makeText(this@MainActivity, R.string.dev_pair_permission, Toast.LENGTH_LONG).show()
@@ -522,6 +526,7 @@ class MainActivity : AppCompatActivity() {
                 BluetoothDevice.BOND_BONDING -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.BONDING)
                 else -> CirqaPairingFlow.bondChanged(CirqaPairingFlow.BondState.NONE)
             }
+            if (device.bondState != BluetoothDevice.BOND_BONDING) releasePairingTransportOwner()
             if (cirqaPairingPhase == CirqaPairingFlow.Phase.CANCELLED) pairingTargetAddress = null
             refreshCirqaCard()
             if (activityInForeground) maybeStartAutomaticHistoricalSync(verifyBondedTarget = true)
@@ -544,6 +549,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    if (pairingTransportOwner != null) {
+                        releasePairingTransportOwner()
+                        pairingTargetAddress = null
+                        if (!cirqaPairingPhase.androidBondEstablished) cirqaPairingPhase = CirqaPairingFlow.Phase.CANCELLED
+                    }
                     if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.stopped()
                     handler.removeCallbacks(liveFirstHistoryTick)
                     chargingResumeStartedAtMs = 0L
@@ -2318,14 +2328,50 @@ class MainActivity : AppCompatActivity() {
         cirqaPairingPhase = CirqaPairingFlow.bondRequestStarted(bondState)
         refreshCirqaCard()
         try {
+            if (bondState != CirqaPairingFlow.BondState.BONDED) {
+                val owner = Any()
+                if (!CirqaBleSessionGate.acquire(owner,
+                        de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.PAIRING)) {
+                    cirqaPairingPhase = CirqaPairingFlow.Phase.START_FAILED
+                    refreshCirqaCard()
+                    return
+                }
+                pairingTransportOwner = owner
+                val timeout = Runnable {
+                    if (pairingTransportOwner === owner) {
+                        releasePairingTransportOwner(owner)
+                        if (!destroyed && !cirqaPairingPhase.androidBondEstablished) {
+                            pairingTargetAddress = null
+                            cirqaPairingPhase = CirqaPairingFlow.Phase.START_FAILED
+                            refreshCirqaCard()
+                        }
+                    }
+                }
+                pairingTransportTimeout = timeout
+                handler.postDelayed(timeout, PAIRING_TRANSPORT_TIMEOUT_MS)
+            }
             if (bondState == CirqaPairingFlow.BondState.NONE && !device.createBond()) {
+                releasePairingTransportOwner()
                 cirqaPairingPhase = CirqaPairingFlow.Phase.START_FAILED
                 refreshCirqaCard()
             }
         } catch (_: SecurityException) {
+            releasePairingTransportOwner()
             cirqaPairingPhase = CirqaPairingFlow.Phase.PERMISSION_REQUIRED
             refreshCirqaCard()
+        } catch (_: IllegalArgumentException) {
+            releasePairingTransportOwner()
+            cirqaPairingPhase = CirqaPairingFlow.Phase.STALE_DEVICE
+            refreshCirqaCard()
         }
+    }
+
+    private fun releasePairingTransportOwner(expected: Any? = pairingTransportOwner) {
+        if (expected == null || pairingTransportOwner !== expected) return
+        pairingTransportOwner = null
+        pairingTransportTimeout?.let(handler::removeCallbacks)
+        pairingTransportTimeout = null
+        CirqaBleSessionGate.release(expected)
     }
 
     /** Observes Android's system GATT state for display and diagnostics. */
@@ -2470,6 +2516,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         pairingVerification?.close()
         pairingVerification = null
+        releasePairingTransportOwner()
         try {
             unregisterReceiver(bondStateReceiver)
             unregisterReceiver(bluetoothStateReceiver)
