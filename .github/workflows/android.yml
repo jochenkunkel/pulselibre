@@ -9,6 +9,7 @@ run-name: >-
   Android CI · ${{ github.ref_name }} ·
   ${{ github.event_name == 'workflow_dispatch' && inputs.run_environment || 'AUTO' }} ·
   ${{ github.event_name == 'workflow_dispatch' && inputs.test_scope || (github.event_name == 'schedule' && 'FULL' || 'QUICK') }}
+  ${{ github.event_name == 'workflow_dispatch' && inputs.instrumentation_class != 'ALL' && format('· TARGETED {0}', inputs.instrumentation_class) || '' }}
 
 on:
   pull_request:
@@ -91,6 +92,8 @@ jobs:
       contents: read
     env:
       CI_SCOPE: ${{ (github.event_name == 'schedule' && 'FULL' || github.event_name == 'workflow_dispatch' && inputs.test_scope || 'QUICK') }}
+      INSTRUMENTATION_CLASS: ${{ github.event_name == 'workflow_dispatch' && inputs.instrumentation_class || 'ALL' }}
+      RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.history_summary_lookup_benchmark || 'false' }}
       CI_ENVIRONMENT: >-
         ${{ (
           (github.event_name == 'push' &&
@@ -116,6 +119,17 @@ jobs:
             echo "|---|---|---|"
             echo "| **$CI_ENVIRONMENT** | \`$RUNNER_NAME\` | **$CI_SCOPE** |"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate manual test-scope combination
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "$INSTRUMENTATION_CLASS" != "ALL" ] && [ "$CI_SCOPE" != "QUICK" ]; then
+            echo "::error::A targeted instrumentation class requires QUICK scope; it cannot claim FULL/RELEASE validation."
+            exit 1
+          fi
+          if [ "$INSTRUMENTATION_CLASS" != "ALL" ] && [ "$RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK" = "true" ]; then
+            echo "::error::The separate history benchmark cannot be combined with a targeted instrumentation run."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -187,7 +201,8 @@ jobs:
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' &&
-       (inputs.test_scope == 'FULL' || inputs.instrumentation_class != 'ALL'))
+       ((inputs.test_scope == 'FULL' && inputs.instrumentation_class == 'ALL') ||
+        (inputs.test_scope == 'QUICK' && inputs.instrumentation_class != 'ALL')))
     needs: build
     runs-on: >-
       ${{ fromJSON(
@@ -262,15 +277,7 @@ jobs:
             -no-window -no-audio -no-boot-anim -no-snapshot
             -gpu swiftshader_indirect -camera-back none -camera-front none
           script: |
-            if [ -n "$INSTRUMENTATION_CLASS" ]; then
-              bash .github/scripts/require-emulator-serial.sh
-              gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
-              gradle :app:connectedDebugAndroidTest --stacktrace \
-                -Pandroid.testInstrumentationRunnerArguments.class="$INSTRUMENTATION_CLASS"
-            else
-              bash tools/ci/run-ci.sh emulator --scope "$CI_SCOPE"
-            fi
-            if [ "$RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK" = "true" ]; then gradle :app:connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=de.pulselibre.HistoryReadBenchmarkTest -Pandroid.testInstrumentationRunnerArguments.perfBenchmark=true -Pandroid.testInstrumentationRunnerArguments.perfHistoryDays=365 -Pandroid.testInstrumentationRunnerArguments.perfRepetitions=5 -Pandroid.testInstrumentationRunnerArguments.perfCommit="$GITHUB_SHA" -Pandroid.testInstrumentationRunnerArguments.perfDeviceAlias=api35-cloud; fi
+            bash .github/scripts/run-android-instrumentation.sh
       - name: Upload instrumentation coverage and reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

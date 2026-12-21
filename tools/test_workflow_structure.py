@@ -19,6 +19,8 @@ from __future__ import annotations
 import pathlib
 import re
 import unittest
+import os
+import subprocess
 
 import yaml
 
@@ -67,6 +69,59 @@ class AndroidWorkflowTest(unittest.TestCase):
         self.assertEqual(scope["type"], "choice")
         self.assertEqual(scope["options"], ["QUICK", "FULL"])
         self.assertIn(scope["default"], scope["options"])
+        instrumentation = inputs["instrumentation_class"]
+        self.assertEqual(instrumentation["default"], "ALL")
+        self.assertEqual(
+            instrumentation["options"],
+            ["ALL", "de.pulselibre.RecorderDashboardPipelineInstrumentedTest"],
+        )
+
+    def test_targeted_instrumentation_is_not_full_or_release_validation(self):
+        emulator = self.workflow["jobs"]["emulator"]
+        condition = emulator["if"]
+        self.assertIn("inputs.test_scope == 'FULL' && inputs.instrumentation_class == 'ALL'", condition)
+        self.assertIn("inputs.test_scope == 'QUICK' && inputs.instrumentation_class != 'ALL'", condition)
+        self.assertIn("TARGETED", self.workflow["run-name"])
+        runner_script = REPO_ROOT / ".github/scripts/run-android-instrumentation.sh"
+        script = runner_script.read_text(encoding="utf-8")
+        self.assertIn("targeted instrumentation class requires QUICK scope", script)
+        self.assertIn("not FULL/RELEASE validation", script)
+        self.assertIn("require-emulator-serial.sh", script)
+
+        rejected = [
+            {"CI_SCOPE": "FULL", "INSTRUMENTATION_CLASS": "de.pulselibre.RecorderDashboardPipelineInstrumentedTest"},
+            {"CI_SCOPE": "QUICK", "INSTRUMENTATION_CLASS": "not.allowlisted.Test"},
+            {
+                "CI_SCOPE": "QUICK",
+                "INSTRUMENTATION_CLASS": "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
+                "RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK": "true",
+            },
+            {"CI_SCOPE": "QUICK", "INSTRUMENTATION_CLASS": "ALL"},
+        ]
+        for values in rejected:
+            with self.subTest(values=values):
+                result = subprocess.run(
+                    ["bash", str(runner_script)],
+                    cwd=REPO_ROOT,
+                    env={**os.environ, **values},
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_ci_validates_dispatch_scope_before_build_and_keeps_quick_defaults(self):
+        build = self.workflow["jobs"]["build"]
+        validation = next(
+            step for step in build["steps"]
+            if step.get("name") == "Validate manual test-scope combination"
+        )
+        self.assertEqual(validation["if"], "github.event_name == 'workflow_dispatch'")
+        self.assertLess(
+            build["steps"].index(validation),
+            next(i for i, step in enumerate(build["steps"]) if str(step.get("uses", "")).startswith("actions/checkout@")),
+        )
+        self.assertIn("A targeted instrumentation class requires QUICK scope", validation["run"])
 
     def test_local_routing_does_not_depend_on_hosted_prepare_job(self):
         # A hosted prepare job would itself be blocked by a billing lock before

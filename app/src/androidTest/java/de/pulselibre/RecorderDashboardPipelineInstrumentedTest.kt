@@ -83,10 +83,18 @@ class RecorderDashboardPipelineInstrumentedTest {
             Manifest.permission.POST_NOTIFICATIONS).forEach {
             try { automation.grantRuntimePermission(context.packageName, it) } catch (_: Exception) { }
         }
+        prefs.edit().putBoolean(CirqaContinuousRecordingService.KEY_USER_STOPPED, false).commit()
         context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
-            .setAction(CirqaContinuousRecordingService.ACTION_STOP))
-        assertTrue("any prior recorder must stop before measurement",
-            await(5_000) { !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) })
+            .setAction(CirqaContinuousRecordingService.ACTION_STOP)
+            .putExtra(CirqaContinuousRecordingService.EXTRA_USER_STOP, true))
+        assertTrue(
+            "ACTION_STOP must be processed, stop any prior recorder, and release its writer lease",
+            await(5_000) {
+                prefs.getBoolean(CirqaContinuousRecordingService.KEY_USER_STOPPED, false) &&
+                    !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) &&
+                    RestoreQuiescenceGate.awaitWritersIdle(25)
+            },
+        )
         prefs.edit().clear().commit()
         CirqaDatabase(context).use { it.writableDatabase.execSQL("DELETE FROM events") }
 
@@ -229,17 +237,30 @@ class RecorderDashboardPipelineInstrumentedTest {
                     !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
                         generations.all { it.queue.snapshot().inFlight == 0 && !it.queue.snapshot().accepting }
                 }
-                assertTrue("service must release all generation queues after stop/drain", stoppedAndDrained)
+                val writersIdle = stoppedAndDrained && RestoreQuiescenceGate.awaitWritersIdle(5_000)
+                assertTrue(
+                    "service must stop, drain all generation queues, and release writer leases",
+                    writersIdle,
+                )
                 generations.forEach { generation ->
                     assertTrue("every owned synthetic link must close", generation.link.closed.get())
                     assertTrue("service-owned queue executor must terminate after drain",
                         generation.executor.awaitTermination(5, TimeUnit.SECONDS))
                 }
+                if (!writersIdle) {
+                    throw AssertionError(
+                        "refusing to delete synthetic event rows while a service writer may still be active"
+                    )
+                }
             } finally {
                 CirqaContinuousRecordingService.writerQueueFactory = null
                 CirqaContinuousRecordingService.linkFactory = null
                 CirqaContinuousRecordingService.logFactory = null
-                CirqaDatabase(context).use { it.writableDatabase.execSQL("DELETE FROM events") }
+                if (!prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                    RestoreQuiescenceGate.awaitWritersIdle(5_000)
+                ) {
+                    CirqaDatabase(context).use { it.writableDatabase.execSQL("DELETE FROM events") }
+                }
             }
         }
     }
