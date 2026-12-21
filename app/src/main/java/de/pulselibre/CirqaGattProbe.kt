@@ -110,8 +110,9 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
             gatt?.disconnectAndClose()
             gatt = null
             CirqaBleSessionGate.release(this)
-            onResult?.invoke(message)
+            val resultCallback = onResult
             onResult = null
+            resultCallback?.invoke(message)
         }
     }
 
