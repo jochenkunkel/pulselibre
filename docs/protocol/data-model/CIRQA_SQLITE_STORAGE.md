@@ -57,9 +57,14 @@ normalized historical rows. It accepts a half-open time window, optional metric
 and device filters, and a bounded keyset page; records may include nullable
 FIT-field provenance (legacy rows have no provenance). It first runs/verifies
 the idempotent historical copy and does not delete or mutate source rows.
-Dashboard consumers have not yet been migrated from event-only reads to this
-API, so the FIT history is available through the repository and export, not
-claimed as visible in dashboard charts.
+The science dashboard reads verified FIT series through this API and reads
+band/live display series through its typed bounded projection query. The
+projection query keeps numeric validity limits and status codes typed, performs
+bucket COUNT/SUM/MIN/MAX in SQLite, and returns only bounded chart buckets and
+flagged rows. The storage adapter adds the already selected gauge rollups by
+their real count and sum; `ScienceSeriesLoader` applies source quality/time
+labels and the dashboard view renders the result. This query does not claim one
+durable snapshot across separate metric queries.
 
 The former private `cirqa_overnight.jsonl` is removed on database open according
 to the earlier explicit user decision. This is separate from the health-data

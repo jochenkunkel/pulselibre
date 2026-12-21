@@ -41,17 +41,6 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
         R.string.sd_stress_band to ScienceSeriesLoader.STRESS_BAND,
         R.string.sd_hrv_band to ScienceSeriesLoader.HRV_BAND, R.string.sd_rhr_band to ScienceSeriesLoader.RESTING_HR_BAND)
 
-    /**
-     * Band cards and the FIT message kind they show (data source matrix, docs/product/ui/DATENQUELLEN_DIAGRAMME.md):
-     * all-day history (monitoring) and recorded activities (record) are separate cards; distance and speed exist only
-     * in activity records.
-     */
-    private val fitMetrics = mapOf(
-        ScienceSeriesLoader.HEART_RATE_BAND.key to (ScienceFitSeriesAdapter.Metric.HEART_RATE to BandRecordKind.MONITORING),
-        ScienceSeriesLoader.HEART_RATE_BAND_ACTIVITY.key to (ScienceFitSeriesAdapter.Metric.HEART_RATE to BandRecordKind.ACTIVITY),
-        ScienceSeriesLoader.DISTANCE_BAND.key to (ScienceFitSeriesAdapter.Metric.DISTANCE to BandRecordKind.ACTIVITY),
-        ScienceSeriesLoader.SPEED_BAND.key to (ScienceFitSeriesAdapter.Metric.SPEED to BandRecordKind.ACTIVITY))
-
     init {
         orientation = VERTICAL; tag = "science_dashboard"
         if (showTitle) addView(label(context.getString(R.string.sd_title), DesignTokens.GROUP_TITLE_SP, palette.ink, true).apply { DesignTokens.heading(this, DesignTokens.GROUP_TITLE_SP, palette.ink); setPadding(0, dp(4), 0, 0); isFocusable = true })
@@ -104,38 +93,16 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
             if (ticket != generation) return@execute
             val end = System.currentTimeMillis()
             val start = end - hours * 3_600_000L
-            var loadedInventory = CaptureInventory.EMPTY
-            val results = try { UnifiedMeasurements.retryWhileBusy {
-                if (ticket != generation) throw java.util.concurrent.CancellationException("superseded")
-                CirqaDatabase(context.applicationContext).use { db ->
-                    db.ensureHistoricalStoreCopied()
-                    loadedInventory = CaptureInventory.load(db.readableDatabase)
-                    val unified = UnifiedMeasurements(db.writableDatabase)
-                    unified.refreshForRead()
-                    val observations: HistoricalObservationQueryPort =
-                        HistoricalObservationRepository(context.applicationContext)
-                    // One read per FIT metric, shared by its all-day and activity cards.
-                    val fitRead = HashMap<ScienceFitSeriesAdapter.Metric, List<HistoricalObservation>>()
-                    specs.map { (title, spec) ->
-                        if (ticket != generation) throw java.util.concurrent.CancellationException("superseded")
-                        val fit = fitMetrics[spec.key]
-                        val data = if (fit != null) {
-                            // unified_measurements is a display projection without FIT quality or timestamp-origin fields.
-                            val (metric, kind) = fit
-                            val rows = fitRead.getOrPut(metric) {
-                                ScienceFitSeriesAdapter.readVerifiedObservations(observations, metric, start, end + 1)
-                            }
-                            ScienceFitSeriesAdapter.verifiedSeries(metric, rows, start, end + 1, kind)
-                        } else {
-                            ScienceSeriesLoader.load(db.readableDatabase, spec, start, end)
-                        }
-                        Triple(title, spec, data)
-                    }
-                }
-            } } catch (_: Exception) { null }
-            // A6-66: a very large range must end in the error card, not in an unhandled error on the worker thread.
-            catch (_: OutOfMemoryError) { null }
-            main.post { if (ticket == generation) { inventory = loadedInventory; render(results) } }
+            val read = HistoricalObservationRepository(context.applicationContext).readScienceDashboard(
+                startMs = start,
+                endMs = end,
+                specs = specs.map { it.second },
+                isCurrent = { ticket == generation }
+            )
+            val results = read.series?.let { series ->
+                specs.map { (title, spec) -> Triple(title, spec, series.getValue(spec.key)) }
+            }
+            main.post { if (ticket == generation) { inventory = read.inventory; render(results) } }
         }
     }
 

@@ -700,6 +700,14 @@ class ScienceSeriesLoaderTest {
     private lateinit var db: SQLiteDatabase
     private val t0 = 1_795_000_000_000L - 1_795_000_000_000L % 86_400_000L
 
+    private val repository = object : HistoricalObservationProjectionQueryPort {
+        override fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation? = error("not used")
+        override fun read(query: HistoricalObservationQuery): HistoricalObservationPage = error("not used")
+        override fun count(query: HistoricalObservationCountQuery): Long = error("not used")
+        override fun scienceProjection(query: HistoricalObservationProjectionQuery): HistoricalObservationProjection =
+            readScienceProjection(db, query)
+    }
+
     @Before fun open() {
         db = SQLiteDatabase.create(null)
         UnifiedMeasurements(db).ensureSchema()
@@ -714,7 +722,7 @@ class ScienceSeriesLoaderTest {
         put("band", "heart_rate", "bpm", t0 + 1_000, 60.0, "a"); put("band", "heart_rate", "bpm", t0 + 2_000, 80.0, "b")
         put("band", "heart_rate", "bpm", t0 + 3_000, 0.0, "c")
         put("live", "bpm", "bpm", t0 + 4_000, 99.0, "d") // other origin, must not leak in
-        val data = ScienceSeriesLoader.load(db, ScienceSeriesLoader.HEART_RATE_BAND, t0, t0 + 86_400_000L)
+        val data = ScienceSeriesLoader.load(repository, ScienceSeriesLoader.HEART_RATE_BAND, t0, t0 + 86_400_000L)
         val a = SeriesAnalysis.assess(data)
         assertEquals(2, a.valid); assertEquals(1, a.invalid)
         assertEquals(60.0, a.minimum!!, 0.0); assertEquals(80.0, a.maximum!!, 0.0); assertEquals(70.0, a.mean!!, 0.0)
@@ -725,7 +733,7 @@ class ScienceSeriesLoaderTest {
         put("live", "breaths_per_min", "breaths/min", t0 + 1_000, 14.0, "a")
         put("live", "breaths_per_min", "breaths/min", t0 + 2_000, -100.0, "b"); put("live", "breaths_per_min", "breaths/min", t0 + 3_000, -200.0, "c")
         put("live", "breaths_per_min", "breaths/min", t0 + 4_000, -300.0, "d"); put("live", "breaths_per_min", "breaths/min", t0 + 5_000, -7.0, "e")
-        val a = SeriesAnalysis.assess(ScienceSeriesLoader.load(db, ScienceSeriesLoader.RESPIRATION_LIVE, t0, t0 + 86_400_000L))
+        val a = SeriesAnalysis.assess(ScienceSeriesLoader.load(repository, ScienceSeriesLoader.RESPIRATION_LIVE, t0, t0 + 86_400_000L))
         assertEquals(1, a.valid); assertEquals(3, a.status); assertEquals(1, a.invalid)
         assertEquals(14.0, a.minimum!!, 0.0)
     }
@@ -733,9 +741,9 @@ class ScienceSeriesLoaderTest {
     @Test fun spo2StaysUnverifiedAndStressNegativeIsInvalid() {
         put("live", "spo2_percent", "%", t0 + 1_000, 97.0, "a"); put("live", "stress", "device_scale", t0 + 1_000, 30.0, "b")
         put("live", "stress", "device_scale", t0 + 2_000, -1.0, "c")
-        val spo2 = SeriesAnalysis.assess(ScienceSeriesLoader.load(db, ScienceSeriesLoader.SPO2_LIVE, t0, t0 + 86_400_000L))
+        val spo2 = SeriesAnalysis.assess(ScienceSeriesLoader.load(repository, ScienceSeriesLoader.SPO2_LIVE, t0, t0 + 86_400_000L))
         assertEquals(1, spo2.unverified); assertEquals(0, spo2.valid)
-        val stress = SeriesAnalysis.assess(ScienceSeriesLoader.load(db, ScienceSeriesLoader.STRESS_LIVE, t0, t0 + 86_400_000L))
+        val stress = SeriesAnalysis.assess(ScienceSeriesLoader.load(repository, ScienceSeriesLoader.STRESS_LIVE, t0, t0 + 86_400_000L))
         assertEquals(1, stress.valid); assertEquals(1, stress.invalid)
     }
 
@@ -745,16 +753,67 @@ class ScienceSeriesLoaderTest {
         put("band", "stress", "device_scale", t0 + 1_000, 42.0, "x1")
         put("live", "stress", "device_scale", t0 + 1_000, 30.0, "live") // never mixed into the band card
         val day = t0 + 86_400_000L
-        val spo2 = SeriesAnalysis.assess(ScienceSeriesLoader.load(db, ScienceSeriesLoader.SPO2_BAND, t0, day))
+        val spo2 = SeriesAnalysis.assess(ScienceSeriesLoader.load(repository, ScienceSeriesLoader.SPO2_BAND, t0, day))
         assertEquals(1, spo2.unverified); assertEquals(0, spo2.valid)
-        val resp = SeriesAnalysis.assess(ScienceSeriesLoader.load(db, ScienceSeriesLoader.RESPIRATION_BAND, t0, day))
+        val resp = SeriesAnalysis.assess(ScienceSeriesLoader.load(repository, ScienceSeriesLoader.RESPIRATION_BAND, t0, day))
         assertEquals(1, resp.valid); assertEquals(14.5, resp.minimum!!, 0.0)
-        val stress = SeriesAnalysis.assess(ScienceSeriesLoader.load(db, ScienceSeriesLoader.STRESS_BAND, t0, day))
+        val stress = SeriesAnalysis.assess(ScienceSeriesLoader.load(repository, ScienceSeriesLoader.STRESS_BAND, t0, day))
         assertEquals(1, stress.valid); assertEquals(42.0, stress.minimum!!, 0.0)
     }
 
     @Test fun emptyTableGivesAnEmptySeriesNotZeros() {
-        assertEquals(SeriesState.EMPTY, SeriesAnalysis.assess(ScienceSeriesLoader.load(db, ScienceSeriesLoader.HEART_RATE_LIVE, t0, t0 + 86_400_000L)).state)
+        assertEquals(SeriesState.EMPTY, SeriesAnalysis.assess(ScienceSeriesLoader.load(repository, ScienceSeriesLoader.HEART_RATE_LIVE, t0, t0 + 86_400_000L)).state)
+    }
+
+    @Test fun queryAdapterPreservesInclusiveBoundsOriginUnitAndValidityFilter() {
+        put("band", "heart_rate", "bpm", t0, 1.0, "lower-bound")
+        put("band", "heart_rate", "bpm", t0 + 1_000, 240.0, "upper-bound")
+        put("band", "heart_rate", "bpm", t0 + 500, 0.0, "invalid")
+        put("band", "heart_rate", "count", t0 + 500, 88.0, "other-unit")
+        put("live", "heart_rate", "bpm", t0 + 500, 99.0, "other-origin")
+        put("band", "heart_rate", "bpm", t0 + 1_001, 90.0, "outside-end")
+
+        val data = ScienceSeriesLoader.load(repository, ScienceSeriesLoader.HEART_RATE_BAND, t0, t0 + 1_000)
+        val assessment = SeriesAnalysis.assess(data)
+        assertEquals(2, assessment.valid)
+        assertEquals(1, assessment.invalid)
+        assertEquals(1.0, assessment.minimum!!, 0.0)
+        assertEquals(240.0, assessment.maximum!!, 0.0)
+        assertEquals((1.0 + 240.0) / 2.0, assessment.mean!!, 0.0)
+        assertTrue(data.points.any { it.value == 240.0 && it.timeMs == t0 + 1_000 })
+        assertTrue(data.points.none { it.rawCode == 88L || it.rawCode == 99L || it.value == 90.0 })
+    }
+
+    @Test fun queryAdapterCombinesSQLiteRollupsWithRawRowsByCountAndSum() {
+        val hour = 3_600_000L
+        val twoHours = hour * 2
+        val thirtyDays = 30L * 24 * hour
+        db.execSQL("CREATE TABLE observations(device_id TEXT, metric TEXT, unit TEXT, measured_at_ms INTEGER, value REAL, sample_id TEXT)")
+        ObservationRollups.ensureSchema(db)
+        db.execSQL("INSERT OR REPLACE INTO ${ObservationRollups.STATE_TABLE}(key,value) VALUES('raw_cutoff_ms',?)", arrayOf<Any>(twoHours))
+        val insertRollup = """INSERT INTO observation_rollups(device_id,metric,unit,tier_hours,bucket_start_ms,bucket_end_ms,
+            value_count,value_sum,value_min,value_max,first_ms,last_ms,last_value,aggregation_version,computed_at_ms)
+            VALUES('band','heart_rate','bpm',1,?,?,2,120,50,70,?, ?,70,?,?)"""
+        db.execSQL(insertRollup, arrayOf<Any>(0L, hour, 0L, hour - 1, ObservationRollups.AGGREGATION_VERSION, twoHours))
+        db.execSQL(insertRollup, arrayOf<Any>(hour, twoHours, hour, twoHours - 1, ObservationRollups.AGGREGATION_VERSION, twoHours))
+        db.execSQL("""INSERT INTO observation_rollups(device_id,metric,unit,tier_hours,bucket_start_ms,bucket_end_ms,
+            value_count,value_sum,value_min,value_max,first_ms,last_ms,last_value,aggregation_version,computed_at_ms)
+            VALUES('band','spo2','percent',1,?,?,2,190,90,100,?, ?,100,?,?)""",
+            arrayOf<Any>(0L, hour, 0L, hour - 1, ObservationRollups.AGGREGATION_VERSION, twoHours))
+        db.execSQL("""INSERT INTO observation_rollups(device_id,metric,unit,tier_hours,bucket_start_ms,bucket_end_ms,
+            value_count,value_sum,value_min,value_max,first_ms,last_ms,last_value,aggregation_version,computed_at_ms)
+            VALUES('band','heart_rate','count',1,?,?,2,190,90,100,?, ?,100,?,?)""",
+            arrayOf<Any>(0L, hour, 0L, hour - 1, ObservationRollups.AGGREGATION_VERSION, twoHours))
+        val rawTime = twoHours + 60_000
+        put("band", "heart_rate", "bpm", rawTime, 100.0, "raw-after-cutoff")
+        db.execSQL("INSERT INTO observations VALUES('band','heart_rate','bpm',?,100,'raw-after-cutoff')", arrayOf<Any>(rawTime))
+
+        val data = ScienceSeriesLoader.load(repository, ScienceSeriesLoader.HEART_RATE_BAND, 0, thirtyDays)
+        val combined = data.points.single { it.count == 3 }
+        assertEquals(3, combined.count)
+        assertEquals(220.0 / 3.0, combined.value!!, 1e-9)
+        assertEquals(50.0, combined.low!!, 0.0)
+        assertEquals(100.0, combined.high!!, 0.0)
     }
 
 
