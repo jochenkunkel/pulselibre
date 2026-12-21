@@ -323,6 +323,77 @@ class FitHistoryViewTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun hrvBandSummaryRepositoryReadMatchesActiveBandProjectionAtNewestRecordTime() {
+        val base = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "hrv-summary-query-port-").toFile()
+        val context = isolatedContext(base, root)
+        val sourceA = "c".repeat(64)
+        val sourceB = "d".repeat(64)
+        val now = Instant.parse("2026-12-21T12:00:00Z").toEpochMilli()
+        val oldSummary = now - 2 * 3_600_000L
+        val latestValue = now - 3_600_000L
+        fun hrvObservation(source: String, id: String, metric: String, timestamp: Long, value: Double, ordinal: Int) =
+            observation(source, id, timestamp, value, ordinal, when (metric) {
+                HrvBandSummary.LAST_NIGHT -> FitHistoricalObservations.Metric.HRV_LAST_NIGHT_AVERAGE
+                HrvBandSummary.WEEKLY -> FitHistoricalObservations.Metric.HRV_WEEKLY_AVERAGE
+                HrvBandSummary.STATUS -> FitHistoricalObservations.Metric.HRV_STATUS
+                HrvBandSummary.BALANCED_LOWER -> FitHistoricalObservations.Metric.HRV_BASELINE_BALANCED_LOWER
+                else -> FitHistoricalObservations.Metric.HRV_BASELINE_BALANCED_UPPER
+            }).copy(duplicateFingerprint = "$metric-$timestamp")
+        try {
+            CirqaDatabase(context).use { db ->
+                val oldRows = listOf(
+                    hrvObservation(sourceA, "a-night", HrvBandSummary.LAST_NIGHT, oldSummary, 50.0, 1),
+                    hrvObservation(sourceA, "a-weekly", HrvBandSummary.WEEKLY, oldSummary, 45.0, 2),
+                    hrvObservation(sourceA, "a-status", HrvBandSummary.STATUS, oldSummary, 4.0, 3),
+                    hrvObservation(sourceA, "a-lower", HrvBandSummary.BALANCED_LOWER, oldSummary, 30.0, 4),
+                    hrvObservation(sourceA, "a-upper", HrvBandSummary.BALANCED_UPPER, oldSummary, 60.0, 5)
+                )
+                val duplicateRows = oldRows.mapIndexed { index, row ->
+                    row.copy(sourceFileSha256 = sourceB, recordOrdinal = index + 10, idempotencyKey = "b-${index + 10}")
+                }
+                db.commitFitFile(
+                    sourceSha256 = sourceA, fileBytes = 128, relativePath = "verified_fit/$sourceA.fit",
+                    validatedAtEpochMillis = now, decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = oldRows + listOf(
+                        hrvObservation(sourceA, "a-newest", HrvBandSummary.LAST_NIGHT, latestValue, 51.0, 6)
+                    ), deviceKey = "hrv-summary-device"
+                )
+                db.commitFitFile(
+                    sourceSha256 = sourceB, fileBytes = 128, relativePath = "verified_fit/$sourceB.fit",
+                    validatedAtEpochMillis = now, decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = duplicateRows, deviceKey = "hrv-summary-device"
+                )
+                db.writableDatabase.execSQL(
+                    "INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any?>("hrv-summary-device", HrvBandSummary.LAST_NIGHT, now, 99.0, "ms", "unattributed-hrv")
+                )
+            }
+            val queryRows = HistoricalObservationRepository(context).read(HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(now - HrvBandSummary.MAX_AGE_MS),
+                endExclusive = Instant.ofEpochMilli(now + 1), limit = 5_000, metrics = HrvBandSummary.METRICS
+            ))
+            assertEquals(null, queryRows.next)
+            assertEquals(setOf(HistoricalObservationSource.FIT, HistoricalObservationSource.UNATTRIBUTED),
+                queryRows.observations.map { it.source }.toSet())
+            assertTrue(queryRows.observations.any {
+                it.sampleId == "unattributed-hrv" && it.source == HistoricalObservationSource.UNATTRIBUTED && it.value == 99.0
+            })
+            val expected = CirqaDatabase(context).use { db ->
+                val unified = UnifiedMeasurements(db.writableDatabase)
+                unified.refreshForRead()
+                HrvBandSummary.newest(unified.seriesRows(HrvBandSummary.METRICS, now - HrvBandSummary.MAX_AGE_MS, now + 1), now)
+            }
+            val actual = requireNotNull(HrvBandSummary.read(context, now))
+            assertEquals(expected, actual)
+            assertEquals(now, actual.measuredAtMs)
+            assertEquals(99.0, actual.lastNightMs!!, 0.0)
+            assertEquals(null, actual.weeklyMs)
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun liveAndBandHeartRateShareOneChart() {
         val context = ContextThemeWrapper(AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>()), androidx.appcompat.R.style.Theme_AppCompat)
         context.getSharedPreferences("history_charts", Context.MODE_PRIVATE).edit().clear().commit()
