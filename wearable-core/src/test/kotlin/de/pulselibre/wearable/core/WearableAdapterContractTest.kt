@@ -88,6 +88,8 @@ class WearableAdapterContractTest {
             )
         }
 
+        override fun bindTransportReservation(reservation: WearableSessionCoordinator.Reservation) = Unit
+
         override fun syncHistory(reason: WearableSyncReason, listener: WearableEventListener): WearableOperationHandle {
             assertEquals(WearableSyncReason.MANUAL, reason)
             listener.onEvent(WearableEvent.Progress(WearableOperation.HISTORICAL_SYNC, 2L, 3L, "TRANSFERRING"))

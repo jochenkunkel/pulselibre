@@ -121,6 +121,7 @@ class CirqaContinuousRecordingService : Service() {
     /** Prevent a chain of silent GATT retries from indefinitely extending the bounded live-first no-sample timeout. */
     private var reconnectWindowStartedSinceReading = false
     private var currentToken = 0
+    private var waitingForBluetoothJob = false
     private var bluetoothReceiver: BroadcastReceiver? = null
 
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(AppLanguageSettings.wrap(newBase))
@@ -362,6 +363,18 @@ class CirqaContinuousRecordingService : Service() {
     @SuppressLint("MissingPermission")
     private fun sample() {
         if (!running || ExplicitAppExit.isRequested(this)) return
+        if (waitingForBluetoothJob) return
+        if (!CirqaBleSessionGate.isAvailable()) {
+            waitingForBluetoothJob = true
+            write("live_waiting_for_bluetooth_job", emptyMap())
+            CirqaBleSessionGate.whenAvailable {
+                handler.post {
+                    waitingForBluetoothJob = false
+                    if (running && !stopPending && !ExplicitAppExit.isRequested(this)) sample()
+                }
+            }
+            return
+        }
         attempts++
         attemptsSinceReading++
         val token = attemptGate.start()

@@ -201,6 +201,7 @@
     <string name="main_hist_confirm_message">PulseLibre se conecta ahora a la CIRQA emparejada y solicita la lista de archivos disponible, incluidas las continuaciones y las descargas de archivos. La solicitud de sincronización puede hacer que el dispositivo marque datos como transferidos. PulseLibre no envía comandos de borrado, archivo ni restablecimiento. Si «Liberar en la pulsera los archivos descargados» está activado (por defecto), PulseLibre marca en la pulsera como transferido cada archivo guardado de forma segura, como otras apps de sincronización. Los archivos se guardan de forma privada dentro de los límites de seguridad indicados; los archivos FIT se importan tras la comprobación CRC. Una ejecución puede terminar incompleta por los límites de seguridad o por una pérdida de conexión; el estado lo indicará. El historial completo del dispositivo solo está demostrado tras una paginación de lista confirmada.</string>
     <string name="main_hist_confirm_ok">Descargar</string>
     <string name="main_hist_running">Descarga del historial en curso …</string>
+    <string name="main_hist_waiting_for_transport">Descarga del historial aceptada; esperando Bluetooth.</string>
     <string name="main_rec_off">Grabación desactivada</string>
     <string name="main_rec_on">Grabación en curso</string>
     <string name="main_rec_stopping">Deteniendo la recopilación de CIRQA …</string>

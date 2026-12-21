@@ -783,7 +783,9 @@ class ExportActivity : AppCompatActivity() {
     ) {
         // Replacing the databases while a BLE session (e.g. a history download) still writes would mix both states.
         val gate = Any()
-        if (includeData && !CirqaBleSessionGate.acquire(gate)) {
+        if (includeData && !CirqaBleSessionGate.acquire(
+                gate, de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.DATABASE_MAINTENANCE,
+            )) {
             databaseFeedback.text = getString(R.string.ex_ble_busy)
             if (quiescenceToken != null) RestoreQuiescenceGate.release(quiescenceToken)
             plan.close()
@@ -862,7 +864,9 @@ class ExportActivity : AppCompatActivity() {
                 stopRecorderThen { stopped, token ->
                     // FIT 26.11.: a running history download writes originals; deleting them under it would lose bytes.
                     val gate = Any()
-                    if (!CirqaBleSessionGate.acquire(gate)) {
+                    if (!CirqaBleSessionGate.acquire(
+                            gate, de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.DATABASE_MAINTENANCE,
+                        )) {
                         databaseFeedback.text = getString(R.string.ex_ble_busy)
                         RestoreQuiescenceGate.release(token)
                         if (stopped) restartRecorder()
