@@ -32,11 +32,16 @@ class BoundedLiveWriteQueueTest {
         assertTrue(first.accepted)
         assertTrue(second.accepted)
         assertTrue(third.accepted)
+        assertEquals(3, queue.snapshot().inFlight)
         release.countDown()
         assertTrue(completed.await(2, TimeUnit.SECONDS))
+        val snapshot = queue.snapshot()
         queue.shutdown()
         assertTrue(executor.awaitTermination(2, TimeUnit.SECONDS))
         assertEquals(listOf(1, 2, 3), seen)
+        assertEquals(0, snapshot.inFlight)
+        assertEquals(3L, snapshot.completed)
+        assertTrue(snapshot.totalCompletionLatencyMs >= snapshot.maxCompletionLatencyMs)
     }
 
     @Test
@@ -60,7 +65,9 @@ class BoundedLiveWriteQueueTest {
         assertTrue(first.accepted)
         assertTrue(second.accepted)
         assertFalse(third.accepted)
-        assertEquals(1, third.droppedCount)
+        assertEquals(1L, third.rejectedCount)
+        assertEquals(2, queue.snapshot().inFlight)
+        assertEquals(1L, queue.snapshot().rejected)
         assertTrue("admission blocked caller for ${elapsedMs}ms", elapsedMs < 100)
         release.countDown()
         assertTrue(secondDone.await(2, TimeUnit.SECONDS))
@@ -92,7 +99,25 @@ class BoundedLiveWriteQueueTest {
         release.countDown()
 
         assertTrue(completed.await(2, TimeUnit.SECONDS))
+        assertEquals(0, queue.snapshot().inFlight)
         assertTrue(executor.awaitTermination(2, TimeUnit.SECONDS))
         assertEquals(listOf(1, 2), seen)
+    }
+
+    @Test
+    fun snapshotReportsOldestAcceptedTaskAge() {
+        val executor = Executors.newSingleThreadExecutor()
+        var now = 1_000_000_000L
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 1, nanoTime = { now })
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        assertTrue(queue.submit { started.countDown(); release.await() }.accepted)
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+
+        now += TimeUnit.MILLISECONDS.toNanos(37)
+        assertEquals(37L, queue.snapshot().oldestAgeMs)
+        release.countDown()
+        queue.shutdown()
+        assertTrue(executor.awaitTermination(2, TimeUnit.SECONDS))
     }
 }
