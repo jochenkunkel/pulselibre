@@ -53,6 +53,7 @@ class WearableJobReservationTest {
         assertTrue(coordinator.holder() != null)
         assertEquals(history.id, coordinator.snapshot().reservationId)
         assertEquals(WearableSessionCoordinator.JobKind.HISTORY, coordinator.snapshot().reservedKind)
+        assertNull(coordinator.reserve(WearableSessionCoordinator.JobKind.MANUAL_SYNC)) // duplicate is rejected before transport starts
         assertFalse(coordinator.acquire(Any())) // a live/reconnect start cannot steal admission
 
         coordinator.release(live)
