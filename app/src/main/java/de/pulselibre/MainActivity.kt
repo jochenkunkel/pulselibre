@@ -191,6 +191,7 @@ class MainActivity : AppCompatActivity() {
     private var recorderRefresh: (() -> Unit)? = null
     private val dashboardWorker = DashboardWorkerWatch.newDashboardWorker()
     private var historicalDownloadHandle: WearableOperationHandle? = null
+    private var pendingHistoryReservation: CirqaBleReservation? = null
     private var historicalSyncStatusView: TextView? = null
     private var syncProgressView: HistorySyncProgressView? = null
     private var headerDownloadStatus: HistoryDownloadHeaderView? = null
@@ -566,7 +567,9 @@ class MainActivity : AppCompatActivity() {
         val session = de.pulselibre.wearable.cirqa.android.ble.CirqaSettingsGattSession(
             this, device,
             object : de.pulselibre.wearable.cirqa.android.ble.CirqaMetadataSessionOwnership {
-                override fun acquire(candidate: Any): Boolean = CirqaBleSessionGate.acquire(candidate)
+                override fun acquire(candidate: Any): Boolean = CirqaBleSessionGate.acquire(
+                    candidate, de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.PAIRING,
+                )
                 override fun release(candidate: Any) = CirqaBleSessionGate.release(candidate)
             },
             object : de.pulselibre.wearable.cirqa.android.ble.CirqaMetadataDiagnostics {
@@ -681,7 +684,7 @@ class MainActivity : AppCompatActivity() {
                     ActivityCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
                         PackageManager.PERMISSION_GRANTED &&
                     adapter.isEnabled &&
-                    DeviceMetadataStartPolicy.mayStart(CirqaBleSessionGate.isBusy(),
+                    DeviceMetadataStartPolicy.mayStart(!CirqaBleSessionGate.isAvailable(),
                         automaticHistoricalSyncActive || manualHistoricalSyncActive)
             },
             startProbe = { startStatusProbe() },
@@ -1589,14 +1592,22 @@ class MainActivity : AppCompatActivity() {
         bleReservation: CirqaBleReservation? = null,
         onResult: (String) -> Unit
     ) {
-        val acceptedReservation = bleReservation ?: CirqaBleSessionGate.reserveHistory()
+        val acceptedReservation = bleReservation ?: CirqaBleSessionGate.reserveHistory(
+            if (manualHistoricalSyncActive)
+                de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.MANUAL_SYNC
+            else de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.HISTORY,
+        )
         if (acceptedReservation == null) {
             onResult("CIRQA historical sync: terminal=failed,reason=bluetooth-job-already-reserved")
             return
         }
+        if (pendingHistoryReservation == null || pendingHistoryReservation === acceptedReservation) {
+            pendingHistoryReservation = acceptedReservation
+        }
         if (maintenanceLease == null) {
             // Reserve both domains at admission: DB maintenance cannot start, and a new BLE job cannot
             // slip into the gap while this history request waits for the maintenance worker.
+            historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_transport)
             val lease = DashboardWorkerWatch.reserveHistoricalSync()
             val maintenanceWasBusyAtRequest = DashboardWorkerWatch.isMaintenanceBusy()
             Thread({
@@ -1605,12 +1616,12 @@ class MainActivity : AppCompatActivity() {
                     when {
                         !idle -> {
                             lease.release()
-                            CirqaBleSessionGate.releaseReservation(acceptedReservation)
+                            releaseHistoryReservation(acceptedReservation)
                             onResult("CIRQA historical sync: terminal=failed,reason=database-maintenance-busy")
                         }
                         destroyed -> {
                             lease.release()
-                            CirqaBleSessionGate.releaseReservation(acceptedReservation)
+                            releaseHistoryReservation(acceptedReservation)
                             onResult("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect")
                         }
                         else -> runHistoricalDownload(
@@ -1629,6 +1640,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (attempt == 1) deferredRetry = null // a new download supersedes a waiting retry
+        historicalSyncStatusView?.setText(R.string.main_hist_running)
         val gen = historyDownloadHeaderController.beginAttempt(attempt)
         fun updateHeader(p: HistorySyncProgress, begin: Boolean = false) = runOnUiThread {
             if (destroyed) return@runOnUiThread
@@ -1641,13 +1653,13 @@ class MainActivity : AppCompatActivity() {
         updateHeader(HistorySyncProgress(HistorySyncStage.CONNECTING), begin = true)
         pauseRecordingForSync(recordingPaused, onBusy = { reason ->
             maintenanceLease.release()
-            CirqaBleSessionGate.releaseReservation(acceptedReservation)
+            releaseHistoryReservation(acceptedReservation)
             updateHeader(HistorySyncProgress(HistorySyncStage.FAILED))
             onResult("CIRQA historical sync: terminal=failed,reason=$reason")
         }) { paused ->
         fun failBeforeTransport(reason: String) {
             maintenanceLease.release()
-            CirqaBleSessionGate.releaseReservation(acceptedReservation)
+            releaseHistoryReservation(acceptedReservation)
             if (paused) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
             onResult("CIRQA historical sync: terminal=failed,reason=$reason")
         }
@@ -1706,14 +1718,14 @@ class MainActivity : AppCompatActivity() {
                     pausedRetryPending = false
                     when {
                         destroyed -> {
-                            CirqaBleSessionGate.releaseReservation(acceptedReservation)
+                            releaseHistoryReservation(acceptedReservation)
                             onResult(message)
                             if (paused && keepPaused) restartRecordingAfterSync()
                         }
                         !historyDownloadHeaderController.isCurrent(gen) -> {
                             // #803/8: another download started meanwhile and owns the band and the probe
                             syncLog("retry dropped: newer download")
-                            CirqaBleSessionGate.releaseReservation(acceptedReservation)
+                            releaseHistoryReservation(acceptedReservation)
                             if (paused && keepPaused) restartRecordingAfterSync()
                         }
                         HistorySyncRetryPolicy.waitForForeground(activityInForeground, paused && keepPaused) -> {
@@ -1725,7 +1737,7 @@ class MainActivity : AppCompatActivity() {
                                         recordingPaused = false, maintenanceWasBusy = maintenanceWasBusy,
                                         bleReservation = acceptedReservation, onResult = onResult)
                                 else {
-                                    CirqaBleSessionGate.releaseReservation(acceptedReservation)
+                                    releaseHistoryReservation(acceptedReservation)
                                     syncLog("retry dropped: newer download")
                                 }
                             }
@@ -1736,7 +1748,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }, delay)
             } else {
-                CirqaBleSessionGate.releaseReservation(acceptedReservation)
+                releaseHistoryReservation(acceptedReservation)
                 updateHeader(HistorySyncProgress.fromReport(message))
                 onResult(message)
                 val deferredMaintenance = DashboardWorkerWatch.consumeDeferredMaintenanceRequest()
@@ -2026,6 +2038,11 @@ class MainActivity : AppCompatActivity() {
         if (report.contains("runDrained=true") && report.contains("incompleteReason=none")) {
             preferences.edit().putLong("last_success", System.currentTimeMillis()).apply()
         }
+    }
+
+    private fun releaseHistoryReservation(reservation: CirqaBleReservation) {
+        if (pendingHistoryReservation === reservation) pendingHistoryReservation = null
+        CirqaBleSessionGate.releaseReservation(reservation)
     }
 
     /** Ask once on first launch; never turn Bluetooth on or initiate a connection. */
@@ -2395,6 +2412,7 @@ class MainActivity : AppCompatActivity() {
         if (::passiveScanController.isInitialized) passiveScanController.stop()
         historicalDownloadHandle?.cancel("Download abgebrochen: App vollständig beendet.")
         historicalDownloadHandle = null
+        pendingHistoryReservation?.let(::releaseHistoryReservation)
         deviceMetadataHandle?.cancel("App exit")
         deviceMetadataHandle = null
         try {
@@ -2445,6 +2463,7 @@ class MainActivity : AppCompatActivity() {
         // close GATT; recordHistoricalSyncResult still persists the report although this screen is gone.
         historicalDownloadHandle?.cancel("Download abgebrochen: Ansicht geschlossen.") // German diagnostic report, like all sync reports
         historicalDownloadHandle = null
+        pendingHistoryReservation?.let(::releaseHistoryReservation)
         deviceMetadataHandle?.cancel("Activity destroyed")
         deviceMetadataHandle = null
         super.onDestroy()

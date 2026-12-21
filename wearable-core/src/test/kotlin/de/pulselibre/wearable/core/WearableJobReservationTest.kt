@@ -18,7 +18,7 @@ class WearableJobReservationTest {
         val history = mutableListOf<String>()
 
         fun start(owner: Any, reservation: WearableSessionCoordinator.Reservation? = null): Boolean {
-            val acquired = if (reservation == null) coordinator.acquire(owner) else
+            val acquired = if (reservation == null) coordinator.acquire(owner, kind = WearableSessionCoordinator.JobKind.LIVE) else
                 coordinator.withReservation(reservation) { coordinator.acquire(owner) }
             if (acquired) {
                 check(connectedOwner == null) { "fake GATT overlap" }
@@ -45,12 +45,14 @@ class WearableJobReservationTest {
     @Test fun acceptedHistoryBlocksLiveWhileItWaitsForMaintenanceAndClaimsAfterLiveCloses() {
         val live = Any()
         val historyGatt = Any()
-        assertTrue(acquire(live))
+        assertTrue(acquire(live, WearableSessionCoordinator.JobKind.LIVE))
 
         // This is the deterministic race: history is accepted before its DB-maintenance wait,
         // while the existing live transport is allowed to continue until explicit handover.
         val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
         assertTrue(coordinator.holder() != null)
+        assertEquals(history.id, coordinator.snapshot().reservationId)
+        assertEquals(WearableSessionCoordinator.JobKind.HISTORY, coordinator.snapshot().reservedKind)
         assertFalse(coordinator.acquire(Any())) // a live/reconnect start cannot steal admission
 
         coordinator.release(live)
@@ -80,7 +82,15 @@ class WearableJobReservationTest {
     @Test fun duplicateHistoryAndStatusOrSettingsJobsCannotStartBesideAcceptedHistory() {
         val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
         assertNull(coordinator.reserve(WearableSessionCoordinator.JobKind.MANUAL_SYNC))
-        assertFalse(coordinator.acquire(Any())) // status, pairing, settings, reconnect all use the same gate
+        listOf(
+            WearableSessionCoordinator.JobKind.LIVE,
+            WearableSessionCoordinator.JobKind.RECONNECT,
+            WearableSessionCoordinator.JobKind.DEVICE_STATUS,
+            WearableSessionCoordinator.JobKind.CHARGE_END,
+            WearableSessionCoordinator.JobKind.PAIRING,
+            WearableSessionCoordinator.JobKind.SETTINGS,
+            WearableSessionCoordinator.JobKind.MANUAL_SYNC,
+        ).forEach { kind -> assertFalse("$kind entered beside history", coordinator.acquire(Any(), kind = kind)) }
         coordinator.releaseReservation(history)
         assertNull(coordinator.reservedJob())
     }
@@ -126,6 +136,20 @@ class WearableJobReservationTest {
         assertEquals(1, resumed)
     }
 
+    @Test fun coordinatorSnapshotReportsTypedOwnerAndReservationState() {
+        val status = Any()
+        assertTrue(coordinator.acquire(status, kind = WearableSessionCoordinator.JobKind.DEVICE_STATUS).also {
+            if (it) owners += status
+        })
+        val snapshot = coordinator.snapshot()
+        assertEquals(WearableSessionCoordinator.JobKind.DEVICE_STATUS, snapshot.ownerKind)
+        assertTrue(snapshot.transportHeld)
+        assertEquals(status.javaClass.simpleName, snapshot.ownerName)
+        coordinator.release(status)
+        owners.remove(status)
+        assertEquals(WearableSessionCoordinator.Snapshot(null, null, null, null, false), coordinator.snapshot())
+    }
+
     @Test fun fakeTransportReproducesHistoryMaintenanceWaitAndOrderedLiveHandover() {
         val transport = FakeBleTransport(coordinator)
         val existingLive = Any()
@@ -135,6 +159,8 @@ class WearableJobReservationTest {
 
         var maintenanceBusy = true
         val history = reserve(WearableSessionCoordinator.JobKind.HISTORY) // accepted before maintenance wait
+        assertEquals(WearableSessionCoordinator.JobKind.LIVE, coordinator.snapshot().ownerKind)
+        assertEquals(WearableSessionCoordinator.JobKind.HISTORY, coordinator.snapshot().reservedKind)
         var liveResumeRequests = 0
         coordinator.whenAvailable {
             liveResumeRequests++
@@ -166,5 +192,8 @@ class WearableJobReservationTest {
         return value!!.also(reservations::add)
     }
 
-    private fun acquire(owner: Any): Boolean = coordinator.acquire(owner).also { if (it) owners += owner }
+    private fun acquire(
+        owner: Any,
+        kind: WearableSessionCoordinator.JobKind = WearableSessionCoordinator.JobKind.OTHER,
+    ): Boolean = coordinator.acquire(owner, kind = kind).also { if (it) owners += owner }
 }

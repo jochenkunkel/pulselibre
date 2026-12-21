@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.wearable.core.WearableSessionCoordinator
 import de.pulselibre.wearable.core.metadata.DeviceMetadataFields
 import de.pulselibre.wearable.core.metadata.DeviceMetadataSources
 import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
@@ -92,6 +93,44 @@ class DeviceStatusRefreshControllerTest {
         timer.runDue()
         assertEquals(1, starts)
         assertFalse(timer.hasPending())
+    }
+
+    @Test
+    fun historyReservationDefersStatusAndChargeEndProbeUntilTransportIsAvailable() {
+        val clock = Clock()
+        val timer = Timer(clock)
+        val coordinator = WearableSessionCoordinator
+        val reservation = coordinator.reserve(WearableSessionCoordinator.JobKind.HISTORY)!!
+        var probes = 0
+        var liveResumes = 0
+        val refresh = controller(
+            clock,
+            timer,
+            mayProbe = coordinator::isAvailable,
+            startProbe = { probes++ },
+            onChargingEnded = { liveResumes++ },
+        )
+
+        try {
+            refresh.viewOpened()
+            refresh.manual()
+            assertEquals(0, probes)
+            assertEquals(0, liveResumes)
+            assertTrue(timer.hasPending())
+
+            clock.advance(DeviceStatusPolicy.BASE_RETRY_MS)
+            timer.runDue()
+            assertEquals(0, probes)
+            assertEquals(0, liveResumes)
+
+            coordinator.releaseReservation(reservation)
+            clock.advance(DeviceStatusPolicy.BASE_RETRY_MS * 2L)
+            timer.runDue()
+            assertEquals(1, probes)
+            assertEquals(0, liveResumes) // only a later observed charging transition may request live.
+        } finally {
+            coordinator.releaseReservation(reservation)
+        }
     }
 
     @Test

@@ -167,11 +167,12 @@ class WearableAdapterRegistry(adapters: Collection<WearableAdapter>) {
 object WearableSessionCoordinator {
     private var owner: Any? = null
     private var ownerSinceMs = 0L
+    private var ownerKind: JobKind? = null
     private var reservation: Reservation? = null
     private val scopedReservation = ThreadLocal<Reservation?>()
     private val availabilityWaiters = mutableListOf<() -> Unit>()
 
-    enum class JobKind { LIVE, HISTORY, RECONNECT, DEVICE_STATUS, CHARGE_END, PAIRING, SETTINGS, MANUAL_SYNC }
+    enum class JobKind { LIVE, HISTORY, RECONNECT, DEVICE_STATUS, CHARGE_END, PAIRING, SETTINGS, MANUAL_SYNC, DATABASE_MAINTENANCE, OTHER }
 
     /** A history request owns admission before it reaches GATT, e.g. while DB maintenance drains. */
     class Reservation internal constructor(
@@ -184,7 +185,15 @@ object WearableSessionCoordinator {
     private var nextReservationId = 0L
 
     /** Who holds the session and for how long; only a type name, never device or measurement data. */
-    data class Holder(val name: String, val heldMs: Long)
+    data class Holder(val name: String, val heldMs: Long, val kind: JobKind? = null)
+
+    data class Snapshot(
+        val reservationId: Long?,
+        val reservedKind: JobKind?,
+        val ownerKind: JobKind?,
+        val ownerName: String?,
+        val transportHeld: Boolean,
+    )
 
     /** Returns null when another queued/active job already owns admission. */
     @Synchronized fun reserve(kind: JobKind): Reservation? {
@@ -211,7 +220,11 @@ object WearableSessionCoordinator {
         return try { block() } finally { scopedReservation.set(previous) }
     }
 
-    @Synchronized fun acquire(candidate: Any, nowMs: Long = System.currentTimeMillis()): Boolean {
+    @Synchronized fun acquire(
+        candidate: Any,
+        nowMs: Long = System.currentTimeMillis(),
+        kind: JobKind = JobKind.OTHER,
+    ): Boolean {
         if (owner === candidate) return true
         if (owner != null) return false
         val reserved = reservation
@@ -219,6 +232,7 @@ object WearableSessionCoordinator {
         if (reserved != null && scopedReservation.get() !== reserved) return false
         owner = candidate
         ownerSinceMs = nowMs
+        ownerKind = reserved?.kind ?: kind
         if (reserved != null) reserved.claimedBy = candidate
         return true
     }
@@ -227,6 +241,7 @@ object WearableSessionCoordinator {
         val callbacks = synchronized(this) {
             if (owner === candidate) {
                 owner = null
+                ownerKind = null
                 reservation?.takeIf { it.claimedBy === candidate }?.let {
                     it.claimedBy = null
                     if (it.cancelWhenReleased) reservation = null
@@ -243,10 +258,17 @@ object WearableSessionCoordinator {
 
     @Synchronized fun holder(nowMs: Long = System.currentTimeMillis()): Holder? = owner?.let {
         val name = it.javaClass.simpleName.ifBlank { it.javaClass.name.substringAfterLast('.') }
-        Holder(name, (nowMs - ownerSinceMs).coerceAtLeast(0L))
+        Holder(name, (nowMs - ownerSinceMs).coerceAtLeast(0L), ownerKind)
     }
 
     @Synchronized fun reservedJob(): Pair<Long, JobKind>? = reservation?.let { it.id to it.kind }
+
+    @Synchronized fun snapshot(): Snapshot {
+        val reserved = reservation
+        val currentOwner = owner
+        val name = currentOwner?.let { it.javaClass.simpleName.ifBlank { it.javaClass.name.substringAfterLast('.') } }
+        return Snapshot(reserved?.id, reserved?.kind, ownerKind, name, currentOwner != null)
+    }
 
     /** Registers one deferred retry instead of opening GATT while a higher-level job is admitted. */
     fun whenAvailable(callback: () -> Unit): Boolean {

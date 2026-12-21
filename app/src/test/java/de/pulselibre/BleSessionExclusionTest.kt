@@ -36,7 +36,7 @@ class BleSessionExclusionTest {
         val session = File("../wearable-cirqa-android/src/main/java/de/pulselibre/wearable/cirqa/android/ble/CirqaDeviceMetadataGattSession.kt").readText()
         // finish() (both branches) and close() release; a leaked owner would block every later download.
         assertTrue("app adapter must connect the injected owner port to the process gate",
-            "CirqaBleSessionGate.acquire(candidate)" in metadata && "CirqaBleSessionGate.release(candidate)" in metadata)
+            "CirqaBleSessionGate.acquire(" in metadata && "CirqaBleSessionGate.release(candidate)" in metadata)
         assertTrue("session must release ownership on finish and close",
             Regex("ownership\\.release\\(this\\)").findAll(session).count() >= 3)
     }
@@ -47,12 +47,18 @@ class BleSessionExclusionTest {
         val session = File(src, "CirqaWearableComposition.kt").readText()
 
         assertTrue("History must reserve BLE before it waits for DB maintenance",
-            main.indexOf("reserveHistory()") in 0 until main.indexOf("awaitMaintenanceIdle(HISTORY_MAINTENANCE_WAIT_MS)"))
+            main.indexOf("reserveHistory(") in 0 until main.indexOf("awaitMaintenanceIdle(HISTORY_MAINTENANCE_WAIT_MS)"))
         assertTrue("the accepted reservation must reach the adapter session", main.contains("bindTransportReservation(acceptedReservation)"))
         assertTrue("CIRQA transport must claim only inside that request's reservation", session.contains("withReservation(reservation)"))
         assertTrue("live and reconnect attempts must wait instead of opening GATT beside admitted work",
             service.contains("CirqaBleSessionGate.isAvailable()") && service.contains("CirqaBleSessionGate.whenAvailable"))
         assertTrue("live handover must include queued/reserved work, not only an open GATT handle",
             main.contains("transportOwned = { !CirqaBleSessionGate.isAvailable() }") )
+        assertTrue("rotation and explicit app exit must release or cancel the pending reservation",
+            main.countOccurrences("pendingHistoryReservation?.let(::releaseHistoryReservation)") >= 2)
+        assertTrue("the UI must distinguish an accepted history job waiting for Bluetooth",
+            main.contains("R.string.main_hist_waiting_for_transport"))
     }
+
+    private fun String.countOccurrences(needle: String): Int = windowed(needle.length).count { it == needle }
 }

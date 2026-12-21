@@ -8,13 +8,18 @@ internal typealias CirqaBleReservation = de.pulselibre.wearable.core.WearableSes
  * Not a cross-process lock; all PulseLibre BLE probes run in the app process.
  */
 object CirqaBleSessionGate {
-    fun acquire(candidate: Any): Boolean = de.pulselibre.wearable.core.WearableSessionCoordinator.acquire(candidate)
+    fun acquire(
+        candidate: Any,
+        kind: de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind =
+            de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.OTHER,
+    ): Boolean = de.pulselibre.wearable.core.WearableSessionCoordinator.acquire(candidate, kind = kind)
 
     fun release(candidate: Any) = de.pulselibre.wearable.core.WearableSessionCoordinator.release(candidate)
 
-    fun reserveHistory(): CirqaBleReservation? = de.pulselibre.wearable.core.WearableSessionCoordinator.reserve(
-        de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.HISTORY,
-    )
+    fun reserveHistory(
+        kind: de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind =
+            de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.HISTORY,
+    ): CirqaBleReservation? = de.pulselibre.wearable.core.WearableSessionCoordinator.reserve(kind)
 
     fun releaseReservation(reservation: CirqaBleReservation) =
         de.pulselibre.wearable.core.WearableSessionCoordinator.releaseReservation(reservation)
@@ -28,4 +33,6 @@ object CirqaBleSessionGate {
 
     fun whenAvailable(callback: () -> Unit): Boolean =
         de.pulselibre.wearable.core.WearableSessionCoordinator.whenAvailable(callback)
+
+    fun snapshot() = de.pulselibre.wearable.core.WearableSessionCoordinator.snapshot()
 }
