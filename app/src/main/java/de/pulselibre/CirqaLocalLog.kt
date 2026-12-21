@@ -6,25 +6,42 @@ import android.content.Context
 import org.json.JSONObject
 import java.time.Instant
 
+fun interface CirqaEventLineStore {
+    fun appendLine(line: String): Boolean
+}
+
 /**
  * SQLite-backed CIRQA event store. No device IDs, MACs,
  * raw GATT payloads, cloud, or external storage permission.
  */
-class CirqaLocalLog(private val context: Context) {
+class CirqaLocalLog private constructor(
+    private val context: Context?,
+    private val lineStore: CirqaEventLineStore,
+    private val lineBuilder: (type: String, fields: Map<String, Any?>) -> String,
+) {
+    constructor(context: Context) : this(
+        context = context.applicationContext,
+        lineStore = CirqaEventLineStore { line ->
+            CirqaDatabase(context.applicationContext).use { db -> db.insertLine(line) }
+        },
+        lineBuilder = Companion::buildLine,
+    )
+
+    internal constructor(
+        lineStore: CirqaEventLineStore,
+        lineBuilder: (type: String, fields: Map<String, Any?>) -> String = Companion::buildLine,
+    ) : this(context = null, lineStore = lineStore, lineBuilder = lineBuilder)
+
     /** Test observation for a real SQLite BUSY result, used to release a competing FIT transaction deterministically. */
     @Volatile internal var onSqliteBusyForTest: (() -> Unit)? = null
 
     @Synchronized fun append(type: String, fields: Map<String, Any?> = emptyMap()): Boolean {
-        val item = JSONObject()
-            .put("schema", 1)
-            .put("received_at_utc", Instant.now().toString())
-            .put("type", type)
-        for ((key, value) in fields) item.put(key, value ?: JSONObject.NULL)
+        val line = lineBuilder(type, fields)
         // A transient SQLITE_BUSY ("database is locked") from a concurrent connection of this process must not look
         // like a full store: the recorder stops on `false` (S10 test 23.11.: stop after 40 s, reason storage_limit).
         repeat(BUSY_RETRIES) { attempt ->
             try {
-                return CirqaDatabase(context).use { db -> db.insertLine(item.toString()) }
+                return lineStore.appendLine(line)
             } catch (_: android.database.sqlite.SQLiteDatabaseLockedException) {
                 onSqliteBusyForTest?.invoke()
                 if (attempt < BUSY_RETRIES - 1) Thread.sleep(BUSY_RETRY_DELAY_MS)
@@ -38,6 +55,15 @@ class CirqaLocalLog(private val context: Context) {
     private companion object {
         const val BUSY_RETRIES = 6
         const val BUSY_RETRY_DELAY_MS = 250L
+
+        fun buildLine(type: String, fields: Map<String, Any?>): String {
+            val item = JSONObject()
+                .put("schema", 1)
+                .put("received_at_utc", Instant.now().toString())
+                .put("type", type)
+            for ((key, value) in fields) item.put(key, value ?: JSONObject.NULL)
+            return item.toString()
+        }
     }
 
     fun reading(service: Int, value: GarminRealtime.Reading): Boolean {
@@ -55,17 +81,19 @@ class CirqaLocalLog(private val context: Context) {
         return append("reading", fields + ("service" to service))
     }
 
-    fun sizeBytes(): Long = CirqaDatabase(context).use { db ->
-        db.eventBytes()
-    }
-    fun lines(): Int = CirqaDatabase(context).use { db ->
-        db.eventCount().toInt()
-    }
-    fun copyTo(context: Context, uri: android.net.Uri) {
-        CirqaDatabase(context).use { db ->
-            context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { output ->
+    fun sizeBytes(): Long = withDatabase { db -> db.eventBytes() }
+    fun lines(): Int = withDatabase { db -> db.eventCount().toInt() }
+    fun copyTo(targetContext: Context, uri: android.net.Uri) {
+        val appContext = targetContext.applicationContext
+        CirqaDatabase(appContext).use { db ->
+            targetContext.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { output ->
                 db.allLines().forEach { output.append(it).append('\n') }
             } ?: error("Exportziel nicht beschreibbar")
         }
+    }
+
+    private fun <T> withDatabase(block: (CirqaDatabase) -> T): T {
+        val appContext = requireNotNull(context) { "CirqaLocalLog requires context for database reads" }
+        return CirqaDatabase(appContext).use(block)
     }
 }
