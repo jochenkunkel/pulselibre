@@ -30,14 +30,40 @@ internal class NightOxygenReader(private val context: Context) {
                     out.add(NocturnalOxygen.Sample(t, v.toInt()))
                 }
             }
-            // #1032: the band's own night SpO₂ (FIT, band time) counts too; without it the card showed ~1 % coverage
-            // whenever the phone was not recording live overnight. Same instant from both origins is kept once.
-            runCatching {
-                UnifiedMeasurements(db.writableDatabase).points(MeasurementOrigin.BAND, "spo2", start.toEpochMilli(), end.toEpochMilli())
-                    .forEach { (ms, value, _) -> out.add(NocturnalOxygen.Sample(Instant.ofEpochMilli(ms), value.toInt())) }
-            }
+        }
+        // #1032: the band's own night SpO₂ (FIT, band time) counts too; without it the card showed ~1 % coverage
+        // whenever the phone was not recording live overnight. The query port filters source before paging and the
+        // shared duplicate rule keeps the same FIT file as the display projection.
+        val bandSamples = runCatching { readBandSamples(start, end) }.getOrNull()
+        if (bandSamples != null) out.addAll(bandSamples) else {
+            // Until the port can pin multi-page reads, fall back to the single projection query when one bounded page
+            // is insufficient or the direct read fails. Never truncate this overnight series.
+            val fallbackSamples = runCatching {
+                CirqaDatabase(context).use { db ->
+                    UnifiedMeasurements(db.writableDatabase)
+                        .points(MeasurementOrigin.BAND, "spo2", start.toEpochMilli(), end.toEpochMilli())
+                        .map { (ms, value, _) -> NocturnalOxygen.Sample(Instant.ofEpochMilli(ms), value.toInt()) }
+                }
+            }.getOrNull()
+            if (fallbackSamples != null) out.addAll(fallbackSamples)
         }
         return Night(start, end, out)
+    }
+
+    /** Returns null when a single consistent page is insufficient or the query port is unavailable. */
+    private fun readBandSamples(start: Instant, end: Instant): List<NocturnalOxygen.Sample>? {
+        val repository = HistoricalObservationRepository(context)
+        val page = repository.read(HistoricalObservationQuery(
+            startInclusive = start,
+            endExclusive = end,
+            metric = "spo2",
+            limit = 5_000,
+            source = HistoricalObservationSource.FIT
+        ))
+        if (page.next != null) return null
+        return CrossFileDuplicates.countOnce(page.observations).map { observation ->
+            NocturnalOxygen.Sample(observation.measuredAt, observation.value.toInt())
+        }
     }
 
     companion object {

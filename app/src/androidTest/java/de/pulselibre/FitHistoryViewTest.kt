@@ -19,6 +19,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
+import java.time.ZoneId
 
 /** #334: FIT history appears in its own card with its own time basis and never mixes with live readings. */
 @RunWith(AndroidJUnit4::class)
@@ -30,13 +31,14 @@ class FitHistoryViewTest {
         value: Double,
         ordinal: Int,
         metric: FitHistoricalObservations.Metric = FitHistoricalObservations.Metric.HEART_RATE,
-        globalMessageNumber: Int = 20
+        globalMessageNumber: Int = 20,
+        timestampOrigin: FitHistoricalObservations.TimestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT
     ) =
         FitHistoricalObservations.Observation(
             metric = metric, timestampEpochMillis = timestamp, value = value,
             unit = metric.unit, sourceFileSha256 = sha, recordOrdinal = ordinal, globalMessageNumber = globalMessageNumber, fieldNumber = 3,
             quality = FitHistoricalObservations.Quality.PROFILE_VALID, idempotencyKey = id,
-            duplicateFingerprint = "fingerprint-$id")
+            duplicateFingerprint = "fingerprint-$id", timestampOrigin = timestampOrigin)
 
     private fun isolatedContext(base: Context, root: File) = object : ContextWrapper(base) {
         override fun getApplicationContext(): Context = this
@@ -196,6 +198,61 @@ class FitHistoryViewTest {
 
             assertEquals(10_000L, DailyHistoryFreshness.latest(context, now = 10_500L))
             assertEquals(11_000L, DailyHistoryFreshness.latest(context, now = 11_000L))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun nightOxygenFitQueryMatchesProjectionDuplicateAndSourceRules() {
+        val base = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "night-oxygen-fit-query-").toFile()
+        val context = isolatedContext(base, root)
+        val sourceA = "a".repeat(64)
+        val sourceB = "b".repeat(64)
+        val now = Instant.parse("2026-12-20T12:00:00Z")
+        val zone = ZoneId.of("UTC")
+        val metric = FitHistoricalObservations.Metric.SPO2
+        try {
+            fun obs(source: String, id: String, at: Long, value: Double, ordinal: Int,
+                    origin: FitHistoricalObservations.TimestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT) =
+                observation(source, id, at, value, ordinal, metric, globalMessageNumber = 55, timestampOrigin = origin)
+
+            CirqaDatabase(context).use { db ->
+                db.commitFitFile(
+                    sourceSha256 = sourceA, fileBytes = 128, relativePath = "verified_fit/$sourceA.fit",
+                    validatedAtEpochMillis = now.toEpochMilli(), decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(
+                        obs(sourceA, "a-duplicate", now.minusSeconds(11 * 3_600L).toEpochMilli(), 97.0, 1),
+                        obs(sourceA, "a-unknown", now.minusSeconds(9 * 3_600L).toEpochMilli(), 95.0, 2,
+                            FitHistoricalObservations.TimestampOrigin.UNKNOWN)
+                    ), deviceKey = "night-oxygen-device")
+                db.commitFitFile(
+                    sourceSha256 = sourceB, fileBytes = 128, relativePath = "verified_fit/$sourceB.fit",
+                    validatedAtEpochMillis = now.toEpochMilli(), decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(
+                        obs(sourceB, "b-duplicate", now.minusSeconds(11 * 3_600L).toEpochMilli(), 97.0, 1),
+                        obs(sourceB, "b-unique", now.minusSeconds(10 * 3_600L).toEpochMilli(), 96.0, 2),
+                        obs(sourceB, "b-unknown", now.minusSeconds(9 * 3_600L).toEpochMilli(), 95.0, 3,
+                            FitHistoricalObservations.TimestampOrigin.UNKNOWN)
+                    ), deviceKey = "night-oxygen-device")
+                // Unattributed legacy rows are part of the import origin, never the band's FIT series.
+                db.writableDatabase.execSQL(
+                    "INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any?>("night-oxygen-device", "spo2", now.minusSeconds(8 * 3_600L).toEpochMilli(), 99.0, "%", "legacy-spo2")
+                )
+            }
+
+            val (start, end) = NightOxygenReader(context).lastNightWindow(now, zone)
+            val projection = CirqaDatabase(context).use { db ->
+                val unified = UnifiedMeasurements(db.writableDatabase)
+                unified.refreshForRead()
+                unified.points(MeasurementOrigin.BAND, "spo2", start.toEpochMilli(), end.toEpochMilli())
+                    .map { (at, value, _) -> NocturnalOxygen.Sample(Instant.ofEpochMilli(at), value.toInt()) }
+            }
+            assertEquals(projection, NightOxygenReader(context).read(now, zone).samples)
+            assertEquals(1, projection.count { it.percent == 97 }) // duplicate FIT source uses one display winner
+            assertEquals(2, projection.count { it.percent == 95 }) // unknown-time rows are deliberately not deduped
+            assertFalse(projection.any { it.percent == 99 }) // unattributed import is not a band FIT sample
         } finally { root.deleteRecursively() }
     }
 
