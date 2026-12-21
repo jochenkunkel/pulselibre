@@ -14,6 +14,14 @@ internal enum class LiveWriteOutcome {
     NOT_PERSISTED,
 }
 
+/** Terminal result for an accepted task, including failures from the backing executor. */
+internal enum class LiveWriteTaskResult {
+    PERSISTED,
+    NOT_PERSISTED,
+    FAILED,
+    REJECTED,
+}
+
 /**
  * Bounded FIFO writer. The executor is only a scheduling resource; this class serializes
  * invocations even if an injected executor has multiple worker threads. Capacity includes
@@ -32,7 +40,12 @@ internal class BoundedLiveWriteQueue(
 ) {
     init { require(capacity > 0) { "Queue capacity must be positive" } }
 
-    data class SubmitResult(val accepted: Boolean, val rejectedCount: Long)
+    data class SubmitResult(
+        val accepted: Boolean,
+        val rejectedCount: Long,
+        /** The task was terminally reported through `onComplete`; admission rejects have no task callback. */
+        val completionReported: Boolean = false,
+    )
     data class Snapshot(
         val inFlight: Int,
         val oldestAgeMs: Long?,
@@ -48,7 +61,12 @@ internal class BoundedLiveWriteQueue(
         val rejected: Long,
     )
 
-    private data class PendingTask(val id: Long, val submittedAtNs: Long, val task: () -> LiveWriteOutcome)
+    private data class PendingTask(
+        val id: Long,
+        val submittedAtNs: Long,
+        val task: () -> LiveWriteOutcome,
+        val onComplete: (LiveWriteTaskResult) -> Unit,
+    )
 
     private val monitor = Any()
     private val pending = ArrayDeque<PendingTask>()
@@ -60,18 +78,23 @@ internal class BoundedLiveWriteQueue(
     private val rejected = AtomicLong(0)
     private val totalTaskLatencyNs = AtomicLong(0)
     private val maxTaskLatencyNs = AtomicLong(0)
+    private val shutdownCallbacks = ArrayList<() -> Unit>()
     private var inFlight = 0
     private var taskRunning = false
     private var accepting = true
     private var shutdownRequested = false
+    private var drained = false
 
-    fun submit(task: () -> LiveWriteOutcome): SubmitResult {
+    fun submit(
+        onComplete: (LiveWriteTaskResult) -> Unit = {},
+        task: () -> LiveWriteOutcome,
+    ): SubmitResult {
         var first: PendingTask? = null
         synchronized(monitor) {
             if (!accepting || inFlight >= capacity) return reject()
             val id = nextTaskId.incrementAndGet()
             val submittedAt = nanoTime()
-            val queuedTask = PendingTask(id, submittedAt, task)
+            val queuedTask = PendingTask(id, submittedAt, task, onComplete)
             inFlight++
             acceptedAtNs[id] = submittedAt
             pending.addLast(queuedTask)
@@ -81,9 +104,9 @@ internal class BoundedLiveWriteQueue(
             }
         }
 
-        val firstWasScheduled = first?.let(::dispatch) ?: true
+        val firstWasScheduled = first?.let(::dispatchInOrder) ?: true
         return if (!firstWasScheduled) {
-            SubmitResult(accepted = false, rejectedCount = rejected.get())
+            SubmitResult(accepted = false, rejectedCount = rejected.get(), completionReported = true)
         } else {
             SubmitResult(accepted = true, rejectedCount = rejected.get())
         }
@@ -104,48 +127,86 @@ internal class BoundedLiveWriteQueue(
         )
     }
 
-    fun shutdown() {
+    fun shutdown(onDrained: () -> Unit = {}) {
+        var callbacks: List<() -> Unit> = emptyList()
         val shutDownNow = synchronized(monitor) {
+            if (drained) {
+                callbacks = listOf(onDrained)
+                return@synchronized false
+            }
+            shutdownCallbacks += onDrained
             accepting = false
             shutdownRequested = true
-            !taskRunning && pending.isEmpty()
+            if (inFlight == 0 && !taskRunning && pending.isEmpty()) {
+                drained = true
+                callbacks = shutdownCallbacks.toList()
+                shutdownCallbacks.clear()
+                true
+            } else false
         }
         if (shutDownNow) executor.shutdown()
+        notifyShutdownCallbacks(callbacks)
     }
 
-    private fun dispatch(task: PendingTask): Boolean = try {
-        executor.execute { runTask(task) }
-        true
-    } catch (_: RejectedExecutionException) {
-        rejected.incrementAndGet()
-        release(task)
-        false
+    /**
+     * Schedule tasks iteratively. A shut-down/rejecting backing executor must not recurse once per queued task.
+     * Returns whether the task passed by the caller itself was scheduled.
+     */
+    private fun dispatchInOrder(first: PendingTask): Boolean {
+        var current: PendingTask? = first
+        var firstScheduled = false
+        var firstAttempt = true
+        while (current != null) {
+            val task = current
+            try {
+                executor.execute { runTask(task) }
+                if (firstAttempt) firstScheduled = true
+                return firstScheduled
+            } catch (_: RejectedExecutionException) {
+                rejected.incrementAndGet()
+                if (firstAttempt) firstScheduled = false
+                current = complete(task, LiveWriteTaskResult.REJECTED)
+            } finally {
+                firstAttempt = false
+            }
+        }
+        return firstScheduled
     }
 
     private fun runTask(task: PendingTask) {
-        var outcome = LiveWriteOutcome.NOT_PERSISTED
-        var thrown: Throwable? = null
-        try {
-            outcome = task.task()
-        } catch (failure: Throwable) {
-            thrown = failure
+        var threw = false
+        val outcome = try {
+            task.task()
+        } catch (_: Throwable) {
+            threw = true
+            LiveWriteOutcome.NOT_PERSISTED
         }
         val latencyNs = (nanoTime() - task.submittedAtNs).coerceAtLeast(0L)
         finished.incrementAndGet()
-        when {
-            thrown != null -> failed.incrementAndGet()
-            outcome == LiveWriteOutcome.PERSISTED -> persisted.incrementAndGet()
-            else -> failed.incrementAndGet()
+        val result = when {
+            threw -> {
+                failed.incrementAndGet()
+                LiveWriteTaskResult.FAILED
+            }
+            outcome == LiveWriteOutcome.PERSISTED -> {
+                persisted.incrementAndGet()
+                LiveWriteTaskResult.PERSISTED
+            }
+            else -> {
+                failed.incrementAndGet()
+                LiveWriteTaskResult.NOT_PERSISTED
+            }
         }
         totalTaskLatencyNs.addAndGet(latencyNs)
         maxTaskLatencyNs.accumulateAndGet(latencyNs) { current, value -> maxOf(current, value) }
-        release(task)
-        thrown?.let { throw it }
+        complete(task, result)?.let(::dispatchInOrder)
     }
 
-    private fun release(task: PendingTask) {
+    private fun complete(task: PendingTask, result: LiveWriteTaskResult): PendingTask? {
         acceptedAtNs.remove(task.id)
+        safelyNotify(task.onComplete, result)
         var next: PendingTask? = null
+        var callbacks: List<() -> Unit> = emptyList()
         var shutDownNow = false
         synchronized(monitor) {
             inFlight--
@@ -153,12 +214,35 @@ internal class BoundedLiveWriteQueue(
                 next = pending.removeFirst()
             } else {
                 taskRunning = false
-                shutDownNow = shutdownRequested
+                if (shutdownRequested) {
+                    drained = true
+                    shutDownNow = true
+                    callbacks = shutdownCallbacks.toList()
+                    shutdownCallbacks.clear()
+                }
             }
         }
         if (shutDownNow) executor.shutdown()
-        // A rejection releases its reservation and recursively schedules/rejects the next item.
-        next?.let(::dispatch)
+        notifyShutdownCallbacks(callbacks)
+        return next
+    }
+
+    private fun safelyNotify(callback: (LiveWriteTaskResult) -> Unit, result: LiveWriteTaskResult) {
+        try {
+            callback(result)
+        } catch (_: Throwable) {
+            // A reporting callback must not kill the serial writer or prevent queue drain.
+        }
+    }
+
+    private fun notifyShutdownCallbacks(callbacks: List<() -> Unit>) {
+        callbacks.forEach { callback ->
+            try {
+                callback()
+            } catch (_: Throwable) {
+                // Drain completion must continue even if an observer fails.
+            }
+        }
     }
 
     private fun reject(): SubmitResult {

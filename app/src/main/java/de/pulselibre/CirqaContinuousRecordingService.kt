@@ -77,28 +77,45 @@ class CirqaContinuousRecordingService : Service() {
         @Volatile internal var stallAfterMs: Long = RecorderStall.STALL_AFTER_MS
         /** Test seam: heartbeat period; production uses [RecorderStatus.HEARTBEAT_INTERVAL_MS]. */
         @Volatile internal var heartbeatIntervalMs: Long = RecorderStatus.HEARTBEAT_INTERVAL_MS
+        /** Test seam for deterministic queue pressure/drain tests; production uses the default bounded queue. */
+        @Volatile internal var writerQueueFactory: (() -> BoundedLiveWriteQueue)? = null
     }
 
     private val handler = Handler(Looper.getMainLooper())
     /**
      * #773: every log write opens SQLite and may wait for another connection's lock (S10 28.11.: ANR, main thread in
-     * the busy handler). Writes run in order on this one thread; a failed write stops collection on the main thread.
+     * the busy handler). The bounded queue serializes writes; storage failures and backpressure stop collection on main.
      */
-    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var writer = writerQueueFactory?.invoke() ?: BoundedLiveWriteQueue()
     private var writerLease: RestoreQuiescenceGate.WriterLease? = null
     private var writerDrainScheduled = false
 
     private fun write(type: String, fields: Map<String, Any?> = emptyMap(), stopOnFailure: Boolean = false) {
         if (activityWatchOnly && type != "band_activity") return
         val l = log
-        writer.execute {
-            if (!l.append(type, fields) && stopOnFailure) handler.post { if (running) stopCollection("storage_limit") }
+        val result = writer.submit(onComplete = { completion ->
+            val mustStop = completion == LiveWriteTaskResult.FAILED ||
+                completion == LiveWriteTaskResult.REJECTED ||
+                (completion == LiveWriteTaskResult.NOT_PERSISTED && stopOnFailure)
+            if (mustStop) requestStorageStop()
+        }) {
+            if (l.append(type, fields)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
         }
+        if (!result.accepted && !result.completionReported) requestStorageStop()
     }
 
     private fun writeReading(service: Int, reading: GarminRealtime.Reading) {
         val l = log
-        writer.execute { if (!l.reading(service, reading)) handler.post { if (running) stopCollection("storage_limit") } }
+        val result = writer.submit(onComplete = { completion ->
+            if (completion != LiveWriteTaskResult.PERSISTED) requestStorageStop()
+        }) {
+            if (l.reading(service, reading)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+        }
+        if (!result.accepted && !result.completionReported) requestStorageStop()
+    }
+
+    private fun requestStorageStop() {
+        handler.post { if (running) stopCollection("storage_limit") }
     }
     private var probe: RecorderLink? = null
     private var running = false
@@ -505,11 +522,11 @@ class CirqaContinuousRecordingService : Service() {
     private fun completeStop() {
         if (writerDrainScheduled) return
         writerDrainScheduled = true
-        try {
-            writer.execute { handler.post { writerDrainScheduled = false; publishStopAfterWriterDrain() } }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-            writerDrainScheduled = false
-            publishStopAfterWriterDrain()
+        writer.shutdown {
+            handler.post {
+                writerDrainScheduled = false
+                publishStopAfterWriterDrain()
+            }
         }
     }
 
@@ -517,6 +534,7 @@ class CirqaContinuousRecordingService : Service() {
         if (restartAfterStop && !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
             restartAfterStop = false
             stopPending = false
+            writer = writerQueueFactory?.invoke() ?: BoundedLiveWriteQueue()
             requestedActivityWatchOnly = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
             requestedVisibleRealtimeOnly = getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -560,7 +578,7 @@ class CirqaContinuousRecordingService : Service() {
 
     override fun onDestroy() {
         if (running) stopCollection("service_destroyed")
-        writer.shutdown() // queued writes (e.g. session_end) still complete
+        writer.shutdown() // Accepted writes drain before the writer lease is released.
         super.onDestroy()
     }
 }

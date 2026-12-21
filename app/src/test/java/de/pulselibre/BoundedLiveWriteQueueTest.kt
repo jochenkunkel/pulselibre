@@ -6,8 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class BoundedLiveWriteQueueTest {
@@ -158,28 +162,82 @@ class BoundedLiveWriteQueueTest {
     @Test
     fun taskFailureAndExplicitNotPersistedNeverCountAsPersisted() {
         val executor = Executors.newFixedThreadPool(2)
-        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 3)
-        val done = CountDownLatch(3)
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 4)
+        val done = CountDownLatch(4)
+        val results = Collections.synchronizedList(mutableListOf<LiveWriteTaskResult>())
         try {
-            assertTrue(queue.submit { done.countDown(); LiveWriteOutcome.PERSISTED }.accepted)
-            assertTrue(queue.submit { done.countDown(); LiveWriteOutcome.NOT_PERSISTED }.accepted)
-            assertTrue(queue.submit {
+            assertTrue(queue.submit(onComplete = { results += it }) { done.countDown(); LiveWriteOutcome.PERSISTED }.accepted)
+            assertTrue(queue.submit(onComplete = { results += it }) { done.countDown(); LiveWriteOutcome.NOT_PERSISTED }.accepted)
+            assertTrue(queue.submit(onComplete = { results += it }) {
                 done.countDown()
                 throw IllegalStateException("synthetic persistence failure")
             }.accepted)
+            assertTrue(queue.submit(onComplete = { results += it }) { done.countDown(); LiveWriteOutcome.PERSISTED }.accepted)
             assertTrue(done.await(2, TimeUnit.SECONDS))
             queue.shutdown()
             assertTrue("executor did not drain", executor.awaitTermination(2, TimeUnit.SECONDS))
 
             val snapshot = queue.snapshot()
-            assertEquals(3L, snapshot.finished)
-            assertEquals(1L, snapshot.persisted)
+            assertEquals(4L, snapshot.finished)
+            assertEquals(2L, snapshot.persisted)
             assertEquals(2L, snapshot.failed)
             assertEquals(0L, snapshot.rejected)
+            assertEquals(4, results.size)
+            assertEquals(2, results.count { it == LiveWriteTaskResult.PERSISTED })
+            assertEquals(1, results.count { it == LiveWriteTaskResult.NOT_PERSISTED })
+            assertEquals(1, results.count { it == LiveWriteTaskResult.FAILED })
         } finally {
             queue.shutdown()
             executor.awaitTermination(2, TimeUnit.SECONDS)
         }
+    }
+
+    @Test
+    fun delayedBackingExecutorRejectionIsTerminallyReportedAndShutdownCompletesAfterDrain() {
+        val executor = RejectAfterExecutor()
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 3)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val secondResult = java.util.concurrent.atomic.AtomicReference<LiveWriteTaskResult?>()
+        val drained = CountDownLatch(1)
+        try {
+            assertTrue(queue.submit {
+                started.countDown()
+                release.await()
+                LiveWriteOutcome.PERSISTED
+            }.accepted)
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            assertTrue(queue.submit(onComplete = { secondResult.set(it) }) { LiveWriteOutcome.PERSISTED }.accepted)
+            executor.rejectNewTasks.set(true)
+            queue.shutdown { drained.countDown() }
+            release.countDown()
+
+            assertTrue("queue drain callback was lost", drained.await(2, TimeUnit.SECONDS))
+            assertTrue("executor did not terminate", executor.awaitTermination(2, TimeUnit.SECONDS))
+            assertEquals(LiveWriteTaskResult.REJECTED, secondResult.get())
+            assertEquals(1L, queue.snapshot().persisted)
+            assertEquals(1L, queue.snapshot().rejected)
+            assertEquals(0, queue.snapshot().inFlight)
+        } finally {
+            release.countDown()
+            queue.shutdown()
+            executor.shutdown()
+            executor.awaitTermination(2, TimeUnit.SECONDS)
+        }
+    }
+
+    private class RejectAfterExecutor : AbstractExecutorService() {
+        private val delegate: ExecutorService = Executors.newSingleThreadExecutor()
+        val rejectNewTasks = AtomicBoolean(false)
+        override fun execute(command: Runnable) {
+            if (rejectNewTasks.get()) throw RejectedExecutionException("test rejection after queue admission")
+            delegate.execute(command)
+        }
+        override fun shutdown() = delegate.shutdown()
+        override fun shutdownNow(): MutableList<Runnable> = delegate.shutdownNow()
+        override fun isShutdown(): Boolean = delegate.isShutdown
+        override fun isTerminated(): Boolean = delegate.isTerminated
+        override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = delegate.awaitTermination(timeout, unit)
     }
 
     @Test
@@ -194,6 +252,7 @@ class BoundedLiveWriteQueueTest {
         queue.shutdown()
 
         assertFalse(result.accepted)
+        assertTrue(result.completionReported)
         assertEquals(1L, result.rejectedCount)
         assertEquals(0, snapshot.inFlight)
         assertEquals(0L, snapshot.finished)
