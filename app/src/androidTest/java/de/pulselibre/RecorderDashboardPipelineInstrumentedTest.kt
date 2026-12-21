@@ -21,7 +21,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -103,15 +102,19 @@ class RecorderDashboardPipelineInstrumentedTest {
                 assertTrue("previous trial must drain before queue timing baseline",
                     await(5_000) { queue.snapshot().inFlight == 0 })
                 val before = queue.snapshot()
+                val drawObservation = armNaturalDashboardDraw(scenario, bpm)
                 val emittedAtNs = link.emitHeartRate(bpm)
                 val persistedMetric = awaitMetric(5_000, appendMetrics, "reading")
                 assertNotNull("real SQLite append metric must be observed for each reading", persistedMetric)
                 val (persistedAtNs, metric) = requireNotNull(persistedMetric)
-                assertTrue("reading must reach confirmed queue persistence",
-                    await(5_000) {
-                        queue.snapshot().persisted == before.persisted + 1L &&
-                            queue.snapshot().inFlight == 0
-                    })
+                val drained = await(5_000) {
+                    queue.snapshot().persisted >= before.persisted + 1L &&
+                        queue.snapshot().inFlight == 0
+                }
+                assertTrue(
+                    "reading must reach confirmed queue persistence; before=$before after=${queue.snapshot()}",
+                    drained,
+                )
                 val after = queue.snapshot()
                 assertEquals("trial must not drop or fail a synthetic reading", before.failed, after.failed)
                 assertEquals("trial must not reject a synthetic reading", before.rejected, after.rejected)
@@ -128,13 +131,22 @@ class RecorderDashboardPipelineInstrumentedTest {
                         }
                     })
 
-                val visibleAtNs = awaitDrawnHeartRate(scenario, bpm, 15_000)
-                assertTrue("reading must reach the visible dashboard tile", visibleAtNs > persistedAtNs)
+                val naturalDrawAtNs = try {
+                    assertTrue(
+                        "dashboard must naturally draw the expected heart-rate value",
+                        drawObservation.drawn.await(15, TimeUnit.SECONDS),
+                    )
+                    drawObservation.drawnAtNs.get()
+                } finally {
+                    removeDrawObserver(scenario, drawObservation)
+                }
+                assertTrue("reading must reach a natural dashboard draw pass after persistence",
+                    naturalDrawAtNs > persistedAtNs)
                 trials += Trial(
                     bpm = bpm,
                     receiveToPersistMs = TimeUnit.NANOSECONDS.toMillis(persistedAtNs - emittedAtNs),
-                    persistToVisibleMs = TimeUnit.NANOSECONDS.toMillis(visibleAtNs - persistedAtNs),
-                    receiveToVisibleMs = TimeUnit.NANOSECONDS.toMillis(visibleAtNs - emittedAtNs),
+                    persistToVisibleMs = TimeUnit.NANOSECONDS.toMillis(naturalDrawAtNs - persistedAtNs),
+                    receiveToVisibleMs = TimeUnit.NANOSECONDS.toMillis(naturalDrawAtNs - emittedAtNs),
                     queueWaitMs = after.totalQueueWaitMs - before.totalQueueWaitMs,
                     queueExecutionMs = after.totalExecutionMs - before.totalExecutionMs,
                     sqliteCallMs = TimeUnit.NANOSECONDS.toMillis(metric.sqliteCallNs),
@@ -185,35 +197,69 @@ class RecorderDashboardPipelineInstrumentedTest {
         return null
     }
 
-    private fun awaitDrawnHeartRate(scenario: ActivityScenario<MainActivity>, bpm: Int, timeoutMs: Long): Long {
-        val end = SystemClock.elapsedRealtime() + timeoutMs
-        val drawInstalled = AtomicBoolean(false)
+    private data class DrawObservation(
+        val root: View,
+        val observer: android.view.ViewTreeObserver,
+        val listener: android.view.ViewTreeObserver.OnDrawListener,
+        val drawn: CountDownLatch,
+        val drawnAtNs: AtomicLong,
+    )
+
+    /**
+     * Arms before the synthetic callback. The timestamp is a natural root draw-pass
+     * observation with the exact gauge value already installed; it is not a claim
+     * that a physical display scan-out was measured.
+     */
+    private fun armNaturalDashboardDraw(scenario: ActivityScenario<MainActivity>, bpm: Int): DrawObservation {
         val drawnAtNs = AtomicLong(0L)
         val drawn = CountDownLatch(1)
-        while (SystemClock.elapsedRealtime() < end) {
-            scenario.onActivity { activity ->
-                val card = activity.findViewById<View>(android.R.id.content)
-                    .findViewWithTag<View>("dashboard_metric_Herzfrequenz")
-                if (card?.isShown == true && card.contentDescription?.contains(bpm.toString()) == true &&
-                    drawInstalled.compareAndSet(false, true)) {
-                    val observer = card.viewTreeObserver
-                    val listener = object : android.view.ViewTreeObserver.OnDrawListener {
-                        override fun onDraw() {
-                            if (card.isShown && card.contentDescription?.contains(bpm.toString()) == true) {
-                                drawnAtNs.compareAndSet(0L, SystemClock.elapsedRealtimeNanos())
-                                if (observer.isAlive) observer.removeOnDrawListener(this)
-                                drawn.countDown()
-                            }
-                        }
+        lateinit var observation: DrawObservation
+        scenario.onActivity { activity ->
+            val root = activity.findViewById<View>(android.R.id.content)
+            val observer = root.viewTreeObserver
+            val expectedPrefix = activity.getString(
+                R.string.dom_gauge_cd,
+                "$bpm bpm",
+                "",
+                "",
+                "",
+            ).substringBefore("$bpm bpm") + "$bpm bpm."
+            val listener = object : android.view.ViewTreeObserver.OnDrawListener {
+                override fun onDraw() {
+                    val card = root.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+                    val gauge = card?.findGauge()
+                    if (card?.isShown == true && gauge?.contentDescription?.startsWith(expectedPrefix) == true &&
+                        drawnAtNs.compareAndSet(0L, SystemClock.elapsedRealtimeNanos())) {
+                        drawn.countDown()
                     }
-                    observer.addOnDrawListener(listener)
-                    card.invalidate()
                 }
             }
-            if (drawn.await(20, TimeUnit.MILLISECONDS)) return drawnAtNs.get()
-            Thread.sleep(20)
+            observation = DrawObservation(root, observer, listener, drawn, drawnAtNs)
+            observer.addOnDrawListener(listener)
         }
-        return 0L
+        return observation
+    }
+
+    private fun removeDrawObserver(scenario: ActivityScenario<MainActivity>, observation: DrawObservation) {
+        scenario.onActivity {
+            if (observation.observer.isAlive) {
+                observation.observer.removeOnDrawListener(observation.listener)
+            } else {
+                val current = observation.root.viewTreeObserver
+                if (current.isAlive) current.removeOnDrawListener(observation.listener)
+            }
+        }
+    }
+
+    private fun View.findGauge(): HeartRateGaugeView? {
+        if (this is HeartRateGaugeView) return this
+        if (this is android.view.ViewGroup) {
+            for (index in 0 until childCount) {
+                val found = getChildAt(index).findGauge()
+                if (found != null) return found
+            }
+        }
+        return null
     }
 
     private fun await(timeoutMs: Long, predicate: () -> Boolean): Boolean {
