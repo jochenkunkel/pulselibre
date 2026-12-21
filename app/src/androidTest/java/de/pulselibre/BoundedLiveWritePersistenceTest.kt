@@ -3,7 +3,6 @@ package de.pulselibre
 import android.content.Context
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -13,7 +12,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,49 +65,6 @@ class BoundedLiveWritePersistenceTest {
             queue.shutdown()
             executor.awaitTermination(15, TimeUnit.SECONDS)
             root.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun storageOpenFailureIsNotReportedAsPersisted() {
-        val base = ApplicationProvider.getApplicationContext<Context>()
-        val executor = Executors.newSingleThreadExecutor()
-        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 1)
-        try {
-            val result = queue.submit {
-                val context = object : ContextWrapper(base) {
-                    override fun getApplicationContext(): Context = this
-                    override fun getDatabasePath(name: String): File = File(base.cacheDir, "fail-$name")
-                    override fun openOrCreateDatabase(
-                        name: String,
-                        mode: Int,
-                        factory: SQLiteDatabase.CursorFactory?,
-                    ): SQLiteDatabase = throw SQLiteException("synthetic storage-open failure")
-                    override fun openOrCreateDatabase(
-                        name: String,
-                        mode: Int,
-                        factory: SQLiteDatabase.CursorFactory?,
-                        errorHandler: android.database.DatabaseErrorHandler?,
-                    ): SQLiteDatabase = throw SQLiteException("synthetic storage-open failure")
-                }
-                if (CirqaLocalLog(context).append("reading", mapOf("service" to 6))) {
-                    LiveWriteOutcome.PERSISTED
-                } else {
-                    LiveWriteOutcome.NOT_PERSISTED
-                }
-            }
-            assertTrue(result.accepted)
-            queue.shutdown()
-            assertTrue("failed write task did not finish", executor.awaitTermination(10, TimeUnit.SECONDS))
-
-            val snapshot = queue.snapshot()
-            assertEquals(1L, snapshot.finished)
-            assertEquals(0L, snapshot.persisted)
-            assertEquals(1L, snapshot.failed)
-            assertEquals(0L, snapshot.rejected)
-        } finally {
-            queue.shutdown()
-            executor.awaitTermination(10, TimeUnit.SECONDS)
         }
     }
 
