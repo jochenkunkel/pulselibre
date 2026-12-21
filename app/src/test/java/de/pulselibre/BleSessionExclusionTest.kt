@@ -78,6 +78,9 @@ class BleSessionExclusionTest {
         assertTrue("history must remain in waiting status until transport progress is actually received",
             main.indexOf("R.string.main_hist_waiting_for_transport") < main.indexOf("is WearableEvent.Progress") &&
                 main.indexOf("is WearableEvent.Progress") < main.lastIndexOf("R.string.main_hist_running"))
+        assertTrue("a retained reservation during retry must be shown as waiting, not as active transport",
+            main.substringAfter("val delay = HistorySyncRetryPolicy.delayFor(message, attempt)")
+                .contains("historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_transport)"))
     }
 
     @Test fun delayedGattCallbackCannotActOnNewerProbeGeneration() {

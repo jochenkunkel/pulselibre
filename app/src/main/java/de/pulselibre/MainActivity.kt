@@ -1708,6 +1708,9 @@ class MainActivity : AppCompatActivity() {
             syncLog("retry delayMs=$delay keepPaused=$keepPaused")
             if (!keepPaused) runOnUiThread { resumeRecordingAfterHistoryTransport(recordingWasPaused = paused) }
             if (delay != null) {
+                runOnUiThread {
+                    if (!destroyed) historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_transport)
+                }
                 // the waiting report is shown meanwhile, so a busy band does not look like a hang
                 if (delay > HistorySyncRetryPolicy.DELAY_MS) {
                     updateHeader(HistorySyncProgress.fromReport(message))
