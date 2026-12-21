@@ -18,7 +18,11 @@ import java.util.concurrent.Executors
  * basis, quality marks and gaps; measurements without a verified data basis appear as explained empty states. No value is
  * derived from unestablished fields, nothing is interpolated.
  */
-internal class ScienceDashboardView(context: Context, showTitle: Boolean = true) : LinearLayout(context) {
+internal class ScienceDashboardView(
+    context: Context,
+    private val readPort: ScienceDashboardReadPort,
+    showTitle: Boolean = true
+) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val main = Handler(Looper.getMainLooper())
     private val density = resources.displayMetrics.density
@@ -93,11 +97,13 @@ internal class ScienceDashboardView(context: Context, showTitle: Boolean = true)
             if (ticket != generation) return@execute
             val end = System.currentTimeMillis()
             val start = end - hours * 3_600_000L
-            val read = HistoricalObservationRepository(context.applicationContext).readScienceDashboard(
-                startMs = start,
-                endMs = end,
-                specs = specs.map { it.second },
-                isCurrent = { ticket == generation }
+            val read = readPort.read(
+                ScienceDashboardReadRequest(
+                    startMs = start,
+                    endMs = end,
+                    specs = specs.map { it.second },
+                    isCurrent = { ticket == generation }
+                )
             )
             val results = read.series?.let { series ->
                 specs.map { (title, spec) -> Triple(title, spec, series.getValue(spec.key)) }

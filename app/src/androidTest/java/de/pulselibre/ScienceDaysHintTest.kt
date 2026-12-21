@@ -19,7 +19,9 @@ class ScienceDaysHintTest {
     @Test fun sparseDaysHintUsesDistinctLocalDaysHalfThresholdAndSevenDayGuard() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
-            val view = ScienceDashboardView(context)
+            val view = ScienceDashboardView(context, ScienceDashboardReadPort {
+                ScienceDashboardReadResult(CaptureInventory.EMPTY, emptyMap())
+            })
             val method = ScienceDashboardView::class.java
                 .getDeclaredMethod("sparseDaysHint", SeriesData::class.java)
             method.isAccessible = true
