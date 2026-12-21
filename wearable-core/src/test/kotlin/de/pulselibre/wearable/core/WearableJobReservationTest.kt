@@ -64,6 +64,21 @@ class WearableJobReservationTest {
         assertNull(coordinator.reservedJob())
     }
 
+    @Test fun pendingHistoryDuringDatabaseMaintenanceRejectsNewLiveGattStart() {
+        val transport = FakeBleTransport(coordinator)
+        val acceptedHistory = reserve(WearableSessionCoordinator.JobKind.HISTORY)
+        assertNull(coordinator.holder()) // accepted, waiting before any history GATT connection
+        assertFalse(transport.start(Any())) // live service start arrives during that wait
+        assertTrue(transport.history.isEmpty())
+
+        val historyGatt = Any()
+        assertTrue(transport.start(historyGatt, acceptedHistory))
+        assertEquals(listOf("start"), transport.history)
+        coordinator.releaseReservation(acceptedHistory)
+        transport.close(historyGatt)
+        assertEquals(listOf("start", "close"), transport.history)
+    }
+
     @Test fun reservationSurvivesTransportAttemptForRetryButBlocksCompetingStarts() {
         val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
         val firstAttempt = Any()
