@@ -169,7 +169,7 @@ class MainActivity : AppCompatActivity() {
             chargingResumeStartedAtMs = 0L
             return@Runnable
         }
-        val blocked = CirqaBleSessionGate.isBusy() || automaticHistoricalSyncActive ||
+        val blocked = !CirqaBleSessionGate.isAvailable() || automaticHistoricalSyncActive ||
             manualHistoricalSyncActive || liveRecordingHandover != null ||
             RestoreQuiescenceGate.isExclusive() || PendingRestoreRecovery.isRunning
         if (blocked) {

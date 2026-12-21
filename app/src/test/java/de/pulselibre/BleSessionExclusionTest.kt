@@ -61,6 +61,8 @@ class BleSessionExclusionTest {
             main.countOccurrences("pendingHistoryReservation?.let(::releaseHistoryReservation)") >= 2)
         assertTrue("the UI must distinguish an accepted history job waiting for Bluetooth",
             main.contains("R.string.main_hist_waiting_for_transport"))
+        assertTrue("charge-end live resume must wait for pending reservations as well as open GATT",
+            main.contains("val blocked = !CirqaBleSessionGate.isAvailable()"))
     }
 
     @Test fun delayedGattCallbackCannotActOnNewerProbeGeneration() {
