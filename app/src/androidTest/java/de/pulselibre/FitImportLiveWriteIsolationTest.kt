@@ -163,9 +163,9 @@ class FitImportLiveWriteIsolationTest {
                 }
             }
             assertTrue("first live write should be admitted", submitReading(72).accepted)
-            assertTrue("Live SQL must observe the real competing SQLite writer lock",
-                liveAttemptBusy.await(10, TimeUnit.SECONDS))
-            assertFalse("FIT transaction must still be held when live receives SQLITE_BUSY", import.isDone)
+            // Admit the rest of the bounded burst while the FIT transaction is still held,
+            // rather than waiting for the first SQLite BUSY signal first. This makes the
+            // queue-wait/oldest-age samples cover the full lock interval.
             val queued = (73..75).map(::submitReading)
             assertTrue("three waiting live events should fit the bounded active-plus-waiting capacity",
                 queued.all { it.accepted })
@@ -173,6 +173,10 @@ class FitImportLiveWriteIsolationTest {
             assertFalse("bounded live writer must visibly reject beyond its active-plus-waiting capacity",
                 overloaded.accepted)
             assertEquals(1L, overloaded.rejectedCount)
+
+            assertTrue("Live SQL must observe the real competing SQLite writer lock",
+                liveAttemptBusy.await(10, TimeUnit.SECONDS))
+            assertFalse("FIT transaction must still be held when live receives SQLITE_BUSY", import.isDone)
 
             Thread.sleep(50L)
             val contendedSnapshot = liveQueue.snapshot()
