@@ -92,6 +92,131 @@ class FitImportLiveWriteIsolationTest {
         }
     }
 
+    @Test fun liveBurstPersistsAcrossShortActualFitWriteLock() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "fit-live-short-lock-").toFile()
+        val context = isolatedContext(base, root)
+        val originals = File(root, "verified_fit")
+        val fitQueue = FitImportQueue(originals, File(root, "fit_import_queue"))
+        val saved = fitQueue.saveAndEnqueue(syntheticHeartRateFit())
+        val transactionStarted = CountDownLatch(1)
+        val allowFitCommit = CountDownLatch(1)
+        val importWorker = Executors.newSingleThreadExecutor()
+        val liveWorker = Executors.newSingleThreadExecutor()
+        val liveQueue = BoundedLiveWriteQueue(executor = liveWorker, capacity = 4)
+        try {
+            val fitTransactionStartedNs = AtomicLong(0L)
+            val fitFinishedNs = AtomicLong(0L)
+            val import = importWorker.submit<FitImportQueue.Job> {
+                val result = fitQueue.process(saved.sha256) { original ->
+                    CirqaDatabase(context).use { database ->
+                        database.fitCommitAfterFirstWriteTestHook = { transactionDb ->
+                            check(transactionDb.inTransaction()) { "FIT must hold its actual SQLite write transaction" }
+                            fitTransactionStartedNs.set(System.nanoTime())
+                            transactionStarted.countDown()
+                            check(allowFitCommit.await(10, TimeUnit.SECONDS)) {
+                                "Timed out waiting to release short FIT write transaction"
+                            }
+                        }
+                        checkNotNull(CirqaFitBackfill.importVerifiedFile(
+                            original,
+                            database,
+                            "live-short-fit-lock-test"
+                        ))
+                    }
+                }
+                fitFinishedNs.set(System.nanoTime())
+                result
+            }
+            assertTrue("FIT must reach its actual SQLite write transaction",
+                transactionStarted.await(10, TimeUnit.SECONDS))
+
+            val liveLog = CirqaLocalLog(context)
+            val metrics = CopyOnWriteArrayList<CirqaAppendMetrics>()
+            val admissionToStartNs = CopyOnWriteArrayList<Long>()
+            val admissionToPersistNs = CopyOnWriteArrayList<Long>()
+            val liveOutcomes = CopyOnWriteArrayList<LiveWriteOutcome>()
+            val liveFinished = CountDownLatch(4)
+            val liveSqlStarting = CountDownLatch(1)
+            liveLog.onAppendMetrics = { metrics.add(it) }
+            repeat(4) { index ->
+                val admittedAtNs = System.nanoTime()
+                val submitted = liveQueue.submit(
+                    onComplete = {
+                        admissionToPersistNs.add(System.nanoTime() - admittedAtNs)
+                        liveFinished.countDown()
+                    }
+                ) {
+                    admissionToStartNs.add(System.nanoTime() - admittedAtNs)
+                    liveSqlStarting.countDown()
+                    val outcome = if (liveLog.append("reading", mapOf("service" to 6, "bpm" to (72 + index)))) {
+                        LiveWriteOutcome.PERSISTED
+                    } else {
+                        LiveWriteOutcome.NOT_PERSISTED
+                    }
+                    liveOutcomes.add(outcome)
+                    outcome
+                }
+                assertTrue("all four controlled live writes should be admitted", submitted.accepted)
+            }
+            assertTrue("live SQL must start while the FIT transaction is held",
+                liveSqlStarting.await(10, TimeUnit.SECONDS))
+            Thread.sleep(50L)
+            val queueAtRelease = liveQueue.snapshot()
+            val fitLockReleaseNs = System.nanoTime()
+            allowFitCommit.countDown()
+
+            assertTrue("live writes did not persist after short FIT lock release",
+                liveFinished.await(10, TimeUnit.SECONDS))
+            val fitResult = import.get(10, TimeUnit.SECONDS)
+            assertEquals(FitImportQueue.State.COMPLETE, fitResult.state)
+            liveQueue.shutdown()
+            assertTrue("live writer did not drain", liveWorker.awaitTermination(10, TimeUnit.SECONDS))
+            assertEquals(List(4) { LiveWriteOutcome.PERSISTED }, liveOutcomes.toList())
+            assertEquals(4, metrics.size)
+            assertTrue("short FIT overlap should not exhaust bounded live SQLite retries",
+                metrics.all { it.busyRetries == 0 })
+            assertEquals(4L, liveQueue.snapshot().persisted)
+            assertEquals(0L, liveQueue.snapshot().failed)
+            assertEquals(0L, liveQueue.snapshot().rejected)
+            assertTrue("the live queue was occupied during the FIT lock", queueAtRelease.inFlight > 0)
+
+            fun ms(ns: Long): String = "%.3f".format(java.util.Locale.ROOT, ns / 1_000_000.0)
+            val sortedWaits = admissionToStartNs.sorted()
+            val sortedPersistence = admissionToPersistNs.sorted()
+            Log.i(
+                "LiveFitContentionBenchmark",
+                "SHORT_LOCK samples=4 fitLockHeldMs=${ms(fitLockReleaseNs - fitTransactionStartedNs.get())} " +
+                    "fitCompletionAfterReleaseMs=${ms(fitFinishedNs.get() - fitLockReleaseNs)} " +
+                    "queuePeak=${queueAtRelease.peakInFlight} queueDepthAtRelease=${queueAtRelease.inFlight} " +
+                    "queueWaitMs[p50,p95,max]=[${ms(sortedWaits[1])},${ms(sortedWaits[3])},${ms(sortedWaits.last())}] " +
+                    "appendMs[p50,p95,max]=[${ms(metrics.map { it.elapsedNs }.sorted()[1])}," +
+                    "${ms(metrics.map { it.elapsedNs }.sorted()[3])},${ms(metrics.maxOf { it.elapsedNs })}] " +
+                    "admissionToPersistMs[p50,p95,max]=[${ms(sortedPersistence[1])}," +
+                    "${ms(sortedPersistence[3])},${ms(sortedPersistence.last())}] " +
+                    "busyRetries=${metrics.sumOf { it.busyRetries }} persisted=${liveQueue.snapshot().persisted}"
+            )
+            CirqaDatabase(context).use { database ->
+                assertEquals(4L, database.eventCount())
+                assertEquals(1, database.fitSourcesWithActiveGeneration(
+                    FitHistoricalObservations.DECODER_VERSION,
+                    FitHistoricalObservations.PROFILE_VERSION
+                ).size)
+                assertEquals("ok", database.readableDatabase.rawQuery("PRAGMA quick_check", null).use {
+                    it.moveToFirst(); it.getString(0)
+                })
+            }
+            assertTrue("Verified FIT original must remain available", File(originals, "${saved.sha256}.fit").isFile)
+        } finally {
+            allowFitCommit.countDown()
+            liveQueue.shutdown()
+            importWorker.shutdown()
+            if (!importWorker.awaitTermination(10, TimeUnit.SECONDS)) importWorker.shutdownNow()
+            if (!liveWorker.awaitTermination(10, TimeUnit.SECONDS)) liveWorker.shutdownNow()
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun liveEventRetriesAfterBusyDuringActualFitWriteTransactionWithoutDuplication() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "fit-live-write-transaction-").toFile()
