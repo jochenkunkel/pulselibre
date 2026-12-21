@@ -24,8 +24,14 @@ class FitImportCrashTestService : Service() {
         val source = intent?.getStringExtra(EXTRA_SOURCE)?.let(::File)
         val checkpoint = intent?.getStringExtra(EXTRA_CHECKPOINT)
         val runToken = intent?.getStringExtra(EXTRA_RUN_TOKEN)
-        if (root == null || (phase !in setOf(PHASE_ORIGINAL_PUBLISHED, PHASE_QUEUE_ENQUEUED) && sha == null) ||
+        val stageJob = intent?.getStringExtra(EXTRA_STAGE_JOB)
+        val stageVersion = intent?.getLongExtra(EXTRA_STAGE_VERSION, -1L) ?: -1L
+        val stageRestore = intent?.getLongExtra(EXTRA_STAGE_RESTORE, -1L) ?: -1L
+        val stageSegment = intent?.getIntExtra(EXTRA_STAGE_SEGMENT, -1) ?: -1
+        val nonShaPhases = setOf(PHASE_ORIGINAL_PUBLISHED, PHASE_QUEUE_ENQUEUED, PHASE_STAGE_HEAD_PREPARE)
+        if (root == null || (phase !in nonShaPhases && sha == null) ||
             (phase in setOf(PHASE_ORIGINAL_PUBLISHED, PHASE_QUEUE_ENQUEUED) && source == null) ||
+            (phase == PHASE_STAGE_HEAD_PREPARE && (stageJob == null || !stageJob.matches(Regex("[A-Za-z0-9-]{36}")) || stageVersion <= 0 || stageRestore < 0 || stageSegment < 0)) ||
             runToken == null || !runToken.matches(Regex("[0-9a-f]{32}"))) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -99,6 +105,7 @@ class FitImportCrashTestService : Service() {
                         UnifiedMeasurements(db).refresh()
                         publishMarker(signals, "projection_refresh_returned", "$runToken|returned")
                     }
+                    PHASE_STAGE_HEAD_PREPARE -> runStageHeadPrepareCrash(root, signals, runToken, stageJob!!, stageVersion, stageRestore, stageSegment)
                     else -> error("Unknown crash-test phase: $phase")
                 }
             } catch (failure: Throwable) {
@@ -134,6 +141,38 @@ class FitImportCrashTestService : Service() {
             WHEN OLD.origin = 'band' AND OLD.sample_id = 'projection-crash-old'
             BEGIN SELECT projection_crash_barrier(OLD.sample_id); END""")
         publishMarker(signals, "projection_trigger_installed", "$runToken|ready")
+    }
+
+    /** Test-only SQLite insert barrier for the versioned projection stage/publish prototype. */
+    @TargetApi(Build.VERSION_CODES.R)
+    private fun runStageHeadPrepareCrash(root: File, signals: File, runToken: String, job: String, version: Long, restore: Long, segment: Int) {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { "Prototype SQLite crash barrier requires API 30 or newer" }
+        val databaseFile = File(root, "projection.db")
+        check(databaseFile.canonicalPath.startsWith(root.canonicalPath + File.separator) && databaseFile.isFile) {
+            "Projection stage crash DB must be the test DB under its isolated cache root"
+        }
+        val database = SQLiteDatabase.openDatabase(databaseFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            database.setCustomScalarFunction("prototype_head_crash_barrier") { value ->
+                pauseAt(signals, "prototype_head_in_transaction", runToken)
+                value
+            }
+            database.execSQL("""CREATE TRIGGER IF NOT EXISTS proto_stage_head_crash_barrier
+                BEFORE INSERT ON proto_heads
+                WHEN NEW.job = (SELECT job FROM proto_stage_crash_target LIMIT 1)
+                BEGIN SELECT prototype_head_crash_barrier(NEW.job); END""")
+            publishMarker(signals, "prototype_head_trigger_installed", "$runToken|ready")
+            database.beginTransactionNonExclusive()
+            try {
+                database.execSQL("INSERT INTO proto_heads VALUES(?,?,?,?)", arrayOf<Any>(restore, segment, version, job))
+                database.setTransactionSuccessful()
+            } finally {
+                database.endTransaction()
+            }
+            publishMarker(signals, "prototype_head_insert_returned", "$runToken|returned")
+        } finally {
+            database.close()
+        }
     }
 
     /** Publish complete markers atomically so the parent never parses a zero-length PID file. */
@@ -183,5 +222,10 @@ class FitImportCrashTestService : Service() {
         const val PHASE_SQLITE_COMMITTED = "sqlite_committed"
         const val PHASE_QUEUE_COMPLETED = "queue_completed"
         const val PHASE_PROJECTION_REFRESH = "projection_refresh"
+        const val PHASE_STAGE_HEAD_PREPARE = "stage_head_prepare"
+        const val EXTRA_STAGE_JOB = "prototype_stage_job"
+        const val EXTRA_STAGE_VERSION = "prototype_stage_version"
+        const val EXTRA_STAGE_RESTORE = "prototype_stage_restore"
+        const val EXTRA_STAGE_SEGMENT = "prototype_stage_segment"
     }
 }
