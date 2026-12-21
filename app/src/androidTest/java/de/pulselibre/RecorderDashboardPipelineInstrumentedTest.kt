@@ -95,11 +95,13 @@ class RecorderDashboardPipelineInstrumentedTest {
                 Intent(context, CirqaContinuousRecordingService::class.java)
                     .setAction(CirqaContinuousRecordingService.ACTION_START))
             assertTrue("synthetic transport must be started", link.started.await(5, TimeUnit.SECONDS))
-            assertTrue("recorder start must persist before trial snapshots",
-                await(5_000) { queue.snapshot().persisted >= 1L })
+            assertTrue("recorder start must persist and drain before trial snapshots",
+                await(5_000) { queue.snapshot().persisted >= 1L && queue.snapshot().inFlight == 0 })
 
             val trials = mutableListOf<Trial>()
             for (bpm in listOf(81, 82, 83)) {
+                assertTrue("previous trial must drain before queue timing baseline",
+                    await(5_000) { queue.snapshot().inFlight == 0 })
                 val before = queue.snapshot()
                 val emittedAtNs = link.emitHeartRate(bpm)
                 val persistedMetric = awaitMetric(5_000, appendMetrics, "reading")
@@ -108,7 +110,7 @@ class RecorderDashboardPipelineInstrumentedTest {
                 assertTrue("reading must reach confirmed queue persistence",
                     await(5_000) {
                         queue.snapshot().persisted == before.persisted + 1L &&
-                            queue.snapshot().inFlight == before.inFlight
+                            queue.snapshot().inFlight == 0
                     })
                 val after = queue.snapshot()
                 assertEquals("trial must not drop or fail a synthetic reading", before.failed, after.failed)
