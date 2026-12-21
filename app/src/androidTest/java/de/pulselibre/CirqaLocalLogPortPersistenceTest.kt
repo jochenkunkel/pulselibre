@@ -3,6 +3,7 @@ package de.pulselibre
 import android.content.Context
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -42,7 +43,30 @@ class CirqaLocalLogPortPersistenceTest {
         }
     }
 
-    private fun isolatedContext(base: Context, root: File): Context = object : ContextWrapper(base) {
+    @Test
+    fun exportReadsFromTheSuppliedIsolatedContextDatabase() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "local-log-export-").toFile()
+        val applicationRoot = File(root, "application-context").apply { mkdirs() }
+        val applicationContext = isolatedContext(base, applicationRoot)
+        val context = isolatedContext(base, root, applicationContext)
+        val exported = File(root, "events.jsonl")
+        try {
+            CirqaDatabase(context).use { assertTrue(it.insertLine("""{"type":"isolated"}""")) }
+            CirqaDatabase(applicationContext).use { assertTrue(it.insertLine("""{"type":"application"}""")) }
+
+            CirqaLocalLog(context).copyTo(context, Uri.fromFile(exported))
+
+            val lines = exported.readLines()
+            assertEquals(listOf("""{"type":"isolated"}"""), lines)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun isolatedContext(base: Context, root: File, applicationContext: Context? = null): Context =
+        object : ContextWrapper(base) {
+        override fun getApplicationContext(): Context = applicationContext ?: super.getApplicationContext()
         override fun getFilesDir(): File = root
         override fun getDatabasePath(name: String): File = File(root, name)
         override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?) =

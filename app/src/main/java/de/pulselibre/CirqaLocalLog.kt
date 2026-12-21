@@ -84,8 +84,7 @@ class CirqaLocalLog private constructor(
     fun sizeBytes(): Long = withDatabase { db -> db.eventBytes() }
     fun lines(): Int = withDatabase { db -> db.eventCount().toInt() }
     fun copyTo(targetContext: Context, uri: android.net.Uri) {
-        val appContext = targetContext.applicationContext
-        CirqaDatabase(appContext).use { db ->
+        CirqaDatabase(targetContext).use { db ->
             targetContext.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { output ->
                 db.allLines().forEach { output.append(it).append('\n') }
             } ?: error("Exportziel nicht beschreibbar")
