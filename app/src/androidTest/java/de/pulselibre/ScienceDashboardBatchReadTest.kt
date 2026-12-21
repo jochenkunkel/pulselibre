@@ -211,14 +211,15 @@ class ScienceDashboardBatchReadTest {
                 }
                 val respiration = specs.single { it == ScienceSeriesLoader.RESPIRATION_LIVE }
                 listOf(-100.0, -200.0, -300.0, -7.0).forEachIndexed { index, value ->
+                    val statusAtMs = endMs - 4_000L + index * 1_000L
                     insert.clearBindings()
                     insert.bindString(1, "live")
                     insert.bindString(2, respiration.metric)
-                    insert.bindLong(3, startMs + index * 1_000L)
+                    insert.bindLong(3, statusAtMs)
                     insert.bindDouble(4, value)
                     insert.bindString(5, respiration.unit)
                     insert.bindString(6, "resp-flag-$index")
-                    insert.bindLong(7, startMs + index * 1_000L)
+                    insert.bindLong(7, statusAtMs)
                     insert.executeInsert()
                 }
                 insertRollups(database, startMs, endMs)
