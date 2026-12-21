@@ -780,6 +780,7 @@ class ScienceSeriesLoaderTest {
         assertEquals(1.0, assessment.minimum!!, 0.0)
         assertEquals(240.0, assessment.maximum!!, 0.0)
         assertEquals((1.0 + 240.0) / 2.0, assessment.mean!!, 0.0)
+        assertTrue(data.points.any { it.value == 240.0 && it.timeMs == t0 + 1_000 })
         assertTrue(data.points.none { it.rawCode == 88L || it.rawCode == 99L || it.value == 90.0 })
     }
 

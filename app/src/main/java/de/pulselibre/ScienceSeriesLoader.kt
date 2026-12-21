@@ -92,7 +92,9 @@ object ScienceSeriesLoader {
         ))
         val values = projection.buckets.map { bucket ->
             SeriesPoint(
-                timeMs = startMs + bucket.index * bucketMs + bucketMs / 2,
+                // The query range is inclusive. A value exactly on endMs can occupy a
+                // final partial bucket whose midpoint would be outside the chart range.
+                timeMs = minOf(endMs, startMs + bucket.index * bucketMs + bucketMs / 2),
                 value = bucket.sum / bucket.count,
                 quality = spec.validQuality,
                 count = bucket.count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
