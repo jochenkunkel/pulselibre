@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -102,6 +103,7 @@ class FitImportLiveWriteIsolationTest {
         val liveAttemptBusy = CountDownLatch(1)
         val importWorker = Executors.newSingleThreadExecutor()
         val liveWorker = Executors.newSingleThreadExecutor()
+        val liveQueue = BoundedLiveWriteQueue(executor = liveWorker, capacity = 1)
         try {
             val import = importWorker.submit<FitImportQueue.Job> {
                 queue.process(saved.sha256) { original ->
@@ -129,16 +131,38 @@ class FitImportLiveWriteIsolationTest {
             val liveLog = CirqaLocalLog(context).also {
                 it.onSqliteBusyForTest = { liveAttemptBusy.countDown() }
             }
-            val live = liveWorker.submit<Boolean> {
-                liveLog.append("reading", mapOf("service" to 6, "bpm" to 72))
+            val liveFinished = CountDownLatch(1)
+            val liveOutcome = AtomicReference<LiveWriteOutcome>()
+            val submitted = liveQueue.submit {
+                try {
+                    val outcome = if (liveLog.append("reading", mapOf("service" to 6, "bpm" to 72))) {
+                        LiveWriteOutcome.PERSISTED
+                    } else {
+                        LiveWriteOutcome.NOT_PERSISTED
+                    }
+                    liveOutcome.set(outcome)
+                    outcome
+                } finally {
+                    liveFinished.countDown()
+                }
             }
+            assertTrue("first live write should be admitted", submitted.accepted)
             assertTrue("Live SQL must observe the real competing SQLite writer lock",
                 liveAttemptBusy.await(10, TimeUnit.SECONDS))
             assertFalse("FIT transaction must still be held when live receives SQLITE_BUSY", import.isDone)
+            val overloaded = liveQueue.submit { LiveWriteOutcome.PERSISTED }
+            assertFalse("bounded live writer must reject while its only slot is active", overloaded.accepted)
+            assertEquals(1L, overloaded.rejectedCount)
 
             allowFitCommit.countDown()
-            assertTrue("Live event must persist after the bounded busy retry", live.get(10, TimeUnit.SECONDS))
+            assertTrue("live writer did not finish its bounded busy retry", liveFinished.await(10, TimeUnit.SECONDS))
             assertEquals(FitImportQueue.State.COMPLETE, import.get(10, TimeUnit.SECONDS).state)
+            liveQueue.shutdown()
+            assertTrue("queue executor did not drain", liveWorker.awaitTermination(10, TimeUnit.SECONDS))
+            assertEquals(LiveWriteOutcome.PERSISTED, liveOutcome.get())
+            assertEquals(1L, liveQueue.snapshot().persisted)
+            assertEquals(1L, liveQueue.snapshot().rejected)
+            assertEquals(0, liveQueue.snapshot().inFlight)
 
             CirqaDatabase(context).use { database ->
                 assertEquals("live retry must insert exactly once", 1L, database.eventCount())
@@ -156,8 +180,8 @@ class FitImportLiveWriteIsolationTest {
             assertTrue("Verified FIT original must remain available", File(originals, "${saved.sha256}.fit").isFile)
         } finally {
             allowFitCommit.countDown()
+            liveQueue.shutdown()
             importWorker.shutdown()
-            liveWorker.shutdown()
             if (!importWorker.awaitTermination(10, TimeUnit.SECONDS)) importWorker.shutdownNow()
             if (!liveWorker.awaitTermination(10, TimeUnit.SECONDS)) liveWorker.shutdownNow()
             root.deleteRecursively()
