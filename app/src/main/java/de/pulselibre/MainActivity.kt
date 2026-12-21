@@ -1649,16 +1649,24 @@ class MainActivity : AppCompatActivity() {
             historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_transport)
             val readiness = de.pulselibre.wearable.core.WearableSessionCoordinator
                 .whenReservationOwnerReleased(acceptedReservation) {
-                    runHistoricalDownload(
-                        progress = progress,
-                        attempt = attempt,
-                        endActivity = endActivity,
-                        recordingPaused = recordingPaused,
-                        maintenanceWasBusy = maintenanceWasBusy,
-                        maintenanceLease = maintenanceLease,
-                        bleReservation = acceptedReservation,
-                        onResult = onResult,
-                    )
+                    runOnUiThread {
+                        if (destroyed || pendingHistoryReservation !== acceptedReservation) {
+                            maintenanceLease.release()
+                            releaseHistoryReservation(acceptedReservation)
+                            onResult("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect")
+                        } else {
+                            runHistoricalDownload(
+                                progress = progress,
+                                attempt = attempt,
+                                endActivity = endActivity,
+                                recordingPaused = recordingPaused,
+                                maintenanceWasBusy = maintenanceWasBusy,
+                                maintenanceLease = maintenanceLease,
+                                bleReservation = acceptedReservation,
+                                onResult = onResult,
+                            )
+                        }
+                    }
                 }
             if (readiness == de.pulselibre.wearable.core.WearableSessionCoordinator.ReservationReadiness.STALE) {
                 maintenanceLease.release()

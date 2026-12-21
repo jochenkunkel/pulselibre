@@ -77,6 +77,8 @@ class BleSessionExclusionTest {
             main.contains("val blocked = !CirqaBleSessionGate.isAvailable()"))
         assertTrue("history must retain its reservation while an existing short GATT operation closes",
             main.contains("whenReservationOwnerReleased(acceptedReservation)"))
+        assertTrue("owner-release callback must return to the UI thread and validate request identity",
+            main.contains("runOnUiThread {\n                        if (destroyed || pendingHistoryReservation !== acceptedReservation)"))
         assertTrue("an existing Live session must remain available for the explicit history handover",
             main.contains("WearableSessionCoordinator.JobKind.LIVE"))
         assertTrue("history must remain in waiting status until transport progress is actually received",
