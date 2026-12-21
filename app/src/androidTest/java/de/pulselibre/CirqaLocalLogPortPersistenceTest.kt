@@ -52,13 +52,18 @@ class CirqaLocalLogPortPersistenceTest {
         val context = isolatedContext(base, root, applicationContext)
         val exported = File(root, "events.jsonl")
         try {
-            CirqaDatabase(context).use { assertTrue(it.insertLine("""{"type":"isolated"}""")) }
-            CirqaDatabase(applicationContext).use { assertTrue(it.insertLine("""{"type":"application"}""")) }
+            CirqaDatabase(context).use {
+                assertTrue(it.insertLine("""{"schema":1,"type":"reading","received_at_utc":"2026-12-01T00:00:00Z","service":6,"bpm":71}"""))
+            }
+            CirqaDatabase(applicationContext).use {
+                assertTrue(it.insertLine("""{"schema":1,"type":"reading","received_at_utc":"2026-12-01T00:00:00Z","service":6,"bpm":72}"""))
+            }
 
             CirqaLocalLog(context).copyTo(context, Uri.fromFile(exported))
 
             val lines = exported.readLines()
-            assertEquals(listOf("""{"type":"isolated"}"""), lines)
+            assertEquals(1, lines.size)
+            assertTrue(lines.single().contains("\"bpm\":71"))
         } finally {
             root.deleteRecursively()
         }
