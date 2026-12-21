@@ -207,13 +207,14 @@ object WearableSessionCoordinator {
     /** Releases a waiting reservation. A transport owner is released separately by [release]. */
     fun releaseReservation(candidate: Reservation) {
         val callbacks = synchronized(this) {
+            val reservationCallbacks = mutableListOf<() -> Unit>()
             if (reservation === candidate) {
                 if (candidate.claimedBy == null) {
                     reservation = null
-                    reservationOwnerWaiters.remove(candidate.id)
+                    reservationCallbacks += reservationOwnerWaiters.remove(candidate.id).orEmpty()
                 } else candidate.cancelWhenReleased = true
             }
-            takeAvailabilityWaitersIfFree()
+            reservationCallbacks + takeAvailabilityWaitersIfFree()
         }
         callbacks.forEach { it() }
     }
@@ -268,7 +269,7 @@ object WearableSessionCoordinator {
                 reservation?.takeIf { it.claimedBy === candidate }?.let {
                     it.claimedBy = null
                     if (it.cancelWhenReleased) {
-                        reservationOwnerWaiters.remove(it.id)
+                        reservationCallbacks += reservationOwnerWaiters.remove(it.id).orEmpty()
                         reservation = null
                     }
                 }

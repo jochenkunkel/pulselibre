@@ -107,6 +107,23 @@ class WearableJobReservationTest {
         assertTrue(coordinator.isAvailable())
     }
 
+    @Test fun cancellingHistoryWhileWaitingNotifiesContinuationForLeaseCleanup() {
+        val statusOwner = Any()
+        assertTrue(acquire(statusOwner, WearableSessionCoordinator.JobKind.DEVICE_STATUS))
+        val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
+        var cancellationObserved = 0
+        assertEquals(WearableSessionCoordinator.ReservationReadiness.WAITING,
+            coordinator.whenReservationOwnerReleased(history) { cancellationObserved++ })
+
+        coordinator.releaseReservation(history)
+        assertEquals(1, cancellationObserved)
+        assertFalse(coordinator.isAvailable()) // status GATT is still closing
+        assertNull(coordinator.reservedJob())
+        coordinator.release(statusOwner)
+        owners.remove(statusOwner)
+        assertTrue(coordinator.isAvailable())
+    }
+
     @Test fun simultaneousTransportClaimsProduceOneOwner() {
         val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
         val contenders = 12
