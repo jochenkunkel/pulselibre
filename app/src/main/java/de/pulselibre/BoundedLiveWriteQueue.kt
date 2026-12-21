@@ -1,13 +1,24 @@
 package de.pulselibre
 
+import java.util.ArrayDeque
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+/** Explicit outcome: only a task that confirms persistence may count as persisted. */
+internal enum class LiveWriteOutcome {
+    PERSISTED,
+    NOT_PERSISTED,
+}
+
+/**
+ * Bounded FIFO writer. The executor is only a scheduling resource; this class serializes
+ * invocations even if an injected executor has multiple worker threads. Capacity includes
+ * the active task and every accepted task waiting to run.
+ */
 internal class BoundedLiveWriteQueue(
     private val executor: ExecutorService = ThreadPoolExecutor(
         1,
@@ -21,84 +32,137 @@ internal class BoundedLiveWriteQueue(
 ) {
     init { require(capacity > 0) { "Queue capacity must be positive" } }
 
-    /** Capacity bounds every accepted task that has not completed, including the active task. */
     data class SubmitResult(val accepted: Boolean, val rejectedCount: Long)
     data class Snapshot(
         val inFlight: Int,
         val oldestAgeMs: Long?,
-        val completed: Long,
-        val totalCompletionLatencyMs: Long,
-        val maxCompletionLatencyMs: Long,
+        /** Task bodies that returned or threw; executor-level rejections are not finished tasks. */
+        val finished: Long,
+        /** Explicit `PERSISTED` outcomes only. */
+        val persisted: Long,
+        /** Task bodies returning `NOT_PERSISTED` or throwing. */
+        val failed: Long,
+        val totalTaskLatencyMs: Long,
+        val maxTaskLatencyMs: Long,
+        /** Admission or executor scheduling rejections; never counted as persisted. */
         val rejected: Long,
     )
 
-    private val queued = AtomicInteger(0)
-    private val rejected = AtomicLong(0)
-    private val completed = AtomicLong(0)
-    private val totalCompletionLatencyNs = AtomicLong(0)
-    private val maxCompletionLatencyNs = AtomicLong(0)
-    private val nextTaskId = AtomicLong(0)
-    private val acceptedAtNs = java.util.concurrent.ConcurrentHashMap<Long, Long>()
-    @Volatile private var accepting = true
+    private data class PendingTask(val id: Long, val submittedAtNs: Long, val task: () -> LiveWriteOutcome)
 
-    fun submit(task: () -> Unit): SubmitResult {
-        while (true) {
-            if (!accepting) return reject()
-            val current = queued.get()
-            if (current >= capacity) {
-                return reject()
+    private val monitor = Any()
+    private val pending = ArrayDeque<PendingTask>()
+    private val acceptedAtNs = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    private val nextTaskId = AtomicLong(0)
+    private val finished = AtomicLong(0)
+    private val persisted = AtomicLong(0)
+    private val failed = AtomicLong(0)
+    private val rejected = AtomicLong(0)
+    private val totalTaskLatencyNs = AtomicLong(0)
+    private val maxTaskLatencyNs = AtomicLong(0)
+    private var inFlight = 0
+    private var taskRunning = false
+    private var accepting = true
+    private var shutdownRequested = false
+
+    fun submit(task: () -> LiveWriteOutcome): SubmitResult {
+        var first: PendingTask? = null
+        synchronized(monitor) {
+            if (!accepting || inFlight >= capacity) return reject()
+            val id = nextTaskId.incrementAndGet()
+            val submittedAt = nanoTime()
+            val queuedTask = PendingTask(id, submittedAt, task)
+            inFlight++
+            acceptedAtNs[id] = submittedAt
+            pending.addLast(queuedTask)
+            if (!taskRunning) {
+                taskRunning = true
+                first = pending.removeFirst()
             }
-            if (queued.compareAndSet(current, current + 1)) break
         }
-        val taskId = nextTaskId.incrementAndGet()
-        val submittedAt = nanoTime()
-        acceptedAtNs[taskId] = submittedAt
-        // Shutdown and admission race: if shutdown won after our first check, release the reservation.
-        if (!accepting) {
-            queued.decrementAndGet()
-            acceptedAtNs.remove(taskId)
-            return reject()
-        }
-        return try {
-            executor.execute {
-                try {
-                    task()
-                } finally {
-                    acceptedAtNs.remove(taskId)
-                    val latencyNs = (nanoTime() - submittedAt).coerceAtLeast(0L)
-                    completed.incrementAndGet()
-                    totalCompletionLatencyNs.addAndGet(latencyNs)
-                    maxCompletionLatencyNs.accumulateAndGet(latencyNs) { current, value -> maxOf(current, value) }
-                    queued.decrementAndGet()
-                }
-            }
+
+        val firstWasScheduled = first?.let(::dispatch) ?: true
+        return if (!firstWasScheduled) {
+            SubmitResult(accepted = false, rejectedCount = rejected.get())
+        } else {
             SubmitResult(accepted = true, rejectedCount = rejected.get())
-        } catch (_: RejectedExecutionException) {
-            queued.decrementAndGet()
-            acceptedAtNs.remove(taskId)
-            reject()
         }
     }
 
     fun snapshot(nowNs: Long = nanoTime()): Snapshot {
         val oldest = acceptedAtNs.values.minOrNull()
+        val currentInFlight = synchronized(monitor) { inFlight }
         return Snapshot(
-            inFlight = queued.get(),
+            inFlight = currentInFlight,
             oldestAgeMs = oldest?.let { TimeUnit.NANOSECONDS.toMillis((nowNs - it).coerceAtLeast(0L)) },
-            completed = completed.get(),
-            totalCompletionLatencyMs = TimeUnit.NANOSECONDS.toMillis(totalCompletionLatencyNs.get()),
-            maxCompletionLatencyMs = TimeUnit.NANOSECONDS.toMillis(maxCompletionLatencyNs.get()),
+            finished = finished.get(),
+            persisted = persisted.get(),
+            failed = failed.get(),
+            totalTaskLatencyMs = TimeUnit.NANOSECONDS.toMillis(totalTaskLatencyNs.get()),
+            maxTaskLatencyMs = TimeUnit.NANOSECONDS.toMillis(maxTaskLatencyNs.get()),
             rejected = rejected.get(),
         )
+    }
+
+    fun shutdown() {
+        val shutDownNow = synchronized(monitor) {
+            accepting = false
+            shutdownRequested = true
+            !taskRunning && pending.isEmpty()
+        }
+        if (shutDownNow) executor.shutdown()
+    }
+
+    private fun dispatch(task: PendingTask): Boolean = try {
+        executor.execute { runTask(task) }
+        true
+    } catch (_: RejectedExecutionException) {
+        rejected.incrementAndGet()
+        release(task)
+        false
+    }
+
+    private fun runTask(task: PendingTask) {
+        var outcome = LiveWriteOutcome.NOT_PERSISTED
+        var thrown: Throwable? = null
+        try {
+            outcome = task.task()
+        } catch (failure: Throwable) {
+            thrown = failure
+        }
+        val latencyNs = (nanoTime() - task.submittedAtNs).coerceAtLeast(0L)
+        finished.incrementAndGet()
+        when {
+            thrown != null -> failed.incrementAndGet()
+            outcome == LiveWriteOutcome.PERSISTED -> persisted.incrementAndGet()
+            else -> failed.incrementAndGet()
+        }
+        totalTaskLatencyNs.addAndGet(latencyNs)
+        maxTaskLatencyNs.accumulateAndGet(latencyNs) { current, value -> maxOf(current, value) }
+        release(task)
+        thrown?.let { throw it }
+    }
+
+    private fun release(task: PendingTask) {
+        acceptedAtNs.remove(task.id)
+        var next: PendingTask? = null
+        var shutDownNow = false
+        synchronized(monitor) {
+            inFlight--
+            if (pending.isNotEmpty()) {
+                next = pending.removeFirst()
+            } else {
+                taskRunning = false
+                shutDownNow = shutdownRequested
+            }
+        }
+        if (shutDownNow) executor.shutdown()
+        // A rejection releases its reservation and recursively schedules/rejects the next item.
+        next?.let(::dispatch)
     }
 
     private fun reject(): SubmitResult {
         val count = rejected.incrementAndGet()
         return SubmitResult(accepted = false, rejectedCount = count)
-    }
-
-    fun shutdown() {
-        accepting = false
-        executor.shutdown()
     }
 }
