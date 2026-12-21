@@ -147,7 +147,8 @@ class HistoricalObservationRepository(private val context: Context) : Historical
         startMs: Long,
         endMs: Long,
         specs: List<ScienceSeriesSpec>,
-        isCurrent: () -> Boolean
+        isCurrent: () -> Boolean,
+        afterProjectionRefresh: () -> Unit = {}
     ): ScienceDashboardReadResult {
         var inventory = CaptureInventory.EMPTY
         return try {
@@ -157,6 +158,7 @@ class HistoricalObservationRepository(private val context: Context) : Historical
                     database.ensureHistoricalStoreCopied()
                     inventory = CaptureInventory.load(database.readableDatabase)
                     UnifiedMeasurements(database.writableDatabase).refreshForRead()
+                    afterProjectionRefresh()
                     val fitRead = HashMap<ScienceFitSeriesAdapter.Metric, List<HistoricalObservation>>()
                     specs.associate { spec ->
                         if (!isCurrent()) throw java.util.concurrent.CancellationException("science read superseded")
@@ -167,7 +169,9 @@ class HistoricalObservationRepository(private val context: Context) : Historical
                             }
                             ScienceFitSeriesAdapter.verifiedSeries(fit.metric, rows, startMs, endMs + 1, fit.kind)
                         } else {
-                            ScienceSeriesLoader.load(this, spec, startMs, endMs)
+                            ScienceSeriesLoader.load(spec, startMs, endMs) { query ->
+                                readScienceProjection(database.readableDatabase, query)
+                            }
                         }
                         spec.key to data
                     }
