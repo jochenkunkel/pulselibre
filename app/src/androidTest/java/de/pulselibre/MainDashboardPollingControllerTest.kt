@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MainDashboardPollingControllerTest {
-    @Test fun baselineQueriesLatestEventEveryVisiblePollButKeepsRefreshOutputThrottled() {
+    @Test fun skipsIneligibleEventLookupsWithoutChangingRefreshOutput() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val handler = Handler(Looper.getMainLooper())
         val worker = Executors.newSingleThreadExecutor()
@@ -69,10 +69,11 @@ class MainDashboardPollingControllerTest {
                 secondRefresh.await(7, TimeUnit.SECONDS))
             InstrumentationRegistry.getInstrumentation().runOnMainSync { controller.stop() }
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(SystemClock.elapsedRealtimeNanos() - startedAtNs)
-            Log.i("DashboardPollBenchmark", "BASELINE visible elapsedMs=$elapsedMs latestEventQueries=${queryCount.get()} " +
+            Log.i("DashboardPollBenchmark", "OPTIMIZED visible elapsedMs=$elapsedMs latestEventQueries=${queryCount.get()} " +
                 "queryWorkerCpuMs=${workerCpuNs.get() / 1_000_000.0} refreshes=${refreshCount.get()}")
             assertEquals("refresh result parity: initial + one new-data refresh", 2, refreshCount.get())
-            assertTrue("baseline polls the event id on each visible tick", queryCount.get() >= 5)
+            assertTrue("sub-minimum window should perform no redundant latest-event lookups", queryCount.get() <= 3)
+            assertTrue("new-data refresh must still respect the existing 5s minimum", elapsedMs >= 4_800)
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { controller.stop() }
             worker.shutdownNow()
