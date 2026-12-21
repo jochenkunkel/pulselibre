@@ -232,4 +232,81 @@ interface HistoricalObservationQueryPort {
     fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation?
     fun read(query: HistoricalObservationQuery): HistoricalObservationPage
     fun count(query: HistoricalObservationCountQuery): Long
+
+    /**
+     * Reads a compact, SQLite-aggregated display projection for a band/live series
+     * from the current materialized unified projection. Batch consumers refresh
+     * that derived projection once before issuing their per-series reads.
+     * Implementations must not materialize the complete raw range. This is an
+     * additive capability; ports that only serve canonical observation reads may
+     * leave it unsupported.
+     */
+    fun scienceProjection(query: HistoricalObservationProjectionQuery): HistoricalObservationProjection =
+        throw UnsupportedOperationException("science projection reads are not supported by this query adapter")
 }
+
+/** Query adapters that support the bounded science projection opt into this capability explicitly. */
+interface HistoricalObservationProjectionQueryPort : HistoricalObservationQueryPort {
+    override fun scienceProjection(query: HistoricalObservationProjectionQuery): HistoricalObservationProjection
+}
+
+enum class HistoricalProjectionOrigin { BAND, LIVE }
+
+/** Numeric validity limits for science display; this deliberately cannot carry SQL text. */
+data class HistoricalProjectionValueRange(
+    val minimum: Double? = null,
+    val minimumInclusive: Boolean = true,
+    val maximum: Double? = null,
+    val maximumInclusive: Boolean = true
+) {
+    init {
+        require(minimum == null || minimum.isFinite())
+        require(maximum == null || maximum.isFinite())
+        require(minimum != null || maximum != null) { "At least one projection value bound is required" }
+        require(minimum == null || maximum == null || minimum < maximum ||
+            (minimum == maximum && minimumInclusive && maximumInclusive))
+    }
+}
+
+/** One range-bounded, bucketed projection query. End time is inclusive to preserve the science chart contract. */
+data class HistoricalObservationProjectionQuery(
+    val origin: HistoricalProjectionOrigin,
+    val metric: String,
+    val unit: String,
+    val startInclusiveMs: Long,
+    val endInclusiveMs: Long,
+    val bucketWidthMs: Long,
+    val validValues: HistoricalProjectionValueRange,
+    /** Exact device status codes stored as values; every other excluded value is invalid. */
+    val statusValues: Set<Double> = emptySet(),
+    val maxFlaggedRows: Int = 3_000
+) {
+    init {
+        require(metric.isNotBlank())
+        require(unit.isNotBlank())
+        require(endInclusiveMs >= startInclusiveMs)
+        require(bucketWidthMs > 0)
+        require(statusValues.all { it.isFinite() })
+        require(maxFlaggedRows in 0..3_000)
+    }
+}
+
+data class HistoricalObservationProjectionBucket(
+    val index: Long,
+    val count: Long,
+    val sum: Double,
+    val minimum: Double,
+    val maximum: Double
+)
+
+data class HistoricalObservationProjectionFlag(
+    val measuredAtMs: Long,
+    val value: Double,
+    val status: Boolean
+)
+
+/** Only bounded chart buckets and bounded flagged rows cross the query boundary. */
+data class HistoricalObservationProjection(
+    val buckets: List<HistoricalObservationProjectionBucket>,
+    val flagged: List<HistoricalObservationProjectionFlag>
+)
