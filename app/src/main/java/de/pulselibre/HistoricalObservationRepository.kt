@@ -10,7 +10,7 @@ import java.time.Instant
  * The repository performs the additive legacy copy before reading, so callers
  * need not know which SQLite file originally held a migrated observation.
  */
-class HistoricalObservationRepository(private val context: Context) : HistoricalObservationQueryPort {
+class HistoricalObservationRepository(private val context: Context) : HistoricalObservationProjectionQueryPort {
     override fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation? =
         CirqaDatabase(context).use { database ->
             database.ensureHistoricalStoreCopied()
@@ -136,6 +136,51 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             }
         }
 
+    override fun scienceProjection(query: HistoricalObservationProjectionQuery): HistoricalObservationProjection =
+        CirqaDatabase(context).use { database ->
+            database.ensureHistoricalStoreCopied()
+            readScienceProjection(database.readableDatabase, query)
+        }
+
+    /** Bounded read used by the science dashboard; storage refresh, inventory, and series reads stay below the UI. */
+    internal fun readScienceDashboard(
+        startMs: Long,
+        endMs: Long,
+        specs: List<ScienceSeriesSpec>,
+        isCurrent: () -> Boolean
+    ): ScienceDashboardReadResult {
+        var inventory = CaptureInventory.EMPTY
+        return try {
+            val series = UnifiedMeasurements.retryWhileBusy {
+                if (!isCurrent()) throw java.util.concurrent.CancellationException("science read superseded")
+                CirqaDatabase(context).use { database ->
+                    database.ensureHistoricalStoreCopied()
+                    inventory = CaptureInventory.load(database.readableDatabase)
+                    UnifiedMeasurements(database.writableDatabase).refreshForRead()
+                    val fitRead = HashMap<ScienceFitSeriesAdapter.Metric, List<HistoricalObservation>>()
+                    specs.associate { spec ->
+                        if (!isCurrent()) throw java.util.concurrent.CancellationException("science read superseded")
+                        val fit = ScienceSeriesLoader.verifiedFitSource(spec)
+                        val data = if (fit != null) {
+                            val rows = fitRead.getOrPut(fit.metric) {
+                                ScienceFitSeriesAdapter.readVerifiedObservations(this, fit.metric, startMs, endMs + 1)
+                            }
+                            ScienceFitSeriesAdapter.verifiedSeries(fit.metric, rows, startMs, endMs + 1, fit.kind)
+                        } else {
+                            ScienceSeriesLoader.load(this, spec, startMs, endMs)
+                        }
+                        spec.key to data
+                    }
+                }
+            }
+            ScienceDashboardReadResult(inventory, series)
+        } catch (_: Exception) {
+            ScienceDashboardReadResult(inventory, null)
+        } catch (_: OutOfMemoryError) {
+            ScienceDashboardReadResult(inventory, null)
+        }
+    }
+
     private fun Cursor.toObservation(): HistoricalObservation {
         val provenance = if (isNull(7)) null else HistoricalObservation.Provenance(
             sourceFileSha256 = getString(7),
@@ -177,5 +222,133 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             JOIN fit_active_generations a ON a.generation_id = g.generation_id
             JOIN fit_decoder_generations f ON f.generation_id = g.generation_id
         """
+    }
+}
+
+internal data class ScienceDashboardReadResult(
+    val inventory: CaptureInventory,
+    /** Null denotes the existing dashboard error state; a present map is a complete read for this range. */
+    val series: Map<String, SeriesData>?
+)
+
+/** SQLite adapter for the typed science projection contract. The dashboard never supplies SQL fragments. */
+internal fun readScienceProjection(
+    db: android.database.sqlite.SQLiteDatabase,
+    query: HistoricalObservationProjectionQuery
+): HistoricalObservationProjection {
+    data class Aggregate(var count: Long, var sum: Double, var minimum: Double, var maximum: Double) {
+        fun add(nextCount: Long, nextSum: Double, nextMinimum: Double, nextMaximum: Double) {
+            count += nextCount
+            sum += nextSum
+            minimum = minOf(minimum, nextMinimum)
+            maximum = maxOf(maximum, nextMaximum)
+        }
+    }
+
+    val baseWhere = listOf(
+        "origin = ?",
+        "metric = ?",
+        "unit = ?",
+        "measured_at_ms >= ?",
+        "measured_at_ms <= ?"
+    ).joinToString(" AND ")
+    val valuePredicate = buildList {
+        query.validValues.minimum?.let { add("value ${if (query.validValues.minimumInclusive) ">=" else ">"} ?") }
+        query.validValues.maximum?.let { add("value ${if (query.validValues.maximumInclusive) "<=" else "<"} ?") }
+    }.joinToString(" AND ")
+    val where = "$baseWhere AND $valuePredicate"
+    val baseArgs = buildList {
+        add(if (query.origin == HistoricalProjectionOrigin.BAND) MeasurementOrigin.BAND.code else MeasurementOrigin.LIVE.code)
+        add(query.metric)
+        add(query.unit)
+        add(query.startInclusiveMs.toString())
+        add(query.endInclusiveMs.toString())
+    }
+    val valueArgs = buildList {
+        query.validValues.minimum?.let { add(it.toString()) }
+        query.validValues.maximum?.let { add(it.toString()) }
+    }
+    val bucketSize = query.bucketWidthMs
+    val buckets = java.util.TreeMap<Long, Aggregate>()
+    db.rawQuery(
+        """SELECT (measured_at_ms - ${query.startInclusiveMs}) / $bucketSize AS bucket_index,
+                  COUNT(*), SUM(value), MIN(value), MAX(value)
+           FROM unified_measurements WHERE $where GROUP BY bucket_index ORDER BY bucket_index""",
+        (baseArgs + valueArgs).toTypedArray()
+    ).use { cursor ->
+        while (cursor.moveToNext()) {
+            buckets[cursor.getLong(0)] = Aggregate(
+                cursor.getLong(1), cursor.getDouble(2), cursor.getDouble(3), cursor.getDouble(4)
+            )
+        }
+    }
+
+    val compacted = when (query.origin) {
+        HistoricalProjectionOrigin.BAND -> ObservationRollups.forDisplay(db, query.startInclusiveMs, query.endInclusiveMs)
+            .filter { ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
+        HistoricalProjectionOrigin.LIVE -> LiveRollups.forDisplay(db, query.startInclusiveMs, query.endInclusiveMs)
+            .filter { LiveRollups.KINDS[it.metric] == LiveRollups.Kind.GAUGE }
+    }
+    val compactedBuckets = compacted.asSequence()
+        .filter { it.metric == query.metric && it.unit == query.unit && it.count > 0 }
+        .filter { it.sum.isFinite() && it.min.isFinite() && it.max.isFinite() }
+        .mapNotNull { rollup ->
+            val midpoint = (rollup.startMs + rollup.endMs) / 2
+            if (midpoint < query.startInclusiveMs || midpoint > query.endInclusiveMs) return@mapNotNull null
+            HistoricalObservationProjectionBucket(
+                index = (midpoint - query.startInclusiveMs) / bucketSize,
+                count = rollup.count,
+                sum = rollup.sum,
+                minimum = rollup.min,
+                maximum = rollup.max
+            )
+        }
+        .toList()
+
+    val statusCase = if (query.statusValues.isEmpty()) "0" else {
+        "CASE WHEN value IN (${query.statusValues.sorted().joinToString(",") { "?" }}) THEN 1 ELSE 0 END"
+    }
+    val flaggedArgs = query.statusValues.sorted().map(Double::toString) + baseArgs + valueArgs
+    val flagged = db.rawQuery(
+        """SELECT measured_at_ms, value, $statusCase FROM unified_measurements
+           WHERE $baseWhere AND NOT ($valuePredicate)
+           ORDER BY measured_at_ms LIMIT ${query.maxFlaggedRows}""",
+        flaggedArgs.toTypedArray()
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) add(
+                HistoricalObservationProjectionFlag(cursor.getLong(0), cursor.getDouble(1), cursor.getInt(2) == 1)
+            )
+        }
+    }
+    return HistoricalObservationProjection(mergeProjectionBuckets(
+        buckets.map { (index, aggregate) ->
+            HistoricalObservationProjectionBucket(index, aggregate.count, aggregate.sum, aggregate.minimum, aggregate.maximum)
+        }, compactedBuckets
+    ), flagged)
+}
+
+/** Adds raw SQL buckets and already selected rollups without averaging averages. */
+internal fun mergeProjectionBuckets(
+    raw: List<HistoricalObservationProjectionBucket>,
+    compacted: List<HistoricalObservationProjectionBucket>
+): List<HistoricalObservationProjectionBucket> {
+    data class Aggregate(var count: Long, var sum: Double, var minimum: Double, var maximum: Double) {
+        fun add(next: HistoricalObservationProjectionBucket) {
+            count += next.count
+            sum += next.sum
+            minimum = minOf(minimum, next.minimum)
+            maximum = maxOf(maximum, next.maximum)
+        }
+    }
+    val buckets = java.util.TreeMap<Long, Aggregate>()
+    (raw + compacted).forEach { bucket ->
+        if (bucket.count <= 0) return@forEach
+        buckets.getOrPut(bucket.index) {
+            Aggregate(0, 0.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
+        }.add(bucket)
+    }
+    return buckets.map { (index, value) ->
+        HistoricalObservationProjectionBucket(index, value.count, value.sum, value.minimum, value.maximum)
     }
 }
