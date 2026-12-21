@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.Context
+import java.time.Instant
 
 /**
  * #875/#1050: the band's own HRV summary (FIT `hrv_status_summary` 370) for the overview tile. Nothing is computed:
@@ -50,10 +51,27 @@ internal object HrvBandSummary {
         return Summary(time, at[LAST_NIGHT], at[WEEKLY], at[STATUS]?.toInt(), at[BALANCED_LOWER], at[BALANCED_UPPER])
     }
 
-    fun read(context: Context, nowMs: Long = System.currentTimeMillis()): Summary? = CirqaDatabase(context).use { db ->
-        db.ensureHistoricalStoreCopied()
-        val unified = UnifiedMeasurements(db.writableDatabase)
-        unified.refreshForRead()
-        newest(unified.seriesRows(METRICS, nowMs - MAX_AGE_MS, nowMs + 1), nowMs)
+    fun read(context: Context, nowMs: Long = System.currentTimeMillis()): Summary? {
+        val observations = runCatching {
+            val page = HistoricalObservationRepository(context).read(HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(nowMs - MAX_AGE_MS),
+                endExclusive = Instant.ofEpochMilli(nowMs + 1),
+                limit = 5_000,
+                source = HistoricalObservationSource.FIT,
+                metrics = METRICS
+            ))
+            // The repository cannot pin a second page to the same projection snapshot. Preserve the old complete
+            // projection path for unusually dense windows rather than computing a summary from a partial range.
+            if (page.next == null) CrossFileDuplicates.countOnce(page.observations) else null
+        }.getOrNull()
+        if (observations != null) {
+            return newest(observations.map { Triple(it.metric, it.measuredAt.toEpochMilli(), it.value) }, nowMs)
+        }
+        return CirqaDatabase(context).use { db ->
+            db.ensureHistoricalStoreCopied()
+            val unified = UnifiedMeasurements(db.writableDatabase)
+            unified.refreshForRead()
+            newest(unified.seriesRows(METRICS, nowMs - MAX_AGE_MS, nowMs + 1), nowMs)
+        }
     }
 }
