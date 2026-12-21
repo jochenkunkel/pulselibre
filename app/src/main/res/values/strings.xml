@@ -201,6 +201,7 @@
     <string name="main_hist_confirm_message">PulseLibre now connects to the paired CIRQA and requests the available file list including continuations and file pulls. The sync request may cause the device to mark data as transferred. PulseLibre sends no delete, archive or reset commands. With “Release downloaded files on the band” switched on (default), PulseLibre marks every safely stored file on the band as transferred, as other sync apps do. Files are stored privately within the displayed safety limits; FIT files are imported after a CRC check. A run can end incomplete because of safety limits or a lost connection; the status then shows this. The device’s complete history is only proven after confirmed list pagination.</string>
     <string name="main_hist_confirm_ok">Download</string>
     <string name="main_hist_running">Historical download running …</string>
+    <string name="main_hist_waiting_for_transport">Historical download accepted; waiting for Bluetooth.</string>
     <string name="main_rec_off">Recording off</string>
     <string name="main_rec_on">Recording running</string>
     <string name="main_rec_stopping">Stopping CIRQA collection …</string>

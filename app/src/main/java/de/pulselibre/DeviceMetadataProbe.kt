@@ -35,7 +35,9 @@ internal class DeviceMetadataProbe(private val context: Context, private val ada
             context = context,
             device = device,
             ownership = object : CirqaMetadataSessionOwnership {
-                override fun acquire(candidate: Any): Boolean = CirqaBleSessionGate.acquire(candidate)
+                override fun acquire(candidate: Any): Boolean = CirqaBleSessionGate.acquire(
+                    candidate, de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.DEVICE_STATUS,
+                )
                 override fun release(candidate: Any) = CirqaBleSessionGate.release(candidate)
             },
             diagnostics = object : CirqaMetadataDiagnostics {

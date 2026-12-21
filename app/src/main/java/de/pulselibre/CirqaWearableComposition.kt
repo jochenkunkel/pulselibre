@@ -28,7 +28,14 @@ internal class CirqaWearableSession(
 ) : WearableSession {
     private var link: CirqaMlHandshakeProbe? = null
     private var metadataProbe: DeviceMetadataProbe? = null
+    private var historyReservation: CirqaBleReservation? = null
     var onBandActivity: ((Int) -> Unit)? = null
+
+    override fun bindTransportReservation(reservation: de.pulselibre.wearable.core.WearableSessionCoordinator.Reservation) {
+        check(link == null) { "cannot reserve a started wearable session" }
+        check(historyReservation == null) { "wearable session already has a transport reservation" }
+        historyReservation = reservation
+    }
 
     override fun startCollection(mode: WearableCollectionMode, listener: WearableEventListener) {
         check(link == null) { "CIRQA session already started" }
@@ -73,19 +80,26 @@ internal class CirqaWearableSession(
             } else WearableActivityState.INACTIVE
             listener.onEvent(WearableEvent.ActivityChanged(state, System.currentTimeMillis()))
         }
-        current.startHistoricalDownload(
-            userConfirmed = true,
-            progress = { update ->
-                listener.onEvent(WearableEvent.Progress(
-                    operation = WearableOperation.HISTORICAL_SYNC,
-                    completed = update.filesDone?.toLong(),
-                    total = update.filesTotal?.toLong(),
-                    stage = update.stage.name,
-                ))
-            },
-        ) { message ->
-            if (HistorySyncRetryPolicy.isProgressMessage(message)) listener.onEvent(WearableEvent.Status(message))
-            else listener.onEvent(WearableEvent.SessionEnded(message))
+        val reservation = checkNotNull(historyReservation) { "history sync requires an accepted transport reservation" }
+        try {
+            CirqaBleSessionGate.withReservation(reservation) {
+                current.startHistoricalDownload(
+                    userConfirmed = true,
+                    progress = { update ->
+                        listener.onEvent(WearableEvent.Progress(
+                            operation = WearableOperation.HISTORICAL_SYNC,
+                            completed = update.filesDone?.toLong(),
+                            total = update.filesTotal?.toLong(),
+                            stage = update.stage.name,
+                        ))
+                    },
+                ) { message ->
+                    if (HistorySyncRetryPolicy.isProgressMessage(message)) listener.onEvent(WearableEvent.Status(message))
+                    else listener.onEvent(WearableEvent.SessionEnded(message))
+                }
+            }
+        } finally {
+            historyReservation = null
         }
         return WearableOperationHandle { reason ->
             current.abort(reason ?: "Historical sync cancelled")
@@ -130,11 +144,15 @@ internal class CirqaWearableSession(
         metadataProbe = null
         link?.close()
         link = null
+        historyReservation?.let(CirqaBleSessionGate::releaseReservation)
+        historyReservation = null
     }
 
     override fun closeWhenQuiescent(onQuiescent: () -> Unit) {
         metadataProbe?.close()
         metadataProbe = null
+        historyReservation?.let(CirqaBleSessionGate::releaseReservation)
+        historyReservation = null
         val current = link
         if (current == null) onQuiescent() else current.closeWhenQuiescent {
             if (link === current) link = null

@@ -832,7 +832,15 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
             }
         } catch (_: SecurityException) { result("Bluetooth-Berechtigung fehlt."); return }
         if (device == null) { result("CIRQA nicht in Android-Kopplungen gefunden."); return }
-        if (!CirqaBleSessionGate.acquire(this)) { result("CIRQA Bluetooth belegt: Bitte laufende Messung abwarten und erneut versuchen."); return }
+        val jobKind = if (syncRequestMode) {
+            de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.HISTORY
+        } else {
+            de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.LIVE
+        }
+        if (!CirqaBleSessionGate.acquire(this, jobKind)) {
+            result("CIRQA Bluetooth belegt: Bitte laufende Messung abwarten und erneut versuchen.")
+            return
+        }
         val generation = Any()
         callbackGeneration = generation
         terminationRequested = false
