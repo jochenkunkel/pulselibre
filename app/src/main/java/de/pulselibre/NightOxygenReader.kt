@@ -38,13 +38,14 @@ internal class NightOxygenReader(private val context: Context) {
         if (bandSamples != null) out.addAll(bandSamples) else {
             // Until the port can pin multi-page reads, fall back to the single projection query when one bounded page
             // is insufficient or the direct read fails. Never truncate this overnight series.
-            runCatching {
+            val fallbackSamples = runCatching {
                 CirqaDatabase(context).use { db ->
                     UnifiedMeasurements(db.writableDatabase)
                         .points(MeasurementOrigin.BAND, "spo2", start.toEpochMilli(), end.toEpochMilli())
-                        .forEach { (ms, value, _) -> out.add(NocturnalOxygen.Sample(Instant.ofEpochMilli(ms), value.toInt())) }
+                        .map { (ms, value, _) -> NocturnalOxygen.Sample(Instant.ofEpochMilli(ms), value.toInt()) }
                 }
-            }
+            }.getOrNull()
+            if (fallbackSamples != null) out.addAll(fallbackSamples)
         }
         return Night(start, end, out)
     }
