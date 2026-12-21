@@ -21,8 +21,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Synthetic emulator-only AP06.01/AP06.07 sample. Compares the previous unbounded single-thread executor admission
- * with the bounded FIFO writer under the same local SQLite workload. Values are observations, not pass thresholds.
+ * Synthetic emulator-only AP06.01/AP06.07 characterization. One legacy-then-bounded run of 100 writes is not
+ * repeated/alternated, does not saturate the 128-entry bounded queue, and does not measure rendered latency.
+ * PSS is sampled before/after (not peak); legacy execution time is unavailable (not measured zero).
+ * Values are observations, not pass thresholds or evidence of an efficiency improvement.
  */
 @RunWith(AndroidJUnit4::class)
 class RecorderWriteEfficiencyInstrumentedTest {
@@ -39,7 +41,7 @@ class RecorderWriteEfficiencyInstrumentedTest {
         val busyRetryWaitMs: Long,
         val queueWaitMs: Long,
         val maxQueueWaitMs: Long,
-        val queueExecutionMs: Long,
+        val queueExecutionMs: Long?,
         val peakQueueDepth: Int,
         val rejected: Long,
     )
@@ -137,7 +139,7 @@ class RecorderWriteEfficiencyInstrumentedTest {
                     ?: TimeUnit.NANOSECONDS.toMillis(unboundedQueueWaitNs.get()),
                 maxQueueWaitMs = snapshot?.maxQueueWaitMs
                     ?: TimeUnit.NANOSECONDS.toMillis(unboundedMaxQueueWaitNs.get()),
-                queueExecutionMs = snapshot?.totalExecutionMs ?: 0L,
+                queueExecutionMs = snapshot?.totalExecutionMs?.let(TimeUnit.NANOSECONDS::toMillis),
                 peakQueueDepth = snapshot?.peakInFlight ?: unboundedPeak.get(),
                 rejected = snapshot?.rejected ?: 0L,
             )

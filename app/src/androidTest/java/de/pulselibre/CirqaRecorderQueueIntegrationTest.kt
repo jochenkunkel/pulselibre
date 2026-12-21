@@ -208,7 +208,7 @@ class CirqaRecorderQueueIntegrationTest {
     }
 
     @Test
-    fun sqliteWriteFailureDuringDrainRemainsVisibleAfterRecorderStops() {
+    fun injectedStoreWriteFailureDuringDrainRemainsVisibleAfterRecorderStops() {
         val executor = PausingExecutor()
         val queue = BoundedLiveWriteQueue(executor = executor, capacity = 4)
         val linkStarted = CountDownLatch(1)
@@ -233,7 +233,7 @@ class CirqaRecorderQueueIntegrationTest {
             assertTrue("explicit stop reaches the drain before release",
                 await(2_000) { !queue.snapshot().accepting })
             executor.releaseFirst.countDown()
-            assertTrue("accepted SQLite write fails during drain and fault persists",
+            assertTrue("accepted event-store write fails during drain and fault persists",
                 await(5_000) {
                     !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
                         RecorderStorageFaultStore.read(prefs).reason == "storage_drain_failed"
@@ -263,18 +263,26 @@ class CirqaRecorderQueueIntegrationTest {
         val firstQueue = BoundedLiveWriteQueue(executor = firstExecutor, capacity = 8)
         val secondQueue = BoundedLiveWriteQueue(executor = secondExecutor, capacity = 8)
         val queueFactoryCalls = AtomicInteger(0)
-        val linkStarts = CountDownLatch(2)
+        val linkFactoryCalls = AtomicInteger(0)
+        val firstLinkStarted = CountDownLatch(1)
+        val secondLinkStarted = CountDownLatch(1)
         CirqaContinuousRecordingService.writerQueueFactory = {
             if (queueFactoryCalls.getAndIncrement() == 0) firstQueue else secondQueue
         }
-        CirqaContinuousRecordingService.linkFactory = { FakeLink(linkStarts, emitReading = true) }
+        CirqaContinuousRecordingService.linkFactory = {
+            if (linkFactoryCalls.getAndIncrement() == 0) {
+                FakeLink(firstLinkStarted, emitReading = true)
+            } else {
+                FakeLink(secondLinkStarted, emitReading = true)
+            }
+        }
 
         try {
             ContextCompat.startForegroundService(context,
                 Intent(context, CirqaContinuousRecordingService::class.java)
                     .setAction(CirqaContinuousRecordingService.ACTION_START))
             assertTrue("initial session write starts", firstExecutor.firstStarted.await(5, TimeUnit.SECONDS))
-            assertTrue("initial transport starts", linkStarts.await(3, TimeUnit.SECONDS))
+            assertTrue("initial transport starts", firstLinkStarted.await(3, TimeUnit.SECONDS))
 
             context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH))
@@ -286,7 +294,7 @@ class CirqaRecorderQueueIntegrationTest {
             firstExecutor.releaseFirst.countDown()
 
             assertTrue("mode restart constructs and starts a fresh queue", secondExecutor.firstStarted.await(5, TimeUnit.SECONDS))
-            assertTrue("new activity watcher opens its transport", linkStarts.await(3, TimeUnit.SECONDS))
+            assertTrue("new activity watcher opens its transport", secondLinkStarted.await(3, TimeUnit.SECONDS))
             assertTrue("old queue is fully drained before replacement",
                 await(3_000) { firstQueue.snapshot().inFlight == 0 })
             assertTrue("new queue has independent accepted work", secondQueue.snapshot().inFlight > 0)

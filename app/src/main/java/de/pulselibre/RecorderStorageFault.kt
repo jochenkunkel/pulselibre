@@ -2,7 +2,11 @@ package de.pulselibre
 
 import android.content.SharedPreferences
 
-/** Persistent, out-of-band signal for recorder writes that were not confirmed as persisted. */
+/**
+ * Out-of-band recorder fault latch. SharedPreferences.apply updates the in-process view immediately and
+ * schedules disk persistence asynchronously; this is not a synchronous durability guarantee across process
+ * death, abrupt power loss, or storage exhaustion.
+ */
 internal data class RecorderStorageFault(
     val active: Boolean,
     val failedWrites: Int,
