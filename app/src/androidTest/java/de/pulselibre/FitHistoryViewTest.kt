@@ -256,6 +256,73 @@ class FitHistoryViewTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun nightStatsRepositoryReadMatchesActiveBandProjectionAcrossMetrics() {
+        val base = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "night-stats-query-port-").toFile()
+        val context = isolatedContext(base, root)
+        val sourceA = "a".repeat(64)
+        val sourceB = "b".repeat(64)
+        val start = Instant.parse("2026-12-20T00:00:00Z").toEpochMilli()
+        val end = start + 8 * 3_600_000L
+        fun at(hours: Int) = start + hours * 3_600_000L
+        fun obs(source: String, id: String, metric: FitHistoricalObservations.Metric, timestamp: Long, value: Double,
+                ordinal: Int, origin: FitHistoricalObservations.TimestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT) =
+            observation(source, id, timestamp, value, ordinal, metric, globalMessageNumber = 55, timestampOrigin = origin)
+
+        try {
+            CirqaDatabase(context).use { db ->
+                db.commitFitFile(
+                    sourceSha256 = sourceA, fileBytes = 128, relativePath = "verified_fit/$sourceA.fit",
+                    validatedAtEpochMillis = end, decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(
+                        obs(sourceA, "a-hr", FitHistoricalObservations.Metric.HEART_RATE, at(1), 60.0, 1),
+                        obs(sourceA, "a-o2", FitHistoricalObservations.Metric.SPO2, at(1), 95.0, 2),
+                        obs(sourceA, "a-resp", FitHistoricalObservations.Metric.RESPIRATION, at(1), 14.0, 3),
+                        obs(sourceA, "a-hrv", FitHistoricalObservations.Metric.HRV_LAST_NIGHT_AVERAGE, at(7), 50.0, 4),
+                        obs(sourceA, "a-skin", FitHistoricalObservations.Metric.SKIN_TEMPERATURE_DEVIATION, at(7), -0.5, 5),
+                        obs(sourceA, "a-unknown-resp", FitHistoricalObservations.Metric.RESPIRATION, at(3), 16.0, 6,
+                            FitHistoricalObservations.TimestampOrigin.UNKNOWN)
+                    ), deviceKey = "night-stats-device")
+                db.commitFitFile(
+                    sourceSha256 = sourceB, fileBytes = 128, relativePath = "verified_fit/$sourceB.fit",
+                    validatedAtEpochMillis = end, decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(
+                        obs(sourceB, "b-hr", FitHistoricalObservations.Metric.HEART_RATE, at(1), 60.0, 1),
+                        obs(sourceB, "b-hr-unique", FitHistoricalObservations.Metric.HEART_RATE, at(2), 62.0, 2),
+                        obs(sourceB, "b-o2", FitHistoricalObservations.Metric.SPO2, at(1), 95.0, 3),
+                        obs(sourceB, "b-o2-unique", FitHistoricalObservations.Metric.SPO2, at(2), 96.0, 4),
+                        obs(sourceB, "b-resp", FitHistoricalObservations.Metric.RESPIRATION, at(1), 14.0, 5),
+                        obs(sourceB, "b-resp-unique", FitHistoricalObservations.Metric.RESPIRATION, at(2), 15.0, 6),
+                        obs(sourceB, "b-hrv", FitHistoricalObservations.Metric.HRV_LAST_NIGHT_AVERAGE, at(7), 50.0, 7),
+                        obs(sourceB, "b-skin", FitHistoricalObservations.Metric.SKIN_TEMPERATURE_DEVIATION, at(7), -0.5, 8),
+                        obs(sourceB, "b-unknown-resp", FitHistoricalObservations.Metric.RESPIRATION, at(3), 16.0, 9,
+                            FitHistoricalObservations.TimestampOrigin.UNKNOWN),
+                        obs(sourceB, "unrelated-stress", FitHistoricalObservations.Metric.STRESS, at(4), 80.0, 10)
+                    ), deviceKey = "night-stats-device")
+                db.writableDatabase.execSQL(
+                    "INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any?>("night-stats-device", "heart_rate", at(3), 220.0, "bpm", "unattributed-hr")
+                )
+            }
+            val night = BandSleepAssessment.Night(
+                startMs = start, endMs = end, score = null, quality = null, durationScore = null,
+                deepScore = null, lightScore = null, remScore = null, awakeScore = null,
+                awakenings = null, avgStress = null, restlessMoments = null
+            )
+            val expected = CirqaDatabase(context).use { db ->
+                val unified = UnifiedMeasurements(db.writableDatabase)
+                unified.refreshForRead()
+                fun series(metric: String) = unified.points(MeasurementOrigin.BAND, metric, start, end + NightStats.SUMMARY_GRACE_MS)
+                    .map { it.first to it.second }
+                NightStats.compute(start, end, series("heart_rate"), series("spo2"), series("respiration"),
+                    series("hrv_last_night_average"), series("skin_temperature_deviation"))
+            }
+            assertEquals(expected, NightStats.read(context, listOf(night))[start])
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun liveAndBandHeartRateShareOneChart() {
         val context = ContextThemeWrapper(AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>()), androidx.appcompat.R.style.Theme_AppCompat)
         context.getSharedPreferences("history_charts", Context.MODE_PRIVATE).edit().clear().commit()
