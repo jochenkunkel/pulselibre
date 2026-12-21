@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import de.pulselibre.wearable.core.WearableSessionCoordinator
 
 /**
  * A second GATT client beside a running history download subscribes the same ML channel, registers GFDI again and
@@ -101,6 +102,56 @@ class BleSessionExclusionTest {
         assertTrue(generations.isCurrent(second))
         generations.cancel()
         assertFalse(generations.isCurrent(second))
+    }
+
+    @Test fun bluetoothOffOnDuringAcceptedHistoryCannotRaceLiveRestart() {
+        val coordinator = WearableSessionCoordinator
+        val live = Any()
+        assertTrue(coordinator.acquire(live, kind = WearableSessionCoordinator.JobKind.LIVE))
+        val history = requireNotNull(coordinator.reserve(WearableSessionCoordinator.JobKind.HISTORY))
+
+        assertEquals(RecorderBluetoothPolicy.Action.ABANDON_ATTEMPT,
+            RecorderBluetoothPolicy.actionFor(android.bluetooth.BluetoothAdapter.STATE_OFF))
+        coordinator.release(live) // service closes its old GATT attempt after Bluetooth turns off
+
+        var liveRestartCount = 0
+        var restartedLiveOwner: Any? = null
+        assertEquals(RecorderBluetoothPolicy.Action.RESTART_ATTEMPT,
+            RecorderBluetoothPolicy.actionFor(android.bluetooth.BluetoothAdapter.STATE_ON))
+        assertTrue(coordinator.whenAvailable {
+            liveRestartCount++
+            restartedLiveOwner = Any().also {
+                assertTrue(coordinator.acquire(it, kind = WearableSessionCoordinator.JobKind.LIVE))
+            }
+        })
+
+        val historyOwner = Any()
+        assertTrue(coordinator.withReservation(history) { coordinator.acquire(historyOwner) })
+        assertEquals(0, liveRestartCount)
+        coordinator.releaseReservation(history)
+        coordinator.release(historyOwner)
+
+        assertEquals(1, liveRestartCount)
+        assertEquals(WearableSessionCoordinator.JobKind.LIVE, coordinator.snapshot().ownerKind)
+        coordinator.release(restartedLiveOwner!!)
+        assertTrue(coordinator.isAvailable())
+    }
+
+    @Test fun activityLifecycleKeepsHistoryIdentityAndReleasesItOnTerminalExit() {
+        val main = File(src, "MainActivity.kt").readText()
+        val paused = main.substringAfter("override fun onPause()").substringBefore("private fun applyConnectionMode")
+        assertTrue(paused.indexOf("activityInForeground = false") < paused.indexOf("applyConnectionMode(false)"))
+        assertFalse("backgrounding must not silently cancel the accepted History job",
+            "releaseHistoryReservation" in paused)
+
+        val resumed = main.substringAfter("override fun onResume()").substringBefore("override fun onPause()")
+        assertTrue("foreground mode is restored before automatic history scheduling",
+            resumed.indexOf("applyConnectionMode(true)") < resumed.indexOf("maybeStartAutomaticHistoricalSync"))
+
+        val destroyed = main.substringAfter("override fun onDestroy()")
+        assertTrue(destroyed.indexOf("historicalDownloadHandle?.cancel") <
+            destroyed.indexOf("pendingHistoryReservation?.let(::releaseHistoryReservation)"))
+        assertTrue("pending exit must release the same reservation", main.contains("pendingHistoryReservation?.let(::releaseHistoryReservation)"))
     }
 
     private fun String.countOccurrences(needle: String): Int = windowed(needle.length).count { it == needle }
