@@ -54,6 +54,10 @@ class HistoricalObservationRepository(private val context: Context) : Historical
                 where.append(" AND o.metric = ?")
                 args += it
             }
+            query.metrics?.sorted()?.let { metrics ->
+                where.append(" AND o.metric IN (${metrics.joinToString(",") { "?" }})")
+                args.addAll(metrics)
+            }
             query.deviceId?.let {
                 where.append(" AND o.device_id = ?")
                 args += it

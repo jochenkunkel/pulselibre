@@ -81,8 +81,8 @@ class HistoricalObservationRepositoryTest {
             val fitOnly = repository.read(HistoricalObservationQuery(
                 startInclusive = start,
                 endExclusive = end,
-                metric = "heart_rate",
                 deviceId = "repository-test-device",
+                metrics = setOf("heart_rate", "spo2"),
                 source = HistoricalObservationSource.FIT
             ))
             assertEquals(listOf("hr-a", "hr-b", "hr-c"), fitOnly.observations.map { it.sampleId })

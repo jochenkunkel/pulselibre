@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.Context
+import java.time.Instant
 
 /**
  * #1016: night values of the band inside the sleep window [startMs, endMs) of [BandSleepAssessment]: average heart
@@ -44,14 +45,43 @@ object NightStats {
     fun read(context: Context, nights: List<BandSleepAssessment.Night>): Map<Long, Stats> {
         if (nights.isEmpty()) return emptyMap()
         val from = nights.minOf { it.startMs }; val to = nights.maxOf { it.endMs } + SUMMARY_GRACE_MS
+        val observations = runCatching {
+            val page = HistoricalObservationRepository(context).read(HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(from),
+                endExclusive = Instant.ofEpochMilli(to),
+                limit = 5_000,
+                source = HistoricalObservationSource.FIT,
+                metrics = FIT_METRICS
+            ))
+            // Until the adapter can pin multiple pages to one projection version, retain the previous complete
+            // projection path for unusually dense multi-night ranges instead of combining unpinned pages.
+            if (page.next == null) CrossFileDuplicates.countOnce(page.observations) else null
+        }.getOrNull()
+        if (observations != null) {
+            val series = observations.groupBy { it.metric }.mapValues { (_, rows) ->
+                rows.map { it.measuredAt.toEpochMilli() to it.value }
+            }
+            return summarize(nights) { metric -> series[metric].orEmpty() }
+        }
         return try {
             CirqaDatabase(context).use { db ->
                 val u = UnifiedMeasurements(db.writableDatabase)
                 fun series(metric: String) = u.points(MeasurementOrigin.BAND, metric, from, to).map { it.first to it.second }
-                val hr = series("heart_rate"); val o2 = series("spo2"); val rr = series("respiration")
-                val hrv = series("hrv_last_night_average"); val skin = series("skin_temperature_deviation")
-                nights.associate { n -> n.startMs to compute(n.startMs, n.endMs, hr, o2, rr, hrv, skin) }
+                summarize(nights, ::series)
             }
         } catch (_: Exception) { emptyMap() }
     }
+
+    private fun summarize(
+        nights: List<BandSleepAssessment.Night>,
+        series: (String) -> List<Pair<Long, Double>>
+    ): Map<Long, Stats> {
+        val hr = series("heart_rate"); val o2 = series("spo2"); val rr = series("respiration")
+        val hrv = series("hrv_last_night_average"); val skin = series("skin_temperature_deviation")
+        return nights.associate { n -> n.startMs to compute(n.startMs, n.endMs, hr, o2, rr, hrv, skin) }
+    }
+
+    private val FIT_METRICS = setOf(
+        "heart_rate", "spo2", "respiration", "hrv_last_night_average", "skin_temperature_deviation"
+    )
 }

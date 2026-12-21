@@ -96,7 +96,8 @@ data class HistoricalObservationQuery(
     val deviceId: String? = null,
     val limit: Int = 1_000,
     val after: Cursor? = null,
-    val source: HistoricalObservationSource? = null
+    val source: HistoricalObservationSource? = null,
+    val metrics: Set<String>? = null
 ) {
     companion object {
         fun forLocalDay(
@@ -106,7 +107,8 @@ data class HistoricalObservationQuery(
             deviceId: String? = null,
             limit: Int = 1_000,
             after: Cursor? = null,
-            source: HistoricalObservationSource? = null
+            source: HistoricalObservationSource? = null,
+            metrics: Set<String>? = null
         ): HistoricalObservationQuery {
             val window = HistoricalObservationLocalDayWindow(day, zone)
             return HistoricalObservationQuery(
@@ -116,7 +118,8 @@ data class HistoricalObservationQuery(
                 deviceId = deviceId,
                 limit = limit,
                 after = after,
-                source = source
+                source = source,
+                metrics = metrics
             )
         }
     }
@@ -133,6 +136,10 @@ data class HistoricalObservationQuery(
         require(limit in 1..5_000) { "Page size must be between 1 and 5000" }
         require(metric == null || metric.isNotBlank()) { "Metric must not be blank" }
         require(deviceId == null || deviceId.isNotBlank()) { "Device ID must not be blank" }
+        require(metric == null || metrics == null) { "Use either one metric or a metric set" }
+        require(metrics == null || (metrics.isNotEmpty() && metrics.all { it.isNotBlank() })) {
+            "Metric set must not be empty or contain blank metrics"
+        }
     }
 }
 
