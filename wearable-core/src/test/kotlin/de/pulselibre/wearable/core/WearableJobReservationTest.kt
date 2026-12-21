@@ -124,6 +124,33 @@ class WearableJobReservationTest {
         assertTrue(coordinator.isAvailable())
     }
 
+    @Test fun reconnectWaitsThroughReservedHistoryAndStartsOnceAfterHistoryCloses() {
+        val statusOwner = Any()
+        assertTrue(acquire(statusOwner, WearableSessionCoordinator.JobKind.DEVICE_STATUS))
+        val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
+        val historyTransport = FakeBleTransport(coordinator)
+        val historyOwner = Any()
+        var historyStarts = 0
+        var reconnectStarts = 0
+
+        assertEquals(WearableSessionCoordinator.ReservationReadiness.WAITING,
+            coordinator.whenReservationOwnerReleased(history) {
+                assertTrue(historyTransport.start(historyOwner, history))
+                historyStarts++
+            })
+        assertTrue(coordinator.whenAvailable { reconnectStarts++ })
+
+        coordinator.release(statusOwner)
+        owners.remove(statusOwner)
+        assertEquals(1, historyStarts)
+        assertEquals(0, reconnectStarts)
+
+        coordinator.releaseReservation(history)
+        historyTransport.close(historyOwner)
+        assertEquals(1, reconnectStarts)
+        assertTrue(coordinator.isAvailable())
+    }
+
     @Test fun simultaneousTransportClaimsProduceOneOwner() {
         val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
         val contenders = 12
