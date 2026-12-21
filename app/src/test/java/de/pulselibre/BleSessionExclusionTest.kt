@@ -40,4 +40,19 @@ class BleSessionExclusionTest {
         assertTrue("session must release ownership on finish and close",
             Regex("ownership\\.release\\(this\\)").findAll(session).count() >= 3)
     }
+
+    @Test fun historyReservesBeforeMaintenanceWaitAndLiveReconnectWaitsForCoordinator() {
+        val main = File(src, "MainActivity.kt").readText()
+        val service = File(src, "CirqaContinuousRecordingService.kt").readText()
+        val session = File(src, "CirqaWearableComposition.kt").readText()
+
+        assertTrue("History must reserve BLE before it waits for DB maintenance",
+            main.indexOf("reserveHistory()") in 0 until main.indexOf("awaitMaintenanceIdle(HISTORY_MAINTENANCE_WAIT_MS)"))
+        assertTrue("the accepted reservation must reach the adapter session", main.contains("bindTransportReservation(acceptedReservation)"))
+        assertTrue("CIRQA transport must claim only inside that request's reservation", session.contains("withReservation(reservation)"))
+        assertTrue("live and reconnect attempts must wait instead of opening GATT beside admitted work",
+            service.contains("CirqaBleSessionGate.isAvailable()") && service.contains("CirqaBleSessionGate.whenAvailable"))
+        assertTrue("live handover must include queued/reserved work, not only an open GATT handle",
+            main.contains("transportOwned = { !CirqaBleSessionGate.isAvailable() }") )
+    }
 }
