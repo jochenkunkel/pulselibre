@@ -74,7 +74,11 @@ class AndroidWorkflowTest(unittest.TestCase):
         self.assertEqual(instrumentation["default"], "ALL")
         self.assertEqual(
             instrumentation["options"],
-            ["ALL", "de.pulselibre.RecorderDashboardPipelineInstrumentedTest"],
+            [
+                "ALL",
+                "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
+                "de.pulselibre.CirqaRecorderQueueIntegrationTest",
+            ],
         )
 
     def test_targeted_instrumentation_is_not_full_or_release_validation(self):
@@ -121,28 +125,37 @@ class AndroidWorkflowTest(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_gradle.chmod(0o755)
-            result = subprocess.run(
-                ["bash", str(runner_script)],
-                cwd=REPO_ROOT,
-                env={
-                    **os.environ,
-                    "PATH": f"{temp_dir}:/usr/bin:/bin",
-                    "CI_SCOPE": "QUICK",
-                    "INSTRUMENTATION_CLASS": "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
-                    "ANDROID_SERIAL": "emulator-9999",
-                    "GRADLE_ARGS_FILE": str(gradle_args),
-                    "GITHUB_STEP_SUMMARY": str(summary),
-                },
-                text=True,
-                capture_output=True,
-                check=False,
-            )
-            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            self.assertIn(
-                "<-Pandroid.testInstrumentationRunnerArguments.class=de.pulselibre.RecorderDashboardPipelineInstrumentedTest>",
-                gradle_args.read_text(encoding="utf-8"),
-            )
-            self.assertIn("TARGETED (not FULL/RELEASE validation)", summary.read_text(encoding="utf-8"))
+            for test_class in (
+                "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
+                "de.pulselibre.CirqaRecorderQueueIntegrationTest",
+            ):
+                with self.subTest(allowed_class=test_class):
+                    gradle_args.write_text("", encoding="utf-8")
+                    result = subprocess.run(
+                        ["bash", str(runner_script)],
+                        cwd=REPO_ROOT,
+                        env={
+                            **os.environ,
+                            "PATH": f"{temp_dir}:/usr/bin:/bin",
+                            "CI_SCOPE": "QUICK",
+                            "INSTRUMENTATION_CLASS": test_class,
+                            "ANDROID_SERIAL": "emulator-9999",
+                            "GRADLE_ARGS_FILE": str(gradle_args),
+                            "GITHUB_STEP_SUMMARY": str(summary),
+                        },
+                        text=True,
+                        capture_output=True,
+                        check=False,
+                    )
+                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                    self.assertIn(
+                        f"<-Pandroid.testInstrumentationRunnerArguments.class={test_class}>",
+                        gradle_args.read_text(encoding="utf-8"),
+                    )
+                    self.assertIn(
+                        "TARGETED (not FULL/RELEASE validation)",
+                        summary.read_text(encoding="utf-8"),
+                    )
 
     def test_ci_validates_dispatch_scope_before_build_and_keeps_quick_defaults(self):
         build = self.workflow["jobs"]["build"]

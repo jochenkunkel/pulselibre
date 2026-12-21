@@ -55,6 +55,7 @@ on:
         options:
           - ALL
           - de.pulselibre.RecorderDashboardPipelineInstrumentedTest
+          - de.pulselibre.CirqaRecorderQueueIntegrationTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
