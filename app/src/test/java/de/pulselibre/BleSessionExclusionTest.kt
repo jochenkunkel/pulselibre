@@ -168,6 +168,10 @@ class BleSessionExclusionTest {
                 main.contains("if (pairingTransportOwner != null) {\n                        releasePairingTransportOwner()"))
         assertTrue("Activity destruction releases an outstanding pairing job",
             main.substringAfter("override fun onDestroy()").contains("releasePairingTransportOwner()"))
+        val verification = main.substringAfter("private fun verifyGarminProtocol()").substringBefore("private var cirqaScanMatch")
+        assertTrue("read-only pairing verification must wait behind accepted History rather than race its GATT start",
+            verification.contains("pairingVerificationPending") && verification.contains("CirqaBleSessionGate.whenAvailable") &&
+                verification.contains("JobKind.PAIRING"))
     }
 
     private fun String.countOccurrences(needle: String): Int = windowed(needle.length).count { it == needle }

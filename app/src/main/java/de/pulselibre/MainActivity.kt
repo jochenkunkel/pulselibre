@@ -540,6 +540,7 @@ class MainActivity : AppCompatActivity() {
             when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
                 BluetoothAdapter.STATE_ON -> if (activityInForeground) {
                     if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.reconnect()
+                    if (cirqaPairingPhase == CirqaPairingFlow.Phase.VERIFY_BUSY) verifyGarminProtocol()
                     val restartPending = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
                         .getBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
                     if (restartPending) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
@@ -564,11 +565,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private var pairingVerification: de.pulselibre.wearable.cirqa.android.ble.CirqaSettingsGattSession? = null
+    private var pairingVerificationPending = false
 
     /** #1167: read-only proof that the bonded band answers PulseLibre in the Garmin protocol. */
     @SuppressLint("MissingPermission")
     private fun verifyGarminProtocol() {
-        if (pairingVerification != null || !CirqaPairingFlow.shouldVerify(cirqaPairingPhase)) return
+        if (pairingVerification != null ||
+            (!CirqaPairingFlow.shouldVerify(cirqaPairingPhase) && cirqaPairingPhase != CirqaPairingFlow.Phase.VERIFY_BUSY)) return
+        if (!CirqaBleSessionGate.isAvailable()) {
+            if (pairingVerificationPending) return
+            pairingVerificationPending = true
+            CirqaBleSessionGate.whenAvailable {
+                handler.post {
+                    pairingVerificationPending = false
+                    if (!destroyed && !ExplicitAppExit.isRequested(this) &&
+                        (CirqaPairingFlow.shouldVerify(cirqaPairingPhase) ||
+                            cirqaPairingPhase == CirqaPairingFlow.Phase.VERIFY_BUSY)) verifyGarminProtocol()
+                }
+            }
+            return
+        }
         val device = try {
             adapter.bondedDevices.orEmpty().firstOrNull { it.name?.contains("CIRQA", true) == true }
         } catch (_: SecurityException) { null } ?: return
@@ -595,6 +611,7 @@ class MainActivity : AppCompatActivity() {
                 busy = result.failure == de.pulselibre.wearable.cirqa.android.ble.CirqaSettingsGattSession.Failure.BUSY,
             )
             refreshCirqaCard()
+            if (cirqaPairingPhase == CirqaPairingFlow.Phase.VERIFY_BUSY) verifyGarminProtocol()
         }
     }
     private var cirqaScanMatch = false
@@ -2516,6 +2533,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         pairingVerification?.close()
         pairingVerification = null
+        pairingVerificationPending = false
         releasePairingTransportOwner()
         try {
             unregisterReceiver(bondStateReceiver)
