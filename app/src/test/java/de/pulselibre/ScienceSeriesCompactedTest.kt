@@ -5,41 +5,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScienceSeriesCompactedTest {
-    private fun rollup(metric: String, unit: String, start: Long, end: Long, count: Long, sum: Double, min: Double, max: Double) =
-        ObservationRollups.Rollup("band", metric, unit, 1, start, end, count, sum, min, max, start, end - 1, max)
+    private fun bucket(index: Long, count: Long, sum: Double, min: Double, max: Double) =
+        HistoricalObservationProjectionBucket(index, count, sum, min, max)
 
     @Test fun compactedPeriodFillsTheAnalysisInsteadOfAGap() {
-        val buckets = sortedMapOf<Long, ScienceSeriesLoader.Acc>()
-        ScienceSeriesLoader.addCompacted(buckets, listOf(rollup("heart_rate", "bpm", 0, 3_600_000, 3600, 3600 * 70.0, 50.0, 140.0)),
-            ScienceSeriesLoader.HEART_RATE_BAND, 0, 86_400_000, 86_400)
-        val only = buckets.values.single()
-        assertEquals(3600L, only.count)
+        val buckets = mergeProjectionBuckets(emptyList(), listOf(bucket(20, 3_600, 3_600 * 70.0, 50.0, 140.0)))
+        val only = buckets.single()
+        assertEquals(3_600L, only.count)
         assertEquals(70.0, only.sum / only.count, 1e-9)
-        assertEquals(50.0, only.min, 0.0)
-        assertEquals(140.0, only.max, 0.0)
-        assertEquals(1_800_000L / 86_400, buckets.keys.single())
+        assertEquals(50.0, only.minimum, 0.0)
+        assertEquals(140.0, only.maximum, 0.0)
+        assertEquals(20L, only.index)
     }
 
     @Test fun compactedValuesAreWeightedWithRawValuesOfTheSameBucket() {
-        val buckets = sortedMapOf(0L to ScienceSeriesLoader.Acc().apply { add(1, 100.0, 100.0, 100.0) })
-        ScienceSeriesLoader.addCompacted(buckets, listOf(rollup("heart_rate", "bpm", 0, 600_000, 299, 299 * 60.0, 55.0, 65.0)),
-            ScienceSeriesLoader.HEART_RATE_BAND, 0, 86_400_000, 3_600_000)
-        val a = buckets.getValue(0L)
-        assertEquals(300L, a.count)
-        assertEquals((299 * 60.0 + 100) / 300, a.sum / a.count, 1e-9)
-        assertEquals(55.0, a.min, 0.0)
-        assertEquals(100.0, a.max, 0.0)
+        val buckets = mergeProjectionBuckets(
+            raw = listOf(bucket(0, 1, 100.0, 100.0, 100.0)),
+            compacted = listOf(bucket(0, 299, 299 * 60.0, 55.0, 65.0))
+        )
+        val combined = buckets.single()
+        assertEquals(300L, combined.count)
+        assertEquals((299 * 60.0 + 100) / 300, combined.sum / combined.count, 1e-9)
+        assertEquals(55.0, combined.minimum, 0.0)
+        assertEquals(100.0, combined.maximum, 0.0)
     }
 
-    @Test fun otherMetricsUnitsEmptyAndOutOfRangeRowsAreIgnored() {
-        val buckets = sortedMapOf<Long, ScienceSeriesLoader.Acc>()
-        ScienceSeriesLoader.addCompacted(buckets, listOf(
-            rollup("spo2", "percent", 0, 600_000, 10, 950.0, 90.0, 99.0),
-            rollup("heart_rate", "count", 0, 600_000, 10, 700.0, 60.0, 80.0),
-            rollup("heart_rate", "bpm", 0, 600_000, 0, 0.0, 0.0, 0.0),
-            rollup("heart_rate", "bpm", 90_000_000, 90_600_000, 10, 700.0, 60.0, 80.0),
-            rollup("heart_rate", "bpm", 0, 600_000, 10, Double.NaN, 60.0, 80.0)
-        ), ScienceSeriesLoader.HEART_RATE_BAND, 0, 86_400_000, 3_600_000)
-        assertTrue(buckets.isEmpty())
+    @Test fun nonpositiveCountsAreIgnoredAndSeparateBucketsStaySeparate() {
+        val buckets = mergeProjectionBuckets(
+            raw = listOf(bucket(0, 1, 100.0, 100.0, 100.0)),
+            compacted = listOf(bucket(0, 0, 0.0, 0.0, 0.0), bucket(1, 2, 120.0, 50.0, 70.0))
+        )
+        assertEquals(2, buckets.size)
+        assertEquals(1L, buckets[0].count)
+        assertEquals(2L, buckets[1].count)
+        assertTrue(buckets[1].sum / buckets[1].count < buckets[0].sum / buckets[0].count)
     }
 }
