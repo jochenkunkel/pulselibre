@@ -78,6 +78,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "ALL",
                 "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
                 "de.pulselibre.CirqaRecorderQueueIntegrationTest",
+                "de.pulselibre.MainDashboardPollingControllerTest",
             ],
         )
 
@@ -128,6 +129,7 @@ class AndroidWorkflowTest(unittest.TestCase):
             for test_class in (
                 "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
                 "de.pulselibre.CirqaRecorderQueueIntegrationTest",
+                "de.pulselibre.MainDashboardPollingControllerTest",
             ):
                 with self.subTest(allowed_class=test_class):
                     gradle_args.write_text("", encoding="utf-8")
