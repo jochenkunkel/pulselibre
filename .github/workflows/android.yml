@@ -46,6 +46,14 @@ on:
         type: boolean
         required: false
         default: false
+      instrumentation_class:
+        description: 'Optional genau eine API-35-Testklasse statt der gesamten Emulator-Suite ausführen'
+        type: choice
+        required: false
+        default: ALL
+        options:
+          - ALL
+          - de.pulselibre.RecorderDashboardPipelineInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
@@ -176,7 +184,10 @@ jobs:
 
   emulator:
     name: "Emulator-Instrumentationstests (API 35)"
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.test_scope == 'FULL')
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' &&
+       (inputs.test_scope == 'FULL' || inputs.instrumentation_class != 'ALL'))
     needs: build
     runs-on: >-
       ${{ fromJSON(
@@ -200,6 +211,7 @@ jobs:
     env:
       CI_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.test_scope || 'FULL' }}
       RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.history_summary_lookup_benchmark || 'false' }}
+      INSTRUMENTATION_CLASS: ${{ github.event_name == 'workflow_dispatch' && inputs.instrumentation_class != 'ALL' && inputs.instrumentation_class || '' }}
       CI_ENVIRONMENT: >-
         ${{ (
           (github.event_name == 'push' &&
@@ -250,7 +262,13 @@ jobs:
             -no-window -no-audio -no-boot-anim -no-snapshot
             -gpu swiftshader_indirect -camera-back none -camera-front none
           script: |
-            bash tools/ci/run-ci.sh emulator --scope "$CI_SCOPE"
+            if [ -n "$INSTRUMENTATION_CLASS" ]; then
+              gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+              gradle :app:connectedDebugAndroidTest --stacktrace \
+                -Pandroid.testInstrumentationRunnerArguments.class="$INSTRUMENTATION_CLASS"
+            else
+              bash tools/ci/run-ci.sh emulator --scope "$CI_SCOPE"
+            fi
             if [ "$RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK" = "true" ]; then gradle :app:connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=de.pulselibre.HistoryReadBenchmarkTest -Pandroid.testInstrumentationRunnerArguments.perfBenchmark=true -Pandroid.testInstrumentationRunnerArguments.perfHistoryDays=365 -Pandroid.testInstrumentationRunnerArguments.perfRepetitions=5 -Pandroid.testInstrumentationRunnerArguments.perfCommit="$GITHUB_SHA" -Pandroid.testInstrumentationRunnerArguments.perfDeviceAlias=api35-cloud; fi
       - name: Upload instrumentation coverage and reports
         if: always()
