@@ -27,6 +27,18 @@ class BleSessionExclusionTest {
         assertTrue("no GATT client found: wrong working directory?", clients.isNotEmpty())
         val withoutGate = clients.filter { "CirqaBleSessionGate.acquire(" !in File(src, it).readText() }
         assertEquals("GATT clients without CirqaBleSessionGate.acquire", emptyList<String>(), withoutGate)
+
+        val moduleRoot = listOf(
+            File("../wearable-cirqa-android/src/main/java/de/pulselibre/wearable/cirqa/android/ble"),
+            File("wearable-cirqa-android/src/main/java/de/pulselibre/wearable/cirqa/android/ble"),
+        ).first { it.isDirectory }
+        listOf("CirqaDeviceMetadataGattSession.kt", "CirqaSettingsGattSession.kt").forEach { name ->
+            assertTrue("$name must use injected central ownership",
+                File(moduleRoot, name).readText().contains("ownership.acquire(this)"))
+        }
+        val handshake = File(src, "CirqaMlHandshakeProbe.kt").readText()
+        assertTrue("CIRQA ML GATT connection must be admitted before it is opened",
+            handshake.indexOf("CirqaBleSessionGate.acquire(") < handshake.indexOf("CirqaMlGattClient.connect("))
     }
 
     @Test fun probeAndMetadataReleaseTheGateOnEveryEnd() {
