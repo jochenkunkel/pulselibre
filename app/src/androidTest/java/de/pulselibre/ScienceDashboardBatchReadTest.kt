@@ -53,6 +53,10 @@ class ScienceDashboardBatchReadTest {
         val counts = DatabaseOpenCounts()
         val context = IsolatedCountingContext(base, root, counts)
         val specs = listOf(
+            ScienceSeriesLoader.HEART_RATE_BAND,
+            ScienceSeriesLoader.HEART_RATE_BAND_ACTIVITY,
+            ScienceSeriesLoader.DISTANCE_BAND,
+            ScienceSeriesLoader.SPEED_BAND,
             ScienceSeriesLoader.SPO2_BAND,
             ScienceSeriesLoader.RESPIRATION_BAND,
             ScienceSeriesLoader.STRESS_BAND,
@@ -65,6 +69,9 @@ class ScienceDashboardBatchReadTest {
         )
         val start = 1_800_000_000_000L
         val end = start + 30L * DAY_MS
+        val aggregateSpecs = specs.filter { ScienceSeriesLoader.verifiedFitSource(it) == null }
+        val fitMetricCount = specs.mapNotNull { ScienceSeriesLoader.verifiedFitSource(it)?.metric }.distinct().size
+        val legacyExpectedOpens = 1 + aggregateSpecs.size + fitMetricCount
 
         try {
             seed(context, specs, start, end)
@@ -73,8 +80,8 @@ class ScienceDashboardBatchReadTest {
             counts.clear()
             val oldBatch = legacyBatch(context, repository, specs, end - DAY_MS, end)
             assertNotNull(oldBatch.result.series)
-            assertEquals(1 + specs.size, oldBatch.opens)
-            assertEquals(1 + specs.size, oldBatch.legacyOpens)
+            assertEquals(legacyExpectedOpens, oldBatch.opens)
+            assertEquals(legacyExpectedOpens, oldBatch.legacyOpens)
             assertEquals(1, oldBatch.refreshes)
 
             counts.clear()
@@ -113,8 +120,8 @@ class ScienceDashboardBatchReadTest {
                 println(
                     "SCIENCE_BATCH_BENCH windowHours=${windowMs / 3_600_000L} repetitions=3 " +
                         "legacyMedianMs=${medianMs(oldTimes)} batchMedianMs=${medianMs(newTimes)} " +
-                        "legacyMainOpens=${1 + specs.size} batchMainOpens=1 " +
-                        "legacyCopyChecks=${1 + specs.size} batchCopyChecks=1 refreshPerBatch=1"
+                        "legacyMainOpens=$legacyExpectedOpens batchMainOpens=1 " +
+                        "legacyCopyChecks=$legacyExpectedOpens batchCopyChecks=1 refreshPerBatch=1"
                 )
             }
         } finally {
@@ -137,8 +144,18 @@ class ScienceDashboardBatchReadTest {
                 inventory = CaptureInventory.load(database.readableDatabase)
                 UnifiedMeasurements(database.writableDatabase).refreshForRead()
                 refreshes++
+                val fitRead = HashMap<ScienceFitSeriesAdapter.Metric, List<HistoricalObservation>>()
                 specs.associate { spec ->
-                    spec.key to ScienceSeriesLoader.load(repository, spec, startMs, endMs)
+                    val fit = ScienceSeriesLoader.verifiedFitSource(spec)
+                    val data = if (fit != null) {
+                        val rows = fitRead.getOrPut(fit.metric) {
+                            ScienceFitSeriesAdapter.readVerifiedObservations(repository, fit.metric, startMs, endMs + 1)
+                        }
+                        ScienceFitSeriesAdapter.verifiedSeries(fit.metric, rows, startMs, endMs + 1, fit.kind)
+                    } else {
+                        ScienceSeriesLoader.load(repository, spec, startMs, endMs)
+                    }
+                    spec.key to data
                 }
             }
         }
@@ -185,7 +202,7 @@ class ScienceDashboardBatchReadTest {
                        (origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms, fit_message, display_duplicate)
                        VALUES(?, 'science-fixture', ?, ?, ?, ?, ?, ?, NULL, 0)"""
                 )
-                val rawSpecs = specs.filterNot { it == ScienceSeriesLoader.HRV_BAND || it == ScienceSeriesLoader.STRESS_LIVE }
+                val rawSpecs = specs.filter { ScienceSeriesLoader.verifiedFitSource(it) == null }
                 val minuteCount = ((endMs - startMs) / 60_000L).toInt()
                 for (minute in 0 until minuteCount) {
                     val atMs = startMs + minute * 60_000L

@@ -45,71 +45,79 @@ class HistoricalObservationRepository(private val context: Context) : Historical
     override fun read(query: HistoricalObservationQuery): HistoricalObservationPage =
         CirqaDatabase(context).use { database ->
             database.ensureHistoricalStoreCopied()
-            val where = StringBuilder("o.measured_at_ms >= ? AND o.measured_at_ms < ?")
-            val args = mutableListOf(
-                query.startInclusive.toEpochMilli().toString(),
-                query.endExclusive.toEpochMilli().toString()
-            )
-            query.metric?.let {
-                where.append(" AND o.metric = ?")
-                args += it
-            }
-            query.metrics?.sorted()?.let { metrics ->
-                where.append(" AND o.metric IN (${metrics.joinToString(",") { "?" }})")
-                args.addAll(metrics)
-            }
-            query.deviceId?.let {
-                where.append(" AND o.device_id = ?")
-                args += it
-            }
-            query.source?.let {
-                where.append(if (it == HistoricalObservationSource.FIT)
-                    " AND o.source_sha256 IS NOT NULL" else " AND o.source_sha256 IS NULL")
-            }
-            query.after?.let { cursor ->
-                where.append(
-                    """ AND (o.measured_at_ms > ? OR
-                        (o.measured_at_ms = ? AND (o.device_id > ? OR
-                            (o.device_id = ? AND (o.metric > ? OR
-                                (o.metric = ? AND o.sample_id > ?))))))"""
-                )
-                args += cursor.measuredAtEpochMillis.toString()
-                args += cursor.measuredAtEpochMillis.toString()
-                args += cursor.deviceId
-                args += cursor.deviceId
-                args += cursor.metric
-                args += cursor.metric
-                args += cursor.sampleId
-            }
-            args += (query.limit + 1).toString()
-
-            val rows = database.readableDatabase.rawQuery(
-                """SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.unit,
-                          o.sample_id, o.received_at_ms, o.source_sha256, o.record_ordinal,
-                          o.global_message_number, o.field_number, o.quality, o.decoder_version,
-                          o.timestamp_origin
-                   FROM ($OBSERVATION_SOURCE) AS o
-                   WHERE $where
-                   ORDER BY o.measured_at_ms, o.device_id, o.metric, o.sample_id
-                   LIMIT ?""",
-                args.toTypedArray()
-            ).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) add(cursor.toObservation())
-                }
-            }
-            val hasMore = rows.size > query.limit
-            val page = rows.take(query.limit)
-            val next = if (hasMore) page.last().let {
-                HistoricalObservationQuery.Cursor(
-                    measuredAtEpochMillis = it.measuredAt.toEpochMilli(),
-                    deviceId = it.deviceId,
-                    metric = it.metric,
-                    sampleId = it.sampleId
-                )
-            } else null
-            HistoricalObservationPage(page, next)
+            readHistoricalObservationPage(database.readableDatabase, query)
         }
+
+    /** Keeps the typed page query usable inside a caller's existing database session. */
+    internal fun readHistoricalObservationPage(
+        db: android.database.sqlite.SQLiteDatabase,
+        query: HistoricalObservationQuery
+    ): HistoricalObservationPage {
+        val where = StringBuilder("o.measured_at_ms >= ? AND o.measured_at_ms < ?")
+        val args = mutableListOf(
+            query.startInclusive.toEpochMilli().toString(),
+            query.endExclusive.toEpochMilli().toString()
+        )
+        query.metric?.let {
+            where.append(" AND o.metric = ?")
+            args += it
+        }
+        query.metrics?.sorted()?.let { metrics ->
+            where.append(" AND o.metric IN (${metrics.joinToString(",") { "?" }})")
+            args.addAll(metrics)
+        }
+        query.deviceId?.let {
+            where.append(" AND o.device_id = ?")
+            args += it
+        }
+        query.source?.let {
+            where.append(if (it == HistoricalObservationSource.FIT)
+                " AND o.source_sha256 IS NOT NULL" else " AND o.source_sha256 IS NULL")
+        }
+        query.after?.let { cursor ->
+            where.append(
+                """ AND (o.measured_at_ms > ? OR
+                    (o.measured_at_ms = ? AND (o.device_id > ? OR
+                        (o.device_id = ? AND (o.metric > ? OR
+                            (o.metric = ? AND o.sample_id > ?))))))"""
+            )
+            args += cursor.measuredAtEpochMillis.toString()
+            args += cursor.measuredAtEpochMillis.toString()
+            args += cursor.deviceId
+            args += cursor.deviceId
+            args += cursor.metric
+            args += cursor.metric
+            args += cursor.sampleId
+        }
+        args += (query.limit + 1).toString()
+
+        val rows = db.rawQuery(
+            """SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.unit,
+                      o.sample_id, o.received_at_ms, o.source_sha256, o.record_ordinal,
+                      o.global_message_number, o.field_number, o.quality, o.decoder_version,
+                      o.timestamp_origin
+               FROM ($OBSERVATION_SOURCE) AS o
+               WHERE $where
+               ORDER BY o.measured_at_ms, o.device_id, o.metric, o.sample_id
+               LIMIT ?""",
+            args.toTypedArray()
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.toObservation())
+            }
+        }
+        val hasMore = rows.size > query.limit
+        val page = rows.take(query.limit)
+        val next = if (hasMore) page.last().let {
+            HistoricalObservationQuery.Cursor(
+                measuredAtEpochMillis = it.measuredAt.toEpochMilli(),
+                deviceId = it.deviceId,
+                metric = it.metric,
+                sampleId = it.sampleId
+            )
+        } else null
+        return HistoricalObservationPage(page, next)
+    }
 
     override fun count(query: HistoricalObservationCountQuery): Long =
         CirqaDatabase(context).use { database ->
@@ -165,7 +173,12 @@ class HistoricalObservationRepository(private val context: Context) : Historical
                         val fit = ScienceSeriesLoader.verifiedFitSource(spec)
                         val data = if (fit != null) {
                             val rows = fitRead.getOrPut(fit.metric) {
-                                ScienceFitSeriesAdapter.readVerifiedObservations(this, fit.metric, startMs, endMs + 1)
+                                ScienceFitSeriesAdapter.readVerifiedObservations(
+                                    readPage = { query -> readHistoricalObservationPage(database.readableDatabase, query) },
+                                    metric = fit.metric,
+                                    rangeStartMs = startMs,
+                                    rangeEndExclusiveMs = endMs + 1
+                                )
                             }
                             ScienceFitSeriesAdapter.verifiedSeries(fit.metric, rows, startMs, endMs + 1, fit.kind)
                         } else {
