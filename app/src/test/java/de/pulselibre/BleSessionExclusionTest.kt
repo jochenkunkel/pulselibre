@@ -21,13 +21,11 @@ class BleSessionExclusionTest {
         assertFalse(DeviceMetadataStartPolicy.mayStart(bleSessionBusy = true, historySyncActive = true))
     }
 
-    @Test fun everyGattClientThatWritesTakesTheSessionGate() {
+    @Test fun everyGattClientTakesTheSessionGate() {
         val sources = src.listFiles().orEmpty().filter { it.extension == "kt" }
-        // Discovery-only client of the test laboratory: reads services, never writes to the band.
-        val readOnly = setOf("CirqaGattProbe.kt")
         val clients = sources.filter { "AndroidGattTransport.connect(" in it.readText() }.map { it.name }.sorted()
         assertTrue("no GATT client found: wrong working directory?", clients.isNotEmpty())
-        val withoutGate = clients.filter { it !in readOnly && "CirqaBleSessionGate.acquire(" !in File(src, it).readText() }
+        val withoutGate = clients.filter { "CirqaBleSessionGate.acquire(" !in File(src, it).readText() }
         assertEquals("GATT clients without CirqaBleSessionGate.acquire", emptyList<String>(), withoutGate)
     }
 
@@ -39,6 +37,11 @@ class BleSessionExclusionTest {
             "CirqaBleSessionGate.acquire(" in metadata && "CirqaBleSessionGate.release(candidate)" in metadata)
         assertTrue("session must release ownership on finish and close",
             Regex("ownership\\.release\\(this\\)").findAll(session).count() >= 3)
+        val discovery = File(src, "CirqaGattProbe.kt").readText()
+        assertTrue("read-only GATT discovery must also take the shared gate",
+            "CirqaBleSessionGate.acquire(" in discovery)
+        assertTrue("GATT discovery must release ownership on finish and close",
+            Regex("CirqaBleSessionGate\\.release\\(this\\)").findAll(discovery).count() >= 2)
     }
 
     @Test fun historyReservesBeforeMaintenanceWaitAndLiveReconnectWaitsForCoordinator() {
@@ -58,6 +61,20 @@ class BleSessionExclusionTest {
             main.countOccurrences("pendingHistoryReservation?.let(::releaseHistoryReservation)") >= 2)
         assertTrue("the UI must distinguish an accepted history job waiting for Bluetooth",
             main.contains("R.string.main_hist_waiting_for_transport"))
+    }
+
+    @Test fun delayedGattCallbackCannotActOnNewerProbeGeneration() {
+        val generations = BleAttemptGeneration()
+        val first = generations.begin()
+        assertTrue(generations.isCurrent(first))
+        assertTrue(generations.finish(first))
+
+        val second = generations.begin()
+        assertFalse(generations.isCurrent(first))
+        assertFalse(generations.finish(first))
+        assertTrue(generations.isCurrent(second))
+        generations.cancel()
+        assertFalse(generations.isCurrent(second))
     }
 
     private fun String.countOccurrences(needle: String): Int = windowed(needle.length).count { it == needle }

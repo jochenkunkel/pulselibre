@@ -23,6 +23,7 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
     private var gatt: GattConnection? = null
     private var active = false
     private var onResult: ((String) -> Unit)? = null
+    private val generation = BleAttemptGeneration()
 
     @SuppressLint("MissingPermission")
     fun start(callback: (String) -> Unit) {
@@ -34,30 +35,40 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
         } catch (_: SecurityException) {
             callback("Bluetooth-Berechtigung fehlt."); return
         }
+        if (!CirqaBleSessionGate.acquire(
+                this, de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.OTHER,
+            )) {
+            callback("Bluetooth ist durch einen anderen Auftrag belegt. Keine Verbindung aufgebaut.")
+            return
+        }
+        val attempt = generation.begin()
         active = true
         onResult = callback
         callback("CIRQA: GATT-Verbindung wird angefragt (nur Dienstsuche).")
         try {
-            gatt = AndroidGattTransport.connect(context, device, handler, gattCallback)
+            gatt = AndroidGattTransport.connect(context, device, handler, listenerFor(attempt))
             if (gatt == null) {
-                finish("GATT-Verbindung nicht möglich.")
+                finish(attempt, "GATT-Verbindung nicht möglich.")
                 return
             }
-            handler.postDelayed({ if (active) finish("GATT-Zeitlimit nach 15 Sekunden.") }, 15_000)
-        } catch (_: SecurityException) { finish("Bluetooth-Berechtigung fehlt.") }
-        catch (e: IllegalArgumentException) { finish("GATT-Verbindung nicht möglich: ${e.javaClass.simpleName}") }
+            handler.postDelayed({ if (isCurrent(attempt)) finish(attempt, "GATT-Zeitlimit nach 15 Sekunden.") }, 15_000)
+        } catch (_: SecurityException) { finish(attempt, "Bluetooth-Berechtigung fehlt.") }
+        catch (e: IllegalArgumentException) { finish(attempt, "GATT-Verbindung nicht möglich: ${e.javaClass.simpleName}") }
+        catch (e: Exception) { finish(attempt, "GATT-Verbindung fehlgeschlagen: ${e.javaClass.simpleName}") }
     }
 
-    private val gattCallback = object : GattConnection.Listener {
+    private fun isCurrent(attempt: Any): Boolean = active && generation.isCurrent(attempt)
+
+    private fun listenerFor(attempt: Any) = object : GattConnection.Listener {
         override fun onConnectionState(status: Int, newState: Int) {
-            if (!active) { gatt?.disconnectAndClose(); return }
+            if (!isCurrent(attempt)) return
             if (status != GattProperties.STATUS_SUCCESS || newState == GattProperties.STATE_DISCONNECTED) {
-                finish("GATT beendet: Status $status, Zustand $newState")
+                finish(attempt, "GATT beendet: Status $status, Zustand $newState")
             } else if (newState == GattProperties.STATE_CONNECTED) {
                 try {
-                    if (gatt?.discoverServices() != true) finish("Dienstsuche konnte nicht gestartet werden.")
+                    if (gatt?.discoverServices() != true) finish(attempt, "Dienstsuche konnte nicht gestartet werden.")
                 } catch (_: SecurityException) {
-                    finish("Bluetooth-Berechtigung während Dienstsuche entzogen.")
+                    finish(attempt, "Bluetooth-Berechtigung während Dienstsuche entzogen.")
                 }
             }
         }
@@ -67,9 +78,9 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
             serviceUuids: List<String>,
             characteristics: List<GattCharacteristicInfo>,
         ) {
-            if (!active) { gatt?.disconnectAndClose(); return }
+            if (!isCurrent(attempt)) return
             if (status != GattProperties.STATUS_SUCCESS) {
-                finish("GATT-Dienstsuche fehlgeschlagen: $status")
+                finish(attempt, "GATT-Dienstsuche fehlgeschlagen: $status")
                 return
             }
             val pair = GarminMlOffline.findCharacteristicPair(characteristics.map { it.characteristicUuid })
@@ -81,7 +92,7 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
                 appendLine("Garmin RX/TX-Paar: ${if (pair != null) "gefunden" else "nicht gefunden"}")
                 append("Keine GATT-Lese-/Schreibbefehle oder Abonnements.")
             }
-            finish(result)
+            finish(attempt, result)
         }
 
         override fun onCharacteristicRead(characteristicUuid: String, value: ByteArray, status: Int) = Unit
@@ -90,13 +101,15 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
         override fun onCharacteristicWrite(characteristicUuid: String, status: Int) = Unit
     }
 
-    private fun finish(message: String) {
+    private fun finish(attempt: Any, message: String) {
         handler.post {
-            if (!active) { gatt?.disconnectAndClose(); return@post }
+            if (!isCurrent(attempt)) return@post
             active = false
+            generation.finish(attempt)
             handler.removeCallbacksAndMessages(null)
             gatt?.disconnectAndClose()
             gatt = null
+            CirqaBleSessionGate.release(this)
             onResult?.invoke(message)
             onResult = null
         }
@@ -104,9 +117,28 @@ class CirqaGattProbe(private val context: Context, private val adapter: Bluetoot
 
     fun close() {
         active = false
+        generation.cancel()
         handler.removeCallbacksAndMessages(null)
         gatt?.disconnectAndClose()
         gatt = null
+        CirqaBleSessionGate.release(this)
         onResult = null
     }
+}
+
+/** Identity guard for delayed Android callbacks from an older GATT attempt. */
+internal class BleAttemptGeneration {
+    private var current: Any? = null
+
+    fun begin(): Any = Any().also { current = it }
+
+    fun isCurrent(attempt: Any): Boolean = current === attempt
+
+    fun finish(attempt: Any): Boolean {
+        if (current !== attempt) return false
+        current = null
+        return true
+    }
+
+    fun cancel() { current = null }
 }
