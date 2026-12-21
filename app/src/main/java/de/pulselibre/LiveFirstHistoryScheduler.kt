@@ -52,6 +52,10 @@ internal class LiveFirstHistoryScheduler private constructor(
         const val LIVE_WARMUP_MS = 80_000L
         const val NO_SAMPLE_TIMEOUT_MS = 60_000L
 
+        /** A pending job already owns admission, even before GATT opens; a live owner alone is pausable for history. */
+        fun shouldWaitForTransport(reservationPending: Boolean, transportBusy: Boolean, liveRecorderAlive: Boolean): Boolean =
+            reservationPending || (transportBusy && !liveRecorderAlive)
+
         fun begin(nowElapsedMs: Long): LiveFirstHistoryScheduler =
             LiveFirstHistoryScheduler(nowElapsedMs, null)
 

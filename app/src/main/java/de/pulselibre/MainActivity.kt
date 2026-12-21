@@ -1510,7 +1510,11 @@ class MainActivity : AppCompatActivity() {
             evaluation.stage == LiveFirstHistoryScheduler.Stage.READY_AFTER_TIMEOUT) {
             // A live recorder owns the BLE session and runHistoricalDownload pauses it safely.
             // Another short BLE operation must finish before history can claim the transport.
-            if (CirqaBleSessionGate.isBusy() && !AutoStartRecording.isServiceAlive(this)) {
+            if (LiveFirstHistoryScheduler.shouldWaitForTransport(
+                    reservationPending = CirqaBleSessionGate.snapshot().reservationId != null,
+                    transportBusy = CirqaBleSessionGate.isBusy(),
+                    liveRecorderAlive = AutoStartRecording.isServiceAlive(this),
+                )) {
                 if (liveFirstBlockedSinceElapsedMs == 0L) liveFirstBlockedSinceElapsedMs = nowElapsedMs
                 if (nowElapsedMs - liveFirstBlockedSinceElapsedMs >= RECORDING_PAUSE_TIMEOUT_MS) {
                     statusView.setText(R.string.main_live_first_transport_busy)

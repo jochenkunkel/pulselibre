@@ -59,4 +59,19 @@ class LiveFirstHistorySchedulerTest {
             scheduler.evaluate(80_010L).stage)
         assertTrue(scheduler.claimDispatch(80_011L))
     }
+
+    @Test fun acceptedHistoryReservationBlocksAutomaticRedispatchBeforeGattOpens() {
+        assertTrue(LiveFirstHistoryScheduler.shouldWaitForTransport(
+            reservationPending = true, transportBusy = false, liveRecorderAlive = true,
+        ))
+        assertTrue(LiveFirstHistoryScheduler.shouldWaitForTransport(
+            reservationPending = true, transportBusy = true, liveRecorderAlive = true,
+        ))
+        assertFalse(LiveFirstHistoryScheduler.shouldWaitForTransport(
+            reservationPending = false, transportBusy = true, liveRecorderAlive = true,
+        )) // the current live recorder can be paused for a newly admitted history job.
+        assertTrue(LiveFirstHistoryScheduler.shouldWaitForTransport(
+            reservationPending = false, transportBusy = true, liveRecorderAlive = false,
+        ))
+    }
 }
