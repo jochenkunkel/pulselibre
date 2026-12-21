@@ -79,6 +79,38 @@ class WearableJobReservationTest {
         assertEquals(listOf("start", "close"), transport.history)
     }
 
+    @Test fun simultaneousTransportClaimsProduceOneOwner() {
+        val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
+        val contenders = 12
+        val start = java.util.concurrent.CountDownLatch(1)
+        val finished = java.util.concurrent.CountDownLatch(contenders)
+        val successfulClaims = java.util.concurrent.atomic.AtomicInteger()
+        val winner = java.util.concurrent.atomic.AtomicReference<Any?>()
+
+        repeat(contenders) {
+            Thread {
+                try {
+                    start.await()
+                    val candidate = Any()
+                    val acquired = coordinator.withReservation(history) { coordinator.acquire(candidate) }
+                    if (acquired) {
+                        successfulClaims.incrementAndGet()
+                        winner.set(candidate) // retain the owner until every competing attempt has completed
+                    }
+                } finally {
+                    finished.countDown()
+                }
+            }.start()
+        }
+
+        start.countDown()
+        assertTrue("transport claim contenders did not finish", finished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(1, successfulClaims.get())
+        coordinator.release(winner.get()!!)
+        coordinator.releaseReservation(history)
+        assertTrue(coordinator.isAvailable())
+    }
+
     @Test fun reservationSurvivesTransportAttemptForRetryButBlocksCompetingStarts() {
         val history = reserve(WearableSessionCoordinator.JobKind.HISTORY)
         val firstAttempt = Any()
