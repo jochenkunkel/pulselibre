@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Synthetic emulator-only end-to-end characterization:
- * fake transport callback -> real recorder service/queue -> real SQLite -> visible dashboard tile.
+ * fake transport callback -> real recorder service/queue -> real SQLite -> natural dashboard draw pass.
  * The transport is synthetic; this does not measure BLE radio/firmware latency or physical-device energy.
  */
 @RunWith(AndroidJUnit4::class)
@@ -53,8 +53,8 @@ class RecorderDashboardPipelineInstrumentedTest {
     private data class Trial(
         val bpm: Int,
         val receiveToPersistMs: Long,
-        val persistToVisibleMs: Long,
-        val receiveToVisibleMs: Long,
+        val persistToNaturalDrawPassMs: Long,
+        val receiveToNaturalDrawPassMs: Long,
         val queueWaitMs: Long,
         val queueExecutionMs: Long,
         val sqliteCallMs: Long,
@@ -145,8 +145,8 @@ class RecorderDashboardPipelineInstrumentedTest {
                 trials += Trial(
                     bpm = bpm,
                     receiveToPersistMs = TimeUnit.NANOSECONDS.toMillis(persistedAtNs - emittedAtNs),
-                    persistToVisibleMs = TimeUnit.NANOSECONDS.toMillis(naturalDrawAtNs - persistedAtNs),
-                    receiveToVisibleMs = TimeUnit.NANOSECONDS.toMillis(naturalDrawAtNs - emittedAtNs),
+                    persistToNaturalDrawPassMs = TimeUnit.NANOSECONDS.toMillis(naturalDrawAtNs - persistedAtNs),
+                    receiveToNaturalDrawPassMs = TimeUnit.NANOSECONDS.toMillis(naturalDrawAtNs - emittedAtNs),
                     queueWaitMs = after.totalQueueWaitMs - before.totalQueueWaitMs,
                     queueExecutionMs = after.totalExecutionMs - before.totalExecutionMs,
                     sqliteCallMs = TimeUnit.NANOSECONDS.toMillis(metric.sqliteCallNs),
@@ -157,10 +157,11 @@ class RecorderDashboardPipelineInstrumentedTest {
             assertEquals("all synthetic samples must be persisted and displayed", 3, trials.size)
             trials.forEach {
                 assertTrue("receive-to-persist timing must be non-negative", it.receiveToPersistMs >= 0L)
-                assertTrue("persist-to-visible timing must be non-negative", it.persistToVisibleMs > 0L)
+                assertTrue("persist-to-natural-draw-pass timing must be non-negative",
+                    it.persistToNaturalDrawPassMs > 0L)
                 assertTrue("end-to-end path must agree with the two measured legs within millisecond rounding",
                     kotlin.math.abs(
-                        it.receiveToVisibleMs - it.receiveToPersistMs - it.persistToVisibleMs
+                        it.receiveToNaturalDrawPassMs - it.receiveToPersistMs - it.persistToNaturalDrawPassMs
                     ) <= 2L)
             }
             android.util.Log.i("RecorderPipelineBenchmark",
