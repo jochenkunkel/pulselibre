@@ -53,6 +53,8 @@ class CirqaContinuousRecordingService : Service() {
         const val KEY_USER_STOPPED = "user_stopped"
         /** #1049: marks an [ACTION_STOP] intent as the user's own choice (not an automatic mode change). */
         const val EXTRA_USER_STOP = "de.pulselibre.extra.USER_STOP"
+        /** Set only by the explicit recorder Start confirmation; auto/resume/mode paths must omit it. */
+        const val EXTRA_EXPLICIT_USER_START = "de.pulselibre.extra.EXPLICIT_USER_START"
 
         /**
          * #1049: session_end reason of an ACTION_STOP. Every stop was logged as "user_stop", also the pause of a history
@@ -84,6 +86,8 @@ class CirqaContinuousRecordingService : Service() {
         @Volatile internal var writerQueueFactory: (() -> BoundedLiveWriteQueue)? = null
         /** Test seam for deterministic persistence failures; production always uses the SQLite-backed log. */
         @Volatile internal var logFactory: ((Context) -> CirqaLocalLog)? = null
+        /** Test seam to synchronize a storage-fault post with a blocked service-main mode-change sequence. */
+        @Volatile internal var storageFaultPostedForTest: (() -> Unit)? = null
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -159,6 +163,9 @@ class CirqaContinuousRecordingService : Service() {
     private fun reportStorageFault(reason: String, cause: String, droppedReadings: Int) {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val failedGeneration = recordingGeneration
+        // This barrier is set before posting cancellable main-thread work. A mode transition can remove handler
+        // callbacks while draining the writer, but can no longer erase the recovery decision itself.
+        RecorderStorageRecoveryGate.require(prefs)
         RecorderStorageFaultStore.record(prefs, reason, cause, failedGeneration, droppedReadings)
         if (storageStopPosted.compareAndSet(false, true)) {
             handler.post {
@@ -178,6 +185,7 @@ class CirqaContinuousRecordingService : Service() {
                 }
                 if (running && !stopPending) stopCollection("storage_limit")
             }
+            storageFaultPostedForTest?.invoke()
         }
     }
     private var probe: RecorderLink? = null
@@ -271,6 +279,71 @@ class CirqaContinuousRecordingService : Service() {
         val startAction = intent?.action
         if (intent != null && startAction !in setOf(ACTION_START, ACTION_ACTIVITY_WATCH, ACTION_VISIBLE_REALTIME)) {
             return START_NOT_STICKY
+        }
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val recoveryWasRequired = RecorderStorageRecoveryGate.isRequired(prefs)
+        val explicitUserStart = intent?.getBooleanExtra(EXTRA_EXPLICIT_USER_START, false) == true &&
+            startAction == ACTION_START
+        if (!RecorderStorageRecoveryGate.allowsStart(
+                recoveryWasRequired,
+                explicitUserStart,
+            )
+        ) {
+            // Mode change, sticky restart, boot, export return or other automatic start cannot clear this barrier.
+            restartAfterStop = false
+            requestedActivityWatchOnly = false
+            requestedVisibleRealtimeOnly = false
+            prefs.edit {
+                putBoolean(KEY_STOP_REQUESTED, true)
+                putBoolean(KEY_FULL_WANTED, false)
+                putBoolean(KEY_ACTIVITY_WATCH, false)
+                putBoolean(KEY_VISIBLE_REALTIME, false)
+            }
+            if (running && !stopPending) {
+                stopCollection("storage_recovery_required")
+            } else if (!running && !stopPending) {
+                // Satisfy startForegroundService even though this automatic start is rejected.
+                try {
+                    startForeground(ID, notification(getString(R.string.svc_collecting)))
+                } catch (_: Exception) { }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+        if (explicitUserStart && recoveryWasRequired) {
+            // This is the only recovery escape hatch; acknowledgement and lifecycle callbacks do not reach here.
+            if (!RecorderStorageRecoveryGate.authorizeExplicitStart(prefs)) {
+                restartAfterStop = false
+                requestedActivityWatchOnly = false
+                requestedVisibleRealtimeOnly = false
+                if (running && !stopPending) stopCollection("recovery_authorization_not_durable")
+                else if (!running && !stopPending) {
+                    try {
+                        startForeground(ID, notification(getString(R.string.svc_collecting)))
+                    } catch (_: Exception) { }
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return START_NOT_STICKY
+            }
+            storageStopPosted.set(false)
+            requestedActivityWatchOnly = false
+            requestedVisibleRealtimeOnly = false
+            prefs.edit {
+                putBoolean(KEY_ACTIVITY_WATCH, false)
+                putBoolean(KEY_VISIBLE_REALTIME, false)
+                putBoolean(KEY_STOP_REQUESTED, false)
+                putBoolean(KEY_USER_STOPPED, false)
+                putBoolean(KEY_FULL_WANTED, true)
+            }
+            // If an old run still exists, first drain it and then create a fresh generation. Never
+            // reinterpret a partially failed writer generation as recovered in place.
+            if (running || stopPending) {
+                restartAfterStop = true
+                if (running) stopCollection("explicit_storage_recovery")
+                return START_NOT_STICKY
+            }
         }
         if (RestoreQuiescenceGate.isExclusive()) {
             restartAfterStop = false
@@ -593,7 +666,9 @@ class CirqaContinuousRecordingService : Service() {
     }
 
     private fun publishStopAfterWriterDrain() {
-        if (restartAfterStop && !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
+        val recoveryRequired = RecorderStorageRecoveryGate.isRequired(getSharedPreferences(PREFS, MODE_PRIVATE))
+        if (RecorderStorageRecoveryGate.allowsAutomaticRestartAfterDrain(recoveryRequired, restartAfterStop) &&
+            !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
             restartAfterStop = false
             stopPending = false
             writer = writerQueueFactory?.invoke() ?: BoundedLiveWriteQueue()

@@ -27,6 +27,7 @@ class RecordingBootReceiver : BroadcastReceiver() {
     /** Decision with its reason; waits up to [BT_WAIT_MS] because Bluetooth is often still starting at boot (S10 08.12.). */
     private fun restore(context: Context): String {
         val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        if (RecorderStorageRecoveryGate.isRequired(prefs)) return "storage_recovery_required"
         if (!AutoStartRecording.isEnabled(context) && !AutoStartRecording.fullRecordingWanted(context)) return "not_wanted"
         if (prefs.getBoolean(CirqaContinuousRecordingService.KEY_USER_STOPPED, false)) return "user_stopped"
         val granted = Build.VERSION.SDK_INT < 31 || (
