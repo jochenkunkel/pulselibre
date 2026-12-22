@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.datenaggregation.AggregationMetricPolicy
+import de.pulselibre.datenaggregation.MetricCatalog
 import de.pulselibre.datenaggregation.MetricKind
 import java.time.Instant
 import java.time.LocalDate
@@ -23,6 +24,26 @@ enum class HistoricalObservationUnitKind {
     UNKNOWN
 }
 enum class HistoricalObservationValueKind { GAUGE, COUNTER, UNKNOWN }
+
+/**
+ * Availability of one metadata field, deliberately distinct from the field's value classification:
+ * - PROVEN: this observation explicitly carries a recognized value;
+ * - UNKNOWN: the representation could carry it (e.g. FIT provenance is present) but the stored code/name is unrecognized;
+ * - UNAVAILABLE: this contract cannot provide the field at all (e.g. no provenance row), so no value is inferred.
+ */
+enum class ObservationMetadataAvailability { PROVEN, UNKNOWN, UNAVAILABLE }
+
+/** Canonical metric identity lookup for stored keys; raw keys map to one catalog identity across FIT/LIVE. */
+private val metricIdentityByStoredKey: Map<String, String> = buildMap {
+    for (definition in MetricCatalog.definitions) {
+        for (keys in definition.sources.values) {
+            for (key in keys) {
+                val previous = put(key, definition.key)
+                require(previous == null || previous == definition.key) { "ambiguous metric identity for $key" }
+            }
+        }
+    }
+}
 
 /** Stable, schema-independent observation returned to dashboard and analysis consumers. */
 data class HistoricalObservation(
@@ -76,6 +97,36 @@ data class HistoricalObservation(
             "RECONSTRUCTED_TS16", "RECONSTRUCTED_COMPRESSED" -> HistoricalObservationTimeBasis.FIT_RECONSTRUCTED
             else -> HistoricalObservationTimeBasis.UNKNOWN
         }
+
+    /** Canonical metric identity from the central catalog; null for an unknown raw metric key. */
+    val metricIdentity: String? get() = metricIdentityByStoredKey[metric]
+    val metricIdentityAvailability: ObservationMetadataAvailability
+        get() = when {
+            metric.isBlank() -> ObservationMetadataAvailability.UNAVAILABLE
+            metricIdentity != null -> ObservationMetadataAvailability.PROVEN
+            else -> ObservationMetadataAvailability.UNKNOWN
+        }
+    val provenanceAvailability: ObservationMetadataAvailability
+        get() = if (provenance == null) ObservationMetadataAvailability.UNAVAILABLE else ObservationMetadataAvailability.PROVEN
+    val qualityAvailability: ObservationMetadataAvailability
+        get() = when {
+            provenance == null -> ObservationMetadataAvailability.UNAVAILABLE
+            qualityKind != HistoricalObservationQuality.UNKNOWN -> ObservationMetadataAvailability.PROVEN
+            else -> ObservationMetadataAvailability.UNKNOWN
+        }
+    val timestampBasisAvailability: ObservationMetadataAvailability
+        get() = when {
+            provenance == null -> ObservationMetadataAvailability.UNAVAILABLE
+            timeBasis != HistoricalObservationTimeBasis.UNKNOWN -> ObservationMetadataAvailability.PROVEN
+            else -> ObservationMetadataAvailability.UNKNOWN
+        }
+    val deviceIdAvailability: ObservationMetadataAvailability
+        get() = if (deviceId.isBlank()) ObservationMetadataAvailability.UNAVAILABLE else ObservationMetadataAvailability.PROVEN
+    val sampleIdOrNull: String? get() = sampleId.takeIf { it.isNotBlank() }
+    val sampleIdAvailability: ObservationMetadataAvailability
+        get() = if (sampleIdOrNull == null) ObservationMetadataAvailability.UNAVAILABLE else ObservationMetadataAvailability.PROVEN
+    val receivedAtAvailability: ObservationMetadataAvailability
+        get() = if (receivedAt == null) ObservationMetadataAvailability.UNAVAILABLE else ObservationMetadataAvailability.PROVEN
 
     data class Provenance(
         val sourceFileSha256: String,
