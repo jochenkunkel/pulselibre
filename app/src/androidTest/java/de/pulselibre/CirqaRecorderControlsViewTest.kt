@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.Context
+import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -67,5 +68,24 @@ class CirqaRecorderControlsViewTest {
             assertEquals(context.getString(R.string.main_rec_stopping), state.text.toString())
             assertNotNull(state.compoundDrawablesRelative[0])
         }
+    }
+
+    @Test fun persistentStorageFaultIsVisibleUntilAcknowledged() {
+        var acknowledged = 0
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = CirqaRecorderControlsView(context, {}, {}, onStorageFaultAcknowledged = { acknowledged++ })
+            val fault = view.findViewWithTag<TextView>("cirqa_recorder_storage_fault")
+            val acknowledge = view.findViewWithTag<TextView>("cirqa_recorder_storage_fault_acknowledge")
+            view.showStorageFault(failedWrites = 3, droppedReadings = 2, active = true)
+            assertEquals(View.VISIBLE, fault.visibility)
+            assertTrue(fault.text.toString().contains("3"))
+            assertTrue(fault.text.toString().contains("2"))
+            assertEquals(View.VISIBLE, acknowledge.visibility)
+            acknowledge.performClick()
+            view.showStorageFault(failedWrites = 0, droppedReadings = 0, active = false)
+            assertEquals(View.GONE, fault.visibility)
+            assertEquals(View.GONE, acknowledge.visibility)
+        }
+        assertEquals(1, acknowledged)
     }
 }
