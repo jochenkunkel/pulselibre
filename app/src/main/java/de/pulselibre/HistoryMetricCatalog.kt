@@ -1,9 +1,14 @@
 package de.pulselibre
 
+import de.pulselibre.datenaggregation.MetricCatalog
+import de.pulselibre.datenaggregation.MetricDefinition
+import de.pulselibre.datenaggregation.MetricSource
+
 /**
  * One chart per measure (#763): every spec lists the live and band metric keys of `unified_measurements` that mean
  * the same physical quantity, so heart rate, SpO₂, stress … each get exactly one diagram whatever the origin.
  * Metrics whose live and band semantics differ (band daily counters, activity totals) are deliberately left out.
+ * Units, aliases and History display ranges now come from the central Android-free MetricCatalog.
  */
 object HistoryMetricCatalog {
     data class Spec(
@@ -22,15 +27,39 @@ object HistoryMetricCatalog {
         val alwaysShown: Boolean = false
     )
 
+    private fun displaySpec(
+        key: String,
+        title: String,
+        definition: MetricDefinition,
+        defaultExpanded: Boolean,
+        alwaysShown: Boolean = false
+    ): Spec {
+        val rule = requireNotNull(
+            MetricCatalog.contextRule(definition.key, MetricCatalog.Use.HISTORY_DISPLAY)
+        ) { "missing HISTORY_DISPLAY rule for ${definition.key}" }
+        val range = requireNotNull(rule.range) { "missing HISTORY_DISPLAY range for ${definition.key}" }
+        val metrics = definition.sourceKeys(MetricSource.FIT) + definition.sourceKeys(MetricSource.LIVE)
+        return Spec(
+            key = key,
+            title = title,
+            unit = requireNotNull(rule.unit),
+            metrics = metrics,
+            minValid = requireNotNull(range.min),
+            maxValid = requireNotNull(range.max),
+            hardMaximum = requireNotNull(rule.hardMaximum),
+            defaultExpanded = defaultExpanded,
+            alwaysShown = alwaysShown
+        )
+    }
+
     val SPECS: List<Spec> = listOf(
-        Spec("heart_rate", "Herzfrequenz", "bpm", setOf("bpm", "heart_rate"), 1.0, 240.0, 240, true, alwaysShown = true),
-        Spec("spo2", "Sauerstoffsättigung · SpO₂", "%", setOf("spo2_percent", "spo2"), 50.0, 100.0, 100, true, alwaysShown = true),
-        Spec("stress", "Stress", "", setOf("stress"), 0.0, 100.0, 100, false),
-        Spec("respiration", "Atemfrequenz", "/min", setOf("breaths_per_min", "respiration"), 1.0, 60.0, 60, false),
-        Spec("resting_heart_rate", "Ruhepuls", "bpm",
-            setOf("resting_bpm", "current_day_resting_heart_rate"), 1.0, 240.0, 240, false),
-        Spec("hrv", "HRV (ms)", "ms", setOf("hrv"), 1.0, 300.0, 300, false),
-        Spec("body_battery", "Body Battery", "", setOf("body_battery"), 0.0, 100.0, 100, false)
+        displaySpec("heart_rate", "Herzfrequenz", MetricCatalog.HEART_RATE, true, alwaysShown = true),
+        displaySpec("spo2", "Sauerstoffsättigung · SpO₂", MetricCatalog.SPO2, true, alwaysShown = true),
+        displaySpec("stress", "Stress", MetricCatalog.STRESS, false),
+        displaySpec("respiration", "Atemfrequenz", MetricCatalog.RESPIRATION, false),
+        displaySpec("resting_heart_rate", "Ruhepuls", MetricCatalog.RESTING_HEART_RATE_DAY, false),
+        displaySpec("hrv", "HRV (ms)", MetricCatalog.HRV, false),
+        displaySpec("body_battery", "Body Battery", MetricCatalog.BODY_BATTERY, false)
     )
 
     val ALL_METRICS: Set<String> = SPECS.flatMap { it.metrics }.toSet()
