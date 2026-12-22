@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.datenaggregation.MetricQuality
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -67,6 +68,61 @@ class HistoricalObservationContractTest {
         assertEquals(HistoricalObservationUnitKind.METERS, counter.unitKind)
         assertEquals(HistoricalObservationTimeBasis.FIT_RECONSTRUCTED, counter.timeBasis)
         assertEquals(HistoricalObservationTimeBasis.FIT_DIRECT, direct.timeBasis)
+    }
+
+    @Test
+    fun metadataAvailabilityDistinguishesProvenUnknownAndUnavailable() {
+        val proven = observation(
+            metric = "heart_rate",
+            unit = "bpm",
+            provenance = provenance(quality = "PROFILE_VALID", timestampOrigin = "DIRECT")
+        ).copy(receivedAt = Instant.parse("2026-12-20T12:00:01Z"))
+        assertEquals("heart_rate", proven.metricIdentity)
+        assertEquals(ObservationMetadataAvailability.PROVEN, proven.metricIdentityAvailability)
+        assertEquals(ObservationMetadataAvailability.PROVEN, proven.provenanceAvailability)
+        assertEquals(ObservationMetadataAvailability.PROVEN, proven.qualityAvailability)
+        assertEquals(ObservationMetadataAvailability.PROVEN, proven.timestampBasisAvailability)
+        assertEquals(ObservationMetadataAvailability.PROVEN, proven.deviceIdAvailability)
+        assertEquals(ObservationMetadataAvailability.PROVEN, proven.sampleIdAvailability)
+        assertEquals("sample-1", proven.sampleIdOrNull)
+        assertEquals(ObservationMetadataAvailability.PROVEN, proven.receivedAtAvailability)
+
+        val unknown = observation(
+            metric = "future_metric",
+            unit = "device_scale",
+            provenance = provenance(quality = "FUTURE_QUALITY", timestampOrigin = "FUTURE_ORIGIN")
+        )
+        assertEquals(null, unknown.metricIdentity)
+        assertEquals(ObservationMetadataAvailability.UNKNOWN, unknown.metricIdentityAvailability)
+        assertEquals(ObservationMetadataAvailability.PROVEN, unknown.provenanceAvailability)
+        assertEquals(ObservationMetadataAvailability.UNKNOWN, unknown.qualityAvailability)
+        assertEquals(ObservationMetadataAvailability.UNKNOWN, unknown.timestampBasisAvailability)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, unknown.receivedAtAvailability)
+
+        val unavailable = observation(metric = "distance", unit = "m", provenance = null)
+        assertEquals("distance", unavailable.metricIdentity)
+        assertEquals(ObservationMetadataAvailability.PROVEN, unavailable.metricIdentityAvailability)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, unavailable.provenanceAvailability)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, unavailable.qualityAvailability)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, unavailable.timestampBasisAvailability)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, unavailable.receivedAtAvailability)
+
+        val missingFields = observation(metric = " ", unit = "bpm", provenance = null)
+            .copy(deviceId = "", sampleId = "")
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, missingFields.metricIdentityAvailability)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, missingFields.deviceIdAvailability)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, missingFields.sampleIdAvailability)
+        assertEquals(null, missingFields.sampleIdOrNull)
+
+        // A catalog-level quality class must not be copied wholesale onto individual observations.
+        assertEquals(MetricQuality.UNVERIFIED, de.pulselibre.datenaggregation.MetricCatalog.SPO2.quality)
+        val spo2 = observation(
+            metric = "spo2",
+            unit = "percent",
+            provenance = provenance(quality = "PROFILE_VALID", timestampOrigin = "DIRECT")
+        )
+        assertEquals(HistoricalObservationQuality.PROFILE_VALID, spo2.qualityKind)
+        assertEquals(ObservationMetadataAvailability.PROVEN, spo2.qualityAvailability)
     }
 
     private fun observation(
