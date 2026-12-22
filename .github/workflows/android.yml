@@ -73,6 +73,7 @@ on:
           - de.pulselibre.DatabaseBandSleepAssessmentReadPortTest
           - de.pulselibre.CirqaDashboardReaderTest
           - de.pulselibre.DatabaseUnknownFieldsInventoryReadPortTest
+          - de.pulselibre.activities.DatabaseSportRecognitionSignalsReadPortTest
           - de.pulselibre.DatabaseDashboardSummaryReadPortTest
           - de.pulselibre.DatabaseFitHistoryReadPortTest
           - de.pulselibre.DatabaseHistoryReadPortTest
