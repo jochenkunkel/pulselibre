@@ -1,6 +1,5 @@
 package de.pulselibre
 
-import android.test.mock.MockContext
 import de.pulselibre.positiontracking.PositionSession
 import de.pulselibre.positiontracking.PositionTrackHealthReadPort
 import de.pulselibre.positiontracking.PositionTrackHealthReadRequest
@@ -16,7 +15,7 @@ class PositionTrackHealthReaderTest {
             observed = request
             listOf(PositionTrackHealthSample("heart_rate", 1_000L, 72.0))
         }
-        val reader = PositionTrackHealthReader(MockContext(), port)
+        val reader = PositionTrackHealthReader(port)
 
         val actual = reader.read(PositionSession(id = 7L, startMs = 60_000L, endMs = 180_000L, label = null))
 

@@ -4,9 +4,10 @@ import android.content.Context
 
 /** Reads the nearby health series included in an explicitly exported position track. */
 internal class PositionTrackHealthReader(
-    context: Context,
-    private val readPort: PositionTrackHealthReadPort = DatabasePositionTrackHealthReadPort(context)
+    private val readPort: PositionTrackHealthReadPort
 ) {
+    constructor(context: Context) : this(DatabasePositionTrackHealthReadPort(context))
+
     fun read(session: PositionSession): Map<String, List<Pair<Long, Double>>> = try {
         val from = session.startMs - 60_000L
         val to = (session.endMs ?: System.currentTimeMillis()) + 60_000L
