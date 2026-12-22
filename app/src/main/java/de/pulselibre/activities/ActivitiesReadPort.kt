@@ -19,7 +19,12 @@ internal data class ActivitiesReadSnapshot(
 
 /** Database-free boundary consumed by the activities screen. */
 internal fun interface ActivitiesReadPort {
-    fun read(): ActivitiesReadSnapshot
+    /**
+     * [excluded] keeps the previous semantics for sessions the user hid: their session row still reaches the
+     * catalog merge (so a hidden band session never resurfaces as a phone-only entry), but no profile samples are
+     * queried for them. Hidden sessions therefore cost no profile reads.
+     */
+    fun read(excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot
 }
 
 /** Keeps all activity/session and profile SQL on one helper/connection per screen refresh. */
@@ -30,11 +35,11 @@ internal class DatabaseActivitiesReadPort(
 ) : ActivitiesReadPort {
     private val contextRef = context
 
-    override fun read(): ActivitiesReadSnapshot = helperFactory(contextRef).use { db ->
+    override fun read(excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot = helperFactory(contextRef).use { db ->
         // Preserve the best-effort projection refresh: a busy writer must not hide committed activities.
         refreshBestEffort { refreshProjection(db.writableDatabase) }
         val sessions = readBandSessions(db.readableDatabase)
-        val profiles = sessions.associate { session ->
+        val profiles = sessions.filterNot(excluded).associate { session ->
             val heart = readMetricOrEmpty(db.readableDatabase, session, "bpm", "heart_rate", 30.0, 240.0, oxygen = false)
             val oxygen = readMetricOrEmpty(db.readableDatabase, session, "spo2_percent", "spo2", 1.0, 100.0, oxygen = true)
             session.startMs to ActivityProfileSamples(heart, oxygen)

@@ -52,6 +52,8 @@ object ActivityTypeStore {
 object ActivityHiddenStore {
     const val PREFS = "activity_hidden"
     fun isHidden(c: Context, key: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(key, false)
+    /** Same key as [ActivityEntry.key] for a band session: hidden sessions keep their row but skip profile reads. */
+    fun isHidden(c: Context, session: BandSession) = isHidden(c, "band:${session.startMs}")
     fun hide(c: Context, key: String) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(key, true).apply() }
 }
 

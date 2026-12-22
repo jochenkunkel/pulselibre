@@ -41,23 +41,33 @@ class ActivityProfileMetricTest {
                 val db = helper.writableDatabase
                 UnifiedMeasurements(db).ensureSchema()
                 db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit) VALUES('band-a','activity_duration',1000,5,'s')")
+                db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit) VALUES('band-a','activity_duration',7000,5,'s')")
                 // This slice tests the query adapter against a controlled projection fixture. Production refresh is
                 // separately preserved and invoked once per read; the prebuilt table here makes unrelated rebuild
                 // details irrelevant to the read-port contract.
                 db.execSQL("INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,fit_message) VALUES('band','band-a','heart_rate',2000,120,'bpm',20)")
                 db.execSQL("INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,fit_message) VALUES('band','band-a','spo2',3000,97,'%',269)")
+                db.execSQL("INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,fit_message) VALUES('band','band-a','heart_rate',7500,130,'bpm',20)")
             }
             var helperAcquisitions = 0
-            val snapshot = DatabaseActivitiesReadPort(
+            val port = DatabaseActivitiesReadPort(
                 context,
                 helperFactory = { dbContext -> helperAcquisitions++; CirqaDatabase(dbContext) },
                 refreshProjection = {}
-            ).read()
+            )
+            // Hiding a band session keeps its row for the catalog merge but skips its profile queries.
+            val snapshot = port.read { it.startMs == 7000L }
 
             assertEquals(1, helperAcquisitions)
-            assertEquals(listOf(1000L), snapshot.sessions.map { it.startMs })
+            assertEquals(listOf(1000L, 7000L), snapshot.sessions.map { it.startMs })
+            assertEquals(setOf(1000L), snapshot.profilesBySessionStart.keys)
             assertEquals(listOf(120.0), snapshot.profilesBySessionStart.getValue(1000L).heart.map { it.value })
             assertEquals(listOf(97.0), snapshot.profilesBySessionStart.getValue(1000L).oxygen.map { it.value })
+
+            // The same fixture without an exclusion proves the skipped session had profile data to begin with.
+            val all = port.read { false }
+            assertEquals(2, helperAcquisitions)
+            assertEquals(listOf(130.0), all.profilesBySessionStart.getValue(7000L).heart.map { it.value })
         } finally {
             root.deleteRecursively()
         }

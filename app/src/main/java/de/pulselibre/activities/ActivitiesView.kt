@@ -72,7 +72,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     }
 
     private fun load(): List<Loaded> {
-        val snapshot = readPort.read()
+        val snapshot = readPort.read { ActivityHiddenStore.isHidden(context, it) }
         PositionTrackStore(context).use { store ->
             val tracks = store.sessions()
             return ActivityCatalog.merge(snapshot.sessions, tracks, System.currentTimeMillis())
