@@ -63,6 +63,7 @@ on:
           - de.pulselibre.RecorderProcessCrashInstrumentedTest
           - de.pulselibre.ActivityProfileMetricTest
           - de.pulselibre.DatabaseDayTimelineStripsReadPortTest
+          - de.pulselibre.DatabaseBandProjectionReadPortTest
           - de.pulselibre.DatabaseTileActiveCaloriesReadPortTest
           - de.pulselibre.DatabaseDeviceBatteryReadPortTest
           - de.pulselibre.DatabaseCommunicationTraceReadPortTest
