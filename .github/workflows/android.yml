@@ -65,6 +65,7 @@ on:
           - de.pulselibre.DatabaseDayTimelineStripsReadPortTest
           - de.pulselibre.DatabaseBandProjectionReadPortTest
           - de.pulselibre.DatabaseTileActiveCaloriesReadPortTest
+          - de.pulselibre.DatabaseFitStorageSizesReadPortTest
           - de.pulselibre.DatabaseDeviceBatteryReadPortTest
           - de.pulselibre.DatabaseCommunicationTraceReadPortTest
           - de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest
