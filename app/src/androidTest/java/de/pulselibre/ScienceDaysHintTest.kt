@@ -2,6 +2,8 @@ package de.pulselibre
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -17,9 +19,24 @@ import org.junit.runner.RunWith
 class ScienceDaysHintTest {
 
     @Test fun sparseDaysHintUsesDistinctLocalDaysHalfThresholdAndSevenDayGuard() {
+        val renderCompleted = CountDownLatch(1)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
-            val view = ScienceDashboardView(context)
+            val view = ScienceDashboardView(context, ScienceDashboardReadPort {
+                val completeSeries = it.specs.associate { spec ->
+                    spec.key to SeriesData(
+                        metricKey = spec.key,
+                        unit = spec.unit,
+                        origin = spec.seriesOrigin,
+                        timeBasis = spec.timeBasis,
+                        rangeStartMs = it.startMs,
+                        rangeEndMs = it.endMs,
+                        nominalIntervalMs = null,
+                        points = emptyList()
+                    )
+                }
+                ScienceDashboardReadResult(CaptureInventory.EMPTY, completeSeries)
+            }, onReadRendered = { renderCompleted.countDown() })
             val method = ScienceDashboardView::class.java
                 .getDeclaredMethod("sparseDaysHint", SeriesData::class.java)
             method.isAccessible = true
@@ -65,5 +82,6 @@ class ScienceDaysHintTest {
             assertNotNull(unknownHint)
             assertTrue(unknownHint!!.contains("0"))
         }
+        assertTrue("the asynchronous complete-map read must render", renderCompleted.await(5, TimeUnit.SECONDS))
     }
 }
