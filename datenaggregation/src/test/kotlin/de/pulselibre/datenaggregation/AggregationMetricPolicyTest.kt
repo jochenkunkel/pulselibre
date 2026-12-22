@@ -21,6 +21,12 @@ class AggregationMetricPolicyTest {
     }
 
     @Test
+    fun catalogIsTheSingleSourceForTheExportedAllowlists() {
+        assertEquals(MetricCatalog.aggregationMap(MetricSource.FIT), AggregationMetricPolicy.fit)
+        assertEquals(MetricCatalog.aggregationMap(MetricSource.LIVE), AggregationMetricPolicy.live)
+    }
+
+    @Test
     fun unknownEventAndCodeMetricsStayOutsideAggregationAllowlist() {
         assertNull(AggregationMetricPolicy.fitKind("sleep_stage"))
         assertNull(AggregationMetricPolicy.liveKind("activity_type"))
