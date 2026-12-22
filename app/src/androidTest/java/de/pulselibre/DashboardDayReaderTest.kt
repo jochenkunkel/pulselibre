@@ -80,7 +80,7 @@ class DashboardDayReaderTest {
         val result = DashboardDayReader(port).read(DashboardMeasurement.PULSE, day, now)
 
         assertEquals(2, result.count)
-        assertEquals(80L, result.points.single().value)
+        assertEquals(70L, result.points.single().value) // Gauge rollup uses sum/count (140/2), not lastValue.
         assertEquals(1, port.eventReads)
         assertEquals(1, port.rollupReads)
     }
