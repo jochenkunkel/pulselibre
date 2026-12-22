@@ -19,8 +19,11 @@ import java.security.MessageDigest
  * New events are written here directly; obsolete JSONL recordings are no longer imported.
  * UNIQUE SHA-256 of each full line makes repeated imports idempotent.
  */
-class CirqaDatabase(private val contextRef: Context) :
-    SQLiteOpenHelper(contextRef, "cirqa_measurements.db", null, 12), FitObservationStore {
+class CirqaDatabase(
+    private val contextRef: Context,
+    databaseName: String = DATABASE_NAME,
+) :
+    SQLiteOpenHelper(contextRef, databaseName, null, 12), FitObservationStore {
 
     /** Optional instrumentation seam: observe the FIT transaction after its first actual SQLite write. */
     @Volatile internal var fitCommitAfterFirstWriteTestHook: ((SQLiteDatabase) -> Unit)? = null
@@ -2681,6 +2684,8 @@ class CirqaDatabase(private val contextRef: Context) :
     }
 
     companion object {
+        const val DATABASE_NAME = "cirqa_measurements.db"
+
         /**
          * SQLiteOpenHelper synchronizes only per helper instance. A history pull can
          * complete several files on different callback threads, each constructing a

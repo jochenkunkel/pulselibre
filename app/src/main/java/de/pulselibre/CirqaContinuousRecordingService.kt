@@ -31,7 +31,7 @@ import java.util.UUID
  * Foreground BLE lifecycle for Connect-style overview metrics, the activity watcher, and the explicitly user-started
  * full recorder. Historical FIT downloads use their separate bounded sync flow.
  */
-class CirqaContinuousRecordingService : Service() {
+open class CirqaContinuousRecordingService : Service() {
     companion object {
         const val ACTION_START = "de.pulslibre.START_OVERNIGHT"
         const val ACTION_ACTIVITY_WATCH = "de.pulslibre.ACTIVITY_WATCH"
