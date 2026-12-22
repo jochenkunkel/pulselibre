@@ -32,7 +32,7 @@ class DashboardOverviewViewTest {
 
         assertTrue("sleep stage port was not called", read.await(5, TimeUnit.SECONDS))
         val value = request.get()
-        assertEquals(SleepStages.WINDOW_MS + 1, value.endInclusiveMs - value.startInclusiveMs)
+        assertEquals(SleepStages.WINDOW_MS + 1, value.endExclusiveMs - value.startInclusiveMs)
     }
 
     private fun context(fontScale: Float, width: Int): Context {

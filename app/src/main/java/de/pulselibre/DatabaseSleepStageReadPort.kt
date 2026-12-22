@@ -19,7 +19,7 @@ internal class DatabaseSleepStageReadPort(
                 MeasurementOrigin.BAND,
                 SleepStages.METRIC,
                 request.startInclusiveMs,
-                request.endInclusiveMs
+                request.endExclusiveMs
             ).map { SleepStagePoint(it.first, it.second, it.third) }
         }
 }
