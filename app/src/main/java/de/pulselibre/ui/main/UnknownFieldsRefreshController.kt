@@ -2,8 +2,9 @@ package de.pulselibre.ui.main
 
 import android.content.Context
 import android.widget.LinearLayout
-import de.pulselibre.CirqaDatabase
+import de.pulselibre.DatabaseUnknownFieldsInventoryReadPort
 import de.pulselibre.Strings
+import de.pulselibre.UnknownFieldsInventoryReadPort
 import de.pulselibre.UnknownFieldsSummary
 import de.pulselibre.UnknownFieldsView
 
@@ -15,11 +16,11 @@ internal class UnknownFieldsRefreshController(
     private val isDestroyed: () -> Boolean,
     private val executeInBackground: (() -> Unit) -> Unit = { action -> Thread(action).start() },
     private val dispatchToMain: (() -> Unit) -> Unit,
+    private val inventoryReadPort: UnknownFieldsInventoryReadPort =
+        DatabaseUnknownFieldsInventoryReadPort(context),
     private val summarize: () -> UnknownFieldsSummary.Summary = {
         try {
-            CirqaDatabase(context.applicationContext).use {
-                UnknownFieldsSummary.summarize(Strings.of(context), it.storedFitUnmappedFields())
-            }
+            UnknownFieldsSummary.summarize(Strings.of(context), inventoryReadPort.read())
         } catch (_: Exception) {
             UnknownFieldsSummary.summarize(Strings.of(context), emptyList())
         }
