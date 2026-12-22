@@ -62,6 +62,7 @@ on:
           - de.pulselibre.RecorderWriteEfficiencyInstrumentedTest
           - de.pulselibre.RecorderProcessCrashInstrumentedTest
           - de.pulselibre.ActivityProfileMetricTest
+          - de.pulselibre.DatabaseDayTimelineStripsReadPortTest
           - de.pulselibre.DatabaseDeviceBatteryReadPortTest
 
 concurrency:
