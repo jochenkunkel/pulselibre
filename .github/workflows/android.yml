@@ -71,6 +71,8 @@ on:
           - de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest
           - de.pulselibre.DatabaseFitSourceShaReadPortTest
           - de.pulselibre.DatabaseBandSleepAssessmentReadPortTest
+          - de.pulselibre.CirqaDashboardReaderTest
+          - de.pulselibre.DatabaseDashboardSummaryReadPortTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.

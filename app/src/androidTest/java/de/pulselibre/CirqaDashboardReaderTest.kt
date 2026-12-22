@@ -78,31 +78,114 @@ class CirqaDashboardReaderTest {
         }
     }
 
-    @Test fun activeEnergyReadsOnlyTodaysMonotonicService8Counter() {
-        val db = SQLiteDatabase.create(null)
-        db.execSQL("""CREATE TABLE events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            service INTEGER, kind TEXT, dashboard_time TEXT, payload_json TEXT)""")
+    @Test fun activeEnergyParsesOnlyTodaysMonotonicService8Counter() {
         val zone = ZoneId.of("UTC")
         val now = Instant.parse("2026-12-03T12:00:00Z")
-        fun add(time: Instant, active: Int) {
-            val payload = """{"schema":1,"type":"reading","received_at_utc":"$time","service":8,"total":1200,"active":$active}"""
-            db.execSQL("""INSERT INTO events(service,kind,dashboard_time,payload_json)
-                VALUES (8,'reading',?,?)""", arrayOf(CirqaDatabase.timeKey(time), payload))
-        }
-        try {
-            add(Instant.parse("2026-12-03T08:00:00Z"), 240)
-            add(Instant.parse("2026-12-03T11:00:00Z"), 510)
-            val reader = CirqaDashboardReader(ApplicationProvider.getApplicationContext<Context>())
-            val latest = reader.readLiveActiveEnergy(db, Instant.parse("2026-12-03T00:00:00Z").toEpochMilli(), now, zone)
-            assertEquals(510.0, latest!!.kcal, 0.001)
-            assertEquals("live", latest.source)
+        fun payload(time: Instant, active: Int) =
+            """{"schema":1,"type":"reading","received_at_utc":"$time","service":8,"total":1200,"active":$active}"""
+        val first = payload(Instant.parse("2026-12-03T08:00:00Z"), 240)
+        val second = payload(Instant.parse("2026-12-03T11:00:00Z"), 510)
+        val latest = CirqaDashboardReader.parseLiveActiveEnergy(listOf(first, second), now, zone)
+        assertEquals(510.0, latest!!.kcal, 0.001)
+        assertEquals("live", latest.source)
 
-            add(Instant.parse("2026-12-03T11:30:00Z"), 20) // a mid-day reset makes the counter unusable
-            assertNull(reader.readLiveActiveEnergy(db, Instant.parse("2026-12-03T00:00:00Z").toEpochMilli(), now, zone))
+        val reset = payload(Instant.parse("2026-12-03T11:30:00Z"), 20) // a mid-day reset makes the counter unusable
+        assertNull(CirqaDashboardReader.parseLiveActiveEnergy(listOf(first, second, reset), now, zone))
+        val yesterday = payload(Instant.parse("2026-12-02T23:00:00Z"), 9)
+        assertNull(CirqaDashboardReader.parseLiveActiveEnergy(listOf(yesterday), now, zone))
+    }
+
+    @Test fun sendsBoundedRequestAndParsesSnapshotFromPort() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "dashboard-contract-test-").toFile()
+        val context = prefsIsolatedContext(base, root)
+        val zone = ZoneId.systemDefault()
+        val now = Instant.parse("2026-12-22T12:00:00Z")
+        val nowLocal = now.atZone(zone)
+        try {
+            context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).edit().clear()
+                .putString("age_years", "30")
+                .putString("height_cm", "175")
+                .putString("weight_kg", "75")
+                .putBoolean(EnergyLevelPreferences.DISPLAY, true)
+                .putBoolean(EnergyLevelPreferences.GOAL, true)
+                .commit()
+            context.getSharedPreferences("activity_detection", Context.MODE_PRIVATE).edit().clear()
+                .putInt("window_minutes", 15)
+                .commit()
+            val pulse = """{"schema":1,"type":"reading","received_at_utc":"${now.minusSeconds(30)}","service":6,"bpm":71}"""
+            var captured: DashboardSummaryReadRequest? = null
+            val port = DashboardSummaryReadPort { request ->
+                captured = request
+                DashboardSummarySnapshot(
+                    latestPayloads = listOf(pulse),
+                    windowPayloads = listOf(pulse),
+                    samples = 9,
+                    bytes = 1_234L,
+                    energy = DashboardEnergySnapshot()
+                )
+            }
+
+            val summary = CirqaDashboardReader(context, port).read(now, includeTotals = true)
+
+            val request = requireNotNull(captured)
+            assertEquals(now, request.now)
+            assertEquals(now.plusSeconds(60), request.cutoff)
+            assertEquals(
+                maxOf(nowLocal.toLocalDate().atStartOfDay(zone).toInstant(), now.minusSeconds(15 * 60L)),
+                request.windowStart
+            )
+            assertTrue(request.includeTotals)
+            assertEquals(
+                DashboardEnergyReadRequest(
+                    rangeStartMs = nowLocal.toLocalDate().minusDays(EnergyLevelForecast.CALIBRATION_WINDOW_DAYS.toLong())
+                        .atStartOfDay(zone).toInstant().toEpochMilli(),
+                    todayStart = nowLocal.toLocalDate().atStartOfDay(zone).toInstant(),
+                    now = now
+                ),
+                request.energy
+            )
+            assertEquals(9, summary.samples)
+            assertEquals(1_234L, summary.bytes)
+            val pulseMetric = summary.metrics.single { it.title == "Herzfrequenz" }
+            assertEquals(now.minusSeconds(30), pulseMetric.receivedAt)
+            assertEquals("71 bpm", pulseMetric.value)
         } finally {
-            db.close()
+            root.deleteRecursively()
         }
+    }
+
+    @Test fun disabledEnergySkipsEnergyReadsAndRequestsNoTotals() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "dashboard-contract-disabled-").toFile()
+        val context = prefsIsolatedContext(base, root)
+        val now = Instant.parse("2026-12-22T12:00:00Z")
+        try {
+            context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).edit().clear()
+                .putBoolean(EnergyLevelPreferences.DISPLAY, false)
+                .commit()
+            var captured: DashboardSummaryReadRequest? = null
+            val port = DashboardSummaryReadPort { request ->
+                captured = request
+                DashboardSummarySnapshot(emptyList(), emptyList(), samples = 4, bytes = 8L)
+            }
+
+            val summary = CirqaDashboardReader(context, port).read(now, includeTotals = false)
+
+            val request = requireNotNull(captured)
+            assertFalse(request.includeTotals)
+            assertNull(request.energy)
+            assertEquals("display_disabled", summary.energyForecast!!.reason)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun prefsIsolatedContext(base: Context, root: File) = object : ContextWrapper(base) {
+        override fun getFilesDir(): File = root
+        override fun getDatabasePath(name: String): File = File(root, name)
+        override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences =
+            super.getSharedPreferences("dashboard_contract_$name", mode)
     }
 
     private fun isolatedContext(base: Context, root: File) = object : ContextWrapper(base) {
