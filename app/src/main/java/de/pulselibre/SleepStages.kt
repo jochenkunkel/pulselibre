@@ -107,9 +107,9 @@ internal object SleepStages {
     }
 
     /** Keeps only profile codes 0–4 in time order; anything else is not a known stage and is not shown. */
-    fun of(points: List<Triple<Long, Double, String>>): Night = Night(points.asSequence()
-        .filter { it.third == "profile_code" && it.second.isFinite() && it.second == Math.floor(it.second) && it.second in 0.0..4.0 }
-        .map { Event(it.first, it.second.toInt()) }.sortedBy { it.atMs }.toList())
+    fun of(points: List<SleepStagePoint>): Night = Night(points.asSequence()
+        .filter { it.unit == "profile_code" && it.value.isFinite() && it.value == Math.floor(it.value) && it.value in 0.0..4.0 }
+        .map { Event(it.measuredAtMs, it.value.toInt()) }.sortedBy { it.atMs }.toList())
 
     /** Convert the existing typed read result to stage events; the query remains behind [SleepStageReadPort]. */
     fun read(port: SleepStageReadPort, now: Long = System.currentTimeMillis()): Night =
