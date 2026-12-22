@@ -89,7 +89,7 @@ internal class DatabaseDeviceStatsReadPort(
             sessionsToday = sessionsToday,
             reconnectsToday = reconnectsToday,
             totalEvents = totalEvents,
-            databaseBytes = context.getDatabasePath("cirqa_measurements.db").length(),
+            databaseBytes = DatabaseFiles.sizes(context).databaseBytes,
             firstReading = firstReading
         )
     }

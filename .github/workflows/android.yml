@@ -74,6 +74,7 @@ on:
           - de.pulselibre.CirqaDashboardReaderTest
           - de.pulselibre.DatabaseUnknownFieldsInventoryReadPortTest
           - de.pulselibre.activities.DatabaseSportRecognitionSignalsReadPortTest
+          - de.pulselibre.DatabaseSqliteDiagnosticsReadPortTest
           - de.pulselibre.DatabaseDashboardSummaryReadPortTest
           - de.pulselibre.DatabaseFitHistoryReadPortTest
           - de.pulselibre.DatabaseHistoryReadPortTest
