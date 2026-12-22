@@ -596,6 +596,18 @@ object MetricCatalog {
 
     val byKey: Map<String, MetricDefinition> = definitions.associateBy { it.key }
 
+    private val identityBySourceKey: Map<Pair<MetricSource, String>, String> = buildMap {
+        for (definition in definitions) {
+            for ((source, keys) in definition.sources) {
+                for (sourceKey in keys) {
+                    require(put(source to sourceKey, definition.key) == null) {
+                        "duplicate $source identity key $sourceKey"
+                    }
+                }
+            }
+        }
+    }
+
     init {
         require(byKey.size == definitions.size) { "metric keys must be unique" }
         for (definition in definitions) {
@@ -618,6 +630,9 @@ object MetricCatalog {
             }
         }
     }
+
+    /** Canonical metric identity for a stored source key; null when the metric is outside the catalog. */
+    fun identityOf(source: MetricSource, sourceKey: String): String? = identityBySourceKey[source to sourceKey]
 
     /** Gauge/counter allowlist for one source, preserving the historic AggregationMetricPolicy contract. */
     fun aggregationMap(source: MetricSource): Map<String, MetricKind> = buildMap {

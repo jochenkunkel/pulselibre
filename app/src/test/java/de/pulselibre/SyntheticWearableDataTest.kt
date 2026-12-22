@@ -14,44 +14,160 @@ class SyntheticWearableDataTest {
     private fun snapshot(vector: SportRecognition.Vector): Map<SportRecognition.Feature, Pair<Double?, Double>> =
         SportRecognition.Feature.values().associateWith { vector.get(it) to vector.reliability(it) }
 
-    @Test
-    fun directAndHistoricalProvidersProduceIdenticalSportAnalysis() {
-        val start = SyntheticWearableData.START_MS
-        val end = start + SyntheticWearableData.DURATION_MS
-        val fromProjectionProvider = SportRecognizer.vector(
-            start, end, emptyList(), SyntheticSportSignalsReadPort()
-        )
-        val fromHistoricalProvider = SportRecognizer.vector(
-            start, end, emptyList(), SyntheticHistoricalSportSignalsReadPort()
-        )
-        assertNotNull(fromProjectionProvider)
-        assertNotNull(fromHistoricalProvider)
-        fromProjectionProvider!!
-        fromHistoricalProvider!!
+    private fun point(start: Long, offsetMs: Long, value: Double, unit: String) =
+        ProjectionPoint(start + offsetMs, value, unit)
 
-        assertEquals(snapshot(fromProjectionProvider), snapshot(fromHistoricalProvider))
-        assertNotNull(fromProjectionProvider.get(SportRecognition.Feature.STEP_RATE))
-        assertEquals(100.0, fromProjectionProvider.get(SportRecognition.Feature.STEP_RATE)!!, 1e-9)
-        assertEquals(1.0, fromProjectionProvider.reliability(SportRecognition.Feature.STEP_RATE), 1e-9)
-        assertNotNull(fromProjectionProvider.get(SportRecognition.Feature.HR_IQR))
-        assertNotNull(fromProjectionProvider.get(SportRecognition.Feature.SPEED_MEDIAN))
-        // Repeated deterministic delivery is byte-for-byte stable.
-        val repeated = SyntheticSportSignalsReadPort().read(SportRecognitionSignalsRequest(start, end))
-        assertEquals(SyntheticWearableData.heartRate, repeated.heartRate)
-        assertEquals(SyntheticWearableData.speed, repeated.speed)
-        assertEquals(SyntheticWearableData.steps, repeated.steps)
+    @Test
+    fun directAndHistoricalProvidersMatchExactWindowBoundarySnapshots() {
+        val start = SyntheticWearableData.START_MS
+        val direct = SyntheticSportSignalsReadPort()
+        val historical = SyntheticHistoricalSportSignalsReadPort()
+        val request = SyntheticWearableData.primarySportRequest
+
+        val expectedHeartRate = listOf(
+            point(start, 0L, 100.0, "bpm"),
+            point(start, 10_000L, 104.0, "bpm"),
+            point(start, 20_000L, 108.0, "bpm"),
+            point(start, 30_000L, 112.0, "bpm"),
+            point(start, 40_000L, 116.0, "bpm"),
+            point(start, 70_000L, 120.0, "bpm"),
+            point(start, 80_000L, 124.0, "bpm"),
+            point(start, 90_000L, 127.0, "bpm"),
+            point(start, 90_000L, 128.0, "bpm"),
+            point(start, 100_000L, 132.0, "bpm"),
+            point(start, 110_000L, 136.0, "bpm")
+        )
+        val expectedSpeed = listOf(
+            point(start, 0L, 2.0, "m/s"),
+            point(start, 10_000L, 2.5, "m/s"),
+            point(start, 20_000L, 2.5, "m/s"),
+            point(start, 30_000L, 3.0, "m/s"),
+            point(start, 40_000L, 3.0, "m/s"),
+            point(start, 50_000L, 0.0, "m/s"),
+            point(start, 60_000L, 2.5, "m/s"),
+            point(start, 70_000L, 3.0, "m/s"),
+            point(start, 80_000L, 3.0, "m/s"),
+            point(start, 90_000L, 2.5, "m/s"),
+            point(start, 100_000L, 2.0, "m/s"),
+            point(start, 110_000L, 2.0, "m/s")
+        )
+        val expectedSteps = listOf(
+            point(start, -60_000L, 85.0, "steps"),
+            point(start, -10_000L, 100.0, "steps"),
+            point(start, 0L, 110.0, "steps"),
+            point(start, 10_000L, 120.0, "steps"),
+            point(start, 20_000L, 130.0, "steps"),
+            point(start, 30_000L, 140.0, "steps"),
+            point(start, 40_000L, 150.0, "steps"),
+            point(start, 50_000L, 160.0, "steps"),
+            point(start, 60_000L, 5.0, "steps"),
+            point(start, 70_000L, 15.0, "steps"),
+            point(start, 80_000L, 25.0, "steps"),
+            point(start, 90_000L, 35.0, "steps"),
+            point(start, 100_000L, 45.0, "steps"),
+            point(start, 110_000L, 55.0, "steps"),
+            point(start, 120_000L, 65.0, "steps"),
+            point(start, 130_000L, 75.0, "steps")
+        )
+        val expected = de.pulselibre.activities.SportRecognitionSignals(
+            heartRate = expectedHeartRate,
+            speed = expectedSpeed,
+            steps = expectedSteps
+        )
+
+        assertEquals(expected, direct.read(request))
+        assertEquals(expected, historical.read(request))
+        // Exact boundaries / duplicates / same-unit noise are excluded by the shared fixture contract.
+        assertTrue(expected.heartRate.none { it.measuredAtMs == start - 10_000L || it.measuredAtMs == start + 120_000L })
+        assertTrue(expected.heartRate.none { it.value == 220.0 || it.value == 55.0 || it.value == 58.0 || it.value == 59.0 || it.value == 180.0 })
+        assertTrue(expected.steps.none { it.value == 80.0 || it.value == 95.0 || it.value == 96.0 || it.value == 999.0 })
+        assertTrue(expected.steps.any { it.measuredAtMs == start - 60_000L })
+        assertTrue(expected.steps.any { it.measuredAtMs == start - 10_000L })
+        assertTrue(expected.steps.any { it.measuredAtMs == start })
+        assertTrue(expected.steps.any { it.measuredAtMs == start + 120_000L })
+        assertTrue(expected.steps.any { it.measuredAtMs == start + 130_000L })
+    }
+
+    @Test
+    fun fallbackUsesOnlyLiveBpmAndNotRestingPulseOrLiveSpeed() {
+        val start = SyntheticWearableData.FALLBACK_START_MS
+        val request = SyntheticWearableData.fallbackSportRequest
+        val expected = de.pulselibre.activities.SportRecognitionSignals(
+            heartRate = listOf(
+                ProjectionPoint(start, 65.0, "bpm"),
+                ProjectionPoint(start + 10_000L, 66.0, "bpm")
+            ),
+            speed = emptyList(),
+            steps = listOf(
+                ProjectionPoint(start, 10.0, "steps"),
+                ProjectionPoint(start + 10_000L, 15.0, "steps")
+            )
+        )
+        assertEquals(expected, SyntheticSportSignalsReadPort().read(request))
+        assertEquals(expected, SyntheticHistoricalSportSignalsReadPort().read(request))
+    }
+
+    @Test
+    fun historicalProviderSelectsMetricIdentityAndSourceRatherThanUnit() {
+        val onlyRestingBand = SyntheticWearableData.sportSamples
+            .filter { it.origin == MeasurementOrigin.BAND && it.metric in setOf("resting_heart_rate", "current_day_resting_heart_rate") }
+            .map { SyntheticHistoricalSignalRow(it.toHistoricalObservation(), it.duplicate) }
+        val onlyRestingLive = SyntheticWearableData.sportSamples
+            .filter { it.origin == MeasurementOrigin.LIVE && it.metric == "resting_bpm" }
+        val provider = SyntheticHistoricalSportSignalsReadPort(onlyRestingBand, onlyRestingLive)
+
+        val primary = provider.read(SyntheticWearableData.primarySportRequest)
+        assertTrue("same-unit resting observations must not become heart rate", primary.heartRate.isEmpty())
+        assertTrue(primary.speed.isEmpty())
+        assertTrue(primary.steps.isEmpty())
+        val fallback = provider.read(SyntheticWearableData.fallbackSportRequest)
+        assertTrue(fallback.heartRate.isEmpty())
     }
 
     @Test
     fun missingHeartRateGapStaysEmptyInsteadOfZeroFilled() {
         val start = SyntheticWearableData.START_MS
-        val gap = SyntheticSportSignalsReadPort().read(
+        val direct = SyntheticSportSignalsReadPort().read(
             SportRecognitionSignalsRequest(start + 50_000L, start + 60_000L)
         )
-        assertTrue("heart rate gap must not invent rows", gap.heartRate.isEmpty())
-        assertEquals(0.0, gap.speed.single().value, 0.0)
-        assertEquals(200.0, gap.steps.single().value, 0.0)
-        assertTrue(SyntheticWearableData.heartRate.none { it.measuredAtMs in start + 50_000L until start + 60_000L })
+        val historical = SyntheticHistoricalSportSignalsReadPort().read(
+            SportRecognitionSignalsRequest(start + 50_000L, start + 60_000L)
+        )
+        assertEquals(direct, historical)
+        assertTrue("heart rate gap must not invent rows", direct.heartRate.isEmpty())
+        assertEquals(0.0, direct.speed.single().value, 0.0) // reported value, not a missing sentinel
+        assertEquals(ProjectionPoint(start - 10_000L, 100.0, "steps"), direct.steps.first())
+        assertEquals(ProjectionPoint(start + 110_000L, 55.0, "steps"), direct.steps.last())
+        assertEquals(13, direct.steps.size)
+    }
+
+    @Test
+    fun directHistoricalAndNumericAnalysisResultsStayIdentical() {
+        val request = SyntheticWearableData.analysisSportRequest
+        val directPort = SyntheticSportSignalsReadPort()
+        val historicalPort = SyntheticHistoricalSportSignalsReadPort()
+        assertEquals(directPort.read(request), historicalPort.read(request))
+
+        val fromDirect = SportRecognizer.vector(request.startMs, request.endMs, emptyList(), directPort)
+        val fromHistorical = SportRecognizer.vector(request.startMs, request.endMs, emptyList(), historicalPort)
+        assertNotNull(fromDirect)
+        assertNotNull(fromHistorical)
+        fromDirect!!
+        fromHistorical!!
+        assertEquals(snapshot(fromDirect), snapshot(fromHistorical))
+        assertNotNull(fromDirect.get(SportRecognition.Feature.STEP_RATE))
+        assertEquals(45.0 * 60.0 / 90.0, fromDirect.get(SportRecognition.Feature.STEP_RATE)!!, 1e-9)
+        assertEquals(0.75, fromDirect.reliability(SportRecognition.Feature.STEP_RATE), 1e-9)
+        assertEquals(45.0 * 60.0 / 90.0, fromHistorical.get(SportRecognition.Feature.STEP_RATE)!!, 1e-9)
+        assertNotNull(fromDirect.get(SportRecognition.Feature.HR_IQR))
+        assertNotNull(fromDirect.get(SportRecognition.Feature.SPEED_MEDIAN))
+    }
+
+    @Test
+    fun repeatedDeterministicDeliveryIsStable() {
+        val request = SyntheticWearableData.primarySportRequest
+        assertEquals(SyntheticSportSignalsReadPort().read(request), SyntheticSportSignalsReadPort().read(request))
+        assertEquals(SyntheticHistoricalSportSignalsReadPort().read(request), SyntheticHistoricalSportSignalsReadPort().read(request))
     }
 
     @Test
