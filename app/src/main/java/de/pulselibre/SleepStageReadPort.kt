@@ -3,7 +3,7 @@ package de.pulselibre
 /** Time-bounded sleep-stage query bounds as used by the existing projection read. */
 internal data class SleepStageReadRequest(
     val startInclusiveMs: Long,
-    val endInclusiveMs: Long
+    val endExclusiveMs: Long
 )
 
 /** One raw canonical sleep-stage projection row (measurement time, value, unit). */

@@ -150,33 +150,11 @@ class AndroidWorkflowTest(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_gradle.chmod(0o755)
-            for test_class in (
-                "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
-                "de.pulselibre.CirqaRecorderQueueIntegrationTest",
-                "de.pulselibre.CirqaRecorderControlsViewTest",
-                "de.pulselibre.MainDashboardPollingControllerTest",
-                "de.pulselibre.FitImportLiveWriteIsolationTest",
-                "de.pulselibre.RecorderWriteEfficiencyInstrumentedTest",
-                "de.pulselibre.RecorderProcessCrashInstrumentedTest",
-                "de.pulselibre.ActivityProfileMetricTest",
-                "de.pulselibre.DatabaseDayTimelineStripsReadPortTest",
-                "de.pulselibre.DatabaseBandProjectionReadPortTest",
-                "de.pulselibre.DatabaseTileActiveCaloriesReadPortTest",
-                "de.pulselibre.DatabaseFitStorageSizesReadPortTest",
-                "de.pulselibre.DatabaseDeviceBatteryReadPortTest",
-                "de.pulselibre.DatabaseCommunicationTraceReadPortTest",
-                "de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest",
-                "de.pulselibre.DatabaseFitSourceShaReadPortTest",
-                "de.pulselibre.DatabaseBandSleepAssessmentReadPortTest",
-                "de.pulselibre.CirqaDashboardReaderTest",
-                "de.pulselibre.DatabaseUnknownFieldsInventoryReadPortTest",
-                "de.pulselibre.activities.DatabaseSportRecognitionSignalsReadPortTest",
-                "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
-                "de.pulselibre.DatabaseFitHistoryReadPortTest",
-                "de.pulselibre.DatabaseHistoryReadPortTest",
-                "de.pulselibre.DatabaseDashboardPollingReadPortTest",
-                "de.pulselibre.DatabaseWearableStatusReadPortTest",
-            ):
+            options = workflow_triggers(self.workflow)["workflow_dispatch"]["inputs"]["instrumentation_class"]["options"]
+            test_classes = [item for item in options if item != "ALL"]
+            self.assertIn("de.pulselibre.DatabaseSqliteDiagnosticsReadPortTest", test_classes)
+            self.assertIn("de.pulselibre.DatabaseSleepStageReadPortTest", test_classes)
+            for test_class in test_classes:
                 with self.subTest(allowed_class=test_class):
                     gradle_args.write_text("", encoding="utf-8")
                     result = subprocess.run(

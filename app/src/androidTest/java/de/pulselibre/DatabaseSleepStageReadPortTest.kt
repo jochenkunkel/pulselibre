@@ -48,7 +48,7 @@ class DatabaseSleepStageReadPortTest {
                 refreshProjection = { refreshes++ }
             )
 
-            val points = port.read(SleepStageReadRequest(1_000L, 3_001L))
+            val points = port.read(SleepStageReadRequest(startInclusiveMs = 1_000L, endExclusiveMs = 3_001L))
 
             assertEquals(1, helperCreations)
             assertEquals(1, refreshes)
