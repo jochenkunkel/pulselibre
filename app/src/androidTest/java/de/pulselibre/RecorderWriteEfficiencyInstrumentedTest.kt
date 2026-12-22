@@ -256,7 +256,10 @@ class RecorderWriteEfficiencyInstrumentedTest {
                     append(",helperOpens=${variant.helperOpens},transactions=${variant.transactions},inserts=$n")
                 }
             }
-            throw AssertionError(msg)
+            assertEquals("every variant must have both round samples", 2, samples.values.first().size)
+            samples.values.forEach { assertEquals(2, it.size) }
+            // Synthetic characterization only: no pass threshold and no production tuning/energy claim.
+            Log.i("RecorderBatchingBenchmark", msg)
         } finally {
             // Directories are removed per sample; nothing global to clean.
         }
