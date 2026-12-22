@@ -17,7 +17,10 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /** 7/28/90-day trends of device resting pulse and daily steps (#41). Not a diagnosis. */
-internal class TrendCardView(context: Context) : LinearLayout(context) {
+internal class TrendCardView(
+    context: Context,
+    private val readPort: TrendCardReadPort = DatabaseTrendCardReadPort(context.applicationContext)
+) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val content = LinearLayout(context).apply { orientation = VERTICAL }
     private var generation = 0
@@ -68,9 +71,11 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
 
     private fun load() {
         val token = ++generation
-        val app = context.applicationContext
         worker.execute {
-            val result = try { compute(app) } catch (_: Exception) { null }
+            val result = try {
+                val zone = ZoneId.systemDefault()
+                TrendCardDataLoader(readPort).load(LocalDate.now(zone), zone)
+            } catch (_: Exception) { null }
             Handler(Looper.getMainLooper()).post {
                 if (token != generation) return@post
                 if (result == null) { showMessage(context.getString(R.string.tr_failed)); return@post }
@@ -79,63 +84,6 @@ internal class TrendCardView(context: Context) : LinearLayout(context) {
             }
         }
     }
-
-    private fun compute(app: Context): Data {
-        val zone = ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
-        val first = today.minusDays(180)
-        val reader = DailyValueReader(app)
-        val rest = reader.read(DashboardMeasurement.RESTING_PULSE, first, today, zone)
-        val steps = reader.read(DashboardMeasurement.STEPS, first, today, zone)
-        val windows = listOf(7, 28, 90)
-        val restTrends = windows.map { TrendAnalysis.analyze(rest, today, it, 1.0) }
-        val stepTrends = windows.map { TrendAnalysis.analyze(steps, today, it, 500.0) }
-        // Sleep and HRV are not decoded from the band yet (FIT): those hypotheses stay named and "not computable".
-        val hypotheses = RelationshipHypotheses.evaluate(steps, rest)
-        val primary = hypotheses.first()
-        return Data(FitnessOverview.assess(stepTrends[1], restTrends[1]), restTrends, stepTrends,
-            primary.primary!!.copy(verdict = primary.verdict),
-            PairedCorrelation.pair(steps, rest, 1).map { it.second to it.third }, rest, steps, today,
-            PairedCorrelation.sensitivity(steps, rest, 1),
-            reader.read(DashboardMeasurement.STEPS, first, today.plusDays(1), zone), hypotheses,
-            bandStressDaily(app, today.minusDays(WeekSummary.DAYS.toLong()), today, zone),
-            bandActiveKcalDaily(app, today.minusDays(WeekSummary.DAYS.toLong()), today, zone),
-            bandIntensityDaily(app, today.minusDays(WeekSummary.DAYS.toLong()), today, zone))
-    }
-
-    private fun bandIntensityDaily(app: Context, first: LocalDate, today: LocalDate, zone: ZoneId): Map<LocalDate, Double> =
-        try {
-            CirqaDatabase(app).use { db ->
-                val from = first.atStartOfDay(zone).toInstant().toEpochMilli(); val to = today.atStartOfDay(zone).toInstant().toEpochMilli()
-                fun read(metric: String) = db.readableDatabase.rawQuery(
-                    "SELECT measured_at_ms, value FROM observations WHERE metric=? AND measured_at_ms>=? AND measured_at_ms<?",
-                    arrayOf(metric, from.toString(), to.toString())).use { c ->
-                    buildList { while (c.moveToNext()) add(c.getLong(0) to c.getDouble(1)) } }
-                WeekSummary.intensityDaily(read("moderate_activity_minutes"), read("vigorous_activity_minutes"), zone)
-            }
-        } catch (_: Exception) { emptyMap() }
-
-    private fun bandActiveKcalDaily(app: Context, first: LocalDate, today: LocalDate, zone: ZoneId): Map<LocalDate, Double> =
-        try {
-            CirqaDatabase(app).use { db ->
-                // the closing record of the last day is stamped exactly at today's 00:00 and belongs to that day
-                val samples = MonitoringDailyTotals.readActiveCalories(db.readableDatabase,
-                    first.atStartOfDay(zone).toInstant().toEpochMilli(), today.atStartOfDay(zone).toInstant().toEpochMilli())
-                WeekSummary.activeKcalDaily(samples, zone)
-            }
-        } catch (_: Exception) { emptyMap() }
-
-    private fun bandStressDaily(app: Context, first: LocalDate, today: LocalDate, zone: ZoneId): Map<LocalDate, Double> =
-        try {
-            CirqaDatabase(app).use { db ->
-                val unified = UnifiedMeasurements(db.writableDatabase)
-                unified.refreshForRead()
-                val pts = unified.points(MeasurementOrigin.BAND, "stress",
-                    first.atStartOfDay(zone).toInstant().toEpochMilli(), today.atStartOfDay(zone).toInstant().toEpochMilli())
-                WeekSummary.dailyMean(pts.map { it.first to it.second }, zone)
-            }
-        } catch (_: Exception) { emptyMap() }
-
 
     private fun showMessage(text: String) {
         content.removeAllViews()
