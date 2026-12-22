@@ -73,7 +73,7 @@ class TrendCardReadPortTest {
             assertEquals(1, context.databaseOpens)
             assertEquals(listOf(60.0), result.restingPulseRows.map { it.second })
             assertEquals(emptyList<Double>(), result.stepsRows.map { it.second })
-            assertEquals(listOf(2500.0, 111.0, 222.0), result.stepsWithTodayRows.map { it.second }.sorted())
+            assertEquals(listOf(111.0, 222.0, 2500.0), result.stepsWithTodayRows.map { it.second }.sorted())
             assertEquals(emptyList<Double>(), result.stressRows.map { it.second })
             assertEquals(emptyList<MonitoringDailyTotals.Sample>(), result.activeCalories)
             assertEquals(emptyList<Double>(), result.moderateMinutes.map { it.second })
