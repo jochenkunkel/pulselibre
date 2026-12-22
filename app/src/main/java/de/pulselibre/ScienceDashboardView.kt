@@ -21,7 +21,9 @@ import java.util.concurrent.Executors
 internal class ScienceDashboardView(
     context: Context,
     private val readPort: ScienceDashboardReadPort,
-    showTitle: Boolean = true
+    showTitle: Boolean = true,
+    /** Optional completion signal for deterministic asynchronous view tests. */
+    private val onReadRendered: (() -> Unit)? = null
 ) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val main = Handler(Looper.getMainLooper())
@@ -108,7 +110,13 @@ internal class ScienceDashboardView(
             val results = read.series?.let { series ->
                 specs.map { (title, spec) -> Triple(title, spec, series.getValue(spec.key)) }
             }
-            main.post { if (ticket == generation) { inventory = read.inventory; render(results) } }
+            main.post {
+                if (ticket == generation) {
+                    inventory = read.inventory
+                    render(results)
+                    onReadRendered?.invoke()
+                }
+            }
         }
     }
 

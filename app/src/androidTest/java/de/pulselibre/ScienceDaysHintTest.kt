@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 class ScienceDaysHintTest {
 
     @Test fun sparseDaysHintUsesDistinctLocalDaysHalfThresholdAndSevenDayGuard() {
-        val readCompleted = CountDownLatch(1)
+        val renderCompleted = CountDownLatch(1)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val view = ScienceDashboardView(context, ScienceDashboardReadPort {
@@ -35,9 +35,8 @@ class ScienceDaysHintTest {
                         points = emptyList()
                     )
                 }
-                readCompleted.countDown()
                 ScienceDashboardReadResult(CaptureInventory.EMPTY, completeSeries)
-            })
+            }, onReadRendered = { renderCompleted.countDown() })
             val method = ScienceDashboardView::class.java
                 .getDeclaredMethod("sparseDaysHint", SeriesData::class.java)
             method.isAccessible = true
@@ -83,7 +82,6 @@ class ScienceDaysHintTest {
             assertNotNull(unknownHint)
             assertTrue(unknownHint!!.contains("0"))
         }
-        assertTrue("the asynchronous complete-map read must finish", readCompleted.await(5, TimeUnit.SECONDS))
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { /* drain the reader's posted render */ }
+        assertTrue("the asynchronous complete-map read must render", renderCompleted.await(5, TimeUnit.SECONDS))
     }
 }
