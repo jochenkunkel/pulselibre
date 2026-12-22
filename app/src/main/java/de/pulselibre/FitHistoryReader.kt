@@ -51,7 +51,9 @@ internal enum class BandSeries(val metric: String, val unit: String, val range: 
     }
 }
 
-class FitHistoryReader(private val context: Context) {
+class FitHistoryReader internal constructor(private val readPort: FitHistoryReadPort) {
+    constructor(context: Context) : this(DatabaseFitHistoryReadPort(context))
+
     /** Result of one window read; [truncated] is true when [FitHistoryMapping.MAX_POINTS] cut the window. */
     data class Window(val points: List<HistoryPoint>, val available: Boolean, val truncated: Boolean,
                       /** Newest FIT heart-rate measurement of any time; explains an empty window (older data or a band clock offset). */
@@ -61,19 +63,16 @@ class FitHistoryReader(private val context: Context) {
                       /** Values of the window also contained in another FIT file, counted once (R1). */
                       val duplicates: Int = 0)
 
-    /** Runs [block] on the unified measurements (live, import and band in one table), brought up to date first. */
-    private fun <T> unified(block: (UnifiedMeasurements) -> T): T = CirqaDatabase(context).use { db ->
-        db.ensureHistoricalStoreCopied()
-        val unified = UnifiedMeasurements(db.writableDatabase)
-        unified.refreshForRead()
-        block(unified)
-    }
-
     fun read(start: Instant, end: Instant): Window = read(BandSeries.HEART_RATE, start, end)
 
     /** Band values of [series] in [start, end): only the canonical FIT metric, unit and measurement range (#696). */
-    internal fun read(series: BandSeries, start: Instant, end: Instant): Window = unified { u ->
-        read(u, series, start, end)
+    internal fun read(series: BandSeries, start: Instant, end: Instant): Window {
+        val snapshot = readPort.read(FitHistorySeriesReadRequest(series, start, end))
+        val points = snapshot.rows.asSequence().take(FitHistoryMapping.MAX_POINTS)
+            .filter { it.third == series.unit && it.second.isFinite() && it.second > 0 }
+            .mapNotNull { (t, v, _) -> Math.round(v).takeIf { it in series.range }?.let { HistoryPoint(Instant.ofEpochMilli(t), it.toInt()) } }
+            .toList()
+        return Window(points, snapshot.available, snapshot.truncated, snapshot.newest, snapshot.kinds, snapshot.duplicates)
     }
 
     /** Window metadata without constructing up to 150,000 points when the history screen uses SQL histograms. */
@@ -83,39 +82,21 @@ class FitHistoryReader(private val context: Context) {
     private fun summary(unified: UnifiedMeasurements, series: BandSeries, start: Instant, end: Instant): Window =
         unified.bandSummaryCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()).let { (kinds, duplicates) ->
             Window(emptyList(), unified.exists(MeasurementOrigin.BAND, series.metric), false,
-                latestMeasuredAt(series, Instant.ofEpochMilli(Long.MAX_VALUE / 4)),
+                latestMeasuredAt(series, newestCutoff()),
                 kinds, duplicates)
         }
-
-    private fun read(unified: UnifiedMeasurements, series: BandSeries, start: Instant, end: Instant): Window = run {
-        val rows = unified.points(MeasurementOrigin.BAND, series.metric, start.toEpochMilli(), end.toEpochMilli(), FitHistoryMapping.MAX_POINTS + 1)
-        val truncated = rows.size > FitHistoryMapping.MAX_POINTS
-        val points = rows.asSequence().take(FitHistoryMapping.MAX_POINTS)
-            .filter { it.third == series.unit && it.second.isFinite() && it.second > 0 }
-            .mapNotNull { (t, v, _) -> Math.round(v).takeIf { it in series.range }?.let { HistoryPoint(Instant.ofEpochMilli(t), it.toInt()) } }
-            .toList()
-        unified.bandSummaryCounts(series.metric, start.toEpochMilli(), end.toEpochMilli()).let { (kinds, duplicates) ->
-            Window(points, unified.exists(MeasurementOrigin.BAND, series.metric), truncated,
-                latestMeasuredAt(series, Instant.ofEpochMilli(Long.MAX_VALUE / 4)),
-                kinds, duplicates)
-        }
-    }
 
     /** Measurement time of the newest band heart-rate observation not after [notAfter], or null when there is none. */
     fun latestMeasuredAt(notAfter: Instant): Instant? = latestMeasuredAt(BandSeries.HEART_RATE, notAfter)
 
     /** Newest band measurement of [series] not after [notAfter] (#1050: every overview tile with a band series). */
-    internal fun latestMeasuredAt(series: BandSeries, notAfter: Instant): Instant? {
-        val notAfterEpochMillis = notAfter.toEpochMilli()
-        return HistoricalObservationRepository(context).latest(LatestHistoricalObservationQuery(
-            metric = series.metric,
-            beforeEpochMillisExclusive = notAfterEpochMillis.takeIf { it != Long.MAX_VALUE }?.plus(1),
-            source = HistoricalObservationSource.FIT
-        ))?.measuredAt
-    }
+    internal fun latestMeasuredAt(series: BandSeries, notAfter: Instant): Instant? =
+        readPort.latest(FitHistoryLatestRequest(series.metric, notAfter))
 
     /** Newest band heart-rate measurement regardless of the window (also later than "now" if the band clock is ahead). */
-    fun newestMeasuredAt(): Instant? = latestMeasuredAt(Instant.ofEpochMilli(Long.MAX_VALUE / 4))
+    fun newestMeasuredAt(): Instant? = latestMeasuredAt(newestCutoff())
+
+    private fun newestCutoff(): Instant = Instant.ofEpochMilli(Long.MAX_VALUE / 4)
 }
 
 /** Honest wording of where band values come from: normal all-day history and activity recordings are not the same. */
