@@ -28,8 +28,11 @@ internal fun interface TrendCardReadPort {
 }
 
 /** SQLite adapter: every trend-card input is read through one database helper and one refresh attempt. */
-internal class DatabaseTrendCardReadPort(private val context: Context) : TrendCardReadPort {
-    override fun read(request: TrendCardReadRequest): TrendCardReadResult = CirqaDatabase(context).use { helper ->
+internal class DatabaseTrendCardReadPort(
+    private val context: Context,
+    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) }
+) : TrendCardReadPort {
+    override fun read(request: TrendCardReadRequest): TrendCardReadResult = helperFactory(context).use { helper ->
         val db = helper.readableDatabase
         val rest = DatabaseDailyValueReadPort.readEvents(
             db, DashboardMeasurement.RESTING_PULSE, request.historyStart, request.completeDaysEnd

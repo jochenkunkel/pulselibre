@@ -2,8 +2,6 @@ package de.pulselibre
 
 import android.content.Context
 import android.content.ContextWrapper
-import android.database.DatabaseErrorHandler
-import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -15,21 +13,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class TrendCardReadPortTest {
-    private class CountingContext(base: Context, private val root: File) : ContextWrapper(base) {
-        var databaseOpens = 0
+    private class IsolatedContext(base: Context, private val root: File) : ContextWrapper(base) {
         override fun getFilesDir(): File = root
         override fun getDatabasePath(name: String): File = File(root, name)
-        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
-            openOrCreateDatabase(name, mode, factory, null)
-        override fun openOrCreateDatabase(
-            name: String,
-            mode: Int,
-            factory: SQLiteDatabase.CursorFactory?,
-            errorHandler: DatabaseErrorHandler?
-        ): SQLiteDatabase {
-            databaseOpens++
-            return SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
-        }
     }
 
     private fun reading(at: String, service: Int, field: String, value: Long) =
@@ -39,7 +25,7 @@ class TrendCardReadPortTest {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "trend-read-port-").toFile()
         try {
-            val context = CountingContext(base, root)
+            val context = IsolatedContext(base, root)
             CirqaDatabase(context).use { db ->
                 db.insertLine(reading("2026-11-17T10:00:00Z", 6, "resting_bpm", 60))
                 db.insertLine(reading("2026-11-18T10:00:00Z", 7, "steps", 2500)) // today: atlas only
@@ -58,9 +44,11 @@ class TrendCardReadPortTest {
                         reading("2026-11-18T00:00:00Z", 7, "steps", 222))
                 )
             }
-            context.databaseOpens = 0
-
-            val result = DatabaseTrendCardReadPort(context).read(
+            var batchedHelperCreations = 0
+            val result = DatabaseTrendCardReadPort(context) { dbContext ->
+                batchedHelperCreations++
+                CirqaDatabase(dbContext)
+            }.read(
                 TrendCardReadRequest(
                     historyStart = Instant.parse("2026-11-17T00:00:00Z"),
                     completeDaysEnd = Instant.parse("2026-11-18T00:00:00Z"),
@@ -70,7 +58,7 @@ class TrendCardReadPortTest {
                 )
             )
 
-            assertEquals(1, context.databaseOpens)
+            assertEquals(1, batchedHelperCreations)
             assertEquals(listOf(60.0), result.restingPulseRows.map { it.second })
             assertEquals(emptyList<Double>(), result.stepsRows.map { it.second })
             assertEquals(listOf(111.0, 222.0, 2500.0), result.stepsWithTodayRows.map { it.second }.sorted())
@@ -83,7 +71,11 @@ class TrendCardReadPortTest {
             val zone = java.time.ZoneOffset.UTC
             val firstDay = Instant.parse("2026-11-17T00:00:00Z").atZone(zone).toLocalDate()
             val today = Instant.parse("2026-11-18T00:00:00Z").atZone(zone).toLocalDate()
-            val oldReader = DailyValueReader(context)
+            var oldHelperCreations = 0
+            val oldReader = DailyValueReader(DatabaseDailyValueReadPort(context) { dbContext ->
+                oldHelperCreations++
+                CirqaDatabase(dbContext)
+            })
             assertEquals(
                 oldReader.read(DashboardMeasurement.RESTING_PULSE, firstDay, today, zone),
                 DailyAggregation.group(result.restingPulseRows, zone, steps = false)
@@ -96,7 +88,7 @@ class TrendCardReadPortTest {
                 oldReader.read(DashboardMeasurement.STEPS, firstDay, today.plusDays(1), zone),
                 DailyAggregation.group(result.stepsWithTodayRows, zone, steps = true)
             )
-            assertEquals("Batched read opens its helper once; old daily path opens once per window", 4, context.databaseOpens)
+            assertEquals("The old daily path constructs one helper per query window", 3, oldHelperCreations)
         } finally {
             root.deleteRecursively()
         }

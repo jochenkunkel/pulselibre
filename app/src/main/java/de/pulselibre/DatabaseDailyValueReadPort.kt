@@ -6,12 +6,15 @@ import org.json.JSONObject
 import java.time.Instant
 
 /** SQLite adapter for the existing daily trend sample contract. */
-internal class DatabaseDailyValueReadPort(private val context: Context) : DailyValueReadPort {
+internal class DatabaseDailyValueReadPort(
+    private val context: Context,
+    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) }
+) : DailyValueReadPort {
     override fun read(
         metric: DashboardMeasurement,
         startInclusive: Instant,
         endExclusive: Instant
-    ): List<Pair<Instant, Double>> = CirqaDatabase(context).use { db ->
+    ): List<Pair<Instant, Double>> = helperFactory(context).use { db ->
         readEvents(db.readableDatabase, metric, startInclusive, endExclusive)
     }
 
