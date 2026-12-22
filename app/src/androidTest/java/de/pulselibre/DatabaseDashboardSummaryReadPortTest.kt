@@ -347,7 +347,8 @@ class DatabaseDashboardSummaryReadPortTest {
                 "legacyAvgUs=${"%.1f".format(java.util.Locale.ROOT, legacyNs / 1_000.0 / reps)} " +
                 "combinedAvgUs=${"%.1f".format(java.util.Locale.ROOT, combinedNs / 1_000.0 / reps)} " +
                 "ratio=${"%.2f".format(java.util.Locale.ROOT, legacyNs.toDouble() / combinedNs.coerceAtLeast(1L))}"
-            throw AssertionError(msg)
+            // Synthetic characterization only: no pass threshold; parity and query counts are asserted above.
+            android.util.Log.i("DashboardLatestQueryBenchmark", msg)
         } finally {
             root.deleteRecursively()
         }
