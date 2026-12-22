@@ -74,7 +74,7 @@ internal fun showDayTimeline(activity: MainActivity, worker: Executor) {
                         unified.refreshForRead()
                         val night = SleepStages.of(unified.points(MeasurementOrigin.BAND, SleepStages.METRIC, startMs - SleepStages.WINDOW_MS, endMs + 1))
                         SleepStages.segments(night.events).filter { it.endMs > startMs && it.startMs < endMs } to
-                            de.pulselibre.activities.ActivitiesView.readBandSessions(db.readableDatabase).filter { it.endMs > startMs && it.startMs < endMs }
+                            de.pulselibre.activities.DatabaseActivitiesReadPort.readBandSessions(db.readableDatabase).filter { it.endMs > startMs && it.startMs < endMs }
                     }
                 } catch (_: Exception) { emptyList<SleepStages.Segment>() to emptyList() }
                 Day(reader.read(DashboardMeasurement.PULSE, day, now), reader.read(DashboardMeasurement.STEPS, day, now), band, sleep, activities)
