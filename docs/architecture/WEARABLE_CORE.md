@@ -19,3 +19,7 @@ The app's lifecycle policies delegate their decisions to `WearableRetrievalPlann
 ## Canonical projection contracts
 
 `ProjectionPoint` (measurement time, value, unit) is the canonical Android-free row type in `wearable-core` shared by typed read contracts and SQLite adapters. It deliberately carries no quality, sample-ID, origin or provenance fields because existing projection queries do not return them; missing metadata is not invented. The pure `SleepStageReadPort` and `SportRecognitionSignals` contracts also live in `wearable-core`; app adapters keep SQLite queries and error fallback behavior. `tools/test_wearable_module_boundaries.py` guards these locations and prevents duplicate `SportSignalPoint`/`SleepStagePoint` DTOs from returning to the app module.
+
+## Hardware-independent synthetic fixtures
+
+`SyntheticWearableData` (with `SyntheticSportSignalsReadPort` and `SyntheticHistoricalSportSignalsReadPort`) supplies fixed synthetic heart-rate, speed, reset-step-counter, sleep-stage, missing-value, unknown-quality and multi-source observations through the canonical `ProjectionPoint`/`SportRecognitionSignals`/`HistoricalObservation` contracts. It has no Android, SQLite, CIRQA, Garmin or BLE dependency and is test/demo fixture data only. `app/src/test/java/de/pulselibre/SyntheticWearableDataTest.kt` compares the direct projection provider and the historical-observation provider through `SportRecognizer.vector` and compares direct vs port sleep-stage interpretation; `tools/test_wearable_module_boundaries.py` guards those constraints.
