@@ -210,7 +210,20 @@
     <string name="main_rec_stop">Stoppen</string>
     <string name="main_rec_stop_failed">Stopp konnte nicht angefordert werden.</string>
     <string name="main_rec_start_failed">Start fehlgeschlagen. Bluetooth- und Android-Berechtigungen prüfen.</string>
-    <string name="main_rec_storage_fault">Aufzeichnung wegen lokaler Schreibfehler gestoppt. %1$d Schreibvorgang/-vorgänge nicht gespeichert; %2$d Messwert(e) verworfen.</string>
+    <string name="main_rec_storage_fault_stopped">Aufzeichnung nach lokalen Schreibfehlern um %4$s gestoppt. Seit der letzten Bestätigung: %1$d fehlgeschlagene Schreibvorgänge; %2$d Messwerte nicht gespeichert. Ursache: %3$s.</string>
+    <string name="main_rec_storage_fault_current">In dieser Aufzeichnung wurde um %4$s ein lokaler Schreibfehler erkannt; der Stopp oder die Wiederaufnahme kann noch laufen. Seit der letzten Bestätigung: %1$d fehlgeschlagene Schreibvorgänge; %2$d Messwerte nicht gespeichert. Ursache: %3$s.</string>
+    <string name="main_rec_storage_fault_previous">In einer früheren Aufzeichnung traten um %4$s lokale Schreibfehler auf. Diese Aufzeichnung läuft; das bestätigt nicht, dass ihre neuesten Messwerte gespeichert wurden. Seit der letzten Bestätigung: %1$d fehlgeschlagene Schreibvorgänge; %2$d Messwerte nicht gespeichert. Ursache: %3$s.</string>
+    <string name="main_rec_storage_fault_previous_stopped">In einer früheren Aufzeichnung traten um %4$s lokale Schreibfehler auf. Die Aufzeichnung ist derzeit aus; der Grund für das Ende dieser späteren Aufzeichnung ist hier nicht bekannt. Seit der letzten Bestätigung: %1$d fehlgeschlagene Schreibvorgänge; %2$d Messwerte nicht gespeichert. Ursache: %3$s.</string>
+    <string name="main_rec_storage_time_unknown">Zeit unbekannt</string>
+    <string name="main_rec_storage_cause_queue">Schreibwarteschlange voll oder geschlossen</string>
+    <string name="main_rec_storage_cause_executor">Schreib-Executor hat einen Auftrag abgelehnt</string>
+    <string name="main_rec_storage_cause_busy">SQLite blieb nach begrenzten Wiederholungen gesperrt</string>
+    <string name="main_rec_storage_cause_full">SQLite meldete unzureichenden Speicherplatz</string>
+    <string name="main_rec_storage_cause_store">Event-Speicher bestätigte die Speicherung nicht</string>
+    <string name="main_rec_storage_cause_open">SQLite-Datenbank konnte nicht geöffnet werden</string>
+    <string name="main_rec_storage_cause_io">SQLite meldete einen Datenträger-E/A-Fehler</string>
+    <string name="main_rec_storage_cause_corrupt">SQLite meldete eine beschädigte Datenbank</string>
+    <string name="main_rec_storage_cause_unknown">Speichervorgang nicht abgeschlossen (Details fehlen)</string>
     <string name="main_rec_storage_fault_acknowledge">Speicherhinweis bestätigen</string>
     <string name="main_rec_confirm_title">CIRQA-Sammlung starten</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->

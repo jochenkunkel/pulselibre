@@ -25,6 +25,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.UUID
 
 /**
  * Foreground BLE lifecycle for Connect-style overview metrics, the activity watcher, and the explicitly user-started
@@ -52,6 +53,8 @@ class CirqaContinuousRecordingService : Service() {
         const val KEY_USER_STOPPED = "user_stopped"
         /** #1049: marks an [ACTION_STOP] intent as the user's own choice (not an automatic mode change). */
         const val EXTRA_USER_STOP = "de.pulselibre.extra.USER_STOP"
+        /** Set only by the explicit recorder Start confirmation; auto/resume/mode paths must omit it. */
+        const val EXTRA_EXPLICIT_USER_START = "de.pulselibre.extra.EXPLICIT_USER_START"
 
         /**
          * #1049: session_end reason of an ACTION_STOP. Every stop was logged as "user_stop", also the pause of a history
@@ -65,6 +68,7 @@ class CirqaContinuousRecordingService : Service() {
         /** #1049: the user wants the full recording; set by every full START, cleared only by a user stop. Survives reboots. */
         const val KEY_FULL_WANTED = "full_recording_wanted"
         const val KEY_LAST_READING_MS = "last_reading_ms"
+        const val KEY_RECORDING_GENERATION = "recording_generation"
         /** Monotonic markers used by the foreground live-first scheduler across Activity recreation. */
         const val KEY_LAST_READING_ELAPSED_MS = "last_reading_elapsed_ms"
         const val KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS = "live_attempt_started_elapsed_ms"
@@ -82,6 +86,8 @@ class CirqaContinuousRecordingService : Service() {
         @Volatile internal var writerQueueFactory: (() -> BoundedLiveWriteQueue)? = null
         /** Test seam for deterministic persistence failures; production always uses the SQLite-backed log. */
         @Volatile internal var logFactory: ((Context) -> CirqaLocalLog)? = null
+        /** Test seam to synchronize a storage-fault post with a blocked service-main mode-change sequence. */
+        @Volatile internal var storageFaultPostedForTest: (() -> Unit)? = null
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -101,34 +107,52 @@ class CirqaContinuousRecordingService : Service() {
         val l = log
         val result = writer.submit(onComplete = { completion ->
             if (completion != LiveWriteTaskResult.PERSISTED) {
-                reportStorageFault(storageFaultReason(completion), droppedReadings = 0)
+                reportStorageFault(storageFaultReason(), storageFailureCause(completion, l), droppedReadings = 0)
             }
         }) {
             if (l.append(type, fields)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
         }
         if (!result.accepted && !result.completionReported) {
-            reportStorageFault(storageFaultReason(LiveWriteTaskResult.REJECTED), droppedReadings = 0)
+            reportStorageFault(storageFaultReason(), "queue_capacity_or_closed", droppedReadings = 0)
         }
     }
 
-    private fun writeReading(service: Int, reading: GarminRealtime.Reading) {
+    private fun writeReading(
+        service: Int,
+        reading: GarminRealtime.Reading,
+        receivedAtMs: Long,
+        receivedElapsedMs: Long,
+        updateFreshness: Boolean,
+    ) {
         val l = log
+        val generation = recordingGeneration
         val result = writer.submit(onComplete = { completion ->
-            if (completion != LiveWriteTaskResult.PERSISTED) {
-                reportStorageFault(storageFaultReason(completion), droppedReadings = 1)
+            if (completion == LiveWriteTaskResult.PERSISTED) {
+                if (updateFreshness && recordingGeneration == generation) {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putLong(KEY_LAST_READING_MS, receivedAtMs)
+                        .putLong(KEY_LAST_READING_ELAPSED_MS, receivedElapsedMs)
+                        .apply()
+                }
+            } else {
+                reportStorageFault(storageFaultReason(), storageFailureCause(completion, l), droppedReadings = 1)
             }
         }) {
             if (l.reading(service, reading)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
         }
         if (!result.accepted && !result.completionReported) {
-            reportStorageFault(storageFaultReason(LiveWriteTaskResult.REJECTED), droppedReadings = 1)
+            reportStorageFault(storageFaultReason(), "queue_capacity_or_closed", droppedReadings = 1)
         }
     }
 
-    private fun storageFaultReason(result: LiveWriteTaskResult): String = when {
-        stopPending -> "storage_drain_failed"
-        result == LiveWriteTaskResult.REJECTED -> "storage_queue_full"
-        else -> "storage_write_failed"
+    private fun storageFaultReason(): String =
+        if (stopPending) "storage_drain_failed" else "storage_write_failed"
+
+    private fun storageFailureCause(result: LiveWriteTaskResult, source: CirqaLocalLog): String = when (result) {
+        LiveWriteTaskResult.REJECTED -> "executor_rejected"
+        LiveWriteTaskResult.FAILED -> "writer_task_exception"
+        LiveWriteTaskResult.NOT_PERSISTED -> source.lastFailureCode ?: "append_not_persisted"
+        LiveWriteTaskResult.PERSISTED -> "none"
     }
 
     /**
@@ -136,13 +160,32 @@ class CirqaContinuousRecordingService : Service() {
      * immediately in-process and persists it asynchronously; failure to save a database row is never represented as
      * a successful event. Rejected reading count is kept separately for the user-visible warning.
      */
-    private fun reportStorageFault(reason: String, droppedReadings: Int) {
+    private fun reportStorageFault(reason: String, cause: String, droppedReadings: Int) {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        RecorderStorageFaultStore.record(prefs, reason, droppedReadings)
+        val failedGeneration = recordingGeneration
+        // This barrier is set before posting cancellable main-thread work. A mode transition can remove handler
+        // callbacks while draining the writer, but can no longer erase the recovery decision itself.
+        RecorderStorageRecoveryGate.require(prefs)
+        RecorderStorageFaultStore.record(prefs, reason, cause, failedGeneration, droppedReadings)
         if (storageStopPosted.compareAndSet(false, true)) {
             handler.post {
+                // A user may explicitly start a fresh run while this failure notification is queued.
+                // Never let an older generation's delayed handler stop that newer run.
+                if (recordingGeneration != failedGeneration) return@post
+                // A failed accepted write cancels any mode-change restart already waiting on this drain.
+                // Recovery is deliberately explicit: acknowledgement alone never restarts collection.
+                restartAfterStop = false
+                requestedActivityWatchOnly = false
+                requestedVisibleRealtimeOnly = false
+                prefs.edit {
+                    putBoolean(KEY_ACTIVITY_WATCH, false)
+                    putBoolean(KEY_VISIBLE_REALTIME, false)
+                    putBoolean(KEY_STOP_REQUESTED, true)
+                    putBoolean(KEY_FULL_WANTED, false)
+                }
                 if (running && !stopPending) stopCollection("storage_limit")
             }
+            storageFaultPostedForTest?.invoke()
         }
     }
     private var probe: RecorderLink? = null
@@ -158,8 +201,9 @@ class CirqaContinuousRecordingService : Service() {
     /** Attempts since the last reading: drives the backoff, so a long good connection starts again at 2 s. */
     private var attemptsSinceReading = 0
     private var readings = 0
+    @Volatile private var recordingGeneration: String? = null
     private val attemptGate = RecorderAttemptGate()
-    private var lastReadingPersistedMs = 0L
+    private var lastReadingFreshnessSubmittedMs = 0L
     private var attemptStartedMs = 0L
     private var lastReadingMs = 0L
     /** Prevent a chain of silent GATT retries from indefinitely extending the bounded live-first no-sample timeout. */
@@ -235,6 +279,71 @@ class CirqaContinuousRecordingService : Service() {
         val startAction = intent?.action
         if (intent != null && startAction !in setOf(ACTION_START, ACTION_ACTIVITY_WATCH, ACTION_VISIBLE_REALTIME)) {
             return START_NOT_STICKY
+        }
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val recoveryWasRequired = RecorderStorageRecoveryGate.isRequired(prefs)
+        val explicitUserStart = intent?.getBooleanExtra(EXTRA_EXPLICIT_USER_START, false) == true &&
+            startAction == ACTION_START
+        if (!RecorderStorageRecoveryGate.allowsStart(
+                recoveryWasRequired,
+                explicitUserStart,
+            )
+        ) {
+            // Mode change, sticky restart, boot, export return or other automatic start cannot clear this barrier.
+            restartAfterStop = false
+            requestedActivityWatchOnly = false
+            requestedVisibleRealtimeOnly = false
+            prefs.edit {
+                putBoolean(KEY_STOP_REQUESTED, true)
+                putBoolean(KEY_FULL_WANTED, false)
+                putBoolean(KEY_ACTIVITY_WATCH, false)
+                putBoolean(KEY_VISIBLE_REALTIME, false)
+            }
+            if (running && !stopPending) {
+                stopCollection("storage_recovery_required")
+            } else if (!running && !stopPending) {
+                // Satisfy startForegroundService even though this automatic start is rejected.
+                try {
+                    startForeground(ID, notification(getString(R.string.svc_collecting)))
+                } catch (_: Exception) { }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+        if (explicitUserStart && recoveryWasRequired) {
+            // This is the only recovery escape hatch; acknowledgement and lifecycle callbacks do not reach here.
+            if (!RecorderStorageRecoveryGate.authorizeExplicitStart(prefs)) {
+                restartAfterStop = false
+                requestedActivityWatchOnly = false
+                requestedVisibleRealtimeOnly = false
+                if (running && !stopPending) stopCollection("recovery_authorization_not_durable")
+                else if (!running && !stopPending) {
+                    try {
+                        startForeground(ID, notification(getString(R.string.svc_collecting)))
+                    } catch (_: Exception) { }
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return START_NOT_STICKY
+            }
+            storageStopPosted.set(false)
+            requestedActivityWatchOnly = false
+            requestedVisibleRealtimeOnly = false
+            prefs.edit {
+                putBoolean(KEY_ACTIVITY_WATCH, false)
+                putBoolean(KEY_VISIBLE_REALTIME, false)
+                putBoolean(KEY_STOP_REQUESTED, false)
+                putBoolean(KEY_USER_STOPPED, false)
+                putBoolean(KEY_FULL_WANTED, true)
+            }
+            // If an old run still exists, first drain it and then create a fresh generation. Never
+            // reinterpret a partially failed writer generation as recovered in place.
+            if (running || stopPending) {
+                restartAfterStop = true
+                if (running) stopCollection("explicit_storage_recovery")
+                return START_NOT_STICKY
+            }
         }
         if (RestoreQuiescenceGate.isExclusive()) {
             restartAfterStop = false
@@ -324,12 +433,14 @@ class CirqaContinuousRecordingService : Service() {
             return START_NOT_STICKY
         }
         running = true
+        recordingGeneration = UUID.randomUUID().toString()
         activityWatchOnly = requestedActivityWatchOnly
         visibleRealtimeOnly = requestedVisibleRealtimeOnly
         lastReadingMs = 0L
         reconnectWindowStartedSinceReading = false
         getSharedPreferences(PREFS, MODE_PRIVATE).edit {
             putBoolean(KEY_RUNNING, true)
+            putString(KEY_RECORDING_GENERATION, recordingGeneration)
             putBoolean(KEY_RESUME_AFTER_SYNC, false)
             putBoolean(KEY_LIVE_RESTART_AFTER_HISTORY, false)
             putLong(KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS, android.os.SystemClock.elapsedRealtime())
@@ -426,7 +537,7 @@ class CirqaContinuousRecordingService : Service() {
         currentToken = token
         attemptStartedMs = System.currentTimeMillis()
         // Reset the throttle for every connection attempt, so its first valid reading is persisted immediately.
-        lastReadingPersistedMs = 0L
+        lastReadingFreshnessSubmittedMs = 0L
         val attemptNumber = attempts
         write("attempt_start", mapOf("number" to attemptNumber))
         val factory = linkFactory
@@ -471,13 +582,9 @@ class CirqaContinuousRecordingService : Service() {
                     val nowElapsedMs = android.os.SystemClock.elapsedRealtime()
                     lastReadingMs = nowMs
                     reconnectWindowStartedSinceReading = false
-                    if (nowMs - lastReadingPersistedMs >= 5_000L) {
-                        lastReadingPersistedMs = nowMs
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putLong(KEY_LAST_READING_MS, nowMs)
-                            .putLong(KEY_LAST_READING_ELAPSED_MS, nowElapsedMs).apply()
-                    }
-                    writeReading(service, reading)
+                    val updateFreshness = nowMs - lastReadingFreshnessSubmittedMs >= 5_000L
+                    if (updateFreshness) lastReadingFreshnessSubmittedMs = nowMs
+                    writeReading(service, reading, nowMs, nowElapsedMs, updateFreshness)
                     // S25 11.12.2026: one post per reading = 100,874 notification posts in a day (top battery user).
                     if (ReadingNotificationThrottle.due(readings, lastReadingNotifiedMs, nowMs)) {
                         lastReadingNotifiedMs = nowMs
@@ -559,7 +666,9 @@ class CirqaContinuousRecordingService : Service() {
     }
 
     private fun publishStopAfterWriterDrain() {
-        if (restartAfterStop && !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
+        val recoveryRequired = RecorderStorageRecoveryGate.isRequired(getSharedPreferences(PREFS, MODE_PRIVATE))
+        if (RecorderStorageRecoveryGate.allowsAutomaticRestartAfterDrain(recoveryRequired, restartAfterStop) &&
+            !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
             restartAfterStop = false
             stopPending = false
             writer = writerQueueFactory?.invoke() ?: BoundedLiveWriteQueue()

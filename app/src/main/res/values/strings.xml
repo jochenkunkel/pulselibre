@@ -210,7 +210,20 @@
     <string name="main_rec_stop">Stop</string>
     <string name="main_rec_stop_failed">Stopping could not be requested.</string>
     <string name="main_rec_start_failed">Start failed. Check Bluetooth and Android permissions.</string>
-    <string name="main_rec_storage_fault">Recording stopped because local writes failed. %1$d write(s) were not saved; %2$d reading(s) were dropped.</string>
+    <string name="main_rec_storage_fault_stopped">Recording stopped after local write failures at %4$s. Since the warning was last acknowledged: %1$d write failure(s); %2$d reading(s) were not saved. Cause: %3$s.</string>
+    <string name="main_rec_storage_fault_current">A local write failure was detected in this recording session at %4$s; stopping/recovery may be in progress. Since the warning was last acknowledged: %1$d write failure(s); %2$d reading(s) were not saved. Cause: %3$s.</string>
+    <string name="main_rec_storage_fault_previous">A previous recording session had local write failures at %4$s. This recording session is running; this does not confirm that its latest readings were saved. Since the warning was last acknowledged: %1$d write failure(s); %2$d reading(s) were not saved. Cause: %3$s.</string>
+    <string name="main_rec_storage_fault_previous_stopped">A previous recording session had local write failures at %4$s. Recording is currently off; the reason this later session ended is not known here. Since the warning was last acknowledged: %1$d write failure(s); %2$d reading(s) were not saved. Cause: %3$s.</string>
+    <string name="main_rec_storage_time_unknown">unknown time</string>
+    <string name="main_rec_storage_cause_queue">write queue full or closed</string>
+    <string name="main_rec_storage_cause_executor">writer executor rejected a task</string>
+    <string name="main_rec_storage_cause_busy">SQLite remained locked after bounded retries</string>
+    <string name="main_rec_storage_cause_full">SQLite reported insufficient storage</string>
+    <string name="main_rec_storage_cause_store">event store did not confirm persistence</string>
+    <string name="main_rec_storage_cause_open">SQLite could not open the database</string>
+    <string name="main_rec_storage_cause_io">SQLite reported a disk I/O error</string>
+    <string name="main_rec_storage_cause_corrupt">SQLite reported database corruption</string>
+    <string name="main_rec_storage_cause_unknown">storage write did not complete (details unavailable)</string>
     <string name="main_rec_storage_fault_acknowledge">Acknowledge storage warning</string>
     <string name="main_rec_confirm_title">Start CIRQA collection</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->

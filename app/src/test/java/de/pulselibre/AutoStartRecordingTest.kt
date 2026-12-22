@@ -13,6 +13,11 @@ class AutoStartRecordingTest {
     @Test fun doesNotStartWithoutPermissions() = assertFalse(decide(perms = false))
     @Test fun doesNotStartWithBluetoothOff() = assertFalse(decide(bt = false))
     @Test fun doesNotStartTwiceWhenAlreadyRunning() = assertFalse(decide(running = true))
+    @Test fun storageRecoveryInterlockBlocksOtherwiseHealthyAutoStart() {
+        assertFalse(AutoStartRecording.shouldStart(true, true, true, true, false, storageRecoveryRequired = true))
+        assertTrue("healthy sessions retain the normal opt-in autostart",
+            AutoStartRecording.shouldStart(true, true, true, true, false, storageRecoveryRequired = false))
+    }
 
     @Test fun staleRecorderFlagWithoutAliveServiceDoesNotBlockAutostart() {
         // Android force-stopped the service (app update): flag + heartbeat still look fresh, service is gone (#212).
@@ -41,4 +46,16 @@ class AutoStartRecordingTest {
     @Test fun aRestoreBlocksTheResume() = assertFalse(resume(restore = true))
     @Test fun noResumeWithoutPermissionsOrBluetooth() { assertFalse(resume(perms = false)); assertFalse(resume(bt = false)) }
     @Test fun anAliveServiceIsNeverStartedTwice() = assertFalse(resume(alive = true))
+    @Test fun storageRecoveryInterlockBlocksInterruptedAndOptInResume() {
+        assertFalse(AutoStartRecording.shouldResume(
+            enabled = true, interruptedFull = true, userStopped = false, resumeAfterSync = false,
+            restoreExclusive = false, permissionsGranted = true, bluetoothOn = true, serviceAlive = false,
+            storageRecoveryRequired = true,
+        ))
+        assertTrue("healthy interrupted recordings keep their normal resume behavior",
+            AutoStartRecording.shouldResume(
+                enabled = true, interruptedFull = true, userStopped = false, resumeAfterSync = false,
+                restoreExclusive = false, permissionsGranted = true, bluetoothOn = true, serviceAlive = false,
+            ))
+    }
 }
