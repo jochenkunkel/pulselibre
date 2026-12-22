@@ -46,8 +46,8 @@ class DeviceStatsReadPortTest {
 
         assertNotNull(observed)
         assertEquals(DeviceSource.entries.map { it.service }, observed!!.services)
-        assertEquals(now.minus(Duration.ofHours(1)), observed?.hourStart)
-        assertEquals(Instant.parse("2026-12-21T22:00:00Z"), observed?.todayStart)
+        assertEquals(now.minus(Duration.ofHours(1)), observed.hourStart)
+        assertEquals(Instant.parse("2026-12-21T22:00:00Z"), observed.todayStart)
         assertEquals(latest, actual.lastBySource[DeviceSource.PULSE])
         assertEquals(null, actual.lastBySource[DeviceSource.OXYGEN])
         assertEquals(4, actual.readingsLastHour)
