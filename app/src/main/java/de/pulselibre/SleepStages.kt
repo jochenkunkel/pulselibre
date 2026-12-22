@@ -111,14 +111,9 @@ internal object SleepStages {
         .filter { it.third == "profile_code" && it.second.isFinite() && it.second == Math.floor(it.second) && it.second in 0.0..4.0 }
         .map { Event(it.first, it.second.toInt()) }.sortedBy { it.atMs }.toList())
 
-    /** Read stages from the canonical FIT projection; the overview owns the refreshable display cache. */
-    fun read(context: Context, now: Long = System.currentTimeMillis()): Night =
-        CirqaDatabase(context).use { db ->
-            db.ensureHistoricalStoreCopied()
-            val unified = UnifiedMeasurements(db.writableDatabase)
-            unified.refreshForRead()
-            of(unified.points(MeasurementOrigin.BAND, METRIC, now - WINDOW_MS, now + 1))
-        }
+    /** Convert the existing typed read result to stage events; the query remains behind [SleepStageReadPort]. */
+    fun read(port: SleepStageReadPort, now: Long = System.currentTimeMillis()): Night =
+        of(port.read(SleepStageReadRequest(now - WINDOW_MS, now + 1)))
 
     fun invalidate() = SleepCardCache.invalidate()
 
