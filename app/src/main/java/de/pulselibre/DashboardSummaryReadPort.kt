@@ -44,18 +44,23 @@ internal fun interface DashboardSummaryReadPort {
  */
 internal class DatabaseDashboardSummaryReadPort(
     private val context: Context,
-    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) }
+    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
+    private val latestQueryObserver: () -> Unit = {}
 ) : DashboardSummaryReadPort {
     override fun read(request: DashboardSummaryReadRequest): DashboardSummarySnapshot =
         helperFactory(context).use { db ->
             val sql = db.readableDatabase
             val services = GarminRealtime.SUPPORTED_SERVICES
             val latest = ArrayList<String>()
-            for (service in services) {
-                val query = """SELECT payload_json FROM events WHERE service = ? AND kind = 'reading'
-                    AND dashboard_time <= ? ORDER BY dashboard_time DESC, id ASC LIMIT 1"""
-                sql.rawQuery(query, arrayOf(service.toString(), CirqaDatabase.timeKey(request.cutoff))).use { cursor ->
-                    if (cursor.moveToFirst()) latest.add(cursor.getString(0))
+            if (services.isNotEmpty()) {
+                latestQueryObserver()
+                sql.rawQuery(
+                    latestPayloadQuery(services),
+                    Array(services.size) { CirqaDatabase.timeKey(request.cutoff) }
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        if (!cursor.isNull(1)) latest.add(cursor.getString(1))
+                    }
                 }
             }
             val window = ArrayList<String>()
@@ -93,4 +98,21 @@ internal class DatabaseDashboardSummaryReadPort(
             }
             DashboardSummarySnapshot(latest, window, samples, bytes, energy)
         }
+
+    companion object {
+        /**
+         * One statement replacing the per-service loop while keeping its exact per-service predicate, ordering and
+         * tie-breaker (`dashboard_time DESC, id ASC LIMIT 1`). Services with no matching reading yield NULL and are
+         * skipped; outer order preserves the supported-service order.
+         */
+        internal fun latestPayloadQuery(services: List<Int>): String {
+            val values = services.mapIndexed { index, service -> "($service, $index)" }.joinToString(",")
+            return """WITH services(service, ord) AS (VALUES $values)
+                SELECT s.service,
+                       (SELECT e.payload_json FROM events e
+                        WHERE e.service = s.service AND e.kind = 'reading' AND e.dashboard_time <= ?
+                        ORDER BY e.dashboard_time DESC, e.id ASC LIMIT 1) AS payload_json
+                FROM services s ORDER BY s.ord"""
+        }
+    }
 }
