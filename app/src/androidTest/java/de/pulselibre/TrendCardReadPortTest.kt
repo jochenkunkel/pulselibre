@@ -78,6 +78,25 @@ class TrendCardReadPortTest {
             assertEquals(emptyList<MonitoringDailyTotals.Sample>(), result.activeCalories)
             assertEquals(emptyList<Double>(), result.moderateMinutes.map { it.second })
             assertEquals(emptyList<Double>(), result.vigorousMinutes.map { it.second })
+
+            // Compare against the old daily-reader path on the same SQLite rows and both windows.
+            val zone = java.time.ZoneOffset.UTC
+            val firstDay = Instant.parse("2026-11-17T00:00:00Z").atZone(zone).toLocalDate()
+            val today = Instant.parse("2026-11-18T00:00:00Z").atZone(zone).toLocalDate()
+            val oldReader = DailyValueReader(context)
+            assertEquals(
+                oldReader.read(DashboardMeasurement.RESTING_PULSE, firstDay, today, zone),
+                DailyAggregation.group(result.restingPulseRows, zone, steps = false)
+            )
+            assertEquals(
+                oldReader.read(DashboardMeasurement.STEPS, firstDay, today, zone),
+                DailyAggregation.group(result.stepsRows, zone, steps = true)
+            )
+            assertEquals(
+                oldReader.read(DashboardMeasurement.STEPS, firstDay, today.plusDays(1), zone),
+                DailyAggregation.group(result.stepsWithTodayRows, zone, steps = true)
+            )
+            assertEquals("Batched read opens its helper once; old daily path opens once per window", 4, context.databaseOpens)
         } finally {
             root.deleteRecursively()
         }
