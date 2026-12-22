@@ -805,7 +805,7 @@ class MainActivity : AppCompatActivity() {
             if (!wearInputsLoading && now - wearInputsAt > 15_000L) {
                 wearInputsLoading = true
                 Thread {
-                    val inputs = try { CirqaDatabase(applicationContext).use { WearableStatusReader.read(applicationContext, it) } } catch (_: Exception) { null }
+                    val inputs = readWearableStatusOrNull(DatabaseWearableStatusReadPort(applicationContext))
                     runOnUiThread {
                         wearInputsLoading = false
                         wearInputsAt = System.currentTimeMillis()
