@@ -39,6 +39,22 @@ class WearableModuleBoundaryTests(unittest.TestCase):
             for path in (REPO_ROOT / "app/src").rglob("*.kt"):
                 self.assertNotIn(f"data class {name}", path.read_text(), str(path))
 
+    def test_synthetic_wearable_provider_stays_hardware_and_storage_free(self):
+        source = (REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre/SyntheticWearableData.kt").read_text()
+        imports = re.findall(r"^import\s+([^\n]+)", source, re.MULTILINE)
+        self.assertTrue(imports)
+        for imported in imports:
+            self.assertRegex(imported, r"^(java\.time\.Instant|de\.pulselibre\.)")
+        self.assertIn("object SyntheticWearableData", source)
+        self.assertIn("class SyntheticSportSignalsReadPort : SportRecognitionSignalsReadPort", source)
+        self.assertIn("class SyntheticHistoricalSportSignalsReadPort : SportRecognitionSignalsReadPort", source)
+        for scenario in ("heartRate", "speed", "steps", "sleepStages", "unknownQualityObservations", "multiSourceObservations"):
+            self.assertIn(scenario, source)
+        test = (REPO_ROOT / "app/src/test/java/de/pulselibre/SyntheticWearableDataTest.kt").read_text()
+        self.assertIn("directAndHistoricalProvidersProduceIdenticalSportAnalysis", test)
+        self.assertIn("sleepStagesMatchAcrossDirectAndPortProviders", test)
+        self.assertIn("unknownQualityAndMissingProvenanceRemainExplicit", test)
+
     def test_core_and_cirqa_sources_have_no_android_imports(self):
         source_roots = (
             REPO_ROOT / "wearable-core/src/main/kotlin",
