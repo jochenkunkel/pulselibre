@@ -76,7 +76,8 @@ class NightOxygenEventReadPortTest {
             val request = NightOxygenEventReadRequest(start, end)
             var statements = 0
             val actual = DatabaseNightOxygenEventReadPort(context, queryObserver = { statements++ }).read(request)
-            assertEquals(legacyRead(context, request), actual)
+            // SQL has no ORDER BY, so parity is set-based; SQLite may enumerate rows by a different index.
+            assertEquals(legacyRead(context, request).sortedBy { it.receivedAt }, actual.sortedBy { it.receivedAt })
             assertEquals(1, statements)
             assertEquals(
                 listOf(
