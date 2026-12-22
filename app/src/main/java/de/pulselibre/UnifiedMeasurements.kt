@@ -328,14 +328,14 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
     fun unreadableLiveEvents(): Long = state("live_unreadable")?.toLongOrNull() ?: 0L
 
     /** Values of one origin and metric in [startMs, endMs), oldest first, at most [limit] (null = all). */
-    fun points(origin: MeasurementOrigin, metric: String, startMs: Long, endMs: Long, limit: Int? = null): List<Triple<Long, Double, String>> {
-        val out = ArrayList<Triple<Long, Double, String>>()
+    fun points(origin: MeasurementOrigin, metric: String, startMs: Long, endMs: Long, limit: Int? = null): List<ProjectionPoint> {
+        val out = ArrayList<ProjectionPoint>()
         query(
             """SELECT measured_at_ms, value, unit FROM unified_measurements
                WHERE origin = ? AND metric = ? AND measured_at_ms >= ? AND measured_at_ms < ? AND display_duplicate = 0
                ORDER BY measured_at_ms, device_id, sample_id""" + (limit?.let { " LIMIT $it" } ?: ""),
             arrayOf(origin.code, metric, startMs.toString(), endMs.toString())
-        ).use { c -> while (c.moveToNext()) out += Triple(c.getLong(0), c.getDouble(1), c.getString(2)) }
+        ).use { c -> while (c.moveToNext()) out += ProjectionPoint(c.getLong(0), c.getDouble(1), c.getString(2)) }
         return out
     }
 

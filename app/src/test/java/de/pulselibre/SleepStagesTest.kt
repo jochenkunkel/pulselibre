@@ -12,9 +12,9 @@ class SleepStagesTest {
         val port = SleepStageReadPort { request ->
             observed = request
             listOf(
-                SleepStagePoint(now - 2_000L, 1.0, "profile_code"),
-                SleepStagePoint(now - 1_000L, 3.0, "profile_code"),
-                SleepStagePoint(now, 5.0, "profile_code")
+                ProjectionPoint(now - 2_000L, 1.0, "profile_code"),
+                ProjectionPoint(now - 1_000L, 3.0, "profile_code"),
+                ProjectionPoint(now, 5.0, "profile_code")
             )
         }
 
@@ -26,8 +26,8 @@ class SleepStagesTest {
 
     @Test fun keepsProfileStagesInTimeOrderAndCountsThem() {
         val night = SleepStages.of(listOf(
-            SleepStagePoint(3_000L, 2.0, "profile_code"), SleepStagePoint(1_000L, 1.0, "profile_code"), SleepStagePoint(2_000L, 3.0, "profile_code"),
-            SleepStagePoint(4_000L, 4.0, "profile_code"), SleepStagePoint(5_000L, 0.0, "profile_code")))
+            ProjectionPoint(3_000L, 2.0, "profile_code"), ProjectionPoint(1_000L, 1.0, "profile_code"), ProjectionPoint(2_000L, 3.0, "profile_code"),
+            ProjectionPoint(4_000L, 4.0, "profile_code"), ProjectionPoint(5_000L, 0.0, "profile_code")))
         assertEquals(listOf(1, 3, 2, 4, 0), night.events.map { it.code })
         assertEquals(mapOf(1 to 1, 3 to 1, 2 to 1, 4 to 1, 0 to 1), night.counts)
         assertEquals(1_000L, night.firstMs); assertEquals(5_000L, night.lastMs)
@@ -35,8 +35,8 @@ class SleepStagesTest {
 
     @Test fun unknownCodesFractionsAndOtherUnitsAreDropped() {
         val night = SleepStages.of(listOf(
-            SleepStagePoint(1L, 5.0, "profile_code"), SleepStagePoint(2L, 2.5, "profile_code"), SleepStagePoint(3L, 2.0, "percent"),
-            SleepStagePoint(4L, Double.NaN, "profile_code")))
+            ProjectionPoint(1L, 5.0, "profile_code"), ProjectionPoint(2L, 2.5, "profile_code"), ProjectionPoint(3L, 2.0, "percent"),
+            ProjectionPoint(4L, Double.NaN, "profile_code")))
         assertEquals(0, night.events.size); assertNull(night.firstMs)
     }
 

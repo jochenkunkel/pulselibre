@@ -1,5 +1,7 @@
 package de.pulselibre.activities
 
+import de.pulselibre.ProjectionPoint
+
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
@@ -69,14 +71,14 @@ class DatabaseSportRecognitionSignalsReadPortTest {
             assertEquals(1, helperCreations)
             assertEquals(3, queries)
             assertEquals(
-                listOf(SportSignalPoint(110_000L, 70.0, "bpm"), SportSignalPoint(120_000L, 80.0, "bpm")),
+                listOf(ProjectionPoint(110_000L, 70.0, "bpm"), ProjectionPoint(120_000L, 80.0, "bpm")),
                 signals.heartRate
             )
-            assertEquals(listOf(SportSignalPoint(130_000L, 2.5, "m/s")), signals.speed)
+            assertEquals(listOf(ProjectionPoint(130_000L, 2.5, "m/s")), signals.speed)
             assertEquals(
                 listOf(
-                    SportSignalPoint(40_000L, 2.0, "count"),
-                    SportSignalPoint(219_999L, 3.0, "count")
+                    ProjectionPoint(40_000L, 2.0, "count"),
+                    ProjectionPoint(219_999L, 3.0, "count")
                 ),
                 signals.steps
             )
@@ -107,7 +109,7 @@ class DatabaseSportRecognitionSignalsReadPortTest {
 
             assertEquals(1, helperCreations)
             assertEquals(4, queries)
-            assertEquals(listOf(SportSignalPoint(110_000L, 65.0, "bpm")), signals.heartRate)
+            assertEquals(listOf(ProjectionPoint(110_000L, 65.0, "bpm")), signals.heartRate)
             assertTrue(signals.speed.isEmpty())
             assertTrue(signals.steps.isEmpty())
         } finally {

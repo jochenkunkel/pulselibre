@@ -45,7 +45,7 @@ internal class DatabaseTrendCardReadPort(
         val stress = try {
             UnifiedMeasurements(helper.writableDatabase).also { it.refreshForRead() }
                 .points(MeasurementOrigin.BAND, "stress", request.bandWeekStartMs, request.bandWeekEndMs)
-                .map { it.first to it.second }
+                .map { it.measuredAtMs to it.value }
         } catch (_: Exception) { emptyList() }
         val activeCalories = try {
             // Existing counter rule includes a record stamped exactly at today's midnight as the prior day's close.

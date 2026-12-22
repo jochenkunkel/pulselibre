@@ -16,7 +16,7 @@ internal data class FitHistoryLatestRequest(
 )
 
 internal data class FitHistoryWindowSnapshot(
-    val rows: List<Triple<Long, Double, String>>,
+    val rows: List<ProjectionPoint>,
     val available: Boolean,
     val truncated: Boolean,
     val newest: Instant?,

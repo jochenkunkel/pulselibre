@@ -48,7 +48,7 @@ internal class DatabaseDayTimelineStripsReadPort(
                 SleepStages.METRIC,
                 request.dayStartMs - SleepStages.WINDOW_MS,
                 request.dayEndMs + 1
-            ).map { SleepStagePoint(it.first, it.second, it.third) }
+            )
         )
         DayTimelineStripSnapshot(
             sleep = SleepStages.segments(night.events)

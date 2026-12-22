@@ -50,7 +50,7 @@ class HistoricalProjectionProcessCrashTest {
                         "ON a.generation_id = o.generation_id WHERE a.source_sha256 = ?", arrayOf(source)
                 ).use { assertTrue(it.moveToFirst()); it.getString(0) })
                 assertEquals(listOf(61.0), UnifiedMeasurements(database.readableDatabase)
-                    .points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.second })
+                    .points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.value })
             }
             assertEquals(committedSignature, signature(context))
 
@@ -81,11 +81,11 @@ class HistoricalProjectionProcessCrashTest {
                     "SELECT value FROM unified_state WHERE key = ?", arrayOf(ProjectionSignature.STATE_KEY)
                 ).use { assertTrue(it.moveToFirst()); it.getString(0) })
                 assertEquals(listOf(61.0), UnifiedMeasurements(db)
-                    .points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.second })
+                    .points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.value })
 
                 UnifiedMeasurements(db).refresh()
                 assertEquals(listOf(72.0), UnifiedMeasurements(db)
-                    .points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.second })
+                    .points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.value })
                 assertEquals(1L, db.rawQuery(
                     "SELECT COUNT(*) FROM unified_measurements WHERE origin = 'band' AND metric = 'heart_rate'",
                     null

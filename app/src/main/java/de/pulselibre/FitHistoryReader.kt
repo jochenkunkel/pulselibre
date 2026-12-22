@@ -69,8 +69,9 @@ class FitHistoryReader internal constructor(private val readPort: FitHistoryRead
     internal fun read(series: BandSeries, start: Instant, end: Instant): Window {
         val snapshot = readPort.read(FitHistorySeriesReadRequest(series, start, end))
         val points = snapshot.rows.asSequence().take(FitHistoryMapping.MAX_POINTS)
-            .filter { it.third == series.unit && it.second.isFinite() && it.second > 0 }
-            .mapNotNull { (t, v, _) -> Math.round(v).takeIf { it in series.range }?.let { HistoryPoint(Instant.ofEpochMilli(t), it.toInt()) } }
+            .filter { it.unit == series.unit && it.value.isFinite() && it.value > 0 }
+            .mapNotNull { row -> Math.round(row.value).takeIf { it in series.range }
+                ?.let { HistoryPoint(Instant.ofEpochMilli(row.measuredAtMs), it.toInt()) } }
             .toList()
         return Window(points, snapshot.available, snapshot.truncated, snapshot.newest, snapshot.kinds, snapshot.duplicates)
     }

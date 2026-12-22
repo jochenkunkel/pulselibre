@@ -7,6 +7,38 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class WearableModuleBoundaryTests(unittest.TestCase):
+    def test_canonical_projection_point_and_pure_signal_contracts_live_in_wearable_core(self):
+        core = REPO_ROOT / "wearable-core/src/main/kotlin"
+        point = (core / "de/pulselibre/ProjectionPoint.kt").read_text()
+        self.assertIn("data class ProjectionPoint(", point)
+        self.assertIn("val measuredAtMs: Long", point)
+        self.assertIn("val value: Double", point)
+        self.assertIn("val unit: String", point)
+        self.assertNotIn("import android", point)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/ProjectionPoint.kt").exists())
+        for rel in ("de/pulselibre/SleepStageReadPort.kt", "de/pulselibre/activities/SportRecognitionSignals.kt"):
+            contract = (core / rel).read_text()
+            self.assertNotIn("import android", contract)
+            self.assertIn("ProjectionPoint", contract)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/SleepStageReadPort.kt").exists())
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/activities/SportRecognitionSignals.kt").exists())
+        unified = (REPO_ROOT / "app/src/main/java/de/pulselibre/UnifiedMeasurements.kt").read_text()
+        self.assertRegex(unified, r"fun points\([^\n]*\): List<ProjectionPoint>")
+        self.assertIn("ProjectionPoint(c.getLong(0), c.getDouble(1), c.getString(2))", unified)
+        for rel in (
+            "app/src/main/java/de/pulselibre/FitHistoryReadPort.kt",
+            "app/src/main/java/de/pulselibre/DatabaseSleepStageReadPort.kt",
+            "app/src/main/java/de/pulselibre/DayTimelineStripsReadPort.kt",
+            "app/src/main/java/de/pulselibre/activities/DatabaseSportRecognitionSignalsReadPort.kt",
+        ):
+            text = (REPO_ROOT / rel).read_text()
+            self.assertNotIn("Triple<Long, Double, String>", text)
+            self.assertNotIn("SportSignalPoint", text)
+            self.assertNotIn("SleepStagePoint", text)
+        for name in ("SportSignalPoint", "SleepStagePoint"):
+            for path in (REPO_ROOT / "app/src").rglob("*.kt"):
+                self.assertNotIn(f"data class {name}", path.read_text(), str(path))
+
     def test_core_and_cirqa_sources_have_no_android_imports(self):
         source_roots = (
             REPO_ROOT / "wearable-core/src/main/kotlin",

@@ -54,10 +54,10 @@ class DatabaseSleepStageReadPortTest {
             assertEquals(1, refreshes)
             assertEquals(
                 listOf(
-                    SleepStagePoint(1_000L, 2.0, "profile_code"),
-                    SleepStagePoint(2_000L, 5.0, "percent"),
-                    SleepStagePoint(2_500L, 3.0, "profile_code"),
-                    SleepStagePoint(3_000L, 4.0, "profile_code")
+                    ProjectionPoint(1_000L, 2.0, "profile_code"),
+                    ProjectionPoint(2_000L, 5.0, "percent"),
+                    ProjectionPoint(2_500L, 3.0, "profile_code"),
+                    ProjectionPoint(3_000L, 4.0, "profile_code")
                 ),
                 points
             )
