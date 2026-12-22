@@ -6,5 +6,16 @@
             android:exported="true"
             android:process=":fitImportCrashTest"
             android:stopWithTask="false" />
+        <service
+            android:name=".RecorderProcessCrashTestService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"
+            android:process=":recorderCrashTest"
+            android:stopWithTask="false" />
+        <service
+            android:name=".RecorderCrashTestHostService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"
+            android:process=":recorderCrashTest" />
     </application>
 </manifest>
