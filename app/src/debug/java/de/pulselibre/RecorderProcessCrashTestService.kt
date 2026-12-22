@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import org.json.JSONObject
@@ -18,50 +19,80 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Debug-only child process used by API tests to SIGKILL the real recorder at controlled write/fault boundaries.
- * The recorder host service and this orchestrator share one isolated process so killing it also kills in-flight and
- * queued writes without terminating the instrumentation process.
+ * The service is non-exported, accepts only debuggable-emulator runtime calls, and confines every mutation to a
+ * canonical per-run cache root plus a per-test prefs/database namespace. The recorder host service and this
+ * orchestrator share one isolated process so killing it also kills in-flight and queued writes without
+ * terminating the instrumentation process.
  */
 class RecorderProcessCrashTestService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val root = intent?.getStringExtra(EXTRA_ROOT)?.let(::File)
         val phase = intent?.getStringExtra(EXTRA_PHASE)
         val runToken = intent?.getStringExtra(EXTRA_RUN_TOKEN)
+        val namespace = intent?.getStringExtra(EXTRA_NAMESPACE)
         if (root == null || phase !in setOf(PHASE_QUEUE_KILL, PHASE_FAULT_KILL, PHASE_VERIFY_RECOVERY) ||
-            runToken == null || !runToken.matches(Regex("[0-9a-f]{32}"))) {
+            !RecorderCrashTestIsolation.isToken(runToken) || !RecorderCrashTestIsolation.isToken(namespace)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        val signals = File(root, "process_crash_signals").apply { mkdirs() }
+        val token = runToken!!
+        val namespaceToken = namespace!!
+        val requestedPhase = phase!!
+        if (!RecorderCrashTestIsolation.isAuthorizedRuntime(this)) {
+            Log.w(TAG, "Rejected crash-test start outside a debuggable emulator")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val canonicalRoot = runCatching { root.canonicalFile }.getOrNull()
+        val canonicalCache = runCatching { cacheDir.canonicalFile }.getOrNull()
+        if (canonicalRoot == null || canonicalCache == null ||
+            canonicalRoot.parentFile != canonicalCache ||
+            canonicalRoot.name != "recorder-crash-$token" ||
+            !canonicalRoot.isDirectory) {
+            // Invalid roots are rejected before any mkdir, marker, or data mutation.
+            Log.w(TAG, "Rejected invalid crash-test root")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val signals = File(canonicalRoot, "process_crash_signals")
+        val canonicalSignals = runCatching { signals.canonicalFile }.getOrNull()
+        if (canonicalSignals == null || canonicalSignals.parentFile != canonicalRoot ||
+            canonicalSignals.name != "process_crash_signals") {
+            Log.w(TAG, "Rejected invalid crash-test signal path")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         try {
-            check(root.canonicalPath.startsWith(cacheDir.canonicalPath + File.separator)) {
-                "Crash-test files must remain under the app cache directory"
-            }
             promoteToForeground()
-            publishMarker(signals, "started", "$runToken|${Process.myPid()}")
-            if (phase != PHASE_VERIFY_RECOVERY) clearRecorderState()
+            check(canonicalSignals.isDirectory || canonicalSignals.mkdirs()) {
+                "Could not create crash-test signal directory"
+            }
+            publishMarker(canonicalSignals, "started", "$token|${Process.myPid()}")
+            if (requestedPhase != PHASE_VERIFY_RECOVERY) clearRecorderState(namespaceToken)
         } catch (failure: Throwable) {
-            publishFailure(signals, runToken, failure)
+            publishFailure(canonicalSignals, token, failure)
             stopSelf(startId)
             return START_NOT_STICKY
         }
         Thread({
             try {
-                when (phase) {
-                    PHASE_QUEUE_KILL -> runQueueKill(root, signals, runToken)
-                    PHASE_FAULT_KILL -> runFaultKill(signals, runToken)
+                when (requestedPhase) {
+                    PHASE_QUEUE_KILL -> runQueueKill(canonicalSignals, token, namespaceToken)
+                    PHASE_FAULT_KILL -> runFaultKill(canonicalSignals, token, namespaceToken)
                     PHASE_VERIFY_RECOVERY -> {
-                        runVerifyRecovery(signals, runToken)
+                        runVerifyRecovery(canonicalSignals, token, namespaceToken)
                         stopSelf()
                     }
-                    else -> error("Unknown crash-test phase: $phase")
+                    else -> error("Unknown crash-test phase: $requestedPhase")
                 }
             } catch (failure: Throwable) {
-                publishFailure(signals, runToken, failure)
+                publishFailure(canonicalSignals, token, failure)
                 stopSelf()
             }
         }, "recorder-process-crash-test").start()
@@ -70,13 +101,24 @@ class RecorderProcessCrashTestService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun clearRecorderState() {
-        getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE).edit().clear().commit()
-        getSharedPreferences(EXPLICIT_APP_EXIT_PREFS, MODE_PRIVATE).edit().clear().commit()
+    private fun clearRecorderState(namespace: String) {
+        getSharedPreferences(
+            RecorderCrashTestIsolation.prefsName(namespace, CirqaContinuousRecordingService.PREFS),
+            MODE_PRIVATE,
+        ).edit().clear().commit()
+        getSharedPreferences(
+            RecorderCrashTestIsolation.prefsName(namespace, EXPLICIT_APP_EXIT_PREFS),
+            MODE_PRIVATE,
+        ).edit().clear().commit()
     }
 
-    private fun runQueueKill(root: File, signals: File, runToken: String) {
+    private fun namespacedPrefs(namespace: String, name: String) =
+        getSharedPreferences(RecorderCrashTestIsolation.prefsName(namespace, name), MODE_PRIVATE)
+
+    private fun runQueueKill(signals: File, runToken: String, namespace: String) {
+        val dbName = RecorderCrashTestIsolation.databaseName(namespace)
         val ownedQueue = AtomicReference<BoundedLiveWriteQueue?>()
+        val firstReadingPersisted = AtomicBoolean(false)
         CirqaContinuousRecordingService.writerQueueFactory = {
             BoundedLiveWriteQueue(capacity = 8).also { ownedQueue.set(it) }
         }
@@ -86,16 +128,22 @@ class RecorderProcessCrashTestService : Service() {
             val store = CirqaEventLineStore { line ->
                 if (JSONObject(line).optString("type") == "reading") {
                     readingAppends++
+                    if (readingAppends == 1) {
+                        val persisted = CirqaDatabase(appContext, dbName).use { db -> db.insertLine(line) }
+                        if (persisted) firstReadingPersisted.set(true)
+                        return@CirqaEventLineStore persisted
+                    }
                     if (readingAppends == 2) {
                         publishMarker(signals, "writer_blocked", "$runToken|${Process.myPid()}")
                         CountDownLatch(1).await(2, TimeUnit.MINUTES)
                         return@CirqaEventLineStore false
                     }
                 }
-                CirqaDatabase(appContext).use { db -> db.insertLine(line) }
+                CirqaDatabase(appContext, dbName).use { db -> db.insertLine(line) }
             }
             CirqaLocalLog(store)
         }
+        RecorderCrashTestHostService.namespace = namespace
         ContextCompat.startForegroundService(
             this,
             Intent(this, RecorderCrashTestHostService::class.java)
@@ -106,20 +154,25 @@ class RecorderProcessCrashTestService : Service() {
         var published = false
         while (SystemClock.elapsedRealtime() < deadline) {
             val snapshot = ownedQueue.get()?.snapshot()
-            if (snapshot != null && snapshot.inFlight >= 4) {
-                publishMarker(signals, "queue_loaded", "$runToken|inFlight=${snapshot.inFlight}|persisted=${snapshot.persisted}")
+            if (firstReadingPersisted.get() && File(signals, "writer_blocked").isFile &&
+                snapshot != null && snapshot.inFlight >= 4 && snapshot.accepting) {
+                publishMarker(
+                    signals,
+                    "queue_loaded",
+                    "$runToken|inFlight=${snapshot.inFlight}|persisted=${snapshot.persisted}|firstReadingPersisted=true",
+                )
                 published = true
                 break
             }
             Thread.sleep(25)
         }
-        check(published) { "Recorder queue did not reach four accepted/in-flight writes" }
-        check(File(root, "process_crash_signals/writer_blocked").isFile) { "Writer did not block on the second reading" }
+        check(published) { "Recorder queue did not reach persisted-prefix plus blocked/queued writes" }
         CountDownLatch(1).await(2, TimeUnit.MINUTES)
     }
 
-    private fun runFaultKill(signals: File, runToken: String) {
-        val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+    private fun runFaultKill(signals: File, runToken: String, namespace: String) {
+        val prefs = namespacedPrefs(namespace, CirqaContinuousRecordingService.PREFS)
+        val dbName = RecorderCrashTestIsolation.databaseName(namespace)
         CirqaContinuousRecordingService.writerQueueFactory = { BoundedLiveWriteQueue(capacity = 8) }
         CirqaContinuousRecordingService.linkFactory = { EmittingLink(listOf(101)) }
         CirqaContinuousRecordingService.logFactory = { appContext ->
@@ -128,10 +181,11 @@ class RecorderProcessCrashTestService : Service() {
                     publishMarker(signals, "fault_injected", "$runToken|${Process.myPid()}")
                     throw SQLiteFullException("synthetic SQLITE_FULL")
                 }
-                CirqaDatabase(appContext).use { db -> db.insertLine(line) }
+                CirqaDatabase(appContext, dbName).use { db -> db.insertLine(line) }
             }
             CirqaLocalLog(store)
         }
+        RecorderCrashTestHostService.namespace = namespace
         ContextCompat.startForegroundService(
             this,
             Intent(this, RecorderCrashTestHostService::class.java)
@@ -156,37 +210,73 @@ class RecorderProcessCrashTestService : Service() {
         CountDownLatch(1).await(2, TimeUnit.MINUTES)
     }
 
-    private fun runVerifyRecovery(signals: File, runToken: String) {
-        val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+    private fun runVerifyRecovery(signals: File, runToken: String, namespace: String) {
+        val prefs = namespacedPrefs(namespace, CirqaContinuousRecordingService.PREFS)
+        val dbName = RecorderCrashTestIsolation.databaseName(namespace)
         check(RecorderStorageRecoveryGate.isRequired(prefs)) {
             "Persisted recovery interlock was missing in the fresh verification process"
         }
         val linkCalls = AtomicInteger(0)
+        val automaticHandled = CountDownLatch(1)
+        val automaticDestroyed = CountDownLatch(1)
+        val automaticResult = AtomicReference<Int?>()
+        val explicitHandled = CountDownLatch(1)
+        RecorderCrashTestHostService.namespace = namespace
+        RecorderCrashTestHostService.onDestroyObserved = { automaticDestroyed.countDown() }
+        RecorderCrashTestHostService.onStartHandled = { intent, result ->
+            if (intent?.action == CirqaContinuousRecordingService.ACTION_START &&
+                !intent.getBooleanExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, false)) {
+                automaticResult.set(result)
+                automaticHandled.countDown()
+            }
+        }
         CirqaContinuousRecordingService.writerQueueFactory = { BoundedLiveWriteQueue() }
         CirqaContinuousRecordingService.linkFactory = {
             linkCalls.incrementAndGet()
             EmittingLink(emptyList())
         }
-        CirqaContinuousRecordingService.logFactory = { appContext -> CirqaLocalLog(appContext) }
+        CirqaContinuousRecordingService.logFactory = { appContext ->
+            CirqaLocalLog(CirqaEventLineStore { line ->
+                CirqaDatabase(appContext, dbName).use { db -> db.insertLine(line) }
+            })
+        }
 
         ContextCompat.startForegroundService(
             this,
             Intent(this, RecorderCrashTestHostService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_START),
         )
-        Thread.sleep(700)
+        check(automaticHandled.await(10, TimeUnit.SECONDS)) {
+            "Automatic start decision was not processed"
+        }
+        check(automaticDestroyed.await(10, TimeUnit.SECONDS)) {
+            "Rejected automatic start did not stop the host service"
+        }
         val automaticCalls = linkCalls.get()
         check(automaticCalls == 0) { "Automatic start crossed persisted recovery interlock: $automaticCalls links" }
         check(RecorderStorageRecoveryGate.isRequired(prefs)) {
             "Automatic start cleared persisted recovery interlock"
         }
+        check(automaticResult.get() == Service.START_NOT_STICKY) {
+            "Rejected automatic start returned an unexpected result: ${automaticResult.get()}"
+        }
 
+        RecorderCrashTestHostService.onDestroyObserved = null
+        RecorderCrashTestHostService.onStartHandled = { intent, result ->
+            if (intent?.action == CirqaContinuousRecordingService.ACTION_START &&
+                intent.getBooleanExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, false)) {
+                explicitHandled.countDown()
+            }
+        }
         ContextCompat.startForegroundService(
             this,
             Intent(this, RecorderCrashTestHostService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_START)
                 .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
         )
+        check(explicitHandled.await(10, TimeUnit.SECONDS)) {
+            "Explicit start decision was not processed"
+        }
         val deadline = SystemClock.elapsedRealtime() + 10_000
         while (SystemClock.elapsedRealtime() < deadline &&
             (linkCalls.get() == 0 || RecorderStorageRecoveryGate.isRequired(prefs))) {
@@ -251,7 +341,7 @@ class RecorderProcessCrashTestService : Service() {
     }
 
     private fun publishFailure(signals: File, runToken: String, failure: Throwable) {
-        android.util.Log.e("RecorderProcessCrashTest", "Crash-test child failed", failure)
+        Log.e(TAG, "Crash-test child failed", failure)
         try {
             publishMarker(
                 signals,
@@ -259,7 +349,7 @@ class RecorderProcessCrashTestService : Service() {
                 "$runToken|${failure.javaClass.simpleName}:${failure.message?.take(200).orEmpty()}",
             )
         } catch (markerFailure: Throwable) {
-            android.util.Log.e("RecorderProcessCrashTest", "Could not publish failure marker", markerFailure)
+            Log.e(TAG, "Could not publish failure marker", markerFailure)
         }
     }
 
@@ -279,9 +369,11 @@ class RecorderProcessCrashTestService : Service() {
     }
 
     companion object {
+        private const val TAG = "RecorderProcessCrashTest"
         const val EXTRA_ROOT = "recorder_crash_root"
         const val EXTRA_PHASE = "recorder_crash_phase"
         const val EXTRA_RUN_TOKEN = "recorder_crash_run_token"
+        const val EXTRA_NAMESPACE = "recorder_crash_namespace"
         const val PHASE_QUEUE_KILL = "queue_kill"
         const val PHASE_FAULT_KILL = "fault_kill"
         const val PHASE_VERIFY_RECOVERY = "verify_recovery"

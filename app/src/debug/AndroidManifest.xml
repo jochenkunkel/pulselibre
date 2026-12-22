@@ -8,7 +8,7 @@
             android:stopWithTask="false" />
         <service
             android:name=".RecorderProcessCrashTestService"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="connectedDevice"
             android:process=":recorderCrashTest"
             android:stopWithTask="false" />
