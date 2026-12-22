@@ -63,6 +63,7 @@ on:
           - de.pulselibre.RecorderProcessCrashInstrumentedTest
           - de.pulselibre.ActivityProfileMetricTest
           - de.pulselibre.DatabaseDeviceBatteryReadPortTest
+          - de.pulselibre.DatabaseCommunicationTraceReadPortTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
