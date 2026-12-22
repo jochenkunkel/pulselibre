@@ -95,7 +95,8 @@ internal object TileInsightCalc {
 
 internal class TileInsightReader(
     private val context: Context,
-    private val weekTimeReadPort: TileWeekTimeReadPort = DatabaseTileWeekTimeReadPort(context)
+    private val weekTimeReadPort: TileWeekTimeReadPort = DatabaseTileWeekTimeReadPort(context),
+    private val activeCaloriesReadPort: TileActiveCaloriesReadPort = DatabaseTileActiveCaloriesReadPort(context)
 ) {
     fun read(metric: DashboardMeasurement, zone: ZoneId, now: Instant): TileInsight {
         val day = DashboardDay(LocalDate.ofEpochDay(now.atZone(zone).toLocalDate().toEpochDay()), zone)
@@ -132,14 +133,14 @@ internal class TileInsightReader(
         } catch (_: Exception) { emptyList() } else emptyList()
         var bandDay: MonitoringDailyTotals.DayTotal? = null
         var bandLatest: Long? = null
-        if (metric == DashboardMeasurement.CALORIES_ACTIVE) try {
-            CirqaDatabase(context).use { db ->
-                val samples = MonitoringDailyTotals.readActiveCalories(db.readableDatabase, day.start.toEpochMilli(), now.toEpochMilli())
-                    .filter { MonitoringDailyTotals.dayOf(it.timeMs, zone) == day.date }
-                bandDay = MonitoringDailyTotals.totals(samples, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)[day.date]?.takeIf { it.monotonic }
-                bandLatest = samples.maxOfOrNull { it.timeMs }
-            }
-        } catch (_: Exception) { bandDay = null }
+        if (metric == DashboardMeasurement.CALORIES_ACTIVE) {
+            val active = readTileActiveCaloriesOrEmpty(
+                activeCaloriesReadPort,
+                TileActiveCaloriesReadRequest(day.start.toEpochMilli(), now.toEpochMilli(), day.date, zone)
+            )
+            bandDay = active.dayTotal
+            bandLatest = active.latestMs
+        }
         return TileInsightCalc.summarize(metric, TileInsightCalc.merge(today, todaysBand), day, now, weekValues)
             .copy(fit = fit?.takeIf { todaysBand.isEmpty() }, bandDay = bandDay, bandDayLatestMs = bandLatest)
     }
