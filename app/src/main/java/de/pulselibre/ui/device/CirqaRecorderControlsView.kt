@@ -8,11 +8,14 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.text.DateFormat
+import java.util.Date
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import de.pulselibre.AppPalette
 import de.pulselibre.PlIcon
 import de.pulselibre.R
+import de.pulselibre.RecorderStorageFault
 
 /** Local recorder controls; service, permission, and confirmation decisions stay with the host. */
 class CirqaRecorderControlsView(
@@ -94,8 +97,8 @@ class CirqaRecorderControlsView(
 
     fun showStopping() = showState(context.getString(R.string.main_rec_stopping), PlIcon.HOURGLASS)
 
-    fun showStorageFault(failedWrites: Int, droppedReadings: Int, active: Boolean) {
-        if (!active) {
+    internal fun showStorageFault(fault: RecorderStorageFault, currentGeneration: String?, running: Boolean) {
+        if (!fault.active) {
             if (lastStorageFaultText != null) {
                 lastStorageFaultText = null
                 storageFaultLabel.visibility = View.GONE
@@ -103,17 +106,58 @@ class CirqaRecorderControlsView(
             }
             return
         }
-        val message = context.getString(
-            R.string.main_rec_storage_fault,
-            failedWrites,
-            droppedReadings,
-        )
+        val sameRun = fault.recordingGeneration != null && fault.recordingGeneration == currentGeneration
+        val whenText = fault.atMs?.let {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
+        } ?: context.getString(R.string.main_rec_storage_time_unknown)
+        val message = when {
+            running && !sameRun -> context.getString(
+                R.string.main_rec_storage_fault_previous,
+                fault.failedWrites,
+                fault.droppedReadings,
+                context.getString(causeLabel(fault.cause)),
+                whenText,
+            )
+            running -> context.getString(
+                R.string.main_rec_storage_fault_current,
+                fault.failedWrites,
+                fault.droppedReadings,
+                context.getString(causeLabel(fault.cause)),
+                whenText,
+            )
+            !running && !sameRun -> context.getString(
+                R.string.main_rec_storage_fault_previous_stopped,
+                fault.failedWrites,
+                fault.droppedReadings,
+                context.getString(causeLabel(fault.cause)),
+                whenText,
+            )
+            else -> context.getString(
+                R.string.main_rec_storage_fault_stopped,
+                fault.failedWrites,
+                fault.droppedReadings,
+                context.getString(causeLabel(fault.cause)),
+                whenText,
+            )
+        }
         if (message != lastStorageFaultText) {
             lastStorageFaultText = message
             storageFaultLabel.text = message
             storageFaultLabel.visibility = View.VISIBLE
             storageFaultAcknowledge.visibility = View.VISIBLE
         }
+    }
+
+    private fun causeLabel(cause: String?): Int = when (cause) {
+        "queue_capacity_or_closed" -> R.string.main_rec_storage_cause_queue
+        "executor_rejected" -> R.string.main_rec_storage_cause_executor
+        "sqlite_busy_exhausted" -> R.string.main_rec_storage_cause_busy
+        "sqlite_full" -> R.string.main_rec_storage_cause_full
+        "store_returned_false" -> R.string.main_rec_storage_cause_store
+        "sqlite_open_failed" -> R.string.main_rec_storage_cause_open
+        "sqlite_io" -> R.string.main_rec_storage_cause_io
+        "sqlite_corrupt" -> R.string.main_rec_storage_cause_corrupt
+        else -> R.string.main_rec_storage_cause_unknown
     }
 
     private fun showState(text: String, icon: PlIcon) {

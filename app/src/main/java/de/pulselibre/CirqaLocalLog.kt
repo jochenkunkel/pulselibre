@@ -46,9 +46,12 @@ class CirqaLocalLog private constructor(
     @Volatile internal var onSqliteBusyForTest: (() -> Unit)? = null
     /** Test/diagnostic observation; callers must not block or throw from this callback. */
     @Volatile internal var onAppendMetrics: ((CirqaAppendMetrics) -> Unit)? = null
+    /** Bounded, non-sensitive classification for the most recent append; never includes SQL or event contents. */
+    @Volatile internal var lastFailureCode: String? = null
 
     @Synchronized fun append(type: String, fields: Map<String, Any?> = emptyMap()): Boolean {
         val startedNs = System.nanoTime()
+        lastFailureCode = null
         var sqliteCallNs = 0L
         var retryWaitNs = 0L
         var retries = 0
@@ -60,12 +63,15 @@ class CirqaLocalLog private constructor(
                 try {
                     val callStartedNs = System.nanoTime()
                     try {
-                        return lineStore.appendLine(line)
+                        val persisted = lineStore.appendLine(line)
+                        if (!persisted) lastFailureCode = "store_returned_false"
+                        return persisted
                     } finally {
                         sqliteCallNs += (System.nanoTime() - callStartedNs).coerceAtLeast(0L)
                     }
                 } catch (_: android.database.sqlite.SQLiteDatabaseLockedException) {
                     retries++
+                    if (attempt == BUSY_RETRIES - 1) lastFailureCode = "sqlite_busy_exhausted"
                     try { onSqliteBusyForTest?.invoke() } catch (_: Exception) { }
                     if (attempt < BUSY_RETRIES - 1) {
                         val waitStartedNs = System.nanoTime()
@@ -78,7 +84,14 @@ class CirqaLocalLog private constructor(
                             retryWaitNs += (System.nanoTime() - waitStartedNs).coerceAtLeast(0L)
                         }
                     }
-                } catch (_: Exception) {
+                } catch (failure: Exception) {
+                    lastFailureCode = when (failure) {
+                        is android.database.sqlite.SQLiteFullException -> "sqlite_full"
+                        is android.database.sqlite.SQLiteCantOpenDatabaseException -> "sqlite_open_failed"
+                        is android.database.sqlite.SQLiteDiskIOException -> "sqlite_io"
+                        is android.database.sqlite.SQLiteDatabaseCorruptException -> "sqlite_corrupt"
+                        else -> "append_exception_${failure.javaClass.simpleName.take(48)}"
+                    }
                     return false
                 }
             }

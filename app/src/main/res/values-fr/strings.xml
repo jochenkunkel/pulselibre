@@ -210,7 +210,20 @@
     <string name="main_rec_stop">Arrêter</string>
     <string name="main_rec_stop_failed">L’arrêt n’a pas pu être demandé.</string>
     <string name="main_rec_start_failed">Échec du démarrage. Vérifiez le Bluetooth et les autorisations Android.</string>
-    <string name="main_rec_storage_fault">Enregistrement arrêté après des erreurs d’écriture locale. %1$d écriture(s) non enregistrée(s) ; %2$d mesure(s) perdue(s).</string>
+    <string name="main_rec_storage_fault_stopped">Enregistrement arrêté après des erreurs d’écriture locales à %4$s. Depuis le dernier accusé : %1$d échec(s) d’écriture ; %2$d mesure(s) non enregistrée(s). Cause : %3$s.</string>
+    <string name="main_rec_storage_fault_current">Une erreur d’écriture locale a été détectée pendant cette session à %4$s ; l’arrêt ou la reprise peut être en cours. Depuis le dernier accusé : %1$d échec(s) d’écriture ; %2$d mesure(s) non enregistrée(s). Cause : %3$s.</string>
+    <string name="main_rec_storage_fault_previous">Une session précédente a subi des erreurs d’écriture locales à %4$s. Cette session est en cours ; cela ne confirme pas l’enregistrement de ses dernières mesures. Depuis le dernier accusé : %1$d échec(s) d’écriture ; %2$d mesure(s) non enregistrée(s). Cause : %3$s.</string>
+    <string name="main_rec_storage_fault_previous_stopped">Une session précédente a subi des erreurs d’écriture locales à %4$s. L’enregistrement est actuellement arrêté ; la raison de l’arrêt de cette session ultérieure n’est pas connue. Depuis le dernier accusé : %1$d échec(s) d’écriture ; %2$d mesure(s) non enregistrée(s). Cause : %3$s.</string>
+    <string name="main_rec_storage_time_unknown">heure inconnue</string>
+    <string name="main_rec_storage_cause_queue">file d’écriture pleine ou fermée</string>
+    <string name="main_rec_storage_cause_executor">l’exécuteur a refusé une tâche</string>
+    <string name="main_rec_storage_cause_busy">SQLite est resté verrouillé après les reprises limitées</string>
+    <string name="main_rec_storage_cause_full">SQLite a signalé un espace insuffisant</string>
+    <string name="main_rec_storage_cause_store">le stockage n’a pas confirmé l’écriture</string>
+    <string name="main_rec_storage_cause_open">impossible d’ouvrir la base SQLite</string>
+    <string name="main_rec_storage_cause_io">SQLite a signalé une erreur d’E/S disque</string>
+    <string name="main_rec_storage_cause_corrupt">SQLite a signalé une corruption de la base</string>
+    <string name="main_rec_storage_cause_unknown">écriture non terminée (détails indisponibles)</string>
     <string name="main_rec_storage_fault_acknowledge">Confirmer l’avertissement de stockage</string>
     <string name="main_rec_confirm_title">Démarrer la collecte CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->

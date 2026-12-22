@@ -3,6 +3,7 @@ package de.pulselibre
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteFullException
 import android.os.Handler
 import android.os.Looper
@@ -191,6 +192,8 @@ class CirqaRecorderQueueIntegrationTest {
                 await(5_000) { !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) })
             assertTrue("the out-of-band fault survives queue drain",
                 RecorderStorageFaultStore.read(prefs).failedWrites >= 1)
+            assertEquals("admission failure is diagnosed without exposing payloads",
+                "queue_capacity_or_closed", RecorderStorageFaultStore.read(prefs).cause)
             assertTrue("all admitted writes still drain",
                 await(2_000) { queue.snapshot().inFlight == 0 && queue.snapshot().persisted >= 2L })
             assertTrue("restore lease releases after accepted writes drain",
@@ -243,6 +246,8 @@ class CirqaRecorderQueueIntegrationTest {
             assertEquals("failed SQLite write is reflected in queue metrics", 1L, queue.snapshot().failed)
             assertEquals("accepted start, attempt, and terminal writes persist", 3L, queue.snapshot().persisted)
             assertTrue("drain failure is counted independently from queue admission", fault.failedWrites >= 1)
+            assertEquals("false store result is distinguishable from SQLite exceptions",
+                "store_returned_false", fault.cause)
             assertEquals(1, fault.droppedReadings)
             assertEquals(0, queue.snapshot().inFlight)
             assertTrue("restore lease is released after rejected tasks are terminal",
@@ -263,6 +268,7 @@ class CirqaRecorderQueueIntegrationTest {
         val queue = BoundedLiveWriteQueue(executor = executor, capacity = 4)
         val linkStarted = CountDownLatch(1)
         val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, 1_700_000_000_000L).commit()
         CirqaContinuousRecordingService.writerQueueFactory = { queue }
         CirqaContinuousRecordingService.linkFactory = { FakeLink(linkStarted, emitReading = true) }
         CirqaContinuousRecordingService.logFactory = {
@@ -298,7 +304,10 @@ class CirqaRecorderQueueIntegrationTest {
             assertEquals("exception-backed append is a failed queue task", 1L, queue.snapshot().failed)
             assertEquals("all other admitted writes drain in FIFO order", 3L, queue.snapshot().persisted)
             assertTrue("failed write count survives the SQLite-full exception", fault.failedWrites >= 1)
+            assertEquals("SQLite FULL is retained as a bounded cause code", "sqlite_full", fault.cause)
             assertEquals(1, fault.droppedReadings)
+            assertEquals("unpersisted reading must not advance persisted-reading freshness",
+                1_700_000_000_000L, prefs.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, -1L))
             assertEquals(0, queue.snapshot().inFlight)
             assertTrue("writer lease releases after accepted tasks become terminal",
                 RestoreQuiescenceGate.awaitWritersIdle(2_000L))
@@ -322,6 +331,15 @@ class CirqaRecorderQueueIntegrationTest {
         val linkFactoryCalls = AtomicInteger(0)
         val firstLinkStarted = CountDownLatch(1)
         val secondLinkStarted = CountDownLatch(1)
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        RecorderStorageFaultStore.record(
+            prefs,
+            reason = "storage_write_failed",
+            cause = "sqlite_full",
+            recordingGeneration = "older-recording",
+            droppedReadings = 2,
+            atMs = 1_700_000_000_000L,
+        )
         CirqaContinuousRecordingService.writerQueueFactory = {
             if (queueFactoryCalls.getAndIncrement() == 0) firstQueue else secondQueue
         }
@@ -339,6 +357,8 @@ class CirqaRecorderQueueIntegrationTest {
                     .setAction(CirqaContinuousRecordingService.ACTION_START))
             assertTrue("initial session write starts", firstExecutor.firstStarted.await(5, TimeUnit.SECONDS))
             assertTrue("initial transport starts", firstLinkStarted.await(3, TimeUnit.SECONDS))
+            val firstGeneration = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)
+            assertTrue(firstGeneration != null && firstGeneration != "older-recording")
 
             context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH))
@@ -351,6 +371,9 @@ class CirqaRecorderQueueIntegrationTest {
 
             assertTrue("mode restart constructs and starts a fresh queue", secondExecutor.firstStarted.await(5, TimeUnit.SECONDS))
             assertTrue("new activity watcher opens its transport", secondLinkStarted.await(3, TimeUnit.SECONDS))
+            val secondGeneration = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)
+            assertTrue("restart is assigned a new recording generation",
+                secondGeneration != null && secondGeneration != firstGeneration)
             assertTrue("old queue is fully drained before replacement",
                 await(3_000) { firstQueue.snapshot().inFlight == 0 })
             assertTrue("new queue has independent accepted work", secondQueue.snapshot().inFlight > 0)
@@ -360,15 +383,16 @@ class CirqaRecorderQueueIntegrationTest {
             context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_STOP))
             secondExecutor.releaseFirst.countDown()
-            val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
             assertTrue("final stop waits for fresh queue drain",
                 await(5_000) { !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) })
             assertTrue("writer lease releases after fresh queue drain",
                 RestoreQuiescenceGate.awaitWritersIdle(2_000L))
             assertTrue("both queue generations completed accepted writes",
                 firstQueue.snapshot().persisted >= 1 && secondQueue.snapshot().persisted >= 1)
-            assertFalse("a healthy restart does not latch a storage fault",
-                RecorderStorageFaultStore.read(prefs).active)
+            val retainedFault = RecorderStorageFaultStore.read(prefs)
+            assertTrue("a healthy restart does not silently clear the earlier warning", retainedFault.active)
+            assertEquals("earlier warning keeps its origin generation", "older-recording", retainedFault.recordingGeneration)
+            assertEquals("earlier warning keeps its failure count", 1, retainedFault.failedWrites)
         } finally {
             firstExecutor.releaseFirst.countDown()
             secondExecutor.releaseFirst.countDown()
@@ -381,5 +405,99 @@ class CirqaRecorderQueueIntegrationTest {
             firstExecutor.awaitTermination(2, TimeUnit.SECONDS)
             secondExecutor.awaitTermination(2, TimeUnit.SECONDS)
         }
+    }
+
+    @Test
+    fun failedWriteDuringModeChangeDrainCancelsAutomaticRestart() {
+        val executor = PausingExecutor()
+        val firstQueue = BoundedLiveWriteQueue(executor = executor, capacity = 8)
+        val secondQueue = BoundedLiveWriteQueue(capacity = 8)
+        val queueFactoryCalls = AtomicInteger(0)
+        val linkStarted = CountDownLatch(1)
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        CirqaContinuousRecordingService.writerQueueFactory = {
+            if (queueFactoryCalls.getAndIncrement() == 0) firstQueue else secondQueue
+        }
+        CirqaContinuousRecordingService.linkFactory = { FakeLink(linkStarted, emitReading = true) }
+        CirqaContinuousRecordingService.logFactory = {
+            CirqaLocalLog(CirqaEventLineStore { line -> JSONObject(line).optString("type") != "reading" })
+        }
+
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START),
+            )
+            assertTrue(executor.firstStarted.await(5, TimeUnit.SECONDS))
+            assertTrue(linkStarted.await(3, TimeUnit.SECONDS))
+            assertTrue("sample is accepted before the mode-change drain",
+                await(3_000) { firstQueue.snapshot().inFlight >= 3 })
+
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH))
+            assertTrue("mode transition begins draining old generation",
+                await(2_000) { !firstQueue.snapshot().accepting })
+            executor.releaseFirst.countDown()
+
+            assertTrue("failed drain stops rather than starting the requested replacement mode",
+                await(5_000) { !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) })
+            assertEquals("failed generation must not create another writer queue", 1, queueFactoryCalls.get())
+            assertTrue("failure disarms automatic/full restart until a new explicit START",
+                prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false) &&
+                    !prefs.getBoolean(CirqaContinuousRecordingService.KEY_FULL_WANTED, true))
+            assertEquals("false event-store result remains diagnosed",
+                "store_returned_false", RecorderStorageFaultStore.read(prefs).cause)
+            assertTrue("restore lease releases only after failed task becomes terminal",
+                RestoreQuiescenceGate.awaitWritersIdle(2_000L))
+        } finally {
+            executor.releaseFirst.countDown()
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            firstQueue.shutdown()
+            secondQueue.shutdown()
+            executor.shutdown()
+            executor.awaitTermination(2, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun faultLatchKeepsFirstCausePerGenerationAndMovesToNewGeneration() {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        RecorderStorageFaultStore.record(
+            prefs, "storage_write_failed", "sqlite_full", "generation-a", droppedReadings = 1, atMs = 10L,
+        )
+        val repeated = RecorderStorageFaultStore.record(
+            prefs, "storage_drain_failed", "queue_capacity_or_closed", "generation-a",
+            droppedReadings = 1, atMs = 20L,
+        )
+        assertEquals("first failure remains the diagnostic cause for its generation", "sqlite_full", repeated.cause)
+        assertEquals("first failure timestamp remains attached to its cause", 10L, repeated.atMs)
+        assertEquals(2, repeated.failedWrites)
+        assertEquals(2, repeated.droppedReadings)
+
+        val nextGeneration = RecorderStorageFaultStore.record(
+            prefs, "storage_write_failed", "sqlite_busy_exhausted", "generation-b",
+            droppedReadings = 1, atMs = 30L,
+        )
+        assertEquals("new run gets its own cause", "sqlite_busy_exhausted", nextGeneration.cause)
+        assertEquals("new run gets its own timestamp", 30L, nextGeneration.atMs)
+        assertEquals("counters remain cumulative until explicit acknowledgement", 3, nextGeneration.failedWrites)
+        assertEquals("new failure belongs to its actual run", "generation-b", nextGeneration.recordingGeneration)
+    }
+
+    @Test
+    fun exhaustedSqliteBusyRetriesExposeBoundedCauseCode() {
+        val attempts = AtomicInteger(0)
+        val log = CirqaLocalLog(CirqaEventLineStore {
+            attempts.incrementAndGet()
+            throw SQLiteDatabaseLockedException("synthetic SQLITE_BUSY")
+        })
+
+        assertFalse("a lock that persists beyond the retry budget is not reported as persisted",
+            log.append("reading"))
+        assertEquals("busy retries are bounded", 6, attempts.get())
+        assertEquals("only a non-sensitive cause category is retained",
+            "sqlite_busy_exhausted", log.lastFailureCode)
     }
 }
