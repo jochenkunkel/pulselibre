@@ -85,6 +85,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.RecorderProcessCrashInstrumentedTest",
                 "de.pulselibre.ActivityProfileMetricTest",
                 "de.pulselibre.DatabaseDayTimelineStripsReadPortTest",
+                "de.pulselibre.DatabaseTileActiveCaloriesReadPortTest",
                 "de.pulselibre.DatabaseDeviceBatteryReadPortTest",
             ],
         )
@@ -143,6 +144,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.RecorderProcessCrashInstrumentedTest",
                 "de.pulselibre.ActivityProfileMetricTest",
                 "de.pulselibre.DatabaseDayTimelineStripsReadPortTest",
+                "de.pulselibre.DatabaseTileActiveCaloriesReadPortTest",
                 "de.pulselibre.DatabaseDeviceBatteryReadPortTest",
             ):
                 with self.subTest(allowed_class=test_class):
