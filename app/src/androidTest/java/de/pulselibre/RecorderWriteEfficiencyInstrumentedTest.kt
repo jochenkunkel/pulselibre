@@ -177,4 +177,88 @@ class RecorderWriteEfficiencyInstrumentedTest {
         const val TASKS = 100
         const val CAPACITY = 128
     }
+
+    @Test
+    fun batchingSyntheticComparisonOnIdenticalFixture() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val n = 200
+        val lines = (0 until n).map { i ->
+            val at = java.time.Instant.ofEpochMilli(1_790_000_000_000L + i * 1_000L)
+            """{"schema":1,"type":"reading","received_at_utc":"$at","service":6,"bpm":${60 + i % 30}}"""
+        }
+        data class Variant(val name: String, val helperOpens: Int, val transactions: Int, val write: (Context) -> Unit)
+        val variants = listOf(
+            Variant("current-helper-per-write", helperOpens = n, transactions = n) { context ->
+                lines.forEach { line -> CirqaDatabase(context).use { db -> check(db.insertLine(line)) } }
+            },
+            Variant("reused-helper-per-row-autocommit", helperOpens = 1, transactions = n) { context ->
+                CirqaDatabase(context).use { db -> lines.forEach { check(db.insertLine(it)) } }
+            },
+            Variant("reused-helper-batch16-transaction", helperOpens = 1, transactions = (n + 15) / 16) { context ->
+                CirqaDatabase(context).use { helper ->
+                    val db = helper.writableDatabase
+                    lines.chunked(16).forEach { batch ->
+                        db.beginTransaction()
+                        try {
+                            batch.forEach { check(helper.insertLine(it)) }
+                            db.setTransactionSuccessful()
+                        } finally { db.endTransaction() }
+                    }
+                }
+            },
+            Variant("reused-helper-single-transaction", helperOpens = 1, transactions = 1) { context ->
+                CirqaDatabase(context).use { helper ->
+                    val db = helper.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        lines.forEach { check(helper.insertLine(it)) }
+                        db.setTransactionSuccessful()
+                    } finally { db.endTransaction() }
+                }
+            }
+        )
+        val samples = linkedMapOf<String, MutableList<Triple<Long, Long, Long>>>() // wall, cpu, bytes
+        try {
+            val orders = listOf(variants, variants.reversed())
+            for (order in orders) {
+                for (variant in order) {
+                    val root = File(base.cacheDir, "batching-bench-${variant.name}-${System.nanoTime()}")
+                    check(root.mkdirs())
+                    val context = isolatedContext(base, root)
+                    try {
+                        val cpuBefore = Debug.threadCpuTimeNanos()
+                        val wallStart = SystemClock.elapsedRealtimeNanos()
+                        variant.write(context)
+                        val wallNs = SystemClock.elapsedRealtimeNanos() - wallStart
+                        val cpuNs = Debug.threadCpuTimeNanos() - cpuBefore
+                        var bytes = 0L
+                        CirqaDatabase(context).use { db ->
+                            assertEquals(n.toLong(), db.eventCount())
+                            assertEquals(lines, db.readingLines())
+                            bytes = db.eventBytes()
+                        }
+                        samples.getOrPut(variant.name) { ArrayList() } += Triple(wallNs, cpuNs, bytes)
+                    } finally {
+                        root.deleteRecursively()
+                    }
+                }
+            }
+            val firstBytes = samples.values.first().first().third
+            samples.values.forEach { list -> list.forEach { assertEquals(firstBytes, it.third) } }
+            val msg = buildString {
+                append("BATCHING_BENCH n=$n rounds=2 bytes=$firstBytes")
+                for (variant in variants) {
+                    val list = checkNotNull(samples[variant.name])
+                    val avgWall = list.sumOf { it.first } / list.size
+                    val avgCpu = list.sumOf { it.second } / list.size
+                    append(" | ${variant.name}:wallMs=${"%.2f".format(java.util.Locale.ROOT, avgWall / 1_000_000.0)}")
+                    append(",cpuMs=${"%.2f".format(java.util.Locale.ROOT, avgCpu / 1_000_000.0)}")
+                    append(",helperOpens=${variant.helperOpens},transactions=${variant.transactions},inserts=$n")
+                }
+            }
+            throw AssertionError(msg)
+        } finally {
+            // Directories are removed per sample; nothing global to clean.
+        }
+    }
 }
