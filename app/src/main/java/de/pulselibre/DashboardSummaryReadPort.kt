@@ -1,0 +1,96 @@
+package de.pulselibre
+
+import android.content.Context
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
+import java.time.Instant
+
+/** Local-day and calibration windows for the dashboard's optional active-energy forecast read. */
+internal data class DashboardEnergyReadRequest(
+    val rangeStartMs: Long,
+    val todayStart: Instant,
+    val now: Instant
+)
+
+/** Bounded event windows and optional active-energy read for one main-dashboard summary. */
+internal data class DashboardSummaryReadRequest(
+    val now: Instant,
+    val cutoff: Instant,
+    val windowStart: Instant,
+    val includeTotals: Boolean,
+    val energy: DashboardEnergyReadRequest? = null
+)
+
+internal data class DashboardEnergySnapshot(
+    val activeCalories: List<MonitoringDailyTotals.Sample> = emptyList(),
+    val livePayloads: List<String> = emptyList()
+)
+
+internal data class DashboardSummarySnapshot(
+    val latestPayloads: List<String>,
+    val windowPayloads: List<String>,
+    val samples: Int,
+    val bytes: Long,
+    val energy: DashboardEnergySnapshot? = null
+)
+
+internal fun interface DashboardSummaryReadPort {
+    fun read(request: DashboardSummaryReadRequest): DashboardSummarySnapshot
+}
+
+/**
+ * SQLite adapter preserving the dashboard summary's existing queries and ordering: the newest reading per
+ * supported service up to the cutoff, today's step-window readings in id order, optional totals, and the optional
+ * active-energy reads on the same helper. Energy-read failures retain the caller's empty fallback.
+ */
+internal class DatabaseDashboardSummaryReadPort(
+    private val context: Context,
+    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) }
+) : DashboardSummaryReadPort {
+    override fun read(request: DashboardSummaryReadRequest): DashboardSummarySnapshot =
+        helperFactory(context).use { db ->
+            val sql = db.readableDatabase
+            val services = GarminRealtime.SUPPORTED_SERVICES
+            val latest = ArrayList<String>()
+            for (service in services) {
+                val query = """SELECT payload_json FROM events WHERE service = ? AND kind = 'reading'
+                    AND dashboard_time <= ? ORDER BY dashboard_time DESC, id ASC LIMIT 1"""
+                sql.rawQuery(query, arrayOf(service.toString(), CirqaDatabase.timeKey(request.cutoff))).use { cursor ->
+                    if (cursor.moveToFirst()) latest.add(cursor.getString(0))
+                }
+            }
+            val window = ArrayList<String>()
+            sql.rawQuery("""SELECT payload_json FROM events WHERE service = 7 AND kind = 'reading'
+                AND dashboard_time BETWEEN ? AND ? ORDER BY id""",
+                arrayOf(CirqaDatabase.timeKey(request.windowStart), CirqaDatabase.timeKey(request.now))).use { cursor ->
+                while (cursor.moveToNext()) window.add(cursor.getString(0))
+            }
+            val samples: Int
+            val bytes: Long
+            if (request.includeTotals) {
+                val eligible = "kind = 'reading' AND service IN (${services.joinToString(",")}) AND dashboard_time <= ?"
+                samples = sql.rawQuery("SELECT COUNT(*) FROM events WHERE $eligible", arrayOf(CirqaDatabase.timeKey(request.cutoff))).use {
+                    it.moveToFirst()
+                    it.getInt(0)
+                }
+                bytes = db.eventBytes()
+            } else {
+                samples = 0
+                bytes = 0L
+            }
+            val energy = request.energy?.let { energyRequest ->
+                try {
+                    val active = MonitoringDailyTotals.readActiveCalories(
+                        sql, energyRequest.rangeStartMs, energyRequest.now.toEpochMilli()
+                    )
+                    val live = ArrayList<String>()
+                    sql.rawQuery("""SELECT payload_json FROM events WHERE service = 8 AND kind = 'reading'
+                        AND dashboard_time BETWEEN ? AND ? ORDER BY id""",
+                        arrayOf(CirqaDatabase.timeKey(energyRequest.todayStart), CirqaDatabase.timeKey(energyRequest.now))).use { cursor ->
+                        while (cursor.moveToNext()) live.add(cursor.getString(0))
+                    }
+                    DashboardEnergySnapshot(active, live)
+                } catch (_: Exception) { DashboardEnergySnapshot() }
+            }
+            DashboardSummarySnapshot(latest, window, samples, bytes, energy)
+        }
+}

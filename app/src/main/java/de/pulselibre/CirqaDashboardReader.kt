@@ -11,7 +11,10 @@ import java.time.ZoneId
  * Read-only view of the canonical CIRQA SQLite database. Never modifies the running
  * collection or invents missing readings. Reads stored SQLite events only.
  */
-internal class CirqaDashboardReader(private val context: Context) {
+internal class CirqaDashboardReader(
+    private val context: Context,
+    private val summaryReadPort: DashboardSummaryReadPort = DatabaseDashboardSummaryReadPort(context)
+) {
     data class Sample(val value: String, val receivedAt: Instant)
     data class Summary(
         val metrics: List<DashboardMetric>,
@@ -28,33 +31,24 @@ internal class CirqaDashboardReader(private val context: Context) {
         val stepObservations = mutableListOf<StepObservation>()
         val zone = ZoneId.systemDefault()
         val settings = ActivityDetectionPreference.read(context)
-        val services = GarminRealtime.SUPPORTED_SERVICES.joinToString(",")
-        val dayStart = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
+        val nowLocal = now.atZone(zone)
+        val dayStart = nowLocal.toLocalDate().atStartOfDay(zone).toInstant()
         val windowStart = maxOf(dayStart, now.minusSeconds(settings.windowMinutes * 60L))
         val cutoff = now.plusSeconds(60)
-        val records = mutableListOf<String>()
-        val totals = CirqaDatabase(context).use { db ->
-            val sql = db.readableDatabase
-            val eligible = "kind = 'reading' AND service IN ($services) AND dashboard_time <= ?"
-            for (service in GarminRealtime.SUPPORTED_SERVICES) {
-                val query = """SELECT payload_json FROM events WHERE service = ? AND kind = 'reading'
-                    AND dashboard_time <= ? ORDER BY dashboard_time DESC, id ASC LIMIT 1"""
-                sql.rawQuery(query, arrayOf(service.toString(), CirqaDatabase.timeKey(cutoff))).use { cursor ->
-                    if (cursor.moveToFirst()) records.add(cursor.getString(0))
-                }
-            }
-            sql.rawQuery("""SELECT payload_json FROM events WHERE service = 7 AND kind = 'reading'
-                AND dashboard_time BETWEEN ? AND ? ORDER BY id""",
-                arrayOf(CirqaDatabase.timeKey(windowStart), CirqaDatabase.timeKey(now))).use { cursor ->
-                while (cursor.moveToNext()) records.add(cursor.getString(0))
-            }
-            if (!includeTotals) return@use 0 to 0L
-            val count = sql.rawQuery("SELECT COUNT(*) FROM events WHERE $eligible", arrayOf(CirqaDatabase.timeKey(cutoff))).use {
-                it.moveToFirst()
-                it.getInt(0)
-            }
-            count to db.eventBytes()
-        }
+        val energySettings = EnergyLevelPreferences.read(context)
+        val profile = EnergyLevelPreferences.profile(context, nowLocal.toLocalDate())
+        val energyRequest = if (energySettings.enabled && energySettings.goalEnabled &&
+            EnergyLevelForecast.bmrKcal(profile) != null
+        ) DashboardEnergyReadRequest(
+            rangeStartMs = nowLocal.toLocalDate().minusDays(EnergyLevelForecast.CALIBRATION_WINDOW_DAYS.toLong())
+                .atStartOfDay(zone).toInstant().toEpochMilli(),
+            todayStart = nowLocal.toLocalDate().atStartOfDay(zone).toInstant(),
+            now = now
+        ) else null
+        val snapshot = summaryReadPort.read(
+            DashboardSummaryReadRequest(now, cutoff, windowStart, includeTotals, energyRequest)
+        )
+        val records = snapshot.latestPayloads + snapshot.windowPayloads
         records.distinct().forEach { line ->
             val item = try { JSONObject(line) } catch (_: Exception) { return@forEach }
             if (item.optString("type") != "reading" || item.optInt("schema") != 1) return@forEach
@@ -90,9 +84,6 @@ internal class CirqaDashboardReader(private val context: Context) {
             ?.let(DashboardMeasurement.BODY_BATTERY::value)?.toInt()
         val stress = latest[DashboardMeasurement.STRESS.service]?.second
             ?.let(DashboardMeasurement.STRESS::value)?.toInt()
-        val energySettings = EnergyLevelPreferences.read(context)
-        val nowLocal = now.atZone(zone)
-        val profile = EnergyLevelPreferences.profile(context, nowLocal.toLocalDate())
         val energyForecast = when {
             !energySettings.enabled -> EnergyLevelForecast.Result(EnergyLevelForecast.Status.UNAVAILABLE, null,
                 EnergyLevelForecast.Quality.NONE, reason = "display_disabled")
@@ -102,19 +93,9 @@ internal class CirqaDashboardReader(private val context: Context) {
                 EnergyLevelForecast.calculate(profile, energySettings, nowLocal, null, emptyMap())
             else -> {
             val candidates = ArrayList<EnergyLevelForecast.ActiveEnergy>()
-            val rangeStart = nowLocal.toLocalDate().minusDays(EnergyLevelForecast.CALIBRATION_WINDOW_DAYS.toLong())
-                .atStartOfDay(zone).toInstant().toEpochMilli()
-            val todayStart = nowLocal.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-            val energyData = try {
-                CirqaDatabase(context).use { db ->
-                    val sql = db.readableDatabase
-                    val rows = MonitoringDailyTotals.readActiveCalories(sql, rangeStart, now.toEpochMilli())
-                    val live = readLiveActiveEnergy(sql, todayStart, now, zone)
-                    rows to live
-                }
-            } catch (_: Exception) { emptyList<MonitoringDailyTotals.Sample>() to null }
-            val energyRows = energyData.first
-            energyData.second?.let(candidates::add)
+            val energyData = snapshot.energy ?: DashboardEnergySnapshot()
+            parseLiveActiveEnergy(energyData.livePayloads, now, zone)?.let(candidates::add)
+            val energyRows = energyData.activeCalories
             val totalsByDay = MonitoringDailyTotals.totals(energyRows, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
             val daily = totalsByDay.filterKeys { it.isBefore(nowLocal.toLocalDate()) }
                 .filter { (day, total) ->
@@ -133,32 +114,32 @@ internal class CirqaDashboardReader(private val context: Context) {
             EnergyLevelForecast.calculate(profile, energySettings, nowLocal, chosen, daily)
             }
         }
-        return Summary(result, totals.first, totals.second, activity, bodyBattery, stress, energyForecast)
+        return Summary(result, snapshot.samples, snapshot.bytes, activity, bodyBattery, stress, energyForecast)
     }
 
-    /** Service 8 is a daily counter too; accept it only when today's valid observations stay monotonic. */
-    internal fun readLiveActiveEnergy(
-        db: android.database.sqlite.SQLiteDatabase,
-        dayStartMs: Long,
-        now: Instant,
-        zone: ZoneId,
-    ): EnergyLevelForecast.ActiveEnergy? {
-        val rows = ArrayList<Pair<Instant, Double>>()
-        db.rawQuery("""SELECT payload_json FROM events WHERE service = 8 AND kind = 'reading'
-            AND dashboard_time BETWEEN ? AND ? ORDER BY id""",
-            arrayOf(CirqaDatabase.timeKey(Instant.ofEpochMilli(dayStartMs)), CirqaDatabase.timeKey(now))).use { cursor ->
-            while (cursor.moveToNext()) {
-                val json = try { JSONObject(cursor.getString(0)) } catch (_: Exception) { continue }
+    companion object {
+        /**
+         * Service 8 is a daily counter too; accept it only when today's valid observations stay monotonic.
+         * [payloads] are the stored reading payloads already selected for today's dashboard window in id order.
+         */
+        internal fun parseLiveActiveEnergy(
+            payloads: List<String>,
+            now: Instant,
+            zone: ZoneId,
+        ): EnergyLevelForecast.ActiveEnergy? {
+            val rows = ArrayList<Pair<Instant, Double>>()
+            for (payload in payloads) {
+                val json = try { JSONObject(payload) } catch (_: Exception) { continue }
                 if (json.optString("type") != "reading" || json.optInt("schema") != 1) continue
                 val at = try { Instant.parse(json.getString("received_at_utc")) } catch (_: Exception) { continue }
                 if (at.isAfter(now) || at.atZone(zone).toLocalDate() != now.atZone(zone).toLocalDate()) continue
                 val active = DashboardMeasurement.CALORIES_ACTIVE.value(json)?.toDouble() ?: continue
                 rows += at to active
             }
+            val ordered = rows.distinct().sortedBy { it.first }
+            if (ordered.isEmpty() || ordered.zipWithNext().any { (a, b) -> b.second < a.second }) return null
+            val (at, kcal) = ordered.last()
+            return EnergyLevelForecast.ActiveEnergy(kcal, at.atZone(zone), "live")
         }
-        val ordered = rows.distinct().sortedBy { it.first }
-        if (ordered.isEmpty() || ordered.zipWithNext().any { (a, b) -> b.second < a.second }) return null
-        val (at, kcal) = ordered.last()
-        return EnergyLevelForecast.ActiveEnergy(kcal, at.atZone(zone), "live")
     }
 }

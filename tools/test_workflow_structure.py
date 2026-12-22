@@ -93,6 +93,8 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest",
                 "de.pulselibre.DatabaseFitSourceShaReadPortTest",
                 "de.pulselibre.DatabaseBandSleepAssessmentReadPortTest",
+                "de.pulselibre.CirqaDashboardReaderTest",
+                "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
                 "de.pulselibre.DatabaseHistoryReadPortTest",
             ],
         )
@@ -159,6 +161,8 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest",
                 "de.pulselibre.DatabaseFitSourceShaReadPortTest",
                 "de.pulselibre.DatabaseBandSleepAssessmentReadPortTest",
+                "de.pulselibre.CirqaDashboardReaderTest",
+                "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
                 "de.pulselibre.DatabaseHistoryReadPortTest",
             ):
                 with self.subTest(allowed_class=test_class):
