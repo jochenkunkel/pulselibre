@@ -58,20 +58,31 @@ class WearableModuleBoundaryTests(unittest.TestCase):
                 self.assertNotIn(f"data class {name}", path.read_text(), str(path))
 
     def test_synthetic_wearable_provider_stays_hardware_and_storage_free(self):
-        source = (REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre/SyntheticWearableData.kt").read_text()
+        source = (REPO_ROOT / "wearable-core/src/testFixtures/kotlin/de/pulselibre/SyntheticWearableData.kt").read_text()
         imports = re.findall(r"^import\s+([^\n]+)", source, re.MULTILINE)
         self.assertTrue(imports)
         for imported in imports:
             self.assertRegex(imported, r"^(java\.time\.Instant|de\.pulselibre\.)")
         self.assertIn("object SyntheticWearableData", source)
-        self.assertIn("class SyntheticSportSignalsReadPort : SportRecognitionSignalsReadPort", source)
-        self.assertIn("class SyntheticHistoricalSportSignalsReadPort : SportRecognitionSignalsReadPort", source)
-        for scenario in ("heartRate", "speed", "steps", "sleepStages", "unknownQualityObservations", "multiSourceObservations"):
+        self.assertIn("class SyntheticSportSignalsReadPort", source)
+        self.assertIn(": SportRecognitionSignalsReadPort", source)
+        self.assertIn("class SyntheticHistoricalSportSignalsReadPort", source)
+        for scenario in ("sportSamples", "sleepStages", "unknownQualityObservations", "multiSourceObservations", "MetricCatalog.identityOf"):
             self.assertIn(scenario, source)
+        self.assertFalse((REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre/SyntheticWearableData.kt").exists())
+        core_build = (REPO_ROOT / "wearable-core/build.gradle.kts").read_text()
+        app_build = (REPO_ROOT / "app/build.gradle.kts").read_text()
+        self.assertIn('id("java-test-fixtures")', core_build)
+        self.assertIn('testImplementation(testFixtures(project(":wearable-core")))', app_build)
+        self.assertIn('androidTestImplementation(testFixtures(project(":wearable-core")))', app_build)
         test = (REPO_ROOT / "app/src/test/java/de/pulselibre/SyntheticWearableDataTest.kt").read_text()
-        self.assertIn("directAndHistoricalProvidersProduceIdenticalSportAnalysis", test)
+        self.assertIn("directAndHistoricalProvidersMatchExactWindowBoundarySnapshots", test)
+        self.assertIn("historicalProviderSelectsMetricIdentityAndSourceRatherThanUnit", test)
+        self.assertIn("directHistoricalAndNumericAnalysisResultsStayIdentical", test)
         self.assertIn("sleepStagesMatchAcrossDirectAndPortProviders", test)
         self.assertIn("unknownQualityAndMissingProvenanceRemainExplicit", test)
+        android_test = (REPO_ROOT / "app/src/androidTest/java/de/pulselibre/activities/DatabaseSportRecognitionSignalsReadPortTest.kt").read_text()
+        self.assertIn("syntheticFixtureMatchesFakeProvidersAndIsolatedSqliteAdapterForSnapshotsAndNumericAnalysis", android_test)
 
     def test_core_and_cirqa_sources_have_no_android_imports(self):
         source_roots = (
