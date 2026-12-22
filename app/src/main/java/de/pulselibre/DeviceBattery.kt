@@ -81,18 +81,10 @@ internal object DeviceBatteryFormat {
 
 internal object DeviceBatteryReader {
     /** Read-only; call on a worker thread. Returns null when no stored record carries a battery level. */
-    fun read(context: Context): BatteryReading? = try {
-        CirqaDatabase(context.applicationContext).use { database ->
-            database.readableDatabase.rawQuery(
-                """SELECT battery_level_percent, battery_status_code, observed_at_ms
-                   FROM fit_device_metadata
-                   WHERE battery_level_percent IS NOT NULL
-                   ORDER BY observed_at_ms DESC LIMIT 1""", null
-            ).use { c ->
-                if (!c.moveToFirst()) null
-                else BatteryReading(c.getInt(0), if (c.isNull(1)) null else c.getInt(1), if (c.isNull(2)) null else c.getLong(2))
-            }
-        }
+    fun read(context: Context): BatteryReading? = read(DatabaseDeviceBatteryReadPort(context))
+
+    fun read(port: DeviceBatteryReadPort): BatteryReading? = try {
+        port.read()
     } catch (_: Exception) { null }
 }
 
