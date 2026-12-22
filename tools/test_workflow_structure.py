@@ -96,6 +96,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.CirqaDashboardReaderTest",
                 "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
                 "de.pulselibre.DatabaseHistoryReadPortTest",
+                "de.pulselibre.DatabaseDashboardPollingReadPortTest",
             ],
         )
 
@@ -164,6 +165,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.CirqaDashboardReaderTest",
                 "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
                 "de.pulselibre.DatabaseHistoryReadPortTest",
+                "de.pulselibre.DatabaseDashboardPollingReadPortTest",
             ):
                 with self.subTest(allowed_class=test_class):
                     gradle_args.write_text("", encoding="utf-8")
