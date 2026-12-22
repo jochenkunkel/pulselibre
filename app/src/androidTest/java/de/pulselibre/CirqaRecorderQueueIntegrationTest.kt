@@ -3,6 +3,7 @@ package de.pulselibre
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteFullException
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -245,6 +246,61 @@ class CirqaRecorderQueueIntegrationTest {
             assertEquals(1, fault.droppedReadings)
             assertEquals(0, queue.snapshot().inFlight)
             assertTrue("restore lease is released after rejected tasks are terminal",
+                RestoreQuiescenceGate.awaitWritersIdle(2_000L))
+        } finally {
+            executor.releaseFirst.countDown()
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            queue.shutdown()
+            executor.shutdown()
+            executor.awaitTermination(2, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun syntheticSqliteFullExceptionDuringDrainRemainsVisibleAfterRecorderStops() {
+        val executor = PausingExecutor()
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 4)
+        val linkStarted = CountDownLatch(1)
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        CirqaContinuousRecordingService.writerQueueFactory = { queue }
+        CirqaContinuousRecordingService.linkFactory = { FakeLink(linkStarted, emitReading = true) }
+        CirqaContinuousRecordingService.logFactory = {
+            CirqaLocalLog(CirqaEventLineStore { line ->
+                if (JSONObject(line).optString("type") == "reading") {
+                    throw SQLiteFullException("synthetic SQLITE_FULL")
+                }
+                true
+            })
+        }
+
+        try {
+            ContextCompat.startForegroundService(context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START))
+            assertTrue("first writer task starts", executor.firstStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("synthetic transport starts", linkStarted.await(3, TimeUnit.SECONDS))
+            assertTrue("reading must be accepted before the SQLite-full condition is exercised",
+                await(3_000) { queue.snapshot().inFlight >= 3 })
+
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            assertTrue("explicit stop reaches the drain before release",
+                await(2_000) { !queue.snapshot().accepting })
+            executor.releaseFirst.countDown()
+            assertTrue("SQLiteFullException during drain is recorded in the out-of-band fault state",
+                await(5_000) {
+                    !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                        RecorderStorageFaultStore.read(prefs).reason == "storage_drain_failed"
+                })
+
+            val fault = RecorderStorageFaultStore.read(prefs)
+            assertEquals("exception-backed append is a failed queue task", 1L, queue.snapshot().failed)
+            assertEquals("all other admitted writes drain in FIFO order", 3L, queue.snapshot().persisted)
+            assertTrue("failed write count survives the SQLite-full exception", fault.failedWrites >= 1)
+            assertEquals(1, fault.droppedReadings)
+            assertEquals(0, queue.snapshot().inFlight)
+            assertTrue("writer lease releases after accepted tasks become terminal",
                 RestoreQuiescenceGate.awaitWritersIdle(2_000L))
         } finally {
             executor.releaseFirst.countDown()
