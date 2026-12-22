@@ -12,6 +12,7 @@ fun interface CirqaEventLineStore {
 
 /** Timing for one append attempt; retry wait is isolated from line building and SQLite operation time. */
 internal data class CirqaAppendMetrics(
+    val type: String,
     val elapsedNs: Long,
     /** Sum of time spent inside the SQLite store call, including calls that return SQLITE_BUSY. */
     val sqliteCallNs: Long,
@@ -86,6 +87,7 @@ class CirqaLocalLog private constructor(
             try {
                 onAppendMetrics?.invoke(
                     CirqaAppendMetrics(
+                        type = type,
                         elapsedNs = (System.nanoTime() - startedNs).coerceAtLeast(0L),
                         sqliteCallNs = sqliteCallNs,
                         busyRetryWaitNs = retryWaitNs,

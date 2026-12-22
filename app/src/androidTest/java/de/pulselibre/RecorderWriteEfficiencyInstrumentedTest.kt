@@ -21,10 +21,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Synthetic emulator-only AP06.01/AP06.07 characterization. One legacy-then-bounded run of 100 writes is not
- * repeated/alternated, does not saturate the 128-entry bounded queue, and does not measure rendered latency.
- * PSS is sampled before/after (not peak); legacy execution time is unavailable (not measured zero).
- * Values are observations, not pass thresholds or evidence of an efficiency improvement.
+ * Synthetic emulator-only AP06.01/AP06.07 characterization. Two legacy/bounded pairs use ABBA order to reduce
+ * simple order bias, but do not saturate the 128-entry bounded queue or measure rendered latency/energy.
+ * PSS is sampled before/after (not peak). Values are observations, not pass thresholds or device evidence.
  */
 @RunWith(AndroidJUnit4::class)
 class RecorderWriteEfficiencyInstrumentedTest {
@@ -48,15 +47,23 @@ class RecorderWriteEfficiencyInstrumentedTest {
 
     @Test
     fun recordsComparableSyntheticWriteLatencyAndResourceObservations() {
-        val legacy = measure("legacy-single-writer", bounded = false)
-        val bounded = measure("bounded-fifo", bounded = true)
+        // Counterbalance the mode order across two pairs; do not infer a production gain from a single ordered run.
+        val runs = listOf(
+            measure("legacy-pair1", bounded = false),
+            measure("bounded-pair1", bounded = true),
+            measure("bounded-pair2", bounded = true),
+            measure("legacy-pair2", bounded = false),
+        )
+        val legacy = runs.filter { it.name.startsWith("legacy-") }
+        val bounded = runs.filter { it.name.startsWith("bounded-") }
 
-        assertEquals(TASKS, legacy.persisted)
-        assertEquals(TASKS, bounded.persisted)
-        assertEquals(0L, bounded.rejected)
-        assertTrue("bounded depth must stay within admission capacity", bounded.peakQueueDepth <= CAPACITY)
-        Log.i("RecorderWriteBenchmark", "AP06_SYNTHETIC_RESULT baseline=$legacy")
-        Log.i("RecorderWriteBenchmark", "AP06_SYNTHETIC_RESULT bounded=$bounded")
+        assertEquals(2, legacy.size)
+        assertEquals(2, bounded.size)
+        assertTrue("each legacy run must persist all synthetic writes", legacy.all { it.persisted == TASKS })
+        assertTrue("each bounded run must persist all synthetic writes", bounded.all { it.persisted == TASKS })
+        assertTrue("bounded runs must have no admission rejects", bounded.all { it.rejected == 0L })
+        assertTrue("bounded depth must stay within admission capacity", bounded.all { it.peakQueueDepth <= CAPACITY })
+        runs.forEach { Log.i("RecorderWriteBenchmark", "AP06_SYNTHETIC_RESULT sample=$it") }
     }
 
     private fun measure(name: String, bounded: Boolean): Result {
@@ -139,7 +146,7 @@ class RecorderWriteEfficiencyInstrumentedTest {
                     ?: TimeUnit.NANOSECONDS.toMillis(unboundedQueueWaitNs.get()),
                 maxQueueWaitMs = snapshot?.maxQueueWaitMs
                     ?: TimeUnit.NANOSECONDS.toMillis(unboundedMaxQueueWaitNs.get()),
-                queueExecutionMs = snapshot?.totalExecutionMs?.let(TimeUnit.NANOSECONDS::toMillis),
+                queueExecutionMs = snapshot?.totalExecutionMs,
                 peakQueueDepth = snapshot?.peakInFlight ?: unboundedPeak.get(),
                 rejected = snapshot?.rejected ?: 0L,
             )
