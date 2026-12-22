@@ -26,11 +26,7 @@ object FitStorageSettings {
     data class Sizes(val fieldRows: Long, val fieldBytes: Long, val originalFiles: Int, val originalBytes: Long)
 
     @WorkerThread
-    fun sizes(context: Context): Sizes = CirqaDatabase(context.applicationContext).use { db ->
-        val (rows, bytes) = db.fitRawFieldSize()
-        val (files, originalBytes) = db.fitOriginalSize(fitRoot(context))
-        Sizes(rows, bytes, files, originalBytes)
-    }
+    fun sizes(context: Context): Sizes = DatabaseFitStorageSizesReadPort(context).read()
 
     /** Applies the "discard" choices; called from app maintenance after the FIT backfill. Returns true if something went. */
     @WorkerThread
