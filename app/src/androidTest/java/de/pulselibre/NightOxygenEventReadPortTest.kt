@@ -81,8 +81,8 @@ class NightOxygenEventReadPortTest {
             assertEquals(1, statements)
             assertEquals(
                 listOf(
-                    NightOxygenEventSample(start, 98.0),
                     NightOxygenEventSample(start.minusSeconds(60), 96.0),
+                    NightOxygenEventSample(start, 98.0),
                     NightOxygenEventSample(end.plusSeconds(60), 95.0)
                 ),
                 actual.sortedBy { it.receivedAt }
