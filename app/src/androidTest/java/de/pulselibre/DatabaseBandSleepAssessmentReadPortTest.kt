@@ -25,18 +25,21 @@ class DatabaseBandSleepAssessmentReadPortTest {
         try {
             val context = IsolatedContext(base, root)
             val sourceSha = "a".repeat(64)
+            val inactiveSourceSha = "c".repeat(64)
             val genId = "1".repeat(64)
             val inactiveGenId = "2".repeat(64)
             CirqaDatabase(context).use { helper ->
                 val db = helper.writableDatabase
-                db.execSQL(
-                    "INSERT INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
-                    arrayOf(sourceSha, "1", "fit/a.fit", "1000", "1", "1")
-                )
-                for (gen in listOf(genId, inactiveGenId)) {
+                for ((index, sha) in listOf(sourceSha, inactiveSourceSha).withIndex()) {
+                    db.execSQL(
+                        "INSERT INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
+                        arrayOf(sha, "1", "fit/$index.fit", "1000", "1", "1")
+                    )
+                }
+                for ((gen, sha) in listOf(genId to sourceSha, inactiveGenId to inactiveSourceSha)) {
                     db.execSQL(
                         "INSERT INTO fit_decoder_generations(generation_id,source_sha256,decoder_version,profile_version,output_digest,output_count,decoded_field_count,completed_at_ms) VALUES(?,?,?,?,?,?,?,?)",
-                        arrayOf(gen, sourceSha, "1", "1", "b".repeat(64), "0", "0", "1000")
+                        arrayOf(gen, sha, "1", "1", "b".repeat(64), "0", "0", "1000")
                     )
                 }
                 db.execSQL(
