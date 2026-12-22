@@ -128,7 +128,7 @@ class UnifiedMeasurementsTest {
         unified.refresh()
         val shown = unified.points(MeasurementOrigin.BAND, "heart_rate", t0, t0 + day)
         assertEquals(11, shown.size)
-        assertEquals(1, shown.count { it.first == t0 + 1000 })
+        assertEquals(1, shown.count { it.measuredAtMs == t0 + 1000 })
         assertEquals(1, unified.bandDuplicateCount("heart_rate", t0, t0 + day))
         assertEquals(11, unified.bandKindCounts("heart_rate", t0, t0 + day)[BandRecordKind.MONITORING])
         assertEquals(10, unified.dailySummary(t0, t0 + day, 0).single { it.unit == "bpm" }.count)
@@ -216,7 +216,7 @@ class UnifiedMeasurementsTest {
         db.execSQL("DELETE FROM events")
         live(70, t0 + 1000); live(71, t0 + 2000); live(72, t0 + 3000) // restored plus one new reading
         unified.refresh()
-        assertEquals(listOf(70.0, 71.0, 72.0), unified.points(MeasurementOrigin.LIVE, "bpm", t0, t0 + day).map { it.second })
+        assertEquals(listOf(70.0, 71.0, 72.0), unified.points(MeasurementOrigin.LIVE, "bpm", t0, t0 + day).map { it.value })
     }
 
     @Test fun layoutFourGainsSeriesIndexInPlaceWithoutRebuildingRows() {
@@ -253,7 +253,7 @@ class UnifiedMeasurementsTest {
         db.execSQL("UPDATE unified_state SET value = '3' WHERE key = 'schema'")
         val unified = UnifiedMeasurements(db)
         unified.refresh()
-        assertEquals(listOf(70.0), unified.points(MeasurementOrigin.LIVE, "bpm", t0, t0 + day).map { it.second })
+        assertEquals(listOf(70.0), unified.points(MeasurementOrigin.LIVE, "bpm", t0, t0 + day).map { it.value })
     }
 
     @Test fun normalHistoryAndActivityStayDistinguishable() {
@@ -284,13 +284,13 @@ class UnifiedMeasurementsTest {
         unified.refresh()
         assertEquals(listOf(60.0), unified.points(
             MeasurementOrigin.BAND, "heart_rate", t0, t0 + day
-        ).map { it.second })
+        ).map { it.value })
 
         db.execSQL("UPDATE fit_active_generations SET generation_id='g2' WHERE source_sha256=?", arrayOf(source))
         unified.refresh()
         assertEquals(listOf(75.0), unified.points(
             MeasurementOrigin.BAND, "heart_rate", t0, t0 + day
-        ).map { it.second })
+        ).map { it.value })
     }
 
     @Test fun changedActiveGenerationReprojectsOnlyItsRowsAndMatchesFullReference() {
@@ -357,7 +357,7 @@ class UnifiedMeasurementsTest {
         assertEquals(signature, db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null).use {
             assertTrue(it.moveToFirst()); it.getString(0)
         })
-        assertEquals(listOf(62.0), unified.points(MeasurementOrigin.BAND, "heart_rate", t0, t0 + day).map { it.second })
+        assertEquals(listOf(62.0), unified.points(MeasurementOrigin.BAND, "heart_rate", t0, t0 + day).map { it.value })
     }
 
     @Test fun versionOneTableIsUpgradedInPlaceWithoutReReadingLiveEvents() {
@@ -375,9 +375,9 @@ class UnifiedMeasurementsTest {
         val unified = UnifiedMeasurements(db)
         unified.refresh()
         // Live rows stay as they were (no full re-read of all events); event 1 is not parsed again.
-        assertEquals(listOf(77.0), unified.points(MeasurementOrigin.LIVE, "bpm", t0, t0 + day).map { it.second })
+        assertEquals(listOf(77.0), unified.points(MeasurementOrigin.LIVE, "bpm", t0, t0 + day).map { it.value })
         // Band rows are rebuilt with their kind; the stale band row is gone.
-        assertEquals(listOf(60.0), unified.points(MeasurementOrigin.BAND, "heart_rate", t0, t0 + day).map { it.second })
+        assertEquals(listOf(60.0), unified.points(MeasurementOrigin.BAND, "heart_rate", t0, t0 + day).map { it.value })
         assertEquals(mapOf(BandRecordKind.MONITORING to 1), unified.bandKindCounts("heart_rate", t0, t0 + day))
     }
 
@@ -389,7 +389,7 @@ class UnifiedMeasurementsTest {
         db.execSQL("INSERT INTO unified_state VALUES('live_event_id', '2')")   // cursor claims all events are done
         val unified = UnifiedMeasurements(db)
         unified.refresh()
-        assertEquals(listOf(80.0, 81.0), unified.points(MeasurementOrigin.LIVE, "bpm", t0, t0 + day).map { it.second })
+        assertEquals(listOf(80.0, 81.0), unified.points(MeasurementOrigin.LIVE, "bpm", t0, t0 + day).map { it.value })
         // Afterwards the marker exists and nothing is rebuilt again.
         live(82, t0 + 3000)
         unified.refresh()
@@ -576,7 +576,7 @@ class UnifiedMeasurementsTest {
         val unified = UnifiedMeasurements(db)
         unified.refresh()
         assertEquals(2L, unified.unreadableLiveEvents())
-        assertEquals(listOf(61.0, 62.0), unified.points(MeasurementOrigin.BAND, "heart_rate", t0, t0 + day).map { it.second })
+        assertEquals(listOf(61.0, 62.0), unified.points(MeasurementOrigin.BAND, "heart_rate", t0, t0 + day).map { it.value })
         assertEquals(1, unified.points(MeasurementOrigin.BAND, "heart_rate", t0, t0 + day, limit = 1).size)
         assertEquals(t0 + 3000, unified.latest(MeasurementOrigin.BAND, "heart_rate", Long.MAX_VALUE / 4))
         assertTrue(unified.exists(MeasurementOrigin.BAND, "heart_rate"))

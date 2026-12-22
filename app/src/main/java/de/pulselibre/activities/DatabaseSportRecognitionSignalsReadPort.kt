@@ -27,9 +27,6 @@ internal class DatabaseSportRecognitionSignalsReadPort(
             val speed = unified.points(MeasurementOrigin.BAND, "speed", request.startMs, request.endMs)
             queryObserver()
             val steps = unified.points(MeasurementOrigin.LIVE, "steps", request.startMs - 60_000, request.endMs + 60_000)
-            SportRecognitionSignals(heartRate.map(::toPoint), speed.map(::toPoint), steps.map(::toPoint))
+            SportRecognitionSignals(heartRate, speed, steps)
         }
-
-    private fun toPoint(row: Triple<Long, Double, String>) =
-        SportSignalPoint(row.first, row.second, row.third)
 }

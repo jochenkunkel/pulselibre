@@ -38,7 +38,7 @@ internal class DatabaseBandProjectionReadPort(
             val unified = UnifiedMeasurements(db.writableDatabase)
             request.metrics.associateWith { metric ->
                 unified.points(MeasurementOrigin.BAND, metric, request.startMs, request.endMs)
-                    .map { point -> point.first to point.second }
+                    .map { point -> point.measuredAtMs to point.value }
             }
         }
     }

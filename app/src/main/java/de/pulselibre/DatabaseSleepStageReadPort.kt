@@ -10,7 +10,7 @@ internal class DatabaseSleepStageReadPort(
 ) : SleepStageReadPort {
     private val contextRef = context.applicationContext
 
-    override fun read(request: SleepStageReadRequest): List<SleepStagePoint> =
+    override fun read(request: SleepStageReadRequest): List<ProjectionPoint> =
         helperFactory(contextRef).use { db ->
             db.ensureHistoricalStoreCopied()
             val unified = UnifiedMeasurements(db.writableDatabase)
@@ -20,6 +20,6 @@ internal class DatabaseSleepStageReadPort(
                 SleepStages.METRIC,
                 request.startInclusiveMs,
                 request.endExclusiveMs
-            ).map { SleepStagePoint(it.first, it.second, it.third) }
+            )
         }
 }

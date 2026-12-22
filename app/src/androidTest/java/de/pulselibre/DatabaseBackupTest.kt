@@ -1366,7 +1366,7 @@ class DatabaseBackupTest {
             CirqaDatabase(context).use { database ->
                 UnifiedMeasurements(database.writableDatabase).refresh()
                 assertEquals(listOf(61.0, 72.0), UnifiedMeasurements(database.readableDatabase)
-                    .points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.second })
+                    .points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.value })
             }
 
             DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { plan ->
@@ -1376,7 +1376,7 @@ class DatabaseBackupTest {
             CirqaDatabase(context).use { database ->
                 val unified = UnifiedMeasurements(database.writableDatabase)
                 unified.refreshForRead()
-                assertEquals(listOf(61.0), unified.points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.second })
+                assertEquals(listOf(61.0), unified.points(MeasurementOrigin.BAND, "heart_rate", 0, 10_000).map { it.value })
                 assertEquals(1L, database.readableDatabase.rawQuery("SELECT COUNT(*) FROM fit_active_generations", null)
                     .use { it.moveToFirst(); it.getLong(0) })
                 assertEquals(0L, database.readableDatabase.rawQuery("SELECT COUNT(*) FROM fit_active_generations WHERE source_sha256=?", arrayOf(sourceB))

@@ -46,7 +46,7 @@ class DatabaseResetTest {
         }
         fun livePoints() = CirqaDatabase(context).use { db ->
             val u = UnifiedMeasurements(db.writableDatabase); u.refresh()
-            u.points(MeasurementOrigin.LIVE, "bpm", 0, Long.MAX_VALUE / 4).map { it.second }
+            u.points(MeasurementOrigin.LIVE, "bpm", 0, Long.MAX_VALUE / 4).map { it.value }
         }
         try {
             CirqaDatabase(context).use { db ->

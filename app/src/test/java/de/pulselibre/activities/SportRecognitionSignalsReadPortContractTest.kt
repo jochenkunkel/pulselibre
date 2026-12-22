@@ -1,5 +1,7 @@
 package de.pulselibre.activities
 
+import de.pulselibre.ProjectionPoint
+
 import de.pulselibre.activities.recognition.SportRecognition
 import de.pulselibre.positiontracking.PositionPoint
 import kotlin.math.ln
@@ -12,9 +14,9 @@ import org.junit.Test
 class SportRecognitionSignalsReadPortContractTest {
     private val request = SportRecognitionSignalsRequest(1_000L, 31_000L)
     private val signals = SportRecognitionSignals(
-        heartRate = listOf(SportSignalPoint(1_000L, 120.0, "bpm")),
-        speed = listOf(SportSignalPoint(2_000L, 2.5, "m/s")),
-        steps = listOf(SportSignalPoint(1_000L, 100.0, "count"), SportSignalPoint(20_000L, 120.0, "count"))
+        heartRate = listOf(ProjectionPoint(1_000L, 120.0, "bpm")),
+        speed = listOf(ProjectionPoint(2_000L, 2.5, "m/s")),
+        steps = listOf(ProjectionPoint(1_000L, 100.0, "count"), ProjectionPoint(20_000L, 120.0, "count"))
     )
 
     private fun assertFeature(
@@ -54,8 +56,8 @@ class SportRecognitionSignalsReadPortContractTest {
 
     @Test fun vectorProducesExactNumericFeaturesFromTypedSignals() {
         val signals = SportRecognitionSignals(
-            heartRate = listOf(SportSignalPoint(1_000L, 100.0, "bpm"), SportSignalPoint(2_000L, 120.0, "bpm")),
-            speed = listOf(SportSignalPoint(1_000L, 2.0, "m/s"), SportSignalPoint(20_000L, 4.0, "m/s")),
+            heartRate = listOf(ProjectionPoint(1_000L, 100.0, "bpm"), ProjectionPoint(2_000L, 120.0, "bpm")),
+            speed = listOf(ProjectionPoint(1_000L, 2.0, "m/s"), ProjectionPoint(20_000L, 4.0, "m/s")),
             steps = emptyList()
         )
         val vector = SportRecognizer.vector(0L, 60_000L, emptyList(), SportRecognitionSignalsReadPort { signals })
@@ -78,19 +80,19 @@ class SportRecognitionSignalsReadPortContractTest {
             heartRate = emptyList(),
             speed = emptyList(),
             steps = listOf(
-                SportSignalPoint(0L, 100.0, "steps"),
-                SportSignalPoint(10_000L, 110.0, "steps"),
-                SportSignalPoint(20_000L, 120.0, "steps"),
-                SportSignalPoint(30_000L, 125.0, "steps"),
-                SportSignalPoint(40_000L, 5.0, "steps"), // reset: no negative delta, new epoch
-                SportSignalPoint(50_000L, 20.0, "steps"),
-                SportSignalPoint(60_000L, 35.0, "steps"),
-                SportSignalPoint(70_000L, 50.0, "steps"),
-                SportSignalPoint(80_000L, 65.0, "steps"),
-                SportSignalPoint(90_000L, 80.0, "steps"),
-                SportSignalPoint(100_000L, 95.0, "steps"),
-                SportSignalPoint(110_000L, 110.0, "steps"),
-                SportSignalPoint(120_000L, 125.0, "steps")
+                ProjectionPoint(0L, 100.0, "steps"),
+                ProjectionPoint(10_000L, 110.0, "steps"),
+                ProjectionPoint(20_000L, 120.0, "steps"),
+                ProjectionPoint(30_000L, 125.0, "steps"),
+                ProjectionPoint(40_000L, 5.0, "steps"), // reset: no negative delta, new epoch
+                ProjectionPoint(50_000L, 20.0, "steps"),
+                ProjectionPoint(60_000L, 35.0, "steps"),
+                ProjectionPoint(70_000L, 50.0, "steps"),
+                ProjectionPoint(80_000L, 65.0, "steps"),
+                ProjectionPoint(90_000L, 80.0, "steps"),
+                ProjectionPoint(100_000L, 95.0, "steps"),
+                ProjectionPoint(110_000L, 110.0, "steps"),
+                ProjectionPoint(120_000L, 125.0, "steps")
             )
         )
         val vector = SportRecognizer.vector(0L, 120_000L, emptyList(), SportRecognitionSignalsReadPort { signals })
@@ -133,10 +135,10 @@ class SportRecognitionSignalsReadPortContractTest {
     @Test fun multipleWindowsKeepExactBinsAndReliabilities() {
         val signals = SportRecognitionSignals(
             heartRate = listOf(
-                SportSignalPoint(0L, 100.0, "bpm"),
-                SportSignalPoint(30_000L, 110.0, "bpm"),
-                SportSignalPoint(60_000L, 120.0, "bpm"),
-                SportSignalPoint(90_000L, 130.0, "bpm")
+                ProjectionPoint(0L, 100.0, "bpm"),
+                ProjectionPoint(30_000L, 110.0, "bpm"),
+                ProjectionPoint(60_000L, 120.0, "bpm"),
+                ProjectionPoint(90_000L, 130.0, "bpm")
             ),
             speed = emptyList(),
             steps = emptyList()

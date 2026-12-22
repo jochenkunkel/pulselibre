@@ -84,7 +84,7 @@ class DatabaseFitHistoryReadPortTest {
             ))
 
             assertEquals(1, helperCreations)
-            assertEquals(listOf(1_000L to 70.0, 2_000L to 72.0), snapshot.rows.map { it.first to it.second })
+            assertEquals(listOf(1_000L to 70.0, 2_000L to 72.0), snapshot.rows.map { it.measuredAtMs to it.value })
             assertTrue(snapshot.available)
             assertFalse(snapshot.truncated)
             assertEquals(Instant.ofEpochMilli(9_000), snapshot.newest)

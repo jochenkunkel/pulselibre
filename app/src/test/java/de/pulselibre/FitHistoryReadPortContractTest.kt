@@ -14,12 +14,12 @@ class FitHistoryReadPortContractTest {
         val newest = Instant.ofEpochMilli(9_000L)
         val kinds = mapOf(BandRecordKind.MONITORING to 2)
         val rows = listOf(
-            Triple(1_000L, 70.4, "bpm"),
-            Triple(1_200L, 71.5, "bpm"),
-            Triple(1_300L, 0.0, "bpm"),
-            Triple(1_400L, 300.0, "bpm"),
-            Triple(1_500L, 75.0, "other"),
-            Triple(2_000L, 72.0, "bpm")
+            ProjectionPoint(1_000L, 70.4, "bpm"),
+            ProjectionPoint(1_200L, 71.5, "bpm"),
+            ProjectionPoint(1_300L, 0.0, "bpm"),
+            ProjectionPoint(1_400L, 300.0, "bpm"),
+            ProjectionPoint(1_500L, 75.0, "other"),
+            ProjectionPoint(2_000L, 72.0, "bpm")
         )
         val snapshot = FitHistoryWindowSnapshot(rows, available = true, truncated = false, newest = newest, kinds = kinds, duplicates = 1)
         var readRequest: FitHistorySeriesReadRequest? = null

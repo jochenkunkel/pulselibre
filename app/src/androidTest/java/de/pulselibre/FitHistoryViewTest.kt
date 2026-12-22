@@ -247,7 +247,7 @@ class FitHistoryViewTest {
                 val unified = UnifiedMeasurements(db.writableDatabase)
                 unified.refreshForRead()
                 unified.points(MeasurementOrigin.BAND, "spo2", start.toEpochMilli(), end.toEpochMilli())
-                    .map { (at, value, _) -> NocturnalOxygen.Sample(Instant.ofEpochMilli(at), value.toInt()) }
+                    .map { row -> NocturnalOxygen.Sample(Instant.ofEpochMilli(row.measuredAtMs), row.value.toInt()) }
             }
             assertEquals(projection, NightOxygenReader(context).read(now, zone).samples)
             assertEquals(1, projection.count { it.percent == 97 }) // duplicate FIT source uses one display winner
@@ -315,7 +315,7 @@ class FitHistoryViewTest {
                 val unified = UnifiedMeasurements(db.writableDatabase)
                 unified.refreshForRead()
                 fun series(metric: String) = unified.points(MeasurementOrigin.BAND, metric, start, end + NightStats.SUMMARY_GRACE_MS)
-                    .map { it.first to it.second }
+                    .map { it.measuredAtMs to it.value }
                 NightStats.compute(start, end, series("heart_rate"), series("spo2"), series("respiration"),
                     series("hrv_last_night_average"), series("skin_temperature_deviation"))
             }
