@@ -5,15 +5,6 @@ import kotlin.concurrent.withLock
 import org.json.JSONObject
 import java.time.Instant
 
-/** Where a unified measurement comes from. Each origin keeps its own time basis (see [UnifiedMeasurements]). */
-enum class MeasurementOrigin(val code: String) {
-    /** Live readings received over the BLE connection; time = reception time on the phone. */
-    LIVE("live"),
-    /** Observations imported from older stores or backups without FIT provenance; time as stored. */
-    IMPORT("import"),
-    /** Active FIT decoder generation; time = measurement time of the band. */
-    BAND("band")
-}
 
 /** Live reading services and the numeric fields that count as measurements (shared with the CSV export). */
 object LiveReadingFields {
