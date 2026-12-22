@@ -65,6 +65,7 @@ on:
           - de.pulselibre.DatabaseDayTimelineStripsReadPortTest
           - de.pulselibre.DatabaseBandProjectionReadPortTest
           - de.pulselibre.DatabaseDeviceBatteryReadPortTest
+          - de.pulselibre.DatabaseCommunicationTraceReadPortTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
