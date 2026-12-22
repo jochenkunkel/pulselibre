@@ -118,6 +118,21 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         cirqa_build = (REPO_ROOT / "wearable-cirqa/build.gradle.kts").read_text()
         self.assertIn('implementation(project(":datenaggregation"))', cirqa_build)
 
+    def test_historical_observation_paging_and_projection_merge_are_pure_core(self):
+        core = REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre"
+        paging = (core / "HistoricalObservationPaging.kt").read_text()
+        self.assertIn("fun historicalObservationPage(", paging)
+        self.assertNotIn("import android", paging)
+        self.assertNotIn("SQLite", paging)
+        merge = (core / "HistoricalObservationProjectionMerge.kt").read_text()
+        self.assertIn("fun mergeProjectionBuckets(", merge)
+        self.assertNotIn("import android", merge)
+        repository = (REPO_ROOT / "app/src/main/java/de/pulselibre/HistoricalObservationRepository.kt").read_text()
+        self.assertIn("historicalObservationPage(rows, query.limit)", repository)
+        self.assertNotIn("fun mergeProjectionBuckets(", repository)
+        self.assertNotIn("val page = rows.take(query.limit)", repository)
+        self.assertTrue((REPO_ROOT / "wearable-core/src/test/kotlin/de/pulselibre/HistoricalObservationPagingTest.kt").exists())
+
     def test_core_and_cirqa_sources_have_no_android_imports(self):
         source_roots = (
             REPO_ROOT / "wearable-core/src/main/kotlin",
