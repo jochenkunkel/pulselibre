@@ -61,15 +61,15 @@ class NightOxygenEventReadPortTest {
                 // The old query selected by dashboard_time but returned received_at_utc verbatim.
                 db.writableDatabase.execSQL(
                     "UPDATE events SET dashboard_time = ? WHERE received_at_utc = ? AND service = ?",
-                    arrayOf(CirqaDatabase.timeKey(start.plusSeconds(60)), start.minusSeconds(60).toString(), DashboardMeasurement.OXYGEN.service)
+                    arrayOf<Any?>(CirqaDatabase.timeKey(start.plusSeconds(60)), start.minusSeconds(60).toString(), DashboardMeasurement.OXYGEN.service)
                 )
                 db.writableDatabase.execSQL(
                     "UPDATE events SET dashboard_time = ? WHERE received_at_utc = ? AND service = ?",
-                    arrayOf(CirqaDatabase.timeKey(end.minusSeconds(60)), end.plusSeconds(60).toString(), DashboardMeasurement.OXYGEN.service)
+                    arrayOf<Any?>(CirqaDatabase.timeKey(end.minusSeconds(60)), end.plusSeconds(60).toString(), DashboardMeasurement.OXYGEN.service)
                 )
                 db.writableDatabase.execSQL(
                     "UPDATE events SET dashboard_time = ? WHERE received_at_utc = ? AND service = ?",
-                    arrayOf(CirqaDatabase.timeKey(end), start.plusSeconds(120).toString(), DashboardMeasurement.OXYGEN.service)
+                    arrayOf<Any?>(CirqaDatabase.timeKey(end), start.plusSeconds(120).toString(), DashboardMeasurement.OXYGEN.service)
                 )
             }
 
