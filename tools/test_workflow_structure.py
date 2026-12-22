@@ -86,6 +86,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.ActivityProfileMetricTest",
                 "de.pulselibre.DatabaseDayTimelineStripsReadPortTest",
                 "de.pulselibre.DatabaseTileActiveCaloriesReadPortTest",
+                "de.pulselibre.DatabaseFitStorageSizesReadPortTest",
                 "de.pulselibre.DatabaseDeviceBatteryReadPortTest",
                 "de.pulselibre.DatabaseCommunicationTraceReadPortTest",
             ],
@@ -146,6 +147,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.ActivityProfileMetricTest",
                 "de.pulselibre.DatabaseDayTimelineStripsReadPortTest",
                 "de.pulselibre.DatabaseTileActiveCaloriesReadPortTest",
+                "de.pulselibre.DatabaseFitStorageSizesReadPortTest",
                 "de.pulselibre.DatabaseDeviceBatteryReadPortTest",
                 "de.pulselibre.DatabaseCommunicationTraceReadPortTest",
             ):
