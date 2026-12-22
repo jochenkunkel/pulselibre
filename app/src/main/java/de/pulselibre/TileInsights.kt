@@ -93,36 +93,17 @@ internal object TileInsightCalc {
     }
 }
 
-internal class TileInsightReader(private val context: Context) {
+internal class TileInsightReader(
+    private val context: Context,
+    private val weekTimeReadPort: TileWeekTimeReadPort = DatabaseTileWeekTimeReadPort(context)
+) {
     fun read(metric: DashboardMeasurement, zone: ZoneId, now: Instant): TileInsight {
         val day = DashboardDay(LocalDate.ofEpochDay(now.atZone(zone).toLocalDate().toEpochDay()), zone)
         val today = DashboardDayReader(context).read(metric, day, now).points
         val cumulative = metric in TileInsightCalc.CUMULATIVE
-        val weekValues = ArrayList<Double>()
-        CirqaDatabase(context).use { db ->
-            for ((from, to) in TileInsightCalc.pastWindows(now, zone)) {
-                val values = ArrayList<Double>()
-                val sql = if (cumulative) {
-                    // Counter value at this time of day = last reading inside the same ±30 min window. Reading back to
-                    // midnight compared today's evening total with a morning value of a day the band was barely connected
-                    // (S10 06.12.: "Ø 7 Tage jetzt: 159 ▲ +3.564" at 4109 kcal); such a day is now skipped instead.
-                    """SELECT payload_json FROM events WHERE kind = 'reading' AND service = ? AND dashboard_time >= ? AND dashboard_time <= ?
-                       AND payload_json LIKE ? ORDER BY dashboard_time DESC LIMIT 1""" to arrayOf(metric.service.toString(),
-                        CirqaDatabase.timeKey(from), CirqaDatabase.timeKey(to), "%\"${metric.key}\"%")
-                } else {
-                    """SELECT payload_json FROM events WHERE kind = 'reading' AND service = ? AND dashboard_time >= ? AND dashboard_time <= ?
-                       AND payload_json LIKE ?""" to arrayOf(metric.service.toString(), CirqaDatabase.timeKey(from),
-                        CirqaDatabase.timeKey(to), "%\"${metric.key}\"%")
-                }
-                db.readableDatabase.rawQuery(sql.first, sql.second).use { c ->
-                    while (c.moveToNext()) {
-                        val json = runCatching { org.json.JSONObject(c.getString(0)) }.getOrNull() ?: continue
-                        metric.value(json)?.let { values.add(it.toDouble()) }
-                    }
-                }
-                if (values.isNotEmpty()) weekValues.add(if (cumulative) values.last() else values.average())
-            }
-        }
+        val weekValues = weekTimeReadPort.read(
+            TileWeekTimeReadRequest(metric, cumulative, TileInsightCalc.pastWindows(now, zone))
+        )
         // #1050: every measure with a band (FIT) series gets its band history, not only heart rate.
         val series = BandSeries.of(metric)
         val fit = if (series == null) null else try {
