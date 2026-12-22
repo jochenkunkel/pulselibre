@@ -56,7 +56,7 @@ internal class DatabaseDashboardSummaryReadPort(
                 latestQueryObserver()
                 sql.rawQuery(
                     latestPayloadQuery(services),
-                    Array(services.size) { CirqaDatabase.timeKey(request.cutoff) }
+                    arrayOf(CirqaDatabase.timeKey(request.cutoff))
                 ).use { cursor ->
                     while (cursor.moveToNext()) {
                         if (!cursor.isNull(1)) latest.add(cursor.getString(1))

@@ -225,7 +225,7 @@ class DatabaseDashboardSummaryReadPortTest {
             CirqaDatabase(context).use { helper ->
                 helper.writableDatabase.rawQuery(
                     "EXPLAIN QUERY PLAN $sql",
-                    Array(services.size) { "2026-12-22T12:01:00.000000000Z" }
+                    arrayOf("2026-12-22T12:01:00.000000000Z")
                 ).use { cursor ->
                     while (cursor.moveToNext()) plan += cursor.getString(3)
                 }
@@ -290,7 +290,7 @@ class DatabaseDashboardSummaryReadPortTest {
                 return out
             }
             val combinedSql = DatabaseDashboardSummaryReadPort.latestPayloadQuery(services)
-            val args = Array(services.size) { CirqaDatabase.timeKey(cutoff) }
+            val args = arrayOf(CirqaDatabase.timeKey(cutoff))
             fun combined(sql: MutableList<String>): List<String> {
                 val out = ArrayList<String>()
                 CirqaDatabase(context).use { helper ->
