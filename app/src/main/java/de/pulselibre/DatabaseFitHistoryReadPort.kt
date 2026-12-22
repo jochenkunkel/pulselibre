@@ -4,32 +4,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import java.time.Instant
 
-internal data class FitHistorySeriesReadRequest(
-    val series: BandSeries,
-    val start: Instant,
-    val end: Instant
-)
-
-internal data class FitHistoryLatestRequest(
-    val metric: String,
-    val notAfter: Instant
-)
-
-internal data class FitHistoryWindowSnapshot(
-    val rows: List<ProjectionPoint>,
-    val available: Boolean,
-    val truncated: Boolean,
-    val newest: Instant?,
-    val kinds: Map<BandRecordKind, Int>,
-    val duplicates: Int
-)
-
-/** Typed read boundary for FIT history series, summary metadata and newest-measurement lookup. */
-internal interface FitHistoryReadPort {
-    fun read(request: FitHistorySeriesReadRequest): FitHistoryWindowSnapshot
-    fun latest(request: FitHistoryLatestRequest): Instant?
-}
-
 /**
  * SQLite adapter preserving the FIT history reads: one helper + historical copy + projection refresh for a window,
  * the same bounded points query/limit, summary counts/availability, and the repository's typed latest FIT query
