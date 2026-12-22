@@ -56,6 +56,10 @@ internal object SleepCardCache {
 
 /** Read-only cards for locally received observations. No transport or persistence ownership. */
 class DashboardOverviewView(context: Context) : LinearLayout(context) {
+    internal constructor(context: Context, sleepStageReadPort: SleepStageReadPort) : this(context) {
+        this.sleepStageReadPort = sleepStageReadPort
+    }
+
     private val palette = AppPalette.of(context)
     private val ink = palette.ink
     private val muted = palette.muted
@@ -63,6 +67,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     internal var openDay: ((String) -> Unit)? = null
     private var lastPulse: HeartRateGaugeModel? = null
     private var stepGoal: Int? = null
+    private var sleepStageReadPort: SleepStageReadPort = DatabaseSleepStageReadPort(context.applicationContext)
 
     init {
         orientation = VERTICAL
@@ -678,7 +683,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val cached = cachedState.nights
         cached?.let { fill(it.first) }
         if (cached == null || System.currentTimeMillis() - cached.second >= SLEEP_CACHE_MS) Thread {
-            val nights = try { SleepStages.nights(SleepStages.read(app)) } catch (_: Exception) { emptyList() }
+            val nights = try { SleepStages.nights(SleepStages.read(sleepStageReadPort)) } catch (_: Exception) { emptyList() }
             val assessments = BandSleepAssessment.read(app)
             val stats = NightStats.read(app, assessments)
             val changed = SleepCardCache.publish(cachedState.version,

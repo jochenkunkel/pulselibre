@@ -6,6 +6,24 @@ import org.junit.Test
 
 /** #329 (owner 26.11.2026): band sleep stages are shown as events only; unknown codes are never turned into a stage. */
 class SleepStagesTest {
+    @Test fun stageReadUsesTheTypedInclusiveWindowAndExistingProfileMapping() {
+        val now = 123_456_789L
+        var observed: SleepStageReadRequest? = null
+        val port = SleepStageReadPort { request ->
+            observed = request
+            listOf(
+                Triple(now - 2_000L, 1.0, "profile_code"),
+                Triple(now - 1_000L, 3.0, "profile_code"),
+                Triple(now, 5.0, "profile_code")
+            )
+        }
+
+        val night = SleepStages.read(port, now)
+
+        assertEquals(SleepStageReadRequest(now - SleepStages.WINDOW_MS, now + 1), observed)
+        assertEquals(listOf(1, 3), night.events.map { it.code })
+    }
+
     @Test fun keepsProfileStagesInTimeOrderAndCountsThem() {
         val night = SleepStages.of(listOf(
             Triple(3_000L, 2.0, "profile_code"), Triple(1_000L, 1.0, "profile_code"), Triple(2_000L, 3.0, "profile_code"),

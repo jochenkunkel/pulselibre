@@ -1,7 +1,6 @@
 package de.pulselibre
 
 import android.content.Context
-import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -22,27 +21,14 @@ internal object DailyAggregation {
         }
 }
 
-internal class DailyValueReader(private val context: Context) {
+internal class DailyValueReader(private val port: DailyValueReadPort) {
+    constructor(context: Context) : this(DatabaseDailyValueReadPort(context))
+
     fun read(metric: DashboardMeasurement, firstDay: LocalDate, today: LocalDate, zone: ZoneId): Map<LocalDate, Double> {
         require(metric == DashboardMeasurement.RESTING_PULSE || metric == DashboardMeasurement.STEPS)
         val start = firstDay.atStartOfDay(zone).toInstant()
         val end = today.atStartOfDay(zone).toInstant() // complete days only
-        val rows = ArrayList<Pair<Instant, Double>>()
-        CirqaDatabase(context).use { db ->
-            db.readableDatabase.rawQuery(
-                """SELECT payload_json FROM events WHERE kind = 'reading' AND service = ?
-                   AND dashboard_time >= ? AND dashboard_time < ? AND payload_json LIKE ?""",
-                arrayOf(metric.service.toString(), CirqaDatabase.timeKey(start), CirqaDatabase.timeKey(end),
-                    "%\"${metric.key}\"%")
-            ).use { c ->
-                while (c.moveToNext()) {
-                    val event = runCatching { JSONObject(c.getString(0)) }.getOrNull() ?: continue
-                    val time = runCatching { Instant.parse(event.getString("received_at_utc")) }.getOrNull() ?: continue
-                    val value = metric.value(event) ?: continue
-                    if (time >= start && time < end) rows.add(time to value.toDouble())
-                }
-            }
-        }
+        val rows = port.read(metric, start, end)
         return DailyAggregation.group(rows, zone, steps = metric == DashboardMeasurement.STEPS)
     }
 }
