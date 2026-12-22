@@ -370,9 +370,8 @@ class MainActivity : AppCompatActivity() {
                         // VACUUM duplicates the entire DB while rebuilding it; large stores can exhaust native memory.
                         // It is optional cleanup, so drop the request above the strict size budget. Small stores still
                         // wait for other SQLite users and retain the request if they remain busy.
-                        val databaseFile = getDatabasePath("cirqa_measurements.db")
-                        val walFile = java.io.File(databaseFile.path + "-wal")
-                        if (!StorageCompaction.mayRunAutomaticVacuum(databaseFile.length(), walFile.length())) {
+                        val databaseFiles = DatabaseFiles.sizes(applicationContext)
+                        if (!StorageCompaction.mayRunAutomaticVacuum(databaseFiles.databaseBytes, databaseFiles.walBytes)) {
                             maintenance.edit().putBoolean("vacuum_pending", false).apply()
                         } else if (StorageCompaction.compactOrDefer { database.compact() }) {
                             maintenance.edit().putBoolean("vacuum_pending", false).apply()
