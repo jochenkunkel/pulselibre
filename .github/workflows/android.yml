@@ -69,6 +69,7 @@ on:
           - de.pulselibre.DatabaseDeviceBatteryReadPortTest
           - de.pulselibre.DatabaseCommunicationTraceReadPortTest
           - de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest
+          - de.pulselibre.DatabaseFitSourceShaReadPortTest
           - de.pulselibre.DatabaseBandSleepAssessmentReadPortTest
 
 concurrency:

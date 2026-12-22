@@ -182,7 +182,7 @@ class ExportActivity : AppCompatActivity() {
             executor.execute {
                 try {
                     val output = contentResolver.openOutputStream(uri) ?: error("Ziel kann nicht geöffnet werden")
-                    val expectedSources = runCatching { CirqaDatabase(this).use { it.fitSourceSha256s() } }.getOrNull()
+                    val expectedSources = readFitSourceShasOrNull(DatabaseFitSourceShaReadPort(this))
                     val result = output.use {
                         FitOriginalsArchive.write(java.io.File(filesDir, "verified_fit"), it, expectedSources)
                     }
