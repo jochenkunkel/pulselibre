@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.datenaggregation.MetricQuality
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
