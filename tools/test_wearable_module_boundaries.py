@@ -26,7 +26,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertRegex(unified, r"fun points\([^\n]*\): List<ProjectionPoint>")
         self.assertIn("ProjectionPoint(c.getLong(0), c.getDouble(1), c.getString(2))", unified)
         for rel in (
-            "app/src/main/java/de/pulselibre/FitHistoryReadPort.kt",
+            "app/src/main/java/de/pulselibre/DatabaseFitHistoryReadPort.kt",
             "app/src/main/java/de/pulselibre/DatabaseSleepStageReadPort.kt",
             "app/src/main/java/de/pulselibre/DayTimelineStripsReadPort.kt",
             "app/src/main/java/de/pulselibre/activities/DatabaseSportRecognitionSignalsReadPort.kt",
@@ -65,6 +65,29 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("unknownQualityAndMissingProvenanceRemainExplicit", test)
         android_test = (REPO_ROOT / "app/src/androidTest/java/de/pulselibre/activities/DatabaseSportRecognitionSignalsReadPortTest.kt").read_text()
         self.assertIn("syntheticFixtureMatchesFakeProvidersAndIsolatedSqliteAdapterForSnapshotsAndNumericAnalysis", android_test)
+
+    def test_fit_history_contracts_live_in_cirqa_module_not_core_or_app(self):
+        cirqa = REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre"
+        for name in ("BandSeries.kt", "BandRecordKind.kt", "FitHistoryReadPort.kt"):
+            text = (cirqa / name).read_text()
+            self.assertNotIn("import android", text)
+            self.assertFalse((REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre" / name).exists())
+        for name in ("BandSeries.kt", "BandRecordKind.kt", "FitHistoryReadPort.kt"):
+            self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre" / name).exists())
+        record_kind = (cirqa / "BandRecordKind.kt").read_text()
+        self.assertIn("MONITORING(55)", record_kind)
+        self.assertIn("ACTIVITY(20)", record_kind)
+        series = (cirqa / "BandSeries.kt").read_text()
+        self.assertIn('RESTING_HEART_RATE("current_day_resting_heart_rate", "bpm", 1..240)', series)
+        port = (cirqa / "FitHistoryReadPort.kt").read_text()
+        self.assertIn("data class FitHistorySeriesReadRequest", port)
+        self.assertIn("data class FitHistoryWindowSnapshot", port)
+        self.assertIn("interface FitHistoryReadPort", port)
+        mapping = (REPO_ROOT / "app/src/main/java/de/pulselibre/BandSeriesMapping.kt").read_text()
+        self.assertIn("fun BandSeries.Companion.of(measurement: DashboardMeasurement)", mapping)
+        adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/DatabaseFitHistoryReadPort.kt").read_text()
+        self.assertIn("internal class DatabaseFitHistoryReadPort", adapter)
+        self.assertNotIn("data class FitHistoryWindowSnapshot", adapter)
 
     def test_core_and_cirqa_sources_have_no_android_imports(self):
         source_roots = (
