@@ -106,9 +106,8 @@ object BandSleepAssessment {
         return byGeneration.values.mapNotNull { decode(it) }.distinctBy { it.startMs to it.endMs }.sortedBy { it.startMs }
     }
 
-    fun read(context: Context): List<Night> = try {
-        CirqaDatabase(context).use { read(it.readableDatabase) }
-    } catch (_: Exception) { emptyList() }
+    fun read(context: Context): List<Night> =
+        readBandSleepAssessmentsOrEmpty(DatabaseBandSleepAssessmentReadPort(context))
 
     /** The assessment whose window overlaps the given stage night most, or null. */
     fun forNight(all: List<Night>, firstMs: Long?, lastMs: Long?): Night? {

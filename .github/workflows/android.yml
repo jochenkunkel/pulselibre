@@ -70,6 +70,7 @@ on:
           - de.pulselibre.DatabaseCommunicationTraceReadPortTest
           - de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest
           - de.pulselibre.DatabaseFitSourceShaReadPortTest
+          - de.pulselibre.DatabaseBandSleepAssessmentReadPortTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
