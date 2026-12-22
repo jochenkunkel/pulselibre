@@ -242,12 +242,6 @@ class HistoricalObservationRepository(private val context: Context) : Historical
     }
 }
 
-internal data class ScienceDashboardReadResult(
-    val inventory: CaptureInventory,
-    /** Null denotes the existing dashboard error state; a present map is a complete read for this range. */
-    val series: Map<String, SeriesData>?
-)
-
 /** SQLite adapter for the typed science projection contract. The dashboard never supplies SQL fragments. */
 internal fun readScienceProjection(
     db: android.database.sqlite.SQLiteDatabase,
