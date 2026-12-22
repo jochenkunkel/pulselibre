@@ -47,7 +47,8 @@ internal class DatabaseDeviceStatsReadPort(
                 val placeholders = request.services.joinToString(",") { "?" }
                 queryObserver()
                 db.rawQuery(
-                    "SELECT service, MAX(dashboard_time) FROM events WHERE kind = 'reading' AND service IN ($placeholders) GROUP BY service",
+                    "SELECT service, MAX(dashboard_time) FROM events INDEXED BY events_dashboard_time " +
+                        "WHERE kind = 'reading' AND service IN ($placeholders) GROUP BY service",
                     request.services.map(Int::toString).toTypedArray()
                 ).use { cursor ->
                     while (cursor.moveToNext()) {

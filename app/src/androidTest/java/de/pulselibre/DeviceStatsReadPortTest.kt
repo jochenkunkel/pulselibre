@@ -104,21 +104,21 @@ class DeviceStatsReadPortTest {
             }
 
             val plan = helperFactoryForTest(context, request)
-            assertTrue("Grouped MAX should use the existing dashboard-time index", plan)
+            assertTrue("Grouped MAX should use the existing dashboard-time index; plan=$plan", plan.any { it.contains("events_dashboard_time") })
             Log.i("DeviceStatsReadPortTest", "device stats warm diagnostic medians: old=${median(legacyNanos)}ns grouped=${median(groupedNanos)}ns; SQL statements 13->5; fixture=1201 readings")
         } finally {
             root.deleteRecursively()
         }
     }
 
-    private fun helperFactoryForTest(context: Context, request: DeviceStatsReadRequest): Boolean {
+    private fun helperFactoryForTest(context: Context, request: DeviceStatsReadRequest): List<String> {
         val args = request.services.map(Int::toString).toTypedArray()
         val placeholders = request.services.joinToString(",") { "?" }
-        val sql = "SELECT service, MAX(dashboard_time) FROM events WHERE kind = 'reading' AND service IN ($placeholders) GROUP BY service"
+        val sql = "SELECT service, MAX(dashboard_time) FROM events INDEXED BY events_dashboard_time WHERE kind = 'reading' AND service IN ($placeholders) GROUP BY service"
         return CirqaDatabase(context).use { helper ->
             helper.readableDatabase.rawQuery("EXPLAIN QUERY PLAN $sql", args).use { cursor ->
                 buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }
-            }.any { it.contains("events_dashboard_time") }
+            }
         }
     }
 
