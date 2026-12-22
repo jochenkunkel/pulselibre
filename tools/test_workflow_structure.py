@@ -95,6 +95,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.DatabaseBandSleepAssessmentReadPortTest",
                 "de.pulselibre.CirqaDashboardReaderTest",
                 "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
+                "de.pulselibre.DatabaseFitHistoryReadPortTest",
                 "de.pulselibre.DatabaseHistoryReadPortTest",
                 "de.pulselibre.DatabaseDashboardPollingReadPortTest",
             ],
@@ -164,6 +165,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.DatabaseBandSleepAssessmentReadPortTest",
                 "de.pulselibre.CirqaDashboardReaderTest",
                 "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
+                "de.pulselibre.DatabaseFitHistoryReadPortTest",
                 "de.pulselibre.DatabaseHistoryReadPortTest",
                 "de.pulselibre.DatabaseDashboardPollingReadPortTest",
             ):
