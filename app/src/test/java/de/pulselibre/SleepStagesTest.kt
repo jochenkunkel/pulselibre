@@ -47,11 +47,11 @@ class SleepStagesTest {
         assertEquals(true, SleepCardCache.publish(initialVersion,
             listOf(staleNight) to System.currentTimeMillis(), emptyList(), emptyMap()))
 
-        SleepStages.invalidateIfChanged(listOf("active_calories", "steps"))
+        SleepStageInvalidation.invalidateIfChanged(listOf("active_calories", "steps"))
         assertEquals(1, SleepCardCache.snapshot().nights?.first?.size)
 
         val staleRefreshVersion = SleepCardCache.snapshot().version
-        SleepStages.invalidateIfChanged(listOf("heart_rate"))
+        SleepStageInvalidation.invalidateIfChanged(listOf("heart_rate"))
         assertNull(SleepCardCache.snapshot().nights)
         assertEquals(emptyMap<Long, NightStats.Stats>(), SleepCardCache.snapshot().nightStats)
 
@@ -63,13 +63,13 @@ class SleepStagesTest {
         val currentVersion = SleepCardCache.snapshot().version
         assertEquals(true, SleepCardCache.publish(currentVersion,
             listOf(staleNight) to System.currentTimeMillis(), emptyList(), emptyMap()))
-        SleepStages.invalidateIfChanged(emptyList(), listOf(BandSleepAssessment.MSG_ASSESSMENT))
+        SleepStageInvalidation.invalidateIfChanged(emptyList(), listOf(BandSleepAssessment.MSG_ASSESSMENT))
         assertNull(SleepCardCache.snapshot().nights)
 
         val sleepLevelVersion = SleepCardCache.snapshot().version
         assertEquals(true, SleepCardCache.publish(sleepLevelVersion,
             listOf(staleNight) to System.currentTimeMillis(), emptyList(), emptyMap()))
-        SleepStages.invalidateIfChanged(listOf("sleep_level"))
+        SleepStageInvalidation.invalidateIfChanged(listOf("sleep_level"))
         assertNull(SleepCardCache.snapshot().nights)
     }
 }
