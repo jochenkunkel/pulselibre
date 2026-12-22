@@ -66,6 +66,7 @@ on:
           - de.pulselibre.DatabaseTileActiveCaloriesReadPortTest
           - de.pulselibre.DatabaseDeviceBatteryReadPortTest
           - de.pulselibre.DatabaseCommunicationTraceReadPortTest
+          - de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
