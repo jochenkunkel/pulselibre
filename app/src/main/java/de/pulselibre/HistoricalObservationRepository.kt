@@ -14,33 +14,41 @@ class HistoricalObservationRepository(private val context: Context) : Historical
     override fun latest(query: LatestHistoricalObservationQuery): HistoricalObservation? =
         CirqaDatabase(context).use { database ->
             database.ensureHistoricalStoreCopied()
-            val metrics = query.metrics.sorted()
-            val where = StringBuilder(if (metrics.size == 1) "o.metric = ?" else
-                "o.metric IN (${metrics.joinToString(",") { "?" }})")
-            val args = metrics.toMutableList()
-            query.deviceId?.let {
-                where.append(" AND o.device_id = ?")
-                args += it
-            }
-            query.source?.let {
-                where.append(if (it == HistoricalObservationSource.FIT) " AND o.source_sha256 IS NOT NULL" else " AND o.source_sha256 IS NULL")
-            }
-            query.beforeEpochMillisExclusive?.let {
-                where.append(" AND o.measured_at_ms < ?")
-                args += it.toString()
-            }
-            database.readableDatabase.rawQuery(
-                """SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.unit,
-                          o.sample_id, o.received_at_ms, o.source_sha256, o.record_ordinal,
-                          o.global_message_number, o.field_number, o.quality, o.decoder_version,
-                          o.timestamp_origin
-                   FROM ($OBSERVATION_SOURCE) AS o
-                   WHERE $where
-                   ORDER BY o.measured_at_ms DESC, o.device_id DESC, o.metric DESC, o.sample_id DESC
-                   LIMIT 1""",
-                args.toTypedArray()
-            ).use { cursor -> if (cursor.moveToNext()) cursor.toObservation() else null }
+            latestInSession(database.readableDatabase, query)
         }
+
+    /** Keeps the typed latest query usable inside a caller's existing database session. */
+    internal fun latestInSession(
+        database: android.database.sqlite.SQLiteDatabase,
+        query: LatestHistoricalObservationQuery
+    ): HistoricalObservation? {
+        val metrics = query.metrics.sorted()
+        val where = StringBuilder(if (metrics.size == 1) "o.metric = ?" else
+            "o.metric IN (${metrics.joinToString(",") { "?" }})")
+        val args = metrics.toMutableList()
+        query.deviceId?.let {
+            where.append(" AND o.device_id = ?")
+            args += it
+        }
+        query.source?.let {
+            where.append(if (it == HistoricalObservationSource.FIT) " AND o.source_sha256 IS NOT NULL" else " AND o.source_sha256 IS NULL")
+        }
+        query.beforeEpochMillisExclusive?.let {
+            where.append(" AND o.measured_at_ms < ?")
+            args += it.toString()
+        }
+        return database.rawQuery(
+            """SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.unit,
+                      o.sample_id, o.received_at_ms, o.source_sha256, o.record_ordinal,
+                      o.global_message_number, o.field_number, o.quality, o.decoder_version,
+                      o.timestamp_origin
+               FROM ($OBSERVATION_SOURCE) AS o
+               WHERE $where
+               ORDER BY o.measured_at_ms DESC, o.device_id DESC, o.metric DESC, o.sample_id DESC
+               LIMIT 1""",
+            args.toTypedArray()
+        ).use { cursor -> if (cursor.moveToNext()) cursor.toObservation() else null }
+    }
 
     override fun read(query: HistoricalObservationQuery): HistoricalObservationPage =
         CirqaDatabase(context).use { database ->
