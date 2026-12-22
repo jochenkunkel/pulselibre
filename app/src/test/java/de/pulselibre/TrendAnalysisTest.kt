@@ -87,4 +87,26 @@ class DailyAggregationTest {
         assertEquals(62.0, g[LocalDate.of(2026, 10, 25)]!!, 0.0)
         assertEquals(2, g.size)
     }
+
+    @Test fun dailyValueReaderUsesTypedCompleteLocalDayWindowAndExistingCounterRule() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        val firstDay = LocalDate.of(2026, 11, 18)
+        val today = LocalDate.of(2026, 11, 19)
+        var askedMetric: DashboardMeasurement? = null
+        var askedStart: java.time.Instant? = null
+        var askedEnd: java.time.Instant? = null
+        val port = DailyValueReadPort { metric, start, end ->
+            askedMetric = metric
+            askedStart = start
+            askedEnd = end
+            listOf(start.plusSeconds(3600) to 1000.0, end.minusSeconds(3600) to 7000.0)
+        }
+
+        val result = DailyValueReader(port).read(DashboardMeasurement.STEPS, firstDay, today, zone)
+
+        assertEquals(DashboardMeasurement.STEPS, askedMetric)
+        assertEquals(firstDay.atStartOfDay(zone).toInstant(), askedStart)
+        assertEquals(today.atStartOfDay(zone).toInstant(), askedEnd)
+        assertEquals(7000.0, result[firstDay]!!, 0.0)
+    }
 }
