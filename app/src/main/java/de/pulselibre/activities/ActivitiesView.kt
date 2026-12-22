@@ -16,7 +16,6 @@ import de.pulselibre.FoldTiles
 import de.pulselibre.DesignTokens
 import de.pulselibre.FitHistoricalObservations
 import de.pulselibre.R
-import de.pulselibre.UnifiedMeasurements
 import de.pulselibre.positiontracking.PositionPoint
 import de.pulselibre.positiontracking.PositionTrackStore
 import de.pulselibre.positiontracking.PositionTrackSummary
@@ -29,6 +28,7 @@ import java.time.format.DateTimeFormatter
  * its values and the offline track view. The activity type can be set by the user and is kept separately from the data.
  */
 class ActivitiesView(context: Context) : LinearLayout(context) {
+    private val readPort: ActivitiesReadPort = DatabaseActivitiesReadPort(context)
     private val palette = AppPalette.of(context)
     private val main = Handler(Looper.getMainLooper())
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
@@ -72,34 +72,17 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     }
 
     private fun load(): List<Loaded> {
-        val sessions = CirqaDatabase(context).use { db ->
-            // Reading must not depend on writing: a long writer (rebuild/maintenance after an update) kept the list
-            // failing for ~20 min on the S10 (05.12.). WAL readers still see the last committed state.
-            refreshBestEffort { UnifiedMeasurements(db.writableDatabase).refresh() }
-            readBandSessions(db.readableDatabase)
-        }
+        val snapshot = readPort.read { ActivityHiddenStore.isHidden(context, it) }
         PositionTrackStore(context).use { store ->
             val tracks = store.sessions()
-            return ActivityCatalog.merge(sessions, tracks, System.currentTimeMillis())
+            return ActivityCatalog.merge(snapshot.sessions, tracks, System.currentTimeMillis())
                 .filterNot { ActivityHiddenStore.isHidden(context, it.key) }.map { e ->
                 val pts = e.track?.let { store.points(it.id) }.orEmpty()
+                val profiles = e.band?.let { snapshot.profilesBySessionStart[it.startMs] } ?: ActivityProfileSamples()
                 Loaded(e, pts, ActivityTypeSuggestion.suggest(pts), ActivityProfiles.pace(pts), ActivityProfiles.elevation(pts),
-                    readMetric(e, "bpm", "heart_rate", 30.0, 240.0), readMetric(e, "spo2_percent", "spo2", 1.0, 100.0, oxygen = true))
+                    profiles.heart, profiles.oxygen)
             }
         }
-    }
-
-    /** Read activity records and, for oxygen only, actual time-stamped SpO₂ samples during the same device's session. */
-    private fun readMetric(e: ActivityEntry, primary: String, alternate: String, min: Double, max: Double, oxygen: Boolean = false): List<ActivityMultiProfile.Point> {
-        // A phone-only track must not claim coincident band samples from an unrelated session.
-        if (e.band == null) return emptyList()
-        val end = e.band.endMs
-        if (end <= e.startMs) return emptyList()
-        return try {
-            CirqaDatabase(context).use { helper ->
-                readProfileMetric(helper.readableDatabase, e.startMs, end, primary, alternate, min, max, oxygen)
-            }
-        } catch (_: android.database.sqlite.SQLiteException) { emptyList() }
     }
 
     /**
@@ -657,10 +640,6 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
 
     companion object {
         /** Exception type, its message's first line and the first app frame; enough to locate a failing read. */
-        /** Runs [refresh]; a busy/locked database is skipped (false) instead of failing the read. Other errors propagate. */
-        internal fun refreshBestEffort(isBusy: (Throwable) -> Boolean = de.pulselibre.UnifiedMeasurements::isSqliteBusy,
-                                       refresh: () -> Unit): Boolean = de.pulselibre.UnifiedMeasurements.bestEffort(isBusy, refresh)
-
         internal fun loadErrorSummary(e: Throwable): String {
             val root = generateSequence(e) { it.cause }.last()
             val frame = root.stackTrace.firstOrNull { it.className.startsWith("de.pulselibre") }
@@ -672,48 +651,6 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             }
         }
 
-        internal fun readProfileMetric(db: android.database.sqlite.SQLiteDatabase, start: Long, end: Long,
-            primary: String, alternate: String, min: Double, max: Double, oxygen: Boolean): List<ActivityMultiProfile.Point> {
-            val rows = mutableListOf<Pair<Long, Double>>()
-            db.rawQuery(
-                """SELECT measured_at_ms, value FROM unified_measurements
-                   WHERE origin = 'band' AND fit_message IN (20, ?) AND display_duplicate = 0
-                   AND metric IN (?, ?) AND measured_at_ms >= ? AND measured_at_ms <= ?
-                   AND device_id = (SELECT CASE WHEN COUNT(DISTINCT device_id) = 1 THEN MIN(device_id) END
-                       FROM observations WHERE metric = 'activity_duration' AND measured_at_ms = ?)
-                   ORDER BY measured_at_ms""",
-                arrayOf(if (oxygen) "269" else "20", primary, alternate, start.toString(), end.toString(), start.toString())
-            ).use { cursor -> while (cursor.moveToNext()) rows += cursor.getLong(0) to cursor.getDouble(1) }
-            return ActivityMultiProfile.measurements(rows, start, end, min, max)
-        }
-        /** FIT session values are stored with the session start as measured_at; one row per start time. */
-        fun readBandSessions(db: android.database.sqlite.SQLiteDatabase): List<BandSession> {
-            val byStart = LinkedHashMap<Long, MutableMap<String, Double>>()
-            db.rawQuery(
-                "SELECT measured_at_ms, metric, value FROM observations WHERE metric IN ('activity_duration','activity_avg_heart_rate','activity_max_heart_rate','activity_calories','activity_sport'," +
-                    "'activity_distance','activity_timer_time','activity_avg_speed','activity_training_effect')",
-                null
-            ).use { c -> while (c.moveToNext()) byStart.getOrPut(c.getLong(0)) { HashMap() }[c.getString(1)] = c.getDouble(2) }
-            // #875 K7: further session values and the laps
-            val extraKeys = SESSION_EXTRAS.joinToString(",") { "'$it'" }
-            db.rawQuery("SELECT measured_at_ms, metric, value FROM observations WHERE metric IN ($extraKeys)", null)
-                .use { c -> while (c.moveToNext()) byStart[c.getLong(0)]?.put(c.getString(1), c.getDouble(2)) }
-            val lapsAt = LinkedHashMap<Long, MutableMap<String, Double>>()
-            db.rawQuery("SELECT measured_at_ms, metric, value FROM observations WHERE metric LIKE 'lap\\_%' ESCAPE '\\'", null)
-                .use { c -> while (c.moveToNext()) lapsAt.getOrPut(c.getLong(0)) { HashMap() }[c.getString(1)] = c.getDouble(2) }
-            val sessions = byStart.mapNotNull { (start, v) ->
-                val d = v["activity_duration"] ?: return@mapNotNull null
-                if (d <= 0) null else BandSession(start, d, v["activity_avg_heart_rate"], v["activity_max_heart_rate"], v["activity_calories"], v["activity_sport"]?.toInt(),
-                    v["activity_distance"], v["activity_timer_time"], v["activity_avg_speed"], v["activity_training_effect"],
-                    extras = v.filterKeys { it in SESSION_EXTRAS })
-            }
-            return BandLaps.assign(sessions, lapsAt.map { (at, v) -> BandLap(at, v) })
-        }
-
-        private val SESSION_EXTRAS = setOf("activity_total_ascent", "activity_total_descent", "activity_avg_cadence",
-            "activity_max_cadence", "activity_max_speed", "activity_avg_spo2", "activity_avg_stress",
-            "activity_avg_respiration_rate", "activity_max_respiration_rate", "activity_rmssd_hrv", "activity_avg_step_length",
-            "activity_avg_altitude", "activity_min_altitude", "activity_max_altitude")
     }
 }
 

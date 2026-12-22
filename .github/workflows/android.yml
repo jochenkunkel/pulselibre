@@ -61,6 +61,7 @@ on:
           - de.pulselibre.FitImportLiveWriteIsolationTest
           - de.pulselibre.RecorderWriteEfficiencyInstrumentedTest
           - de.pulselibre.RecorderProcessCrashInstrumentedTest
+          - de.pulselibre.ActivityProfileMetricTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.

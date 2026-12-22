@@ -23,11 +23,11 @@ class ActivitiesLoadErrorTest {
 
     @Test fun busyRefreshIsSkippedSoTheListStillReads() {
         class Busy : RuntimeException()
-        assertEquals(false, ActivitiesView.refreshBestEffort({ it is Busy }) { throw Busy() })
-        assertEquals(true, ActivitiesView.refreshBestEffort({ it is Busy }) { })
+        assertEquals(false, DatabaseActivitiesReadPort.refreshBestEffort({ it is Busy }) { throw Busy() })
+        assertEquals(true, DatabaseActivitiesReadPort.refreshBestEffort({ it is Busy }) { })
     }
 
     @Test(expected = IllegalStateException::class) fun otherRefreshErrorsStillFail() {
-        ActivitiesView.refreshBestEffort({ false }) { throw IllegalStateException("corrupt") }
+        DatabaseActivitiesReadPort.refreshBestEffort({ false }) { throw IllegalStateException("corrupt") }
     }
 }
