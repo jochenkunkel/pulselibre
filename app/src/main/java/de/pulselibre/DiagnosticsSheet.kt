@@ -97,9 +97,10 @@ internal object DiagnosticsSheet {
                 CommunicationTrace.State.Idle -> null
             } ?: return
             Thread {
-                val trace = runCatching {
-                    CirqaDatabase(activity).use { CommunicationTrace.read(it.readableDatabase, window.first, window.second, payloads) }
-                }.getOrNull()
+                val trace = readCommunicationTraceOrNull(
+                    DatabaseCommunicationTraceReadPort(activity.applicationContext),
+                    CommunicationTraceReadRequest(window.first, window.second, payloads)
+                )
                 activity.runOnUiThread {
                     traceBody.text = if (trace == null) "Archiv nicht lesbar." else CommunicationTrace.format(state, trace, now)
                     tracePayloads.setOnCheckedChangeListener { _, checked ->
