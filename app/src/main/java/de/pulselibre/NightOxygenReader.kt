@@ -1,35 +1,23 @@
 package de.pulselibre
 
 import android.content.Context
-import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 
 /** Raw SpO₂ readings (phone live and band FIT) of the last completed clock night (22:00–06:00 local); no sleep intervals involved. */
-internal class NightOxygenReader(private val context: Context) {
+internal class NightOxygenReader(
+    private val context: Context,
+    private val eventReadPort: NightOxygenEventReadPort = DatabaseNightOxygenEventReadPort(context)
+) {
     data class Night(val start: Instant, val end: Instant, val samples: List<NocturnalOxygen.Sample>)
 
     fun lastNightWindow(now: Instant, zone: ZoneId): Pair<Instant, Instant> = window(now, zone)
 
     fun read(now: Instant, zone: ZoneId): Night {
         val (start, end) = lastNightWindow(now, zone)
-        val metric = DashboardMeasurement.OXYGEN
-        val out = ArrayList<NocturnalOxygen.Sample>()
-        CirqaDatabase(context).use { db ->
-            db.readableDatabase.rawQuery(
-                """SELECT payload_json FROM events WHERE kind = 'reading' AND service = ?
-                   AND dashboard_time >= ? AND dashboard_time < ? AND payload_json LIKE ?""",
-                arrayOf(metric.service.toString(), CirqaDatabase.timeKey(start), CirqaDatabase.timeKey(end),
-                    "%\"${metric.key}\"%")
-            ).use { c ->
-                while (c.moveToNext()) {
-                    val e = runCatching { JSONObject(c.getString(0)) }.getOrNull() ?: continue
-                    val t = runCatching { Instant.parse(e.getString("received_at_utc")) }.getOrNull() ?: continue
-                    val v = metric.value(e) ?: continue
-                    out.add(NocturnalOxygen.Sample(t, v.toInt()))
-                }
-            }
+        val out = eventReadPort.read(NightOxygenEventReadRequest(start, end)).mapTo(ArrayList()) { row ->
+            NocturnalOxygen.Sample(row.receivedAt, row.value.toInt())
         }
         // #1032: the band's own night SpO₂ (FIT, band time) counts too; without it the card showed ~1 % coverage
         // whenever the phone was not recording live overnight. The query port filters source before paging and the
