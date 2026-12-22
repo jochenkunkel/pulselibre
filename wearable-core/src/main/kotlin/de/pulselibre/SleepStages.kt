@@ -1,10 +1,5 @@
 package de.pulselibre
 
-import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.view.View
-
 /**
  * Sleep stages from the band (FIT 275/0 `sleep_level`, canonical since #696). Owner decision 26.11.2026 for #329: show
  * WHEN the band reported which stage. A report closes an interval: its stage holds from the previous report up to the
@@ -12,14 +7,8 @@ import android.view.View
  * way and was shifted by one report with the earlier "stage starts at the report" reading). Nothing is drawn before the
  * first report; no validated sleep duration is calculated. Profile codes: 0 unmeasurable, 1 awake, 2 light, 3 deep, 4 REM.
  */
-internal object SleepStages {
+object SleepStages {
     const val METRIC = "sleep_level"
-    private val CARD_METRICS = setOf(
-        METRIC, "heart_rate", "spo2", "respiration", "hrv_last_night_average", "skin_temperature_deviation"
-    )
-    private val CARD_MESSAGES = setOf(
-        BandSleepAssessment.MSG_ASSESSMENT, BandSleepAssessment.MSG_WINDOW, BandSleepAssessment.MSG_RESTLESS
-    )
     /** Eight days, so the card can step back through the last week of nights (#762). */
     const val WINDOW_MS = 8L * 24L * 3_600_000L
 
@@ -115,39 +104,4 @@ internal object SleepStages {
     fun read(port: SleepStageReadPort, now: Long = System.currentTimeMillis()): Night =
         of(port.read(SleepStageReadRequest(now - WINDOW_MS, now + 1)))
 
-    fun invalidate() = SleepCardCache.invalidate()
-
-    /** FIT import/replay uses the decoded projection and retained raw sleep messages after the SQLite commit. */
-    fun invalidateIfChanged(metrics: Iterable<String>, globalMessages: Iterable<Int> = emptyList()) {
-        if (metrics.any { it.lowercase() in CARD_METRICS } || globalMessages.any { it in CARD_MESSAGES }) invalidate()
-    }
-}
-
-/**
- * Stage intervals as filled steps on a true time axis (#762): one row per stage (awake top, deep bottom), each interval
- * filled in its stage colour until the next report. Gaps stay empty; nothing is drawn after the last report.
- */
-internal class SleepStageStripView(context: Context, private val night: SleepStages.Night, private val track: Int) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val density = resources.displayMetrics.density
-    val segments = SleepStages.segments(night.events)
-
-    override fun onDraw(canvas: Canvas) {
-        val first = night.firstMs ?: return
-        val last = night.lastMs ?: return
-        val span = (last - first).coerceAtLeast(60_000L).toFloat()
-        val pad = 6 * density
-        val rows = SleepStages.LEGEND_ORDER.size
-        val rowH = (height - 2 * pad) / rows
-        paint.color = track; paint.strokeWidth = density; paint.style = Paint.Style.STROKE
-        for (row in 0..rows) canvas.drawLine(pad, pad + rowH * row, width - pad, pad + rowH * row, paint)
-        paint.style = Paint.Style.FILL
-        fun x(t: Long) = pad + (width - 2 * pad) * ((t - first) / span)
-        for (s in segments) {
-            val row = SleepStages.LEGEND_ORDER.indexOf(s.code)
-            paint.color = SleepStages.COLORS[s.code] ?: track
-            // the bar reaches from its row down to the bottom, so the step height itself shows the stage
-            canvas.drawRect(x(s.startMs), pad + rowH * row + density, maxOf(x(s.endMs), x(s.startMs) + density), height - pad, paint)
-        }
-    }
 }

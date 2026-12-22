@@ -345,7 +345,7 @@ object AggregationMaintenance {
                         }
                     if (!RestoreQuiescenceGate.isExclusive()) {
                         val sleepRowsRemoved = SleepPhaseRetention.apply(db, zone, now, settings.sleepDays)
-                        if (sleepRowsRemoved > 0) SleepStages.invalidate()
+                        if (sleepRowsRemoved > 0) SleepStageInvalidation.invalidate()
                         val report = applySelectiveRetentionWithReport(db, zone, now, settings,
                             protectedIntervals = protectedGpsIntervals(app))
                         AggregationMaintenanceDiagnostics.recordSelectiveRetention(app, report)

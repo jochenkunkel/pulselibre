@@ -7,6 +7,24 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class WearableModuleBoundaryTests(unittest.TestCase):
+    def test_pure_analysis_objects_live_in_wearable_core(self):
+        core = REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre"
+        app = REPO_ROOT / "app/src/main/java/de/pulselibre"
+        for name in ("SleepStages.kt", "RestingPulseDaily.kt"):
+            text = (core / name).read_text()
+            self.assertNotIn("import android", text)
+            self.assertFalse((app / name).exists())
+        sleep = (core / "SleepStages.kt").read_text()
+        for token in ("object SleepStages", "fun segments(", "fun durationsMs(", "fun nights(", "fun dates(", "fun of(points: List<ProjectionPoint>)"):
+            self.assertIn(token, sleep)
+        resting = (core / "RestingPulseDaily.kt").read_text()
+        self.assertIn("object RestingPulseDaily", resting)
+        self.assertNotIn("HistoryMetricCatalog", resting)
+        self.assertTrue((app / "SleepStageInvalidation.kt").exists())
+        self.assertTrue((app / "SleepStageStripView.kt").exists())
+        self.assertTrue((REPO_ROOT / "wearable-core/src/test/kotlin/de/pulselibre/SleepStagesCoreTest.kt").exists())
+        self.assertTrue((REPO_ROOT / "wearable-core/src/test/kotlin/de/pulselibre/RestingPulseDailyCoreTest.kt").exists())
+
     def test_canonical_projection_point_and_pure_signal_contracts_live_in_wearable_core(self):
         core = REPO_ROOT / "wearable-core/src/main/kotlin"
         point = (core / "de/pulselibre/ProjectionPoint.kt").read_text()

@@ -346,7 +346,7 @@ internal object FitObservationCommitter {
             db.endTransaction()
         }
         TrendCache.invalidate() // new FIT data: cached trends are outdated (A6-33)
-        SleepStages.invalidateIfChanged(changedMetrics, retainedFields.map { it.globalMessageNumber })
+        SleepStageInvalidation.invalidateIfChanged(changedMetrics, retainedFields.map { it.globalMessageNumber })
         return records.size
     }
 

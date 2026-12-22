@@ -1634,7 +1634,7 @@ class CirqaDatabase(
             db.endTransaction()
         }
         TrendCache.invalidate()
-        SleepStages.invalidate()
+        SleepStageInvalidation.invalidate()
     }
 
     /** #875: sources that already have a decoder generation for exactly this decoder and profile version. */
