@@ -42,11 +42,7 @@ object NightStats {
     }
 
     /** Reads the band series once for all given nights. */
-    fun read(
-        context: Context,
-        nights: List<BandSleepAssessment.Night>,
-        bandProjectionReadPort: BandProjectionReadPort = DatabaseBandProjectionReadPort(context)
-    ): Map<Long, Stats> {
+    fun read(context: Context, nights: List<BandSleepAssessment.Night>): Map<Long, Stats> {
         if (nights.isEmpty()) return emptyMap()
         val from = nights.minOf { it.startMs }; val to = nights.maxOf { it.endMs } + SUMMARY_GRACE_MS
         val observations = runCatching {
@@ -68,7 +64,7 @@ object NightStats {
             return summarize(nights) { metric -> series[metric].orEmpty() }
         }
         val projection = readBandProjectionOrNull(
-            bandProjectionReadPort,
+            DatabaseBandProjectionReadPort(context),
             BandProjectionReadRequest(from, to, FIT_METRICS)
         ) ?: return emptyMap()
         return summarize(nights) { metric -> projection[metric].orEmpty() }
