@@ -1,6 +1,10 @@
 package de.pulselibre.activities
 
 import de.pulselibre.ProjectionPoint
+import de.pulselibre.SyntheticHistoricalSportSignalsReadPort
+import de.pulselibre.SyntheticSignalSample
+import de.pulselibre.SyntheticSportSignalsReadPort
+import de.pulselibre.SyntheticWearableData
 
 import android.content.Context
 import android.content.ContextWrapper
@@ -8,6 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.pulselibre.CirqaDatabase
 import de.pulselibre.UnifiedMeasurements
+import de.pulselibre.activities.recognition.SportRecognition
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
@@ -82,6 +87,73 @@ class DatabaseSportRecognitionSignalsReadPortTest {
                 ),
                 signals.steps
             )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun seedSamples(db: android.database.sqlite.SQLiteDatabase, samples: List<SyntheticSignalSample>) {
+        val insert = db.compileStatement(
+            """INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,sample_id,display_duplicate)
+               VALUES(?,?,?,?,?,?,?,?)"""
+        )
+        for (sample in samples) {
+            insert.clearBindings()
+            insert.bindString(1, sample.origin.code)
+            insert.bindString(2, sample.deviceId)
+            insert.bindString(3, sample.metric)
+            insert.bindLong(4, sample.measuredAtMs)
+            insert.bindDouble(5, sample.value)
+            insert.bindString(6, sample.unit)
+            insert.bindString(7, sample.sampleId)
+            insert.bindLong(8, if (sample.duplicate) 1L else 0L)
+            insert.executeInsert()
+        }
+    }
+
+    private fun vectorSnapshot(vector: SportRecognition.Vector): Map<SportRecognition.Feature, Pair<Double?, Double>> =
+        SportRecognition.Feature.values().associateWith { vector.get(it) to vector.reliability(it) }
+
+    @Test fun syntheticFixtureMatchesFakeProvidersAndIsolatedSqliteAdapterForSnapshotsAndNumericAnalysis() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "sport-signals-parity-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            CirqaDatabase(context).use { helper ->
+                val db = helper.writableDatabase
+                UnifiedMeasurements(db).ensureSchema()
+                seedSamples(db, SyntheticWearableData.sportSamples)
+            }
+            var helperCreations = 0
+            val sqlitePort = DatabaseSportRecognitionSignalsReadPort(
+                context,
+                helperFactory = { dbContext -> helperCreations++; CirqaDatabase(dbContext) }
+            )
+            val direct = SyntheticSportSignalsReadPort()
+            val historical = SyntheticHistoricalSportSignalsReadPort()
+            for (request in listOf(
+                SyntheticWearableData.primarySportRequest,
+                SyntheticWearableData.analysisSportRequest,
+                SyntheticWearableData.fallbackSportRequest,
+                SportRecognitionSignalsRequest(
+                    SyntheticWearableData.START_MS + 50_000L,
+                    SyntheticWearableData.START_MS + 60_000L
+                )
+            )) {
+                val expected = direct.read(request)
+                assertEquals(expected, historical.read(request))
+                assertEquals(expected, sqlitePort.read(request))
+            }
+            assertEquals(4, helperCreations)
+
+            val numeric = SyntheticWearableData.analysisSportRequest
+            val fromDirect = SportRecognizer.vector(numeric.startMs, numeric.endMs, emptyList(), direct)!!
+            val fromHistorical = SportRecognizer.vector(numeric.startMs, numeric.endMs, emptyList(), historical)!!
+            val fromSqlite = SportRecognizer.vector(numeric.startMs, numeric.endMs, emptyList(), sqlitePort)!!
+            assertEquals(vectorSnapshot(fromDirect), vectorSnapshot(fromHistorical))
+            assertEquals(vectorSnapshot(fromDirect), vectorSnapshot(fromSqlite))
+            assertEquals(45.0 * 60.0 / 90.0, fromSqlite.get(SportRecognition.Feature.STEP_RATE)!!, 1e-9)
+            assertEquals(0.75, fromSqlite.reliability(SportRecognition.Feature.STEP_RATE), 1e-9)
         } finally {
             root.deleteRecursively()
         }
