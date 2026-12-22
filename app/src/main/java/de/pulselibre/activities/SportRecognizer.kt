@@ -2,10 +2,7 @@ package de.pulselibre.activities
 
 import android.content.Context
 import androidx.annotation.WorkerThread
-import de.pulselibre.CirqaDatabase
-import de.pulselibre.MeasurementOrigin
 import de.pulselibre.R
-import de.pulselibre.UnifiedMeasurements
 import de.pulselibre.activities.recognition.BandStepPatterns
 import de.pulselibre.activities.recognition.PhoneGpsContext
 import de.pulselibre.activities.recognition.SportFeatureExtractor
@@ -123,18 +120,24 @@ object SportRecognizer {
 
     /** Feature vector of one activity from the stored data, or null without usable signals. */
     @WorkerThread
-    fun vector(c: Context, startMs: Long, endMs: Long, points: List<PositionPoint>): SportRecognition.Vector? {
+    fun vector(c: Context, startMs: Long, endMs: Long, points: List<PositionPoint>): SportRecognition.Vector? =
+        vector(startMs, endMs, points, DatabaseSportRecognitionSignalsReadPort(c))
+
+    @WorkerThread
+    internal fun vector(
+        startMs: Long,
+        endMs: Long,
+        points: List<PositionPoint>,
+        signalsReadPort: SportRecognitionSignalsReadPort
+    ): SportRecognition.Vector? {
         if (endMs <= startMs) return null
         val duration = (endMs - startMs) / 1000.0
-        val (hr, speed, steps) = try {
-            CirqaDatabase(c).use { db ->
-                val u = UnifiedMeasurements(db.readableDatabase)
-                val band = u.points(MeasurementOrigin.BAND, "heart_rate", startMs, endMs)
-                Triple(band.ifEmpty { u.points(MeasurementOrigin.LIVE, "bpm", startMs, endMs) },
-                    u.points(MeasurementOrigin.BAND, "speed", startMs, endMs),
-                    u.points(MeasurementOrigin.LIVE, "steps", startMs - 60_000, endMs + 60_000))
-            }
-        } catch (_: Exception) { return null }
+        val signals = readSportRecognitionSignalsOrNull(
+            signalsReadPort, SportRecognitionSignalsRequest(startMs, endMs)
+        ) ?: return null
+        val hr = signals.heartRate
+        val speed = signals.speed
+        val steps = signals.steps
         // step counter snapshots → validated increments; a smaller value starts a new epoch (day/device reset)
         var epoch = 0L; var last = -1L
         val samples = steps.sortedBy { it.first }.distinctBy { it.first }.mapNotNull { (t, v, _) ->
