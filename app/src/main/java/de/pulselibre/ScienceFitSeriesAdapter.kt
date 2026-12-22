@@ -102,6 +102,17 @@ internal object ScienceFitSeriesAdapter {
         repository, metric, rangeStartMs, rangeEndExclusiveMs, pageSize
     ).observations
 
+    /** Same verified paging contract for a reader bound to an existing storage session. */
+    internal fun readVerifiedObservations(
+        readPage: (HistoricalObservationQuery) -> HistoricalObservationPage,
+        metric: Metric,
+        rangeStartMs: Long,
+        rangeEndExclusiveMs: Long,
+        pageSize: Int = 5_000
+    ): List<HistoricalObservation> = readVerifiedPageSet(
+        readPage, metric, rangeStartMs, rangeEndExclusiveMs, pageSize
+    ).observations
+
     /**
      * Reads every page and preserves the adapter's snapshot identity. A version change, including
      * a transition between pinned and unpinned pages, is rejected instead of silently combining
@@ -114,13 +125,28 @@ internal object ScienceFitSeriesAdapter {
         rangeStartMs: Long,
         rangeEndExclusiveMs: Long,
         pageSize: Int = 5_000
+    ): HistoricalObservationReadResult = readVerifiedPageSet(
+        readPage = repository::read,
+        metric = metric,
+        rangeStartMs = rangeStartMs,
+        rangeEndExclusiveMs = rangeEndExclusiveMs,
+        pageSize = pageSize
+    )
+
+    /** Paged read variant which retains snapshot-version checks inside an existing DB session. */
+    internal fun readVerifiedPageSet(
+        readPage: (HistoricalObservationQuery) -> HistoricalObservationPage,
+        metric: Metric,
+        rangeStartMs: Long,
+        rangeEndExclusiveMs: Long,
+        pageSize: Int = 5_000
     ): HistoricalObservationReadResult {
         require(rangeStartMs >= 0 && rangeEndExclusiveMs > rangeStartMs)
         require(pageSize in 1..5_000)
         var firstPage = true
         var snapshotVersion: Long? = null
         val observations = readAllPages { cursor ->
-            repository.read(
+            readPage(
                 HistoricalObservationQuery(
                     startInclusive = Instant.ofEpochMilli(rangeStartMs),
                     endExclusive = Instant.ofEpochMilli(rangeEndExclusiveMs),
