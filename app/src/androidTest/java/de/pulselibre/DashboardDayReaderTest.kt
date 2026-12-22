@@ -40,6 +40,51 @@ class DashboardDayReaderTest {
         } finally { root.deleteRecursively() }
     }
 
+    private class FakeReadPort(
+        private val payloads: List<String>,
+        private val compactedRows: List<ObservationRollups.Rollup> = emptyList()
+    ) : DashboardDayReadPort {
+        var eventReads = 0
+        var rollupReads = 0
+        override fun <T> read(
+            metric: DashboardMeasurement,
+            day: DashboardDay,
+            now: Instant,
+            block: DashboardDayReadSession.() -> T
+        ): T = object : DashboardDayReadSession {
+            override fun forEachEventPayload(consume: (String) -> Unit) { eventReads++; payloads.forEach(consume) }
+            override fun rollupsIfCompacted(): List<ObservationRollups.Rollup>? { rollupReads++; return compactedRows }
+        }.block()
+    }
+
+    @Test fun rawReadDoesNotRequestCompactedRowsWhenItHasValidMeasurements() {
+        val day = DashboardDay(LocalDate.of(2026, 11, 17), ZoneId.of("UTC"))
+        val now = Instant.parse("2026-11-17T12:00:00Z")
+        val port = FakeReadPort(listOf(pulse(Instant.parse("2026-11-17T08:00:00Z"), 70)))
+
+        val result = DashboardDayReader(port).read(DashboardMeasurement.PULSE, day, now)
+
+        assertEquals(1, result.count)
+        assertEquals(1, port.eventReads)
+        assertEquals(0, port.rollupReads)
+    }
+
+    @Test fun compactedRowsAreRequestedOnlyWhenNoValidRawMeasurementExists() {
+        val day = DashboardDay(LocalDate.of(2026, 11, 17), ZoneId.of("UTC"))
+        val now = Instant.parse("2026-11-17T12:00:00Z")
+        val start = day.start.toEpochMilli()
+        val rows = listOf(ObservationRollups.Rollup("CIRQA", "bpm", "bpm", 1, start,
+            start + 3_600_000L, 2, 140.0, 60.0, 80.0, start, start + 3_000_000L, 80.0))
+        val port = FakeReadPort(emptyList(), rows)
+
+        val result = DashboardDayReader(port).read(DashboardMeasurement.PULSE, day, now)
+
+        assertEquals(2, result.count)
+        assertEquals(80L, result.points.single().value)
+        assertEquals(1, port.eventReads)
+        assertEquals(1, port.rollupReads)
+    }
+
     @Test fun invalidValuesAndMalformedTimestampsNeverBecomePoints() = withContext { ctx ->
         val zone = ZoneId.of("UTC")
         val day = DashboardDay(LocalDate.of(2026, 11, 17), zone)
