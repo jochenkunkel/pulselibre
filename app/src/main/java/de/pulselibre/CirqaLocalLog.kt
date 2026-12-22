@@ -78,6 +78,7 @@ class CirqaLocalLog private constructor(
                         try {
                             Thread.sleep(BUSY_RETRY_DELAY_MS)
                         } catch (_: InterruptedException) {
+                            lastFailureCode = "sqlite_busy_interrupted"
                             Thread.currentThread().interrupt()
                             return false
                         } finally {

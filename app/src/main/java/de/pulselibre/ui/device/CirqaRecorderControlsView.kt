@@ -151,7 +151,7 @@ class CirqaRecorderControlsView(
     private fun causeLabel(cause: String?): Int = when (cause) {
         "queue_capacity_or_closed" -> R.string.main_rec_storage_cause_queue
         "executor_rejected" -> R.string.main_rec_storage_cause_executor
-        "sqlite_busy_exhausted" -> R.string.main_rec_storage_cause_busy
+        "sqlite_busy_exhausted", "sqlite_busy_interrupted" -> R.string.main_rec_storage_cause_busy
         "sqlite_full" -> R.string.main_rec_storage_cause_full
         "store_returned_false" -> R.string.main_rec_storage_cause_store
         "sqlite_open_failed" -> R.string.main_rec_storage_cause_open
