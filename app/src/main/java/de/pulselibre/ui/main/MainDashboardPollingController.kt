@@ -86,7 +86,7 @@ internal class MainDashboardPollingController(
         override fun run() {
             if (!polling || isPollingStopped()) return
             onPollingTick()
-            if ((isDashboardVisible() || isHistoryVisible()) && !pollInFlight) {
+            if (latestEventCheckEligible(SystemClock.elapsedRealtime()) && !pollInFlight) {
                 pollInFlight = true
                 worker.execute {
                     val latest = try {
@@ -125,6 +125,29 @@ internal class MainDashboardPollingController(
             }
             if (polling && !isPollingStopped()) handler.postDelayed(this, POLL_INTERVAL_MS)
         }
+    }
+
+    /**
+     * Event-id changes cannot affect either visible screen before its new-data interval has elapsed.
+     * Keep the 1 s lifecycle/tick cadence, but avoid running the SQLite lookup during that ineligible window.
+     * Once eligible, continue checking every tick so new data and idle refreshes retain their existing timing.
+     */
+    private fun latestEventCheckEligible(now: Long): Boolean {
+        if (isDashboardVisible() &&
+            (dashboardLastRefreshAt == 0L ||
+                now - dashboardLastRefreshAt >= LiveRefreshPolicy.DASHBOARD_MIN_MS)
+        ) {
+            return true
+        }
+        if (isHistoryVisible()) {
+            val newDataIntervalMs = HistoryRefreshSettings.newDataMinutes(context) * 60_000L
+            val idleIntervalMs = HistoryRefreshSettings.idleMinutes(context) * 60_000L
+            val firstEligibleIntervalMs = minOf(newDataIntervalMs, idleIntervalMs)
+            if (historyLastRefreshAt == 0L || now - historyLastRefreshAt >= firstEligibleIntervalMs) {
+                return true
+            }
+        }
+        return false
     }
 
     private companion object {
