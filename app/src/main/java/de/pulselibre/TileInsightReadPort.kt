@@ -18,7 +18,8 @@ internal fun interface TileWeekTimeReadPort {
 /** Reads the enclosing interval once, then applies the existing per-window cumulative/gauge semantics. */
 internal class DatabaseTileWeekTimeReadPort(
     private val context: Context,
-    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) }
+    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
+    private val queryObserver: () -> Unit = {}
 ) : TileWeekTimeReadPort {
     override fun read(request: TileWeekTimeReadRequest): List<Double> {
         if (request.windows.isEmpty()) return emptyList()
@@ -26,6 +27,7 @@ internal class DatabaseTileWeekTimeReadPort(
         return helperFactory(context).use { helper ->
             val perWindow = request.windows.map { ArrayList<Double>() }
             val latestCumulative = arrayOfNulls<Double>(request.windows.size)
+            queryObserver()
             helper.readableDatabase.rawQuery(sql, arguments).use { cursor ->
                 while (cursor.moveToNext()) {
                     val windowId = cursor.getInt(0)

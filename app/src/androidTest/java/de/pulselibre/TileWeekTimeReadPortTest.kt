@@ -52,19 +52,20 @@ class TileWeekTimeReadPortTest {
                 var matchingStatements = 0
                 var dashboardIndexUsed = false
                 val request = TileWeekTimeReadRequest(metric, cumulative, windows)
-                val port = DatabaseTileWeekTimeReadPort(context) { dbContext ->
-                    CirqaDatabase(dbContext).also { helper ->
+                val port = DatabaseTileWeekTimeReadPort(
+                    context,
+                    helperFactory = { dbContext ->
+                        val helper = CirqaDatabase(dbContext)
                         val query = DatabaseTileWeekTimeReadPort.query(request)
                         dashboardIndexUsed = helper.readableDatabase.rawQuery(
                             "EXPLAIN QUERY PLAN ${query.first}", query.second
                         ).use { cursor ->
                             buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }
                         }.any { it.contains("events_dashboard_time") }
-                        helper.readableDatabase.setTraceCallback { sql ->
-                            if (sql.contains("events") && sql.contains("kind = 'reading'")) matchingStatements++
-                        }
-                    }
-                }
+                        helper
+                    },
+                    queryObserver = { matchingStatements++ }
+                )
                 return Triple(port.read(request), matchingStatements, dashboardIndexUsed)
             }
 
@@ -79,11 +80,10 @@ class TileWeekTimeReadPortTest {
             CirqaDatabase(context).use { helper ->
                 val db = helper.readableDatabase
                 var legacyQueries = 0
-                db.setTraceCallback { sql -> if (sql.contains("events") && sql.contains("kind = 'reading'")) legacyQueries++ }
-                assertEquals(stress, legacyRead(db, DashboardMeasurement.STRESS, cumulative = false, windows = windows))
+                assertEquals(stress, legacyRead(db, DashboardMeasurement.STRESS, cumulative = false, windows = windows) { legacyQueries++ })
                 assertEquals(7, legacyQueries)
                 legacyQueries = 0
-                assertEquals(steps, legacyRead(db, DashboardMeasurement.STEPS, cumulative = true, windows = windows))
+                assertEquals(steps, legacyRead(db, DashboardMeasurement.STEPS, cumulative = true, windows = windows) { legacyQueries++ })
                 assertEquals(7, legacyQueries)
             }
         } finally {
@@ -95,10 +95,12 @@ class TileWeekTimeReadPortTest {
         db: android.database.sqlite.SQLiteDatabase,
         metric: DashboardMeasurement,
         cumulative: Boolean,
-        windows: List<Pair<Instant, Instant>>
+        windows: List<Pair<Instant, Instant>>,
+        queryObserver: () -> Unit
     ): List<Double> = windows.mapNotNull { (from, to) ->
         val suffix = if (cumulative) " ORDER BY dashboard_time DESC LIMIT 1" else ""
         val values = ArrayList<Double>()
+        queryObserver()
         db.rawQuery(
             """SELECT payload_json FROM events WHERE kind = 'reading' AND service = ? AND dashboard_time >= ? AND dashboard_time <= ?
                AND payload_json LIKE ?$suffix""",
