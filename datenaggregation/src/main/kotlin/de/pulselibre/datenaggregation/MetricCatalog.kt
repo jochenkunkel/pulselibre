@@ -486,6 +486,114 @@ object MetricCatalog {
         HRV_LAST_NIGHT_5_MIN_HIGH
     )
 
+    enum class Use { FIT_HISTORY_DISPLAY, HISTORY_DISPLAY, DASHBOARD_DISPLAY, SCIENCE_ANALYSIS }
+
+    data class ContextKey(val use: Use, val source: MetricSource? = null)
+
+    /**
+     * Context-specific rule. The definition's [MetricDefinition.validRange] is the canonical raw range; display
+     * and science rules may deliberately differ (e.g. SpO2 history starts at 50 %, FIT stress at 1 while live
+     * stress starts at 0, respiration History ends at 60 while science accepts up to 100).
+     */
+    data class ContextRule(
+        val unit: String? = null,
+        val range: MetricRange? = null,
+        val quality: MetricQuality? = null,
+        val statusCodes: Set<Double> = emptySet(),
+        val hardMaximum: Int? = null
+    )
+
+    private fun rule(
+        unit: String? = null,
+        range: MetricRange? = null,
+        quality: MetricQuality? = null,
+        statusCodes: Set<Double> = emptySet(),
+        hardMaximum: Int? = null
+    ) = ContextRule(unit, range, quality, statusCodes, hardMaximum)
+
+    private val contexts: Map<String, Map<ContextKey, ContextRule>> = mapOf(
+        HEART_RATE.key to mapOf(
+            ContextKey(Use.FIT_HISTORY_DISPLAY) to rule("bpm", MetricRange(1.0, max = 240.0), MetricQuality.PROFILE_VALID),
+            ContextKey(Use.HISTORY_DISPLAY) to rule("bpm", MetricRange(1.0, max = 240.0), hardMaximum = 240),
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("bpm", MetricRange(1.0, max = 240.0)),
+            ContextKey(Use.SCIENCE_ANALYSIS) to rule("bpm", MetricRange(1.0, max = 240.0), MetricQuality.PROFILE_VALID)
+        ),
+        SPO2.key to mapOf(
+            ContextKey(Use.FIT_HISTORY_DISPLAY) to rule("percent", MetricRange(1.0, max = 100.0), MetricQuality.UNVERIFIED),
+            ContextKey(Use.HISTORY_DISPLAY) to rule("%", MetricRange(50.0, max = 100.0), hardMaximum = 100),
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("%", MetricRange(1.0, max = 100.0)),
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.FIT) to rule("percent", MetricRange(1.0, max = 100.0), MetricQuality.UNVERIFIED),
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.LIVE) to rule("%", MetricRange(1.0, max = 100.0), MetricQuality.UNVERIFIED)
+        ),
+        RESPIRATION.key to mapOf(
+            ContextKey(Use.FIT_HISTORY_DISPLAY) to rule("breaths/min", MetricRange(1.0, max = 100.0), MetricQuality.PROFILE_VALID),
+            ContextKey(Use.HISTORY_DISPLAY) to rule("/min", MetricRange(1.0, max = 60.0), hardMaximum = 60),
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("Atemzüge/min", MetricRange(1.0, max = 100.0)),
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.FIT) to rule(
+                "breaths/min", MetricRange(0.0, minInclusive = false, max = 100.0), MetricQuality.PROFILE_VALID
+            ),
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.LIVE) to rule(
+                "breaths/min", MetricRange(1.0, max = 100.0), MetricQuality.PROFILE_VALID,
+                statusCodes = setOf(-100.0, -200.0, -300.0)
+            )
+        ),
+        STRESS.key to mapOf(
+            ContextKey(Use.FIT_HISTORY_DISPLAY) to rule("device_scale", MetricRange(1.0, max = 100.0), MetricQuality.PROFILE_VALID),
+            ContextKey(Use.HISTORY_DISPLAY) to rule("", MetricRange(0.0, max = 100.0), hardMaximum = 100),
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("Geräteskala 0–100", MetricRange(0.0, max = 100.0)),
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.FIT) to rule("device_scale", MetricRange(1.0, max = 100.0), MetricQuality.PROFILE_VALID),
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.LIVE) to rule("device_scale", MetricRange(0.0, max = 100.0), MetricQuality.PROFILE_VALID)
+        ),
+        HRV.key to mapOf(
+            ContextKey(Use.HISTORY_DISPLAY) to rule("ms", MetricRange(1.0, max = 300.0), hardMaximum = 300),
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.FIT) to rule(
+                "ms", MetricRange(0.0, minInclusive = false, max = 300.0), MetricQuality.UNVERIFIED
+            )
+        ),
+        RESTING_HEART_RATE_DAY.key to mapOf(
+            ContextKey(Use.FIT_HISTORY_DISPLAY) to rule("bpm", MetricRange(1.0, max = 240.0), MetricQuality.PROFILE_VALID),
+            ContextKey(Use.HISTORY_DISPLAY) to rule("bpm", MetricRange(1.0, max = 240.0), hardMaximum = 240),
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("bpm", MetricRange(1.0, max = 240.0)),
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.FIT) to rule("bpm", MetricRange(1.0, max = 240.0), MetricQuality.PROFILE_VALID)
+        ),
+        BODY_BATTERY.key to mapOf(
+            ContextKey(Use.HISTORY_DISPLAY) to rule("", MetricRange(0.0, max = 100.0), hardMaximum = 100),
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("Geräteskala 0–100", MetricRange(0.0, max = 100.0))
+        ),
+        SPEED.key to mapOf(
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.FIT) to rule("m/s", MetricRange(0.0), MetricQuality.PROFILE_VALID)
+        ),
+        DISTANCE.key to mapOf(
+            ContextKey(Use.SCIENCE_ANALYSIS, MetricSource.FIT) to rule("m", MetricRange(0.0), MetricQuality.PROFILE_VALID)
+        ),
+        STEPS.key to mapOf(
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("", MetricRange(0.0))
+        ),
+        GOAL.key to mapOf(
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("", MetricRange(0.0, minInclusive = false))
+        ),
+        RR_INTERVAL.key to mapOf(
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("ms", MetricRange(0.0, minInclusive = false))
+        ),
+        CALORIES_TOTAL.key to mapOf(
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("", MetricRange(0.0))
+        ),
+        CALORIES_ACTIVE_LIVE.key to mapOf(
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("", MetricRange(0.0))
+        ),
+        MODERATE_ACTIVITY_MINUTES.key to mapOf(
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("min", MetricRange(0.0))
+        ),
+        VIGOROUS_ACTIVITY_MINUTES.key to mapOf(
+            ContextKey(Use.DASHBOARD_DISPLAY) to rule("min", MetricRange(0.0))
+        )
+    )
+
+    fun contextRule(metricKey: String, use: Use, source: MetricSource? = null): ContextRule? {
+        val rules = contexts[metricKey] ?: return null
+        return rules[ContextKey(use, source)] ?: rules[ContextKey(use, null)]
+    }
+
     val byKey: Map<String, MetricDefinition> = definitions.associateBy { it.key }
 
     private val identityBySourceKey: Map<Pair<MetricSource, String>, String> = buildMap {
@@ -507,6 +615,19 @@ object MetricCatalog {
             val min = range.min ?: continue
             val max = range.max ?: continue
             require(min <= max) { "invalid range for ${definition.key}" }
+        }
+        for ((key, rules) in contexts) {
+            require(key in byKey) { "context rules reference unknown metric $key" }
+            for ((context, rule) in rules) {
+                rule.range?.let { range ->
+                    val min = range.min
+                    val max = range.max
+                    require(min == null || max == null || min <= max) { "invalid context range for $key/$context" }
+                }
+                require(rule.unit != null || rule.range != null || rule.quality != null || rule.statusCodes.isNotEmpty()) {
+                    "empty context rule for $key/$context"
+                }
+            }
         }
     }
 

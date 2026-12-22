@@ -96,7 +96,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("MONITORING(55)", record_kind)
         self.assertIn("ACTIVITY(20)", record_kind)
         series = (cirqa / "BandSeries.kt").read_text()
-        self.assertIn('RESTING_HEART_RATE("current_day_resting_heart_rate", "bpm", 1..240)', series)
+        self.assertIn('RESTING_HEART_RATE(MetricCatalog.RESTING_HEART_RATE_DAY)', series)
         port = (cirqa / "FitHistoryReadPort.kt").read_text()
         self.assertIn("data class FitHistorySeriesReadRequest", port)
         self.assertIn("data class FitHistoryWindowSnapshot", port)
@@ -106,6 +106,17 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/DatabaseFitHistoryReadPort.kt").read_text()
         self.assertIn("internal class DatabaseFitHistoryReadPort", adapter)
         self.assertNotIn("data class FitHistoryWindowSnapshot", adapter)
+
+    def test_band_series_derives_its_identity_from_metric_catalog(self):
+        series = (REPO_ROOT / "wearable-cirqa/src/main/kotlin/de/pulselibre/BandSeries.kt").read_text()
+        self.assertIn("MetricCatalog.HEART_RATE", series)
+        self.assertIn("MetricCatalog.RESTING_HEART_RATE_DAY", series)
+        self.assertIn("MetricCatalog.Use.FIT_HISTORY_DISPLAY", series)
+        self.assertIn("MetricSource.FIT", series)
+        self.assertNotIn('HEART_RATE("heart_rate"', series)
+        self.assertNotIn("1..240", series)
+        cirqa_build = (REPO_ROOT / "wearable-cirqa/build.gradle.kts").read_text()
+        self.assertIn('implementation(project(":datenaggregation"))', cirqa_build)
 
     def test_core_and_cirqa_sources_have_no_android_imports(self):
         source_roots = (
