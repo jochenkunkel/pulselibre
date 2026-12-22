@@ -210,6 +210,8 @@
     <string name="main_rec_stop">Arrêter</string>
     <string name="main_rec_stop_failed">L’arrêt n’a pas pu être demandé.</string>
     <string name="main_rec_start_failed">Échec du démarrage. Vérifiez le Bluetooth et les autorisations Android.</string>
+    <string name="main_rec_storage_fault">Enregistrement arrêté après des erreurs d’écriture locale. %1$d écriture(s) non enregistrée(s) ; %2$d mesure(s) perdue(s).</string>
+    <string name="main_rec_storage_fault_acknowledge">Confirmer l’avertissement de stockage</string>
     <string name="main_rec_confirm_title">Démarrer la collecte CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_rec_confirm_message">PulseLibre se connecte activement au bracelet CIRQA par Bluetooth et reçoit les mesures en temps réel disponibles via une connexion continue. En cas de coupure, l’app tente de se reconnecter. Les mesures sont enregistrées localement sur cet appareil. Aucune donnée FIT historique n’est chargée. Android affiche pendant ce temps une notification permanente avec un bouton d’arrêt (Android 13+ : les notifications doivent être autorisées) ; le système peut malgré tout arrêter le service. D’autres applications peuvent influencer la connexion Bluetooth. Démarrer maintenant ?</string>
