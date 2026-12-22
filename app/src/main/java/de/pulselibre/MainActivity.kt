@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     }
     /** One long-lived helper for the 1-second change poll instead of opening/closing the database every second (#114). */
     private val pollDatabase by lazy { CirqaDatabase(applicationContext) }
+    private val dashboardPollingReadPort by lazy { DatabaseDashboardPollingReadPort { pollDatabase } }
     private val mainConnectionModeController by lazy(LazyThreadSafetyMode.NONE) {
         MainConnectionModeController(
             chooseAction = { appVisible ->
@@ -649,7 +650,7 @@ class MainActivity : AppCompatActivity() {
             context = applicationContext,
             handler = handler,
             worker = dashboardWorker,
-            latestEventId = { pollDatabase.latestEventId() },
+            latestEventId = { dashboardPollingReadPort.latestEventId() },
             isFinishing = { isFinishing },
             isDestroyed = { isDestroyed },
             isPollingStopped = { destroyed },
@@ -699,7 +700,7 @@ class MainActivity : AppCompatActivity() {
             nowEpochMs = { System.currentTimeMillis() },
             statusAgeMs = {
                 try {
-                    pollDatabase.latestDeviceStatusReceivedAtMs()?.let { receivedAtMs ->
+                    dashboardPollingReadPort.latestDeviceStatusReceivedAtMs()?.let { receivedAtMs ->
                         (System.currentTimeMillis() - receivedAtMs).coerceAtLeast(0L)
                     }
                 } catch (_: Exception) {
@@ -785,8 +786,8 @@ class MainActivity : AppCompatActivity() {
                         val stats = try { DeviceStatsReader(applicationContext).read(java.time.Instant.now(), java.time.ZoneId.systemDefault()) } catch (_: Exception) { null }
                         // #142/#159: newest provenance-backed values drive the battery row and every extra row.
                         val metadata = try {
-                            DeviceInfoRows.withFitSoftwareVersion(pollDatabase.latestLiveDeviceMetadata(),
-                                runCatching { pollDatabase.latestFitSoftwareVersion() }.getOrNull())
+                            DeviceInfoRows.withFitSoftwareVersion(dashboardPollingReadPort.latestLiveDeviceMetadata(),
+                                runCatching { dashboardPollingReadPort.latestFitSoftwareVersion() }.getOrNull())
                         } catch (_: Exception) { emptyList() }
                         val liveBattery = DeviceMetadataFormat.batteryReading(metadata)
                         val battery = liveBattery ?: DeviceBatteryReader.read(applicationContext)
