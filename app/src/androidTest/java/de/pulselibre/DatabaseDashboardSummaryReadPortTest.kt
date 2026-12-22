@@ -3,6 +3,7 @@ package de.pulselibre
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
@@ -143,6 +144,211 @@ class DatabaseDashboardSummaryReadPortTest {
             assertEquals(0, snapshot.samples)
             assertEquals(0L, snapshot.bytes)
             assertEquals(null, snapshot.energy)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun combinedLatestQueryMatchesLegacyLoopAcrossEdgeCases() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "dashboard-latest-query-parity-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            val now = Instant.parse("2026-12-22T12:00:00Z")
+            val cutoff = now.plusSeconds(60)
+            fun reading(service: Int, at: String, fields: String) =
+                """{"schema":1,"type":"reading","received_at_utc":"$at","service":$service$fields}"""
+            val lines = listOf(
+                reading(6, "2026-12-22T11:59:00Z", ""","bpm":60"""),
+                reading(6, "2026-12-22T11:59:00Z", ""","bpm":61"""),
+                reading(6, "2026-12-22T12:02:00Z", ""","bpm":99"""),
+                reading(7, "2026-12-22T10:00:00Z", ""","steps":1"""),
+                reading(7, "2026-12-22T11:00:00Z", ""","steps":2"""),
+                reading(10, "2026-12-22T09:00:00Z", ""","moderate":1"""),
+                reading(13, "2026-12-22T11:00:00Z", ""","stress":40"""),
+                reading(13, "2026-12-22T11:00:00Z", ""","stress":41"""),
+                reading(19, "2026-12-22T08:00:00Z", ""","spo2_percent":97"""),
+                reading(21, "2026-12-22T11:30:00Z", ""","breaths_per_min":14"""),
+                reading(99, "2026-12-22T11:30:00Z", ""","unknown":1"""),
+                """{"schema":1,"type":"status","received_at_utc":"2026-12-22T11:59:00Z","service":12}""",
+                """{"schema":1,"type":"reading","received_at_utc":"not-a-time","service":20,"battery_level_percent":50}"""
+            )
+            CirqaDatabase(context).use { helper ->
+                lines.forEach { assertTrue(helper.insertLine(it)) }
+            }
+            val legacy = ArrayList<String>()
+            CirqaDatabase(context).use { helper ->
+                val sql = helper.readableDatabase
+                for (service in GarminRealtime.SUPPORTED_SERVICES) {
+                    sql.rawQuery(
+                        """SELECT payload_json FROM events WHERE service = ? AND kind = 'reading'
+                           AND dashboard_time <= ? ORDER BY dashboard_time DESC, id ASC LIMIT 1""",
+                        arrayOf(service.toString(), CirqaDatabase.timeKey(cutoff))
+                    ).use { cursor -> if (cursor.moveToFirst()) legacy.add(cursor.getString(0)) }
+                }
+            }
+            assertEquals(GarminRealtime.SUPPORTED_SERVICES.size, 9)
+            assertEquals(6, legacy.size)
+            var latestQueries = 0
+            val port = DatabaseDashboardSummaryReadPort(
+                context,
+                latestQueryObserver = { latestQueries++ }
+            )
+
+            val snapshot = port.read(DashboardSummaryReadRequest(
+                now = now,
+                cutoff = cutoff,
+                windowStart = now,
+                includeTotals = false,
+                energy = null
+            ))
+
+            assertEquals(1, latestQueries)
+            assertEquals(legacy, snapshot.latestPayloads)
+            assertEquals(
+                listOf(6, 7, 10, 13, 19, 21),
+                snapshot.latestPayloads.map { org.json.JSONObject(it).getInt("service") }
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun latestQueryPlanUsesDashboardTimeIndex() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "dashboard-latest-query-plan-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            val services = GarminRealtime.SUPPORTED_SERVICES
+            val sql = DatabaseDashboardSummaryReadPort.latestPayloadQuery(services)
+            val plan = ArrayList<String>()
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.rawQuery(
+                    "EXPLAIN QUERY PLAN $sql",
+                    arrayOf("2026-12-22T12:01:00.000000000Z")
+                ).use { cursor ->
+                    while (cursor.moveToNext()) plan += cursor.getString(3)
+                }
+            }
+            assertTrue("plan should use events_dashboard_time: $plan", plan.any { "events_dashboard_time" in it })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun latestQueryBenchmarkLegacyVersusCombinedOnSameFixture() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "dashboard-latest-query-bench-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            val now = Instant.parse("2026-12-22T12:00:00Z")
+            val cutoff = now.plusSeconds(60)
+            val services = GarminRealtime.SUPPORTED_SERVICES
+            val perService = 2_500
+            val startMs = Instant.parse("2026-12-01T00:00:00Z").toEpochMilli()
+            CirqaDatabase(context).use { helper ->
+                val db = helper.writableDatabase
+                val insert = db.compileStatement(
+                    """INSERT INTO events(line_sha256,received_at_utc,dashboard_time,kind,service,payload_json)
+                       VALUES(?,?,?,'reading',?,?)"""
+                )
+                db.beginTransaction()
+                try {
+                    var index = 0L
+                    for ((serviceIndex, service) in services.withIndex()) {
+                        for (i in 0 until perService) {
+                            index++
+                            val atMs = startMs + serviceIndex * 1_000L + i * 1_000L + 500L
+                            val at = Instant.ofEpochMilli(atMs)
+                            val payload = """{"schema":1,"type":"reading","received_at_utc":"$at","service":$service,"bpm":${60 + i % 40}}"""
+                            insert.clearBindings()
+                            insert.bindString(1, "%064x".format(index))
+                            insert.bindString(2, at.toString())
+                            insert.bindString(3, CirqaDatabase.timeKey(at))
+                            insert.bindLong(4, service.toLong())
+                            insert.bindString(5, payload)
+                            insert.executeInsert()
+                        }
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            fun legacy(sql: MutableList<String>): List<String> {
+                val out = ArrayList<String>()
+                CirqaDatabase(context).use { helper ->
+                    for (service in services) {
+                        sql += service.toString()
+                        helper.readableDatabase.rawQuery(
+                            """SELECT payload_json FROM events WHERE service = ? AND kind = 'reading'
+                               AND dashboard_time <= ? ORDER BY dashboard_time DESC, id ASC LIMIT 1""",
+                            arrayOf(service.toString(), CirqaDatabase.timeKey(cutoff))
+                        ).use { c -> if (c.moveToFirst()) out.add(c.getString(0)) }
+                    }
+                }
+                return out
+            }
+            val combinedSql = DatabaseDashboardSummaryReadPort.latestPayloadQuery(services)
+            val args = arrayOf(CirqaDatabase.timeKey(cutoff))
+            fun combined(sql: MutableList<String>): List<String> {
+                val out = ArrayList<String>()
+                CirqaDatabase(context).use { helper ->
+                    sql += combinedSql
+                    helper.readableDatabase.rawQuery(combinedSql, args).use { c ->
+                        while (c.moveToNext()) if (!c.isNull(1)) out.add(c.getString(1))
+                    }
+                }
+                return out
+            }
+            val legacySql = ArrayList<String>()
+            val combinedQueries = ArrayList<String>()
+            val expected = legacy(legacySql)
+            val actual = combined(combinedQueries)
+            assertEquals("combined query result parity", expected, actual)
+            assertEquals(services.size, expected.size)
+            repeat(3) {
+                legacy(legacySql)
+                combined(combinedQueries)
+            }
+            val legacyQueriesBefore = legacySql.size
+            val combinedQueriesBefore = combinedQueries.size
+            val reps = 40
+            var legacyNs = 0L
+            var combinedNs = 0L
+            for (i in 0 until reps) {
+                // Alternate order per iteration to keep the comparison balanced.
+                if (i % 2 == 0) {
+                    val t0 = System.nanoTime()
+                    val a = legacy(legacySql)
+                    legacyNs += System.nanoTime() - t0
+                    val t1 = System.nanoTime()
+                    val b = combined(combinedQueries)
+                    combinedNs += System.nanoTime() - t1
+                    assertEquals(a, b)
+                } else {
+                    val t0 = System.nanoTime()
+                    val b = combined(combinedQueries)
+                    combinedNs += System.nanoTime() - t0
+                    val t1 = System.nanoTime()
+                    val a = legacy(legacySql)
+                    legacyNs += System.nanoTime() - t1
+                    assertEquals(a, b)
+                }
+            }
+            val legacyPerRead = (legacySql.size - legacyQueriesBefore) / reps
+            val combinedPerRead = (combinedQueries.size - combinedQueriesBefore) / reps
+            assertEquals(services.size, legacyPerRead)
+            assertEquals(1, combinedPerRead)
+            val msg = "BENCHMARK rows=${services.size * perService} reps=$reps " +
+                "legacyQueriesPerRead=$legacyPerRead combinedQueriesPerRead=$combinedPerRead " +
+                "legacyTotalMs=${"%.2f".format(java.util.Locale.ROOT, legacyNs / 1_000_000.0)} " +
+                "combinedTotalMs=${"%.2f".format(java.util.Locale.ROOT, combinedNs / 1_000_000.0)} " +
+                "legacyAvgUs=${"%.1f".format(java.util.Locale.ROOT, legacyNs / 1_000.0 / reps)} " +
+                "combinedAvgUs=${"%.1f".format(java.util.Locale.ROOT, combinedNs / 1_000.0 / reps)} " +
+                "ratio=${"%.2f".format(java.util.Locale.ROOT, legacyNs.toDouble() / combinedNs.coerceAtLeast(1L))}"
+            // Synthetic characterization only: no pass threshold; parity and query counts are asserted above.
+            android.util.Log.i("DashboardLatestQueryBenchmark", msg)
         } finally {
             root.deleteRecursively()
         }
