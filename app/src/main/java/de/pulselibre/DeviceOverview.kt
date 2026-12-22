@@ -43,31 +43,20 @@ internal object DeviceFormat {
     fun count(n: Long, locale: java.util.Locale): String = java.text.NumberFormat.getIntegerInstance(locale).format(n)
 }
 
-internal class DeviceStatsReader(private val context: Context) {
+internal class DeviceStatsReader(
+    private val context: Context,
+    private val readPort: DeviceStatsReadPort = DatabaseDeviceStatsReadPort(context)
+) {
     fun read(now: Instant, zone: ZoneId): DeviceStats {
-        val last = LinkedHashMap<DeviceSource, Instant?>()
-        var lastHour = 0; var sessions = 0; var reconnects = 0; var total = 0L; var first: Instant? = null
         val startOfToday = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
-        CirqaDatabase(context).use { helper ->
-            val db = helper.readableDatabase
-            for (src in DeviceSource.entries) {
-                last[src] = db.rawQuery("SELECT MAX(dashboard_time) FROM events WHERE kind = 'reading' AND service = ?",
-                    arrayOf(src.service.toString())).use { c ->
-                    if (c.moveToFirst() && !c.isNull(0)) runCatching { Instant.parse(c.getString(0)) }.getOrNull() else null
-                }
-            }
-            db.rawQuery("SELECT COUNT(*) FROM events WHERE kind = 'reading' AND dashboard_time >= ?",
-                arrayOf(CirqaDatabase.timeKey(now.minus(Duration.ofHours(1))))).use { if (it.moveToFirst()) lastHour = it.getInt(0) }
-            db.rawQuery("SELECT kind, COUNT(*) FROM events WHERE kind IN ('session_start','reconnect_scheduled') AND received_at_utc >= ? GROUP BY kind",
-                arrayOf(startOfToday.toString())).use { c ->
-                while (c.moveToNext()) when (c.getString(0)) { "session_start" -> sessions = c.getInt(1); else -> reconnects = c.getInt(1) }
-            }
-            db.rawQuery("SELECT COUNT(*) FROM events", null).use { if (it.moveToFirst()) total = it.getLong(0) }
-            db.rawQuery("SELECT MIN(received_at_utc) FROM events WHERE kind = 'reading'", null).use {
-                if (it.moveToFirst() && !it.isNull(0)) first = runCatching { Instant.parse(it.getString(0)) }.getOrNull()
-            }
-        }
-        val size = context.getDatabasePath("cirqa_measurements.db").length()
-        return DeviceStats(last, lastHour, sessions, reconnects, total, size, first)
+        val result = readPort.read(DeviceStatsReadRequest(
+            services = DeviceSource.entries.map { it.service },
+            hourStart = now.minus(Duration.ofHours(1)),
+            todayStart = startOfToday
+        ))
+        val last = LinkedHashMap<DeviceSource, Instant?>()
+        DeviceSource.entries.forEach { last[it] = result.lastByService[it.service] }
+        return DeviceStats(last, result.readingsLastHour, result.sessionsToday, result.reconnectsToday,
+            result.totalEvents, result.databaseBytes, result.firstReading)
     }
 }
