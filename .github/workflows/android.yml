@@ -60,6 +60,7 @@ on:
           - de.pulselibre.MainDashboardPollingControllerTest
           - de.pulselibre.FitImportLiveWriteIsolationTest
           - de.pulselibre.RecorderWriteEfficiencyInstrumentedTest
+          - de.pulselibre.RecorderProcessCrashInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.

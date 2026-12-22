@@ -82,6 +82,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.MainDashboardPollingControllerTest",
                 "de.pulselibre.FitImportLiveWriteIsolationTest",
                 "de.pulselibre.RecorderWriteEfficiencyInstrumentedTest",
+                "de.pulselibre.RecorderProcessCrashInstrumentedTest",
             ],
         )
 
@@ -136,6 +137,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.MainDashboardPollingControllerTest",
                 "de.pulselibre.FitImportLiveWriteIsolationTest",
                 "de.pulselibre.RecorderWriteEfficiencyInstrumentedTest",
+                "de.pulselibre.RecorderProcessCrashInstrumentedTest",
             ):
                 with self.subTest(allowed_class=test_class):
                     gradle_args.write_text("", encoding="utf-8")
