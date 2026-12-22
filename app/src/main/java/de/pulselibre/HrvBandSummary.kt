@@ -69,11 +69,9 @@ internal object HrvBandSummary {
         if (observations != null) {
             return newest(observations.map { Triple(it.metric, it.measuredAt.toEpochMilli(), it.value) }, nowMs)
         }
-        return CirqaDatabase(context).use { db ->
-            db.ensureHistoricalStoreCopied()
-            val unified = UnifiedMeasurements(db.writableDatabase)
-            unified.refreshForRead()
-            newest(unified.seriesRows(METRICS, nowMs - MAX_AGE_MS, nowMs + 1), nowMs)
-        }
+        val projection = DatabaseHrvSummaryProjectionReadPort(context).read(
+            HrvSummaryProjectionReadRequest(nowMs - MAX_AGE_MS, nowMs + 1, METRICS)
+        )
+        return newest(projection.map { Triple(it.metric, it.measuredAtMs, it.value) }, nowMs)
     }
 }

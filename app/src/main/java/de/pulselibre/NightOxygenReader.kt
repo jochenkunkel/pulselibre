@@ -8,7 +8,8 @@ import java.time.ZoneId
 /** Raw SpO₂ readings (phone live and band FIT) of the last completed clock night (22:00–06:00 local); no sleep intervals involved. */
 internal class NightOxygenReader(
     private val context: Context,
-    private val eventReadPort: NightOxygenEventReadPort = DatabaseNightOxygenEventReadPort(context)
+    private val eventReadPort: NightOxygenEventReadPort = DatabaseNightOxygenEventReadPort(context),
+    private val bandProjectionReadPort: BandProjectionReadPort = DatabaseBandProjectionReadPort(context)
 ) {
     data class Night(val start: Instant, val end: Instant, val samples: List<NocturnalOxygen.Sample>)
 
@@ -26,13 +27,12 @@ internal class NightOxygenReader(
         if (bandSamples != null) out.addAll(bandSamples) else {
             // Until the port can pin multi-page reads, fall back to the single projection query when one bounded page
             // is insufficient or the direct read fails. Never truncate this overnight series.
-            val fallbackSamples = runCatching {
-                CirqaDatabase(context).use { db ->
-                    UnifiedMeasurements(db.writableDatabase)
-                        .points(MeasurementOrigin.BAND, "spo2", start.toEpochMilli(), end.toEpochMilli())
-                        .map { (ms, value, _) -> NocturnalOxygen.Sample(Instant.ofEpochMilli(ms), value.toInt()) }
-                }
-            }.getOrNull()
+            val fallbackSamples = readBandProjectionOrNull(
+                bandProjectionReadPort,
+                BandProjectionReadRequest(start.toEpochMilli(), end.toEpochMilli(), setOf("spo2"))
+            )?.get("spo2")?.map { (ms, value) ->
+                NocturnalOxygen.Sample(Instant.ofEpochMilli(ms), value.toInt())
+            }
             if (fallbackSamples != null) out.addAll(fallbackSamples)
         }
         return Night(start, end, out)

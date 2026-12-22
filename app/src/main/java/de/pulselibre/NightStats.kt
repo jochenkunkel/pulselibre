@@ -63,13 +63,11 @@ object NightStats {
             }
             return summarize(nights) { metric -> series[metric].orEmpty() }
         }
-        return try {
-            CirqaDatabase(context).use { db ->
-                val u = UnifiedMeasurements(db.writableDatabase)
-                fun series(metric: String) = u.points(MeasurementOrigin.BAND, metric, from, to).map { it.first to it.second }
-                summarize(nights, ::series)
-            }
-        } catch (_: Exception) { emptyMap() }
+        val projection = readBandProjectionOrNull(
+            DatabaseBandProjectionReadPort(context),
+            BandProjectionReadRequest(from, to, FIT_METRICS)
+        ) ?: return emptyMap()
+        return summarize(nights) { metric -> projection[metric].orEmpty() }
     }
 
     private fun summarize(
