@@ -71,6 +71,14 @@ object ScienceSeriesLoader {
         spec: ScienceSeriesSpec,
         startMs: Long,
         endMs: Long
+    ): SeriesData = load(spec, startMs, endMs, repository::scienceProjection)
+
+    /** Batch adapters can bind this reader to an already-open database session. */
+    internal fun load(
+        spec: ScienceSeriesSpec,
+        startMs: Long,
+        endMs: Long,
+        projectionReader: (HistoricalObservationProjectionQuery) -> HistoricalObservationProjection
     ): SeriesData {
         val span = (endMs - startMs).coerceAtLeast(1L)
         val bucketMs = (span / TARGET_BUCKETS).coerceAtLeast(1_000L)
@@ -79,7 +87,7 @@ object ScienceSeriesLoader {
             MeasurementOrigin.LIVE -> HistoricalProjectionOrigin.LIVE
             MeasurementOrigin.IMPORT -> error("Science projection does not support imported series")
         }
-        val projection = repository.scienceProjection(HistoricalObservationProjectionQuery(
+        val projection = projectionReader(HistoricalObservationProjectionQuery(
             origin = origin,
             metric = spec.metric,
             unit = spec.unit,
