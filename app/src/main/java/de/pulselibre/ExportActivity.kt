@@ -19,7 +19,6 @@ import android.widget.EditText
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
-import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -206,9 +205,6 @@ class ExportActivity : AppCompatActivity() {
         }
     }
 
-    /** Stored rows that could not be parsed during the current export read (A6-8); shown to the user, never hidden. */
-    private val unreadableRows = java.util.concurrent.atomic.AtomicInteger()
-
     /** Explicit user-selected export of opaque, verified raw CIRQA originals. */
     private val createVerifiedRawOriginals = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -250,11 +246,10 @@ class ExportActivity : AppCompatActivity() {
                 try {
                     val stream = contentResolver.openOutputStream(uri)
                         ?: throw IllegalStateException("Datei kann nicht geöffnet werden")
-                    val written = stream.use { writeUnifiedExport(it, window) }
+                    val result = stream.use { DatabaseUnifiedExportReadPort(applicationContext).write(it, window) }
                     runOnUiThread {
-                        val unreadable = unreadableRows.get()
-                        feedback.text = getString(R.string.ex_csv_done, written) +
-                            (if (unreadable > 0) getString(R.string.ex_csv_unreadable, unreadable) else "")
+                        feedback.text = getString(R.string.ex_csv_done, result.recordsWritten) +
+                            (if (result.unreadableRows > 0) getString(R.string.ex_csv_unreadable, result.unreadableRows) else "")
                     }
                 } catch (error: Throwable) {
                     // Includes OutOfMemoryError: report instead of killing the app with a half-written file.
@@ -1042,44 +1037,6 @@ class ExportActivity : AppCompatActivity() {
         DatePickerDialog(this, { _, year, month, day ->
             onSelected(LocalDate.of(year, month + 1, day))
         }, current.year, current.monthValue - 1, current.dayOfMonth).show()
-    }
-
-    /**
-     * Legacy rows, unified live/imported/band values and compacted means (marked in sample_id, never mistaken for
-     * single values), streamed in 6-hour slices of raw values; see [writeChunkedExport]. No invented device identifier,
-     * history or sensor values.
-     */
-    private fun writeUnifiedExport(output: java.io.OutputStream, window: ExportWindow): Int {
-        unreadableRows.set(0)
-        return CirqaDatabase(this).use { db ->
-            db.ensureHistoricalStoreCopied()
-            db.importLegacyReadings()
-            val legacy = db.legacyLines().mapNotNull { line ->
-                try {
-                    val item = JSONObject(line)
-                    val time = item.getLong("measured_at_ms")
-                    if (time < window.startInclusiveEpochMillis || time >= window.endExclusiveEpochMillis) null
-                    else RawExportRecord(
-                        deviceId = item.getString("device_id"), metric = item.getString("metric"),
-                        measuredAtEpochMillis = time, value = item.getDouble("value"), unit = item.getString("unit"),
-                        sampleId = item.optString("sample_id").ifEmpty { null },
-                        receivedAtEpochMillis = if (item.isNull("received_at_ms")) null else item.getLong("received_at_ms"))
-                } catch (_: Exception) { unreadableRows.incrementAndGet(); null }
-            }
-            val table = UnifiedMeasurements(db.writableDatabase)
-            // As in the activity list (#1004): a busy database must not fail a read-only export.
-            table.refreshForRead()
-            val compacted = ObservationRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
-                .map { r -> rollupExportRecord(r, "rollup", ObservationRollups.KINDS[r.metric] == ObservationRollups.Kind.COUNTER) } +
-                LiveRollups.forDisplay(db.readableDatabase, window.startInclusiveEpochMillis, window.endExclusiveEpochMillis)
-                .map { r -> rollupExportRecord(r, "live-rollup", LiveRollups.KINDS[r.metric] == LiveRollups.Kind.COUNTER) }
-            unreadableRows.addAndGet(table.unreadableLiveEvents().toInt())
-            fun inChunk(c: ExportWindow) = { r: RawExportRecord ->
-                r.measuredAtEpochMillis >= c.startInclusiveEpochMillis && r.measuredAtEpochMillis < c.endExclusiveEpochMillis }
-            writeChunkedExport(output, window, 6L * 3_600_000L) { c ->
-                legacy.filter(inChunk(c)) + table.records(c.startInclusiveEpochMillis, c.endExclusiveEpochMillis) + compacted.filter(inChunk(c))
-            }
-        }
     }
 
 }
