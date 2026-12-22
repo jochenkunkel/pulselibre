@@ -212,7 +212,7 @@ object DatabaseBackup {
     private fun writeSnapshot(context: Context, destination: OutputStream, progress: BackupProgress): DatabaseBackupReport {
             synchronized(restoreLock) {
                 // The archive is built in the cache first: say so clearly instead of failing halfway with a disk error.
-                val database = context.getDatabasePath("cirqa_measurements.db").length()
+                val database = DatabaseFiles.sizes(context).databaseBytes
                 // Snapshot copy of the database plus the temporary archive both live in the cache.
                 require(context.cacheDir.usableSpace > 2 * database + MIN_FREE_BYTES) {
                     "Zu wenig freier Speicher für das temporäre Backup (frei ${context.cacheDir.usableSpace / 1_048_576} MiB)"
