@@ -78,6 +78,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "ALL",
                 "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
                 "de.pulselibre.CirqaRecorderQueueIntegrationTest",
+                "de.pulselibre.CirqaRecorderControlsViewTest",
                 "de.pulselibre.MainDashboardPollingControllerTest",
                 "de.pulselibre.FitImportLiveWriteIsolationTest",
                 "de.pulselibre.RecorderWriteEfficiencyInstrumentedTest",
@@ -131,6 +132,7 @@ class AndroidWorkflowTest(unittest.TestCase):
             for test_class in (
                 "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
                 "de.pulselibre.CirqaRecorderQueueIntegrationTest",
+                "de.pulselibre.CirqaRecorderControlsViewTest",
                 "de.pulselibre.MainDashboardPollingControllerTest",
                 "de.pulselibre.FitImportLiveWriteIsolationTest",
                 "de.pulselibre.RecorderWriteEfficiencyInstrumentedTest",

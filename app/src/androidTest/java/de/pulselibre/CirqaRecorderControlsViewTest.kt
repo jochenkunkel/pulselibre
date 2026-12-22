@@ -13,6 +13,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.text.DateFormat
+import java.util.Date
 
 @RunWith(AndroidJUnit4::class)
 class CirqaRecorderControlsViewTest {
@@ -76,13 +78,63 @@ class CirqaRecorderControlsViewTest {
             val view = CirqaRecorderControlsView(context, {}, {}, onStorageFaultAcknowledged = { acknowledged++ })
             val fault = view.findViewWithTag<TextView>("cirqa_recorder_storage_fault")
             val acknowledge = view.findViewWithTag<TextView>("cirqa_recorder_storage_fault_acknowledge")
-            view.showStorageFault(failedWrites = 3, droppedReadings = 2, active = true)
+            view.showStorageFault(
+                RecorderStorageFault(
+                    active = true,
+                    failedWrites = 3,
+                    droppedReadings = 2,
+                    reason = "storage_write_failed",
+                    cause = "sqlite_full",
+                    atMs = 1_700_000_000_000L,
+                    recordingGeneration = "previous",
+                ),
+                currentGeneration = "current",
+                running = true,
+            )
+            val knownTime = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date(1_700_000_000_000L))
+            val localizedCause = context.getString(R.string.main_rec_storage_cause_full)
+            view.showStorageFault(
+                RecorderStorageFault(true, 1, 1, "storage_write_failed", "sqlite_full", 1_700_000_000_000L, "current"),
+                currentGeneration = "current",
+                running = true,
+            )
+            assertTrue("current-generation fault must not claim recording already stopped",
+                fault.text.toString().contains(context.getString(
+                    R.string.main_rec_storage_fault_current, 1, 1, localizedCause, knownTime,
+                )))
+            assertTrue("known failure class is shown in localized form",
+                fault.text.toString().contains(context.getString(R.string.main_rec_storage_cause_full)))
+            view.showStorageFault(
+                RecorderStorageFault(true, 3, 2, "storage_write_failed", "sqlite_full", 1_700_000_000_000L, "previous"),
+                currentGeneration = "current",
+                running = true,
+            )
             assertEquals(View.VISIBLE, fault.visibility)
             assertTrue(fault.text.toString().contains("3"))
             assertTrue(fault.text.toString().contains("2"))
+            assertTrue("warning must be explicitly about an earlier recording", fault.text.toString().contains(
+                context.getString(
+                    R.string.main_rec_storage_fault_previous, 3, 2, localizedCause, knownTime,
+                ),
+            ))
+            view.showStorageFault(
+                RecorderStorageFault(true, 3, 2, "storage_write_failed", "sqlite_full", 1_700_000_000_000L, "previous"),
+                currentGeneration = "current",
+                running = false,
+            )
+            assertTrue("a later stopped session is not attributed to the old storage failure",
+                fault.text.toString().contains(context.getString(
+                    R.string.main_rec_storage_fault_previous_stopped, 3, 2, localizedCause, knownTime,
+                )))
+            assertTrue("warning retains approximate event time", fault.text.toString().contains("2023"))
             assertEquals(View.VISIBLE, acknowledge.visibility)
             acknowledge.performClick()
-            view.showStorageFault(failedWrites = 0, droppedReadings = 0, active = false)
+            view.showStorageFault(
+                RecorderStorageFault(false, 0, 0, null, null, null, null),
+                currentGeneration = "current",
+                running = false,
+            )
             assertEquals(View.GONE, fault.visibility)
             assertEquals(View.GONE, acknowledge.visibility)
         }

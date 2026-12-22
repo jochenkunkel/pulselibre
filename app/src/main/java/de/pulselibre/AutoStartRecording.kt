@@ -40,8 +40,8 @@ object AutoStartRecording {
      * for permissions here), and never twice if the service is already running.
      */
     fun shouldStart(enabled: Boolean, freshLaunch: Boolean, permissionsGranted: Boolean,
-                    bluetoothOn: Boolean, alreadyRunning: Boolean): Boolean =
-        enabled && freshLaunch && permissionsGranted && bluetoothOn && !alreadyRunning
+                    bluetoothOn: Boolean, alreadyRunning: Boolean, storageRecoveryRequired: Boolean = false): Boolean =
+        enabled && freshLaunch && permissionsGranted && bluetoothOn && !alreadyRunning && !storageRecoveryRequired
 
     /**
      * #1049: decision when the app comes back to the foreground without a fresh launch. A full recording that is not alive
@@ -50,10 +50,10 @@ object AutoStartRecording {
      * permissions / Bluetooth and an already alive service always win.
      */
     fun shouldResume(enabled: Boolean, interruptedFull: Boolean, userStopped: Boolean, resumeAfterSync: Boolean,
-                     restoreExclusive: Boolean, permissionsGranted: Boolean, bluetoothOn: Boolean,
-                     serviceAlive: Boolean): Boolean =
+                      restoreExclusive: Boolean, permissionsGranted: Boolean, bluetoothOn: Boolean,
+                      serviceAlive: Boolean, storageRecoveryRequired: Boolean = false): Boolean =
         (enabled || interruptedFull) && !userStopped && !resumeAfterSync && !restoreExclusive &&
-            permissionsGranted && bluetoothOn && !serviceAlive
+            permissionsGranted && bluetoothOn && !serviceAlive && !storageRecoveryRequired
 
     /** #1049: a full recording is alive only when the service runs and is not in watcher / visible-realtime mode. */
     fun isFullRecordingAlive(context: Context): Boolean {

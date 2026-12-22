@@ -12,7 +12,9 @@ internal data class RecorderStorageFault(
     val failedWrites: Int,
     val droppedReadings: Int,
     val reason: String?,
+    val cause: String?,
     val atMs: Long?,
+    val recordingGeneration: String?,
 )
 
 internal object RecorderStorageFaultStore {
@@ -20,16 +22,23 @@ internal object RecorderStorageFaultStore {
     const val KEY_FAILED_WRITES = "storage_fault_failed_writes"
     const val KEY_DROPPED_READINGS = "storage_fault_dropped_readings"
     const val KEY_REASON = "storage_fault_reason"
+    const val KEY_CAUSE = "storage_fault_cause"
     const val KEY_AT_MS = "storage_fault_at_ms"
+    const val KEY_GENERATION = "storage_fault_generation"
 
     private val lock = Any()
 
     fun record(
         prefs: SharedPreferences,
         reason: String,
+        cause: String,
+        recordingGeneration: String?,
         droppedReadings: Int = 0,
         atMs: Long = System.currentTimeMillis(),
     ): RecorderStorageFault = synchronized(lock) {
+        val previousGeneration = prefs.getString(KEY_GENERATION, null)
+        val sameFailureEpisode = prefs.getBoolean(KEY_ACTIVE, false) &&
+            (recordingGeneration == null || previousGeneration == recordingGeneration)
         val writes = (prefs.getInt(KEY_FAILED_WRITES, 0).toLong() + 1L)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val dropped = (prefs.getInt(KEY_DROPPED_READINGS, 0).toLong() + droppedReadings)
@@ -38,10 +47,20 @@ internal object RecorderStorageFaultStore {
             .putBoolean(KEY_ACTIVE, true)
             .putInt(KEY_FAILED_WRITES, writes)
             .putInt(KEY_DROPPED_READINGS, dropped)
-            .putString(KEY_REASON, reason)
-            .putLong(KEY_AT_MS, atMs)
+            .putString(KEY_REASON, if (sameFailureEpisode) prefs.getString(KEY_REASON, reason) else reason)
+            .putString(KEY_CAUSE, if (sameFailureEpisode) prefs.getString(KEY_CAUSE, cause) else cause)
+            .putLong(KEY_AT_MS, if (sameFailureEpisode) prefs.getLong(KEY_AT_MS, atMs) else atMs)
+            .putString(KEY_GENERATION, if (sameFailureEpisode) previousGeneration else recordingGeneration)
             .apply()
-        RecorderStorageFault(true, writes, dropped, reason, atMs)
+        RecorderStorageFault(
+            true,
+            writes,
+            dropped,
+            if (sameFailureEpisode) prefs.getString(KEY_REASON, reason) else reason,
+            if (sameFailureEpisode) prefs.getString(KEY_CAUSE, cause) else cause,
+            if (sameFailureEpisode) prefs.getLong(KEY_AT_MS, atMs) else atMs,
+            if (sameFailureEpisode) previousGeneration else recordingGeneration,
+        )
     }
 
     fun read(prefs: SharedPreferences): RecorderStorageFault = synchronized(lock) {
@@ -50,7 +69,9 @@ internal object RecorderStorageFaultStore {
             failedWrites = prefs.getInt(KEY_FAILED_WRITES, 0),
             droppedReadings = prefs.getInt(KEY_DROPPED_READINGS, 0),
             reason = prefs.getString(KEY_REASON, null),
+            cause = prefs.getString(KEY_CAUSE, null),
             atMs = prefs.getLong(KEY_AT_MS, -1L).takeIf { it >= 0L },
+            recordingGeneration = prefs.getString(KEY_GENERATION, null),
         )
     }
 
@@ -61,7 +82,9 @@ internal object RecorderStorageFaultStore {
             .remove(KEY_FAILED_WRITES)
             .remove(KEY_DROPPED_READINGS)
             .remove(KEY_REASON)
+            .remove(KEY_CAUSE)
             .remove(KEY_AT_MS)
+            .remove(KEY_GENERATION)
             .apply()
     }
 }

@@ -1226,6 +1226,7 @@ class MainActivity : AppCompatActivity() {
                                     this@MainActivity,
                                     Intent(this@MainActivity, CirqaContinuousRecordingService::class.java)
                                         .setAction(CirqaContinuousRecordingService.ACTION_START)
+                                        .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true)
                                 )
                                 recorderControls.showStarting()
                             } catch (_: Exception) {
@@ -1270,7 +1271,11 @@ class MainActivity : AppCompatActivity() {
             val running = RecorderStatus.isRunning(prefs)
             recorderControls.showRunning(running)
             val fault = RecorderStorageFaultStore.read(prefs)
-            recorderControls.showStorageFault(fault.failedWrites, fault.droppedReadings, fault.active)
+            recorderControls.showStorageFault(
+                fault = fault,
+                currentGeneration = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null),
+                running = running,
+            )
         }
         recorderRefresh?.invoke()
         val disabledFileSyncV2 = actionButton("CIRQA: FileSync V2 dauerhaft gesperrt", false) {}
@@ -1372,6 +1377,7 @@ class MainActivity : AppCompatActivity() {
         // the service needs a moment to come alive; do not send a second START right after one (fresh launch, last resume)
         if (android.os.SystemClock.elapsedRealtime() - fullStartSentAtMs < 15_000L && fullStartSentAtMs > 0) return false
         val prefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        if (RecorderStorageRecoveryGate.isRequired(prefs)) return false
         val wasFull = !prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) &&
             !prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
         // #1049: a reboot or a service that ended itself clears KEY_RUNNING; the stored wish survives both.
@@ -1385,6 +1391,7 @@ class MainActivity : AppCompatActivity() {
                 resumeAfterSync = prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false),
                 restoreExclusive = RestoreQuiescenceGate.isExclusive() || PendingRestoreRecovery.isRunning,
                 permissionsGranted = granted, bluetoothOn = btOn,
+                storageRecoveryRequired = RecorderStorageRecoveryGate.isRequired(prefs),
                 // a watcher / visible-realtime service is not the full recording: upgrade it
                 serviceAlive = AutoStartRecording.isFullRecordingAlive(this))) return false
         return try {
@@ -1410,6 +1417,7 @@ class MainActivity : AppCompatActivity() {
         // Owner 29.11.2026 (SpO2 gap after updates): a recording that was running when the process was killed (app update,
         // crash, system) resumes on the next app open even with auto-start off; a user stop clears the flag and stays off.
         val recorderPrefs = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        if (RecorderStorageRecoveryGate.isRequired(recorderPrefs)) return
         val wasFullRecording = !recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false) &&
             !recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false)
         val interrupted = wasFullRecording && (recorderPrefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) ||
@@ -1418,7 +1426,11 @@ class MainActivity : AppCompatActivity() {
             !AutoStartRecording.isServiceAlive(this) ||
             // #1049: after a phone restart KEY_RUNNING is gone; the stored wish brings the full recording back
             (AutoStartRecording.fullRecordingWanted(this) && !AutoStartRecording.isFullRecordingAlive(this))
-        if (!AutoStartRecording.shouldStart(AutoStartRecording.isEnabled(this) || interrupted, true, granted, btOn, running)) return
+        if (!AutoStartRecording.shouldStart(
+                AutoStartRecording.isEnabled(this) || interrupted, true, granted, btOn, running,
+                storageRecoveryRequired = RecorderStorageRecoveryGate.isRequired(recorderPrefs),
+            )
+        ) return
         try {
             androidx.core.content.ContextCompat.startForegroundService(this,
                 Intent(this, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START))

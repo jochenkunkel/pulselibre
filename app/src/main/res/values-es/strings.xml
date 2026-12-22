@@ -210,7 +210,20 @@
     <string name="main_rec_stop">Detener</string>
     <string name="main_rec_stop_failed">No se pudo solicitar la detención.</string>
     <string name="main_rec_start_failed">Error al iniciar. Revisa el Bluetooth y los permisos de Android.</string>
-    <string name="main_rec_storage_fault">La grabación se detuvo por errores de escritura local. %1$d escritura(s) no guardada(s); %2$d medición(es) descartada(s).</string>
+    <string name="main_rec_storage_fault_stopped">La grabación se detuvo tras errores de escritura local a las %4$s. Desde la última confirmación: %1$d fallo(s) de escritura; %2$d medición(es) no guardada(s). Causa: %3$s.</string>
+    <string name="main_rec_storage_fault_current">Se detectó un error de escritura local en esta sesión a las %4$s; la detención o recuperación puede estar en curso. Desde la última confirmación: %1$d fallo(s) de escritura; %2$d medición(es) no guardada(s). Causa: %3$s.</string>
+    <string name="main_rec_storage_fault_previous">Una sesión anterior tuvo errores de escritura local a las %4$s. Esta sesión está en curso; esto no confirma que sus mediciones más recientes estén guardadas. Desde la última confirmación: %1$d fallo(s) de escritura; %2$d medición(es) no guardada(s). Causa: %3$s.</string>
+    <string name="main_rec_storage_fault_previous_stopped">Una sesión anterior tuvo errores de escritura local a las %4$s. La grabación está detenida; aquí no se conoce el motivo del fin de esta sesión posterior. Desde la última confirmación: %1$d fallo(s) de escritura; %2$d medición(es) no guardada(s). Causa: %3$s.</string>
+    <string name="main_rec_storage_time_unknown">hora desconocida</string>
+    <string name="main_rec_storage_cause_queue">cola de escritura llena o cerrada</string>
+    <string name="main_rec_storage_cause_executor">el ejecutor rechazó una tarea</string>
+    <string name="main_rec_storage_cause_busy">SQLite siguió bloqueado tras los reintentos limitados</string>
+    <string name="main_rec_storage_cause_full">SQLite indicó espacio insuficiente</string>
+    <string name="main_rec_storage_cause_store">el almacén no confirmó la persistencia</string>
+    <string name="main_rec_storage_cause_open">no se pudo abrir la base SQLite</string>
+    <string name="main_rec_storage_cause_io">SQLite indicó un error de E/S en disco</string>
+    <string name="main_rec_storage_cause_corrupt">SQLite indicó corrupción de la base de datos</string>
+    <string name="main_rec_storage_cause_unknown">la escritura no terminó (detalles no disponibles)</string>
     <string name="main_rec_storage_fault_acknowledge">Confirmar aviso de almacenamiento</string>
     <string name="main_rec_confirm_title">Iniciar la recopilación de CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
