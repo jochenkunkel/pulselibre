@@ -11,6 +11,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +21,41 @@ class DeviceStatsReadPortTest {
     private class IsolatedContext(base: Context, private val root: File) : ContextWrapper(base) {
         override fun getFilesDir(): File = root
         override fun getDatabasePath(name: String): File = File(root, name)
+    }
+
+    @Test fun readerMapsTypedPortAndBuildsLocalDayRequest() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val now = Instant.parse("2026-12-22T01:15:00Z")
+        var observed: DeviceStatsReadRequest? = null
+        val first = Instant.parse("2026-12-20T08:00:00Z")
+        val latest = Instant.parse("2026-12-22T01:14:00Z")
+        val reader = DeviceStatsReader(context, DeviceStatsReadPort { request ->
+            observed = request
+            DeviceStatsReadResult(
+                lastByService = mapOf(DeviceSource.PULSE.service to latest),
+                readingsLastHour = 4,
+                sessionsToday = 2,
+                reconnectsToday = 1,
+                totalEvents = 37,
+                databaseBytes = 8192,
+                firstReading = first
+            )
+        })
+
+        val actual = reader.read(now, ZoneOffset.ofHours(2))
+
+        assertNotNull(observed)
+        assertEquals(DeviceSource.entries.map { it.service }, observed!!.services)
+        assertEquals(now.minus(Duration.ofHours(1)), observed?.hourStart)
+        assertEquals(Instant.parse("2026-12-21T22:00:00Z"), observed?.todayStart)
+        assertEquals(latest, actual.lastBySource[DeviceSource.PULSE])
+        assertEquals(null, actual.lastBySource[DeviceSource.OXYGEN])
+        assertEquals(4, actual.readingsLastHour)
+        assertEquals(2, actual.sessionsToday)
+        assertEquals(1, actual.reconnectsToday)
+        assertEquals(37L, actual.totalEvents)
+        assertEquals(8192L, actual.databaseBytes)
+        assertEquals(first, actual.firstReading)
     }
 
     @Test fun groupedDeviceStatsMatchPreviousQueriesAndReduceDatabaseStatements() {
