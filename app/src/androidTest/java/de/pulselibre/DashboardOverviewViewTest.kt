@@ -11,9 +11,30 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class DashboardOverviewViewTest {
+    @Test fun sleepCardReadsStagesThroughItsTypedPort() {
+        val request = AtomicReference<SleepStageReadRequest>()
+        val read = CountDownLatch(1)
+        val port = SleepStageReadPort { value ->
+            request.set(value)
+            read.countDown()
+            emptyList()
+        }
+        SleepCardCache.invalidate()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            DashboardOverviewView(context(1f, 400), port).render(emptyList())
+        }
+
+        assertTrue("sleep stage port was not called", read.await(5, TimeUnit.SECONDS))
+        val value = request.get()
+        assertEquals(SleepStages.WINDOW_MS + 1, value.endInclusiveMs - value.startInclusiveMs)
+    }
+
     private fun context(fontScale: Float, width: Int): Context {
         val base = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
         return base.createConfigurationContext(Configuration(base.resources.configuration).apply {
