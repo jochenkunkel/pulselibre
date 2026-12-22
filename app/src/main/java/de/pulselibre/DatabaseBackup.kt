@@ -443,7 +443,7 @@ object DatabaseBackup {
                 }
                 throw failure
             }
-        } finally { TrendCache.invalidate(); SleepStages.invalidate() } // A6-33
+        } finally { TrendCache.invalidate(); SleepStageInvalidation.invalidate() } // A6-33
         }
     }
 
@@ -454,7 +454,7 @@ object DatabaseBackup {
         try {
             restoreSnapshot(context, snapshot)
             DatabaseRestoreJournal.complete(context)
-        } finally { TrendCache.invalidate(); SleepStages.invalidate() }
+        } finally { TrendCache.invalidate(); SleepStageInvalidation.invalidate() }
         }
     }
 
@@ -715,7 +715,7 @@ object DatabaseBackup {
         } finally {
             // A failed/partial reset must not leave in-memory views pointed at rows that were already replaced.
             TrendCache.invalidate()
-            SleepStages.invalidate()
+            SleepStageInvalidation.invalidate()
         }
     }
 
