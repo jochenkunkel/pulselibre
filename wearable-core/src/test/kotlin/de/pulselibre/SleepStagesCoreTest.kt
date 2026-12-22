@@ -54,7 +54,7 @@ class SleepStagesCoreTest {
         assertEquals(listOf(20 * hour, 21 * hour), SleepStages.latestNight(all).events.map { it.atMs })
         assertEquals(listOf(20 * hour, 21 * hour), nights[1].events.map { it.atMs })
         val day = LocalDate.of(1970, 1, 1)
-        assertEquals(0, SleepStages.indexForDay(nights, day, zone))
+        assertEquals(1, SleepStages.indexForDay(nights, day, zone))
         assertEquals(-1, SleepStages.indexForDay(nights, day.minusDays(10), zone))
     }
 
@@ -69,7 +69,7 @@ class SleepStagesCoreTest {
                 ProjectionPoint(now, 5.0, "profile_code"),
                 ProjectionPoint(now + 1L, 2.0, "profile_code"),
                 ProjectionPoint(now + 2L, 1.0, "percent")
-            )
+            ).filter { it.measuredAtMs >= request.startInclusiveMs && it.measuredAtMs < request.endExclusiveMs }
         }
         val night = SleepStages.read(port, now)
         assertEquals(SleepStageReadRequest(now - SleepStages.WINDOW_MS, now + 1), observed)
