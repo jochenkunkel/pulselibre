@@ -32,7 +32,7 @@ internal class DatabaseActivitiesReadPort(
 
     override fun read(): ActivitiesReadSnapshot = helperFactory(contextRef).use { db ->
         // Preserve the best-effort projection refresh: a busy writer must not hide committed activities.
-        UnifiedMeasurements.bestEffort { refreshProjection(db.writableDatabase) }
+        refreshBestEffort { refreshProjection(db.writableDatabase) }
         val sessions = readBandSessions(db.readableDatabase)
         val profiles = sessions.associate { session ->
             val heart = readMetricOrEmpty(db.readableDatabase, session, "bpm", "heart_rate", 30.0, 240.0, oxygen = false)
@@ -60,6 +60,11 @@ internal class DatabaseActivitiesReadPort(
     }
 
     companion object {
+        internal fun refreshBestEffort(
+            isBusy: (Throwable) -> Boolean = UnifiedMeasurements::isSqliteBusy,
+            refresh: () -> Unit
+        ): Boolean = UnifiedMeasurements.bestEffort(isBusy, refresh)
+
         internal fun readProfileMetric(db: SQLiteDatabase, start: Long, end: Long,
             primary: String, alternate: String, min: Double, max: Double, oxygen: Boolean): List<ActivityMultiProfile.Point> {
             val rows = mutableListOf<Pair<Long, Double>>()

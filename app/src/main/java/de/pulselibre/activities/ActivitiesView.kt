@@ -639,10 +639,6 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         if (seconds >= 3600) "%d:%02d h".format(seconds / 3600, seconds % 3600 / 60) else "%d:%02d min".format(seconds / 60, seconds % 60)
 
     companion object {
-        /** Runs [refresh]; a busy/locked database is skipped (false) instead of failing the read. Other errors propagate. */
-        internal fun refreshBestEffort(isBusy: (Throwable) -> Boolean = de.pulselibre.UnifiedMeasurements::isSqliteBusy,
-                                       refresh: () -> Unit): Boolean = de.pulselibre.UnifiedMeasurements.bestEffort(isBusy, refresh)
-
         /** Exception type, its message's first line and the first app frame; enough to locate a failing read. */
         internal fun loadErrorSummary(e: Throwable): String {
             val root = generateSequence(e) { it.cause }.last()
