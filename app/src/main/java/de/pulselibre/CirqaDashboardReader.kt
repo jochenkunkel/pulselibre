@@ -15,7 +15,6 @@ internal class CirqaDashboardReader(
     private val context: Context,
     private val summaryReadPort: DashboardSummaryReadPort = DatabaseDashboardSummaryReadPort(context)
 ) {
-    data class Sample(val value: String, val receivedAt: Instant)
     data class Summary(
         val metrics: List<DashboardMetric>,
         val samples: Int,
