@@ -35,7 +35,8 @@ internal class AnalysenView(
         })
         val science = FoldTiles.create(context, "science", context.getString(R.string.sd_title), true,
             FoldTiles.Level.GROUP, "analysis_science_group", foldPrefs)
-        science.body.addView(ScienceDashboardView(context, showTitle = false), LayoutParams(-1, -2))
+        val scienceReadPort = HistoricalObservationRepository(context.applicationContext).scienceDashboardReadPort()
+        science.body.addView(ScienceDashboardView(context, scienceReadPort, showTitle = false), LayoutParams(-1, -2))
         addView(science.root, FoldTiles.params(context, FoldTiles.Level.GROUP))
         AnalysisCatalog.byCategory().forEach { (category, modules) ->
             val title = "%02d · %s".format(category.number, DomainText.tr(context, category.title))
