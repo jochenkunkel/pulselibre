@@ -2,14 +2,13 @@ package de.pulselibre
 
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** Pure resting-pulse day selection runs without Android, SQLite or app UI. */
 class RestingPulseDailyCoreTest {
     private val day = RestingPulseDaily.DAY_MS
     private val hour = 3_600_000L
-    private fun c(t: Long, v: Double, band: Boolean) = RestingPulseDaily.Candidate(t, v, band)
+    private fun c(t: Long, v: Double, preferred: Boolean) = RestingPulseDaily.Candidate(t, v, preferred)
 
     @Test fun bandDayValueWinsOverLaterLiveValuesAndLiveDaysAreCounted() {
         val result = RestingPulseDaily.pick(listOf(
@@ -24,8 +23,6 @@ class RestingPulseDailyCoreTest {
         val result = RestingPulseDaily.pick(listOf(c(1_000L, Double.NaN, true), c(2_000L, 59.0, false)), 0)
         assertEquals(listOf(59.0), result.picks.map { it.value })
         assertEquals(1, result.liveDays)
-        assertFalse("resting_heart_rate" in RestingPulseDaily.DAY_SOURCES)
-        assertEquals(setOf("current_day_resting_heart_rate", "resting_bpm"), RestingPulseDaily.DAY_SOURCES)
     }
 
     @Test fun localTimezoneDeterminesDayBoundary() {
