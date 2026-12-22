@@ -1,9 +1,6 @@
 package de.pulselibre
 
-import android.content.Context
 import de.pulselibre.wearable.cirqa.protocol.GarminDeviceStatusProtobuf as CirqaGarminDeviceStatusProtobuf
-import org.json.JSONObject
-import java.time.Instant
 
 /** Wear state of the band as shown in the header button (#649). Only evidenced states, otherwise [UNKNOWN]. */
 internal enum class WearState { WORN, NOT_WORN, OFFLINE, UNKNOWN }
@@ -122,39 +119,7 @@ internal object WearableStatus {
     }
 }
 
-/** Reads the inputs of the header button from local storage only: no BLE access, no sync. Call off the UI thread. */
+/** Inputs of the header button read from local storage only (no BLE, no sync). */
 internal object WearableStatusReader {
     data class Inputs(val respiration: RespirationSample?, val battery: BatteryReading?, val lastPulseMs: Long? = null)
-
-    fun read(context: Context, database: CirqaDatabase): Inputs {
-        val respiration = try {
-            database.readableDatabase.rawQuery(
-                """SELECT payload_json FROM events WHERE kind = 'reading' AND service = 21
-                   ORDER BY dashboard_time DESC, id DESC LIMIT 1""", null
-            ).use { c ->
-                if (!c.moveToFirst()) null else {
-                    val item = JSONObject(c.getString(0))
-                    val time = Instant.parse(item.getString("received_at_utc")).toEpochMilli()
-                    val value = (item.opt("breaths_per_min") as? Number)?.toDouble()
-                    value?.let { RespirationSample(time, it) }
-                }
-            }
-        } catch (_: Exception) { null }
-        val live = try { DeviceMetadataFormat.batteryReading(database.latestLiveDeviceMetadata()) } catch (_: Exception) { null }
-        // newest valid live pulse (service 6), for the "not worn" inference
-        val lastPulse = try {
-            database.readableDatabase.rawQuery(
-                """SELECT payload_json FROM events WHERE kind = 'reading' AND service = 6
-                   ORDER BY dashboard_time DESC, id DESC LIMIT 30""", null
-            ).use { c ->
-                var found: Long? = null
-                while (found == null && c.moveToNext()) {
-                    val item = JSONObject(c.getString(0))
-                    if (item.optLong("bpm", -1) in 1..240) found = Instant.parse(item.getString("received_at_utc")).toEpochMilli()
-                }
-                found
-            }
-        } catch (_: Exception) { null }
-        return Inputs(respiration, WearableStatus.newestBattery(live, DeviceBatteryReader.read(context)), lastPulse)
-    }
 }
