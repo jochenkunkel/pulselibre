@@ -140,7 +140,9 @@ object SportRecognizer {
         val steps = signals.steps
         // step counter snapshots → validated increments; a smaller value starts a new epoch (day/device reset)
         var epoch = 0L; var last = -1L
-        val samples = steps.sortedBy { it.first }.distinctBy { it.first }.mapNotNull { (t, v, _) ->
+        val samples = steps.sortedBy { it.measuredAtMs }.distinctBy { it.measuredAtMs }.mapNotNull { point ->
+            val t = point.measuredAtMs
+            val v = point.value
             val count = v.toLong().takeIf { v.isFinite() && it >= 0 } ?: return@mapNotNull null
             if (last >= 0 && count < last) epoch++
             last = count
@@ -152,8 +154,8 @@ object SportRecognizer {
         while (s < duration && windows.size < SportFeatureExtractor.MAX_WINDOWS) {
             val e = minOf(duration, s + WINDOW_S)
             fun inWin(t: Long) = (t - startMs) / 1000.0 in s..<e
-            val hrV = hr.filter { inWin(it.first) && it.second in 25.0..240.0 }.map { it.second }.takeIf { it.isNotEmpty() }?.average()
-            val spV = speed.filter { inWin(it.first) && it.second in 0.0..40.0 }.map { it.second }.takeIf { it.isNotEmpty() }?.average()
+            val hrV = hr.filter { inWin(it.measuredAtMs) && it.value in 25.0..240.0 }.map { it.value }.takeIf { it.isNotEmpty() }?.average()
+            val spV = speed.filter { inWin(it.measuredAtMs) && it.value in 0.0..40.0 }.map { it.value }.takeIf { it.isNotEmpty() }?.average()
             // only increments lying completely inside the window; none observed = missing, not zero
             val inc = increments.filter { it.startSeconds() >= s && it.endSeconds() <= e }
             val stepV = inc.takeIf { it.isNotEmpty() }?.sumOf { it.increment() }?.toDouble()

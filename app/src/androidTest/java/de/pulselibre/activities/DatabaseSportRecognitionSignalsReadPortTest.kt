@@ -69,14 +69,14 @@ class DatabaseSportRecognitionSignalsReadPortTest {
             assertEquals(1, helperCreations)
             assertEquals(3, queries)
             assertEquals(
-                listOf(Triple(110_000L, 70.0, "bpm"), Triple(120_000L, 80.0, "bpm")),
+                listOf(SportSignalPoint(110_000L, 70.0, "bpm"), SportSignalPoint(120_000L, 80.0, "bpm")),
                 signals.heartRate
             )
-            assertEquals(listOf(Triple(130_000L, 2.5, "m/s")), signals.speed)
+            assertEquals(listOf(SportSignalPoint(130_000L, 2.5, "m/s")), signals.speed)
             assertEquals(
                 listOf(
-                    Triple(40_000L, 2.0, "count"),
-                    Triple(219_999L, 3.0, "count")
+                    SportSignalPoint(40_000L, 2.0, "count"),
+                    SportSignalPoint(219_999L, 3.0, "count")
                 ),
                 signals.steps
             )
@@ -107,7 +107,7 @@ class DatabaseSportRecognitionSignalsReadPortTest {
 
             assertEquals(1, helperCreations)
             assertEquals(4, queries)
-            assertEquals(listOf(Triple(110_000L, 65.0, "bpm")), signals.heartRate)
+            assertEquals(listOf(SportSignalPoint(110_000L, 65.0, "bpm")), signals.heartRate)
             assertTrue(signals.speed.isEmpty())
             assertTrue(signals.steps.isEmpty())
         } finally {

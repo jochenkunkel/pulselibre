@@ -5,31 +5,6 @@ import de.pulselibre.CirqaDatabase
 import de.pulselibre.MeasurementOrigin
 import de.pulselibre.UnifiedMeasurements
 
-/** Bounded activity window for the raw athlete-signal rows used by sport recognition. */
-internal data class SportRecognitionSignalsRequest(
-    val startMs: Long,
-    val endMs: Long
-)
-
-/** Raw unified rows `(measuredAtMs, value, unit)` for the three sport-recognition inputs. */
-internal data class SportRecognitionSignals(
-    val heartRate: List<Triple<Long, Double, String>>,
-    val speed: List<Triple<Long, Double, String>>,
-    val steps: List<Triple<Long, Double, String>>
-)
-
-internal fun interface SportRecognitionSignalsReadPort {
-    fun read(request: SportRecognitionSignalsRequest): SportRecognitionSignals
-}
-
-/** Preserves the recognition vector's best-effort behavior: an unreadable signal set yields null. */
-internal fun readSportRecognitionSignalsOrNull(
-    port: SportRecognitionSignalsReadPort,
-    request: SportRecognitionSignalsRequest
-): SportRecognitionSignals? = try {
-    port.read(request)
-} catch (_: Exception) { null }
-
 /**
  * SQLite adapter retaining the existing signal queries on one helper: BAND heart rate with LIVE `bpm` only when
  * the BAND series is empty, BAND speed, and LIVE steps with the existing ±60 s window extension.
@@ -52,6 +27,9 @@ internal class DatabaseSportRecognitionSignalsReadPort(
             val speed = unified.points(MeasurementOrigin.BAND, "speed", request.startMs, request.endMs)
             queryObserver()
             val steps = unified.points(MeasurementOrigin.LIVE, "steps", request.startMs - 60_000, request.endMs + 60_000)
-            SportRecognitionSignals(heartRate, speed, steps)
+            SportRecognitionSignals(heartRate.map(::toPoint), speed.map(::toPoint), steps.map(::toPoint))
         }
+
+    private fun toPoint(row: Triple<Long, Double, String>) =
+        SportSignalPoint(row.first, row.second, row.third)
 }
