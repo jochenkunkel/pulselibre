@@ -39,6 +39,7 @@ class ActivityProfileMetricTest {
             val context = IsolatedContext(base, root)
             CirqaDatabase(context).use { helper ->
                 val db = helper.writableDatabase
+                UnifiedMeasurements(db).ensureSchema()
                 db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit) VALUES('band-a','activity_duration',1000,5,'s')")
                 // This slice tests the query adapter against a controlled projection fixture. Production refresh is
                 // separately preserved and invoked once per read; the prebuilt table here makes unrelated rebuild
