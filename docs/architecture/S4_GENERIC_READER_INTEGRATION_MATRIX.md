@@ -25,7 +25,7 @@ erhalten bleiben.
   CIRQA-Ausgaben nachweisen. Bis zur S4-Entscheidung keine Änderung an Default-Readern.
 
 ## Welle 13B — produktive Integration umgesetzt (Owner-Freigabe 23.12.2026)
-- **Explizite Geräteauswahl:** `CanonicalDeviceSelectionStore` (`measurement_device_selection/device_id`) wählt genau
+- **Explizite Geräteauswahl:** `MeasurementDeviceSelectionStore` (`measurement_device_selection/device_id`) wählt genau
   ein Gerät; leere Auswahl = `CirqaDefault` (bestehende CIRQA-Pfade/Golden unverändert). Wechsel invalidiert nur
   `TrendCache`/`SleepCardCache`, keine globale Invalidierung, kein Geräte-Merge.
 - **Gemeinsamer UI-Gateway:** `CanonicalDeviceObservationReader` liest pro Gerät/Metrik über bestehende
@@ -45,8 +45,10 @@ erhalten bleiben.
 - **Trends:** `DatabaseTrendCardReadPort` liest bei Auswahl kanonische `resting_heart_rate`, `steps`, `stress`,
   `active_calories`, Minutenmetriken des Geräts; `TrendCardDataLoader`/`TrendCardView.Data.dataOriginNote` transportiert
   Herkunft; Beta (fehlende Fähigkeiten) liefert leere Reihen, keine erfundenen Werte. Default-Reader unverändert.
-- **Tests:** neuer API-35-Test `GenericDeviceUiIntegrationInstrumentedTest` (Alpha/Beta Seed über kanonischen Store,
-  tatsächlicher `DashboardOverviewView`-Android-Render, Gerätewechsel, Einheiten `%`/`percent`/`count`, fehlende
-  Capabilities, History/Sleep/Trend-Pfade, IMPORT-Herkunft/Qualität, Rückkehr zu `CirqaDefault`). Bestehende Backup-/
-  Restore-Parität für Alpha/Beta (`BackupRestoreParityInstrumentedTest`) bleibt gültig; Auswahl ist eine lokale
-  UI-Präferenz, keine zu sichernde Messzeile. Bestehende CIRQA-Golden-Tests bleiben unverändert.
+- **Tests:** neuer API-35-Test `GenericDeviceUiIntegrationInstrumentedTest` (2 Tests; Alpha/Beta Seed über kanonischen
+  Store, tatsächlicher `DashboardOverviewView`-Android-Render inkl. Canvas-Gauge-ContentDescription, Gerätewechsel,
+  Einheiten `%`/`percent`/`count`, fehlende Capabilities, History/Sleep/Trend-Pfade, IMPORT-Herkunft/Qualität, Rückkehr
+  zu `CirqaDefault`) plus Backup/Restore in frische Instanz mit expliziter Geräte-Neuwahl und identischen UI-/Reader-
+  Werten. Bestehende Backup-/Restore-Parität für Alpha/Beta (`BackupRestoreParityInstrumentedTest`) bleibt gültig;
+  Auswahl ist eine lokale UI-Präferenz, keine zu sichernde Messzeile. Bestehende CIRQA-Golden-Tests bleiben unverändert.
+  Targeted API-35 `51441569543`: XML 2/0/0/0.

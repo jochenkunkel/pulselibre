@@ -21,6 +21,7 @@ Status: Härtung umgesetzt; keine Schema-/SQL-Änderung, keine neue Abfrage im r
   Truncation bei `maxPoints` vs. exakter Grenze, leeres Fenster ohne Port-Aufruf.
 - SQLite/API-35 `DatabaseFitHistoryReadPortTest`/`BackupRestoreParityInstrumentedTest`: bestehende Parität
   (Felder, Werte, Backup/Restore) nach Pager-Umstellung.
-- Synthetic-ART-Messung `FitHistoryTypedPagerMeasurementInstrumentedTest` bei 5.000/25.000/100.000/150.000
-  `HistoricalObservation`-Objekten (Laufzeitmedian + ungefähre retained-heap-Delta nach GC; keine SQLite-/Hardware-/
-  Energiebehauptung; Ergebnis im Session-/Research-Abschluss).
+- Synthetic-ART-Messung `FitHistoryTypedPagerMeasurementInstrumentedTest` (API35-Lauf `51438380027`, XML 2/0) bei
+  5.000/25.000/100.000/150.000 `HistoricalObservation`-Objekten: Median 6,24 / 42,69 / 134,58 / 196,16 ms, Max 7,36 /
+  43,84 / 144,79 / 201,42 ms, ca. retained-heap-Delta 1.875.968 / 6.881.280 / 23.580.672 / 30.167.040 B (keine SQLite-/
+  Hardware-/Energiebehauptung); 150.001 Zeilen → 150.000 + `truncated=true`.

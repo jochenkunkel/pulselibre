@@ -102,5 +102,7 @@ Owner-Freigabe S5 aus; eine Token-Prüfung nur im Cache ohne UI-Prüfung wäre u
   FIT-/Backup-/Reset-Pfade behalten ihre bisherigen Sicherheits-Invalidierungen.
 - Tests: `TrendCacheProductionGenerationTest` (parallele Refreshes, späte Ergebnisse, Generation/Sequenz, Key-Isolation),
   `CacheInvalidationExpansionTest` (Call-Sites ohne globale Invalidierung), Instrumentierung
-  `TrendCardRetentionMeasurementInstrumentedTest` (erfolgreicher Rollup-Commit invalidiert, no-change/Rollback nicht,
-  vollständiger Loader-Pfad inkl. SQLite+Aggregation+Cache-Hit-Rate/Reads; Messwerte im Session-/Research-Abschluss).
+  `TrendCardRetentionMeasurementInstrumentedTest` (erfolgreicher Rollup-Commit invalidiert, no-change/Rollback nicht).
+  API35-Lauf `51443793607` (XML 3/0; 180 Tage, SQLite + Aggregation + Cache, ohne UI/Energie): 10 Kalt-Refreshes →
+  `reads=10`, Median 57,024 ms / P95 168,404 ms; 500 Cache-Hits → keine zusätzlichen Reads, Hit-Rate 1,00, Median
+  1,2 µs; Cache-Key `device:<id>` (Default `""`). Keine Änderung an Aggregations-/Retention-Regeln.
