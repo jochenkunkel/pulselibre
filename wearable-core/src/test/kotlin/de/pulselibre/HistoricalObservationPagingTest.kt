@@ -29,6 +29,30 @@ class HistoricalObservationPagingTest {
         assertEquals(rows.take(2), historicalObservationPage(rows, 2).observations)
     }
 
+    @Test fun sameTimestampCursorContainsAllLexicographicKeyPartsAndStopsAtLimit() {
+        fun row(device: String, metric: String, sample: String) = HistoricalObservation(
+            deviceId = device, metric = metric, measuredAt = Instant.ofEpochMilli(2_000),
+            value = 70.0, unit = "bpm", sampleId = sample, receivedAt = Instant.ofEpochMilli(2_500), provenance = null
+        )
+        val ordered = listOf(
+            row("dev-a", "heart_rate", "a1"),
+            row("dev-a", "heart_rate", "a2"),
+            row("dev-a", "speed", "s1"),
+            row("dev-b", "heart_rate", "b1"),
+        )
+        val first = historicalObservationPage(ordered, 2)
+        assertEquals(listOf("a1", "a2"), first.observations.map { it.sampleId })
+        assertEquals(HistoricalObservationQuery.Cursor(2_000L, "dev-a", "heart_rate", "a2"), first.next)
+        val second = historicalObservationPage(ordered.drop(2), 2)
+        assertEquals(listOf("s1", "b1"), second.observations.map { it.sampleId })
+        assertNull("exact limit+1 handling stops at last available row", second.next)
+        val truncated = historicalObservationPage(ordered, 3)
+        assertEquals(listOf("a1", "a2", "s1"), truncated.observations.map { it.sampleId })
+        assertEquals("cursor advances on metric before sample id", "dev-a", truncated.next?.deviceId)
+        assertEquals("speed", truncated.next?.metric)
+        assertEquals(2_500L, truncated.observations.first().receivedAt!!.toEpochMilli())
+    }
+
     @Test fun emptyPageHasNoCursor() {
         val page = historicalObservationPage(emptyList(), 10)
         assertEquals(emptyList<HistoricalObservation>(), page.observations)
