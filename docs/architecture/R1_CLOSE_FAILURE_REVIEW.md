@@ -42,3 +42,8 @@ für Close-Fehler; das ist eine bewusst dokumentierte Lücke, keine stille Lease
 Soll ein dauerhafter Close-Fehler zusätzlich (a) `RecorderStorageRecoveryGate.require()` setzen und/oder (b) eine
 sichtbare Fehlermeldung/Diagnose-ID persistieren, damit ein expliziter Neustart nach Prozessneustart kontrolliert bleibt?
 Das ändert Recovery-/UI-Semantik und ist nicht ohne Owner-Freigabe umgesetzt.
+
+## Welle 13C — S7 Option B umgesetzt
+Physischer Close-Fehler setzt das persistente `RecorderStorageRecoveryGate` mit stabilem Diagnosecode
+`R1_EVENT_STORE_CLOSE_FAILED`; bestehender UI-Recovery-Hinweis zeigt den Code. `FAILED` bleibt fail-closed, keine
+weiteren Appends, keine automatische Lease-Freigabe, kein automatischer Neustart; Restore-Quieszenz bleibt blockiert.

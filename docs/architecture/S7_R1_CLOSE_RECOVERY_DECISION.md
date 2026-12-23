@@ -16,7 +16,7 @@ prozesslokal; nach Prozessende/Neustart startet der Gate-Zustand neu.
   zurück. Kein automatisches Lease-Release nach Fehler.
 - **UI:** kein dedizierter Close-Fehler-Hinweis; generischer Service-/Recovery-Zustand kann fehlen.
 
-## Optionen für Owner-Entscheidung — **Owner-Freigabe 23.12.2026: Option B freigegeben** (Umsetzung Welle 13C)
+## Optionen für Owner-Entscheidung — **Owner-Freigabe 23.12.2026: Option B freigegeben und in Welle 13C umgesetzt**
 - **A Status quo fail-closed:** Lease bleibt bis Prozessende gehalten; Exception/Log ist Diagnose; Nutzer muss Prozess
   neu starten. Sicherste Datenhaltung, aber schlechte Diagnose/Verfügbarkeit.
 - **B Diagnose ohne Lease-Freigabe:** `RecorderStorageRecoveryGate.require()` auch bei Close-Fehler persistieren,
@@ -33,3 +33,21 @@ prozesslokal; nach Prozessende/Neustart startet der Gate-Zustand neu.
 - Neu/geprüft: `R1_CLOSE_RECOVERY_DECISION.md` + keine Änderung an Lease-/Quieszenz-/Persistenzsemantik; Optionale
   Diagnose-API/Service-Logführung erst nach Entscheidung B/C.
 - DECISION_REQUEST S7: A/B/C/D wählen; bis dahin fail-closed bleiben.
+
+## Umsetzung Welle 13C (Option B)
+- `CirqaDatabaseEventLineStore` bleibt FAILED fail-closed (keine Appends, kein Reopen, kein erfolgreicher `closeCount`).
+- `CirqaContinuousRecordingService.closeOwnedRecorderStore()` persistiert bei physischem Close-Fehler über
+  `RecorderStorageRecoveryGate.recordCloseFailure()` required + stabilen Diagnosecode `R1_EVENT_STORE_CLOSE_FAILED` +
+  Zeitstempel. Bei fehlgeschlagenem SharedPreferences-Commit hält ein Prozess-Fallback das Gate bis zu einem
+  erfolgreichen expliziten Start-Commit fail-closed; die Exception erhält eine unterdrückte Diagnose-Meldung.
+- `publishStopAfterWriterDrain()` beendet bei Close-Fehler fail-closed ohne `writerLease.release()` und ohne
+  automatischen Neustart; `onDestroy()` schließt weiter, gibt aber niemals den Lease frei.
+- `RecorderStorageRecoveryGate.authorizeExplicitStart()` entfernt Gate und Diagnosecode nur nach erfolgreichem Commit;
+  alte automatische Starts bleiben blockiert, expliziter Nutzerstart ist der einzige bestätigte Recovery-Pfad.
+- Vorhandener UI-Recovery-Hinweis `cirqa_recorder_recovery_diagnostic` zeigt den stabilen Diagnosecode bis zur
+  erfolgreichen Freigabe; Texte in en/de/es/fr.
+- Nachweise: JVM `RecorderStorageRecoveryGateTest` (inkl. Commit-Fehler fail-closed); UI `CirqaRecorderControlsViewTest`;
+  `RecorderProcessCrashInstrumentedTest.closeFailurePersistsRecoveryDiagnosticAndBlocksAutomaticStartAcrossProcessRestart`
+  (echter Service-Close-Fehler im isolierten Debug-Prozess, Prefs auf Disk, SIGKILL, frischer Prozess: Auto-Start
+  blockiert, expliziter Start räumt Gate+Code); bestehende Close-Konkurrenz-/Lease-/Restore-Quieszenz-Tests in
+  `CirqaDatabaseEventLineStoreTest`/`RecorderHelperReuseLifecycleTest` unverändert grün.
