@@ -88,6 +88,8 @@ open class CirqaContinuousRecordingService : Service() {
         @Volatile internal var logFactory: ((Context) -> CirqaLocalLog)? = null
         /** Test observation of the service-owned R1 line store; never replaces it. */
         @Volatile internal var recorderLineStoreObserverForTest: ((CirqaDatabaseEventLineStore) -> Unit)? = null
+        /** Narrow test seam for injecting a failing close handle; production uses [CirqaDatabaseEventLineStore]. */
+        @Volatile internal var recorderStoreFactoryForTest: ((Context) -> CirqaDatabaseEventLineStore)? = null
         /** Test seam to synchronize a storage-fault post with a blocked service-main mode-change sequence. */
         @Volatile internal var storageFaultPostedForTest: (() -> Unit)? = null
     }
@@ -236,7 +238,7 @@ open class CirqaContinuousRecordingService : Service() {
             ownedLogClosed = false
             return factory(this)
         }
-        val store = CirqaDatabaseEventLineStore(this)
+        val store = recorderStoreFactoryForTest?.invoke(this) ?: CirqaDatabaseEventLineStore(this)
         ownedLineStore = store
         ownedLogClosed = false
         recorderLineStoreObserverForTest?.invoke(store)
@@ -249,9 +251,46 @@ open class CirqaContinuousRecordingService : Service() {
         val store = ownedLineStore ?: return
         // Keep ownership and the closed marker until the physical close has completed; a failed close must never
         // look like a successful shutdown or allow the writer lease to be released.
-        store.close()
+        try {
+            store.close()
+        } catch (failure: Throwable) {
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            if (!RecorderStorageRecoveryGate.recordCloseFailure(prefs)) {
+                failure.addSuppressed(IllegalStateException(
+                    "recovery diagnostic could not be persisted: ${RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED}"
+                ))
+            }
+            throw failure
+        }
         ownedLineStore = null
         ownedLogClosed = true
+    }
+
+    /** Terminal fail-closed handling after a physical close failure: no lease release and no automatic restart. */
+    private fun failClosedAfterCloseFailure(failure: Throwable) {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        // closeOwnedRecorderStore already attempted durable persistence; keep the in-process decision explicit even
+        // if that preferences commit failed.
+        if (!RecorderStorageRecoveryGate.recordCloseFailure(prefs)) {
+            if (failure.suppressed.isEmpty()) {
+                failure.addSuppressed(IllegalStateException(
+                    "recovery diagnostic could not be persisted: ${RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED}"
+                ))
+            }
+        }
+        restartAfterStop = false
+        requestedActivityWatchOnly = false
+        requestedVisibleRealtimeOnly = false
+        prefs.edit()
+            .putBoolean(KEY_RUNNING, false)
+            .putBoolean(KEY_STOP_REQUESTED, true)
+            .putBoolean(KEY_FULL_WANTED, false)
+            .putBoolean(KEY_ACTIVITY_WATCH, false)
+            .putBoolean(KEY_VISIBLE_REALTIME, false)
+            .apply()
+        // Deliberately keep writerLease held: RestoreQuiescenceGate stays fail-closed and no automatic restart occurs.
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -698,7 +737,12 @@ open class CirqaContinuousRecordingService : Service() {
 
     private fun publishStopAfterWriterDrain() {
         // The ordered writer queue is empty now: close the lifecycle-owned helper before restart or lease release.
-        closeOwnedRecorderStore()
+        try {
+            closeOwnedRecorderStore()
+        } catch (failure: Throwable) {
+            failClosedAfterCloseFailure(failure)
+            return
+        }
         val recoveryRequired = RecorderStorageRecoveryGate.isRequired(getSharedPreferences(PREFS, MODE_PRIVATE))
         if (RecorderStorageRecoveryGate.allowsAutomaticRestartAfterDrain(recoveryRequired, restartAfterStop) &&
             !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
@@ -749,7 +793,14 @@ open class CirqaContinuousRecordingService : Service() {
     override fun onDestroy() {
         if (running) stopCollection("service_destroyed")
         // Accepted writes drain before the lifecycle-owned helper closes and before any writer lease release.
-        writer.shutdown { closeOwnedRecorderStore() }
+        writer.shutdown {
+            try {
+                closeOwnedRecorderStore()
+            } catch (_: Throwable) {
+                // Close failure was persisted by closeOwnedRecorderStore; onDestroy never releases the lease and never
+                // starts a replacement writer/store.
+            }
+        }
         super.onDestroy()
     }
 }

@@ -203,6 +203,66 @@ class RecorderProcessCrashInstrumentedTest {
         }
     }
 
+    @Test
+    fun closeFailurePersistsRecoveryDiagnosticAndBlocksAutomaticStartAcrossProcessRestart() {
+        val namespace = newToken()
+        val failureToken = newToken()
+        val verifyToken = newToken()
+        val failureRoot = createRoot(failureToken)
+        val verifyRoot = createRoot(verifyToken)
+        val failureSignals = File(failureRoot, "process_crash_signals")
+        val verifySignals = File(verifyRoot, "process_crash_signals")
+        var childPid = -1
+        var childToken = failureToken
+        var childSignals = failureSignals
+        try {
+            childPid = startChild(
+                failureRoot, RecorderProcessCrashTestService.PHASE_CLOSE_FAILURE, failureToken, namespace,
+            )
+            awaitSignal(failureSignals, "close_failure_recorded", failureToken, 60)
+            assertTrue("close attempt marker is required",
+                File(failureSignals, "close_attempted").readText().startsWith("$failureToken|"))
+            assertTrue("child PID/token ownership must be revalidated before SIGKILL",
+                ownsChild(childPid, failureToken, failureSignals))
+            Process.killProcess(childPid)
+            awaitProcessExit(childPid, failureToken, failureSignals)
+            childPid = -1
+
+            val persisted = readPrefsFromDisk(namespace)
+            assertEquals("persistent recovery gate must survive process death",
+                "true", persisted[RecorderStorageRecoveryGate.KEY_REQUIRED])
+            assertEquals("stable close-failure diagnostic code must survive process death",
+                RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED,
+                persisted[RecorderStorageRecoveryGate.KEY_DIAGNOSTIC_CODE])
+            assertTrue("close failure must persist stop/fail-closed state",
+                persisted[CirqaContinuousRecordingService.KEY_STOP_REQUESTED] == "true")
+
+            childPid = startChild(
+                verifyRoot, RecorderProcessCrashTestService.PHASE_VERIFY_RECOVERY, verifyToken, namespace,
+            )
+            childToken = verifyToken
+            childSignals = verifySignals
+            awaitSignal(verifySignals, "verify_done", verifyToken, 60)
+            val marker = File(verifySignals, "verify_done").readText().trim()
+            assertTrue(
+                "fresh process must block automatic start and allow explicit recovery: $marker",
+                marker.contains("automatic=0|explicit=1|gateCleared=true"),
+            )
+            val after = readPrefsFromDisk(namespace)
+            assertNotEquals("explicit start clears durable recovery gate",
+                "true", after[RecorderStorageRecoveryGate.KEY_REQUIRED])
+            assertFalse("explicit start clears close diagnostic code",
+                after.containsKey(RecorderStorageRecoveryGate.KEY_DIAGNOSTIC_CODE))
+            killOwnedChild(childPid, verifyToken, verifySignals)
+            childPid = -1
+        } finally {
+            if (childPid > 0) killOwnedChild(childPid, childToken, childSignals)
+            failureRoot.deleteRecursively()
+            verifyRoot.deleteRecursively()
+            cleanupNamespace(namespace)
+        }
+    }
+
     private fun newToken(): String = UUID.randomUUID().toString().replace("-", "")
 
     private fun createRoot(runToken: String): File {
