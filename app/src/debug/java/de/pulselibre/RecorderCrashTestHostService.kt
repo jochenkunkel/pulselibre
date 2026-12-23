@@ -26,6 +26,26 @@ class RecorderCrashTestHostService : CirqaContinuousRecordingService() {
         return super.getSharedPreferences(RecorderCrashTestIsolation.prefsName(token, prefsName), mode)
     }
 
+    override fun getDatabasePath(name: String): java.io.File {
+        val token = checkNotNull(namespace) { "Recorder crash-test prefs namespace is not configured" }
+        val mapped = if (name == CirqaDatabase.DATABASE_NAME) RecorderCrashTestIsolation.databaseName(token) else name
+        return super.getDatabasePath(mapped)
+    }
+
+    override fun openOrCreateDatabase(
+        name: String,
+        mode: Int,
+        factory: android.database.sqlite.SQLiteDatabase.CursorFactory?,
+    ): android.database.sqlite.SQLiteDatabase = openOrCreateDatabase(name, mode, factory, null)
+
+    override fun openOrCreateDatabase(
+        name: String,
+        mode: Int,
+        factory: android.database.sqlite.SQLiteDatabase.CursorFactory?,
+        errorHandler: android.database.DatabaseErrorHandler?,
+    ): android.database.sqlite.SQLiteDatabase =
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val result = super.onStartCommand(intent, flags, startId)
         onStartHandled?.invoke(intent, result)
