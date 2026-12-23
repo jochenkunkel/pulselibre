@@ -307,7 +307,7 @@ class VirtualTrackerUiPathInstrumentedTest {
                     repository, SportSignalDeviceSelection.Single(VirtualWearableAdapter.BETA_ID)
                 )
                 val betaSignals = betaPort.read(sportWindow)
-                assertEquals(8, betaSignals.heartRate.size)
+                assertEquals("8 burst samples + Beta's daily noon heart rate", 9, betaSignals.heartRate.size)
                 assertEquals(8, betaSignals.speed.size)
                 assertTrue(betaSignals.steps.isEmpty())
                 val betaVector = SportSignalAnalyzer.vector(

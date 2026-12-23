@@ -55,8 +55,11 @@ Gerät gemessen werden (nur mit separater Freigabe/Lease).
 
 ## Welle 11: Ergänzte Mess-/Risikobetrachtung (noch keine Semantikänderung)
 - **SQLite-/Voll-Refresh-Kosten:** `TrendCardRetentionMeasurementInstrumentedTest` misst isoliert den vollständigen
-  `DatabaseTrendCardReadPort`-Read (180 synthetische Tage, Events + Refresh + Query) auf API 35; Ergebnis wird im
-  Targeted-Lauf/Checkpoint dokumentiert (nicht Teil der reinen JVM-Median-Zahl). Keine UI-/Rendering-/Energieaussage.
+  `DatabaseTrendCardReadPort`-Read (180 synthetische Tage, Events + Refresh + Query) auf API 35 im Targeted-Lauf
+  `51365163526`: 25 Läufe, Median **11,784 ms**, p95 **13,334 ms**, Max **16,091 ms** (Scope
+  `isolated_sqlite_full_port_read_no_ui_no_energy`; synthetische Events, keine UI-/Rendering-/Energie-/Hardwareaussage).
+  Zusammen mit der reinen JVM-Aggregation (Median 16,65 ms) ist ein zusätzlicher vollständiger Trend-Refresh grob im
+  Bereich ~28 ms reine Laufzeit ohne Rendering; das ist keine Geräte-/Akku-Messung.
 - **Häufigkeit/Mehrfachinvalidierungen:** Jeder erfolgreiche FIT-Commit/Backup-Restore/Reset invalidiert zentral; eine
   Invalidierung pro Datei/Transaktion kann in einer Sitzung mehrfach auftreten. `TrendCardRetentionCostTest` zeigt:
   5 gezielte Invalidierungen benötigen 5 getrennte Refreshes (keine Bündelung im aktuellen Loader).
