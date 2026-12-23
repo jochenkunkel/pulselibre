@@ -537,8 +537,8 @@ class BackupRestoreParityInstrumentedTest {
             })
             val beforeSettings = exportSettings(source)
             val window = SportRecognitionSignalsRequest(VirtualWearableAdapter.BASE_MS, VirtualWearableAdapter.BASE_MS + 60_000L)
-            val beforeAlphaSignals = HistoricalObservationSportSignalsReadPort(sourceRepository, VirtualWearableAdapter.ALPHA_ID).read(window)
-            val beforeBetaSignals = HistoricalObservationSportSignalsReadPort(sourceRepository, VirtualWearableAdapter.BETA_ID).read(window)
+            val beforeAlphaSignals = HistoricalObservationSportSignalsReadPort(sourceRepository, de.pulselibre.activities.SportSignalDeviceSelection.Single(VirtualWearableAdapter.ALPHA_ID)).read(window)
+            val beforeBetaSignals = HistoricalObservationSportSignalsReadPort(sourceRepository, de.pulselibre.activities.SportSignalDeviceSelection.Single(VirtualWearableAdapter.BETA_ID)).read(window)
             assertEquals(7, beforeAlphaSignals.heartRate.size)
             assertEquals(5, beforeBetaSignals.speed.size)
 
@@ -555,8 +555,8 @@ class BackupRestoreParityInstrumentedTest {
             assertEquals("all virtual device rows survive backup/restore exactly", beforeObservations, afterObservations)
             assertEquals("23".toLong(), restoredRepository.count(HistoricalObservationCountQuery(start, end)))
             assertEquals("configuration parity is exact", beforeSettings, exportSettings(restarted))
-            val afterAlphaSignals = HistoricalObservationSportSignalsReadPort(restoredRepository, VirtualWearableAdapter.ALPHA_ID).read(window)
-            val afterBetaSignals = HistoricalObservationSportSignalsReadPort(restoredRepository, VirtualWearableAdapter.BETA_ID).read(window)
+            val afterAlphaSignals = HistoricalObservationSportSignalsReadPort(restoredRepository, de.pulselibre.activities.SportSignalDeviceSelection.Single(VirtualWearableAdapter.ALPHA_ID)).read(window)
+            val afterBetaSignals = HistoricalObservationSportSignalsReadPort(restoredRepository, de.pulselibre.activities.SportSignalDeviceSelection.Single(VirtualWearableAdapter.BETA_ID)).read(window)
             assertEquals(beforeAlphaSignals, afterAlphaSignals)
             assertEquals(beforeBetaSignals, afterBetaSignals)
             assertEquals("idempotent re-import after restart sees existing rows", 0,
