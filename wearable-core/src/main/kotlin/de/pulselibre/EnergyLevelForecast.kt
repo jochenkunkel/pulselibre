@@ -7,7 +7,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Local planning estimate for movement energy; it is not a measured calorie deficit or a weight-loss prediction. */
-internal object EnergyLevelForecast {
+object EnergyLevelForecast {
     const val MIN_CALIBRATION_DAYS = 7
     const val CALIBRATION_WINDOW_DAYS = 14
     const val MAX_SAMPLE_AGE_HOURS = 8L
