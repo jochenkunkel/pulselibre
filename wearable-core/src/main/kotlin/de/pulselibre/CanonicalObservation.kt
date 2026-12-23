@@ -1,0 +1,56 @@
+package de.pulselibre
+
+import de.pulselibre.wearable.core.WearableObservation
+import de.pulselibre.wearable.core.WearableValue
+
+/**
+ * Vendor-independent canonical observation row accepted by the existing `observations` table.
+ * Only fields that are actually present in a [WearableObservation] are stored; protocol/decoder provenance is not
+ * representable in the existing schema and must not be invented.
+ */
+data class CanonicalObservationRecord(
+    val deviceId: String,
+    val metric: String,
+    val measuredAtEpochMillis: Long,
+    val value: Double,
+    val unit: String,
+    val sampleId: String,
+    val receivedAtEpochMillis: Long?,
+)
+
+/**
+ * Pure conversion from the generic wearable event contract to the existing canonical observation fields.
+ * Returns null for incomplete/unsupported values (missing time/device/metric/unit, non-finite values, Pair values)
+ * instead of inventing a timestamp or splitting a pair into fake scalars. `sampleId` is empty when the adapter did
+ * not report one, matching the canonical table's blank/default semantics; no ID is fabricated.
+ */
+fun WearableObservation.toCanonicalObservationRecord(): CanonicalObservationRecord? {
+    val device = provenance.deviceId
+    if (device.isBlank() || metricId.isBlank() || unit.isBlank()) return null
+    if (receivedAtEpochMillis < 0L) return null
+    val measured = measuredAtEpochMillis ?: return null
+    if (measured < 0L) return null
+    val numeric = when (val typed = value) {
+        is WearableValue.Scalar -> typed.value
+        is WearableValue.Integer -> typed.value.toDouble()
+        is WearableValue.Pair -> return null
+    }
+    if (!numeric.isFinite()) return null
+    return CanonicalObservationRecord(
+        deviceId = device,
+        metric = metricId,
+        measuredAtEpochMillis = measured,
+        value = numeric,
+        unit = unit,
+        sampleId = provenance.sampleId.orEmpty(),
+        receivedAtEpochMillis = receivedAtEpochMillis,
+    )
+}
+
+/**
+ * Write port for vendor-neutral canonical observations. Implementations must be idempotent for identical records and
+ * must not change schema, transactions or any existing FIT/live path.
+ */
+fun interface CanonicalObservationWritePort {
+    fun append(observations: List<CanonicalObservationRecord>): Int
+}

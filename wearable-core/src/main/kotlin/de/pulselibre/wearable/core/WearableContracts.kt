@@ -10,6 +10,8 @@ data class WearableIdentity(
 enum class WearableTransport {
     BLE_GATT,
     BLUETOOTH_CLASSIC,
+    /** Test/fixture-only virtual transport; never claims hardware BLE/GATT support. */
+    SYNTHETIC,
 }
 
 enum class WearableCapability {
@@ -25,6 +27,21 @@ data class WearableProfile(
     val transports: Set<WearableTransport>,
     val capabilities: Set<WearableCapability>,
 )
+
+/** One deterministic discovery result from a hardware-independent adapter. */
+data class WearableDiscoveredDevice(
+    val identity: WearableIdentity,
+    val profile: WearableProfile,
+    val available: Boolean = true,
+)
+
+/**
+ * Optional hardware-independent discovery capability. Production Android BLE scanning remains the Android
+ * adapter's transport concern until a vendor-neutral scan contract is needed by a real second consumer.
+ */
+fun interface WearableDiscovery {
+    fun discover(): List<WearableDiscoveredDevice>
+}
 
 enum class WearableOperation {
     FULL_RECORDING,
