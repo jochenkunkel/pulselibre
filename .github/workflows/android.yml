@@ -81,6 +81,7 @@ on:
           - de.pulselibre.DatabaseHistoryReadPortTest
           - de.pulselibre.DatabaseDashboardPollingReadPortTest
           - de.pulselibre.DatabaseWearableStatusReadPortTest
+          - de.pulselibre.BackupRestoreParityInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
