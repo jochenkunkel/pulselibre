@@ -11,7 +11,7 @@ import java.time.LocalDate
  * exploratory when the interval excludes 0, |rho| reaches [PairedCorrelation.MIN_EFFECT] AND the adjusted p is below
  * [ALPHA]. Correlation is not causation.
  */
-internal object RelationshipHypotheses {
+object RelationshipHypotheses {
     const val ALPHA = 0.05
 
     enum class Id { STEPS_REST_NEXT_DAY, SLEEP_REST_NEXT_DAY, SLEEP_HRV }

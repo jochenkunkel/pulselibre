@@ -729,6 +729,23 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn("de.pulselibre.wearable.cirqa.protocol.CirqaLiveActivityChannel", probe)
         self.assertIn("de.pulselibre.wearable.cirqa.protocol.CirqaActivityStatus", probe)
 
+    def test_trend_analysis_core_is_android_free_and_app_has_no_duplicates(self):
+        core = REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre"
+        for name in ("TrendAnalysis", "PairedCorrelation", "FitnessOverview", "RelationshipHypotheses"):
+            text = (core / f"{name}.kt").read_text()
+            self.assertIn(f"object {name}", text)
+            self.assertNotIn("import android", text)
+            self.assertNotIn("import androidx", text)
+            self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre" / f"{name}.kt").exists(), name)
+        self.assertTrue((core / "TrendAnalysis.kt").exists())
+        loader = (REPO_ROOT / "app/src/main/java/de/pulselibre/TrendCardDataLoader.kt").read_text()
+        self.assertIn("TrendAnalysis.analyze", loader)
+        self.assertIn("RelationshipHypotheses.evaluate", loader)
+        self.assertIn("PairedCorrelation.sensitivity", loader)
+        for test_name in ("TrendAnalysisTest", "PairedCorrelationTest", "FitnessOverviewTest", "RelationshipHypothesesTest"):
+            self.assertTrue((REPO_ROOT / "wearable-core/src/test/kotlin/de/pulselibre" / f"{test_name}.kt").exists(), test_name)
+            self.assertFalse((REPO_ROOT / "app/src/test/java/de/pulselibre" / f"{test_name}.kt").exists(), test_name)
+
     def test_device_metadata_gui_uses_the_wearable_session_contract(self):
         activity = (REPO_ROOT / "app/src/main/java/de/pulselibre/MainActivity.kt").read_text()
         adapter = (REPO_ROOT / "app/src/main/java/de/pulselibre/CirqaWearableComposition.kt").read_text()
