@@ -194,18 +194,50 @@ data class HistoricalObservationQuery(
     }
 }
 
+/** Explicit completeness/pinning state; `null` snapshotVersion is never treated as a consistent snapshot. */
+enum class HistoricalObservationSnapshotState {
+    /** More rows exist after this page; `next` is the stable keyset cursor for the following page. */
+    TRUNCATED,
+    /** Last page, but the adapter did not pin a snapshot version across pages; concurrent writes may be visible. */
+    FINAL_UNPINNED,
+    /** Last page with a storage-pinned projection version; all pages of this read are mutually consistent. */
+    FINAL_PINNED,
+}
+
 data class HistoricalObservationPage(
     val observations: List<HistoricalObservation>,
     val next: HistoricalObservationQuery.Cursor?,
     /** Null when the storage adapter cannot pin all pages to a durable projection snapshot. */
     val snapshotVersion: Long? = null
-)
+) {
+    val isTruncated: Boolean get() = next != null
+    val hasPinnedSnapshot: Boolean get() = snapshotVersion != null
 
-/** All pages consumed for one logical range read; null means the adapter did not pin a snapshot. */
+    /**
+     * `FINAL_UNPINNED` means "no next cursor was returned", not "the whole range is temporally consistent".
+     * Callers must not upgrade an unpinned page to a consistent snapshot claim.
+     */
+    val snapshotState: HistoricalObservationSnapshotState
+        get() = when {
+            next != null -> HistoricalObservationSnapshotState.TRUNCATED
+            snapshotVersion != null -> HistoricalObservationSnapshotState.FINAL_PINNED
+            else -> HistoricalObservationSnapshotState.FINAL_UNPINNED
+        }
+}
+
+/**
+ * All pages consumed for one logical range read; null means the adapter did not pin a snapshot and the combined
+ * observation list is best-effort across concurrent imports/deletions, not an isolated point-in-time snapshot.
+ */
 data class HistoricalObservationReadResult(
     val observations: List<HistoricalObservation>,
     val snapshotVersion: Long?
-)
+) {
+    val isPinnedConsistentSnapshot: Boolean get() = snapshotVersion != null
+    val snapshotState: HistoricalObservationSnapshotState
+        get() = if (snapshotVersion != null) HistoricalObservationSnapshotState.FINAL_PINNED
+        else HistoricalObservationSnapshotState.FINAL_UNPINNED
+}
 
 /** Explicit local-calendar-day interval. Its half-open bounds may span 23, 24, or 25 hours. */
 data class HistoricalObservationLocalDayWindow(
