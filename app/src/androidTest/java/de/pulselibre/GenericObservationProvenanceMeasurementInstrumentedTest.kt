@@ -57,6 +57,7 @@ class GenericObservationProvenanceMeasurementInstrumentedTest {
             try {
                 val baselineStart = System.nanoTime()
                 CirqaDatabase(context).use { database ->
+                    database.ensureHistoricalStoreCopied()
                     val db = database.writableDatabase
                     db.beginTransaction()
                     try {
