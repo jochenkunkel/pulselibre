@@ -548,6 +548,7 @@ class HistoricalObservationRepositoryTest {
         val context = isolatedContext(base, root)
         try {
             CirqaDatabase(context).use { database ->
+                database.ensureHistoricalStoreCopied()
                 database.writableDatabase.execSQL(
                     """INSERT INTO observations
                        (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
