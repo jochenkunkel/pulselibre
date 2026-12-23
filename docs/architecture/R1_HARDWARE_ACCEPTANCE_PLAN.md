@@ -42,3 +42,11 @@ Transportbedingungen. Messwerte sind reale Gerätebeobachtungen, keine Hochrechn
 ## Ergebnisgrenzen
 Erst nach realer Geräteabnahme darf „Hardwareperformance/Energieeffizienz validiert“ berichtet werden. Bis dahin bleiben
 AP06.07 und die Hardware-/Energieaussagen offen; synthetische API-35-/JVM-Werte sind ausschließlich Software-Evidenz.
+
+## Welle-12-Status (23.12.2026) — weiterhin gesperrt
+R1-Close-Härtung (#1319) und Welle-11-Fehlerprüfung sind software-/emulatorisch belegt (`R1_CLOSE_FAILURE_REVIEW.md`,
+`S7_R1_CLOSE_RECOVERY_DECISION.md`); das ändert den Hardwareplan nicht: ABBA-Dauer-/Mischlast, Reconnect/Disconnect,
+Restore/Reset und Akku-/PSS-/WAL-Messung bleiben auf realer Hardware erforderlich. **Keine Geräteverbindung, keine
+Produktionsdatenbank, keine Release-Erstellung**; Ausführung ausschließlich nach Owner-Freigabe und exklusiver
+Geräte-Lease. Offene Owner-Punkte S7 (Close-Fehler-Diagnose) und S1/S3 (Store-/Transaktionssemantik) sind vor einer
+Hardwareabnahme zu klären, falls sie Messläufe beeinflussen.

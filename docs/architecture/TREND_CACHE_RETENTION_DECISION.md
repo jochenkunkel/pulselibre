@@ -73,3 +73,16 @@ Gerät gemessen werden (nur mit separater Freigabe/Lease).
   Token für laufende Refreshes; keine Invalidierung bei Rollback/Fehler; Frequenzmessung/De-Bounce später auf Gerät.
   A bleibt Status quo (10-Minuten-/Tagesgrenze), C bleibt größerer Eingriff. Die Empfehlung bleibt **A beibehalten oder B
   erst nach Gerätemessung/Generation-Design freigeben**; keine produktive Änderung in Welle 11.
+
+## Welle 12: Option-B-Test-Spezifikation (weiterhin keine Produktivänderung)
+`TrendCacheGenerationSpecTest` (JVM, test-only Referenzmodell, nicht verdrahtet) fixiert deterministisch die
+Akzeptanz von Option B:
+- Refresh vor Invalidierung: gültig bis Commit-Invalidierung, danach weder Cache noch UI-Lieferung;
+- Invalidierung während laufendem Refresh: `storeIfCurrent` lehnt ab und UI darf das Ergebnis nicht übernehmen;
+- Refresh nach Invalidierung: neue Generation wird akzeptiert;
+- mehrere gleichzeitige Refreshes: nur aktuelle Generation wird gespeichert/geliefert;
+- mehrere erfolgreiche Commits invalidieren jeweils; Rollback/fehlgeschlagene Aggregation lösen keine
+  Invalidierung aus; Restore/Reset invalidieren wie erfolgreiche Datenwechsel;
+- Kalendertag-/Cache-Key-Isolation bleibt erhalten.
+Die tatsächliche Implementierung (Generation in `TrendCache`, UI-Prüfung in `TrendCardView.load`) bleibt bis zur
+Owner-Freigabe S5 aus; eine Token-Prüfung nur im Cache ohne UI-Prüfung wäre unvollständig.

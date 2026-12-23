@@ -1,0 +1,106 @@
+package de.pulselibre
+
+/** Fields that can differ inside the existing canonical primary key identity. */
+enum class CanonicalConflictField { VALUE, UNIT, RECEIVED_AT }
+
+/**
+ * Proposed per-observation write outcome for the canonical store (S1 contract preparation; not wired to the SQLite
+ * adapter and not a transaction-semantic change). The list is returned per record; a batch report groups them.
+ */
+sealed interface CanonicalObservationWriteOutcome {
+    val record: CanonicalObservationRecord?
+
+    data class Inserted(override val record: CanonicalObservationRecord) : CanonicalObservationWriteOutcome
+    data class IdenticalDuplicate(
+        override val record: CanonicalObservationRecord,
+        val existing: CanonicalObservationRecord,
+    ) : CanonicalObservationWriteOutcome
+    data class IdentityConflict(
+        override val record: CanonicalObservationRecord,
+        val existing: CanonicalObservationRecord,
+        val differingFields: Set<CanonicalConflictField>,
+    ) : CanonicalObservationWriteOutcome
+    data class Invalid(
+        val index: Int,
+        override val record: CanonicalObservationRecord?,
+        val reason: String,
+    ) : CanonicalObservationWriteOutcome
+    data class StorageFailure(
+        val index: Int?,
+        val operation: String,
+    ) : CanonicalObservationWriteOutcome {
+        override val record: CanonicalObservationRecord? = null
+    }
+}
+
+/** Batch summary of per-record outcomes; the caller chooses whether to commit all or autocommit each row. */
+data class CanonicalObservationWriteReport(val outcomes: List<CanonicalObservationWriteOutcome>) {
+    val insertedCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.Inserted }
+    val identicalDuplicateCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.IdenticalDuplicate }
+    val conflictCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.IdentityConflict }
+    val invalidCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.Invalid }
+    val storageFailureCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.StorageFailure }
+    /** True when atomic rollback (Option B) would be required instead of committing any row. */
+    val wouldRequireRollback: Boolean get() = outcomes.any {
+        it is CanonicalObservationWriteOutcome.IdentityConflict ||
+            it is CanonicalObservationWriteOutcome.Invalid ||
+            it is CanonicalObservationWriteOutcome.StorageFailure
+    }
+}
+
+/** Pure classification contract for owner decision S1; it performs no I/O and defines no conflict policy activation. */
+object CanonicalObservationWriteContract {
+    fun identityKey(record: CanonicalObservationRecord): String =
+        "${record.deviceId}\u0000${record.metric}\u0000${record.measuredAtEpochMillis}\u0000${record.sampleId}"
+
+    fun invalidReason(record: CanonicalObservationRecord, requireSampleId: Boolean = false): String? = when {
+        record.deviceId.isBlank() -> "blank deviceId"
+        record.metric.isBlank() -> "blank metric"
+        record.unit.isBlank() -> "blank unit"
+        record.measuredAtEpochMillis < 0L -> "negative measured time"
+        !record.value.isFinite() -> "non-finite value"
+        record.receivedAtEpochMillis != null && record.receivedAtEpochMillis < 0L -> "negative received time"
+        requireSampleId && record.sampleId.isBlank() -> "missing sample ID"
+        else -> null
+    }
+
+    /**
+     * Classifies records against the current store rows and against earlier records of the same batch.
+     * Existing/earlier row wins for identity comparison (no silent overwrite); exact same value bits, unit and
+     * receivedAt become IdenticalDuplicate, any differing field becomes IdentityConflict. Missing sample IDs keep
+     * the existing blank-key semantics unless [requireSampleId] is enabled as an explicit owner policy.
+     */
+    fun classify(
+        records: List<CanonicalObservationRecord>,
+        existing: List<CanonicalObservationRecord> = emptyList(),
+        requireSampleId: Boolean = false,
+    ): CanonicalObservationWriteReport {
+        val firstByIdentity = LinkedHashMap<String, CanonicalObservationRecord>()
+        for (row in existing) {
+            val reason = invalidReason(row, requireSampleId = false)
+            if (reason == null) firstByIdentity.putIfAbsent(identityKey(row), row)
+        }
+        val outcomes = records.mapIndexed { index, record ->
+            val invalid = invalidReason(record, requireSampleId)
+            if (invalid != null) {
+                CanonicalObservationWriteOutcome.Invalid(index, record, invalid)
+            } else {
+                val key = identityKey(record)
+                val first = firstByIdentity[key]
+                if (first == null) {
+                    firstByIdentity[key] = record
+                    CanonicalObservationWriteOutcome.Inserted(record)
+                } else {
+                    val fields = buildSet {
+                        if (record.value.toBits() != first.value.toBits()) add(CanonicalConflictField.VALUE)
+                        if (record.unit != first.unit) add(CanonicalConflictField.UNIT)
+                        if (record.receivedAtEpochMillis != first.receivedAtEpochMillis) add(CanonicalConflictField.RECEIVED_AT)
+                    }
+                    if (fields.isEmpty()) CanonicalObservationWriteOutcome.IdenticalDuplicate(record, first)
+                    else CanonicalObservationWriteOutcome.IdentityConflict(record, first, fields)
+                }
+            }
+        }
+        return CanonicalObservationWriteReport(outcomes)
+    }
+}
