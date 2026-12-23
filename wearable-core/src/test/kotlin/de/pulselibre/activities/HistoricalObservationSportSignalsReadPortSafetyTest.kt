@@ -8,6 +8,7 @@ import de.pulselibre.HistoricalObservationQueryPort
 import de.pulselibre.LatestHistoricalObservationQuery
 import de.pulselibre.MeasurementAnalysisRejection
 import de.pulselibre.MeasurementQualityEvidence
+import de.pulselibre.MeasurementRejectionDiagnostic
 import de.pulselibre.ProjectionPoint
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -339,4 +340,44 @@ class HistoricalObservationSportSignalsReadPortSafetyTest {
         assertEquals(Instant.ofEpochMilli(Long.MIN_VALUE), stepsQuery.startInclusive)
         assertEquals(Instant.ofEpochMilli(Long.MAX_VALUE), stepsQuery.endExclusive)
     }
+    @Test fun regularReadNotifiesSafeRejectionDiagnosticsWithoutRawValues() {
+        val captured = ArrayList<List<MeasurementRejectionDiagnostic>>()
+        val rows = listOf(
+            obs("heart_rate", 1_000, 72.0, "bpm", "ok", "alpha"),
+            obs("heart_rate", 2_000, 0.0, "bpm", "range", "alpha"),
+            obs("heart_rate", 3_000, Double.NaN, "bpm", "nan", "alpha"),
+            obs("speed", 1_000, 5.0, "furlong", "unit", "alpha"),
+        )
+        val port = HistoricalObservationSportSignalsReadPort(
+            MatrixPort(rows), SportSignalDeviceSelection.Single("alpha"),
+            rejectionObserver = { captured += it },
+        )
+        val signals = port.read(SportRecognitionSignalsRequest(0, 10_000))
+        assertEquals(listOf(72.0), signals.heartRate.map { it.value })
+        assertTrue(signals.speed.isEmpty())
+        val diagnostics = captured.single()
+        assertEquals(
+            listOf(
+                MeasurementRejectionDiagnostic("heart_rate", MeasurementAnalysisRejection.NON_FINITE, 1),
+                MeasurementRejectionDiagnostic("heart_rate", MeasurementAnalysisRejection.OUT_OF_RANGE, 1),
+                MeasurementRejectionDiagnostic("speed", MeasurementAnalysisRejection.UNKNOWN_UNIT, 1),
+            ),
+            diagnostics,
+        )
+        assertEquals(setOf("metric", "rejection", "count"), MeasurementRejectionDiagnostic::class.java.declaredFields
+            .filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) }.map { it.name }.toSet())
+        val invalidTime = HistoricalObservation(
+            "alpha", "heart_rate", Instant.ofEpochMilli(-500), 70.0, "bpm", "neg-time", null, null
+        )
+        val timeCaptured = ArrayList<List<MeasurementRejectionDiagnostic>>()
+        val timePort = HistoricalObservationSportSignalsReadPort(
+            MatrixPort(listOf(invalidTime)), SportSignalDeviceSelection.Single("alpha"),
+            rejectionObserver = { timeCaptured += it },
+        )
+        val timeResult = timePort.readByDevice(SportRecognitionSignalsRequest(-1_000, 1_000))
+        assertTrue(timeResult.signalsByDevice.getValue("alpha").heartRate.isEmpty())
+        assertEquals(MeasurementAnalysisRejection.INVALID_TIME, timeResult.rejectedByDevice.getValue("alpha").single().rejection)
+        assertEquals(listOf(MeasurementRejectionDiagnostic("heart_rate", MeasurementAnalysisRejection.INVALID_TIME, 1)), timeCaptured.single())
+    }
+
 }

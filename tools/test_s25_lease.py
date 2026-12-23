@@ -46,6 +46,22 @@ class DeviceLeaseTests(unittest.TestCase):
             command or "import time; time.sleep(2)",
         ]
 
+    @staticmethod
+    def read_json(path):
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def wait_until(self, predicate, timeout=15.0):
+        """Wait for a slow helper process instead of assuming a one-second startup budget."""
+        deadline = time.monotonic() + timeout
+        while True:
+            value = predicate()
+            if value or time.monotonic() >= deadline:
+                return value
+            time.sleep(0.01)
+
     def test_legacy_cli_defaults_to_s25_and_preserves_override(self):
         s25 = self.root / "shared-s25"
         self.env["PULSELIBRE_S25_LOCK_DIR"] = str(s25)
@@ -57,10 +73,7 @@ class DeviceLeaseTests(unittest.TestCase):
             stderr=subprocess.PIPE,
         )
         try:
-            for _ in range(500):
-                if (s25 / "status.json").exists() or proc.poll() is not None:
-                    break
-                time.sleep(0.01)
+            self.wait_until(lambda: (s25 / "status.json").exists() or proc.poll() is not None)
             if not (s25 / "status.json").exists():
                 stdout, stderr = proc.communicate(timeout=2)
                 self.fail(
@@ -89,10 +102,7 @@ class DeviceLeaseTests(unittest.TestCase):
         try:
             base = Path(self.env["HOME"]) / ".cache/pulselibre"
             s10_status = base / "s10-lease/status.json"
-            for _ in range(100):
-                if s10_status.exists():
-                    break
-                time.sleep(0.01)
+            self.wait_until(s10_status.exists)
             self.assertTrue(s10_status.exists())
             self.assertEqual(self.cli("status", "--device", "s10").returncode, 1)
             self.assertEqual(self.cli("status", "--device", "s25").returncode, 0)
@@ -118,10 +128,8 @@ class DeviceLeaseTests(unittest.TestCase):
         )
         try:
             base = Path(self.env["HOME"]) / ".cache/pulselibre/s10-lease"
-            for _ in range(100):
-                if (base / "status.json").exists():
-                    break
-                time.sleep(0.01)
+            self.wait_until((base / "status.json").exists)
+            self.assertTrue((base / "status.json").exists())
             contender = self.cli(
                 "run", "--device", "s10", "--agent", "second", "--minutes", "1",
                 "--", sys.executable, "-c", "pass",
@@ -150,14 +158,8 @@ class DeviceLeaseTests(unittest.TestCase):
             text=True,
         )
         try:
-            for _ in range(100):
-                try:
-                    record = json.loads(status_path.read_text())
-                except (OSError, ValueError):
-                    record = {}
-                if record.get("agent") == "long":
-                    break
-                time.sleep(0.01)
+            self.wait_until(lambda: self.read_json(status_path).get("agent") == "long")
+            record = self.read_json(status_path)
             self.assertEqual(record.get("agent"), "long")
             self.assertEqual(self.cli("status", "--device", "s10").returncode, 1)
             # Simulate an already elapsed ETA while the owner still holds flock.
@@ -190,10 +192,7 @@ class DeviceLeaseTests(unittest.TestCase):
             text=True,
         )
         try:
-            for _ in range(200):
-                if pid_file.exists():
-                    break
-                time.sleep(0.01)
+            self.wait_until(pid_file.exists)
             self.assertTrue(pid_file.exists())
             child_pid = int(pid_file.read_text())
             proc.send_signal(signal.SIGTERM)
@@ -223,14 +222,9 @@ class DeviceLeaseTests(unittest.TestCase):
             stderr=subprocess.PIPE,
         )
         try:
-            for _ in range(100):
-                try:
-                    record = json.loads((Path(self.env["HOME"]) / ".cache/pulselibre/s10-lease/status.json").read_text())
-                except (OSError, ValueError):
-                    record = {}
-                if record.get("agent") == "worktree-a":
-                    break
-                time.sleep(0.01)
+            status_path = Path(self.env["HOME"]) / ".cache/pulselibre/s10-lease/status.json"
+            self.wait_until(lambda: self.read_json(status_path).get("agent") == "worktree-a")
+            record = self.read_json(status_path)
             self.assertEqual(record.get("agent"), "worktree-a")
             self.assertEqual(self.cli("status", "--device", "s10").returncode, 1)
             blocked = self.cli(

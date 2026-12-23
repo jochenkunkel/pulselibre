@@ -246,6 +246,7 @@ object FineObservationRollups {
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        if (removed > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         return removed
     }
 
@@ -264,6 +265,7 @@ object FineObservationRollups {
         val TABLE = if (live) LIVE_TABLE else FineObservationRollups.TABLE
         // Never read from before the proven raw boundary. Incomplete first
         // buckets are excluded below, independently for each tier.
+        var committedWritten = 0
         db.beginTransaction()
         try {
             val earliestBucketStart = maxOf(fromMs, if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db))
@@ -369,9 +371,11 @@ object FineObservationRollups {
                 }
             }
             db.setTransactionSuccessful()
-            return written
+            committedWritten = written
         } finally {
             db.endTransaction()
         }
+        if (committedWritten > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
+        return committedWritten
     }
 }

@@ -197,6 +197,7 @@ object AggregationMaintenance {
         }
         val end = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
             .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        var committedResult = FineObservationRollups.BackfillDayResult(0, 0L, false)
         db.beginTransaction()
         try {
             ensureCheckpoint(db, live)
@@ -216,8 +217,10 @@ object AggregationMaintenance {
             db.execSQL("INSERT OR REPLACE INTO $CHECKPOINT(id,policy,next_ms,dirty_ms) VALUES(1,?,?,NULL)",
                 arrayOf<Any>(policy, result.nextDayStartMs))
             db.setTransactionSuccessful()
-            return result
+            committedResult = result
         } finally { db.endTransaction() }
+        if (committedResult.bucketsWritten > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
+        return committedResult
     }
 
     fun runAfterImport(
@@ -307,6 +310,7 @@ object AggregationMaintenance {
         }
         if (index >= series.size) { index = 0; next = 0L }
         db.execSQL("INSERT OR REPLACE INTO aggregation_retention_scan(id,series_index,next_ms) VALUES(1,?,?)", arrayOf<Any>(index,next))
+        if (removed > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         return SelectiveRetentionReport(removed, examined, skipped, blockers)
     }
 

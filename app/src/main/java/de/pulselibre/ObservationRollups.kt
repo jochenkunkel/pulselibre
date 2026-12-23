@@ -249,6 +249,7 @@ object ObservationRollups {
             if (stale.isEmpty()) continue
             if (day < rawCutoff(db)) continue // thinned: only the rollups hold this day now
             recomputeDay(db, day, zone, nowMs, stale); done++
+            if (!db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         }
         // Fine-tier maintenance is intentionally invoked through
         // AggregationMaintenance.runAfterImport(context, ...) where the
@@ -354,6 +355,7 @@ object ObservationRollups {
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        if (removed > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         return removed
     }
 
