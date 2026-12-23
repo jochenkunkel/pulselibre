@@ -43,6 +43,43 @@ internal class DatabaseFitHistoryReadPort(
             latestInSession(helper.readableDatabase, request.metric, request.notAfter)
         }
 
+    /**
+     * Typed variant using the existing repository page query on the same helper after the normal historical copy
+     * and projection refresh. The existing reduced [read] query remains untouched. The page's snapshot version is
+     * carried through as-is (currently null) and never fabricated.
+     */
+    override fun readTyped(request: FitHistorySeriesReadRequest): FitHistoryTypedWindowSnapshot =
+        helperFactory(context).use { helper ->
+            helper.ensureHistoricalStoreCopied()
+            val unified = UnifiedMeasurements(helper.writableDatabase)
+            unified.refreshForRead()
+            val series = request.series
+            val startMs = request.start.toEpochMilli()
+            val endMs = request.end.toEpochMilli()
+            val page = repository.readHistoricalObservationPage(
+                helper.readableDatabase,
+                HistoricalObservationQuery(
+                    startInclusive = request.start,
+                    endExclusive = request.end,
+                    metric = series.metric,
+                    source = HistoricalObservationSource.FIT,
+                    limit = FitHistoryMapping.MAX_POINTS,
+                )
+            )
+            val (kinds, duplicates) = unified.bandSummaryCounts(series.metric, startMs, endMs)
+            FitHistoryTypedWindowSnapshot(
+                observations = page.observations.distinctBy {
+                    listOf(it.deviceId, it.metric, it.measuredAt, it.sampleId)
+                },
+                available = unified.exists(MeasurementOrigin.BAND, series.metric),
+                truncated = page.isTruncated,
+                newest = latestInSession(helper.readableDatabase, series.metric, newestCutoff()),
+                kinds = kinds,
+                duplicates = duplicates,
+                snapshotVersion = page.snapshotVersion,
+            )
+        }
+
     private fun latestInSession(db: SQLiteDatabase, metric: String, notAfter: Instant): Instant? {
         val notAfterEpochMillis = notAfter.toEpochMilli()
         return repository.latestInSession(
