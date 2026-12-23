@@ -52,8 +52,10 @@ class SportModelContractTest {
             assertEquals(source.snapshot().map { it.key to it.sport }, restored.snapshot().map { it.key to it.sport })
             for (i in 0 until 3) {
                 assertEquals(
-                    source.snapshot()[i].vector.get(Feature.STEP_RATE),
-                    restored.snapshot()[i].vector.get(Feature.STEP_RATE)
+                    "step rate $i",
+                    source.snapshot()[i].vector.get(Feature.STEP_RATE)!!,
+                    restored.snapshot()[i].vector.get(Feature.STEP_RATE)!!,
+                    1e-9
                 )
             }
         } finally {
