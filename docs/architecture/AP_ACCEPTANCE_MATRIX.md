@@ -3,8 +3,10 @@
 Keine geschätzten Prozentsätze. Jedes Unterkriterium hat **genau einen** Abschlussstatus:
 `erfüllt` · `noch konkret zu implementieren` · `Owner-Entscheidung erforderlich` · `Hardwarevalidierung erforderlich` ·
 `bewusst nicht Bestandteil der ursprünglichen Anforderung`.
-Quellen: Main `1d415f83ebe5cb97014d97cb37781163b38effd4`, Welle-11-PRs #1324 (Store-Audit), #1325
-(Mehrgeräte-/Einheiten-/Paging-Verträge), #1326 (UI-/R1-/Trend-/Abschluss-Slice), integrierte Tests und Research #31.
+Quellen: Main `623462b4df05322513f398d0e2f4801b748bd99f`, Welle-11-PRs #1324–#1326, Welle-12-PRs #1327
+(Einheiten-/Qualitätsvertrag im generischen Sportpfad + Paging-Sicherheit), #1328 (FitHistory-Typisierung S6), #1329
+(Entscheidungsvorlagen S1/S2/S3/S4/S5/S7/S8 + AP-Update), integrierte Tests und Research #31. Aktueller Welle-12-Stand:
+`WAVE12_ACCEPTANCE_STATUS.md`.
 Offene Tickets bleiben offen, solange ein Unterkriterium nicht `erfüllt` ist.
 
 ## AP07 (#1200) – Gemeinsame Datenzugriffs-/Query-Schicht
@@ -17,14 +19,14 @@ Offene Tickets bleiben offen, solange ein Unterkriterium nicht `erfüllt` ist.
 | AP07.02 | Typisierte Query-Verträge: Herkunft, Qualität, Einheit, Zeitstempeltyp, IDs, Counter/Gauge, lokale Tage, Availability | `HistoricalObservation*`, `HistoricalObservationPagingTest`, `HistoricalObservationRepositoryTest`, `SNAPSHOT_AND_QUALITY_CONTRACTS.md` | **erfüllt** | — |
 | AP07.02 | Explizite Snapshot-Zustände (`TRUNCATED`/`FINAL_UNPINNED`/`FINAL_PINNED`) und nie `null` als konsistent | `HistoricalObservationContractTest.snapshotStateNeverTreatsUnpinnedFinalPage...`, `SNAPSHOT_AND_QUALITY_CONTRACTS.md` | **erfüllt** | — |
 | AP07.02 | Storage-gepinnter konsistenter `snapshotVersion` über Seiten | bisher `snapshotVersion=null`/`FINAL_UNPINNED`; keine künstliche Version | **Owner-Entscheidung erforderlich** | S3: Transaktions-/Snapshot-Semantik |
-| AP07.02 | FitHistory-Zeilen vollständig qualitäts-/provenienztypisiert | `FitHistoryReadPort` derzeit schlank (Zeit/Wert + Snapshot-Metadaten) | **noch konkret zu implementieren** | S6 (ohne Schemaänderung, Availability-Vertrag) |
+| AP07.02 | FitHistory-Zeilen vollständig qualitäts-/provenienztypisiert | `FitHistoryTypedWindowSnapshot`/`FitHistoryReadPort.readTyped`/`FitHistoryReader.readTyped` + bestehendes `HistoricalObservation` (Device/Sample/Received/Qualität/Provenienz/Zeitbasis/Completeness); `read()`/`ProjectionPoint` bleiben bewusst reduziert; `FIT_HISTORY_TYPING.md` | **erfüllt** | S6 umgesetzt; keine neue SQL im reduzierten Pfad, keine Schemaänderung |
 | AP07.02 | Vendor-Protokoll-/Metadatenprovenienz im Schema | nur FIT-Provenienz vorhanden; generische Zeilen `UNATTRIBUTED`/`UNKNOWN` | **Owner-Entscheidung erforderlich** | S2 (nur mit Schema-/Migrationsfreigabe) |
 | AP07.03 | Reine Domain ohne Android/SQLite; typisierte Storage-Adapter; Latest/Range-HR-Golden | `wearable-core`/`sportanalysis`/`datenaggregation`; `HistoricalObservation*`, `SportSignalAnalyzer`, `MeasurementAnalysisContract`, `EnergyLevelForecast`, `EnergyBalanceTrend`, `NightStatsCore`; Adapter app-seitig | **erfüllt** | — |
 | AP07.03 | Paging-/Cursor-Ressourcengrenzen im generischen Port | `HistoricalObservationSportSignalsReadPortSafetyTest`, `MULTIDEVICE_UNIT_PAGING_CONTRACTS.md` | **erfüllt** | — |
 | AP07.04 | FIT-/Backup-/Reset-Invalidierung + typisierte GUI-Ports | `CacheInvalidationExpansionTest`, `InvalidationMatrixTest`, `InvalidationMatrixTest`, `BackupRestoreParityInstrumentedTest` | **erfüllt** | — |
 | AP07.04 | Retention-/Rollup-/Aggregation-`TrendCache`-Invalidierung | `TREND_CACHE_RETENTION_DECISION.md` (A/B/C), JVM-Messung + Race-Test + isolierte SQLite-Messung | **Owner-Entscheidung erforderlich** | S5; Semantik B nur nach Freigabe/Messung |
 | AP07.05 | Zentrale Messgrößendefinition, Use-/Source-Kontexte, Golden-Migration | `MetricCatalog`, `AggregationMetricPolicy`, `HistoryMetricCatalog`, `METRIC_CATALOG.md`; `MetricCatalogTest`, Golden-Tests | **erfüllt** | — |
-| AP07.05 | Explizite Einheiten-/Qualitätsregeln für Analyseübergabe (keine stillschweigende Interpretation/Qualitätserfindung) | `MeasurementAnalysisContract`, `MULTIDEVICE_UNIT_PAGING_CONTRACTS.md`, `MeasurementAnalysisContractTest` (CIRQA + virtuell) | **erfüllt** | — |
+| AP07.05 | Explizite Einheiten-/Qualitätsregeln für Analyseübergabe (keine stillschweigende Interpretation/Qualitätserfindung) | `MeasurementAnalysisContract` jetzt im generischen Sport-ReadPort integriert (Normalisierung, reject-Audit, `MEASUREMENT_QUALITY_MATRIX.md`); `MULTIDEVICE_UNIT_PAGING_CONTRACTS.md`; Golden + `SportSpeedUnitNormalizationTest` | **erfüllt** | Qualitätsausschlussregeln bleiben offen (DECISION_REQUEST Q1), keine erfundene Regel |
 | AP07.05 | Quellspezifische SQL-/Monitoring-/Fit-Profil-Sonderregeln bleiben in Adaptern | dokumentiert in `METRIC_CATALOG.md`/`AP_INVENTORY.md`; keine erfundene Vereinheitlichung | **bewusst nicht Bestandteil der ursprünglichen Anforderung** | Gerätespezifische Semantik bleibt Adapter |
 | AP07.06 | A-Consumer auf Read-Ports umgestellt; `SportRecognizer`/Repository delegieren | Architektur-/Contracttests, `Database*ReadPortTest`, `CirqaDashboardReaderTest` | **erfüllt** | — |
 | AP07.06 | Generische IMPORT-Zeilen in produktiven Dashboard-/Sleep-/Trend-Anzeigepfaden | `VirtualTrackerUiPathInstrumentedTest` belegt History/Sport/Sleep-Domain/Trend-Modell; `DIRECT`-Reader noch CIRQA-spezifisch | **Owner-Entscheidung erforderlich** | S4: Anzeige-/Origin-Politik |

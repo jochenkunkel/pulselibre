@@ -1,0 +1,25 @@
+# S4: Generische kanonische Daten in produktiven Readern — Integrationsmatrix (Welle 12)
+
+Status: **Vorlage + isolierte Testnachweise; keine produktive Umschaltung ohne Owner-Freigabe**. Generische
+Alpha/Beta-Daten liegen als `observations` ohne Provenienz vor; `UnifiedMeasurements` projiziert sie als `import`.
+Eine Umdeklaration zu FIT/BAND/LIVE ist verboten. Bestehende CIRQA-Ergebnisse müssen bei identischen Eingangsdaten
+erhalten bleiben.
+
+| Reader / Pfad | Heutige Quelle | Minimaler Integrationspfad für kanonische generische Daten | Benötigte Entscheidungen/Risiken | Isolierter Nachweis heute |
+|---|---|---|---|---|
+| `CirqaDashboardReader` + `DatabaseDashboardSummaryReadPort` (Dashboard-HR/Steps) | `events.payload_json` + Service-IDs 6/7; `DatabaseDailyValueReadPort` JSON | Expliziter gerätebezogener Dashboard-Request (`deviceId`/Auswahl, Capability, Einheit/Qualität über `MeasurementAnalysisContract`); bei fehlenden CIRQA-Live-Events optional `UnifiedMeasurements` `IMPORT` als eigener, klar benannter Quellpartner – keine Umbenennung zu `live` und keine CIRQA-Service-ID | Owner-Entscheidung S4: Sollen unprovenanzierte IMPORT-Werte im Dashboard erscheinen? Quellenpriorität bei gleichzeitigem CIRQA-Live/FIT + IMPORT (keine erfundene Priorität), Dubletten/Zeitbasis, Qualitätsanzeige `UNATTESTED` | `VirtualTrackerUiPathInstrumentedTest` belegt Modell/View mit IMPORT-Modellwerten; CIRQA-JSON-Pfad unverändert |
+| `DatabaseDailyValueReadPort` (Resting/Steps-Trends) | JSON `events` Service 6/7 | Geräteauswahl + Metrik/Unit/Qualitätsprüfung; optional IMPORT-Fallback nur nach explizitem Request; getrennte Quelle im Trend-ReadResult | gleiche Origin-/Prioritätsentscheidung S4; bestehende JSON-Zeitstempel/Reset-Regeln nicht ändern; Dubletten zwischen Live und History | `DatabaseTrendCardReadPort`/DailyValue-Tests bestehen; UI-Test belegt Import-Steps über `TrendCardDataLoader` mit Repository-Port (nicht Default-Reader) |
+| `DatabaseSleepStageReadPort` (Schlafkarte) | `UnifiedMeasurements.points(BAND, sleep_level)` | `SleepStageReadRequest` um explizite `deviceId`/`sourcePolicy` erweitern; für kanonische Alpha/Nacht `IMPORT` nur nach Entscheidung zulassen; `SleepStages.of` bleibt unverändert (profil_code 0–4) | S4: unprovenanzierte IMPORT-Schlafdaten anzeigen? Keine Vermischung BAND/IMPORT ohne Kennzeichnung; Beta hat keine Schlaf-Capability → leer | `VirtualTrackerUiPathInstrumentedTest` belegt `SleepStages` mit IMPORT Alpha (4 Events/3 Segmente), Beta leer; `DatabaseSleepStageReadPortTest` BAND-Parität |
+| `DatabaseTrendCardReadPort` | Rest/Steps JSON + BAND-Stress + `observations` moderate/vigorous | Expliziter Trend-Request mit Geräten/Live-vs-History-Policy; generische Metriken über `HistoricalObservationQueryPort` + `MeasurementAnalysisContract`; Stress/BAND bleibt getrennt, IMPORT nicht als BAND etikettieren | S4 Quellenpriorität/Dubletten/Zeitbasis; bestehende Trend-Ergebnisse bei CIRQA-Daten dürfen sich nicht ändern (Golden-Parität erforderlich) | `VirtualTrackerUiPathInstrumentedTest` belegt `TrendCardDataLoader` mit kanonischem Repository-Port (Alpha Steps/Rest, Beta leer); Default-Reader unverändert |
+| `HistoryReadPort` / `CirqaHistoryReader` | `UnifiedMeasurements` `historyChartSeries` (origin-unabhängig) | Bereits offen für `IMPORT`-HR; Geräteauswahl/Provenienzkennzeichnung in Snapshot-Metadaten könnte ergänzt werden, ohne Anzeigewerte zu ändern | Keine neue Sonder-UI; `liveHeartRateCount`/`fitHeartRateCount` bleiben CIRQA-spezifisch; bei Geräteauswahl neue Request-Felder | `VirtualTrackerUiPathInstrumentedTest`: `chartSeries["heart_rate"]` zeigt virtuelle IMPORT-HR |
+| `HistoricalObservationRepository` + generischer `HistoricalObservationSportSignalsReadPort` | kanonische `observations`/FIT-Quellen | bereits generisch: explizite Geräteauswahl, Einheiten-/Qualitätsvertrag, Paging-Guards | keine offene Reader-Integration; Qualitäts-Ausschlussregeln bleiben S2/Q1 | Welle 11/12 JVM-/API-35-Tests inkl. Alpha 3 m/s vs. Beta 10,8 km/h |
+| `DatabaseFitHistoryReadPort` | FIT/`UnifiedMeasurements` BAND | S6 typisierter `readTyped` geschlossen (bestehende reduced `read` unverändert) | FIT bleibt FIT-spezifisch; keine Vendor-Generalisierung | `FitHistoryTypedContractTest`, `DatabaseFitHistoryReadPortTest`, Backup-Parität |
+
+## Backup-/Restore und Kontext
+- Kanonische `observations` (inkl. IMPORT) sind im bestehenden `canonical_observations.jsonl`-Backup; virtuelle
+  Alpha/Beta-Parität über frische Instanzen ist belegt (`BackupRestoreParityInstrumentedTest`), echter
+  Prozessneustart bleibt nicht behauptet.
+- Ein generischer Reader-Integrationsslice muss explizit Device-Auswahl, Capability (Beta: keine Steps/Sleep),
+  Einheiten-/Qualitätsprüfung, unbekannte Provenienz (`UNATTESTED`), fehlende Daten (leer, nie 0-gefüllt), Dubletten
+  (`display_duplicate` nur BAND) und Quellenpriorität dokumentieren und Golden-Parität für alle bestehenden
+  CIRQA-Ausgaben nachweisen. Bis zur S4-Entscheidung keine Änderung an Default-Readern.
