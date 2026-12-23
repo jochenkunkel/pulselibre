@@ -132,6 +132,29 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("fun mergeProjectionBuckets(", repository)
         self.assertNotIn("val page = rows.take(query.limit)", repository)
         self.assertTrue((REPO_ROOT / "wearable-core/src/test/kotlin/de/pulselibre/HistoricalObservationPagingTest.kt").exists())
+    def test_metric_catalog_has_no_global_range_and_callers_use_context_rules(self):
+        production_roots = (
+            REPO_ROOT / "app/src/main/java",
+            REPO_ROOT / "datenaggregation/src/main/kotlin",
+            REPO_ROOT / "wearable-core/src/main/kotlin",
+            REPO_ROOT / "wearable-cirqa/src/main/kotlin",
+        )
+        for root in production_roots:
+            for path in root.rglob("*.kt"):
+                text = path.read_text()
+                self.assertNotRegex(text, r"\.validRange\b|val validRange\b", str(path))
+        catalog = (REPO_ROOT / "datenaggregation/src/main/kotlin/de/pulselibre/datenaggregation/MetricCatalog.kt").read_text()
+        self.assertIn("enum class Use { RAW_VALIDATION, FIT_HISTORY_DISPLAY, HISTORY_DISPLAY, DASHBOARD_DISPLAY, SCIENCE_ANALYSIS }", catalog)
+        self.assertIn("rawValidationRanges", catalog)
+        for rel in (
+            "app/src/main/java/de/pulselibre/HistoryMetricCatalog.kt",
+            "app/src/main/java/de/pulselibre/DashboardMeasurement.kt",
+            "app/src/main/java/de/pulselibre/ScienceSeriesLoader.kt",
+            "wearable-cirqa/src/main/kotlin/de/pulselibre/BandSeries.kt",
+        ):
+            text = (REPO_ROOT / rel).read_text()
+            self.assertIn("MetricCatalog.contextRule(", text, rel)
+            self.assertIn("MetricCatalog.Use.", text, rel)
 
     def test_core_and_cirqa_sources_have_no_android_imports(self):
         source_roots = (

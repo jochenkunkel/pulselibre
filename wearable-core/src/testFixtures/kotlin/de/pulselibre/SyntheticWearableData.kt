@@ -19,10 +19,17 @@ data class SyntheticSignalSample(
     val measuredAtMs: Long,
     val value: Double,
     val unit: String,
-    val duplicate: Boolean = false
+    val duplicate: Boolean = false,
+    /** Optional phone reception time; kept distinct from [measuredAtMs] and never synthesized. */
+    val receivedAtMs: Long? = null
 ) {
     fun toProjectionPoint(): ProjectionPoint = ProjectionPoint(measuredAtMs, value, unit)
 
+    /**
+     * Maps a synthetic sample into the canonical observation contract without inventing provenance:
+     * only BAND rows get synthetic FIT provenance; LIVE and IMPORT rows keep provenance absent (UNATTRIBUTED).
+     * Measurement time and optional phone reception time stay separate.
+     */
     fun toHistoricalObservation(): HistoricalObservation = HistoricalObservation(
         deviceId = deviceId,
         metric = metric,
@@ -30,8 +37,8 @@ data class SyntheticSignalSample(
         value = value,
         unit = unit,
         sampleId = sampleId,
-        receivedAt = null,
-        provenance = HistoricalObservation.Provenance(
+        receivedAt = receivedAtMs?.let(Instant::ofEpochMilli),
+        provenance = if (origin == MeasurementOrigin.BAND) HistoricalObservation.Provenance(
             sourceFileSha256 = if (deviceId.endsWith("-b")) "b".repeat(64) else "a".repeat(64),
             recordOrdinal = (measuredAtMs / 1_000L).toInt(),
             globalMessageNumber = 20,
@@ -39,7 +46,7 @@ data class SyntheticSignalSample(
             quality = "PROFILE_VALID",
             decoderVersion = "17",
             timestampOrigin = "DIRECT"
-        )
+        ) else null
     )
 }
 

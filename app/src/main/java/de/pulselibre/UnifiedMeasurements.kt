@@ -404,15 +404,15 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         localDay: Pair<String, Array<String>>
     ): List<RestingPulseDaily.Candidate> {
         val spec = HistoryMetricCatalog.SPECS.first { it.key == "resting_heart_rate" }
-        val marks = RestingPulseDaily.DAY_SOURCES.joinToString(",") { "?" }
+        val marks = RestingPulseSources.DAY_SOURCES.joinToString(",") { "?" }
         val out = ArrayList<RestingPulseDaily.Candidate>()
         query(
-            """SELECT ${localDay.first} AS day, u.metric = '${RestingPulseDaily.BAND_DAY_METRIC}' AS band, MAX(u.measured_at_ms), u.value
+            """SELECT ${localDay.first} AS day, u.metric = '${RestingPulseSources.BAND_DAY_METRIC}' AS band, MAX(u.measured_at_ms), u.value
                FROM unified_measurements u
                WHERE u.metric IN ($marks) AND u.measured_at_ms >= ? AND u.measured_at_ms < ? AND u.display_duplicate = 0
                  AND u.value >= ? AND u.value <= ?
                GROUP BY day, band""",
-            (localDay.second.toList() + RestingPulseDaily.DAY_SOURCES.sorted() +
+            (localDay.second.toList() + RestingPulseSources.DAY_SOURCES.sorted() +
                 listOf(startMs.toString(), endMs.toString(), spec.minValid.toString(), spec.maxValid.toString())).toTypedArray()
         ).use { c -> while (c.moveToNext()) out += RestingPulseDaily.Candidate(c.getLong(2), c.getDouble(3), c.getInt(1) == 1) }
         return out

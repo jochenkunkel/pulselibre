@@ -81,3 +81,23 @@ am Enum-Eintrag, z. B. `activity_avg_heart_rate` in `bpm`, `activity_distance` i
    Sample-ID-/Provenienzfelder. `HistoricalObservation` trägt `provenance`/`qualityKind`/`timeBasis`;
    `UnifiedMeasurements.points` darf fehlende Metadaten nicht erfinden. `ScienceSeriesLoader` markiert
    SpO₂/HRV als `UNVERIFIED`; Sentinels werden nur nach dokumentierten Regeln ausgeschlossen.
+
+## Verbindliche Kontextregeln (Welle 8)
+
+`MetricDefinition.validRange` existiert nicht mehr als globale Bereichsquelle. Jede Verarbeitungsstufe wählt
+ihre Regel explizit über `MetricCatalog.contextRule(key, Use, source)`:
+
+| Verarbeitungsschritt | Regel |
+|---|---|
+| Rohdaten-/Vertragsvalidierung | `Use.RAW_VALIDATION` (nur explizit für Rohdaten; **nicht** für Anzeige/Wissenschaft/Aggregation) |
+| FIT-/Band-Tages-/History-Serien | `Use.FIT_HISTORY_DISPLAY` (z. B. `BandSeries`) |
+| History-Diagramm/-Darstellung | `Use.HISTORY_DISPLAY` (`HistoryMetricCatalog.SPECS`) |
+| Dashboard-Plausibilität/-Einheit | `Use.DASHBOARD_DISPLAY` (`DashboardMeasurement`) |
+| Wissenschaftliche Projektion | `Use.SCIENCE_ANALYSIS` mit `MetricSource` (`ScienceSeriesLoader`) |
+| Aggregation Gauge/Counter | `AggregationMetricPolicy` / `MetricCatalog.aggregationMap` (Kinds, keine Wertebereiche) |
+
+Die Regeln bleiben absichtlich unterschiedlich: SpO2 History 50–100 vs. Science 1–100 (`percent`/`%`),
+Respiration History 1–60 vs. FIT-Science >0–100 vs. LIVE 1–100 mit Statuscodes `-100/-200/-300`, Stress FIT
+1–100 vs. LIVE/Dashboard/History 0–100, Tages- vs. 7-Tage-Ruhepuls, FIT- vs. LIVE-Kalorien, Steps
+`count`/`steps`, Goal-Counter-Sonderfall. Architektur- und Golden-Tests verhindern eine Rückkehr zu globalen
+Bereichen oder eine Vermischung der Kontexte.

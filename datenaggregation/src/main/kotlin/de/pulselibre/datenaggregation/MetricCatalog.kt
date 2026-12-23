@@ -32,7 +32,6 @@ data class MetricDefinition(
     val displayUnit: String,
     val kind: MetricKind?,
     val aggregation: MetricAggregationRule,
-    val validRange: MetricRange?,
     val sources: Map<MetricSource, Set<String>>,
     val quality: MetricQuality,
     val rawSemantics: String,
@@ -64,7 +63,6 @@ object MetricCatalog {
         displayUnit = "bpm",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(1.0, max = 240.0),
         sources = mapOf(MetricSource.FIT to setOf("heart_rate"), MetricSource.LIVE to setOf("bpm")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT heart rate (band measurement clock) or live service-6 bpm (phone reception clock).",
@@ -79,7 +77,6 @@ object MetricCatalog {
         displayUnit = "%",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(1.0, max = 100.0),
         sources = mapOf(MetricSource.FIT to setOf("spo2"), MetricSource.LIVE to setOf("spo2_percent")),
         quality = MetricQuality.UNVERIFIED,
         rawSemantics = "FIT 269 SpO2 in percent; live service 19 stored as spo2_percent in %.",
@@ -94,7 +91,6 @@ object MetricCatalog {
         displayUnit = "/min (History) · Atemzüge/min (Dashboard)",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(0.0, minInclusive = false, max = 100.0),
         sources = mapOf(MetricSource.FIT to setOf("respiration"), MetricSource.LIVE to setOf("breaths_per_min")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT 297 respiration (breaths/min); live service 21 breaths_per_min (breaths/min).",
@@ -109,7 +105,6 @@ object MetricCatalog {
         displayUnit = "Geräteskala 0–100 (Dashboard) · no unit (History)",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(0.0, max = 100.0),
         sources = mapOf(MetricSource.FIT to setOf("stress"), MetricSource.LIVE to setOf("stress")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "Proprietary FIT 227 stress level or live service-13 stress on device_scale.",
@@ -124,7 +119,6 @@ object MetricCatalog {
         displayUnit = "ms",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(0.0, minInclusive = false, max = 300.0),
         sources = mapOf(MetricSource.FIT to setOf("hrv")),
         quality = MetricQuality.UNVERIFIED,
         rawSemantics = "FIT 371 hrv_value, one value per 5-minute window from the band (scale 128, ms).",
@@ -139,7 +133,6 @@ object MetricCatalog {
         displayUnit = "bpm",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(1.0, max = 240.0),
         sources = mapOf(MetricSource.FIT to setOf("resting_heart_rate")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT 211/0 resting_heart_rate: band 7-day average, not a daily resting value.",
@@ -154,7 +147,6 @@ object MetricCatalog {
         displayUnit = "bpm",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(1.0, max = 240.0),
         sources = mapOf(
             MetricSource.FIT to setOf("current_day_resting_heart_rate"),
             MetricSource.LIVE to setOf("resting_bpm")
@@ -172,7 +164,6 @@ object MetricCatalog {
         displayUnit = "m/s",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(0.0),
         sources = mapOf(MetricSource.FIT to setOf("speed")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT recorded speed in m/s; phone-derived speed is never passed as athlete speed.",
@@ -187,7 +178,6 @@ object MetricCatalog {
         displayUnit = "°C",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = null,
         sources = mapOf(MetricSource.FIT to setOf("skin_temperature_deviation")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT 398/1 average_deviation relative to the device baseline in °C.",
@@ -202,7 +192,6 @@ object MetricCatalog {
         displayUnit = "°C",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = null,
         sources = mapOf(MetricSource.FIT to setOf("skin_temperature_7_day_deviation")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT 398/2 average_7_day_deviation in °C.",
@@ -217,7 +206,6 @@ object MetricCatalog {
         displayUnit = "m",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0),
         sources = mapOf(MetricSource.FIT to setOf("distance")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT record distance in metres, cumulative within an activity.",
@@ -232,7 +220,6 @@ object MetricCatalog {
         displayUnit = "s",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0),
         sources = mapOf(MetricSource.FIT to setOf("active_time")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT monitoring 55/4 active_time, uint32 scale 1000 seconds.",
@@ -247,7 +234,6 @@ object MetricCatalog {
         displayUnit = "kcal (Dashboard display unit is empty)",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0),
         sources = mapOf(MetricSource.FIT to setOf("active_calories")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT monitoring 55/19 active_calories (uint16 kcal), paired by record rank with monitoring activity type.",
@@ -262,7 +248,6 @@ object MetricCatalog {
         displayUnit = "cycles",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0),
         sources = mapOf(MetricSource.FIT to setOf("monitoring_cycles")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT monitoring 55/3 monitoring_cycles, raw value normalized by /2.0 in FitRetentionLedger.",
@@ -277,7 +262,6 @@ object MetricCatalog {
         displayUnit = "min",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0),
         sources = mapOf(
             MetricSource.FIT to setOf("moderate_activity_minutes"),
             MetricSource.LIVE to setOf("moderate")
@@ -295,7 +279,6 @@ object MetricCatalog {
         displayUnit = "min",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0),
         sources = mapOf(
             MetricSource.FIT to setOf("vigorous_activity_minutes"),
             MetricSource.LIVE to setOf("vigorous")
@@ -313,7 +296,6 @@ object MetricCatalog {
         displayUnit = "Geräteskala 0–100",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(0.0, max = 100.0),
         sources = mapOf(MetricSource.LIVE to setOf("body_battery")),
         quality = MetricQuality.UNVERIFIED,
         rawSemantics = "Live service-20 body_battery on device_scale.",
@@ -328,7 +310,6 @@ object MetricCatalog {
         displayUnit = "ms",
         kind = MetricKind.GAUGE,
         aggregation = MetricAggregationRule.MEAN_MIN_MAX,
-        validRange = MetricRange(0.0, minInclusive = false),
         sources = mapOf(MetricSource.LIVE to setOf("rr_ms")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "Live service-12 RR interval in ms (not RMSSD).",
@@ -343,7 +324,6 @@ object MetricCatalog {
         displayUnit = "steps (Dashboard display unit is empty)",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0, minInclusive = false),
         sources = mapOf(MetricSource.LIVE to setOf("goal")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "Live service-7 goal value; a daily target, not a cumulative measurement.",
@@ -358,7 +338,6 @@ object MetricCatalog {
         displayUnit = "Schritte (Tageszähler)",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0),
         sources = mapOf(MetricSource.LIVE to setOf("steps")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "Live service-7 cumulative day step counter.",
@@ -373,7 +352,6 @@ object MetricCatalog {
         displayUnit = "kcal (Dashboard display unit is empty)",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0),
         sources = mapOf(MetricSource.LIVE to setOf("total")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "Live service-8 total calorie counter in kcal.",
@@ -388,7 +366,6 @@ object MetricCatalog {
         displayUnit = "kcal (Dashboard display unit is empty)",
         kind = MetricKind.COUNTER,
         aggregation = MetricAggregationRule.LAST_VALUE_PER_BUCKET,
-        validRange = MetricRange(0.0),
         sources = mapOf(MetricSource.LIVE to setOf("active")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "Live service-8 active calorie counter in kcal.",
@@ -403,7 +380,6 @@ object MetricCatalog {
         displayUnit = "sleep stage code",
         kind = null,
         aggregation = MetricAggregationRule.NONE,
-        validRange = MetricRange(0.0, max = 4.0),
         sources = mapOf(MetricSource.FIT to setOf("sleep_level")),
         quality = MetricQuality.PROFILE_VALID,
         rawSemantics = "FIT 275/0 sleep_level profile codes: 0 unmeasurable, 1 awake, 2 light, 3 deep, 4 REM.",
@@ -418,7 +394,6 @@ object MetricCatalog {
         displayUnit = "ms",
         kind = null,
         aggregation = MetricAggregationRule.NONE,
-        validRange = MetricRange(0.0, minInclusive = false, max = 300.0),
         sources = mapOf(MetricSource.FIT to setOf("hrv_last_night_average")),
         quality = MetricQuality.UNVERIFIED,
         rawSemantics = "FIT 370/1 hrv_last_night_average in ms.",
@@ -433,7 +408,6 @@ object MetricCatalog {
         displayUnit = "ms",
         kind = null,
         aggregation = MetricAggregationRule.NONE,
-        validRange = MetricRange(0.0, minInclusive = false, max = 300.0),
         sources = mapOf(MetricSource.FIT to setOf("hrv_weekly_average")),
         quality = MetricQuality.UNVERIFIED,
         rawSemantics = "FIT 370/0 hrv_weekly_average in ms.",
@@ -448,7 +422,6 @@ object MetricCatalog {
         displayUnit = "ms",
         kind = null,
         aggregation = MetricAggregationRule.NONE,
-        validRange = MetricRange(0.0, minInclusive = false, max = 300.0),
         sources = mapOf(MetricSource.FIT to setOf("hrv_last_night_5_min_high")),
         quality = MetricQuality.UNVERIFIED,
         rawSemantics = "FIT 370/2 hrv_last_night_5_min_high in ms.",
@@ -486,14 +459,16 @@ object MetricCatalog {
         HRV_LAST_NIGHT_5_MIN_HIGH
     )
 
-    enum class Use { FIT_HISTORY_DISPLAY, HISTORY_DISPLAY, DASHBOARD_DISPLAY, SCIENCE_ANALYSIS }
+    enum class Use { RAW_VALIDATION, FIT_HISTORY_DISPLAY, HISTORY_DISPLAY, DASHBOARD_DISPLAY, SCIENCE_ANALYSIS }
 
     data class ContextKey(val use: Use, val source: MetricSource? = null)
 
     /**
-     * Context-specific rule. The definition's [MetricDefinition.validRange] is the canonical raw range; display
-     * and science rules may deliberately differ (e.g. SpO2 history starts at 50 %, FIT stress at 1 while live
-     * stress starts at 0, respiration History ends at 60 while science accepts up to 100).
+     * Context-specific rule. There is no global range on [MetricDefinition]: every validation/display/analysis
+     * step must select its explicit [Use] (and source where relevant). Use [Use.RAW_VALIDATION] only for raw
+     * ingestion/contract validation; display and science rules may deliberately differ (e.g. SpO2 history starts
+     * at 50 %, FIT stress at 1 while live stress starts at 0, respiration History ends at 60 while science
+     * accepts up to 100).
      */
     data class ContextRule(
         val unit: String? = null,
@@ -589,7 +564,40 @@ object MetricCatalog {
         )
     )
 
+    /** Explicit raw-validation bounds (previously the global validRange); never used as display/science policy. */
+    private val rawValidationRanges: Map<String, MetricRange?> = mapOf(
+        HEART_RATE.key to MetricRange(1.0, max = 240.0),
+        SPO2.key to MetricRange(1.0, max = 100.0),
+        RESPIRATION.key to MetricRange(0.0, minInclusive = false, max = 100.0),
+        STRESS.key to MetricRange(0.0, max = 100.0),
+        HRV.key to MetricRange(0.0, minInclusive = false, max = 300.0),
+        RESTING_HEART_RATE.key to MetricRange(1.0, max = 240.0),
+        RESTING_HEART_RATE_DAY.key to MetricRange(1.0, max = 240.0),
+        SPEED.key to MetricRange(0.0),
+        SKIN_TEMPERATURE_DEVIATION.key to null,
+        SKIN_TEMPERATURE_7_DAY_DEVIATION.key to null,
+        DISTANCE.key to MetricRange(0.0),
+        ACTIVE_TIME.key to MetricRange(0.0),
+        ACTIVE_CALORIES.key to MetricRange(0.0),
+        MONITORING_CYCLES.key to MetricRange(0.0),
+        MODERATE_ACTIVITY_MINUTES.key to MetricRange(0.0),
+        VIGOROUS_ACTIVITY_MINUTES.key to MetricRange(0.0),
+        BODY_BATTERY.key to MetricRange(0.0, max = 100.0),
+        RR_INTERVAL.key to MetricRange(0.0, minInclusive = false),
+        GOAL.key to MetricRange(0.0, minInclusive = false),
+        STEPS.key to MetricRange(0.0),
+        CALORIES_TOTAL.key to MetricRange(0.0),
+        CALORIES_ACTIVE_LIVE.key to MetricRange(0.0),
+        SLEEP_LEVEL.key to MetricRange(0.0, max = 4.0),
+        HRV_LAST_NIGHT_AVERAGE.key to MetricRange(0.0, minInclusive = false, max = 300.0),
+        HRV_WEEKLY_AVERAGE.key to MetricRange(0.0, minInclusive = false, max = 300.0),
+        HRV_LAST_NIGHT_5_MIN_HIGH.key to MetricRange(0.0, minInclusive = false, max = 300.0)
+    )
+
     fun contextRule(metricKey: String, use: Use, source: MetricSource? = null): ContextRule? {
+        if (use == Use.RAW_VALIDATION) {
+            return if (metricKey in rawValidationRanges) ContextRule(range = rawValidationRanges[metricKey]) else null
+        }
         val rules = contexts[metricKey] ?: return null
         return rules[ContextKey(use, source)] ?: rules[ContextKey(use, null)]
     }
@@ -610,11 +618,11 @@ object MetricCatalog {
 
     init {
         require(byKey.size == definitions.size) { "metric keys must be unique" }
-        for (definition in definitions) {
-            val range = definition.validRange ?: continue
-            val min = range.min ?: continue
+        for ((key, range) in rawValidationRanges) {
+            require(key in byKey) { "raw validation range references unknown metric $key" }
+            val min = range?.min ?: continue
             val max = range.max ?: continue
-            require(min <= max) { "invalid range for ${definition.key}" }
+            require(min <= max) { "invalid raw validation range for $key" }
         }
         for ((key, rules) in contexts) {
             require(key in byKey) { "context rules reference unknown metric $key" }

@@ -57,8 +57,8 @@ internal class DatabaseHistoryReadPort(
                 .filter { it.metric in metrics && ObservationRollups.KINDS[it.metric] == ObservationRollups.Kind.GAUGE }
                 .forEach { row ->
                     cancellation?.throwIfCanceled()
-                    if (row.metric in RestingPulseDaily.DAY_SOURCES) {
-                        if (row.count > 0 && row.metric == RestingPulseDaily.BAND_DAY_METRIC)
+                    if (row.metric in RestingPulseSources.DAY_SOURCES) {
+                        if (row.count > 0 && row.metric == RestingPulseSources.BAND_DAY_METRIC)
                             restingCandidates += RestingPulseDaily.Candidate(row.lastMs, row.lastValue, true)
                         return@forEach
                     }
@@ -69,8 +69,8 @@ internal class DatabaseHistoryReadPort(
                 .filter { it.metric in metrics && LiveRollups.KINDS[it.metric] == LiveRollups.Kind.GAUGE }
                 .forEach { row ->
                     cancellation?.throwIfCanceled()
-                    if (row.metric in RestingPulseDaily.DAY_SOURCES) {
-                        if (row.count > 0 && row.metric == RestingPulseDaily.LIVE_METRIC)
+                    if (row.metric in RestingPulseSources.DAY_SOURCES) {
+                        if (row.count > 0 && row.metric == RestingPulseSources.LIVE_METRIC)
                             restingCandidates += RestingPulseDaily.Candidate(row.lastMs, row.lastValue, false)
                         return@forEach
                     }
