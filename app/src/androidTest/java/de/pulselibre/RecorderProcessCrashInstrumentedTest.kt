@@ -84,6 +84,70 @@ class RecorderProcessCrashInstrumentedTest {
     }
 
     @Test
+    fun r1HelperReuseProcessKillPreservesConfirmedPrefixAndRestartUsesFreshLifecycle() {
+        val runToken = newToken()
+        val namespace = newToken()
+        val root = createRoot(runToken)
+        val signals = File(root, "process_crash_signals")
+        var childPid = -1
+        var cleanupToken = runToken
+        var cleanupRoot = root
+        var cleanupSignals = signals
+        try {
+            childPid = startChild(root, RecorderProcessCrashTestService.PHASE_R1_QUEUE_KILL, runToken, namespace)
+            awaitSignal(signals, "queue_loaded", runToken, 60)
+            val loaded = File(signals, "queue_loaded").readText().trim()
+            assertTrue("R1 queue_loaded must confirm the persisted prefix and blocked/queued writes: $loaded",
+                loaded.contains("firstReadingPersisted=true"))
+            assertTrue("writer must be blocked on the second reading", File(signals, "writer_blocked").isFile)
+            assertTrue("child PID/token ownership must be revalidated immediately before SIGKILL",
+                ownsChild(childPid, runToken, signals))
+            Process.killProcess(childPid)
+            awaitProcessExit(childPid, runToken, signals)
+            childPid = -1
+
+            val events = CirqaDatabase(context, RecorderCrashTestIsolation.databaseName(namespace)).use { db ->
+                db.allLines().map(::JSONObject)
+            }
+            val readings = events.filter { it.optString("type") == "reading" }
+            assertEquals("only the first confirmed reading may survive process death with the reused helper",
+                listOf(101), readings.map { it.optInt("bpm") })
+            assertTrue("session_start must have been persisted before the blocked write",
+                events.any { it.optString("type") == "session_start" })
+            assertFalse("accepted queued readings must not appear persisted",
+                readings.any { it.optInt("bpm") in 102..105 })
+            assertEquals("process death must not duplicate the confirmed reading",
+                1, readings.count { it.optInt("bpm") == 101 })
+
+            val restartToken = newToken()
+            val restartRoot = createRoot(restartToken)
+            val restartSignals = File(restartRoot, "process_crash_signals")
+            cleanupToken = restartToken
+            cleanupRoot = restartRoot
+            cleanupSignals = restartSignals
+            childPid = startChild(restartRoot, RecorderProcessCrashTestService.PHASE_R1_RESTART, restartToken, namespace)
+            awaitSignal(restartSignals, "restart_persisted", restartToken, 60)
+            assertTrue("fresh lifecycle child ownership must be revalidated before SIGKILL",
+                ownsChild(childPid, restartToken, restartSignals))
+            Process.killProcess(childPid)
+            awaitProcessExit(childPid, restartToken, restartSignals)
+            childPid = -1
+
+            val after = CirqaDatabase(context, RecorderCrashTestIsolation.databaseName(namespace)).use { db ->
+                db.allLines().map(::JSONObject)
+            }
+            val readingsAfter = after.filter { it.optString("type") == "reading" }
+            assertEquals("fresh helper after process death persists the new reading without duplicating the prefix",
+                listOf(101, 106), readingsAfter.map { it.optInt("bpm") })
+        } finally {
+            if (childPid > 0) killOwnedChild(childPid, cleanupToken, cleanupSignals)
+            cleanupRoot.deleteRecursively()
+            if (cleanupRoot !== root) root.deleteRecursively()
+            cleanupNamespace(namespace)
+        }
+    }
+
+    @Test
     fun recoveryInterlockSurvivesProcessKillAndBlocksAutomaticRestart() {
         val namespace = newToken()
         val faultToken = newToken()

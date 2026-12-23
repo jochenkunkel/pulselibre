@@ -86,6 +86,8 @@ open class CirqaContinuousRecordingService : Service() {
         @Volatile internal var writerQueueFactory: (() -> BoundedLiveWriteQueue)? = null
         /** Test seam for deterministic persistence failures; production always uses the SQLite-backed log. */
         @Volatile internal var logFactory: ((Context) -> CirqaLocalLog)? = null
+        /** Test observation of the service-owned R1 line store; never replaces it. */
+        @Volatile internal var recorderLineStoreObserverForTest: ((CirqaDatabaseEventLineStore) -> Unit)? = null
         /** Test seam to synchronize a storage-fault post with a blocked service-main mode-change sequence. */
         @Volatile internal var storageFaultPostedForTest: (() -> Unit)? = null
     }
@@ -197,6 +199,9 @@ open class CirqaContinuousRecordingService : Service() {
     /** A START that arrived while the previous session was still closing; honoured once the stop completed. */
     private var restartAfterStop = false
     private lateinit var log: CirqaLocalLog
+    /** R1: lazy helper owned by this recorder lifecycle, or null while using an injected test log / after close. */
+    @Volatile private var ownedLineStore: CirqaDatabaseEventLineStore? = null
+    @Volatile private var ownedLogClosed = false
     private var attempts = 0
     /** Attempts since the last reading: drives the backoff, so a long good connection starts again at 2 s. */
     private var attemptsSinceReading = 0
@@ -218,10 +223,33 @@ open class CirqaContinuousRecordingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        log = logFactory?.invoke(this) ?: CirqaLocalLog(this)
+        log = createRecorderLog()
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
             .createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.svc_channel), NotificationManager.IMPORTANCE_LOW))
         RecordingPausedNotice.cancel(this) // recording runs again, however it was started
+    }
+
+    private fun createRecorderLog(): CirqaLocalLog {
+        val factory = logFactory
+        if (factory != null) {
+            ownedLineStore = null
+            ownedLogClosed = false
+            return factory(this)
+        }
+        val store = CirqaDatabaseEventLineStore(this)
+        ownedLineStore = store
+        ownedLogClosed = false
+        recorderLineStoreObserverForTest?.invoke(store)
+        return CirqaLocalLog(store)
+    }
+
+    /** Called only after the queue drained (or on destroy after shutdown); never releases a helper under an append. */
+    @Synchronized
+    private fun closeOwnedRecorderStore() {
+        val store = ownedLineStore ?: return
+        ownedLineStore = null
+        ownedLogClosed = true
+        store.close()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -432,6 +460,7 @@ open class CirqaContinuousRecordingService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (ownedLogClosed) log = createRecorderLog()
         running = true
         recordingGeneration = UUID.randomUUID().toString()
         activityWatchOnly = requestedActivityWatchOnly
@@ -666,6 +695,8 @@ open class CirqaContinuousRecordingService : Service() {
     }
 
     private fun publishStopAfterWriterDrain() {
+        // The ordered writer queue is empty now: close the lifecycle-owned helper before restart or lease release.
+        closeOwnedRecorderStore()
         val recoveryRequired = RecorderStorageRecoveryGate.isRequired(getSharedPreferences(PREFS, MODE_PRIVATE))
         if (RecorderStorageRecoveryGate.allowsAutomaticRestartAfterDrain(recoveryRequired, restartAfterStop) &&
             !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
@@ -715,7 +746,8 @@ open class CirqaContinuousRecordingService : Service() {
 
     override fun onDestroy() {
         if (running) stopCollection("service_destroyed")
-        writer.shutdown() // Accepted writes drain before the writer lease is released.
+        // Accepted writes drain before the lifecycle-owned helper closes and before any writer lease release.
+        writer.shutdown { closeOwnedRecorderStore() }
         super.onDestroy()
     }
 }
