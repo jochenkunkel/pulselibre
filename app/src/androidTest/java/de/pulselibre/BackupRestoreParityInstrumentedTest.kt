@@ -198,7 +198,7 @@ class BackupRestoreParityInstrumentedTest {
 
     private fun matchSnapshot(result: SportRecognition.Result): String =
         buildString {
-            append(result.assigned).append('|').append(result.source).append('|').append(result.decision)
+            append(result.assigned?.toString() ?: "null").append('|').append(result.source).append('|').append(result.decision)
             for (c in result.candidates) append('|').append(c.sport).append(':').append(c.score).append(':').append(c.source)
         }
 
@@ -278,6 +278,7 @@ class BackupRestoreParityInstrumentedTest {
         val loaded = SportRecognition.Learner()
         SportRecognition.load(File(context.noBackupFilesDir, "sport_model_v5.bin").toPath(), loaded)
         val match = loaded.match("parity-held-out", null, null, referenceVector(0.01))
+        assertTrue("learned references must yield a candidate", match.candidates.isNotEmpty())
         return Snapshot(
             observations = observations,
             points = points,
