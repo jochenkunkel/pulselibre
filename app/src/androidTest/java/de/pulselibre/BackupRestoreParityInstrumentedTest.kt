@@ -8,11 +8,20 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.pulselibre.activities.DatabaseSportRecognitionSignalsReadPort
+import de.pulselibre.activities.HistoricalObservationSportSignalsReadPort
 import de.pulselibre.activities.SportRecognitionSignals
 import de.pulselibre.activities.SportRecognitionSignalsRequest
 import de.pulselibre.activities.SportRecognizer
 import de.pulselibre.activities.recognition.SportRecognition
 import de.pulselibre.activities.recognition.SportRecognition.Feature
+import de.pulselibre.wearable.core.WearableCollectionMode
+import de.pulselibre.wearable.core.WearableEvent
+import de.pulselibre.wearable.core.WearableEventListener
+import de.pulselibre.wearable.core.WearableSyncReason
+import de.pulselibre.wearable.core.WearableValue
+import de.pulselibre.wearable.virtual.VirtualClock
+import de.pulselibre.wearable.virtual.VirtualWearableAdapter
+import de.pulselibre.wearable.virtual.VirtualWearableSession
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -473,6 +482,91 @@ class BackupRestoreParityInstrumentedTest {
             assertTrue("committed config value must be physically persisted", prefsFile.readText().contains("Parity Profil"))
             val fresh = DiskPrefsContext(baseContext, targetRoot, target.prefsPrefix)
             assertEquals("fresh context wrapper reads restored configuration from disk", beforeLines, exportSettings(fresh))
+        } finally {
+            source.clearPersistentPrefs()
+            target.clearPersistentPrefs()
+            sourceRoot.deleteRecursively()
+            targetRoot.deleteRecursively()
+        }
+    }
+
+    @Test fun virtualDevicesBackupRestorePreservesBothIdentitiesConfigurationAndProcessRestart() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val token = "parityvirtual_${System.nanoTime()}"
+        val sourceRoot = Files.createTempDirectory(baseContext.cacheDir.toPath(), "parity-virtual-src-").toFile()
+        val targetRoot = Files.createTempDirectory(baseContext.cacheDir.toPath(), "parity-virtual-tgt-").toFile()
+        val source = DiskPrefsContext(baseContext, sourceRoot, "${token}_src")
+        val target = DiskPrefsContext(baseContext, targetRoot, "${token}_tgt")
+        try {
+            seedPortableConfiguration(source)
+            // Generate canonical observations for two synthetic devices through the common adapter contract.
+            val clock = VirtualClock(VirtualWearableAdapter.BASE_MS)
+            val adapter = VirtualWearableAdapter(clock = clock)
+            val alpha = adapter.openSession(de.pulselibre.wearable.core.WearableIdentity(VirtualWearableAdapter.ALPHA_ID)) as VirtualWearableSession
+            val beta = adapter.openSession(de.pulselibre.wearable.core.WearableIdentity(VirtualWearableAdapter.BETA_ID)) as VirtualWearableSession
+            val alphaEvents = ArrayList<WearableEvent>()
+            val betaEvents = ArrayList<WearableEvent>()
+            val alphaListener = WearableEventListener { alphaEvents += it }
+            val betaListener = WearableEventListener { betaEvents += it }
+            alpha.startCollection(WearableCollectionMode.FULL_RECORDING, alphaListener)
+            beta.startCollection(WearableCollectionMode.FULL_RECORDING, betaListener)
+            clock.advance(100)
+            assertTrue(alpha.emitLive("heart_rate", WearableValue.Integer(72), "bpm"))
+            assertTrue(alpha.emitLive("steps", WearableValue.Integer(120), "count"))
+            assertTrue(beta.emitLive("heart_rate", WearableValue.Integer(85), "bpm"))
+            assertTrue(beta.emitLive("speed", WearableValue.Scalar(3.5), "m/s"))
+            alpha.syncHistory(WearableSyncReason.MANUAL, alphaListener)
+            alpha.pumpHistory()
+            beta.syncHistory(WearableSyncReason.MANUAL, betaListener)
+            beta.pumpHistory()
+            val records = (alphaEvents + betaEvents).filterIsInstance<WearableEvent.Measurement>()
+                .mapNotNull { it.observation.toCanonicalObservationRecord() }
+            assertEquals(23, records.size)
+            assertEquals(23, DatabaseCanonicalObservationStore(source).append(records))
+            val start = Instant.ofEpochMilli(VirtualWearableAdapter.BASE_MS - 1_000L)
+            val end = Instant.ofEpochMilli(VirtualWearableAdapter.BASE_MS + 4 * 3_600_000L)
+            val query = HistoricalObservationQuery(start, end, limit = 5_000)
+            val sourceRepository = HistoricalObservationRepository(source)
+            val beforeObservations = sourceRepository.read(query).observations
+            assertEquals(23, beforeObservations.size)
+            assertEquals(setOf(VirtualWearableAdapter.ALPHA_ID, VirtualWearableAdapter.BETA_ID),
+                beforeObservations.map { it.deviceId }.toSet())
+            assertTrue(beforeObservations.all {
+                it.source == HistoricalObservationSource.UNATTRIBUTED &&
+                    it.qualityKind == HistoricalObservationQuality.UNKNOWN && it.provenance == null
+            })
+            val beforeSettings = exportSettings(source)
+            val window = SportRecognitionSignalsRequest(VirtualWearableAdapter.BASE_MS, VirtualWearableAdapter.BASE_MS + 60_000L)
+            val beforeAlphaSignals = HistoricalObservationSportSignalsReadPort(sourceRepository, VirtualWearableAdapter.ALPHA_ID).read(window)
+            val beforeBetaSignals = HistoricalObservationSportSignalsReadPort(sourceRepository, VirtualWearableAdapter.BETA_ID).read(window)
+            assertEquals(7, beforeAlphaSignals.heartRate.size)
+            assertEquals(5, beforeBetaSignals.speed.size)
+
+            val archive = ByteArrayOutputStream()
+            DatabaseBackup.write(source, archive)
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive.toByteArray())).use { plan ->
+                DatabaseBackup.restore(target, plan)
+            }
+
+            // Simulate a process restart: new isolated context, database helper, repository and port instances.
+            val restarted = DiskPrefsContext(baseContext, targetRoot, target.prefsPrefix)
+            val restoredRepository = HistoricalObservationRepository(restarted)
+            val afterObservations = restoredRepository.read(query).observations
+            assertEquals("all virtual device rows survive backup/restore exactly", beforeObservations, afterObservations)
+            assertEquals("23".toLong(), restoredRepository.count(HistoricalObservationCountQuery(start, end)))
+            assertEquals("configuration parity is exact", beforeSettings, exportSettings(restarted))
+            val afterAlphaSignals = HistoricalObservationSportSignalsReadPort(restoredRepository, VirtualWearableAdapter.ALPHA_ID).read(window)
+            val afterBetaSignals = HistoricalObservationSportSignalsReadPort(restoredRepository, VirtualWearableAdapter.BETA_ID).read(window)
+            assertEquals(beforeAlphaSignals, afterAlphaSignals)
+            assertEquals(beforeBetaSignals, afterBetaSignals)
+            assertEquals("idempotent re-import after restart sees existing rows", 0,
+                DatabaseCanonicalObservationStore(restarted).append(records))
+
+            // Supported vs unsupported: canonical scalar rows/unit/time and settings are restored; vendor metadata,
+            // protocol/decoder/sample provenance and live session state are not persisted by the current schema/store.
+            assertTrue("no metadata table or synthetic metadata row is invented",
+                afterObservations.none { it.provenance != null || it.source != HistoricalObservationSource.UNATTRIBUTED })
+            assertNull(afterObservations.firstOrNull { it.metric == "sleep_level" }?.provenance)
         } finally {
             source.clearPersistentPrefs()
             target.clearPersistentPrefs()
