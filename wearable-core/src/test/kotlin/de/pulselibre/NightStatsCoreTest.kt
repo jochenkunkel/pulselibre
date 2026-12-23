@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** #1016: synthetic series only. */
-class NightStatsTest {
+class NightStatsCoreTest {
     private val h = 3_600_000L
     private val start = 100 * h; private val end = 107 * h
 
