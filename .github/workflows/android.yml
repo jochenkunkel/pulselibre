@@ -84,6 +84,7 @@ on:
           - de.pulselibre.DatabaseWearableStatusReadPortTest
           - de.pulselibre.BackupRestoreParityInstrumentedTest
           - de.pulselibre.HistoricalObservationRepositoryTest
+          - de.pulselibre.CanonicalObservationStoreInstrumentedTest
           - de.pulselibre.VirtualTrackerEndToEndInstrumentedTest
           - de.pulselibre.VirtualTrackerUiPathInstrumentedTest
           - de.pulselibre.TrendCardRetentionMeasurementInstrumentedTest
