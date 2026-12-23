@@ -31,27 +31,33 @@ internal class DatabaseCanonicalObservationStore(
                    (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
                    VALUES(?, ?, ?, ?, ?, ?, ?)"""
             )
-            var inserted = 0
-            db.beginTransaction()
+            // The compiled statement must be finalized on both commit and error paths; closing it never changes
+            // the existing transaction or conflict behavior.
             try {
-                for (record in observations.distinct()) {
-                    val received = record.receivedAtEpochMillis
-                    insert.clearBindings()
-                    insert.bindString(1, record.deviceId)
-                    insert.bindString(2, record.metric)
-                    insert.bindLong(3, record.measuredAtEpochMillis)
-                    insert.bindDouble(4, record.value)
-                    insert.bindString(5, record.unit)
-                    insert.bindString(6, record.sampleId)
-                    if (received == null) insert.bindNull(7)
-                    else insert.bindLong(7, received)
-                    if (insert.executeInsert() != -1L) inserted++
+                var inserted = 0
+                db.beginTransaction()
+                try {
+                    for (record in observations.distinct()) {
+                        val received = record.receivedAtEpochMillis
+                        insert.clearBindings()
+                        insert.bindString(1, record.deviceId)
+                        insert.bindString(2, record.metric)
+                        insert.bindLong(3, record.measuredAtEpochMillis)
+                        insert.bindDouble(4, record.value)
+                        insert.bindString(5, record.unit)
+                        insert.bindString(6, record.sampleId)
+                        if (received == null) insert.bindNull(7)
+                        else insert.bindLong(7, received)
+                        if (insert.executeInsert() != -1L) inserted++
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
                 }
-                db.setTransactionSuccessful()
+                return inserted
             } finally {
-                db.endTransaction()
+                insert.close()
             }
-            return inserted
         }
     }
 }
