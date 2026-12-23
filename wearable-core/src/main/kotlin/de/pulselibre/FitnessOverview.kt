@@ -7,7 +7,7 @@ import de.pulselibre.TrendAnalysis.Direction
  * Regeneration stays "nicht bewertbar" until verified sleep/HRV intervals exist (#43).
  * A falling resting pulse alone never yields a positive statement.
  */
-internal object FitnessOverview {
+object FitnessOverview {
     enum class State(val label: String) {
         POSITIVE("positiv"), NEUTRAL("neutral"), MIXED("uneinheitlich"), NOT_ASSESSABLE("nicht bewertbar")
     }

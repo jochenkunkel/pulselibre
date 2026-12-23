@@ -13,7 +13,7 @@ import kotlin.math.tanh
  * lag-1 autocorrelation (Bretherton et al. 1999), and a hard minimum number of paired days.
  * Correlation is not causation; results are never reported without n and interval.
  */
-internal object PairedCorrelation {
+object PairedCorrelation {
     const val MIN_PAIRS = 30
     /** Smallest |rho| treated as a (weak) association worth reporting. */
     const val MIN_EFFECT = 0.1
