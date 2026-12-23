@@ -43,6 +43,65 @@ internal class DatabaseFitHistoryReadPort(
             latestInSession(helper.readableDatabase, request.metric, request.notAfter)
         }
 
+    /**
+     * Typed variant using the existing repository page query on the same helper after the normal historical copy
+     * and projection refresh. The existing reduced [read] query remains untouched. The page's snapshot version is
+     * carried through as-is (currently null) and never fabricated.
+     */
+    override fun readTyped(request: FitHistorySeriesReadRequest): FitHistoryTypedWindowSnapshot =
+        helperFactory(context).use { helper ->
+            helper.ensureHistoricalStoreCopied()
+            val unified = UnifiedMeasurements(helper.writableDatabase)
+            unified.refreshForRead()
+            val series = request.series
+            val startMs = request.start.toEpochMilli()
+            val endMs = request.end.toEpochMilli()
+            val maxPoints = FitHistoryMapping.MAX_POINTS
+            val collected = ArrayList<HistoricalObservation>()
+            var after: HistoricalObservationQuery.Cursor? = null
+            var truncated = false
+            while (collected.size <= maxPoints) {
+                // Existing repository page query enforces limit <= 5000; use bounded keyset pages rather than
+                // exceeding the guard or silently truncating at 5000. No new SQL shape is introduced.
+                val limit = minOf(5_000, maxPoints + 1 - collected.size)
+                val page = repository.readHistoricalObservationPage(
+                    helper.readableDatabase,
+                    HistoricalObservationQuery(
+                        startInclusive = request.start,
+                        endExclusive = request.end,
+                        metric = series.metric,
+                        source = HistoricalObservationSource.FIT,
+                        limit = limit,
+                        after = after,
+                    )
+                )
+                collected += page.observations
+                if (collected.size > maxPoints) {
+                    truncated = true
+                    break
+                }
+                val next = page.next
+                if (next == null) break
+                if (collected.size == maxPoints) {
+                    truncated = true
+                    break
+                }
+                after = next
+            }
+            val (kinds, duplicates) = unified.bandSummaryCounts(series.metric, startMs, endMs)
+            FitHistoryTypedWindowSnapshot(
+                observations = collected.take(maxPoints).distinctBy {
+                    listOf(it.deviceId, it.metric, it.measuredAt, it.sampleId)
+                },
+                available = unified.exists(MeasurementOrigin.BAND, series.metric),
+                truncated = truncated,
+                newest = latestInSession(helper.readableDatabase, series.metric, newestCutoff()),
+                kinds = kinds,
+                duplicates = duplicates,
+                snapshotVersion = null,
+            )
+        }
+
     private fun latestInSession(db: SQLiteDatabase, metric: String, notAfter: Instant): Instant? {
         val notAfterEpochMillis = notAfter.toEpochMilli()
         return repository.latestInSession(

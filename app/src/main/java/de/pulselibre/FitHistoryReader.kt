@@ -39,6 +39,16 @@ class FitHistoryReader internal constructor(private val readPort: FitHistoryRead
 
     fun read(start: Instant, end: Instant): Window = read(BandSeries.HEART_RATE, start, end)
 
+    /**
+     * Typed history read for callers needing stored device/sample/quality/provenance metadata. Existing [Window]
+     * callers remain on the reduced projection contract.
+     */
+    fun readTyped(start: Instant, end: Instant): FitHistoryTypedWindowSnapshot =
+        readTyped(BandSeries.HEART_RATE, start, end)
+
+    internal fun readTyped(series: BandSeries, start: Instant, end: Instant): FitHistoryTypedWindowSnapshot =
+        readPort.readTyped(FitHistorySeriesReadRequest(series, start, end))
+
     /** Band values of [series] in [start, end): only the canonical FIT metric, unit and measurement range (#696). */
     internal fun read(series: BandSeries, start: Instant, end: Instant): Window {
         val snapshot = readPort.read(FitHistorySeriesReadRequest(series, start, end))
