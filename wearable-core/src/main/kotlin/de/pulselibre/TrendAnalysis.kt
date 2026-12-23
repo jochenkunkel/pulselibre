@@ -8,7 +8,7 @@ import java.time.LocalDate
  * equal length directly before it. Only days that actually have a value count; missing days are
  * reported, never filled. The median is robust against single outliers.
  */
-internal object TrendAnalysis {
+object TrendAnalysis {
     enum class Direction(val arrow: String, val label: String) {
         UP("↑", "höher"), DOWN("↓", "niedriger"), STABLE("→", "unverändert"), UNKNOWN("–", "nicht bewertbar")
     }
