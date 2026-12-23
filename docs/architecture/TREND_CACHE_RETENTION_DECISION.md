@@ -86,3 +86,21 @@ Akzeptanz von Option B:
 - Kalendertag-/Cache-Key-Isolation bleibt erhalten.
 Die tatsächliche Implementierung (Generation in `TrendCache`, UI-Prüfung in `TrendCardView.load`) bleibt bis zur
 Owner-Freigabe S5 aus; eine Token-Prüfung nur im Cache ohne UI-Prüfung wäre unvollständig.
+
+## Welle 13B — Option B produktiv umgesetzt (Owner-Freigabe 23.12.2026)
+- `TrendCache` führt `generation` + monotone Refresh-`sequence` ein: `beginRefresh()` liefert Token,
+  `acceptIfCurrent()`/`storeIfCurrent()` akzeptieren nur aktuelle Generation/Sequenz; `invalidateAfterSuccessfulCommit()`
+  erhöht die Generation und leert nur den einen Trend-Slot (keine globale Cache-Invalidierung). `fresh`/Store sind an
+  einen Device-Key gebunden (Alpha/Beta mischen sich nicht).
+- `TrendCardView.load` prüft sowohl lokale View-Generation als auch Cache-Token+Sequenz auf dem Main-Thread; ein
+  verspätetes/veraltetes Ergebnis wird weder gespeichert noch gerendert. Device-/Selection-Wechsel invalidiert über
+  den bestehenden Store (keine pauschale Invalidierung).
+- Gezielte Invalidierung nach **erfolgreichen** Commits: `FineObservationRollups.recompute/pruneExpired`,
+  `ObservationRollups.update/pruneExpired`, `LiveRollups.update/thinWithReport`, `AggregationMaintenance.backfillOneDay`/
+  `applySelectiveRetentionWithReport`, `FitObservationCommitter` (jeweils nur nach `setTransactionSuccessful`/
+  `endTransaction` und außerhalb offener Transaktionen; Rollback/Exception löst keine Invalidierung aus).
+  FIT-/Backup-/Reset-Pfade behalten ihre bisherigen Sicherheits-Invalidierungen.
+- Tests: `TrendCacheProductionGenerationTest` (parallele Refreshes, späte Ergebnisse, Generation/Sequenz, Key-Isolation),
+  `CacheInvalidationExpansionTest` (Call-Sites ohne globale Invalidierung), Instrumentierung
+  `TrendCardRetentionMeasurementInstrumentedTest` (erfolgreicher Rollup-Commit invalidiert, no-change/Rollback nicht,
+  vollständiger Loader-Pfad inkl. SQLite+Aggregation+Cache-Hit-Rate/Reads; Messwerte im Session-/Research-Abschluss).

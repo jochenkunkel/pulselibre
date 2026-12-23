@@ -123,6 +123,7 @@ object LiveRollups {
             if (stale.isEmpty()) continue
             if (day < liveCutoff(db)) continue // thinned: only the rollups hold this day now
             recomputeDay(db, day, zone, nowMs, stale); done++
+            if (!db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         }
         return done
     }
@@ -304,6 +305,7 @@ object LiveRollups {
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
         }
+        if (removed > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         if (blocker == null && cutoff < proposedCutoff) blocker = "activity-window"
         // Derived expiry is performed by policy-aware verified maintenance.
         return LiveRetentionReport(removed, protectedWindows, blocker)

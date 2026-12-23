@@ -34,8 +34,8 @@ class CacheInvalidationExpansionTest {
     @Test
     fun staleTrendDataIsBoundedByTenMinutesUnlessInvalidatedOrDayChanges() {
         val cached = data(day)
-        TrendCache.store(cached)
         val storedAt = System.currentTimeMillis()
+        TrendCache.store(cached, now = storedAt)
         assertSame("fresh cache returns the stored slot", cached, TrendCache.fresh(storedAt, day))
         assertSame("still fresh just before the age bound", cached,
             TrendCache.fresh(storedAt + TrendCache.MAX_AGE_MS - 1, day))
@@ -78,7 +78,8 @@ class CacheInvalidationExpansionTest {
     fun targetedInvalidationCallSitesMatchDocumentedMatrixWithoutGlobalInvalidation() {
         val app = File("src/main/java/de/pulselibre")
         val committer = File(app, "FitObservationCommitter.kt").readText()
-        assertTrue("FIT commit invalidates TrendCache", committer.contains("TrendCache.invalidate()"))
+        assertTrue("FIT commit invalidates TrendCache only after successful commit",
+            committer.contains("TrendCache.invalidateAfterSuccessfulCommit()"))
         assertTrue("FIT commit selectively invalidates sleep metrics/messages",
             committer.contains("SleepStageInvalidation.invalidateIfChanged(changedMetrics"))
         val backup = File(app, "DatabaseBackup.kt").readText()
@@ -96,8 +97,17 @@ class CacheInvalidationExpansionTest {
         val aggregation = File(app, "AggregationMaintenance.kt").readText()
         assertTrue("retention invalidates sleep cache when sleep rows were removed",
             aggregation.contains("if (sleepRowsRemoved > 0) SleepStageInvalidation.invalidate()"))
-        assertFalse("documented gap: retention/rollup/aggregation does not invalidate TrendCache directly",
-            aggregation.contains("TrendCache.invalidate"))
+        assertTrue("successful aggregation/backfill commits trigger targeted TrendCache invalidation",
+            Regex("TrendCache\\.invalidateAfterSuccessfulCommit\\(\\)").findAll(aggregation).count() >= 2)
+        val fine = File(app, "FineObservationRollups.kt").readText()
+        assertTrue("fine rollup commits invalidate only after successful transaction",
+            fine.contains("TrendCache.invalidateAfterSuccessfulCommit()") && fine.contains("!db.inTransaction()"))
+        val obs = File(app, "ObservationRollups.kt").readText()
+        assertTrue("coarse rollup update/prune invalidates only after committed changes",
+            obs.contains("TrendCache.invalidateAfterSuccessfulCommit()") && obs.contains("!db.inTransaction()"))
+        val live = File(app, "LiveRollups.kt").readText()
+        assertTrue("live rollup update/thin invalidates only after committed changes",
+            live.contains("TrendCache.invalidateAfterSuccessfulCommit()") && live.contains("!db.inTransaction()"))
         val localLog = File(app, "CirqaLocalLog.kt").readText()
         assertFalse("live import path does not call global cache invalidation", localLog.contains("invalidate"))
         app.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
