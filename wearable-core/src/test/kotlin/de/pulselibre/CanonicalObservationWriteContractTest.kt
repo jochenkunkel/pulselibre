@@ -78,6 +78,22 @@ class CanonicalObservationWriteContractTest {
         assertEquals(2, strict.invalidCount)
     }
 
+    @Test fun rolledBackReportNeverConfirmsPlannedInsertsAsPersisted() {
+        val plan = CanonicalObservationWriteContract.classify(listOf(record(sample = "a"), record(sample = "b")))
+        val rolledBack = CanonicalObservationWriteContract.rolledBackReport(
+            plan, "storage_failure", failedIndex = 1, failedOperation = "insert",
+        )
+        assertEquals(0, rolledBack.insertedCount)
+        assertEquals(1, rolledBack.rolledBackCount)
+        assertEquals(1, rolledBack.storageFailureCount)
+        assertEquals(0, rolledBack.persistedCount)
+        assertEquals(false, rolledBack.committed)
+        assertTrue(rolledBack.wouldRequireRollback)
+        assertTrue(rolledBack.outcomes[0] is CanonicalObservationWriteOutcome.RolledBack)
+        assertTrue(rolledBack.outcomes[1] is CanonicalObservationWriteOutcome.StorageFailure)
+        assertTrue(rolledBack.outcomes.none { it is CanonicalObservationWriteOutcome.Inserted })
+    }
+
     @Test fun storageFailureOutcomeIsSeparateAndBlocksAtomicCommit() {
         val report = CanonicalObservationWriteReport(listOf(
             CanonicalObservationWriteOutcome.Inserted(record()),
