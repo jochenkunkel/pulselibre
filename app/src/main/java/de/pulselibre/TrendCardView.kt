@@ -19,7 +19,11 @@ import java.util.concurrent.Executors
 /** 7/28/90-day trends of device resting pulse and daily steps (#41). Not a diagnosis. */
 internal class TrendCardView(
     context: Context,
-    private val readPort: TrendCardReadPort = DatabaseTrendCardReadPort(context.applicationContext)
+    private val readPort: TrendCardReadPort = DatabaseTrendCardReadPort(context.applicationContext),
+    /** Cache scope key: explicit selected device from S4, empty for the unchanged default CIRQA path. */
+    private val cacheKeyProvider: (Context) -> String = { ctx ->
+        MeasurementDeviceSelectionStore.selectedDeviceId(ctx)?.let { "device:$it" } ?: ""
+    },
 ) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val content = LinearLayout(context).apply { orientation = VERTICAL }
@@ -64,7 +68,7 @@ internal class TrendCardView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        val cached = TrendCache.fresh()
+        val cached = TrendCache.fresh(key = cacheKeyProvider(context))
         if (cached != null) { data = cached; render(cached); return }
         load()
     }
@@ -72,17 +76,22 @@ internal class TrendCardView(
     override fun onDetachedFromWindow() { generation++; super.onDetachedFromWindow() }
 
     private fun load() {
-        val token = ++generation
+        val localGeneration = ++generation
+        val refreshToken = TrendCache.beginRefresh()
+        val cacheKey = cacheKeyProvider(context)
         worker.execute {
             val result = try {
                 val zone = ZoneId.systemDefault()
                 TrendCardDataLoader(readPort).load(LocalDate.now(zone), zone)
             } catch (_: Exception) { null }
             Handler(Looper.getMainLooper()).post {
-                if (token != generation) return@post
+                if (localGeneration != generation) return@post
                 if (result == null) { showMessage(context.getString(R.string.tr_failed)); return@post }
-                TrendCache.store(result); data = result
-                render(result)
+                // Both the cache and the UI delivery are guarded by generation+sequence: an invalidated or
+                // superseded refresh can neither re-populate TrendCache nor overwrite what the user sees.
+                val accepted = TrendCache.acceptIfCurrent(refreshToken, result, cacheKey) ?: return@post
+                data = accepted
+                render(accepted)
             }
         }
     }
@@ -466,19 +475,83 @@ internal class TrendCardView(
 }
 
 /**
- * Process-wide cache of the last trend computation (audit #6 A6-33). Valid for ten minutes, only on the calendar day it
- * was computed for, and dropped by [invalidate] whenever stored data changes (FIT import, backup restore).
+ * Process-wide cache of one trend computation slot (keyed by calendar day/device scope). Valid for ten minutes;
+ * targeted [invalidate] events (successful data commits/restore/reset/device switch) advance the generation so stale
+ * in-flight refreshes can neither re-enter the cache nor be delivered to the UI. Sequence numbers reject late results
+ * from concurrent refreshes within the same generation.
  */
 internal object TrendCache {
     const val MAX_AGE_MS = 10 * 60_000L
+
+    data class RefreshToken(val generation: Long, val sequence: Long)
+
+    private val lock = Any()
+    private var generation = 0L
+    private var nextSequence = 0L
+    private var storedSequence = -1L
     @Volatile private var data: TrendCardView.Data? = null
     @Volatile private var storedAt = 0L
+    @Volatile private var storedKey = ""
 
-    fun store(result: TrendCardView.Data) { data = result; storedAt = System.currentTimeMillis() }
-    fun invalidate() { data = null; storedAt = 0L }
+    /** Legacy/test single-slot store; production callers use [beginRefresh]/[acceptIfCurrent]. */
+    fun store(result: TrendCardView.Data, key: String = "", now: Long = System.currentTimeMillis()) = synchronized(lock) {
+        data = result
+        storedAt = now
+        storedKey = key
+    }
 
-    fun fresh(now: Long = System.currentTimeMillis(), today: LocalDate = LocalDate.now()): TrendCardView.Data? {
+    fun beginRefresh(): RefreshToken = synchronized(lock) {
+        nextSequence++
+        RefreshToken(generation, nextSequence)
+    }
+
+    fun isCurrent(token: RefreshToken): Boolean = synchronized(lock) { token.generation == generation }
+
+    internal fun currentGenerationForTest(): Long = synchronized(lock) { generation }
+
+    /** Atomically stores [result] only if the refresh is from the current generation and not superseded. */
+    fun storeIfCurrent(token: RefreshToken, result: TrendCardView.Data, key: String = ""): Boolean = synchronized(lock) {
+        if (token.generation != generation) return false
+        if (token.sequence <= storedSequence) return false
+        data = result
+        storedAt = System.currentTimeMillis()
+        storedKey = key
+        storedSequence = token.sequence
+        true
+    }
+
+    /** Production UI/store path: returns the result only when accepted as current; otherwise stale result is dropped. */
+    fun acceptIfCurrent(token: RefreshToken, result: TrendCardView.Data, key: String = ""): TrendCardView.Data? = synchronized(lock) {
+        if (token.generation != generation) return null
+        if (token.sequence < storedSequence) return null
+        if (token.sequence == storedSequence) {
+            // Idempotent redelivery of the already-accepted current result is allowed; a different result is not.
+            return result.takeIf { storedKey == key && data === result }
+        }
+        data = result
+        storedAt = System.currentTimeMillis()
+        storedKey = key
+        storedSequence = token.sequence
+        result
+    }
+
+    fun invalidate() = synchronized(lock) {
+        generation++
+        data = null
+        storedAt = 0L
+        storedKey = ""
+        storedSequence = -1L
+    }
+
+    /** Targeted invalidation called only after an authorized data-changing transaction committed successfully. */
+    fun invalidateAfterSuccessfulCommit() = invalidate()
+
+    fun fresh(
+        now: Long = System.currentTimeMillis(),
+        today: LocalDate = LocalDate.now(),
+        key: String = "",
+    ): TrendCardView.Data? = synchronized(lock) {
         val cached = data ?: return null
-        return cached.takeIf { now - storedAt < MAX_AGE_MS && it.today == today }
+        cached.takeIf { key == storedKey && now - storedAt < MAX_AGE_MS && it.today == today }
     }
 }
