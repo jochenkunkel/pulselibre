@@ -1,6 +1,8 @@
 package de.pulselibre
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -197,7 +199,7 @@ class CirqaDatabaseEventLineStoreTest {
     }
 
     @Test
-    fun closeFailureStillMarksStoreClosedAndNeverRetriesOrReopens() {
+    fun closeFailureStillMarksStoreFailedAndNeverRetriesReopensOrCountsSuccess() {
         val handle = FakeHandle(onClose = { throw IllegalStateException("synthetic close failure") })
         val opens = AtomicInteger(0)
         val store = CirqaDatabaseEventLineStore({
@@ -212,10 +214,101 @@ class CirqaDatabaseEventLineStoreTest {
         } catch (_: IllegalStateException) {
             // expected
         }
-        store.close()
+        try {
+            store.close()
+            fail("subsequent close must fail without pretending success")
+        } catch (_: IllegalStateException) {
+            // expected: failed physical close stays failed
+        }
         assertEquals(1, handle.closes)
-        assertEquals(1, store.closeCount)
+        assertEquals(0, store.closeCount)
+        assertEquals(1, store.closeFailureCount)
+        assertEquals(2, store.closeRequestedCount)
+        assertEquals(1, store.closeStartedCount)
+        assertEquals(CirqaDatabaseEventLineStore.CloseState.FAILED, store.closeState)
         assertFalse(log.append("reading", mapOf("bpm" to 71)))
         assertEquals(1, opens.get())
+    }
+
+    @Test
+    fun blockingPhysicalCloseCannotBeConfirmedBySecondCloseOrAppend() {
+        val closeStarted = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        val handle = FakeHandle(onClose = {
+            closeStarted.countDown()
+            check(releaseClose.await(5, TimeUnit.SECONDS)) { "timed out waiting to release close" }
+        })
+        val store = CirqaDatabaseEventLineStore({ handle })
+        val log = testLog(store)
+        assertTrue(log.append("reading", mapOf("bpm" to 70)))
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val first = executor.submit<Throwable?> { runCatching { store.close() }.exceptionOrNull() }
+            assertTrue(closeStarted.await(2, TimeUnit.SECONDS))
+            assertEquals(CirqaDatabaseEventLineStore.CloseState.CLOSING, store.closeState)
+            assertEquals(0, store.closeCount)
+            assertEquals(1, store.closeStartedCount)
+            assertEquals(1, store.closeRequestedCount)
+            assertFalse("append during CLOSING must not reopen or succeed", log.append("reading", mapOf("bpm" to 71)))
+
+            val second = executor.submit<Throwable?> { runCatching { store.close() }.exceptionOrNull() }
+            assertTrue(awaitTrue(2_000) { store.closeRequestedCount == 2 })
+            assertEquals(CirqaDatabaseEventLineStore.CloseState.CLOSING, store.closeState)
+            assertFalse("second close must wait for physical close", second.isDone)
+            assertEquals("no success counted before physical close finished", 0, store.closeCount)
+            assertEquals("only first caller starts physical close", 1, handle.closes)
+
+            releaseClose.countDown()
+            assertNull(first.get(5, TimeUnit.SECONDS))
+            assertNull(second.get(5, TimeUnit.SECONDS))
+            assertEquals(CirqaDatabaseEventLineStore.CloseState.CLOSED, store.closeState)
+            assertEquals(1, handle.closes)
+            assertEquals(1, store.closeCount)
+            assertEquals(2, store.closeRequestedCount)
+        } finally {
+            releaseClose.countDown()
+            executor.shutdownNow()
+            store.close()
+        }
+    }
+
+    @Test
+    fun concurrentCloseWaitersReceiveTheSamePhysicalCloseFailure() {
+        val closeStarted = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        val failure = IllegalStateException("physical close failed")
+        val handle = FakeHandle(onClose = {
+            closeStarted.countDown()
+            check(releaseClose.await(5, TimeUnit.SECONDS))
+            throw failure
+        })
+        val store = CirqaDatabaseEventLineStore({ handle })
+        assertTrue(testLog(store).append("reading", mapOf("bpm" to 70)))
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val first = executor.submit<Throwable?> { runCatching { store.close() }.exceptionOrNull() }
+            assertTrue(closeStarted.await(2, TimeUnit.SECONDS))
+            val second = executor.submit<Throwable?> { runCatching { store.close() }.exceptionOrNull() }
+            assertTrue(awaitTrue(2_000) { store.closeRequestedCount == 2 })
+            releaseClose.countDown()
+            assertSame(failure, first.get(5, TimeUnit.SECONDS))
+            assertSame("every waiter sees the physical failure", failure, second.get(5, TimeUnit.SECONDS))
+            assertEquals(0, store.closeCount)
+            assertEquals(1, store.closeFailureCount)
+            assertEquals(CirqaDatabaseEventLineStore.CloseState.FAILED, store.closeState)
+            assertEquals(1, handle.closes)
+        } finally {
+            releaseClose.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    private fun awaitTrue(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            Thread.sleep(5)
+        }
+        return condition()
     }
 }
