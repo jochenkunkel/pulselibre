@@ -20,8 +20,10 @@ import java.util.concurrent.Executors
 internal class TrendCardView(
     context: Context,
     private val readPort: TrendCardReadPort = DatabaseTrendCardReadPort(context.applicationContext),
-    /** Cache scope key: includes explicit selected device after S4 integration, empty for default CIRQA. */
-    private val cacheKeyProvider: (Context) -> String = { "" },
+    /** Cache scope key: explicit selected device from S4, empty for the unchanged default CIRQA path. */
+    private val cacheKeyProvider: (Context) -> String = { ctx ->
+        MeasurementDeviceSelectionStore.selectedDeviceId(ctx)?.let { "device:$it" } ?: ""
+    },
 ) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val content = LinearLayout(context).apply { orientation = VERTICAL }
