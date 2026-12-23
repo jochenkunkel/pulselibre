@@ -114,17 +114,7 @@ class HistoricalObservationRepository(private val context: Context) : Historical
                 while (cursor.moveToNext()) add(cursor.toObservation())
             }
         }
-        val hasMore = rows.size > query.limit
-        val page = rows.take(query.limit)
-        val next = if (hasMore) page.last().let {
-            HistoricalObservationQuery.Cursor(
-                measuredAtEpochMillis = it.measuredAt.toEpochMilli(),
-                deviceId = it.deviceId,
-                metric = it.metric,
-                sampleId = it.sampleId
-            )
-        } else null
-        return HistoricalObservationPage(page, next)
+        return historicalObservationPage(rows, query.limit)
     }
 
     override fun count(query: HistoricalObservationCountQuery): Long =
@@ -345,29 +335,4 @@ internal fun readScienceProjection(
             HistoricalObservationProjectionBucket(index, aggregate.count, aggregate.sum, aggregate.minimum, aggregate.maximum)
         }, compactedBuckets
     ), flagged)
-}
-
-/** Adds raw SQL buckets and already selected rollups without averaging averages. */
-internal fun mergeProjectionBuckets(
-    raw: List<HistoricalObservationProjectionBucket>,
-    compacted: List<HistoricalObservationProjectionBucket>
-): List<HistoricalObservationProjectionBucket> {
-    data class Aggregate(var count: Long, var sum: Double, var minimum: Double, var maximum: Double) {
-        fun add(next: HistoricalObservationProjectionBucket) {
-            count += next.count
-            sum += next.sum
-            minimum = minOf(minimum, next.minimum)
-            maximum = maxOf(maximum, next.maximum)
-        }
-    }
-    val buckets = java.util.TreeMap<Long, Aggregate>()
-    (raw + compacted).forEach { bucket ->
-        if (bucket.count <= 0) return@forEach
-        buckets.getOrPut(bucket.index) {
-            Aggregate(0, 0.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
-        }.add(bucket)
-    }
-    return buckets.map { (index, value) ->
-        HistoricalObservationProjectionBucket(index, value.count, value.sum, value.minimum, value.maximum)
-    }
 }
