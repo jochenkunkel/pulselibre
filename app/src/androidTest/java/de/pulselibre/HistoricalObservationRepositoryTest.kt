@@ -188,6 +188,12 @@ class HistoricalObservationRepositoryTest {
         val shaB = "2".repeat(64)
         val at = 2_000L
         try {
+            // Legacy store data must exist before the first canonical migration/commit (production migration order).
+            LocalReadingStore(context).use { store ->
+                store.commitBatch("dev-c", listOf(
+                    RawExportRecord("dev-c", "heart_rate", at, 68.0, "bpm", "legacy-hr")
+                ))
+            }
             CirqaDatabase(context).use { database ->
                 fun obs(
                     sha: String, key: String, metric: FitHistoricalObservations.Metric, value: Double, ordinal: Int,
@@ -229,11 +235,6 @@ class HistoricalObservationRepositoryTest {
                     ),
                     deviceKey = "dev-b",
                 ) > 0)
-            }
-            LocalReadingStore(context).use { store ->
-                store.commitBatch("dev-c", listOf(
-                    RawExportRecord("dev-c", "heart_rate", at, 68.0, "bpm", "legacy-hr")
-                ))
             }
 
             val repository = HistoricalObservationRepository(context)
