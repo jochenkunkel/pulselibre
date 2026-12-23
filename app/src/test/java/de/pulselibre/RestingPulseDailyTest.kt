@@ -5,7 +5,7 @@ import org.junit.Test
 
 class RestingPulseDailyTest {
     private val day = RestingPulseDaily.DAY_MS
-    private fun c(t: Long, v: Double, band: Boolean) = RestingPulseDaily.Candidate(t, v, band)
+    private fun c(t: Long, v: Double, preferred: Boolean) = RestingPulseDaily.Candidate(t, v, preferred)
 
     @Test fun bandDailyValueWinsOverLaterLiveValues() {
         val r = RestingPulseDaily.pick(listOf(c(1000, 55.0, true), c(5000, 60.0, false), c(9000, 61.0, false)), 0)
@@ -29,7 +29,8 @@ class RestingPulseDailyTest {
 
     @Test fun sevenDayAverageIsNeverADaySource() {
         // #1016: 211/0 resting_heart_rate is a 7-day average; only 211/1 and live values may become a day point.
-        assertEquals(setOf("current_day_resting_heart_rate", "resting_bpm"), RestingPulseDaily.DAY_SOURCES)
-        assertEquals(false, "resting_heart_rate" in RestingPulseDaily.DAY_SOURCES)
+        assertEquals(setOf("current_day_resting_heart_rate", "resting_bpm"), RestingPulseSources.DAY_SOURCES)
+        assertEquals("resting_heart_rate", RestingPulseSources.SEVEN_DAY_METRIC)
+        assertEquals(false, RestingPulseSources.SEVEN_DAY_METRIC in RestingPulseSources.DAY_SOURCES)
     }
 }

@@ -89,6 +89,47 @@ class SyntheticWearableDataTest {
     }
 
     @Test
+    fun syntheticProvenanceMatchesOriginAndNeverInventsFitForLiveOrImport() {
+        val base = SyntheticWearableData.sportSamples.first {
+            it.origin == MeasurementOrigin.BAND && it.metric == "heart_rate" && !it.duplicate
+        }
+        val bandSample = base.copy(receivedAtMs = base.measuredAtMs + 2_500L)
+        val bandObservation = bandSample.toHistoricalObservation()
+        assertEquals(HistoricalObservationSource.FIT, bandObservation.source)
+        assertNotNull(bandObservation.provenance)
+        assertEquals(64, bandObservation.provenance!!.sourceFileSha256.length)
+        assertEquals(HistoricalObservationQuality.PROFILE_VALID, bandObservation.qualityKind)
+        assertEquals(HistoricalObservationTimeBasis.FIT_DIRECT, bandObservation.timeBasis)
+        assertEquals(ObservationMetadataAvailability.PROVEN, bandObservation.provenanceAvailability)
+        assertEquals(ObservationMetadataAvailability.PROVEN, bandObservation.receivedAtAvailability)
+        assertEquals(bandSample.measuredAtMs, bandObservation.measuredAt.toEpochMilli())
+        assertEquals(bandSample.measuredAtMs + 2_500L, bandObservation.receivedAt!!.toEpochMilli())
+        assertTrue(bandObservation.measuredAt != bandObservation.receivedAt)
+
+        val liveBase = SyntheticWearableData.sportSamples.first {
+            it.origin == MeasurementOrigin.LIVE && it.metric == "steps" && !it.duplicate
+        }
+        val liveSample = liveBase.copy(receivedAtMs = liveBase.measuredAtMs + 1_000L)
+        val liveObservation = liveSample.toHistoricalObservation()
+        assertEquals(HistoricalObservationSource.UNATTRIBUTED, liveObservation.source)
+        assertNull(liveObservation.provenance)
+        assertNull(liveObservation.sourceId)
+        assertEquals(HistoricalObservationQuality.UNKNOWN, liveObservation.qualityKind)
+        assertEquals(HistoricalObservationTimeBasis.UNKNOWN, liveObservation.timeBasis)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, liveObservation.provenanceAvailability)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, liveObservation.qualityAvailability)
+        assertEquals(liveSample.measuredAtMs, liveObservation.measuredAt.toEpochMilli())
+        assertEquals(liveSample.measuredAtMs + 1_000L, liveObservation.receivedAt!!.toEpochMilli())
+
+        val importObservation = liveSample.copy(origin = MeasurementOrigin.IMPORT).toHistoricalObservation()
+        assertNull("IMPORT must not claim FIT provenance", importObservation.provenance)
+        assertEquals(HistoricalObservationSource.UNATTRIBUTED, importObservation.source)
+        val noReceived = base.copy(receivedAtMs = null).toHistoricalObservation()
+        assertNull(noReceived.receivedAt)
+        assertEquals(ObservationMetadataAvailability.UNAVAILABLE, noReceived.receivedAtAvailability)
+    }
+
+    @Test
     fun fallbackUsesOnlyLiveBpmAndNotRestingPulseOrLiveSpeed() {
         val start = SyntheticWearableData.FALLBACK_START_MS
         val request = SyntheticWearableData.fallbackSportRequest

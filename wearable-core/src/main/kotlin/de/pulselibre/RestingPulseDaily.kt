@@ -10,13 +10,11 @@ import java.time.ZoneId
  */
 object RestingPulseDaily {
     const val DAY_MS = 86_400_000L
-    /** FIT 211/1, the band's value for the day. 211/0 `resting_heart_rate` is a 7-day average (#1016) and is no day value. */
-    const val BAND_DAY_METRIC = "current_day_resting_heart_rate"
-    const val LIVE_METRIC = "resting_bpm"
-    /** Metrics that may become a day point; the 7-day average never does. */
-    val DAY_SOURCES: Set<String> = setOf(BAND_DAY_METRIC, LIVE_METRIC)
-
-    data class Candidate(val timeMs: Long, val value: Double, val band: Boolean)
+    /**
+     * One candidate for the day's resting value. [preferred] marks the FIT 211/1 daily value, which wins over
+     * fallback sources for the same local day; storage metric keys stay outside this pure calculation.
+     */
+    data class Candidate(val timeMs: Long, val value: Double, val preferred: Boolean)
     data class Result(val picks: List<Candidate>, val liveDays: Int)
 
     fun pick(candidates: List<Candidate>, offsetMs: Long): Result {
@@ -31,8 +29,8 @@ object RestingPulseDaily {
         val picks = candidates.filter { it.value.isFinite() }
             .groupBy(dayOf)
             .toSortedMap().values.map { day ->
-                (day.filter { it.band }.takeIf { it.isNotEmpty() } ?: day).maxBy { it.timeMs }
+                (day.filter { it.preferred }.takeIf { it.isNotEmpty() } ?: day).maxBy { it.timeMs }
             }
-        return Result(picks, picks.count { !it.band })
+        return Result(picks, picks.count { !it.preferred })
     }
 }
