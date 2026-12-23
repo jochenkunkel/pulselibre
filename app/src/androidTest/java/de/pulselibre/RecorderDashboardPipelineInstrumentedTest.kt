@@ -230,9 +230,11 @@ class RecorderDashboardPipelineInstrumentedTest {
                     "refreshMinMs=${LiveRefreshPolicy.DASHBOARD_MIN_MS} trials=$trials")
         } finally {
             try {
+                // Finish Activity teardown first so its pause/destroy lifecycle cannot race the explicit STOP delivery.
+                scenario?.close()
+                scenario = null
                 context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
                     .setAction(CirqaContinuousRecordingService.ACTION_STOP))
-                scenario?.close()
                 val stoppedAndDrained = await(10_000) {
                     !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
                         generations.all { it.queue.snapshot().inFlight == 0 && !it.queue.snapshot().accepting }

@@ -179,4 +179,117 @@ class RecorderHelperReuseLifecycleTest {
         assertEquals(3, opens.get())
         assertEquals(3, closes.get())
     }
+
+    @Test
+    fun leaseReleaseAndQuiescenceWaitForBlockingPhysicalClose() {
+        val owner = Any()
+        val lease = RestoreQuiescenceGate.beginWriter() ?: error("writer lease unavailable")
+        assertTrue(RestoreQuiescenceGate.acquire(owner))
+        val closeStarted = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        val handle = RecordingHandle(insert = { true })
+        var physicalCloseFinished = false
+        val blockingHandle = object : CirqaLineHandle {
+            override fun insertLine(line: String): Boolean = handle.insertLine(line)
+            override fun close() {
+                closeStarted.countDown()
+                check(releaseClose.await(5, TimeUnit.SECONDS))
+                handle.close()
+                physicalCloseFinished = true
+            }
+        }
+        val store = CirqaDatabaseEventLineStore({ blockingHandle })
+        val log = testLog(store)
+        val executor = Executors.newSingleThreadExecutor()
+        val queue = BoundedLiveWriteQueue(executor, capacity = 2)
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val released = CountDownLatch(1)
+        try {
+            assertTrue(queue.submit { if (log.append("reading", mapOf("bpm" to 70))) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED }.accepted)
+            val shutdownThread = Thread({
+                queue.shutdown {
+                    order += "in_close_callback"
+                    store.close()
+                    order += "physical_close_returned"
+                    assertTrue("physical close must finish before lease release", physicalCloseFinished)
+                    lease.release()
+                    order += "lease_released"
+                    released.countDown()
+                }
+            }, "r1-blocking-close-shutdown").also { it.start() }
+            assertTrue(closeStarted.await(5, TimeUnit.SECONDS))
+            assertEquals(0, store.closeCount)
+            assertEquals(CirqaDatabaseEventLineStore.CloseState.CLOSING, store.closeState)
+            assertFalse("restore must not pass while physical close is blocked",
+                RestoreQuiescenceGate.awaitWritersIdle(30L))
+            assertFalse(released.await(50, TimeUnit.MILLISECONDS))
+            assertTrue("closing store must reject appends while closing", !store.appendLine("{}"))
+            releaseClose.countDown()
+            assertTrue("shutdown must complete after physical close", released.await(5, TimeUnit.SECONDS))
+            assertEquals(listOf("in_close_callback", "physical_close_returned", "lease_released"), order)
+            assertEquals(1, store.closeCount)
+            assertTrue(RestoreQuiescenceGate.awaitWritersIdle(2_000L))
+            shutdownThread.join(5_000)
+        } finally {
+            releaseClose.countDown()
+            queue.shutdown()
+            executor.shutdownNow()
+            try { store.close() } catch (_: Exception) { }
+            lease.release()
+            RestoreQuiescenceGate.release(owner)
+        }
+    }
+
+    @Test
+    fun failedPhysicalCloseDoesNotReleaseLeaseOrConfirmQuiescence() {
+        val owner = Any()
+        val lease = RestoreQuiescenceGate.beginWriter() ?: error("writer lease unavailable")
+        assertTrue(RestoreQuiescenceGate.acquire(owner))
+        val closeStarted = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        val failure = IllegalStateException("synthetic physical close failure")
+        val handle = object : CirqaLineHandle {
+            override fun insertLine(line: String): Boolean = true
+            override fun close() {
+                closeStarted.countDown()
+                check(releaseClose.await(5, TimeUnit.SECONDS))
+                throw failure
+            }
+        }
+        val store = CirqaDatabaseEventLineStore({ handle })
+        val log = testLog(store)
+        val executor = Executors.newSingleThreadExecutor()
+        val queue = BoundedLiveWriteQueue(executor, capacity = 2)
+        val closeReturned = CountDownLatch(1)
+        try {
+            assertTrue(queue.submit { if (log.append("reading", mapOf("bpm" to 70))) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED }.accepted)
+            val shutdownThread = Thread({
+                queue.shutdown {
+                    try {
+                        store.close()
+                    } finally {
+                        closeReturned.countDown()
+                    }
+                    lease.release() // must not be reached after a close failure
+                }
+            }, "r1-failed-close-shutdown").also { it.start() }
+            assertTrue(closeStarted.await(5, TimeUnit.SECONDS))
+            releaseClose.countDown()
+            assertTrue(closeReturned.await(5, TimeUnit.SECONDS))
+            assertTrue("drain callback failed and did not reach lease release",
+                !RestoreQuiescenceGate.awaitWritersIdle(50L))
+            assertEquals(0, store.closeCount)
+            assertEquals(1, store.closeFailureCount)
+            assertEquals(CirqaDatabaseEventLineStore.CloseState.FAILED, store.closeState)
+            assertFalse("failed close must not report success", log.append("reading", mapOf("bpm" to 71)))
+            shutdownThread.join(5_000)
+        } finally {
+            releaseClose.countDown()
+            queue.shutdown()
+            executor.shutdownNow()
+            try { store.close() } catch (_: Exception) { }
+            lease.release()
+            RestoreQuiescenceGate.release(owner)
+        }
+    }
 }

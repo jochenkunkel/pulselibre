@@ -2,6 +2,8 @@ package de.pulselibre
 
 import android.content.Context
 import java.io.Closeable
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** Minimal database handle owned by [CirqaDatabaseEventLineStore]; fakes can be used in JVM tests. */
 internal interface CirqaLineHandle : Closeable {
@@ -13,8 +15,10 @@ internal interface CirqaLineHandle : Closeable {
  * until [close]. Every append is still one autocommit `insertLine` call on that helper.
  *
  * Thread-safety: appends and close are serialized by [lock], so close cannot run while an append is in progress
- * and an append after close returns false instead of reopening. A failed lazy open leaves the store unopened and
- * allows a later append to retry opening; a failed write keeps the same helper for the existing retry handling.
+ * and an append after close returns false instead of reopening. [close] is a state machine:
+ * OPEN -> CLOSING -> CLOSED or FAILED. Concurrent callers wait for the physical close to finish; only a fully
+ * completed physical close increments [closeCount], and a failed physical close is rethrown to every waiter.
+ * A failed lazy open leaves the store OPEN so a later append can retry; a failed write keeps the helper.
  */
 internal class CirqaDatabaseEventLineStore(
     private val open: () -> CirqaLineHandle,
@@ -27,19 +31,31 @@ internal class CirqaDatabaseEventLineStore(
         }
     })
 
-    private val lock = Any()
+    internal enum class CloseState { OPEN, CLOSING, CLOSED, FAILED }
+
+    private val lock = ReentrantLock()
+    private val closeDone = lock.newCondition()
     private var handle: CirqaLineHandle? = null
-    private var closed = false
+    private var state = CloseState.OPEN
+    private var closeFailure: Throwable? = null
 
     /** Test/diagnostic counts; bounded numbers only, never event contents. */
     internal var openCount: Int = 0
         private set
+    /** Successful physical closes only, incremented after the underlying handle returned from close(). */
     internal var closeCount: Int = 0
         private set
-    internal val isOpen: Boolean get() = synchronized(lock) { handle != null }
+    internal var closeRequestedCount: Int = 0
+        private set
+    internal var closeStartedCount: Int = 0
+        private set
+    internal var closeFailureCount: Int = 0
+        private set
+    internal val isOpen: Boolean get() = lock.withLock { handle != null }
+    internal val closeState: CloseState get() = lock.withLock { state }
 
-    override fun appendLine(line: String): Boolean = synchronized(lock) {
-        if (closed) return false
+    override fun appendLine(line: String): Boolean = lock.withLock {
+        if (state != CloseState.OPEN) return false
         val writer = handle ?: open().also {
             handle = it
             openCount++
@@ -50,21 +66,65 @@ internal class CirqaDatabaseEventLineStore(
         persisted
     }
 
+    override fun close() {
+        val writer: CirqaLineHandle?
+        lock.withLock {
+            closeRequestedCount++
+            when (state) {
+                CloseState.OPEN -> {
+                    state = CloseState.CLOSING
+                    closeStartedCount++
+                    writer = handle
+                    handle = null
+                }
+                CloseState.CLOSING -> {
+                    while (state == CloseState.CLOSING) {
+                        try {
+                            closeDone.await()
+                        } catch (interrupted: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            throw IllegalStateException("Interrupted while waiting for store close", interrupted)
+                        }
+                    }
+                    if (state == CloseState.FAILED) throw failure()
+                    return
+                }
+                CloseState.CLOSED -> return
+                CloseState.FAILED -> throw failure()
+            }
+        }
+        // Physical close runs outside the lock so another append/close call can observe CLOSING, but close callers
+        // wait on closeDone until the handle has actually finished closing.
+        if (writer == null) {
+            markClosed(physicalHandleClosed = false)
+            return
+        }
+        val closing = writer
+        try {
+            closing.close()
+        } catch (failure: Throwable) {
+            lock.withLock {
+                closeFailure = failure
+                closeFailureCount++
+                state = CloseState.FAILED
+                closeDone.signalAll()
+            }
+            throw failure
+        }
+        markClosed(physicalHandleClosed = true)
+    }
+
+    private fun markClosed(physicalHandleClosed: Boolean) = lock.withLock {
+        state = CloseState.CLOSED
+        if (physicalHandleClosed) closeCount++
+        closeDone.signalAll()
+    }
+
+    private fun failure(): Throwable = closeFailure ?: IllegalStateException("Store close failed")
+
     internal companion object {
         /** Test/diagnostic observations for crash/lifecycle instrumentation; null in production. */
         @Volatile internal var beforeInsertForTest: ((String) -> Unit)? = null
         @Volatile internal var afterInsertForTest: ((String, Boolean) -> Unit)? = null
-    }
-
-    override fun close() {
-        val writer = synchronized(lock) {
-            if (closed) return
-            closed = true
-            handle?.also {
-                handle = null
-                closeCount++
-            }
-        }
-        writer?.close()
     }
 }
