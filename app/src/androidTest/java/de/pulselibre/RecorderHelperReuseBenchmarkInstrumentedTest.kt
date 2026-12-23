@@ -289,6 +289,60 @@ class RecorderHelperReuseBenchmarkInstrumentedTest {
         }
     }
 
+    @Test
+    fun continuousLoadObservesWalGrowthAutoCheckpointAndPreservesAllEvents() {
+        val root = newRoot("wal")
+        val context = isolatedContext(root)
+        CirqaDatabase(context).use { assertTrue(it.eventCount() == 0L) }
+        val store = CirqaDatabaseEventLineStore(context)
+        val log = CirqaLocalLog(store)
+        val db = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        val wal = File(db.parentFile, "${db.name}-wal")
+        var persisted = 0
+        var maxWal = 0L
+        val checkpoints = ArrayList<String>()
+        try {
+            val cpuBefore = Process.getElapsedCpuTime()
+            val wallBefore = SystemClock.elapsedRealtimeNanos()
+            repeat(20) { batch ->
+                for (i in 0 until 1_000) {
+                    val sequence = batch * 1_000 + i
+                    val ok = log.append(
+                        if (sequence % 7 == 0) "session_event" else "reading",
+                        mapOf("service" to 6, "bpm" to 60 + (sequence % 40), "sequence" to sequence, "batch" to batch),
+                    )
+                    if (ok) persisted++
+                }
+                val currentWal = wal.length()
+                if (currentWal > maxWal) maxWal = currentWal
+                if (batch % 4 == 0 || currentWal < maxWal) {
+                    checkpoints += "batch=${batch + 1} dbBytes=${db.length()} walBytes=$currentWal"
+                }
+            }
+            val wallMs = TimeUnit.NANOSECONDS.toMillis(SystemClock.elapsedRealtimeNanos() - wallBefore)
+            val cpuMs = Process.getElapsedCpuTime() - cpuBefore
+            Log.i(
+                TAG,
+                "R1_WAL persisted=$persisted wallMs=$wallMs cpuMs=$cpuMs helperOpens=${store.openCount} " +
+                    "maxWalBytes=$maxWal dbBytes=${db.length()} walBeforeClose=${wal.length()} " +
+                    "samples=${checkpoints.joinToString(";")}",
+            )
+            assertEquals(20_000, persisted)
+            assertEquals(1, store.openCount)
+            assertEquals(0, store.closeCount)
+            store.close()
+            assertEquals(1, store.closeCount)
+            Log.i(TAG, "R1_WAL_AFTER_CLOSE dbBytes=${db.length()} walBytes=${wal.length()}")
+            CirqaDatabase(context).use { database ->
+                assertEquals(20_000L, database.eventCount())
+                assertEquals(20_000, database.allLines().toSet().size)
+            }
+        } finally {
+            store.close()
+            root.deleteRecursively()
+        }
+    }
+
     private fun logSize(root: File, tag: String) {
         val db = File(root, CirqaDatabase.DATABASE_NAME)
         val wal = File(root, "${db.name}-wal")
