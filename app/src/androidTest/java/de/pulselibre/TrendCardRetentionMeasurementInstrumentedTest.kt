@@ -165,13 +165,14 @@ class TrendCardRetentionMeasurementInstrumentedTest {
             assertEquals("no committed changes -> no invalidation", afterSuccess, TrendCache.currentGenerationForTest())
 
             val late = base + 130 * 60_000L
+            // received after the previous computed_at_ms makes the local day stale again
             db.execSQL("INSERT INTO observations VALUES('dev','heart_rate',?,?,'bpm','',?)",
-                arrayOf<Any>(late, 99.0, late + 1_000L))
+                arrayOf<Any>(late, 99.0, now + 5_000L))
             db.execSQL("""CREATE TRIGGER fail_rollup_insert BEFORE INSERT ON observation_rollups
                 BEGIN SELECT RAISE(ABORT, 'synthetic rollup failure'); END""")
             var failed = false
             try {
-                ObservationRollups.update(db, zone, now + 1_000L)
+                ObservationRollups.update(db, zone, now + 2_000L)
             } catch (_: android.database.sqlite.SQLiteException) {
                 failed = true
             }
