@@ -106,6 +106,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.DatabaseWearableStatusReadPortTest",
                 "de.pulselibre.BackupRestoreParityInstrumentedTest",
                 "de.pulselibre.HistoricalObservationRepositoryTest",
+                "de.pulselibre.VirtualTrackerEndToEndInstrumentedTest",
             ],
         )
 

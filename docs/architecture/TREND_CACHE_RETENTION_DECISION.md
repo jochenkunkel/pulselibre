@@ -1,0 +1,53 @@
+# Entscheidungsvorlage: TrendCache-Invalidierung nach Retention/Rollup/Aggregation (AP07.04, Welle 10)
+
+Status: **Vorlage / nicht umgesetzt**. Bestehende Backup-/Restore-/Transaktions-/Retention-Semantik bleibt unverändert;
+eine Änderung der Invalidierungssemantik benötigt Owner-Freigabe. Keine zweite Persistenz und keine pauschale
+Cache-Invalidierung.
+
+## Ausgangslage (belegt)
+- `TrendCache` hält einen Slot für 10 Minuten/Tagesgrenze und invalidierte bislang nicht bei erfolgreichem
+  Retention-/Rollup-/Aggregationscommit (`CacheInvalidationExpansionTest`/`InvalidationMatrixTest`,
+  `docs/architecture/INVALIDATION_MATRIX.md`).
+- Dadurch kann ein Trend-Card-Read nach einem erfolgreichen Retention-/Rollup-Lauf bis zur nächsten 10-Minuten-/Tagesgrenze
+  noch den vorherigen gecachten Stand zeigen. Das ist ein dokumentierter Befund, keine Datenkorruptionsbehauptung; die
+  zugrunde liegenden Datenbankzugriffe bleiben korrekt.
+- `TrendCardDataLoader` liest über einen einmaligen gebatchten `TrendCardReadPort` und projiziert rein in JVM-Code.
+
+## Messung der reinen Zusatzkosten (JVM, nicht Hardware/Energie)
+`TrendCardRetentionCostTest` (JVM, synthetische Serien, 180 Tage je Serie/200 Läufe, nur reine Aggregation nach
+bereits geliefertem Port-Read, keine SQLite-I/O, kein UI-Rendering):
+
+- Median: **16,65 ms** pro zusätzlichem Refresh
+- p95: **29,74 ms**, Maximum: **152,15 ms** (JVM-/CI-Streuung)
+- Scope: `pure_analysis_after_batched_read`; kein PSS-/CPU-/Akku-/Energie-Nachweis und keine Hardwarevalidierung.
+
+Ein gezielter zusätzlicher Refresh nach erfolgreichem Retention-/Rollup-Commit wäre damit rechnerisch klein, aber
+SQLite-Lese-/Render-Kosten und die Häufigkeit sind nicht Teil dieser Messung und müssten vor einer Umsetzung auf
+Gerät gemessen werden (nur mit separater Freigabe/Lease).
+
+## Optionen
+
+### A — Unverändert lassen (Status quo, keine Semantikänderung)
+- Retention-/Rollup-/Aggregationscommits invalidieren `TrendCache` weiterhin nicht direkt.
+- Ein 10-Minuten-/Tagesgrenzen-Fenster mit potenziell veraltetem Trend-Cache bleibt als dokumentierter Befund offen.
+- Vorteil: null Änderungsrisiko, keine Transaktions-/Recovery-/Backup-Berührung.
+- Nachteil: AP07.04 bleibt bei diesem Punkt teilweise/offen.
+
+### B — Gezielte Invalidierung nur nach erfolgreichem Retention-/Rollup-Commit (empfohlen, falls Owner Priorität setzt)
+- Nur der erfolgreiche Commit-Punkt (nach `setTransactionSuccessful`/erfolgreichem Abschluss, nicht bei Rollback/Abbruch)
+  signalt `TrendCache` gezielt, den einen Slot zu verwerfen; bei Fehler/Rollback keine Invalidierung.
+- Keine Änderung an Transaktionen, Schema, Backup/Restore-Reihenfolge oder pauschaler Invalidierung aller Caches.
+- Aufwand: kleiner gezielter Signalpfad + Tests „Erfolg invalidiert / Rollback nicht / paralleler Read konsistent“;
+  zusätzlich Gerätemessung der realen Refresh-Kosten vor Rollout.
+- Risiko: mittel-niedrig, benötigt Owner-Freigabe für die Semantikänderung.
+
+### C — Datenversionsbasierte Invalidierung aller Trend-/abgeleiteten Caches
+- Globaler Datenversionszähler, der jede abgeleitete Cache-Schicht bei relevanten Schreibvorgängen prüft.
+- Vorteil: einheitlich, schwer zu vergessen.
+- Nachteil: größerer Eingriff in Schreibpfade/Transaktionssemantik und potenziell häufige Refreshs; **nicht empfohlen** ohne
+  gesonderte Architektur-/Performance-Freigabe.
+
+## Benötigte Owner-Entscheidung
+1. Option A, B oder C (Empfehlung: A beibehalten oder B nach Gerätemessung; C nur mit gesonderter Freigabe).
+2. Falls B: Freigabe der Semantikänderung „Invalidierung nur nach erfolgreichem Commit“ sowie eines späteren
+   Mess-/Abnahmeplans; keine Umsetzung im Rahmen dieser Vorlage.

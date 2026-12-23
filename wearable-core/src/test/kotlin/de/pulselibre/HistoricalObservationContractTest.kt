@@ -125,6 +125,36 @@ class HistoricalObservationContractTest {
         assertEquals(ObservationMetadataAvailability.PROVEN, spo2.qualityAvailability)
     }
 
+    @Test
+    fun snapshotStateNeverTreatsUnpinnedFinalPageAsConsistentSnapshot() {
+        val row = observation(
+            metric = "heart_rate",
+            unit = "bpm",
+            provenance = provenance(quality = "PROFILE_VALID", timestampOrigin = "DIRECT")
+        )
+        val cursor = HistoricalObservationQuery.Cursor(1_000L, "device-under-test", "heart_rate", "sample-1")
+        val truncated = HistoricalObservationPage(listOf(row), cursor, snapshotVersion = null)
+        assertEquals(true, truncated.isTruncated)
+        assertEquals(false, truncated.hasPinnedSnapshot)
+        assertEquals(HistoricalObservationSnapshotState.TRUNCATED, truncated.snapshotState)
+
+        val finalUnpinned = HistoricalObservationPage(listOf(row), null, snapshotVersion = null)
+        assertEquals(false, finalUnpinned.isTruncated)
+        assertEquals(false, finalUnpinned.hasPinnedSnapshot)
+        assertEquals(HistoricalObservationSnapshotState.FINAL_UNPINNED, finalUnpinned.snapshotState)
+
+        val finalPinned = HistoricalObservationPage(listOf(row), null, snapshotVersion = 42L)
+        assertEquals(true, finalPinned.hasPinnedSnapshot)
+        assertEquals(HistoricalObservationSnapshotState.FINAL_PINNED, finalPinned.snapshotState)
+
+        val unpinnedRead = HistoricalObservationReadResult(listOf(row), null)
+        assertEquals(false, unpinnedRead.isPinnedConsistentSnapshot)
+        assertEquals(HistoricalObservationSnapshotState.FINAL_UNPINNED, unpinnedRead.snapshotState)
+        val pinnedRead = HistoricalObservationReadResult(listOf(row), 42L)
+        assertEquals(true, pinnedRead.isPinnedConsistentSnapshot)
+        assertEquals(HistoricalObservationSnapshotState.FINAL_PINNED, pinnedRead.snapshotState)
+    }
+
     private fun observation(
         metric: String,
         unit: String,
