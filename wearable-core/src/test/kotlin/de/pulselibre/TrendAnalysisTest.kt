@@ -53,4 +53,8 @@ class TrendAnalysisTest {
         assertEquals(4, TrendAnalysis.minValidDays(7)); assertEquals(14, TrendAnalysis.minValidDays(28))
         assertEquals(45, TrendAnalysis.minValidDays(90))
     }
+    @Test fun medianSortsOddAndAveragesEvenSamples() {
+        assertEquals(2.0, TrendAnalysis.median(listOf(3.0, 1.0, 2.0)), 0.0)
+        assertEquals(2.5, TrendAnalysis.median(listOf(4.0, 1.0, 3.0, 2.0)), 0.0)
+    }
 }
