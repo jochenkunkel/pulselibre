@@ -173,14 +173,21 @@ class RecorderHelperReuseBenchmarkInstrumentedTest {
     fun mixedLoadWithParallelReadersTracksWalWithoutLostOrDuplicateEvents() {
         val root = newRoot("mixed")
         val context = isolatedContext(root)
+        // Initialize schema/WAL before concurrent readers, matching an app whose database already exists.
+        CirqaDatabase(context).use { assertTrue(it.eventCount() == 0L) }
         val store = CirqaDatabaseEventLineStore(context)
         val log = CirqaLocalLog(store)
         val stopReaders = AtomicBoolean(false)
         val readerCount = AtomicInteger(0)
         val readerErrors = AtomicInteger(0)
+        val readerErrorKinds = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
         val maxWalBytes = AtomicInteger(0)
         val readers = Executors.newFixedThreadPool(2)
         val writer = Executors.newSingleThreadExecutor()
+        fun recordReaderError(error: Throwable) {
+            readerErrors.incrementAndGet()
+            readerErrorKinds.computeIfAbsent(error.javaClass.simpleName) { AtomicInteger(0) }.incrementAndGet()
+        }
         try {
             val readersDone = readers.submit {
                 while (!stopReaders.get()) {
@@ -192,8 +199,8 @@ class RecorderHelperReuseBenchmarkInstrumentedTest {
                             maxWalBytes.accumulateAndGet(bytes.toInt()) { a, b -> maxOf(a, b) }
                         }
                         readerCount.incrementAndGet()
-                    } catch (_: Throwable) {
-                        readerErrors.incrementAndGet()
+                    } catch (error: Throwable) {
+                        recordReaderError(error)
                     }
                 }
             }
@@ -202,8 +209,8 @@ class RecorderHelperReuseBenchmarkInstrumentedTest {
                     try {
                         CirqaDatabase(context).use { it.eventCount() }
                         readerCount.incrementAndGet()
-                    } catch (_: Throwable) {
-                        readerErrors.incrementAndGet()
+                    } catch (error: Throwable) {
+                        recordReaderError(error)
                     }
                 }
             }
@@ -238,6 +245,7 @@ class RecorderHelperReuseBenchmarkInstrumentedTest {
             Log.i(
                 TAG,
                 "R1_MIXED persisted=${persisted.get()} readerReads=${readerCount.get()} readerErrors=${readerErrors.get()} " +
+                    "readerErrorKinds=${readerErrorKinds.mapValues { it.value.get() }} " +
                     "helperOpens=${store.openCount} dbBytes=${db.length()} walBytes=${wal.length()} " +
                     "maxObservedWalBytes=${maxWalBytes.get()} pssKb=$beforeClose scope=isolated_synthetic_parallel_readers",
             )

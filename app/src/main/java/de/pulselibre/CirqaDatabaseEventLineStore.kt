@@ -44,7 +44,16 @@ internal class CirqaDatabaseEventLineStore(
             handle = it
             openCount++
         }
-        writer.insertLine(line)
+        beforeInsertForTest?.invoke(line)
+        val persisted = writer.insertLine(line)
+        afterInsertForTest?.invoke(line, persisted)
+        persisted
+    }
+
+    internal companion object {
+        /** Test/diagnostic observations for crash/lifecycle instrumentation; null in production. */
+        @Volatile internal var beforeInsertForTest: ((String) -> Unit)? = null
+        @Volatile internal var afterInsertForTest: ((String, Boolean) -> Unit)? = null
     }
 
     override fun close() {

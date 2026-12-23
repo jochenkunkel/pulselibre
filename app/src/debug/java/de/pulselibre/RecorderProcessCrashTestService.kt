@@ -36,7 +36,8 @@ class RecorderProcessCrashTestService : Service() {
         val phase = intent?.getStringExtra(EXTRA_PHASE)
         val runToken = intent?.getStringExtra(EXTRA_RUN_TOKEN)
         val namespace = intent?.getStringExtra(EXTRA_NAMESPACE)
-        if (root == null || phase !in setOf(PHASE_QUEUE_KILL, PHASE_FAULT_KILL, PHASE_VERIFY_RECOVERY) ||
+        if (root == null || phase !in setOf(PHASE_QUEUE_KILL, PHASE_FAULT_KILL, PHASE_VERIFY_RECOVERY,
+                PHASE_R1_QUEUE_KILL, PHASE_R1_RESTART) ||
             !RecorderCrashTestIsolation.isToken(runToken) || !RecorderCrashTestIsolation.isToken(namespace)) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -89,6 +90,8 @@ class RecorderProcessCrashTestService : Service() {
                         runVerifyRecovery(canonicalSignals, token, namespaceToken)
                         stopSelf()
                     }
+                    PHASE_R1_QUEUE_KILL -> runR1QueueKill(canonicalSignals, token, namespaceToken)
+                    PHASE_R1_RESTART -> runR1Restart(canonicalSignals, token, namespaceToken)
                     else -> error("Unknown crash-test phase: $requestedPhase")
                 }
             } catch (failure: Throwable) {
@@ -207,6 +210,90 @@ class RecorderProcessCrashTestService : Service() {
             Thread.sleep(25)
         }
         check(recorded) { "Recorder fault and recovery gate were not recorded" }
+        CountDownLatch(1).await(2, TimeUnit.MINUTES)
+    }
+
+    private fun runR1QueueKill(signals: File, runToken: String, namespace: String) {
+        val ownedQueue = AtomicReference<BoundedLiveWriteQueue?>()
+        val readingAttempts = AtomicInteger(0)
+        val persistedReadings = AtomicInteger(0)
+        CirqaContinuousRecordingService.writerQueueFactory = {
+            BoundedLiveWriteQueue(capacity = 8).also { ownedQueue.set(it) }
+        }
+        CirqaContinuousRecordingService.linkFactory = { EmittingLink(listOf(101, 102, 103, 104, 105)) }
+        CirqaContinuousRecordingService.logFactory = null
+        RecorderCrashTestHostService.namespace = namespace
+        CirqaDatabaseEventLineStore.beforeInsertForTest = { line ->
+            if (JSONObject(line).optString("type") == "reading" &&
+                readingAttempts.incrementAndGet() == 2) {
+                publishMarker(signals, "writer_blocked", "$runToken|${Process.myPid()}")
+                CountDownLatch(1).await(2, TimeUnit.MINUTES)
+            }
+        }
+        CirqaDatabaseEventLineStore.afterInsertForTest = { line, persisted ->
+            if (persisted && JSONObject(line).optString("type") == "reading" &&
+                persistedReadings.incrementAndGet() == 1) {
+                publishMarker(signals, "first_reading_persisted", "$runToken|${Process.myPid()}")
+            }
+        }
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, RecorderCrashTestHostService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_START)
+                .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
+        )
+        val deadline = SystemClock.elapsedRealtime() + 30_000
+        var published = false
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val snapshot = ownedQueue.get()?.snapshot()
+            if (persistedReadings.get() == 1 && File(signals, "writer_blocked").isFile &&
+                snapshot != null && snapshot.inFlight >= 4 && snapshot.accepting) {
+                publishMarker(
+                    signals,
+                    "queue_loaded",
+                    "$runToken|inFlight=${snapshot.inFlight}|persisted=${snapshot.persisted}|firstReadingPersisted=true",
+                )
+                published = true
+                break
+            }
+            Thread.sleep(25)
+        }
+        check(published) { "R1 recorder queue did not reach persisted-prefix plus blocked/queued writes" }
+        CountDownLatch(1).await(2, TimeUnit.MINUTES)
+    }
+
+    private fun runR1Restart(signals: File, runToken: String, namespace: String) {
+        val dbName = RecorderCrashTestIsolation.databaseName(namespace)
+        CirqaDatabaseEventLineStore.beforeInsertForTest = null
+        CirqaDatabaseEventLineStore.afterInsertForTest = null
+        CirqaContinuousRecordingService.writerQueueFactory = { BoundedLiveWriteQueue(capacity = 8) }
+        CirqaContinuousRecordingService.linkFactory = { EmittingLink(listOf(106)) }
+        CirqaContinuousRecordingService.logFactory = null
+        RecorderCrashTestHostService.namespace = namespace
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, RecorderCrashTestHostService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_START)
+                .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
+        )
+        val deadline = SystemClock.elapsedRealtime() + 30_000
+        var persisted = false
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val bpm = runCatching {
+                CirqaDatabase(this, dbName).use { database ->
+                    database.allLines().map(::JSONObject).firstOrNull {
+                        it.optString("type") == "reading" && it.optInt("bpm") == 106
+                    }?.optInt("bpm")
+                }
+            }.getOrNull()
+            if (bpm == 106) {
+                publishMarker(signals, "restart_persisted", "$runToken|bpm=106|${Process.myPid()}")
+                persisted = true
+                break
+            }
+            Thread.sleep(25)
+        }
+        check(persisted) { "Fresh R1 lifecycle after process kill did not persist reading 106" }
         CountDownLatch(1).await(2, TimeUnit.MINUTES)
     }
 
@@ -377,6 +464,8 @@ class RecorderProcessCrashTestService : Service() {
         const val PHASE_QUEUE_KILL = "queue_kill"
         const val PHASE_FAULT_KILL = "fault_kill"
         const val PHASE_VERIFY_RECOVERY = "verify_recovery"
+        const val PHASE_R1_QUEUE_KILL = "r1_queue_kill"
+        const val PHASE_R1_RESTART = "r1_restart"
         private const val EXPLICIT_APP_EXIT_PREFS = "explicit_app_exit"
         private const val NOTIFICATION_CHANNEL = "recorder_process_crash_test"
         private const val NOTIFICATION_ID = 1499
