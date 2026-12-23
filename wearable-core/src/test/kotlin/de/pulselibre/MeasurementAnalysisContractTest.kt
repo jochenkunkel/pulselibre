@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.datenaggregation.MetricCatalog
+import de.pulselibre.datenaggregation.MetricQuality
 import de.pulselibre.datenaggregation.MetricSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,7 +37,7 @@ class MeasurementAnalysisContractTest {
         assertTrue(converted.admitted)
         assertEquals(10.0, converted.normalizedValue!!, 1e-12)
         assertEquals("m/s", converted.normalizedUnit)
-        assertEquals(MeasurementUnitResolution.Converted("km/h", "m/s", 1.0 / 3.6), converted.unitResolution)
+        assertEquals(MeasurementUnitResolution.Converted("km/h", "m/s", 1.0 / 3.6, 3.6), converted.unitResolution)
         assertEquals(MeasurementQualityEvidence.UNATTESTED, converted.qualityEvidence)
 
         val incompatible = MeasurementAnalysisContract.assess("speed", "bpm", 36.0)
@@ -130,4 +131,50 @@ class MeasurementAnalysisContractTest {
             assertEquals("virtual row without provenance stays unattested", MeasurementQualityEvidence.UNATTESTED, result.qualityEvidence)
         }
     }
+    @Test fun qualityEvidenceMatrixSeparatesStoredEvidenceTechnicalValidityContextAndAdmission() {
+        data class Case(val code: String?, val expected: MeasurementQualityEvidence)
+        val cases = listOf(
+            Case(null, MeasurementQualityEvidence.UNATTESTED),
+            Case("", MeasurementQualityEvidence.UNATTESTED),
+            Case("PROFILE_VALID", MeasurementQualityEvidence.PROFILE_VALID),
+            Case("MISSING_TIMESTAMP", MeasurementQualityEvidence.MISSING_TIMESTAMP),
+            Case("OUTSIDE_DISPLAY_RANGE", MeasurementQualityEvidence.OUTSIDE_DISPLAY_RANGE),
+            Case("FUTURE_QUALITY", MeasurementQualityEvidence.UNRECOGNIZED),
+        )
+        cases.forEach { (code, expected) ->
+            val result = MeasurementAnalysisContract.assess("heart_rate", "bpm", 72.0, code)
+            assertTrue("valid technical value stays admitted for ${code ?: "missing"} (no new exclusion rule)", result.admitted)
+            assertEquals(expected, result.qualityEvidence)
+            if (expected != MeasurementQualityEvidence.PROFILE_VALID) {
+                assertFalse("quality evidence must not be upgraded to PROFILE_VALID", result.qualityEvidence == MeasurementQualityEvidence.PROFILE_VALID)
+            }
+            assertNull(result.rejection)
+        }
+        // Technical invalidity rejects even when stored quality says PROFILE_VALID.
+        val invalid = MeasurementAnalysisContract.assess("heart_rate", "bpm", 0.0, "PROFILE_VALID")
+        assertFalse(invalid.admitted)
+        assertEquals(MeasurementAnalysisRejection.OUT_OF_RANGE, invalid.rejection)
+        assertEquals(MeasurementQualityEvidence.PROFILE_VALID, invalid.qualityEvidence)
+        val invalidNan = MeasurementAnalysisContract.assess("heart_rate", "bpm", Double.NaN, "PROFILE_VALID")
+        assertEquals(MeasurementAnalysisRejection.NON_FINITE, invalidNan.rejection)
+        val invalidUnit = MeasurementAnalysisContract.assess("heart_rate", "furlong", 72.0, "PROFILE_VALID")
+        assertEquals(MeasurementAnalysisRejection.UNKNOWN_UNIT, invalidUnit.rejection)
+        // Context-dependent range differs from stored quality and from catalog metric quality.
+        val spo2ProfileValid = MeasurementAnalysisContract.assess(
+            "spo2", "percent", 97.0, "PROFILE_VALID", MetricSource.FIT, MetricCatalog.Use.SCIENCE_ANALYSIS
+        )
+        assertTrue(spo2ProfileValid.admitted)
+        assertEquals(MeasurementQualityEvidence.PROFILE_VALID, spo2ProfileValid.qualityEvidence)
+        assertEquals(MetricQuality.UNVERIFIED, spo2ProfileValid.catalogQuality)
+        val spo2HistoryOut = MeasurementAnalysisContract.assess(
+            "spo2", "percent", 49.0, "PROFILE_VALID", MetricSource.FIT, MetricCatalog.Use.HISTORY_DISPLAY
+        )
+        assertFalse(spo2HistoryOut.admitted)
+        assertEquals(MeasurementAnalysisRejection.OUT_OF_RANGE, spo2HistoryOut.rejection)
+        val spo2ScienceIn = MeasurementAnalysisContract.assess(
+            "spo2", "percent", 49.0, "PROFILE_VALID", MetricSource.FIT, MetricCatalog.Use.SCIENCE_ANALYSIS
+        )
+        assertTrue(spo2ScienceIn.admitted)
+    }
+
 }
