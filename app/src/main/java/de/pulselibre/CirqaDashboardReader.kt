@@ -170,7 +170,7 @@ internal class CirqaDashboardReader(
                 DashboardMetric(
                     title = measurement.title,
                     value = "${canonicalValueText(reading.normalizedValue)} $unit".trim(),
-                    note = "Quelle: ${canonicalOriginLabel(reading.origin)} · Gerät: $deviceId · Qualität: ${reading.quality.name}",
+                    note = "Quelle: ${reading.originDisplayLabel()} · Gerät: $deviceId · Qualität: ${reading.qualityDisplayText()}",
                     receivedAt = reading.receivedAtMs?.let(Instant::ofEpochMilli),
                 )
             } else {
@@ -213,7 +213,7 @@ internal class CirqaDashboardReader(
                     EnergyLevelForecast.ActiveEnergy(
                         todayTotal.total,
                         Instant.ofEpochMilli(lastMs).atZone(zone),
-                        "kanonisch (${canonicalOriginLabel(latestReading.origin)} · $deviceId)",
+                        "kanonisch (${latestReading.originDisplayLabel()} · $deviceId)",
                     )
                 } else null
                 EnergyLevelForecast.calculate(profile, energySettings, nowLocal, active, prior)
@@ -223,11 +223,6 @@ internal class CirqaDashboardReader(
             metricRows, snapshot.samples, snapshot.bytes, StepActivityEstimate.UNKNOWN,
             bodyBattery, stress, energyForecast, deviceId, snapshot.canonicalRejectedCount,
         )
-    }
-
-    private fun canonicalOriginLabel(source: HistoricalObservationSource): String = when (source) {
-        HistoricalObservationSource.FIT -> "FIT"
-        HistoricalObservationSource.UNATTRIBUTED -> "IMPORT (unprovenanziert)"
     }
 
     private fun canonicalValueText(value: Double): String {

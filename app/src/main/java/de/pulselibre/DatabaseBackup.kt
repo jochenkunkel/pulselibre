@@ -24,7 +24,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
-internal const val BACKUP_VERSION = 20 // settings, versioned Sport Intelligence model, and private avatar
+internal const val BACKUP_VERSION = 21 // v21 adds additive generic observation provenance (v20: settings/model/avatar)
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
  * lines; real data (all FIT field generations, original files) passed it, every backup failed and left a 0-byte file.
@@ -44,6 +44,7 @@ private const val CURSORS_ENTRY = "sync_cursors.jsonl"
 private const val FIT_SOURCES_ENTRY = "fit_sources.jsonl"
 private const val FIT_PROVENANCE_ENTRY = "fit_observation_provenance.jsonl"
 private const val CANONICAL_READINGS_ENTRY = "canonical_observations.jsonl"
+private const val GENERIC_PROVENANCE_ENTRY = "canonical_generic_observation_provenance.jsonl"
 private const val CANONICAL_CURSORS_ENTRY = "canonical_sync_cursors.jsonl"
 private const val CANONICAL_FIT_SOURCES_ENTRY = "canonical_fit_sources.jsonl"
 private const val CANONICAL_FIT_PROVENANCE_ENTRY = "canonical_fit_observation_provenance.jsonl"
@@ -95,6 +96,7 @@ private val BACKUP_V13_ENTRIES = BACKUP_V12_ENTRIES + de.pulselibre.positiontrac
 private val BACKUP_V14_ENTRIES = BACKUP_V13_ENTRIES + RollupBackup.ENTRY
 private val BACKUP_V19_ENTRIES = BACKUP_V14_ENTRIES + SportModelBackup.ENTRY
 private val BACKUP_V20_ENTRIES = BACKUP_V19_ENTRIES + AvatarBackup.ENTRY
+private val BACKUP_V21_ENTRIES = BACKUP_V20_ENTRIES + GENERIC_PROVENANCE_ENTRY
 
 data class DatabaseBackupReport(
     val createdAt: String,
@@ -117,7 +119,8 @@ data class DatabaseBackupReport(
     val legacyFitReviewCandidates: Long = 0,
     val liveDeviceMetadata: Long = 0,
     val sportModelBytes: Long = 0,
-    val avatarBytes: Long = 0
+    val avatarBytes: Long = 0,
+    val genericProvenance: Long = 0
 )
 
 /** A validated backup staged privately before any local database can be changed. */
@@ -146,7 +149,8 @@ class PreparedDatabaseRestore internal constructor(
     /** Personal settings in the backup (v12+); 0 for older backups, whose restore leaves the settings as they are. */
     val appSettings: Long = 0,
     val sportModelBytes: Long = 0,
-    val avatarBytes: Long = 0
+    val avatarBytes: Long = 0,
+    val genericProvenance: Long = 0
 ) : Closeable {
     /** True for v12+ backups: their restore replaces the personal settings (even an empty set means "defaults"). */
     val containsSettings: Boolean get() = version >= 12
@@ -171,7 +175,7 @@ object DatabaseBackup {
     }
     private val archiveExtractor by lazy {
         de.pulselibre.backup.BackupArchiveExtractor(
-            allowedEntries = BACKUP_V20_ENTRIES,
+            allowedEntries = BACKUP_V21_ENTRIES,
             manifestEntry = MANIFEST_ENTRY,
             maxEntryBytes = MAX_ENTRY_BYTES,
             maxUncompressedBytes = MAX_UNCOMPRESSED_BYTES,
@@ -276,7 +280,8 @@ object DatabaseBackup {
                 13 -> BACKUP_V13_ENTRIES
                 14, 15, 16, 17, 18 -> BACKUP_V14_ENTRIES
                 19 -> BACKUP_V19_ENTRIES
-                BACKUP_VERSION -> BACKUP_V20_ENTRIES
+                20 -> BACKUP_V20_ENTRIES
+                BACKUP_VERSION -> BACKUP_V21_ENTRIES
                 else -> throw IllegalArgumentException("Backup-Version wird nicht unterstützt")
             }
             require(extracted.keys == dataEntries + MANIFEST_ENTRY) {
@@ -344,6 +349,7 @@ object DatabaseBackup {
                     directory, CANONICAL_FIT_SOURCES_ENTRY, CANONICAL_FIT_REVIEW_CANDIDATES_ENTRY
                 )
             }
+            if (version >= 21) validateGenericProvenanceReferences(directory)
             return PreparedDatabaseRestore(
                 directory = directory,
                 createdAt = createdAt,
@@ -371,7 +377,8 @@ object DatabaseBackup {
                 liveDeviceMetadata = recordCounts[LIVE_DEVICE_METADATA_ENTRY] ?: 0,
                 appSettings = recordCounts[AppSettingsBackup.ENTRY] ?: 0,
                 sportModelBytes = if (version >= 19) File(directory, SportModelBackup.ENTRY).useLines { SportModelBackup.validateAll(it).bytes?.size?.toLong() ?: 0L } else 0L,
-                avatarBytes = if (version >= 20) File(directory, AvatarBackup.ENTRY).useLines { AvatarBackup.validateAll(it).bytes?.size?.toLong() ?: 0L } else 0L
+                avatarBytes = if (version >= 20) File(directory, AvatarBackup.ENTRY).useLines { AvatarBackup.validateAll(it).bytes?.size?.toLong() ?: 0L } else 0L,
+                genericProvenance = recordCounts[GENERIC_PROVENANCE_ENTRY] ?: 0,
             )
         } catch (error: Exception) {
             directory.deleteRecursively()
@@ -511,6 +518,24 @@ object DatabaseBackup {
     }
 
     private fun restoreRows(context: Context, plan: PreparedDatabaseRestore, rollups: List<RollupBackup.Line>) {
+        val genericReader = if (plan.version >= 21) {
+            File(plan.directory, GENERIC_PROVENANCE_ENTRY).bufferedReader(Charsets.UTF_8)
+        } else null
+        try {
+            val restoredGenericProvenance = genericReader?.lineSequence()
+                ?.map(::parseGenericProvenance) ?: emptySequence()
+            restoreRowsInner(context, plan, rollups, restoredGenericProvenance)
+        } finally {
+            genericReader?.close()
+        }
+    }
+
+    private fun restoreRowsInner(
+        context: Context,
+        plan: PreparedDatabaseRestore,
+        rollups: List<RollupBackup.Line>,
+        restoredGenericProvenance: Sequence<StoredGenericObservationProvenance>,
+    ) {
         val events = File(plan.directory, EVENTS_ENTRY).bufferedReader(Charsets.UTF_8)
         val readings = File(plan.directory, READINGS_ENTRY).bufferedReader(Charsets.UTF_8)
         val cursors = File(plan.directory, CURSORS_ENTRY).bufferedReader(Charsets.UTF_8)
@@ -595,7 +620,8 @@ object DatabaseBackup {
                                                     auditImportRuns = auditRuns,
                                                     auditImportErrors = auditErrors,
                                                     auditStatusEvents = auditStatusEvents,
-                                                    replacementRollups = rollups.asSequence()
+                                                    replacementRollups = rollups.asSequence(),
+                                                    genericProvenance = restoredGenericProvenance,
                                                 )
                                                 }
                                             }
@@ -722,7 +748,7 @@ object DatabaseBackup {
     private fun writeArchive(context: Context, target: File, progress: BackupProgress): DatabaseBackupReport {
         val now = Instant.now().toString()
         val metadata = JSONObject()
-        val entriesTotal = BACKUP_V20_ENTRIES.size
+        val entriesTotal = BACKUP_V21_ENTRIES.size
         var eventCount = 0L
         var readingCount = 0L
         var cursorCount = 0L
@@ -740,6 +766,7 @@ object DatabaseBackup {
         var canonicalActiveFitGenerationCount = 0L
         var canonicalFitReviewCandidateCount = 0L
         var legacyFitReviewCandidateCount = 0L
+        var genericProvenanceCount = 0L
         var liveDeviceMetadataCount = 0L
         var sportModelBytes = 0L
         var avatarBytes = 0L
@@ -840,6 +867,41 @@ object DatabaseBackup {
                     }
                     canonicalReadingCount = canonicalReadings.records
                     metadata.put(CANONICAL_READINGS_ENTRY, entryMetadata(canonicalReadings))
+                    progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
+
+                    val genericProvenance = writeJsonLines(zip, GENERIC_PROVENANCE_ENTRY) { emit ->
+                        db.rawQuery(
+                            """SELECT o.device_id, o.metric, o.measured_at_ms, o.sample_id,
+                                      g.vendor, g.protocol, g.decoder_version, g.source_kind,
+                                      g.quality_code, g.time_basis, g.schema_version
+                               FROM main.generic_observation_provenance g
+                               JOIN main.observations o ON o.device_id = g.device_id AND o.metric = g.metric
+                                 AND o.measured_at_ms = g.measured_at_ms AND o.sample_id = g.sample_id
+                               ORDER BY o.measured_at_ms, o.device_id, o.metric, o.sample_id""", null
+                        ).use { rows ->
+                            while (rows.moveToNext()) emit(encodeGenericProvenance(StoredGenericObservationProvenance(
+                                deviceId = rows.getString(0),
+                                metric = rows.getString(1),
+                                measuredAtEpochMillis = rows.getLong(2),
+                                sampleId = rows.getString(3),
+                                provenance = GenericObservationProvenance(
+                                    vendor = if (rows.isNull(4)) null else rows.getString(4),
+                                    protocol = rows.getString(5),
+                                    decoderVersion = if (rows.isNull(6)) null else rows.getString(6),
+                                    sourceKind = when (rows.getString(7)) {
+                                        "LIVE" -> GenericObservationSourceKind.LIVE
+                                        "HISTORY" -> GenericObservationSourceKind.HISTORY
+                                        else -> error("Unknown stored generic provenance source kind")
+                                    },
+                                    qualityCode = if (rows.isNull(8)) null else rows.getString(8),
+                                    timeBasis = if (rows.isNull(9)) null else rows.getString(9),
+                                    schemaVersion = rows.getInt(10),
+                                ),
+                            )))
+                        }
+                    }
+                    genericProvenanceCount = genericProvenance.records
+                    metadata.put(GENERIC_PROVENANCE_ENTRY, entryMetadata(genericProvenance))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
 
                     val canonicalCursors = writeJsonLines(zip, CANONICAL_CURSORS_ENTRY) { emit ->
@@ -1194,7 +1256,8 @@ object DatabaseBackup {
                             generations.bytes + generationObservations.bytes + activeGenerations.bytes +
                             generationFields.bytes + reviewCandidates.bytes + legacyReviewCandidates.bytes +
                             liveMetadata.bytes + originalFiles.bytes + importRuns.bytes +
-                            importErrors.bytes + statusEvents.bytes + settings.bytes + sportModel.bytes + avatar.bytes + tracks.bytes + rollups.bytes <= MAX_UNCOMPRESSED_BYTES
+                            importErrors.bytes + statusEvents.bytes + settings.bytes + sportModel.bytes + avatar.bytes + tracks.bytes + rollups.bytes +
+                            genericProvenance.bytes <= MAX_UNCOMPRESSED_BYTES
                     ) {
                         "Lokale Datenbank ist zu groß für ein Backup"
                     }
@@ -1219,7 +1282,8 @@ object DatabaseBackup {
             canonicalFitGenerationCount, canonicalFitGenerationObservationCount,
             canonicalFitGenerationFieldCount,
             canonicalActiveFitGenerationCount, canonicalFitReviewCandidateCount,
-            legacyFitReviewCandidateCount, liveDeviceMetadataCount, sportModelBytes, avatarBytes
+            legacyFitReviewCandidateCount, liveDeviceMetadataCount, sportModelBytes, avatarBytes,
+            genericProvenanceCount,
         )
     }
 
@@ -1279,6 +1343,7 @@ object DatabaseBackup {
             FIT_SOURCES_ENTRY -> parseFitSource(line)
             FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
             CANONICAL_READINGS_ENTRY -> parseReading(line)
+            GENERIC_PROVENANCE_ENTRY -> parseGenericProvenance(line)
             CANONICAL_CURSORS_ENTRY -> parseCursor(line)
             CANONICAL_FIT_SOURCES_ENTRY -> parseFitSource(line)
             CANONICAL_FIT_PROVENANCE_ENTRY -> parseFitProvenance(line)
@@ -1298,6 +1363,72 @@ object DatabaseBackup {
             de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
             RollupBackup.ENTRY -> RollupBackup.parse(line)
             DownloadedFileArchive.BACKUP_ENTRY -> DownloadedFileArchive.parse(line)
+        }
+    }
+
+    /** Validate additive generic provenance references against canonical observations; never against FIT provenance. */
+    private fun validateGenericProvenanceReferences(directory: File) {
+        val stagingFile = File(directory, ".generic-provenance-reference-validation.db")
+        val db = SQLiteDatabase.openOrCreateDatabase(stagingFile, null)
+        try {
+            db.setForeignKeyConstraintsEnabled(true)
+            db.execSQL("""CREATE TABLE observations (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
+                sample_id TEXT NOT NULL, PRIMARY KEY(device_id, metric, measured_at_ms, sample_id))""")
+            db.execSQL("CREATE TABLE fit_provenance (sample_id TEXT PRIMARY KEY NOT NULL)")
+            db.execSQL("""CREATE TABLE generic_provenance (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
+                sample_id TEXT NOT NULL, source_kind TEXT NOT NULL CHECK(source_kind IN ('LIVE', 'HISTORY')),
+                schema_version INTEGER NOT NULL CHECK(schema_version >= 1),
+                PRIMARY KEY(device_id, metric, measured_at_ms, sample_id),
+                FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
+                    REFERENCES observations(device_id, metric, measured_at_ms, sample_id) ON DELETE CASCADE)""")
+            db.beginTransaction()
+            try {
+                File(directory, CANONICAL_READINGS_ENTRY).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.forEach { line ->
+                        val reading = parseReading(line)
+                        db.execSQL(
+                            "INSERT INTO observations(device_id, metric, measured_at_ms, sample_id) VALUES(?, ?, ?, ?)",
+                            arrayOf<Any?>(reading.deviceId, reading.metric, reading.measuredAtEpochMillis,
+                                reading.sampleId ?: "")
+                        )
+                    }
+                }
+                File(directory, CANONICAL_FIT_PROVENANCE_ENTRY).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.forEach { line ->
+                        db.execSQL("INSERT INTO fit_provenance(sample_id) VALUES(?)",
+                            arrayOf(parseFitProvenance(line).sampleId))
+                    }
+                }
+                File(directory, GENERIC_PROVENANCE_ENTRY).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.forEach { line ->
+                        val item = parseGenericProvenance(line)
+                        db.execSQL(
+                            """INSERT INTO generic_provenance(device_id, metric, measured_at_ms, sample_id,
+                                   source_kind, schema_version) VALUES(?, ?, ?, ?, ?, ?)""",
+                            arrayOf<Any?>(item.deviceId, item.metric, item.measuredAtEpochMillis, item.sampleId,
+                                item.provenance.sourceKind.name, item.provenance.schemaVersion)
+                        )
+                    }
+                }
+                db.rawQuery("PRAGMA foreign_key_check", null).use {
+                    require(!it.moveToFirst()) { "Generische Provenienz verweist auf fehlende kanonische Beobachtung" }
+                }
+                db.rawQuery(
+                    """SELECT 1 FROM generic_provenance g JOIN fit_provenance f ON f.sample_id = g.sample_id LIMIT 1""",
+                    null
+                ).use {
+                    require(!it.moveToFirst()) { "Generische Provenienz überschneidet sich mit FIT-Provenienz" }
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        } finally {
+            db.close()
+            stagingFile.delete()
+            File(stagingFile.path + "-journal").delete()
         }
     }
 
@@ -1616,6 +1747,12 @@ object DatabaseBackup {
     }
 
     private fun parseReading(line: String): RawExportRecord = coreJsonLinesCodec.parseReading(line)
+
+    private fun parseGenericProvenance(line: String): StoredGenericObservationProvenance =
+        coreJsonLinesCodec.parseGenericProvenance(line)
+
+    private fun encodeGenericProvenance(value: StoredGenericObservationProvenance): String =
+        coreJsonLinesCodec.encodeGenericProvenance(value)
 
     private fun parseCursor(line: String): LocalSyncCursor = coreJsonLinesCodec.parseCursor(line)
 

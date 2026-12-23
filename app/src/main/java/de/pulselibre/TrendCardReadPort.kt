@@ -62,9 +62,11 @@ internal class DatabaseTrendCardReadPort(
             val vigorousReadings = rows("vigorous_activity_minutes", request.bandWeekStartMs, request.bandWeekEndMs)
             val vigorous = vigorousReadings.map { it.measuredAtMs to it.normalizedValue }
             val allReadings = restReadings + stepTodayReadings + stressReadings + activeReadings + moderateReadings + vigorousReadings
-            val origins = allReadings.map { it.origin }.toSet().joinToString(",") { origin ->
-                if (origin == HistoricalObservationSource.FIT) "FIT" else "IMPORT (unprovenanziert)"
-            }.ifBlank { "keine Daten" }
+            val origins = allReadings
+                .map { "${it.originDisplayLabel()} · Qualität ${it.qualityDisplayText()}" }
+                .distinct()
+                .joinToString(", ")
+                .ifBlank { "keine Daten" }
             return@use TrendCardReadResult(
                 rest, steps, stepsWithToday, stress, activeCalories, moderate, vigorous,
                 dataOriginNote = "Gerät: ${selection.deviceId} · Quelle: $origins · Qualität über MeasurementAnalysisContract geprüft",

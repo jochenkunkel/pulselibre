@@ -1,5 +1,6 @@
 package de.pulselibre.wearable.cirqa.protocol
 
+import de.pulselibre.GenericObservationSourceKind
 import de.pulselibre.wearable.core.WearableObservation
 import de.pulselibre.wearable.core.WearableProvenance
 import de.pulselibre.wearable.core.WearableValue
@@ -37,6 +38,7 @@ fun GarminRealtime.Reading.toWearableObservation(
     provenance = WearableProvenance(
         deviceId = "cirqa-primary",
         protocolId = "garmin-realtime",
+        sourceKind = GenericObservationSourceKind.LIVE,
     ),
 )
 

@@ -16,6 +16,8 @@ data class CanonicalObservationRecord(
     val unit: String,
     val sampleId: String,
     val receivedAtEpochMillis: Long?,
+    /** Optional explicit generic provenance; null keeps the row unattributed (no FIT interpretation). */
+    val provenance: GenericObservationProvenance? = null,
 )
 
 /**
@@ -36,6 +38,16 @@ fun WearableObservation.toCanonicalObservationRecord(): CanonicalObservationReco
         is WearableValue.Pair -> return null
     }
     if (!numeric.isFinite()) return null
+    val generic = provenance.sourceKind?.let { kind ->
+        GenericObservationProvenance(
+            vendor = provenance.vendor,
+            protocol = provenance.protocolId,
+            decoderVersion = provenance.decoderVersion,
+            sourceKind = kind,
+            qualityCode = provenance.qualityCode,
+            timeBasis = provenance.timeBasis,
+        )
+    }
     return CanonicalObservationRecord(
         deviceId = device,
         metric = metricId,
@@ -44,6 +56,7 @@ fun WearableObservation.toCanonicalObservationRecord(): CanonicalObservationReco
         unit = unit,
         sampleId = provenance.sampleId.orEmpty(),
         receivedAtEpochMillis = receivedAtEpochMillis,
+        provenance = generic,
     )
 }
 

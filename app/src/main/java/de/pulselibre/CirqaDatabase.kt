@@ -65,6 +65,7 @@ class CirqaDatabase(
         createDashboardIndex(db)
         db.execSQL("CREATE INDEX events_kind_time ON events(kind, received_at_utc)")
         createHistoricalSchema(db)
+        createGenericObservationProvenanceSchema(db)
         createFitDeviceMetadataSchema(db)
         createRawDeviceMetadataSchema(db)
         createUnmappedFitFieldSchema(db)
@@ -677,6 +678,49 @@ class CirqaDatabase(
         db.execSQL("CREATE INDEX fit_provenance_by_metric_time ON fit_observation_provenance(metric, measured_at_ms)")
     }
 
+    /** Additive generic (non-FIT) observation provenance; old schema version 12 builds ignore this table. */
+    private fun createGenericObservationProvenanceSchema(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS generic_observation_provenance (
+            device_id TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            measured_at_ms INTEGER NOT NULL CHECK(measured_at_ms >= 0),
+            sample_id TEXT NOT NULL DEFAULT '',
+            vendor TEXT,
+            protocol TEXT NOT NULL CHECK(length(protocol) > 0),
+            decoder_version TEXT,
+            source_kind TEXT NOT NULL CHECK(source_kind IN ('LIVE', 'HISTORY')),
+            quality_code TEXT,
+            time_basis TEXT,
+            schema_version INTEGER NOT NULL DEFAULT 1 CHECK(schema_version >= 1),
+            PRIMARY KEY(device_id, metric, measured_at_ms, sample_id),
+            FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
+                REFERENCES observations(device_id, metric, measured_at_ms, sample_id) ON DELETE CASCADE
+        )""")
+        db.execSQL("""CREATE INDEX IF NOT EXISTS generic_provenance_by_vendor_protocol
+            ON generic_observation_provenance(vendor, protocol, measured_at_ms)""")
+    }
+
+    private fun ensureGenericObservationProvenanceAvailable(db: SQLiteDatabase) {
+        val required = listOf(
+            "device_id", "metric", "measured_at_ms", "sample_id", "vendor", "protocol",
+            "decoder_version", "source_kind", "quality_code", "time_basis", "schema_version"
+        )
+        if (!hasTable(db, "generic_observation_provenance")) {
+            db.beginTransaction()
+            try {
+                createGenericObservationProvenanceSchema(db)
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            return
+        }
+        val missing = required.filterNot { hasColumn(db, "generic_observation_provenance", it) }
+        require(missing.isEmpty()) {
+            "generic_observation_provenance has an incompatible schema (missing ${missing.joinToString()})"
+        }
+    }
+
     private fun createFitDeviceMetadataSchema(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE fit_device_metadata (
             source_sha256 TEXT NOT NULL REFERENCES fit_sources(source_sha256) ON DELETE RESTRICT,
@@ -750,6 +794,7 @@ class CirqaDatabase(
         ensureFitReviewCandidateAvailable(db)
         ensureLiveDeviceMetadataAvailable(db)
         ensureObservationQualityAvailable(db)
+        ensureGenericObservationProvenanceAvailable(db)
         SleepPhaseRetention.ensureSchema(db)
         ActivityDataDeletion.ensureSchema(db)
         // Explicit user decision: discard the former JSONL night recording.
@@ -2064,7 +2109,8 @@ class CirqaDatabase(
         auditImportRuns: Sequence<String> = emptySequence(),
         auditImportErrors: Sequence<String> = emptySequence(),
         auditStatusEvents: Sequence<String> = emptySequence(),
-        replacementRollups: Sequence<RollupBackup.Line>? = null
+        replacementRollups: Sequence<RollupBackup.Line>? = null,
+        genericProvenance: Sequence<StoredGenericObservationProvenance> = emptySequence(),
     ) = withLegacyDatabase { db ->
         db.beginTransaction()
         try {
@@ -2084,6 +2130,7 @@ class CirqaDatabase(
             db.execSQL("DELETE FROM main.fit_generation_fields")
             db.execSQL("DELETE FROM main.fit_decoder_generations")
             db.execSQL("DELETE FROM main.fit_observation_provenance")
+            db.execSQL("DELETE FROM main.generic_observation_provenance")
             db.execSQL("DELETE FROM main.fit_unmapped_fields")
             db.execSQL("DELETE FROM main.fit_device_metadata")
             db.execSQL("DELETE FROM main.raw_device_metadata")
@@ -2219,6 +2266,36 @@ class CirqaDatabase(
                 if (record.receivedAtEpochMillis == null) canonicalReadingInsert.bindNull(7)
                 else canonicalReadingInsert.bindLong(7, record.receivedAtEpochMillis)
                 canonicalReadingInsert.executeInsert()
+            }
+
+            val genericProvenanceInsert = db.compileStatement(
+                """INSERT INTO main.generic_observation_provenance
+                   (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
+                    source_kind, quality_code, time_basis, schema_version)
+                   VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+            )
+            genericProvenance.forEach { item ->
+                require(item.isValid() && item.provenance.schemaVersion >= 1) {
+                    "Ungültige generische Provenienz im Backup"
+                }
+                genericProvenanceInsert.clearBindings()
+                genericProvenanceInsert.bindString(1, item.deviceId)
+                genericProvenanceInsert.bindString(2, item.metric)
+                genericProvenanceInsert.bindLong(3, item.measuredAtEpochMillis)
+                genericProvenanceInsert.bindString(4, item.sampleId)
+                val provenance = item.provenance
+                if (provenance.vendor == null) genericProvenanceInsert.bindNull(5)
+                else genericProvenanceInsert.bindString(5, provenance.vendor)
+                genericProvenanceInsert.bindString(6, provenance.protocol)
+                if (provenance.decoderVersion == null) genericProvenanceInsert.bindNull(7)
+                else genericProvenanceInsert.bindString(7, provenance.decoderVersion)
+                genericProvenanceInsert.bindString(8, provenance.sourceKind.name)
+                if (provenance.qualityCode == null) genericProvenanceInsert.bindNull(9)
+                else genericProvenanceInsert.bindString(9, provenance.qualityCode)
+                if (provenance.timeBasis == null) genericProvenanceInsert.bindNull(10)
+                else genericProvenanceInsert.bindString(10, provenance.timeBasis)
+                genericProvenanceInsert.bindLong(11, provenance.schemaVersion.toLong())
+                genericProvenanceInsert.executeInsert()
             }
 
             val canonicalCursorInsert = db.compileStatement(

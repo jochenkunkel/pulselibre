@@ -1,5 +1,7 @@
 package de.pulselibre.wearable.core
 
+import de.pulselibre.GenericObservationSourceKind
+
 /** Platform-neutral identity; [id] is opaque to the application and may be resolved by a transport adapter. */
 data class WearableIdentity(
     val id: String,
@@ -107,6 +109,11 @@ data class WearableProvenance(
     val protocolId: String,
     val decoderVersion: String? = null,
     val sampleId: String? = null,
+    /** Explicit generic provenance fields; null means the adapter did not provide the metadata. */
+    val vendor: String? = null,
+    val sourceKind: GenericObservationSourceKind? = null,
+    val qualityCode: String? = null,
+    val timeBasis: String? = null,
 )
 
 enum class WearableFailureKind {

@@ -16,7 +16,26 @@ internal data class CanonicalReading(
     val origin: HistoricalObservationSource,
     val receivedAtMs: Long?,
     val sampleId: String,
+    val genericProvenance: GenericObservationProvenance? = null,
 )
+
+/** Explicit origin label; generic provenance is never mislabeled as FIT/BAND/LIVE. */
+internal fun CanonicalReading.originDisplayLabel(): String = when (origin) {
+    HistoricalObservationSource.FIT -> "FIT"
+    HistoricalObservationSource.GENERIC -> {
+        val parts = listOfNotNull(
+            genericProvenance?.vendor,
+            genericProvenance?.protocol,
+            genericProvenance?.sourceKind?.name,
+        )
+        "IMPORT (${parts.joinToString(" · ").ifBlank { "provenanziert" }})"
+    }
+    HistoricalObservationSource.UNATTRIBUTED -> "IMPORT (unprovenanziert)"
+}
+
+/** Stored quality code stays visible verbatim for generic provenance instead of being collapsed to an enum. */
+internal fun CanonicalReading.qualityDisplayText(): String =
+    genericProvenance?.qualityCode ?: quality.name
 
 /**
  * Single-device canonical read gateway used by productive UI readers. It never merges devices or sources silently:
@@ -144,7 +163,7 @@ internal class CanonicalDeviceObservationReader(
             rawUnit = observation.unit,
             rawValue = observation.value,
             measuredAtEpochMillis = observation.measuredAt.toEpochMilli(),
-            qualityCode = observation.provenance?.quality,
+            qualityCode = observation.provenance?.quality ?: observation.genericProvenance?.qualityCode,
             source = if (observation.provenance != null) MetricSource.FIT else null,
             use = MetricCatalog.Use.SCIENCE_ANALYSIS,
         )
@@ -161,6 +180,7 @@ internal class CanonicalDeviceObservationReader(
             origin = observation.source,
             receivedAtMs = observation.receivedAt?.toEpochMilli(),
             sampleId = observation.sampleId,
+            genericProvenance = observation.genericProvenance,
         )
     }
 
