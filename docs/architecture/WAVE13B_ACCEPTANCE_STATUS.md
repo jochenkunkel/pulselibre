@@ -13,9 +13,9 @@ Keine Hardware-, Produktionsdatenbank-, Schema-, Migrations-, Batch-Transaktions
 | **S5** TrendCache Option B | **erfüllt (freigegeben 23.12.2026)** | `TrendCache` mit `generation` + monotoner Refresh-`sequence`, `beginRefresh`, `acceptIfCurrent`, `storeIfCurrent`, `fresh`; `TrendCardView.load` prüft lokale Generation **und** Cache-Token/Sequenz, sodass verspätete/veraltete Ergebnisse weder Cache noch UI erreichen. Cache-Key umfasst die explizite Geräteauswahl (`device:<id>`, Default `""`), kein Alpha/Beta-Leak. Gezielte `invalidateAfterSuccessfulCommit()` **nur nach erfolgreichen Commits** außerhalb offener Transaktionen in `FineObservationRollups.recompute/pruneExpired`, `ObservationRollups.update/pruneExpired`, `LiveRollups.update/thinWithReport`, `AggregationMaintenance.backfillOneDay/applySelectiveRetentionWithReport`, `FitObservationCommitter`; keine globale Invalidierung, keine Änderung an Aggregations-/Retention-Regeln. Tests: `TrendCacheProductionGenerationTest` (parallele Refreshes, späte Ergebnisse, Generation/Sequenz, Rollback-/Reset-/Key-Isolation), `CacheInvalidationExpansionTest`, `TrendCardRetentionMeasurementInstrumentedTest`. | — |
 | **S6** FitHistory `/ readTyped` Paging-Nacharbeiten | **erfüllt** | `FitHistoryTypedPager` (Android-frei, `wearable-cirqa`) validiert Seitenverträge streng vor Übernahme: strikt aufsteigende eindeutige Keyset-Zeilen, kein Überlapp/Duplikat/Unsortiert, Cursor exakt auf letzter gelieferter Zeile und fortschreitend, leere Seite mit Cursor abgelehnt, Zeitgrenzen `[start,end)`/Metrikzugehörigkeit je Zeile, stabiler Snapshot (`null` erlaubt, kein Wechsel), Seitengröße ≤ angefragtes Limit, `MAX_PAGES`-Guard. **Kein abschließendes `distinctBy`** als Fehlerverdeckung; > `maxPoints` setzt explizit `truncated=true` (150001 → 150000 Zeilen), exakte Grenze bleibt `truncated=false`. `DatabaseFitHistoryReadPort.readTyped` nutzt den Pager über bestehende Repository-Seiten; reduzierte `read()`/`ProjectionPoint`/UI unverändert. JVM `FitHistoryTypedPagerTest`; bestehende SQLite-/Backup-Parität; Messungen `FitHistoryTypedPagerMeasurementInstrumentedTest`. `S6_FITHISTORY_PAGING_REVIEW.md`. | — |
 | **S3** Storage-gepinnter Snapshot/`snapshotVersion` | **bewusst als Architekturgrenze entschieden** | `FINAL_UNPINNED`/`snapshotVersion=null` beibehalten; keine künstliche Version, kein Transaktions-/Snapshot-/Schema-Umbau. Explizite Zustände und stabile Seitenverträge bleiben getestet. | Kein Umbau ohne neue Transaktions-/Snapshot-Freigabe |
-| **S1** Kanonischer Store Konflikt/Batch-Tx | **Owner-Entscheidung erforderlich** | Unverändert test-only; `CanonicalObservationWriteContract` + A/B/C-Vorlage aus Welle 12. | Owner S1 |
-| **S2** Vendor-Provenienz/Metadaten-Schema | **Owner-Entscheidung erforderlich** | Unverändert keine Schemaänderung; Vorlage aus Welle 12. | Owner/Schema/Migration S2 |
-| **S7** Close-Fehler-Recovery | **Owner-Entscheidung erforderlich** | Unverändert fail-closed; Vorlage aus Welle 12. | Owner S7 |
+| **S1** Kanonischer Store Konflikt/Batch-Tx | **Owner-Freigabe C+B am 23.12.2026 erteilt; Umsetzung Welle 13C** | Getrennte Live-/History-Schreibverträge, typisierte SQLite-Ergebnisse, Identische Duplikate vs. Identitätskonflikte, atomarer History-Rollback; Live-Recorder bleibt R1-Einzel-Autocommit. Der frühere Status „Owner-Entscheidung erforderlich“ war fehlerhaft. | Umsetzung/Nachweise Welle 13C |
+| **S2** Vendor-Provenienz/Metadaten-Schema | **Owner-Freigabe B am 23.12.2026 erteilt; Umsetzung Welle 13C** | Additive generische Provenienztabelle inkl. Schema-, Migrations- und Backup-Erweiterung; Integrität/Migration/Restore/Kompatibilität/Performance-Nachweise vor Merge. Der frühere Status „Owner-Entscheidung erforderlich“ war fehlerhaft. | Umsetzung/Nachweise Welle 13C |
+| **S7** Close-Fehler-Recovery | **Owner-Freigabe B am 23.12.2026 erteilt; Umsetzung Welle 13C** | Persistentes Recovery-Gate, stabiler Diagnosecode, vorhandener UI-Recovery-Hinweis; FAILED bleibt fail-closed, keine Auto-Lease-Freigabe/kein Auto-Neustart. Der frühere Status „Owner-Entscheidung erforderlich“ war fehlerhaft. | Umsetzung/Nachweise Welle 13C |
 | **S8** Hardwareabnahme AP06.07 | **Hardwarevalidierung erforderlich/blockiert** | Keine Geräteverbindung/Lease/Energiebehauptung; Plan `R1_HARDWARE_ACCEPTANCE_PLAN.md`. | Owner-Freigabe + exklusive Geräte-Lease S8 |
 
 ## Messwerte Welle 13B (exakt, ohne Hardware-/Energiebehauptung)
@@ -34,10 +34,10 @@ Keine Hardware-, Produktionsdatenbank-, Schema-, Migrations-, Batch-Transaktions
   Alpha-Leck, Einheiten, fehlende Beta-Capabilities (`Keine Messdaten`, `active_energy_missing`), History/Schlaf/Trend,
   Rückkehr zu CIRQA-Default sowie Backup/Restore in frische Instanz mit expliziter Neuwahl und identischen Werten.
 
-## Verbleibende Gates
-1. S1/S2/S7: weiterhin Owner-Entscheidungen; S2 zusätzlich Schema-/Migrationsfreigabe.
-2. S8/AP06.07: Hardware-/Energieabnahme nur mit Owner-Freigabe und exklusiver Geräte-Lease.
-3. S3: bewusst als Architekturgrenze beibehalten, kein Transaktions-/Snapshot-Umbau.
+## Verbleibende Gates (Stand nach Owner-Freigaben 23.12.2026)
+1. **S1/S2/S7:** Owner-Freigaben **C+B / B / B am 23.12.2026 ausdrücklich erteilt**; Umsetzung in Welle 13C (der frühere Owner-offen-Status war fehlerhaft).
+2. **S8/AP06.07:** Hardware-/Energieabnahme nur mit Owner-Freigabe und exklusiver Geräte-Lease; weiterhin gesperrt.
+3. **S3:** bewusst als Architekturgrenze beibehalten, kein Transaktions-/Snapshot-Umbau.
 4. Kein Release autorisiert.
 
 ## AP-Abnahme und finale CI-Nachweise

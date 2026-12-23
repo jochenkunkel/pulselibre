@@ -1,6 +1,8 @@
 # S1: Typisierte Schreibergebnisse und Transaktionsoptionen (Welle 12, 23.12.2026)
 
-Status: **Vertrag vorbereitet, Store nicht umgestellt, keine produktive Aktivierung**. Die bestehende
+Status: **Owner-Entscheidung 23.12.2026: Option C+B freigegeben.** Vertrag vorbereitet; Umsetzung der getrennten
+Live-/History-Verträge mit typisierten SQLite-Ergebnissen und atomarem History-Rollback in Welle 13C. Der frühere
+Status „Owner-Entscheidung erforderlich“ ist überholt. Die bestehende
 `DatabaseCanonicalObservationStore` bleibt test-only und unverändert (`INSERT OR IGNORE` + Batch-Tx; siehe
 `CANONICAL_OBSERVATION_STORE_REVIEW.md`). Die übergeordnete Architektursteuerung empfiehlt Option C (typisierte
 Ergebnisse); die Umsetzung braucht eine Owner-Entscheidung über Konflikt- und Transaktionsregeln.
