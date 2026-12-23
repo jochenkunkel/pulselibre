@@ -45,3 +45,11 @@ Anzeigekontexte **zusätzlich ausgeschlossen** werden? Das wäre eine neue fachl
 - Golden-Tests: `MeasurementAnalysisContractTest.observationTimeIsValidatedSeparatelyFromUnitValueAndQuality`,
   `HistoricalObservationSportSignalsReadPortSafetyTest.regularReadNotifiesSafeRejectionDiagnosticsWithoutRawValues`;
   bestehende CIRQA-/Sport-/Einheiten-Golden-Tests unverändert grün.
+
+## Welle 13C — Review-Nacharbeit `CanonicalDeviceObservationReader.latest()`
+- Bestehender fachlicher Vertrag bestätigt und getestet: `latest()` bewertet die tatsächlich neueste Zeile. Ist sie
+  ungültig (z. B. unbekannte Einheit/`UNKNOWN_UNIT`), liefert `latest()` `null` und zeigt bewusst keinen älteren Wert
+  als aktuell; die sichere Aggregatdiagnose wird gezählt (`count`). Explizite Bereichsleser schließen ungültige Zeilen
+  weiterhin aus und liefern gültige ältere Zeilen nur im angefragten Bereich.
+- Regressionstest `HistoricalObservationRepositoryTest.canonicalLatestRejectsInvalidNewestAndNeverFallsBackToOlderValidValue`;
+  keine Änderung an `latest()`-Semantik, keine neue Qualitätsregel.

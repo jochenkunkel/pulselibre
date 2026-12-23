@@ -542,6 +542,42 @@ class HistoricalObservationRepositoryTest {
         }
     }
 
+    @Test fun canonicalLatestRejectsInvalidNewestAndNeverFallsBackToOlderValidValue() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "canonical-latest-contract-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            val store = DatabaseCanonicalObservationStore(context)
+            val olderValid = CanonicalObservationRecord(
+                "device-latest", "heart_rate", 1_000L, 70.0, "bpm", "old-valid", 1_100L
+            )
+            val invalidNewest = CanonicalObservationRecord(
+                "device-latest", "heart_rate", 2_000L, 71.0, "furlongs", "bad-newest", 2_100L
+            )
+            assertTrue(store.appendAtomic(listOf(olderValid, invalidNewest)).committed)
+            CirqaDatabase(context).use { database ->
+                val diagnostics = ArrayList<MeasurementRejectionDiagnostic>()
+                val reader = CanonicalDeviceObservationReader(context, rejectionObserver = { diagnostics += it })
+                val db = database.readableDatabase
+                assertNull("latest must not silently show an older value when newest row is invalid",
+                    reader.latest(db, "device-latest", "heart_rate"))
+                assertTrue(diagnostics.any {
+                    it.metric == "heart_rate" &&
+                        it.rejection == MeasurementAnalysisRejection.UNKNOWN_UNIT && it.count == 1
+                })
+                // Explicit range reads still exclude the invalid row and preserve the admitted older value.
+                val range = reader.readRange(db, "device-latest", "heart_rate", 1_000L, 2_001L)
+                assertEquals(listOf("old-valid"), range.map { it.sampleId })
+                val rawLatest = HistoricalObservationRepository(context).latest(
+                    LatestHistoricalObservationQuery("heart_rate", deviceId = "device-latest")
+                )
+                assertEquals("bad-newest", rawLatest?.sampleId)
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     private fun observation(
         sha: String,
         id: String,
