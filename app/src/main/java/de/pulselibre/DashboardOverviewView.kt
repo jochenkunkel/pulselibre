@@ -26,7 +26,7 @@ internal object SleepCardCache {
         val version: Long,
         val nights: Pair<List<SleepStages.Night>, Long>?,
         val assessments: List<BandSleepAssessment.Night>,
-        val nightStats: Map<Long, NightStats.Stats>
+        val nightStats: Map<Long, NightStatsCore.Stats>
     )
 
     private val lock = Any()
@@ -39,7 +39,7 @@ internal object SleepCardCache {
         expectedVersion: Long,
         nights: Pair<List<SleepStages.Night>, Long>,
         assessments: List<BandSleepAssessment.Night>,
-        nightStats: Map<Long, NightStats.Stats>
+        nightStats: Map<Long, NightStatsCore.Stats>
     ): Boolean? = synchronized(lock) {
         if (state.version != expectedVersion) return@synchronized null
         val changed = nights.first != state.nights?.first || assessments != state.assessments || nightStats != state.nightStats

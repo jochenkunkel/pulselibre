@@ -11,7 +11,7 @@ class NightStatsTest {
     private val start = 100 * h; private val end = 107 * h
 
     @Test fun averagesAndMinimaUseOnlyTheSleepWindow() {
-        val s = NightStats.compute(start, end,
+        val s = NightStatsCore.compute(start, end,
             heartRate = listOf(start - 1 to 90.0, start to 50.0, start + h to 60.0, end to 99.0, start + 2 * h to 0.0),
             spo2 = listOf(start to 96.0, start + h to 90.0, start + 2 * h to 30.0),
             respiration = listOf(start to 14.0, start + h to 12.0),
@@ -25,7 +25,7 @@ class NightStatsTest {
     }
 
     @Test fun noDataGivesEmptyStats() {
-        val s = NightStats.compute(start, end, emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        val s = NightStatsCore.compute(start, end, emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         assertTrue(s.isEmpty); assertNull(s.avgHeartRate); assertNull(s.minSpo2)
     }
 }
