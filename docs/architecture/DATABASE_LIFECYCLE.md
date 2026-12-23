@@ -1,0 +1,35 @@
+# Datenbank-Lifecycle und Ownership (Welle 9)
+
+Inventur aller produktiven `CirqaDatabase`-Instanziierungen (Stand Main `74e46ad0` + R1-Slice #1313 nach Merge).
+Keine produktive globale Singleton-Datenbank; alle Helper werden je Verantwortungsbereich erzeugt und geschlossen.
+
+| Aufrufer / Klasse | Kategorie | Besitzer | Öffnung / Schließung | Lebensdauer | Thread/Kontext | Parallele Zugriffe | Restore/Reset | Fehlerpfade / Leak-Risiko |
+|---|---|---|---|---|---|---|---|---|
+| `CirqaContinuousRecordingService` + `CirqaDatabaseEventLineStore` (R1) | Recorder-Writer | Recorder-Lifecycle (Service/Log) | lazy beim ersten Append; Close nach `BoundedLiveWriteQueue.shutdown`-Drain vor `writerLease.release()`; `onDestroy`-Drain schließt ebenfalls; kein Reopen nach Close | ein Aufnahme-Lifecycle; Neustart = frischer Store | Queue-Writer-Thread serialisiert; Store-Lock für Append/Close | ein Writer; UI/FIT-Import besitzen eigene Helper | Quieszenz verlangt Drain+Close, bevor Writer-Lease freigegeben wird | Open-/Write-Fehler → bestehende `CirqaLocalLog`-Fehler-/Retryzuordnung; Close idempotent |
+| `CirqaLocalLog(context)` (Nicht-Recorder-Legacy) | kurzlebige Hilfs-/Export-/Testpfade | Aufrufer | pro `append`/`withDatabase`/`copyTo` neuer Helper + `.use`-Close | ein Aufruf | Aufruferthread | möglich, jeder eigene Verbindung | Reads während Quieszenz/after restore | Fehler werden von `CirqaLocalLog` als boolescher Store-Fehler/Code gemeldet |
+| `HistoricalObservationRepository` (`latest/read/count/scienceProjection/readScienceDashboard`) | kurzlebige Read-Helper | Repository-Aufruf | pro Methode neuer Helper + `.use`; auch innerhalb `readHistoricalObservationPage` vom Aufrufer gehalten | ein Read | Worker-/UI-Thread je Aufruf | ja, WAL/Leser | `ensureHistoricalStoreCopied` vor Read; nach Restore neue Verbindung | Exception wird an Aufrufer/Science-Catch propagiert; kein offener Handle |
+| `MainActivity.pollDatabase` | langlebiger Polling-Helper | Activity | lazy beim ersten Poll; `onDestroy` schließt (`pollDatabase.close()`); `restoreNoticeOnly` baut normalen Screen nie auf | Activity-Lebensdauer | Main/Reader-Threads über `DatabaseDashboardPollingReadPort` | Poll + ggf. Statuspfade auf demselben Helper | Stop/Pause/Quieszenz beendet Polling; Helper schließt bei Destroy | Close best-effort; bei `restoreNoticeOnly` kein Lazy-Zugriff |
+| `MainActivity` Maintenance-Block (`CirqaDatabase(applicationContext).use`) | administrativer Helper | MainActivity-Maintenance-Worker | pro Maintenance-Lauf mit `.use` | ein Lauf | Worker-Thread | Maintenance-Watch/Quieszenz | prüft `RestoreQuiescenceGate`, Yield bei exklusivem Restore | Fehler werden in `AggregationMaintenanceDiagnostics` erfasst; Helper schließt |
+| `AggregationMaintenance.runHistoricalPass` | administrativer Helper | Maintenance-App | `.use` pro Pass | ein Pass | Maintenance-Worker | gegen Restore/Recorder über Gate koordiniert | bricht bei exklusivem Restore ab | SQL-/I/O-Fehler an Maintenance-Diagnostics |
+| `DatabaseBackup` (`write/restore/reset/recover` + `archiveDownloadedOriginal`) | administrativer Helper | Backup-/Restore-Aufruf | pro Operation `.use`; Restore innerhalb `restoreLock`/Quieszenz | eine Operation | Export-/Restore-Worker | exklusiver Modus für Restore/Reset, Writer-Lease für Backup | eigene Journal-/Rollback-/Recovery-Semantik | Restore-Fehler rollt zurück; Rollback-Fehler eskalieren mit Suppressed |
+| `FitImportQueueWorker.doWork` | Worker-Helper | WorkManager-Worker | ein Helper mit `.use` über den Batch | ein Worker-Batch | WorkManager-Thread | FIT-Queue mit Restore-Gate/Conflict; Recorder besitzt eigenen Helper | pausiert/beendet bei Restore; Generationen bleiben autoritativ | `catch`/Result-Mapping, Helper schließt |
+| `CirqaMlHandshakeProbe` (Raw-Archive, Device-Metadata, RawDeviceMetadata, `storeLiveDeviceMetadata`) | BLE-Protokoll-Hilfszugriffe | Probe/Service | pro Callback-/Sync-Ereignis kurzer Helper mit `.use` | ein Ereignis | BLE-/Sync-Callbackthread | unabhängig von Recorder-Store/Readern | wird durch Restore-Quieszenz/BLE-Gate koordiniert | Fehler werden best-effort geloggt/ignoriert; Helper schließt |
+| `UnknownFieldsView` / `ActivitiesView` / `PersonalSettings` | UI-Admin-Einzelaktionen | UI-Aufrufer | pro Aktion `.use` | eine Aktion | UI-/Worker-Thread | unabhängig | Admin-/Löschaktionen außerhalb laufender Quieszenz | Fehler werden vom UI-Pfad behandelt; Helper schließt |
+| `UnifiedExportReadPort` | Export-Read-Helper | Export-Aufruf | `.use` pro Export | ein Export | Export-Worker | Export nutzt Snapshot-/Quieszenzregeln | liest konsistenten Stand | Fehler an Export-UI; Helper schließt |
+| Alle `Database*ReadPort`-Adapter (`BandProjection`, `BandSleepAssessment`, `CommunicationTrace`, `DashboardSummary`, `DailyValue`, `DashboardDay`, `FitHistory`, `SleepStage`, `DayTimelineStrips`, `DeviceBattery`, `DeviceStats`, `FitSourceSha`, `FitStorageSizes`, `History`, `HrvSummaryProjection`, `NightOxygenEvent`, `TileActiveCalories`, `TileWeekTime`, `TrendCard`, `UnknownFieldsInventory`, `WearableStatus`, `Activities`, `SportRecognitionSignals`, `PositionTrackHealth`) | kurzlebige Read-Helper | Aufrufer/Port | je `read` neuer Helper via `helperFactory(...)` + `.use` (Produktion); Tests injizieren Fake/Helper | ein Read | Aufrufer-Worker/UI | ja, WAL-Leser | lesen nach Restore frisch; kein Cache/offener Helper | Fehler an Aufrufer; Helper wird per `.use` geschlossen; Test-Seam `helperFactory` |
+| `BandProjectionReadPort` etc. in Tests/Debug | Test-/Diagnose-Helfer | Test | isolierte Contexts/`.use` | Testfall | Testthread | isoliert | isolierte DB | keine Produktionswirkung |
+
+## Risikoarme Welle-9-Lifecycle-Nachweise
+
+- R1 `CirqaDatabaseEventLineStore` ist der einzige langlebige Recorder-Helper; `CirqaDatabaseEventLineStoreTest` und
+  `RecorderHelperReuseLifecycleTest` prüfen lazy Open, genau einen Helper je Lifecycle, idempotentes Close, Append nach
+  Close, paralleles Append/Close, Open-/Write-/Close-Fehler und Drain→Close→Lease-Reihenfolge.
+- `CirqaRecorderQueueIntegrationTest` prüft echten Service-Lebenszyklus inklusive Neustart (frischer Helper) und
+  exklusivem Restore/Reset (alter Helper geschlossen, kein Zugriff auf ersetzte DB); `RecorderProcessCrashInstrumentedTest`
+  prüft SIGKILL vor/nach bestätigter Schreibung und frischen Helper nach Prozessneustart.
+- Bestehende Pfade ohne offenen Lifecycle-Fund: alle Read-Ports/Admin-Helper nutzen `.use`; `MainActivity.pollDatabase`
+  wird in `onDestroy` geschlossen (außer `restoreNoticeOnly`, wo der normale Screen nicht aufgebaut wird). Keine
+  zusätzliche Lifecycle-Änderung außerhalb des freigegebenen R1-Slices; keine globale Singleton-Einführung.
+- Rest-/Risikopunkte: `CirqaLocalLog(context)` bleibt für Nicht-Recorder-Aufrufer Helper-pro-Operation (bewusst
+  unverändert); BLE-`CirqaMlHandshakeProbe`-Kurzhelfer sind nicht gebündelt (keine unbelegte Änderung im Protokollpfad);
+  physische Prozess-/Power-Loss-Grenzen bleiben Hardware-/Forschungsthema.
