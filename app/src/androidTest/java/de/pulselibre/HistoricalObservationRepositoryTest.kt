@@ -547,15 +547,13 @@ class HistoricalObservationRepositoryTest {
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "canonical-latest-contract-").toFile()
         val context = isolatedContext(base, root)
         try {
-            val store = DatabaseCanonicalObservationStore(context)
-            val olderValid = CanonicalObservationRecord(
-                "device-latest", "heart_rate", 1_000L, 70.0, "bpm", "old-valid", 1_100L
-            )
-            val invalidNewest = CanonicalObservationRecord(
-                "device-latest", "heart_rate", 2_000L, 71.0, "furlongs", "bad-newest", 2_100L
-            )
-            assertTrue(store.appendAtomic(listOf(olderValid, invalidNewest)).committed)
             CirqaDatabase(context).use { database ->
+                database.writableDatabase.execSQL(
+                    """INSERT INTO observations
+                       (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                       VALUES('device-latest', 'heart_rate', 1000, 70.0, 'bpm', 'old-valid', 1100),
+                             ('device-latest', 'heart_rate', 2000, 71.0, 'furlongs', 'bad-newest', 2100)"""
+                )
                 val diagnostics = ArrayList<MeasurementRejectionDiagnostic>()
                 val reader = CanonicalDeviceObservationReader(context, rejectionObserver = { diagnostics += it })
                 val db = database.readableDatabase
