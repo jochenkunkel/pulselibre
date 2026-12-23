@@ -180,6 +180,123 @@ class HistoricalObservationRepositoryTest {
         }
     }
 
+    @Test fun multiDeviceMultiMetricSameTimestampCursorPagesWithoutLossOrMetadataDrift() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "observation-stable-cursor-").toFile()
+        val context = isolatedContext(base, root)
+        val shaA = "1".repeat(64)
+        val shaB = "2".repeat(64)
+        val at = 2_000L
+        try {
+            // Legacy store data must exist before the first canonical migration/commit (production migration order).
+            LocalReadingStore(context).use { store ->
+                store.commitBatch("dev-c", listOf(
+                    RawExportRecord("dev-c", "heart_rate", at, 68.0, "bpm", "legacy-hr")
+                ))
+            }
+            CirqaDatabase(context).use { database ->
+                fun obs(
+                    sha: String, key: String, metric: FitHistoricalObservations.Metric, value: Double, ordinal: Int,
+                    origin: FitHistoricalObservations.TimestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+                ) = FitHistoricalObservations.Observation(
+                    metric = metric,
+                    timestampEpochMillis = at,
+                    value = value,
+                    unit = metric.unit,
+                    sourceFileSha256 = sha,
+                    recordOrdinal = ordinal,
+                    globalMessageNumber = if (metric == FitHistoricalObservations.Metric.HEART_RATE) 20 else 55,
+                    fieldNumber = if (metric == FitHistoricalObservations.Metric.HEART_RATE) 3 else 0,
+                    quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+                    timestampOrigin = origin,
+                    idempotencyKey = key,
+                    duplicateFingerprint = "fp-$key",
+                )
+                assertTrue(database.commitFitFile(
+                    sourceSha256 = shaA, fileBytes = 100, relativePath = "verified_fit/$shaA.fit",
+                    validatedAtEpochMillis = 10_000,
+                    decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(
+                        obs(shaA, "a-hr-1", FitHistoricalObservations.Metric.HEART_RATE, 70.0, 1),
+                        obs(shaA, "a-hr-2", FitHistoricalObservations.Metric.HEART_RATE, 71.0, 2),
+                        obs(shaA, "a-speed", FitHistoricalObservations.Metric.SPEED, 2.5, 3,
+                            origin = FitHistoricalObservations.TimestampOrigin.RECONSTRUCTED_COMPRESSED),
+                    ),
+                    deviceKey = "dev-a",
+                ) > 0)
+                assertTrue(database.commitFitFile(
+                    sourceSha256 = shaB, fileBytes = 120, relativePath = "verified_fit/$shaB.fit",
+                    validatedAtEpochMillis = 11_000,
+                    decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(
+                        obs(shaB, "b-hr", FitHistoricalObservations.Metric.HEART_RATE, 69.0, 1),
+                    ),
+                    deviceKey = "dev-b",
+                ) > 0)
+            }
+
+            val repository = HistoricalObservationRepository(context)
+            val query = HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(at),
+                endExclusive = Instant.ofEpochMilli(at + 1),
+                limit = 2,
+            )
+            val pages = ArrayList<HistoricalObservationPage>()
+            val all = ArrayList<HistoricalObservation>()
+            var cursor: HistoricalObservationQuery.Cursor? = null
+            do {
+                val page = repository.read(if (cursor == null) query else query.copy(after = cursor))
+                pages += page
+                all += page.observations
+                cursor = page.next
+                assertEquals("repository does not claim an unimplemented pinned snapshot", null, page.snapshotVersion)
+            } while (cursor != null)
+            val expectedOrder = listOf("a-hr-1", "a-hr-2", "a-speed", "b-hr", "legacy-hr")
+            assertEquals("stable lexicographic cursor order across pages", expectedOrder, all.map { it.sampleId })
+            assertEquals("cursor pages reconstruct exact total count", 5L, repository.count(
+                HistoricalObservationCountQuery(Instant.ofEpochMilli(at), Instant.ofEpochMilli(at + 1))
+            ))
+            assertEquals("first page is truncated with cursor", 2, pages[0].observations.size)
+            assertEquals("last page exposes no cursor when exhausted", null, pages.last().next)
+            assertEquals("truncated cursor matches last returned row fields",
+                HistoricalObservationQuery.Cursor(at, "dev-a", "heart_rate", "a-hr-2"), pages[0].next)
+            // Metadata and contract conversions preserve every field for FIT and unattributed rows.
+            val byId = all.associateBy { it.sampleId }
+            assertEquals(70.0, byId.getValue("a-hr-1").value, 0.0)
+            assertEquals("bpm", byId.getValue("a-hr-1").unit)
+            assertEquals("dev-a", byId.getValue("a-hr-1").deviceId)
+            assertEquals(shaA, byId.getValue("a-hr-1").sourceId)
+            assertEquals(HistoricalObservationSource.FIT, byId.getValue("a-hr-1").source)
+            assertEquals(HistoricalObservationQuality.PROFILE_VALID, byId.getValue("a-hr-1").qualityKind)
+            assertEquals(HistoricalObservationTimeBasis.FIT_DIRECT, byId.getValue("a-hr-1").timeBasis)
+            assertEquals(HistoricalObservationTimeBasis.FIT_RECONSTRUCTED, byId.getValue("a-speed").timeBasis)
+            assertEquals(HistoricalObservationQuality.PROFILE_VALID, byId.getValue("a-speed").qualityKind)
+            assertEquals(ObservationMetadataAvailability.PROVEN, byId.getValue("a-hr-1").provenanceAvailability)
+            assertEquals(ObservationMetadataAvailability.PROVEN, byId.getValue("a-hr-1").sampleIdAvailability)
+            assertEquals(ObservationMetadataAvailability.UNAVAILABLE, byId.getValue("legacy-hr").provenanceAvailability)
+            assertEquals(ObservationMetadataAvailability.UNAVAILABLE, byId.getValue("legacy-hr").qualityAvailability)
+            assertEquals(HistoricalObservationSource.UNATTRIBUTED, byId.getValue("legacy-hr").source)
+            assertEquals(ObservationMetadataAvailability.PROVEN, byId.getValue("legacy-hr").deviceIdAvailability)
+
+            val fitTwoMetrics = repository.read(HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(at), endExclusive = Instant.ofEpochMilli(at + 1),
+                metrics = setOf("speed", "heart_rate"), source = HistoricalObservationSource.FIT, limit = 10
+            ))
+            assertEquals(listOf("a-hr-1", "a-hr-2", "a-speed", "b-hr"), fitTwoMetrics.observations.map { it.sampleId })
+            assertTrue(fitTwoMetrics.observations.all { it.source == HistoricalObservationSource.FIT })
+            val legacyOnly = repository.read(HistoricalObservationQuery(
+                startInclusive = Instant.ofEpochMilli(at), endExclusive = Instant.ofEpochMilli(at + 1),
+                source = HistoricalObservationSource.UNATTRIBUTED
+            ))
+            assertEquals(listOf("legacy-hr"), legacyOnly.observations.map { it.sampleId })
+            assertNull("exact page size without extra row has no cursor", legacyOnly.next)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun replayStaysInactiveUntilExplicitDigestValidatedActivationAndCanRollBack() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "fit-generation-replay-").toFile()
