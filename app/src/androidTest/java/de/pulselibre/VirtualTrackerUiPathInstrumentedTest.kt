@@ -233,7 +233,7 @@ class VirtualTrackerUiPathInstrumentedTest {
                 )
                 val night = SleepStages.of(sleepPoints)
                 assertEquals(4, night.events.size)
-                assertEquals(3, SleepStages.segments(night).size)
+                assertEquals(3, SleepStages.segments(night.events).size)
                 assertEquals(2, night.events[1].code)
                 assertTrue(repository.read(HistoricalObservationQuery(
                     Instant.ofEpochMilli(unifiedRangeStart), Instant.ofEpochMilli(nowMs + 1),

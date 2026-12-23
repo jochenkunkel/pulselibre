@@ -263,7 +263,9 @@ class RecorderHelperReuseLifecycleTest {
             val waiter = Thread({
                 waiterError.set(runCatching { store.close() }.exceptionOrNull())
             }, "r1-interrupted-close-waiter").also { it.start() }
-            assertTrue(awaitTrue(2_000) { store.closeRequestedCount == 2 })
+            val waitUntil = System.nanoTime() + 2_000_000_000L
+            while (store.closeRequestedCount != 2 && System.nanoTime() < waitUntil) Thread.sleep(10)
+            assertEquals("second close waiter must be registered", 2, store.closeRequestedCount)
             waiter.interrupt()
             waiter.join(2_000)
             val failure = waiterError.get()

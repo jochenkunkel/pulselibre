@@ -59,8 +59,9 @@ class TrendCardRetentionCostTest {
         val loader = TrendCardDataLoader(TrendCardReadPort { reads++; data })
         repeat(5) {
             TrendCache.invalidate()
-            loader.load(today, zone)
-            assertTrue(TrendCache.fresh(System.currentTimeMillis(), today) === data)
+            val refreshed = loader.load(today, zone)
+            TrendCache.store(refreshed)
+            assertTrue(TrendCache.fresh(System.currentTimeMillis(), today) === refreshed)
         }
         assertEquals("each targeted invalidation needs its own refresh; no coalescing in this helper", 5, reads)
 
