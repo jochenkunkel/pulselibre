@@ -93,15 +93,18 @@ object FitHistoryTypedPager {
                 }
                 out += row
             }
+            val next = page.next
+            if (next != null) {
+                val last = previousRowKey ?: throw IllegalStateException("Typed FIT cursor without a delivered row")
+                if (compare(next, last) != 0) {
+                    throw IllegalStateException("Typed FIT cursor does not point to the last delivered row")
+                }
+                if (after != null && compare(next, after) <= 0) {
+                    throw IllegalStateException("Typed FIT cursor did not advance")
+                }
+            }
             if (truncated) break
-            val next = page.next ?: break
-            val last = previousRowKey ?: throw IllegalStateException("Typed FIT cursor without a delivered row")
-            if (compare(next, last) != 0) {
-                throw IllegalStateException("Typed FIT cursor does not point to the last delivered row")
-            }
-            if (after != null && compare(next, after) <= 0) {
-                throw IllegalStateException("Typed FIT cursor did not advance")
-            }
+            if (next == null) break
             if (out.size >= maxPoints) {
                 truncated = true
                 break
