@@ -578,7 +578,8 @@ class BackupRestoreParityInstrumentedTest {
             assertEquals(0, conflictImport.persistedCount)
             assertEquals(1, conflictImport.conflictCount)
             assertEquals(0, conflictImport.insertedCount)
-            assertEquals(1, conflictImport.rolledBackCount)
+            assertEquals(0, conflictImport.rolledBackCount)
+            assertTrue(conflictImport.outcomes.single() is CanonicalObservationWriteOutcome.IdentityConflict)
             assertEquals("conflicting re-import did not overwrite restored value", beforeObservations,
                 HistoricalObservationRepository(restarted).read(query).observations)
 
