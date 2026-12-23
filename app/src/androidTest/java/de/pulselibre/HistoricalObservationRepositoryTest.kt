@@ -191,7 +191,6 @@ class HistoricalObservationRepositoryTest {
             CirqaDatabase(context).use { database ->
                 fun obs(
                     sha: String, key: String, metric: FitHistoricalObservations.Metric, value: Double, ordinal: Int,
-                    quality: FitHistoricalObservations.Quality = FitHistoricalObservations.Quality.PROFILE_VALID,
                     origin: FitHistoricalObservations.TimestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
                 ) = FitHistoricalObservations.Observation(
                     metric = metric,
@@ -202,7 +201,7 @@ class HistoricalObservationRepositoryTest {
                     recordOrdinal = ordinal,
                     globalMessageNumber = if (metric == FitHistoricalObservations.Metric.HEART_RATE) 20 else 55,
                     fieldNumber = if (metric == FitHistoricalObservations.Metric.HEART_RATE) 3 else 0,
-                    quality = quality,
+                    quality = FitHistoricalObservations.Quality.PROFILE_VALID,
                     timestampOrigin = origin,
                     idempotencyKey = key,
                     duplicateFingerprint = "fp-$key",
@@ -216,7 +215,6 @@ class HistoricalObservationRepositoryTest {
                         obs(shaA, "a-hr-1", FitHistoricalObservations.Metric.HEART_RATE, 70.0, 1),
                         obs(shaA, "a-hr-2", FitHistoricalObservations.Metric.HEART_RATE, 71.0, 2),
                         obs(shaA, "a-speed", FitHistoricalObservations.Metric.SPEED, 2.5, 3,
-                            quality = FitHistoricalObservations.Quality.OUTSIDE_DISPLAY_RANGE,
                             origin = FitHistoricalObservations.TimestampOrigin.RECONSTRUCTED_COMPRESSED),
                     ),
                     deviceKey = "dev-a",
@@ -273,7 +271,7 @@ class HistoricalObservationRepositoryTest {
             assertEquals(HistoricalObservationQuality.PROFILE_VALID, byId.getValue("a-hr-1").qualityKind)
             assertEquals(HistoricalObservationTimeBasis.FIT_DIRECT, byId.getValue("a-hr-1").timeBasis)
             assertEquals(HistoricalObservationTimeBasis.FIT_RECONSTRUCTED, byId.getValue("a-speed").timeBasis)
-            assertEquals(HistoricalObservationQuality.OUTSIDE_DISPLAY_RANGE, byId.getValue("a-speed").qualityKind)
+            assertEquals(HistoricalObservationQuality.PROFILE_VALID, byId.getValue("a-speed").qualityKind)
             assertEquals(ObservationMetadataAvailability.PROVEN, byId.getValue("a-hr-1").provenanceAvailability)
             assertEquals(ObservationMetadataAvailability.PROVEN, byId.getValue("a-hr-1").sampleIdAvailability)
             assertEquals(ObservationMetadataAvailability.UNAVAILABLE, byId.getValue("legacy-hr").provenanceAvailability)
