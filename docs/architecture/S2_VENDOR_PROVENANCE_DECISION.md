@@ -1,7 +1,8 @@
 # S2: Vendor-Provenienz und Metadaten — technische Entscheidungsvorlage (Welle 12)
 
-Status: **Owner-Entscheidung 23.12.2026: Option B freigegeben.** Additive generische Provenienztabelle inkl. Schema-,
-Migrations- und Backup-Erweiterung wird in Welle 13C implementiert; der frühere Status „nur Vorlage“ ist überholt. Bestehendes Schema bleibt unverändert;
+Status: **Owner-Entscheidung 23.12.2026: Option B freigegeben und in Welle 13C umgesetzt.** Additive generische
+Provenienztabelle inkl. Schema-, Migrations- und Backup-Erweiterung ist implementiert und getestet; der frühere Status
+„nur Vorlage“ ist überholt. Bestehendes Schema bleibt unverändert;
 generische Zeilen bleiben `UNATTRIBUTED`/`UNKNOWN` (siehe `PROVENANCE_LOSS_AND_BACKUP_DECISION.md`).
 
 ## Tatsächlich benötigte Felder vs. optionale Zukunftswünsche
@@ -40,3 +41,32 @@ generische Zeilen bleiben `UNATTRIBUTED`/`UNKNOWN` (siehe `PROVENANCE_LOSS_AND_B
 - Restore auf älteren Build: additive Tabelle bleibt ungenutzt; keine Datenlöschung; Migration muss idempotent sein.
 - Keine Änderung an `fit_observation_provenance`/FIT-Semantik; generische Tabelle ersetzt FIT nicht.
 - DECISION_REQUEST S2: A beibehalten oder B mit Schema/Migration/Backup-Freigabe beauftragen; zuvor keine Implementierung.
+
+## Umsetzung Welle 13C (Option B)
+- **Schema:** additive Tabelle `generic_observation_provenance(device_id, metric, measured_at_ms, sample_id, vendor,
+  protocol, decoder_version, source_kind CHECK LIVE/HISTORY, quality_code, time_basis, schema_version)` mit
+  zusammengesetztem Primärschlüssel und `FOREIGN KEY ... REFERENCES observations(...) ON DELETE CASCADE`. Sie wird in
+  `onCreate` angelegt und in `onOpen` idempotent geprüft/nachgezogen (`ensureGenericObservationProvenanceAvailable`);
+  `user_version` bleibt **12**, sodass alte Builds dieselbe DB weiterhin öffnen können und die Tabelle ignorieren. Kein
+  Backfill, keine Erfindung von Metadaten für Bestandszeilen (bleiben `UNATTRIBUTED`); FIT-Tabelle/-Provenienz unverändert.
+- **Konsistenz:** `DatabaseCanonicalObservationStore` schreibt Beobachtung und optionale generische Provenienz in
+  derselben Atomik (History-Transaktion bzw. gemeinsamer Live-Commit); Provenienzunterschiede sind
+  `IdentityConflict(PROVENANCE)` (kein stilles Enrichment/Überschreiben). FK-Constraints verhindern Waisen;
+  Löschung/Retention/Rollup/Reset löschen Rohzeilen samt Provenienz per Cascade, erzeugen aber keine Provenienz für
+  Aggregatbuckets.
+- **Backup/Restore:** `BACKUP_VERSION=21` mit Eintrag `canonical_generic_observation_provenance.jsonl`, Manifest-Metadaten,
+  Prüfsummen/Zeilenvalidierung, FK-/FIT-Überlappungsvalidierung vor Bestätigung; `replaceAllStoredRows` löscht/ersetzt
+  Provenienz im selben Restore und insertet validiert. Alte v20-Backups (ohne Eintrag) bleiben lesbar und stellen
+  Beobachtungen als `UNATTRIBUTED` wieder her; neue v21-Backups erhalten Herkunft/Qualität exakt. Konfiguration/
+  Sportmodell bleiben erhalten (Backup-Paritätstests). Kein destruktives Downgrade: Schema-Version unverändert,
+  v21-Backups werden von alten Builds fail-closed abgelehnt.
+- **Produktivanbindung:** `HistoricalObservationRepository` liest `generic_observation_provenance` und trennt
+  `FIT`/`GENERIC`/`UNATTRIBUTED` inklusive `source`-Filter; `HistoricalObservation.genericProvenance` ist nie FIT;
+  `CanonicalDeviceObservationReader` führt Qualität und Herkunft weiter, UI-Notizen in Dashboard/History/Trend zeigen
+  Vendor/Protokoll/SourceKind und den gespeicherten Qualitätscode (nicht als FIT/BAND/LIVE umgedeutet); Schlaf-/Analysepfade
+  behalten Contract-Prüfung.
+- **Nachweise:** `GenericObservationProvenanceInstrumentedTest` (Alt-v12-Migration ohne Backfill, FK-Cascade bei
+  Delete/Sleep-Retention/Rollup/Reset, v21-Roundtrip vs. v20-Altbackup mit Config/Sportmodell, Orphan-Backup-Ablehnung),
+  `CanonicalObservationStoreInstrumentedTest` (Provenienz-Persistenz/-Konflikt/Rollback), `GenericDeviceUiIntegrationInstrumentedTest`
+  (Herkunft/Qualität in UI nach Backup/Restore), `BackupRestoreParityInstrumentedTest`, `DatabaseBackupTest`.
+  Messung 10k/100k synthetischer Beobachtungen in `GenericObservationProvenanceMeasurementInstrumentedTest`.

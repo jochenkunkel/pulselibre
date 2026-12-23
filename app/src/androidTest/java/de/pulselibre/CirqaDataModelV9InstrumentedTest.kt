@@ -40,6 +40,10 @@ class CirqaDataModelV9InstrumentedTest {
             CirqaDatabase(context).use { database ->
                 val db = database.readableDatabase
                 assertEquals(12, db.version)
+                assertTrue("additive generic provenance table is created without backfill", db.rawQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='generic_observation_provenance'",
+                    null
+                ).use { it.moveToFirst() })
 
                 // Catalogues are additive and carry documented provenance only.
                 assertEquals(

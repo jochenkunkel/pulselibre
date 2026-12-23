@@ -290,4 +290,61 @@ class GenericObservationProvenanceInstrumentedTest {
             sourceRoot.deleteRecursively(); targetRoot.deleteRecursively(); oldTargetRoot.deleteRecursively()
         }
     }
+
+    private fun rewriteZip(archive: ByteArray, block: (LinkedHashMap<String, ByteArray>) -> Unit): ByteArray {
+        val entries = linkedMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(archive)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entries[entry.name] = zip.readBytes()
+                zip.closeEntry()
+            }
+        }
+        block(entries)
+        return ByteArrayOutputStream().also { output ->
+            ZipOutputStream(output).use { zip ->
+                entries.forEach { (name, bytes) ->
+                    zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+                }
+            }
+        }.toByteArray()
+    }
+
+    @Test fun backupWithOrphanGenericProvenanceIsRejectedBeforeRestore() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "s2-backup-orphan-").toFile()
+        val context = IsolatedContext(base, root)
+        try {
+            assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(
+                listOf(record("existing", 5_000L))
+            ).committed)
+            val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val entryName = "canonical_generic_observation_provenance.jsonl"
+            val badLine = """{"device_id":"s2-device","metric":"heart_rate","measured_at_ms":9999,"sample_id":"missing","vendor":"acme-test","protocol":"acme-protocol-v2","decoder_version":"decoder-9","source_kind":"HISTORY","quality_code":"UNATTESTED","time_basis":"DEVICE_CLOCK","schema_version":1}"""
+            val corrupted = rewriteZip(archive) { entries ->
+                val old = entries.getValue(entryName).toString(Charsets.UTF_8).trim().lines().filter { it.isNotBlank() }
+                val lines = old + badLine
+                val bytes = (lines.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
+                entries[entryName] = bytes
+                val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                manifest.getJSONObject("entries").put(entryName, JSONObject()
+                    .put("records", lines.size).put("bytes", bytes.size).put("sha256", digest))
+                entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
+            }
+            try {
+                DatabaseBackup.prepareRestore(context, ByteArrayInputStream(corrupted)).use {
+                    throw AssertionError("orphan generic provenance must be rejected before restore confirmation")
+                }
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message!!.contains("Generische Provenienz verweist auf fehlende kanonische Beobachtung"))
+            }
+            assertEquals("rejected backup must not mutate stored rows", 1, count(context, "generic_observation_provenance"))
+        } finally {
+            context.clearPrefs()
+            root.deleteRecursively()
+        }
+    }
+
 }
