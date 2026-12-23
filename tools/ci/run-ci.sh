@@ -98,6 +98,7 @@ build() {
     :app:testDebugUnitTest \
     :datenaggregation:test \
     :wearable-core:test \
+    :sportanalysis:test \
     :wearable-cirqa:test \
     :wearable-android:testDebugUnitTest \
     :wearable-cirqa-android:testDebugUnitTest \
