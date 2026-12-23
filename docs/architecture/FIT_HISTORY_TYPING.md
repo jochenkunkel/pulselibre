@@ -25,9 +25,11 @@ bewusst ohne Metadaten. Keine Schemaänderung, keine erfundenen Felder.
   quellkompatibel, ein nicht implementierter Adapter wirft `UnsupportedOperationException` statt Typdaten zu erfinden.
 - `DatabaseFitHistoryReadPort.readTyped` nutzt auf demselben Helper nach `ensureHistoricalStoreCopied()` und
   `refreshForRead()` die bestehende `HistoricalObservationRepository.readHistoricalObservationPage`-Abfrage mit
-  `source = HistoricalObservationSource.FIT`, `metric = series.metric`, Zeitfenster und `limit = MAX_POINTS`.
-  Die bestehende reduzierte `read()`-SQL bleibt unverändert; `readTyped()` ist eine getrennte Methode (kein
-  zusätzlicher Query im bisherigen UI-Pfad). `snapshotVersion` der Seite wird unverändert (derzeit `null`) übernommen.
+  `source = HistoricalObservationSource.FIT`, `metric = series.metric`, Zeitfenster und **gebundenen Keyset-Seiten
+  à max. 5.000 Zeilen** (bestehendes Query-Limit; bis `MAX_POINTS=150.000` höchstens 31 Seiten, typische Fenster eine
+  Seite), statt das Limit zu umgehen oder still bei 5.000 zu kürzen. Keine neue SQL-Form; die reduzierte
+  `read()`-SQL bleibt unverändert und erhält keinen zusätzlichen Query. `snapshotVersion` wird unverändert (`null`)
+  übernommen; Überschreitung von `MAX_POINTS` setzt `truncated=true` (nie stille Kürzung).
 - `FitHistoryReader.readTyped(start,end)` delegiert an den neuen Port; `read()`/`Window` bleiben unverändert.
 
 ## Tests / Parität
