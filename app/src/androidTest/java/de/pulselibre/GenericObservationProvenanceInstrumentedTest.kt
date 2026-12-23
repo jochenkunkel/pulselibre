@@ -109,6 +109,7 @@ class GenericObservationProvenanceInstrumentedTest {
     @Test fun additiveSchemaMigrationCreatesTableIdempotentlyWithoutBackfillOrVersionChange() = withContext { _, context ->
         val fitSha = "a".repeat(64)
         CirqaDatabase(context).use { database ->
+            database.ensureHistoricalStoreCopied()
             val db = database.writableDatabase
             // Simulate an old schema-12 state with existing canonical + FIT rows and no generic table.
             db.execSQL("""INSERT INTO fit_sources
