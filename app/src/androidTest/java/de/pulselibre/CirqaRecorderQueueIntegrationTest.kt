@@ -69,6 +69,19 @@ class CirqaRecorderQueueIntegrationTest {
         override fun close() = Unit
     }
 
+    private class BurstLink(
+        private val started: CountDownLatch,
+        private val readings: List<Int>,
+    ) : RecorderLink {
+        override var onReading: ((Int, GarminRealtime.Reading) -> Unit)? = null
+        override fun startContinuousAllMetrics(result: (String) -> Unit) {
+            started.countDown()
+            readings.forEach { bpm -> onReading?.invoke(6, GarminRealtime.Reading.HeartRate(bpm, null)) }
+            result("connected")
+        }
+        override fun close() = Unit
+    }
+
     private fun await(timeoutMs: Long, predicate: () -> Boolean): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
@@ -92,6 +105,7 @@ class CirqaRecorderQueueIntegrationTest {
         CirqaContinuousRecordingService.linkFactory = null
         CirqaContinuousRecordingService.writerQueueFactory = null
         CirqaContinuousRecordingService.logFactory = null
+        CirqaContinuousRecordingService.recorderLineStoreObserverForTest = null
         CirqaContinuousRecordingService.storageFaultPostedForTest = null
     }
 
@@ -100,6 +114,7 @@ class CirqaRecorderQueueIntegrationTest {
         CirqaContinuousRecordingService.writerQueueFactory = null
         CirqaContinuousRecordingService.linkFactory = null
         CirqaContinuousRecordingService.logFactory = null
+        CirqaContinuousRecordingService.recorderLineStoreObserverForTest = null
         CirqaContinuousRecordingService.storageFaultPostedForTest = null
         CirqaBleSessionGate.release(bleOwner)
         RestoreQuiescenceGate.release(restoreOwner)
@@ -635,5 +650,166 @@ class CirqaRecorderQueueIntegrationTest {
         assertEquals("busy retries are bounded", 6, attempts.get())
         assertEquals("only a non-sensitive cause category is retained",
             "sqlite_busy_exhausted", log.lastFailureCode)
+    }
+
+    @Test
+    fun r1ServiceOwnsOneLazyReusableHelperPerLifecycleAndClosesItAfterDrain() {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        val stores = java.util.concurrent.CopyOnWriteArrayList<CirqaDatabaseEventLineStore>()
+        CirqaContinuousRecordingService.recorderLineStoreObserverForTest = { stores += it }
+        CirqaContinuousRecordingService.logFactory = null
+        CirqaContinuousRecordingService.writerQueueFactory = null
+        val firstStarted = CountDownLatch(1)
+        CirqaContinuousRecordingService.linkFactory = { BurstLink(firstStarted, listOf(71, 72, 73)) }
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START),
+            )
+            assertTrue("first recorder generation must start", firstStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("all synthetic readings must be persisted through one helper",
+                await(8_000) {
+                    stores.isNotEmpty() && stores.last().openCount == 1 &&
+                        events().count { it.optString("type") == "reading" } >= 3
+                })
+            val first = stores.last()
+            assertEquals("each reading uses the one lazy helper", 1, first.openCount)
+            assertEquals("helper stays open while the queue drains", 0, first.closeCount)
+            assertTrue(first.isOpen)
+
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            assertTrue("stop must drain, close the helper, and release the writer lease",
+                await(8_000) {
+                    !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                        RestoreQuiescenceGate.awaitWritersIdle(50L)
+                })
+            assertEquals("owned helper closes exactly once after drain", 1, first.closeCount)
+            assertFalse("closed store must not retain a handle", first.isOpen)
+            assertFalse("append after completed shutdown must not reopen",
+                first.appendLine("""{"schema":1,"type":"reading","received_at_utc":"2026-12-23T00:00:00Z","service":6,"bpm":74}"""))
+            assertEquals(1, first.openCount)
+
+            val secondStarted = CountDownLatch(1)
+            CirqaContinuousRecordingService.linkFactory = { BurstLink(secondStarted, listOf(81)) }
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START)
+                    .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
+            )
+            assertTrue("restarted recorder generation must start", secondStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("restart must open a fresh helper and keep old events",
+                await(8_000) {
+                    stores.size >= 2 && stores.last().openCount == 1 &&
+                        events().any { it.optString("type") == "reading" && it.optInt("bpm") == 81 }
+                })
+            val second = stores.last()
+            assertTrue("each lifecycle owns a separate store", second !== first)
+            assertEquals(1, first.closeCount)
+            assertFalse(first.isOpen)
+            assertEquals(1, second.openCount)
+            assertEquals(0, second.closeCount)
+        } finally {
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            await(5_000) {
+                !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                    RestoreQuiescenceGate.awaitWritersIdle(50L)
+            }
+            stores.forEach { store ->
+                if (store.isOpen) store.close()
+            }
+        }
+    }
+
+    @Test
+    fun r1OldHelperStaysClosedAcrossExclusiveRestoreResetAndFreshRecorderRestart() {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        val stores = java.util.concurrent.CopyOnWriteArrayList<CirqaDatabaseEventLineStore>()
+        val token = Any()
+        var tokenAcquired = false
+        CirqaContinuousRecordingService.recorderLineStoreObserverForTest = { stores += it }
+        CirqaContinuousRecordingService.logFactory = null
+        CirqaContinuousRecordingService.writerQueueFactory = null
+        val firstStarted = CountDownLatch(1)
+        CirqaContinuousRecordingService.linkFactory = { BurstLink(firstStarted, listOf(71, 72)) }
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START),
+            )
+            assertTrue("recorder must start for restore integration", firstStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("baseline readings must be persisted",
+                await(8_000) {
+                    stores.isNotEmpty() && stores.last().openCount == 1 &&
+                        events().count { it.optString("type") == "reading" } >= 2
+                })
+            val oldStore = stores.last()
+            val baselineReadings = events().count { it.optString("type") == "reading" }
+
+            assertTrue("exclusive maintenance gate acquired like ExportActivity", RestoreQuiescenceGate.acquire(token))
+            tokenAcquired = true
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            assertTrue("recorder must drain and close its helper before lease release/quiescence",
+                await(8_000) {
+                    !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                        RestoreQuiescenceGate.awaitWritersIdle(50L)
+                })
+            assertEquals("old helper closes exactly once after drain", 1, oldStore.closeCount)
+            assertFalse("no helper remains open when exclusive restore runs", oldStore.isOpen)
+
+            val archive = java.io.ByteArrayOutputStream()
+            DatabaseBackup.writeRestoreBeforeImage(context, archive)
+            DatabaseBackup.reset(context)
+            CirqaDatabase(context).use { database ->
+                assertEquals("reset removed events while no old helper was open", 0L, database.eventCount())
+            }
+            DatabaseBackup.prepareRestore(context, java.io.ByteArrayInputStream(archive.toByteArray())).use { plan ->
+                DatabaseBackup.restore(context, plan)
+            }
+            val restoredReadings = events().count { it.optString("type") == "reading" }
+            assertTrue("restore must bring baseline readings back", restoredReadings >= baselineReadings)
+            assertFalse("old closed helper still refuses appends after restore",
+                oldStore.appendLine("""{"schema":1,"type":"reading","received_at_utc":"2026-12-23T00:00:00Z","service":6,"bpm":99}"""))
+            assertEquals("old store never reopened", 1, oldStore.openCount)
+            assertEquals("old closed helper did not alter restored database", restoredReadings,
+                events().count { it.optString("type") == "reading" })
+
+            RestoreQuiescenceGate.release(token)
+            tokenAcquired = false
+
+            val secondStarted = CountDownLatch(1)
+            CirqaContinuousRecordingService.linkFactory = { BurstLink(secondStarted, listOf(91)) }
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START)
+                    .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
+            )
+            assertTrue("fresh recorder lifecycle must start after restore", secondStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("new lifecycle persists into the restored database",
+                await(8_000) {
+                    stores.size >= 2 && stores.last().openCount == 1 &&
+                        events().any { it.optString("type") == "reading" && it.optInt("bpm") == 91 }
+                })
+            val newStore = stores.last()
+            assertTrue(newStore !== oldStore)
+            assertEquals("old store remains closed across restart", 1, oldStore.closeCount)
+            assertFalse(oldStore.isOpen)
+            assertEquals(1, newStore.openCount)
+        } finally {
+            if (tokenAcquired) RestoreQuiescenceGate.release(token)
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            await(5_000) {
+                !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                    RestoreQuiescenceGate.awaitWritersIdle(50L)
+            }
+            stores.forEach { if (it.isOpen) it.close() }
+        }
     }
 }

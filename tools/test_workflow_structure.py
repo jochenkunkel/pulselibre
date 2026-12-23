@@ -82,6 +82,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.MainDashboardPollingControllerTest",
                 "de.pulselibre.FitImportLiveWriteIsolationTest",
                 "de.pulselibre.RecorderWriteEfficiencyInstrumentedTest",
+                "de.pulselibre.RecorderHelperReuseBenchmarkInstrumentedTest",
                 "de.pulselibre.RecorderProcessCrashInstrumentedTest",
                 "de.pulselibre.ActivityProfileMetricTest",
                 "de.pulselibre.DatabaseDayTimelineStripsReadPortTest",
