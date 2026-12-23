@@ -32,17 +32,47 @@ internal class DatabaseCanonicalObservationStore(
                     listOfNotNull(existing),
                 ).outcomes.single()
                 if (classified !is CanonicalObservationWriteOutcome.Inserted) return@use classified
-                val statement = db.compileStatement(
+                val provenance = observation.provenance
+                val insertObservation = db.compileStatement(
                     """INSERT INTO observations
                        (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
                        VALUES(?, ?, ?, ?, ?, ?, ?)"""
                 )
+                val insertProvenance = if (provenance == null) null else db.compileStatement(
+                    """INSERT INTO generic_observation_provenance
+                       (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
+                        source_kind, quality_code, time_basis, schema_version)
+                       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                )
                 try {
-                    bindObservation(statement, observation)
-                    if (statement.executeInsert() == -1L) {
-                        CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
+                    if (provenance == null) {
+                        bindObservation(insertObservation, observation)
+                        if (insertObservation.executeInsert() == -1L) {
+                            CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
+                        } else {
+                            CanonicalObservationWriteOutcome.Inserted(observation)
+                        }
                     } else {
-                        CanonicalObservationWriteOutcome.Inserted(observation)
+                        // Generic live write stays one-record confirmed, but observation+provenance commit together.
+                        var inTransaction = false
+                        try {
+                            db.beginTransaction()
+                            inTransaction = true
+                            bindObservation(insertObservation, observation)
+                            if (insertObservation.executeInsert() == -1L) {
+                                CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
+                            } else {
+                                bindProvenance(insertProvenance!!, observation, provenance)
+                                if (insertProvenance.executeInsert() == -1L) {
+                                    CanonicalObservationWriteOutcome.StorageFailure(0, "insert_provenance")
+                                } else {
+                                    db.setTransactionSuccessful()
+                                    CanonicalObservationWriteOutcome.Inserted(observation)
+                                }
+                            }
+                        } finally {
+                            if (inTransaction) db.endTransaction()
+                        }
                     }
                 } catch (failure: SQLiteException) {
                     // A concurrent writer may have inserted the same identity between the lookup and the insert.
@@ -54,7 +84,8 @@ internal class DatabaseCanonicalObservationStore(
                     if (outcome != null && outcome !is CanonicalObservationWriteOutcome.Inserted) outcome
                     else CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
                 } finally {
-                    statement.close()
+                    insertProvenance?.close()
+                    insertObservation.close()
                 }
             }
         } catch (_: SQLiteException) {
@@ -103,23 +134,44 @@ internal class DatabaseCanonicalObservationStore(
                            (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
                            VALUES(?, ?, ?, ?, ?, ?, ?)"""
                     )
+                    val insertProvenance = db.compileStatement(
+                        """INSERT INTO generic_observation_provenance
+                           (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
+                            source_kind, quality_code, time_basis, schema_version)
+                           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                    )
                     statement = insert
-                    for ((index, outcome) in plan.outcomes.withIndex()) {
-                        if (cancelled()) {
-                            return@use CanonicalObservationWriteContract.rolledBackReport(
-                                plan, "cancelled", cancelled = true,
-                            )
-                        }
-                        if (outcome is CanonicalObservationWriteOutcome.Inserted) {
-                            activeIndex = index
-                            bindObservation(insert, outcome.record)
-                            if (insert.executeInsert() == -1L) {
+                    try {
+                        for ((index, outcome) in plan.outcomes.withIndex()) {
+                            if (cancelled()) {
                                 return@use CanonicalObservationWriteContract.rolledBackReport(
-                                    plan, "storage_failure",
-                                    failedIndex = index, failedOperation = "insert",
+                                    plan, "cancelled", cancelled = true,
                                 )
                             }
+                            if (outcome is CanonicalObservationWriteOutcome.Inserted) {
+                                activeIndex = index
+                                bindObservation(insert, outcome.record)
+                                if (insert.executeInsert() == -1L) {
+                                    return@use CanonicalObservationWriteContract.rolledBackReport(
+                                        plan, "storage_failure",
+                                        failedIndex = index, failedOperation = "insert",
+                                    )
+                                }
+                                outcome.record.provenance?.let { provenance ->
+                                    operation = "insert_provenance"
+                                    bindProvenance(insertProvenance, outcome.record, provenance)
+                                    if (insertProvenance.executeInsert() == -1L) {
+                                        return@use CanonicalObservationWriteContract.rolledBackReport(
+                                            plan, "storage_failure",
+                                            failedIndex = index, failedOperation = "insert_provenance",
+                                        )
+                                    }
+                                    operation = "insert"
+                                }
+                            }
                         }
+                    } finally {
+                        insertProvenance.close()
                     }
                     if (cancelled()) {
                         return@use CanonicalObservationWriteContract.rolledBackReport(
@@ -161,10 +213,15 @@ internal class DatabaseCanonicalObservationStore(
                 "(?, ?, CAST(? AS INTEGER), ?)"
             }
             val sql = """WITH ids(device_id, metric, measured_at_ms, sample_id) AS (VALUES $values)
-                SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.unit, o.sample_id, o.received_at_ms
+                SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.unit, o.sample_id, o.received_at_ms,
+                       gp.vendor, gp.protocol, gp.decoder_version, gp.source_kind, gp.quality_code,
+                       gp.time_basis, gp.schema_version
                 FROM observations o
                 JOIN ids i ON o.device_id = i.device_id AND o.metric = i.metric
-                    AND o.measured_at_ms = CAST(i.measured_at_ms AS INTEGER) AND o.sample_id = i.sample_id"""
+                    AND o.measured_at_ms = CAST(i.measured_at_ms AS INTEGER) AND o.sample_id = i.sample_id
+                LEFT JOIN generic_observation_provenance gp ON gp.device_id = o.device_id
+                    AND gp.metric = o.metric AND gp.measured_at_ms = o.measured_at_ms
+                    AND gp.sample_id = o.sample_id"""
             val args = ArrayList<String>(chunk.size * 4)
             chunk.forEach { record ->
                 args += record.deviceId
@@ -174,6 +231,19 @@ internal class DatabaseCanonicalObservationStore(
             }
             db.rawQuery(sql, args.toTypedArray()).use { cursor ->
                 while (cursor.moveToNext()) {
+                    val provenance = if (cursor.isNull(8)) null else GenericObservationProvenance(
+                        vendor = if (cursor.isNull(7)) null else cursor.getString(7),
+                        protocol = cursor.getString(8),
+                        decoderVersion = if (cursor.isNull(9)) null else cursor.getString(9),
+                        sourceKind = when (cursor.getString(10)) {
+                            "LIVE" -> GenericObservationSourceKind.LIVE
+                            "HISTORY" -> GenericObservationSourceKind.HISTORY
+                            else -> error("Unknown generic provenance source kind")
+                        },
+                        qualityCode = if (cursor.isNull(11)) null else cursor.getString(11),
+                        timeBasis = if (cursor.isNull(12)) null else cursor.getString(12),
+                        schemaVersion = cursor.getInt(13),
+                    )
                     found += CanonicalObservationRecord(
                         deviceId = cursor.getString(0),
                         metric = cursor.getString(1),
@@ -182,11 +252,34 @@ internal class DatabaseCanonicalObservationStore(
                         unit = cursor.getString(4),
                         sampleId = cursor.getString(5),
                         receivedAtEpochMillis = if (cursor.isNull(6)) null else cursor.getLong(6),
+                        provenance = provenance,
                     )
                 }
             }
         }
         return found
+    }
+
+    private fun bindProvenance(
+        statement: SQLiteStatement,
+        record: CanonicalObservationRecord,
+        provenance: GenericObservationProvenance,
+    ) {
+        statement.clearBindings()
+        statement.bindString(1, record.deviceId)
+        statement.bindString(2, record.metric)
+        statement.bindLong(3, record.measuredAtEpochMillis)
+        statement.bindString(4, record.sampleId)
+        if (provenance.vendor == null) statement.bindNull(5) else statement.bindString(5, provenance.vendor)
+        statement.bindString(6, provenance.protocol)
+        if (provenance.decoderVersion == null) statement.bindNull(7)
+        else statement.bindString(7, provenance.decoderVersion)
+        statement.bindString(8, provenance.sourceKind.name)
+        if (provenance.qualityCode == null) statement.bindNull(9)
+        else statement.bindString(9, provenance.qualityCode)
+        if (provenance.timeBasis == null) statement.bindNull(10)
+        else statement.bindString(10, provenance.timeBasis)
+        statement.bindLong(11, provenance.schemaVersion.toLong())
     }
 
     private fun bindObservation(statement: SQLiteStatement, record: CanonicalObservationRecord) {

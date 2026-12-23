@@ -150,12 +150,25 @@ class VirtualTrackerEndToEndInstrumentedTest {
             assertNull("canonical storage adapter does not claim a pinned snapshot", page.snapshotVersion)
             assertEquals(23L, repository.count(HistoricalObservationCountQuery(start, end)))
             assertEquals(setOf(alphaIdentity.id, betaIdentity.id), page.observations.map { it.deviceId }.toSet())
-            assertTrue(page.observations.all { it.provenance == null && it.source == HistoricalObservationSource.UNATTRIBUTED })
+            assertTrue(page.observations.all {
+                it.provenance == null && it.source == HistoricalObservationSource.GENERIC &&
+                    it.genericProvenance != null
+            })
+            assertTrue(page.observations.all {
+                val p = it.genericProvenance!!
+                p.vendor == "virtual-synthetic" && p.protocol == "virtual-synthetic-protocol" &&
+                    p.decoderVersion == "virtual-1" && p.qualityCode == "UNATTESTED" &&
+                    p.timeBasis == "SYNTHETIC_CLOCK" && p.schemaVersion == 1
+            })
+            assertTrue(page.observations.any { it.genericProvenance!!.sourceKind == GenericObservationSourceKind.LIVE })
+            assertTrue(page.observations.any { it.genericProvenance!!.sourceKind == GenericObservationSourceKind.HISTORY })
             assertTrue(page.observations.all { it.qualityKind == HistoricalObservationQuality.UNKNOWN })
-            assertEquals(ObservationMetadataAvailability.UNAVAILABLE, page.observations.first().provenanceAvailability)
-            assertEquals(ObservationMetadataAvailability.UNAVAILABLE, page.observations.first().qualityAvailability)
+            assertEquals(ObservationMetadataAvailability.PROVEN, page.observations.first().provenanceAvailability)
+            assertEquals(ObservationMetadataAvailability.UNKNOWN, page.observations.first().qualityAvailability)
             assertEquals(ObservationMetadataAvailability.PROVEN, page.observations.first().sampleIdAvailability)
             assertTrue(repository.read(query.copy(source = HistoricalObservationSource.FIT)).observations.isEmpty())
+            assertTrue(repository.read(query.copy(source = HistoricalObservationSource.UNATTRIBUTED)).observations.isEmpty())
+            assertEquals(23, repository.read(query.copy(source = HistoricalObservationSource.GENERIC)).observations.size)
             val alphaOnly = repository.read(HistoricalObservationQuery(start, end, deviceId = alphaIdentity.id, limit = 5_000))
             assertEquals(13, alphaOnly.observations.size)
             val betaOnly = repository.read(HistoricalObservationQuery(start, end, deviceId = betaIdentity.id, limit = 5_000))

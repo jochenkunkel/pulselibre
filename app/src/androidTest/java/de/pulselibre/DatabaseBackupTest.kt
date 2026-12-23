@@ -1021,6 +1021,9 @@ class DatabaseBackupTest {
         if (version >= 20) {
             dataEntries += AvatarBackup.ENTRY
         }
+        if (version >= 21) {
+            dataEntries += "canonical_generic_observation_provenance.jsonl"
+        }
         val emptySha = MessageDigest.getInstance("SHA-256").digest(byteArrayOf())
             .joinToString("") { "%02x".format(it.toInt() and 255) }
         val entries = JSONObject()
@@ -1057,8 +1060,10 @@ class DatabaseBackupTest {
         val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
         val metadata = manifest.getJSONObject("entries")
         metadata.remove(AvatarBackup.ENTRY)
+        metadata.remove("canonical_generic_observation_provenance.jsonl")
         manifest.put("version", 19).put("entries", metadata)
         entries.remove(AvatarBackup.ENTRY)
+        entries.remove("canonical_generic_observation_provenance.jsonl")
         entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
         return ByteArrayOutputStream().also { output ->
             ZipOutputStream(output).use { zip ->

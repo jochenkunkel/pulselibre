@@ -78,6 +78,36 @@ class CanonicalObservationWriteContractTest {
         assertEquals(2, strict.invalidCount)
     }
 
+    @Test fun provenanceDifferencesAreClassifiedAsIdentityConflictNotDuplicates() {
+        val prov = GenericObservationProvenance(
+            vendor = "acme", protocol = "acme-v1", sourceKind = GenericObservationSourceKind.HISTORY,
+            decoderVersion = "d1", qualityCode = "UNATTESTED", timeBasis = "DEVICE_CLOCK", schemaVersion = 1,
+        )
+        val withProv = record(sample = "prov").copy(provenance = prov)
+        val duplicate = CanonicalObservationWriteContract.classify(listOf(withProv, withProv.copy()))
+        assertTrue(duplicate.outcomes[0] is CanonicalObservationWriteOutcome.Inserted)
+        assertTrue(duplicate.outcomes[1] is CanonicalObservationWriteOutcome.IdenticalDuplicate)
+        assertFalse(duplicate.wouldRequireRollback)
+
+        val otherProv = withProv.copy(provenance = prov.copy(decoderVersion = "d2"))
+        val changed = CanonicalObservationWriteContract.classify(listOf(withProv, otherProv.copy(provenance = otherProv.provenance)))
+        val conflict = changed.outcomes[1] as CanonicalObservationWriteOutcome.IdentityConflict
+        assertEquals(setOf(CanonicalConflictField.PROVENANCE), conflict.differingFields)
+
+        val existingUnprovenanced = record(sample = "prov")
+        val wouldBackfill = CanonicalObservationWriteContract.classify(
+            listOf(withProv), existing = listOf(existingUnprovenanced)
+        )
+        assertEquals(setOf(CanonicalConflictField.PROVENANCE),
+            (wouldBackfill.outcomes.single() as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
+
+        val loseProvenance = CanonicalObservationWriteContract.classify(
+            listOf(record(sample = "prov")), existing = listOf(withProv)
+        )
+        assertEquals(setOf(CanonicalConflictField.PROVENANCE),
+            (loseProvenance.outcomes.single() as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
+    }
+
     @Test fun rolledBackReportNeverConfirmsPlannedInsertsAsPersisted() {
         val plan = CanonicalObservationWriteContract.classify(listOf(record(sample = "a"), record(sample = "b")))
         val rolledBack = CanonicalObservationWriteContract.rolledBackReport(
