@@ -100,7 +100,9 @@ class DatabaseFitHistoryReadPortTest {
             assertEquals(listOf("a", "b"), typed.observations.map { it.sampleId })
             assertTrue(typed.observations.all { it.deviceId == "fit-history-port-device" })
             assertTrue(typed.observations.all { it.metric == "heart_rate" && it.unit == "bpm" })
-            assertTrue(typed.observations.all { it.sampleId.isNotBlank() && it.receivedAt == null })
+            assertTrue(typed.observations.all { it.sampleId.isNotBlank() })
+            assertTrue("stored validatedAt reception time is preserved, not invented",
+                typed.observations.all { it.receivedAt == Instant.ofEpochMilli(10_000L) })
             assertTrue(typed.observations.all { it.provenance?.sourceFileSha256 == sha })
             assertTrue(typed.observations.all { it.provenance?.quality == "PROFILE_VALID" })
             assertTrue(typed.observations.all { it.provenance?.decoderVersion == FitHistoricalObservations.DECODER_VERSION })
