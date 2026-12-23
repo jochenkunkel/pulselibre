@@ -59,3 +59,10 @@ Bitte Option wählen:
 
 Bis zur Entscheidung sind keine Konflikt-/Transaktions-/Persistenzänderungen autorisiert. Die Regressionstests fixieren
 den aktuellen Stand als Evidenz und können nach Entscheidung gezielt umgestellt werden.
+
+## Welle 13C — Umsetzung der Owner-Freigabe C+B
+Der Store nutzt die getrennten Live-/History-Verträge und echte typisierte SQLite-Ergebnisse (siehe
+`S1_CANONICAL_STORE_WRITE_CONTRACT.md`). `INSERT OR IGNORE` und stille Konflikte sind im produktiven Store ersetzt;
+History-Importe sind atomar mit vollständigem Rollback, Live bleibt Einzel-Autocommit/R1 unverändert. Die bestehende
+PK-Regel `(device_id, metric, measured_at_ms, sample_id)` wurde nicht verändert; fehlende Sample-ID behält die
+bestehende Blank-Key-Semantik.
