@@ -12,7 +12,13 @@ import de.pulselibre.datenaggregation.MetricSource
 sealed interface MeasurementUnitResolution {
     data class Exact(val unit: String) : MeasurementUnitResolution
     data class Alias(val declaredUnit: String, val canonicalUnit: String) : MeasurementUnitResolution
-    data class Converted(val declaredUnit: String, val canonicalUnit: String, val factor: Double) : MeasurementUnitResolution
+    data class Converted(
+        val declaredUnit: String,
+        val canonicalUnit: String,
+        val factor: Double,
+        /** Exact divisor counterpart of [factor] when the conversion is naturally a division (e.g. km/h ÷ 3.6). */
+        val divisor: Double = 1.0,
+    ) : MeasurementUnitResolution
     data class Incompatible(val declaredUnit: String, val expectedUnit: String) : MeasurementUnitResolution
     data class Unknown(val declaredUnit: String, val expectedUnit: String) : MeasurementUnitResolution
 }
@@ -127,7 +133,8 @@ object MeasurementAnalysisContract {
                 quality, catalogQuality, contextRule, unitResolution)
         }
         val normalized = when (unitResolution) {
-            is MeasurementUnitResolution.Converted -> rawValue * unitResolution.factor
+            is MeasurementUnitResolution.Converted ->
+                if (unitResolution.divisor != 1.0) rawValue / unitResolution.divisor else rawValue * unitResolution.factor
             else -> rawValue
         }
         if (!normalized.isFinite()) {
@@ -175,7 +182,7 @@ object MeasurementAnalysisContract {
     private fun resolveUnit(metricKey: String, expectedUnit: String, declaredUnit: String): MeasurementUnitResolution = when {
         declaredUnit == expectedUnit -> MeasurementUnitResolution.Exact(expectedUnit)
         metricKey == "speed" && declaredUnit == "km/h" && expectedUnit == "m/s" ->
-            MeasurementUnitResolution.Converted(declaredUnit, expectedUnit, 1.0 / 3.6)
+            MeasurementUnitResolution.Converted(declaredUnit, expectedUnit, 1.0 / 3.6, 3.6)
         metricKey == "steps" && declaredUnit == "count" && expectedUnit == "steps" ->
             MeasurementUnitResolution.Alias(declaredUnit, expectedUnit)
         metricKey == "steps" && declaredUnit == "steps" && expectedUnit == "count" ->

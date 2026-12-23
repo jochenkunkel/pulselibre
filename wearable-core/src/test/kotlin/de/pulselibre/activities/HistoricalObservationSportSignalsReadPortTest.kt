@@ -61,10 +61,10 @@ class HistoricalObservationSportSignalsReadPortTest {
         assertEquals(listOf(ProjectionPoint(40_000, 70.0, "bpm"), ProjectionPoint(50_000, 72.0, "bpm")), signals.heartRate)
         assertEquals(listOf(ProjectionPoint(45_000, 2.5, "m/s")), signals.speed)
         assertEquals(listOf(
-            ProjectionPoint(39_999, 10.0, "count"),
-            ProjectionPoint(40_000, 20.0, "count"),
-            ProjectionPoint(100_000, 30.0, "count"),
-            ProjectionPoint(100_001, 99.0, "count"),
+            ProjectionPoint(39_999, 10.0, "steps"),
+            ProjectionPoint(40_000, 20.0, "steps"),
+            ProjectionPoint(100_000, 30.0, "steps"),
+            ProjectionPoint(100_001, 99.0, "steps"),
         ), signals.steps)
         assertTrue("steps query extends by 60s while HR/Speed do not",
             port.requests.filter { it.metric == "steps" }.all {

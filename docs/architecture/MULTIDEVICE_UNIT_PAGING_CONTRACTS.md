@@ -23,8 +23,13 @@ Neue explizite Auswahlverträge (`SportSignalDeviceSelection`):
 Der Port liest weiterhin alle Seiten je Messgröße (keine Änderung der fachlichen Vollständigkeit), begrenzt aber:
 - `pageLimit` (default 1_000): eine Seite mit mehr Zeilen bricht laut ab;
 - `maxPagesPerMetric` (default 10_000): Endlosschleifen durch fehlerhafte Cursor werden beendet;
-- `maxRowsPerMetric` (default 1_000_000): unbegrenzter Speicherbedarf wird verhindert;
-- ein nicht fortschreitender oder rückwärts laufender Cursor (`next <= after` lexikografisch) bricht laut ab.
+- `maxRowsPerMetric` (default neu **250_000** pro Messgröße, konfigurierbar): begrenzt den Speicherbedarf auf Android (~6–12 MB je Metric-Liste inkl. Objekt-Overhead, drei Metriken zusammen deutlich unter 100 MB); Überschreitung bricht laut ab statt still zu kürzen. 1 Mio. wurde als zu hoch für mobile Sportfenster verworfen.
+- ein nicht fortschreitender oder rückwärts laufender Cursor (`next <= after` lexikografisch) bricht laut ab;
+- leere Seite mit nicht-null Cursor, Zeilen außerhalb des angefragten Zeitfensters, unsortierte/überlappende/doppelte
+  Zeilen, Cursor ohne Bezug zur letzten gelieferten Zeile sowie wechselnde `snapshotVersion` je Seite führen zu
+  `IllegalStateException` statt stiller Teil-/Endlosschleifen;
+- ein leeres/ungültiges Aktivitätsfenster (`endMs <= startMs`) liefert leere Signale und stellt keine Query;
+- extrem große/kleine Zeitstempel werden bei der ±60-s-Step-Erweiterung gesättigt (kein Long-Overflow).
 Keine künstliche Snapshot-Version, keine Änderung der SQLite-Transaktionsgrenzen; `TRUNCATED`/`FINAL_UNPINNED`
 bleiben wie in `SNAPSHOT_AND_QUALITY_CONTRACTS.md` dargestellt.
 
