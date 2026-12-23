@@ -57,6 +57,7 @@ kotlin {
 dependencies {
     implementation(project(":datenaggregation"))
     implementation(project(":wearable-core"))
+    implementation(project(":sportanalysis"))
     implementation(project(":wearable-cirqa"))
     implementation(project(":wearable-android"))
     implementation(project(":wearable-cirqa-android"))

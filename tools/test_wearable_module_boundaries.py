@@ -118,6 +118,51 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         cirqa_build = (REPO_ROOT / "wearable-cirqa/build.gradle.kts").read_text()
         self.assertIn('implementation(project(":datenaggregation"))', cirqa_build)
 
+    def test_sport_analysis_core_is_android_free_and_owns_recognition_algorithm(self):
+        module = REPO_ROOT / "sportanalysis"
+        sources = list((module / "src/main").rglob("*.kt")) + list((module / "src/main").rglob("*.java"))
+        self.assertTrue(sources)
+        for path in sources:
+            text = path.read_text()
+            self.assertNotRegex(text, r"^\s*import\s+android\.", str(path))
+            self.assertNotRegex(text, r"^\s*import\s+de\.pulselibre\.wearable\.cirqa", str(path))
+            self.assertNotIn("SQLite", text, str(path))
+            self.assertNotIn("CirqaDatabase", text, str(path))
+        for name in ("SportRecognition.java", "SportFeatureExtractor.java", "BandStepPatterns.java", "PhoneGpsContext.java", "SportIntelligence.java"):
+            self.assertTrue((module / "src/main/java/de/pulselibre/activities/recognition" / name).exists(), name)
+            self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/activities/recognition" / name).exists(), name)
+        analyzer = (module / "src/main/kotlin/de/pulselibre/activities/recognition/SportSignalAnalyzer.kt").read_text()
+        self.assertIn("object SportSignalAnalyzer", analyzer)
+        self.assertIn("fun vector(", analyzer)
+        self.assertIn("BandStepPatterns.increments", analyzer)
+        self.assertNotIn("import android", analyzer)
+        self.assertTrue((module / "src/test/java/de/pulselibre/activities/recognition/SportRecognitionSelfTest.java").exists())
+        self.assertTrue((module / "src/test/kotlin/de/pulselibre/activities/recognition/SportSignalAnalyzerGoldenTest.kt").exists())
+        app_build = (REPO_ROOT / "app/build.gradle.kts").read_text()
+        self.assertIn('implementation(project(":sportanalysis"))', app_build)
+        module_build = (module / "build.gradle.kts").read_text()
+        self.assertIn('id("org.jetbrains.kotlin.jvm")', module_build)
+        self.assertNotIn("com.android.application", module_build)
+        self.assertIn('project(":wearable-core")', module_build)
+        self.assertNotIn('project(":app")', module_build)
+        point = (REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre/positiontracking/PositionPoint.kt").read_text()
+        self.assertNotIn("import android", point)
+        self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/positiontracking/PositionPoint.kt").exists())
+        self.assertTrue((REPO_ROOT / "sportanalysis/src/test/kotlin/de/pulselibre/activities/recognition/SportRecognitionSelfTestRunner.kt").exists())
+    def test_historical_observation_paging_and_projection_merge_are_pure_core(self):
+        core = REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre"
+        paging = (core / "HistoricalObservationPaging.kt").read_text()
+        self.assertIn("fun historicalObservationPage(", paging)
+        self.assertNotIn("import android", paging)
+        self.assertNotIn("SQLite", paging)
+        merge = (core / "HistoricalObservationProjectionMerge.kt").read_text()
+        self.assertIn("fun mergeProjectionBuckets(", merge)
+        self.assertNotIn("import android", merge)
+        repository = (REPO_ROOT / "app/src/main/java/de/pulselibre/HistoricalObservationRepository.kt").read_text()
+        self.assertIn("historicalObservationPage(rows, query.limit)", repository)
+        self.assertNotIn("fun mergeProjectionBuckets(", repository)
+        self.assertNotIn("val page = rows.take(query.limit)", repository)
+        self.assertTrue((REPO_ROOT / "wearable-core/src/test/kotlin/de/pulselibre/HistoricalObservationPagingTest.kt").exists())
     def test_metric_catalog_has_no_global_range_and_callers_use_context_rules(self):
         production_roots = (
             REPO_ROOT / "app/src/main/java",
@@ -181,7 +226,7 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertIn('project(":wearable-cirqa-android")', app)
 
     def test_wearable_modules_use_jvm_plugin_only(self):
-        for module in ("wearable-core", "wearable-cirqa"):
+        for module in ("wearable-core", "wearable-cirqa", "sportanalysis"):
             build_file = (REPO_ROOT / module / "build.gradle.kts").read_text()
             self.assertIn('id("org.jetbrains.kotlin.jvm")', build_file)
             self.assertNotIn("com.android.application", build_file)
