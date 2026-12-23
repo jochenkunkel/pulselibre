@@ -9,18 +9,22 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * SQLite regression matrix for the existing canonical primary key
- * `(device_id, metric, measured_at_ms, sample_id)` and the current `INSERT OR IGNORE` behavior of
- * [DatabaseCanonicalObservationStore]. The tests document current conflict behavior for the follow-up decision;
- * they do not authorize a new conflict or transaction semantic.
+ * SQLite integration matrix for the separated canonical write contracts (Owner approval S1 C+B):
+ * identity conflicts are reported and roll back atomically, exact duplicates stay idempotent, and no rolled-back
+ * insert is ever confirmed as persisted.
  */
 @RunWith(AndroidJUnit4::class)
 class CanonicalObservationStoreInstrumentedTest {
@@ -40,13 +44,16 @@ class CanonicalObservationStoreInstrumentedTest {
     private fun withStore(block: (Context, DatabaseCanonicalObservationStore) -> Unit) {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "canonical-store-").toFile()
+        val context = IsolatedContext(base, root)
         try {
-            val context = IsolatedContext(base, root)
             block(context, DatabaseCanonicalObservationStore(context))
         } finally {
+            DatabaseCanonicalObservationStore.beforeCommitForTest = null
             root.deleteRecursively()
         }
     }
+
+    @After fun clearCommitHook() { DatabaseCanonicalObservationStore.beforeCommitForTest = null }
 
     private fun rec(
         device: String = "virtual-synthetic-alpha",
@@ -73,79 +80,108 @@ class CanonicalObservationStoreInstrumentedTest {
             }
         }
 
-    @Test fun actualPrimaryKeyAndIdenticalConflictMatrixAreDocumentedBySQLite() = withStore { context, store ->
-        // Trigger schema creation before inspecting the effective primary key.
-        assertEquals(1, store.append(listOf(rec())))
+    private fun count(context: Context): Int =
         CirqaDatabase(context).use { db ->
-            val pk = ArrayList<Pair<Int, String>>()
-            db.readableDatabase.rawQuery("PRAGMA table_info(observations)", null).use { c ->
-                while (c.moveToNext()) {
-                    val order = c.getInt(c.getColumnIndexOrThrow("pk"))
-                    if (order > 0) pk += order to c.getString(c.getColumnIndexOrThrow("name"))
-                }
+            db.readableDatabase.rawQuery("SELECT COUNT(*) FROM observations", null).use {
+                it.moveToFirst(); it.getInt(0)
             }
-            assertEquals(
-                listOf(1 to "device_id", 2 to "metric", 3 to "measured_at_ms", 4 to "sample_id"),
-                pk.sortedBy { it.first },
-            )
-            val defaultSample = db.readableDatabase.rawQuery("PRAGMA table_info(observations)", null).use { c ->
-                var default: String? = null
-                while (c.moveToNext()) {
-                    if (c.getString(c.getColumnIndexOrThrow("name")) == "sample_id") {
-                        default = c.getString(c.getColumnIndexOrThrow("dflt_value"))
-                    }
-                }
-                default
-            }
-            assertEquals("''", defaultSample)
         }
 
-        assertEquals("exact repeat is ignored", 0, store.append(listOf(rec())))
-        assertEquals("same identity with different value is currently ignored", 0, store.append(listOf(rec(value = 73.0))))
-        assertEquals("same identity with different unit is currently ignored", 0, store.append(listOf(rec(unit = "count"))))
-        assertEquals("same identity with different received time is currently ignored", 0, store.append(listOf(rec(received = 1_600L))))
-        assertEquals(listOf("virtual-synthetic-alpha|heart_rate|1000|72.0|bpm|sample-1|1500"), rows(context))
+    @Test fun atomicHistoryImportPersistsTypedInsertsAndIdenticalDuplicates() = withStore { context, store ->
+        val first = rec(sample = "s-1")
+        val repeatedInBatch = first.copy()
+        val report = store.appendAtomic(listOf(first, repeatedInBatch, rec(sample = "s-2", value = 73.0)))
+        assertTrue(report.committed)
+        assertFalse(report.cancelled)
+        assertEquals(2, report.persistedCount)
+        assertEquals(2, report.insertedCount)
+        assertEquals(1, report.identicalDuplicateCount)
+        assertEquals(0, report.conflictCount + report.invalidCount + report.storageFailureCount)
+        assertTrue(report.outcomes[0] is CanonicalObservationWriteOutcome.Inserted)
+        assertTrue(report.outcomes[1] is CanonicalObservationWriteOutcome.IdenticalDuplicate)
+        assertEquals(2, count(context))
+
+        val reimport = store.appendAtomic(listOf(first, repeatedInBatch))
+        assertTrue(reimport.committed)
+        assertEquals(0, reimport.persistedCount)
+        assertEquals(0, reimport.insertedCount)
+        assertEquals(2, reimport.identicalDuplicateCount)
+        assertEquals(2, count(context))
     }
 
-    @Test fun contradictoryRecordsWithinOneImportAndLaterReImportKeepFirstRowOnly() = withStore { context, store ->
+    @Test fun identityConflictsAgainstExistingAndWithinImportRollBackWholeHistoryImport() = withStore { context, store ->
+        assertEquals(1, store.appendAtomic(listOf(rec(sample = "existing"))).persistedCount)
+        val existingRows = rows(context)
+        val conflict = store.appendAtomic(listOf(
+            rec(sample = "new-before", at = 2_000L),
+            rec(sample = "existing", value = 73.0),
+            rec(sample = "new-after", at = 3_000L),
+        ))
+        assertFalse(conflict.committed)
+        assertEquals(0, conflict.persistedCount)
+        assertEquals(0, conflict.insertedCount)
+        assertEquals(1, conflict.conflictCount)
+        assertEquals(2, conflict.rolledBackCount)
+        assertTrue(conflict.outcomes.none { it is CanonicalObservationWriteOutcome.Inserted })
+        assertEquals("failed history import must leave no partial rows", existingRows, rows(context))
+
         val first = rec(sample = "in-import", value = 60.0, unit = "bpm")
-        val exact = first.copy()
-        val conflictingValue = first.copy(value = 61.0)
-        val conflictingUnit = first.copy(unit = "count")
-        // Distinct() removes the exact duplicate before SQL; conflicting keys still reach INSERT OR IGNORE.
-        assertEquals("only the first conflicting identity is inserted", 1, store.append(listOf(first, exact, conflictingValue, conflictingUnit)))
-        assertEquals(0, store.append(listOf(first.copy(value = 62.0))))
-        assertEquals(listOf("virtual-synthetic-alpha|heart_rate|1000|60.0|bpm|in-import|1500"), rows(context))
+        val batchConflict = store.appendAtomic(listOf(first, first.copy(), first.copy(value = 61.0)))
+        assertFalse(batchConflict.committed)
+        assertEquals(0, batchConflict.persistedCount)
+        assertEquals(0, batchConflict.insertedCount)
+        assertEquals(1, batchConflict.conflictCount)
+        assertEquals("contradictory records within one import must not persist the first record",
+            existingRows, rows(context))
+
+        val unitConflict = store.appendAtomic(listOf(rec(sample = "existing", unit = "count")))
+        assertFalse(unitConflict.committed)
+        assertEquals(setOf(CanonicalConflictField.UNIT),
+            (unitConflict.outcomes.single() as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
+        val receivedConflict = store.appendAtomic(listOf(rec(sample = "existing", received = 1_600L)))
+        assertFalse(receivedConflict.committed)
+        assertEquals(setOf(CanonicalConflictField.RECEIVED_AT),
+            (receivedConflict.outcomes.single() as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
+        assertEquals(existingRows, rows(context))
     }
 
-    @Test fun missingSampleIdUsesBlankPrimaryKeyAndSeparatesNonBlankSamples() = withStore { context, store ->
-        assertEquals(1, store.append(listOf(rec(sample = "", value = 10.0, unit = "count"))))
-        assertEquals("blank sample id is not a duplicate if identity differs", 0,
-            store.append(listOf(rec(sample = "", value = 11.0, unit = "count"))))
-        assertEquals(0, store.append(listOf(rec(sample = "", value = 10.0, unit = "count"))))
-        assertEquals(1, store.append(listOf(rec(sample = "other-sample", value = 12.0, unit = "count"))))
-        assertEquals(
-            listOf(
-                "virtual-synthetic-alpha|heart_rate|1000|10.0|count||1500",
-                "virtual-synthetic-alpha|heart_rate|1000|12.0|count|other-sample|1500",
-            ),
-            rows(context),
-        )
+    @Test fun missingSampleIdUsesExistingBlankKeyIdentityWithoutNewRules() = withStore { context, store ->
+        val first = rec(sample = "", value = 10.0, unit = "count")
+        val report = store.appendAtomic(listOf(first))
+        assertTrue(report.committed)
+        assertEquals(1, report.persistedCount)
+        val conflict = store.appendAtomic(listOf(rec(sample = "", value = 11.0, unit = "count")))
+        assertFalse(conflict.committed)
+        assertEquals(1, conflict.conflictCount)
+        assertEquals("blank sample id is not silently overwritten", listOf(
+            "virtual-synthetic-alpha|heart_rate|1000|10.0|count||1500"
+        ), rows(context))
+        val duplicate = store.appendAtomic(listOf(first.copy()))
+        assertTrue(duplicate.committed && duplicate.persistedCount == 0 && duplicate.identicalDuplicateCount == 1)
+        val separate = store.appendAtomic(listOf(rec(sample = "other-sample", value = 12.0, unit = "count")))
+        assertTrue(separate.committed)
+        assertEquals(2, count(context))
     }
 
-    @Test fun simultaneousDevicesTimestampsAndMetricsRemainDistinctPrimaryKeys() = withStore { context, store ->
+    @Test fun simultaneousDevicesMetricsAndTimestampsRemainDistinctPrimaryKeys() = withStore { context, store ->
         val batch = listOf(
             rec(device = "virtual-synthetic-alpha", metric = "heart_rate", sample = "", value = 70.0, unit = "bpm"),
             rec(device = "virtual-synthetic-beta", metric = "heart_rate", sample = "", value = 80.0, unit = "bpm"),
             rec(device = "virtual-synthetic-alpha", metric = "steps", sample = "", value = 120.0, unit = "count"),
-            rec(device = "virtual-synthetic-alpha", metric = "heart_rate", at = 2_000L, sample = "", value = 71.0, unit = "bpm"),
+            rec(device = "virtual-synthetic-alpha", metric = "heart_rate", at = 2_000L, sample = "", value = 71.0),
         )
-        assertEquals(4, store.append(batch))
-        assertEquals(4, rows(context).size)
-        assertEquals("same timestamp across devices+metrics does not conflict", 0, store.append(batch))
+        val report = store.appendAtomic(batch)
+        assertTrue(report.committed)
+        assertEquals(4, report.persistedCount)
+        assertEquals(4, count(context))
+        val repeated = store.appendAtomic(batch)
+        assertTrue(repeated.committed)
+        assertEquals(0, repeated.persistedCount)
+        assertEquals(4, repeated.identicalDuplicateCount)
+        assertEquals(4, count(context))
     }
 
-    @Test fun invalidRecordsAreRejectedBeforeOpeningOrWritingAnyRow() {
+    @Test fun invalidRecordsReturnTypedOutcomeBeforeOpeningHelperOrWriting() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "canonical-invalid-").toFile()
         var opened = 0
@@ -165,45 +201,175 @@ class CanonicalObservationStoreInstrumentedTest {
                 rec(received = -1L),
             )
             invalid.forEach { record ->
-                try {
-                    store.append(listOf(record))
-                    fail("invalid record must fail: $record")
-                } catch (_: IllegalArgumentException) {
-                    // expected
-                }
+                val one = store.appendOne(record)
+                assertTrue("invalid single write must be typed: $one", one is CanonicalObservationWriteOutcome.Invalid)
+                val batch = store.appendAtomic(listOf(record))
+                assertFalse(batch.committed)
+                assertEquals(0, batch.persistedCount)
+                assertEquals(1, batch.invalidCount)
+                assertEquals(0, batch.insertedCount)
             }
-            // Also ensure a valid record followed by an invalid one never starts the helper/transaction.
-            try {
-                store.append(listOf(rec(), rec(at = -5L)))
-                fail("mixed invalid batch must fail before writes")
-            } catch (_: IllegalArgumentException) {
-                // expected
-            }
-            assertEquals("validation happens before helper/transaction", 0, opened)
+            val mixed = store.appendAtomic(listOf(rec(), rec(at = -5L)))
+            assertFalse(mixed.committed)
+            assertEquals(0, mixed.persistedCount)
+            assertEquals(0, mixed.insertedCount)
+            assertEquals(1, mixed.invalidCount)
+            assertEquals(1, mixed.rolledBackCount)
+            assertEquals("validation happens before helper open", 0, opened)
+            assertEquals(0, count(context))
         } finally {
             root.deleteRecursively()
         }
     }
 
     @Test fun sqliteFailureRollsBackWholeBatchAndClosesStatementForNextCall() = withStore { context, store ->
-        assertEquals(1, store.append(listOf(rec(sample = "existing"))))
+        assertEquals(1, store.appendAtomic(listOf(rec(sample = "existing"))).persistedCount)
         CirqaDatabase(context).use { db ->
             db.writableDatabase.execSQL(
                 """CREATE TRIGGER canonical_fail_trigger BEFORE INSERT ON observations
                    WHEN NEW.sample_id = 'boom' BEGIN SELECT RAISE(ABORT, 'synthetic canonical failure'); END"""
             )
         }
-        try {
-            store.append(listOf(rec(sample = "before-failure", at = 2_000L), rec(sample = "boom", at = 3_000L)))
-            fail("triggered SQLite failure must propagate")
-        } catch (_: SQLiteException) {
-            // expected
-        }
-        assertEquals("rolled back batch must not leave the first row", 1, rows(context).size)
-        assertNull(rows(context).firstOrNull { it.contains("before-failure") })
+        val failed = store.appendAtomic(listOf(
+            rec(sample = "before-failure", at = 2_000L),
+            rec(sample = "boom", at = 3_000L),
+            rec(sample = "after-failure", at = 4_000L),
+        ))
+        assertFalse(failed.committed)
+        assertEquals(0, failed.persistedCount)
+        assertEquals(0, failed.insertedCount)
+        assertTrue(failed.storageFailureCount >= 1)
+        assertTrue(failed.rolledBackCount >= 1)
+        assertTrue(failed.outcomes.none { it is CanonicalObservationWriteOutcome.Inserted })
+        assertEquals("rolled back batch must not leave any new row", 1, count(context))
+        assertNull(rows(context).firstOrNull { it.contains("before-failure") || it.contains("after-failure") })
+
         CirqaDatabase(context).use { db -> db.writableDatabase.execSQL("DROP TRIGGER canonical_fail_trigger") }
-        assertEquals("store and compiled statement remain usable after rollback", 1,
-            store.append(listOf(rec(sample = "after-failure", at = 4_000L))))
+        val retry = store.appendAtomic(listOf(rec(sample = "after-failure", at = 4_000L)))
+        assertTrue(retry.committed)
+        assertEquals(1, retry.persistedCount)
         assertTrue(rows(context).any { it.contains("after-failure") })
+        assertEquals(2, count(context))
+    }
+
+    @Test fun commitFailureRollsBackAllInsertsAndNeverConfirmsPersistence() = withStore { context, store ->
+        DatabaseCanonicalObservationStore.beforeCommitForTest = {
+            throw SQLiteException("synthetic commit failure")
+        }
+        val failed = store.appendAtomic(listOf(rec(sample = "a", at = 1_000L), rec(sample = "b", at = 2_000L)))
+        assertFalse(failed.committed)
+        assertEquals(0, failed.persistedCount)
+        assertEquals(0, failed.insertedCount)
+        assertTrue(failed.storageFailureCount >= 1)
+        assertEquals(2, failed.rolledBackCount)
+        assertTrue("rolled-back inserts must not be reported as Inserted",
+            failed.outcomes.none { it is CanonicalObservationWriteOutcome.Inserted })
+        assertEquals("commit failure must roll back every insert", 0, count(context))
+
+        DatabaseCanonicalObservationStore.beforeCommitForTest = null
+        val retry = store.appendAtomic(listOf(rec(sample = "a", at = 1_000L), rec(sample = "b", at = 2_000L)))
+        assertTrue(retry.committed)
+        assertEquals(2, retry.persistedCount)
+        assertEquals(2, count(context))
+    }
+
+    @Test fun cancellationDuringHistoryImportRollsBackAndImmediateCancellationDoesNotOpenStore() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "canonical-cancel-").toFile()
+        var opened = 0
+        try {
+            val context = IsolatedContext(base, root)
+            val store = DatabaseCanonicalObservationStore(context) { ctx ->
+                opened++
+                CirqaDatabase(ctx)
+            }
+            val immediate = store.appendAtomic(listOf(rec(sample = "a"), rec(sample = "b"))) { true }
+            assertFalse(immediate.committed)
+            assertTrue(immediate.cancelled)
+            assertEquals(0, immediate.persistedCount)
+            assertEquals(0, immediate.insertedCount)
+            assertEquals(2, immediate.rolledBackCount)
+            assertTrue(immediate.outcomes.none { it is CanonicalObservationWriteOutcome.Inserted })
+            assertEquals("immediate cancellation must not open helper", 0, opened)
+            assertEquals(0, count(context))
+
+            var checks = 0
+            val batch = listOf(
+                rec(sample = "a", at = 1_000L),
+                rec(sample = "b", at = 2_000L),
+                rec(sample = "c", at = 3_000L),
+            )
+            val cancelled = store.appendAtomic(batch) {
+                checks++
+                // checks: 1 before helper, 2 after classification, 3 before first insert, 4 before second insert
+                checks >= 4
+            }
+            assertFalse(cancelled.committed)
+            assertTrue(cancelled.cancelled)
+            assertEquals(0, cancelled.persistedCount)
+            assertEquals(0, cancelled.insertedCount)
+            assertEquals(3, cancelled.rolledBackCount)
+            assertTrue(cancelled.outcomes.none { it is CanonicalObservationWriteOutcome.Inserted })
+            assertEquals("cancellation after first insert must roll back it too", 0, count(context))
+
+            val retry = store.appendAtomic(batch)
+            assertTrue(retry.committed)
+            assertEquals(3, retry.persistedCount)
+            assertEquals(3, count(context))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun liveSingleWriteIsAutocommitWithTypedDuplicateAndConflictResults() = withStore { context, store ->
+        val first = rec(sample = "live-1")
+        val inserted = store.appendOne(first)
+        assertTrue(inserted is CanonicalObservationWriteOutcome.Inserted)
+        assertEquals(1, count(context))
+
+        val duplicate = store.appendOne(first.copy())
+        assertTrue(duplicate is CanonicalObservationWriteOutcome.IdenticalDuplicate)
+        assertEquals(1, count(context))
+
+        val valueConflict = store.appendOne(first.copy(value = 73.0))
+        assertTrue(valueConflict is CanonicalObservationWriteOutcome.IdentityConflict)
+        assertEquals(setOf(CanonicalConflictField.VALUE),
+            (valueConflict as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
+        assertEquals(listOf("virtual-synthetic-alpha|heart_rate|1000|72.0|bpm|live-1|1500"), rows(context))
+
+        val invalid = store.appendOne(rec(device = " "))
+        assertTrue(invalid is CanonicalObservationWriteOutcome.Invalid)
+        assertEquals(1, count(context))
+    }
+
+    @Test fun parallelReaderSeesPreviousSnapshotUntilAtomicHistoryCommitThenAllRows() = withStore { context, store ->
+        assertEquals(1, store.appendAtomic(listOf(rec(sample = "existing"))).persistedCount)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        DatabaseCanonicalObservationStore.beforeCommitForTest = {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS)) { "timed out holding atomic history transaction" }
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val batch = listOf(rec(sample = "parallel-a", at = 2_000L), rec(sample = "parallel-b", at = 3_000L))
+            val future = executor.submit<CanonicalObservationWriteReport> { store.appendAtomic(batch) }
+            assertTrue("writer must be paused before commit", entered.await(5, TimeUnit.SECONDS))
+            val during = CirqaDatabase(context).use { db ->
+                db.readableDatabase.rawQuery("SELECT COUNT(*) FROM observations", null).use {
+                    it.moveToFirst(); it.getInt(0)
+                }
+            }
+            assertEquals("parallel reader must not see uncommitted history rows", 1, during)
+            release.countDown()
+            val report = future.get(5, TimeUnit.SECONDS)
+            assertTrue(report.committed)
+            assertEquals(2, report.persistedCount)
+            assertEquals(3, count(context))
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+            DatabaseCanonicalObservationStore.beforeCommitForTest = null
+        }
     }
 }

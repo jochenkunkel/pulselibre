@@ -30,6 +30,7 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -527,7 +528,9 @@ class BackupRestoreParityInstrumentedTest {
             val records = (alphaEvents + betaEvents).filterIsInstance<WearableEvent.Measurement>()
                 .mapNotNull { it.observation.toCanonicalObservationRecord() }
             assertEquals(23, records.size)
-            assertEquals(23, DatabaseCanonicalObservationStore(source).append(records))
+            val initialImport = DatabaseCanonicalObservationStore(source).appendAtomic(records)
+            assertTrue(initialImport.committed)
+            assertEquals(23, initialImport.persistedCount)
             val start = Instant.ofEpochMilli(VirtualWearableAdapter.BASE_MS - 1_000L)
             val end = Instant.ofEpochMilli(VirtualWearableAdapter.BASE_MS + 4 * 3_600_000L)
             val query = HistoricalObservationQuery(start, end, limit = 5_000)
@@ -565,11 +568,17 @@ class BackupRestoreParityInstrumentedTest {
             val afterBetaSignals = HistoricalObservationSportSignalsReadPort(restoredRepository, de.pulselibre.activities.SportSignalDeviceSelection.Single(VirtualWearableAdapter.BETA_ID)).read(window)
             assertEquals(beforeAlphaSignals, afterAlphaSignals)
             assertEquals(beforeBetaSignals, afterBetaSignals)
-            assertEquals("idempotent re-import after fresh instances sees existing rows", 0,
-                DatabaseCanonicalObservationStore(restarted).append(records))
+            val repeated = DatabaseCanonicalObservationStore(restarted).appendAtomic(records)
+            assertTrue(repeated.committed)
+            assertEquals("idempotent re-import after fresh instances sees existing rows", 0, repeated.persistedCount)
+            assertEquals(23, repeated.identicalDuplicateCount)
             val conflicting = records.first().copy(value = records.first().value + 1.0)
-            assertEquals("same identity with changed value stays ignored under current INSERT OR IGNORE",
-                0, DatabaseCanonicalObservationStore(restarted).append(listOf(conflicting)))
+            val conflictImport = DatabaseCanonicalObservationStore(restarted).appendAtomic(listOf(conflicting))
+            assertFalse(conflictImport.committed)
+            assertEquals(0, conflictImport.persistedCount)
+            assertEquals(1, conflictImport.conflictCount)
+            assertEquals(0, conflictImport.insertedCount)
+            assertEquals(1, conflictImport.rolledBackCount)
             assertEquals("conflicting re-import did not overwrite restored value", beforeObservations,
                 HistoricalObservationRepository(restarted).read(query).observations)
 

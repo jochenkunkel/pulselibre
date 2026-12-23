@@ -156,10 +156,12 @@ class VirtualTrackerUiPathInstrumentedTest {
         val records = events.filterIsInstance<WearableEvent.Measurement>()
             .mapNotNull { it.observation.toCanonicalObservationRecord() }
         val store = DatabaseCanonicalObservationStore(context)
-        val inserted = store.append(records)
-        assertEquals(records.size, inserted)
+        val import = store.appendAtomic(records)
+        assertTrue(import.committed)
+        assertEquals(records.size, import.persistedCount)
+        assertEquals(0, import.conflictCount + import.invalidCount + import.storageFailureCount)
         assertTrue(records.all { it.deviceId == identityId && it.receivedAtEpochMillis != null })
-        return inserted
+        return import.persistedCount
     }
 
     @Test fun virtualAlphaAndBetaReachProductiveHistorySleepTrendSportAndDashboardModels() {
