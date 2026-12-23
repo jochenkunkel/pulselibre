@@ -85,6 +85,8 @@ on:
           - de.pulselibre.BackupRestoreParityInstrumentedTest
           - de.pulselibre.HistoricalObservationRepositoryTest
           - de.pulselibre.VirtualTrackerEndToEndInstrumentedTest
+          - de.pulselibre.VirtualTrackerUiPathInstrumentedTest
+          - de.pulselibre.TrendCardRetentionMeasurementInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.

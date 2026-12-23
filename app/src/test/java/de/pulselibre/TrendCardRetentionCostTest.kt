@@ -3,6 +3,7 @@ package de.pulselibre
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +49,28 @@ class TrendCardRetentionCostTest {
                 "maxUs=${"%.1f".format(java.util.Locale.ROOT, sorted.last() / 1000.0)} scope=pure_analysis_after_batched_read"
         )
         assertTrue("refresh cost measurement must be positive", median > 0L)
+    }
+
+    @Test fun multipleInvalidationsEachRequireOneRefreshAndInFlightRefreshCanRepopulateStaleCache() {
+        val today = LocalDate.of(2026, 12, 23)
+        val zone = ZoneId.of("UTC")
+        val data = result(today)
+        var reads = 0
+        val loader = TrendCardDataLoader(TrendCardReadPort { reads++; data })
+        repeat(5) {
+            TrendCache.invalidate()
+            loader.load(today, zone)
+            assertTrue(TrendCache.fresh(System.currentTimeMillis(), today) === data)
+        }
+        assertEquals("each targeted invalidation needs its own refresh; no coalescing in this helper", 5, reads)
+
+        // Deterministic in-process sequence: a refresh that started before invalidation returns afterwards and
+        // stores its stale result through the current API. This documents the race risk without changing semantics.
+        TrendCache.invalidate()
+        val stale = loader.load(today, zone)
+        TrendCache.invalidate()
+        TrendCache.store(stale)
+        assertTrue("current API re-populates cache from an in-flight stale refresh", TrendCache.fresh(System.currentTimeMillis(), today) === stale)
+        TrendCache.invalidate()
     }
 }
