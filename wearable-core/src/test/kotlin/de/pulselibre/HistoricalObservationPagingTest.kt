@@ -53,6 +53,27 @@ class HistoricalObservationPagingTest {
         assertEquals(2_500L, truncated.observations.first().receivedAt!!.toEpochMilli())
     }
 
+    @Test fun limitOneAdvancesACursorForEveryRemainingRow() {
+        fun row(device: String, at: Long) = HistoricalObservation(
+            deviceId = device, metric = "heart_rate", measuredAt = Instant.ofEpochMilli(at),
+            value = 70.0, unit = "bpm", sampleId = "$device-$at", receivedAt = null, provenance = null
+        )
+        var remaining = listOf(row("a", 1_000), row("a", 2_000), row("b", 2_000))
+        val seen = ArrayList<String>()
+        var cursor: HistoricalObservationQuery.Cursor? = null
+        while (remaining.isNotEmpty()) {
+            val page = historicalObservationPage(remaining, 1)
+            seen += page.observations.single().sampleId
+            cursor = page.next
+            if (page.next == null) {
+                assertNull("single remaining row has no cursor", cursor)
+                break
+            }
+            remaining = remaining.drop(1)
+        }
+        assertEquals(listOf("a-1000", "a-2000", "b-2000"), seen)
+    }
+
     @Test fun emptyPageHasNoCursor() {
         val page = historicalObservationPage(emptyList(), 10)
         assertEquals(emptyList<HistoricalObservation>(), page.observations)
