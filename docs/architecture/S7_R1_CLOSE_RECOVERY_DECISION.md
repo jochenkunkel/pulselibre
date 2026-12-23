@@ -16,7 +16,7 @@ prozesslokal; nach Prozessende/Neustart startet der Gate-Zustand neu.
   zurück. Kein automatisches Lease-Release nach Fehler.
 - **UI:** kein dedizierter Close-Fehler-Hinweis; generischer Service-/Recovery-Zustand kann fehlen.
 
-## Optionen für Owner-Entscheidung (keine umgesetzt)
+## Optionen für Owner-Entscheidung — **Owner-Freigabe 23.12.2026: Option B freigegeben** (Umsetzung Welle 13C)
 - **A Status quo fail-closed:** Lease bleibt bis Prozessende gehalten; Exception/Log ist Diagnose; Nutzer muss Prozess
   neu starten. Sicherste Datenhaltung, aber schlechte Diagnose/Verfügbarkeit.
 - **B Diagnose ohne Lease-Freigabe:** `RecorderStorageRecoveryGate.require()` auch bei Close-Fehler persistieren,
