@@ -177,4 +177,21 @@ class MeasurementAnalysisContractTest {
         assertTrue(spo2ScienceIn.admitted)
     }
 
+    @Test fun observationTimeIsValidatedSeparatelyFromUnitValueAndQuality() {
+        val missing = MeasurementAnalysisContract.assessObservation("heart_rate", "bpm", 72.0, null, "PROFILE_VALID")
+        assertFalse(missing.admitted)
+        assertEquals(MeasurementAnalysisRejection.INVALID_TIME, missing.rejection)
+        assertEquals(MeasurementQualityEvidence.PROFILE_VALID, missing.qualityEvidence)
+        val negative = MeasurementAnalysisContract.assessObservation("steps", "count", 10.0, -1L, null)
+        assertFalse(negative.admitted)
+        assertEquals(MeasurementAnalysisRejection.INVALID_TIME, negative.rejection)
+        assertEquals(MeasurementQualityEvidence.UNATTESTED, negative.qualityEvidence)
+        val valid = MeasurementAnalysisContract.assessObservation("heart_rate", "bpm", 72.0, 1_000L, "PROFILE_VALID")
+        assertTrue(valid.admitted)
+        assertEquals("PROFILE_VALID", valid.qualityNameForTest())
+    }
+
+    private fun MeasurementAnalysisAssessment.qualityNameForTest(): String =
+        if (qualityEvidence == MeasurementQualityEvidence.PROFILE_VALID) "PROFILE_VALID" else qualityEvidence.name
+
 }

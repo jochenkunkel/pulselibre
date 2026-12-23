@@ -43,7 +43,15 @@ enum class MeasurementAnalysisRejection {
     NON_FINITE,
     OUT_OF_RANGE,
     STATUS_CODE,
+    INVALID_TIME,
 }
+
+/** Safe aggregate diagnostic for regular analysis calls: metric + reason + count only, never values/timestamps. */
+data class MeasurementRejectionDiagnostic(
+    val metric: String,
+    val rejection: MeasurementAnalysisRejection,
+    val count: Int,
+)
 
 /**
  * Deterministic handover assessment for one stored observation before it is passed to analysis.
@@ -162,6 +170,44 @@ object MeasurementAnalysisContract {
             catalogQuality = catalogQuality,
             contextRule = contextRule,
         )
+    }
+
+    /**
+     * Full observation handover including the stored measurement time. Missing/negative timestamps are technically
+     * invalid (`INVALID_TIME`) and never enter analysis; quality codes alone still do not reject a valid timestamp.
+     */
+    fun assessObservation(
+        rawMetric: String,
+        rawUnit: String,
+        rawValue: Double,
+        measuredAtEpochMillis: Long?,
+        qualityCode: String? = null,
+        source: MetricSource? = null,
+        use: MetricCatalog.Use = MetricCatalog.Use.SCIENCE_ANALYSIS,
+    ): MeasurementAnalysisAssessment {
+        if (measuredAtEpochMillis == null || measuredAtEpochMillis < 0L) {
+            val quality = qualityEvidence(qualityCode)
+            val canonicalMetric = when {
+                rawMetric.isBlank() -> null
+                source != null -> MetricCatalog.identityOf(source, rawMetric)
+                else -> rawMetric.takeIf { MetricCatalog.byKey.containsKey(it) }
+            }
+            val definition = canonicalMetric?.let { MetricCatalog.byKey[it] }
+            return MeasurementAnalysisAssessment(
+                admitted = false,
+                rejection = MeasurementAnalysisRejection.INVALID_TIME,
+                canonicalMetric = canonicalMetric,
+                source = source,
+                use = use,
+                normalizedValue = null,
+                normalizedUnit = null,
+                unitResolution = null,
+                qualityEvidence = quality,
+                catalogQuality = definition?.quality,
+                contextRule = null,
+            )
+        }
+        return assess(rawMetric, rawUnit, rawValue, qualityCode, source, use)
     }
 
     private fun rejected(

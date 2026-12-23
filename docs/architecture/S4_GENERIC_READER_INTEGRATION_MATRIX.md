@@ -23,3 +23,30 @@ erhalten bleiben.
   Einheiten-/Qualitätsprüfung, unbekannte Provenienz (`UNATTESTED`), fehlende Daten (leer, nie 0-gefüllt), Dubletten
   (`display_duplicate` nur BAND) und Quellenpriorität dokumentieren und Golden-Parität für alle bestehenden
   CIRQA-Ausgaben nachweisen. Bis zur S4-Entscheidung keine Änderung an Default-Readern.
+
+## Welle 13B — produktive Integration umgesetzt (Owner-Freigabe 23.12.2026)
+- **Explizite Geräteauswahl:** `CanonicalDeviceSelectionStore` (`measurement_device_selection/device_id`) wählt genau
+  ein Gerät; leere Auswahl = `CirqaDefault` (bestehende CIRQA-Pfade/Golden unverändert). Wechsel invalidiert nur
+  `TrendCache`/`SleepCardCache`, keine globale Invalidierung, kein Geräte-Merge.
+- **Gemeinsamer UI-Gateway:** `CanonicalDeviceObservationReader` liest pro Gerät/Metrik über bestehende
+  Repository-Queries, validiert mit `MeasurementAnalysisContract.assessObservation`, behält `FIT` vs.
+  `IMPORT (unprovenanziert)` als Origin und wirft bei fehlerhaften Seiten-/Cursorverträgen (keine End-Deduplizierung).
+- **Dashboard/Ruhepuls/Energie:** `CirqaDashboardReader`/`DatabaseDashboardSummaryReadPort` nutzen bei Auswahl den
+  kanonischen Pfad: neueste Werte (HR/Steps/Ruhepuls/SpO2/Respiration/Stress/BodyBattery/Kalorien/Ziel),
+  Herkunft+Qualität in der Metric-Note, `DashboardOverviewView` rendert diese Werte; Energieprognose nutzt nur
+  kanonische `active_calories` (eigene Herkunftsbezeichnung `kanonisch (IMPORT · device)`), Fehlen → bestehender
+  `active_energy_missing`-Grund (keine erfundene Null). CIRQA-Default bleibt unverändert.
+- **Historie:** `CirqaHistoryReader`/`DatabaseHistoryReadPort` lesen bei Auswahl nur dieses Gerät; `chartSeries`/`allData`
+  enthalten normalisierte Werte mit Origin `IMPORT`/`BAND` (nie falsch LIVE/BAND für unprovenanzierte Zeilen),
+  `HistorySnapshot.selectedDeviceId`/`dataOriginNote` werden in `HistoryOverviewView` sichtbar angezeigt.
+- **Schlaf:** `DatabaseSleepStageReadPort` liest bei Auswahl kanonische `sleep_level`-Werte des Geräts über denselben
+  Gateway (inkl. Contract-Prüfung); fehlende Capability/Zeilen → leer, kein Nullwert. `SleepCardCache` wird beim Gerätewechsel
+  invalidiert. CIRQA-Default bleibt BAND-only.
+- **Trends:** `DatabaseTrendCardReadPort` liest bei Auswahl kanonische `resting_heart_rate`, `steps`, `stress`,
+  `active_calories`, Minutenmetriken des Geräts; `TrendCardDataLoader`/`TrendCardView.Data.dataOriginNote` transportiert
+  Herkunft; Beta (fehlende Fähigkeiten) liefert leere Reihen, keine erfundenen Werte. Default-Reader unverändert.
+- **Tests:** neuer API-35-Test `GenericDeviceUiIntegrationInstrumentedTest` (Alpha/Beta Seed über kanonischen Store,
+  tatsächlicher `DashboardOverviewView`-Android-Render, Gerätewechsel, Einheiten `%`/`percent`/`count`, fehlende
+  Capabilities, History/Sleep/Trend-Pfade, IMPORT-Herkunft/Qualität, Rückkehr zu `CirqaDefault`). Bestehende Backup-/
+  Restore-Parität für Alpha/Beta (`BackupRestoreParityInstrumentedTest`) bleibt gültig; Auswahl ist eine lokale
+  UI-Präferenz, keine zu sichernde Messzeile. Bestehende CIRQA-Golden-Tests bleiben unverändert.

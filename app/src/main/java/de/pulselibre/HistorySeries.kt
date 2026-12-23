@@ -68,7 +68,11 @@ data class HistorySnapshot(
     val liveHeartRateCount: Int? = null,
     val fitHeartRateCount: Int? = null,
     /** Days whose single resting-pulse point is the last live value because the band gave no daily value. */
-    val restingLiveDays: Int = 0
+    val restingLiveDays: Int = 0,
+    /** Explicit single canonical device when selected; null keeps the existing CIRQA/multi-source path. */
+    val selectedDeviceId: String? = null,
+    /** Transparent origin/quality note for a selected canonical device; no source is relabeled as FIT/BAND/LIVE. */
+    val dataOriginNote: String? = null,
 )
 
 /** Fixed display resolutions sized to keep selected ranges readable on a phone chart. */

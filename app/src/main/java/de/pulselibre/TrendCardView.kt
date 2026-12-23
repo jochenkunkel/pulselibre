@@ -49,7 +49,9 @@ internal class TrendCardView(
         /** #329: daily band active calories (monitoring counters, midnight reset #779). */
         val activeKcalDaily: Map<LocalDate, Double> = emptyMap(),
         /** #329: daily band intensity minutes, moderate + 2 × vigorous (verified against Garmin Connect). */
-        val intensityDaily: Map<LocalDate, Double> = emptyMap()
+        val intensityDaily: Map<LocalDate, Double> = emptyMap(),
+        /** Device/origin note for explicitly selected canonical device; null on default CIRQA path. */
+        val dataOriginNote: String? = null,
     )
 
     init {
@@ -124,6 +126,14 @@ internal class TrendCardView(
         content.removeAllViews()
         windowListeners.clear()
         content.addView(titleRow { showDetails(d) })
+        d.dataOriginNote?.let { note ->
+            content.addView(TextView(context).apply {
+                text = note
+                textSize = 12f
+                setTextColor(palette.muted)
+                tag = "trend_origin_note"
+            })
+        }
         addWindowSegments()
         addRestingHero(d)
         addWeekSummary(d)

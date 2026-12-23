@@ -33,7 +33,8 @@ internal class TrendCardDataLoader(private val port: TrendCardReadPort) {
             PairedCorrelation.sensitivity(steps, rest, 1), stepsWithToday, hypotheses,
             WeekSummary.dailyMean(result.stressRows, zone),
             WeekSummary.activeKcalDaily(result.activeCalories, zone),
-            WeekSummary.intensityDaily(result.moderateMinutes, result.vigorousMinutes, zone)
+            WeekSummary.intensityDaily(result.moderateMinutes, result.vigorousMinutes, zone),
+            dataOriginNote = result.dataOriginNote,
         )
     }
 }

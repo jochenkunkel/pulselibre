@@ -6,6 +6,7 @@ import de.pulselibre.HistoricalObservationQueryPort
 import de.pulselibre.MeasurementAnalysisContract
 import de.pulselibre.MeasurementAnalysisRejection
 import de.pulselibre.MeasurementQualityEvidence
+import de.pulselibre.MeasurementRejectionDiagnostic
 import de.pulselibre.ProjectionPoint
 import de.pulselibre.datenaggregation.MetricCatalog
 import de.pulselibre.datenaggregation.MetricSource
@@ -74,6 +75,8 @@ class HistoricalObservationSportSignalsReadPort(
     private val pageLimit: Int = 1_000,
     private val maxPagesPerMetric: Int = 10_000,
     private val maxRowsPerMetric: Int = 250_000,
+    /** Optional safe aggregate sink for regular analysis calls (metric/reason/count only; no raw values/times). */
+    private val rejectionObserver: ((List<MeasurementRejectionDiagnostic>) -> Unit)? = null,
 ) : SportRecognitionSignalsReadPort {
     init {
         require(pageLimit > 0) { "pageLimit must be positive" }
@@ -155,6 +158,12 @@ class HistoricalObservationSportSignalsReadPort(
             // Keep the established ±60 s steps window; saturating arithmetic prevents overflow at extreme epochs.
             steps = metric("steps", stepsStart, stepsEnd),
         )
+        if (rejected.isNotEmpty()) {
+            val diagnostics = rejected.groupingBy { it.metric to it.rejection }.eachCount()
+                .map { (key, count) -> MeasurementRejectionDiagnostic(key.first, key.second, count) }
+                .sortedWith(compareBy({ it.metric }, { it.rejection.name }))
+            rejectionObserver?.invoke(diagnostics)
+        }
         return DeviceSignals(signals, anyObservation, rejected)
     }
 
@@ -231,10 +240,11 @@ class HistoricalObservationSportSignalsReadPort(
                     throw IllegalStateException("Historical page did not start after the requested cursor for $metric")
                 }
                 lastRowKey = rowKey
-                val assessment = MeasurementAnalysisContract.assess(
+                val assessment = MeasurementAnalysisContract.assessObservation(
                     rawMetric = observation.metric,
                     rawUnit = observation.unit,
                     rawValue = observation.value,
+                    measuredAtEpochMillis = measuredAtMs,
                     qualityCode = observation.provenance?.quality,
                     source = if (observation.provenance != null) MetricSource.FIT else null,
                     use = MetricCatalog.Use.SCIENCE_ANALYSIS,
