@@ -149,6 +149,20 @@ class WearableModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("import android", point)
         self.assertFalse((REPO_ROOT / "app/src/main/java/de/pulselibre/positiontracking/PositionPoint.kt").exists())
         self.assertTrue((REPO_ROOT / "sportanalysis/src/test/kotlin/de/pulselibre/activities/recognition/SportRecognitionSelfTestRunner.kt").exists())
+    def test_historical_observation_paging_and_projection_merge_are_pure_core(self):
+        core = REPO_ROOT / "wearable-core/src/main/kotlin/de/pulselibre"
+        paging = (core / "HistoricalObservationPaging.kt").read_text()
+        self.assertIn("fun historicalObservationPage(", paging)
+        self.assertNotIn("import android", paging)
+        self.assertNotIn("SQLite", paging)
+        merge = (core / "HistoricalObservationProjectionMerge.kt").read_text()
+        self.assertIn("fun mergeProjectionBuckets(", merge)
+        self.assertNotIn("import android", merge)
+        repository = (REPO_ROOT / "app/src/main/java/de/pulselibre/HistoricalObservationRepository.kt").read_text()
+        self.assertIn("historicalObservationPage(rows, query.limit)", repository)
+        self.assertNotIn("fun mergeProjectionBuckets(", repository)
+        self.assertNotIn("val page = rows.take(query.limit)", repository)
+        self.assertTrue((REPO_ROOT / "wearable-core/src/test/kotlin/de/pulselibre/HistoricalObservationPagingTest.kt").exists())
     def test_metric_catalog_has_no_global_range_and_callers_use_context_rules(self):
         production_roots = (
             REPO_ROOT / "app/src/main/java",
