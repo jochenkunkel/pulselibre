@@ -247,9 +247,11 @@ open class CirqaContinuousRecordingService : Service() {
     @Synchronized
     private fun closeOwnedRecorderStore() {
         val store = ownedLineStore ?: return
+        // Keep ownership and the closed marker until the physical close has completed; a failed close must never
+        // look like a successful shutdown or allow the writer lease to be released.
+        store.close()
         ownedLineStore = null
         ownedLogClosed = true
-        store.close()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
