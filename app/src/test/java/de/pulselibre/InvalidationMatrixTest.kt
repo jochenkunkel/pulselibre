@@ -29,7 +29,7 @@ class InvalidationMatrixTest {
             publishNight()
             SleepStageInvalidation.invalidateIfChanged(listOf(metric))
             assertNull("metric $metric must invalidate sleep cache", SleepCardCache.snapshot().nights)
-            assertEquals(emptyMap<Long, NightStats.Stats>(), SleepCardCache.snapshot().nightStats)
+            assertEquals(emptyMap<Long, NightStatsCore.Stats>(), SleepCardCache.snapshot().nightStats)
         }
     }
 
@@ -59,6 +59,6 @@ class InvalidationMatrixTest {
         SleepStageInvalidation.invalidate()
         assertNull(SleepCardCache.snapshot().nights)
         assertEquals(emptyList<BandSleepAssessment.Night>(), SleepCardCache.snapshot().assessments)
-        assertEquals(emptyMap<Long, NightStats.Stats>(), SleepCardCache.snapshot().nightStats)
+        assertEquals(emptyMap<Long, NightStatsCore.Stats>(), SleepCardCache.snapshot().nightStats)
     }
 }

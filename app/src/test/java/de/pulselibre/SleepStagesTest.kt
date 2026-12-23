@@ -53,7 +53,7 @@ class SleepStagesTest {
         val staleRefreshVersion = SleepCardCache.snapshot().version
         SleepStageInvalidation.invalidateIfChanged(listOf("heart_rate"))
         assertNull(SleepCardCache.snapshot().nights)
-        assertEquals(emptyMap<Long, NightStats.Stats>(), SleepCardCache.snapshot().nightStats)
+        assertEquals(emptyMap<Long, NightStatsCore.Stats>(), SleepCardCache.snapshot().nightStats)
 
         // A refresh that started before the import must not republish its old snapshot afterwards.
         assertNull(SleepCardCache.publish(staleRefreshVersion,
