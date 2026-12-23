@@ -308,7 +308,7 @@ class VirtualTrackerUiPathInstrumentedTest {
                 )
                 val betaSignals = betaPort.read(sportWindow)
                 assertEquals("8 burst samples + Beta's daily noon heart rate", 9, betaSignals.heartRate.size)
-                assertEquals(8, betaSignals.speed.size)
+                assertEquals("8 burst samples + Beta's daily noon speed", 9, betaSignals.speed.size)
                 assertTrue(betaSignals.steps.isEmpty())
                 val betaVector = SportSignalAnalyzer.vector(
                     sportWindow.startMs, sportWindow.endMs, emptyList(), betaPort
