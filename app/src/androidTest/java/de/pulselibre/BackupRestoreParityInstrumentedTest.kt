@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -442,6 +443,7 @@ class BackupRestoreParityInstrumentedTest {
             seedPortableConfiguration(target)
             putPrefs(target, "position_tracking") {
                 putBoolean("enabled", false)
+                putBoolean("bg_location_asked", true)
                 putString("active_session", "target-local-only")
             }
             putPrefs(target, "daily_backup") {
@@ -457,7 +459,9 @@ class BackupRestoreParityInstrumentedTest {
             }
             assertEquals("configuration parity is exact", beforeLines, exportSettings(target))
             assertEquals("restored data event parity", 2L, CirqaDatabase(target).use { it.eventCount() })
-            assertEquals("target-excluded device-local marker survives settings restore", "target-local-only",
+            assertEquals("target-excluded device-local prompt marker survives settings restore", true,
+                target.getSharedPreferences("position_tracking", Context.MODE_PRIVATE).getBoolean("bg_location_asked", false))
+            assertNull("excluded active tracking session is cleared by existing PositionTrackBackup.restore",
                 target.getSharedPreferences("position_tracking", Context.MODE_PRIVATE).getString("active_session", null))
             assertEquals("target-excluded backup diagnostic survives settings restore", "target-local-error",
                 target.getSharedPreferences("daily_backup", Context.MODE_PRIVATE).getString("last_error_code", null))
