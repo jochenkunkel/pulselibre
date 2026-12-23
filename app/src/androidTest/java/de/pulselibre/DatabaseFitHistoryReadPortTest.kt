@@ -95,23 +95,48 @@ class DatabaseFitHistoryReadPortTest {
             assertEquals(2, helperCreations)
             assertEquals(listOf(70, 72), window.points.map { it.value })
 
+            val typed = reader.readTyped(Instant.ofEpochMilli(1_000), Instant.ofEpochMilli(3_000))
+            assertEquals(3, helperCreations)
+            assertEquals(listOf("a", "b"), typed.observations.map { it.sampleId })
+            assertTrue(typed.observations.all { it.deviceId == "fit-history-port-device" })
+            assertTrue(typed.observations.all { it.metric == "heart_rate" && it.unit == "bpm" })
+            assertTrue(typed.observations.all { it.sampleId.isNotBlank() })
+            assertTrue("stored validatedAt reception time is preserved, not invented",
+                typed.observations.all { it.receivedAt == Instant.ofEpochMilli(10_000L) })
+            assertTrue(typed.observations.all { it.provenance?.sourceFileSha256 == sha })
+            assertTrue(typed.observations.all { it.provenance?.quality == "PROFILE_VALID" })
+            assertTrue(typed.observations.all { it.provenance?.decoderVersion == FitHistoricalObservations.DECODER_VERSION })
+            assertTrue(typed.observations.all { it.provenance?.timestampOrigin == "DIRECT" })
+            assertEquals(
+                listOf(1_000L to 70.0, 2_000L to 72.0),
+                typed.rows.map { it.measuredAtMs to it.value },
+            )
+            assertEquals(typed.rows, snapshot.rows)
+            assertTrue(typed.available)
+            assertFalse(typed.truncated)
+            assertEquals(Instant.ofEpochMilli(9_000), typed.newest)
+            assertTrue(typed.kinds.isNotEmpty())
+            assertEquals(0, typed.duplicates)
+            assertNull(typed.snapshotVersion)
+            assertEquals(FitHistoryWindowCompleteness.COMPLETE_UNPINNED, typed.completeness)
+
             val summary = CirqaDatabase(context).use { db ->
                 db.ensureHistoricalStoreCopied()
                 val unified = UnifiedMeasurements(db.writableDatabase)
                 unified.refreshForRead()
                 reader.summary(unified, Instant.ofEpochMilli(1_000), Instant.ofEpochMilli(3_000))
             }
-            assertEquals(3, helperCreations)
+            assertEquals(4, helperCreations)
             assertTrue(summary.points.isEmpty())
             assertTrue(summary.available)
             assertEquals(Instant.ofEpochMilli(9_000), summary.newest)
 
             assertEquals(Instant.ofEpochMilli(9_000), port.latest(FitHistoryLatestRequest("heart_rate", Instant.ofEpochMilli(20_000))))
-            assertEquals(4, helperCreations)
-            assertEquals(Instant.ofEpochMilli(2_000), port.latest(FitHistoryLatestRequest("heart_rate", Instant.ofEpochMilli(8_000))))
             assertEquals(5, helperCreations)
-            assertNull(port.latest(FitHistoryLatestRequest("heart_rate", Instant.ofEpochMilli(500))))
+            assertEquals(Instant.ofEpochMilli(2_000), port.latest(FitHistoryLatestRequest("heart_rate", Instant.ofEpochMilli(8_000))))
             assertEquals(6, helperCreations)
+            assertNull(port.latest(FitHistoryLatestRequest("heart_rate", Instant.ofEpochMilli(500))))
+            assertEquals(7, helperCreations)
         } finally {
             root.deleteRecursively()
         }

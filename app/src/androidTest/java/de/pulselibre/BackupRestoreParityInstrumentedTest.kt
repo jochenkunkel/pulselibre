@@ -224,6 +224,7 @@ class BackupRestoreParityInstrumentedTest {
         val observations: List<HistoricalObservation>,
         val points: Map<String, List<ProjectionPoint>>,
         val fitHistory: FitHistoryWindowSnapshot,
+        val fitHistoryTyped: FitHistoryTypedWindowSnapshot,
         val fitLatest: Instant?,
         val sleepPoints: List<ProjectionPoint>,
         val sleepSegments: List<SleepStages.Segment>,
@@ -277,6 +278,9 @@ class BackupRestoreParityInstrumentedTest {
         val fitHistory = fitPort.read(FitHistorySeriesReadRequest(
             BandSeries.HEART_RATE, Instant.ofEpochMilli(base), Instant.ofEpochMilli(base + 120_000L)
         ))
+        val fitHistoryTyped = fitPort.readTyped(FitHistorySeriesReadRequest(
+            BandSeries.HEART_RATE, Instant.ofEpochMilli(base), Instant.ofEpochMilli(base + 120_000L)
+        ))
         val fitLatest = fitPort.latest(FitHistoryLatestRequest("heart_rate", Instant.ofEpochMilli(base + 120_000L)))
         val sleepPort = DatabaseSleepStageReadPort(context)
         val sleepPoints = sleepPort.read(SleepStageReadRequest(sleepBase - 1_000L, sleepBase + 4 * 3_600_000L))
@@ -293,6 +297,7 @@ class BackupRestoreParityInstrumentedTest {
             observations = observations,
             points = points,
             fitHistory = fitHistory,
+            fitHistoryTyped = fitHistoryTyped,
             fitLatest = fitLatest,
             sleepPoints = sleepPoints,
             sleepSegments = SleepStages.segments(sleepNight.events),
@@ -692,6 +697,15 @@ class BackupRestoreParityInstrumentedTest {
             assertTrue(before.model.isNotEmpty())
             assertEquals(3, before.model.size)
             assertNotNull(before.fitLatest)
+            assertEquals("typed rows preserve the reduced chart rows for unique FIT source data",
+                before.fitHistory.rows, before.fitHistoryTyped.rows)
+            assertEquals(2, before.fitHistoryTyped.observations.size)
+            assertTrue(before.fitHistoryTyped.observations.all { it.deviceId == "parity-band" })
+            assertTrue(before.fitHistoryTyped.observations.all { it.sampleId.isNotBlank() })
+            assertTrue(before.fitHistoryTyped.observations.all { it.provenance?.sourceFileSha256 == sourceSha })
+            assertTrue(before.fitHistoryTyped.observations.all { it.provenance?.quality == "PROFILE_VALID" })
+            assertTrue(before.fitHistoryTyped.observations.all { it.provenance?.decoderVersion == FitHistoricalObservations.DECODER_VERSION })
+            assertEquals(FitHistoryWindowCompleteness.COMPLETE_UNPINNED, before.fitHistoryTyped.completeness)
             assertTrue(before.sleepSegments.isNotEmpty())
             assertNotNull(before.sportFeatures[Feature.STEP_RATE])
             assertTrue(before.signals.steps.size >= 5)
