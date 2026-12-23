@@ -13,6 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import de.pulselibre.activities.HistoricalObservationSportSignalsReadPort
 import de.pulselibre.activities.SportRecognitionSignalsRequest
 import de.pulselibre.activities.SportSignalDeviceSelection
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
@@ -104,6 +106,8 @@ class GenericDeviceUiIntegrationInstrumentedTest {
         val out = ArrayList<String>()
         fun walk(v: View) {
             if (v is TextView) out += v.text.toString()
+            // Canvas-drawn gauge views expose their current value through accessibility contentDescription.
+            v.contentDescription?.let { out += it.toString() }
             if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
         }
         walk(view)
@@ -230,4 +234,49 @@ class GenericDeviceUiIntegrationInstrumentedTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun canonicalAlphaBetaBackupRestoreReachesProductiveUiAfterExplicitReselection() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val sourceRoot = Files.createTempDirectory(base.cacheDir.toPath(), "s4-restore-src-").toFile()
+        val targetRoot = Files.createTempDirectory(base.cacheDir.toPath(), "s4-restore-tgt-").toFile()
+        val source = PrefIsolatedContext(base, sourceRoot)
+        val target = PrefIsolatedContext(base, targetRoot)
+        try {
+            seed(source)
+            assertTrue(MeasurementDeviceSelectionStore.select(source, alpha))
+            val archive = ByteArrayOutputStream()
+            DatabaseBackup.write(source, archive)
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive.toByteArray())).use { plan ->
+                DatabaseBackup.restore(target, plan)
+            }
+            // Selection stays local non-portable UI state; canonical Alpha/Beta rows are restored and
+            // become visible again as soon as the user explicitly selects the device.
+            assertNull(MeasurementDeviceSelectionStore.selectedDeviceId(target))
+            assertTrue(MeasurementDeviceSelectionStore.select(target, alpha))
+            val alphaDash = CirqaDashboardReader(target).read(now)
+            assertEquals(alpha, alphaDash.canonicalDeviceId)
+            assertEquals("74 bpm", alphaDash.metrics.single { it.title == "Herzfrequenz" }.value)
+            assertEquals("97 %", alphaDash.metrics.single { it.title == "Sauerstoffsättigung · SpO₂" }.value)
+            val alphaHistory = CirqaHistoryReader(target).read(HistoryRange.DAY, now)
+            assertEquals(alpha, alphaHistory.selectedDeviceId)
+            assertEquals(74.0, alphaHistory.chartSeries?.get("heart_rate")?.buckets?.single()?.median ?: Double.NaN, 0.0)
+            assertTrue(DatabaseSleepStageReadPort(target).read(
+                SleepStageReadRequest(now.toEpochMilli() - 10L * 3_600_000L, now.toEpochMilli() + 1)
+            ).isNotEmpty())
+            assertTrue(MeasurementDeviceSelectionStore.select(target, beta))
+            val betaDash = CirqaDashboardReader(target).read(now)
+            assertEquals(beta, betaDash.canonicalDeviceId)
+            assertEquals("90 bpm", betaDash.metrics.single { it.title == "Herzfrequenz" }.value)
+            assertEquals("88 %", betaDash.metrics.single { it.title == "Sauerstoffsättigung · SpO₂" }.value)
+            assertEquals("Keine Messdaten", betaDash.metrics.single { it.title == "Schritte (Tageszähler)" }.value)
+            assertNull(betaDash.energyForecast?.measuredActiveKcal)
+            assertEquals("active_energy_missing", betaDash.energyForecast?.reason)
+        } finally {
+            source.clearPrefs()
+            target.clearPrefs()
+            sourceRoot.deleteRecursively()
+            targetRoot.deleteRecursively()
+        }
+    }
+
 }

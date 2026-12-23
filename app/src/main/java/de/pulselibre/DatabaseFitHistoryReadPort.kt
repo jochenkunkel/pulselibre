@@ -56,49 +56,24 @@ internal class DatabaseFitHistoryReadPort(
             val series = request.series
             val startMs = request.start.toEpochMilli()
             val endMs = request.end.toEpochMilli()
-            val maxPoints = FitHistoryMapping.MAX_POINTS
-            val collected = ArrayList<HistoricalObservation>()
-            var after: HistoricalObservationQuery.Cursor? = null
-            var truncated = false
-            while (collected.size <= maxPoints) {
-                // Existing repository page query enforces limit <= 5000; use bounded keyset pages rather than
-                // exceeding the guard or silently truncating at 5000. No new SQL shape is introduced.
-                val limit = minOf(5_000, maxPoints + 1 - collected.size)
-                val page = repository.readHistoricalObservationPage(
-                    helper.readableDatabase,
-                    HistoricalObservationQuery(
-                        startInclusive = request.start,
-                        endExclusive = request.end,
-                        metric = series.metric,
-                        source = HistoricalObservationSource.FIT,
-                        limit = limit,
-                        after = after,
-                    )
-                )
-                collected += page.observations
-                if (collected.size > maxPoints) {
-                    truncated = true
-                    break
-                }
-                val next = page.next
-                if (next == null) break
-                if (collected.size == maxPoints) {
-                    truncated = true
-                    break
-                }
-                after = next
+            val paged = FitHistoryTypedPager.read(
+                metric = series.metric,
+                start = request.start,
+                end = request.end,
+                maxPoints = FitHistoryMapping.MAX_POINTS,
+                pageLimit = FIT_TYPED_PAGE_LIMIT,
+            ) { query ->
+                repository.readHistoricalObservationPage(helper.readableDatabase, query)
             }
             val (kinds, duplicates) = unified.bandSummaryCounts(series.metric, startMs, endMs)
             FitHistoryTypedWindowSnapshot(
-                observations = collected.take(maxPoints).distinctBy {
-                    listOf(it.deviceId, it.metric, it.measuredAt, it.sampleId)
-                },
+                observations = paged.observations,
                 available = unified.exists(MeasurementOrigin.BAND, series.metric),
-                truncated = truncated,
+                truncated = paged.truncated,
                 newest = latestInSession(helper.readableDatabase, series.metric, newestCutoff()),
                 kinds = kinds,
                 duplicates = duplicates,
-                snapshotVersion = null,
+                snapshotVersion = paged.snapshotVersion,
             )
         }
 
@@ -115,4 +90,8 @@ internal class DatabaseFitHistoryReadPort(
     }
 
     private fun newestCutoff(): Instant = Instant.ofEpochMilli(Long.MAX_VALUE / 4)
+
+    private companion object {
+        const val FIT_TYPED_PAGE_LIMIT = 5_000
+    }
 }
