@@ -38,3 +38,15 @@ neue Transaktion, keinen Isolation-Level und keine zusätzliche Query.
   Multi-Device/-Metrik, Limit-1/Truncation, Qualität/Einheit/Zeitbasis und `snapshotVersion=null`.
 - `VirtualTrackerEndToEndInstrumentedTest` prüft generische Vendor-Beobachtungen über den produktiven ReadPort und
   dokumentiert die verbleibende BAND/LIVE-Projektionslücke.
+
+## Welle 11: Paging-/Cursor-/Ressourcensicherheit (Ergänzung)
+- `HistoricalObservationSportSignalsReadPort` verlangt eine explizite Geräteauswahl (siehe
+  `MULTIDEVICE_UNIT_PAGING_CONTRACTS.md`) und liest weiterhin alle Seiten einer Messgröße, bricht aber bei
+  nicht fortschreitendem/rückwärts laufendem Cursor, Seite > `pageLimit`, > `maxPagesPerMetric` (default 10.000) oder
+  > `maxRowsPerMetric` (default 1.000.000) laut ab statt Endlosschleife/unbegrenzten Speicher zu riskieren.
+- Ein leeres Zwischenergebnis beendet die Schleife; ein Cursor wird erst nach vollständiger Seite gesetzt und muss
+  lexikografisch streng größer als der vorherige sein. Tests:
+  `HistoricalObservationSportSignalsReadPortSafetyTest` (zwei Geräte/gleiche Zeitstempel, unabhängige Zähler,
+  wiederholter/fallender Cursor, Seiten-/Zeilenbudget, übergroße Seite, fremde Gerätezeile).
+- Unverändert: kein künstlicher Snapshot, keine zusätzliche SQLite-Transaktion, `snapshotVersion=null` bleibt
+  `FINAL_UNPINNED`; gleichzeitige Importe/Retention/Löschungen sind keine isolierte Point-in-Time-Garantie.

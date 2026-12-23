@@ -110,3 +110,14 @@ sowie in den jeweiligen Modul- und Golden-Tests.
    Qualitätssemantiken (z. B. Vereinheitlichung der dokumentierten Kontextunterschiede).
 3. Jede Änderung an Retention/Rollup-Invalidierungssemantik oder Backup-/Restore-/Transaktionsregeln.
 4. Hardware-/Geräte-/Produktionsdatenbank-/Schema-/Release-Aktionen.
+
+## Welle 11 Abschlussstand (23.12.2026)
+Die früheren Welle-9/10-Kurzstatus sind historische Zwischenstände. Verbindlicher, kriterienweiser Abschlussstatus ist
+`AP_ACCEPTANCE_MATRIX.md` (je Unterkriterium genau `erfüllt` / `noch konkret zu implementieren` /
+`Owner-Entscheidung erforderlich` / `Hardwarevalidierung erforderlich` / `bewusst nicht Bestandteil`).
+Wesentliche neue Nachweise: `CANONICAL_OBSERVATION_STORE_REVIEW.md` (Konfliktmatrix, Batch-Tx-Befund, Statement-Fix),
+`MULTIDEVICE_UNIT_PAGING_CONTRACTS.md` (Geräteauswahl, Cursor-/Ressourcenlimits, Einheiten-/Qualitätsvertrag),
+`DATA_FLOW_COMPARISON.md` (A–D), `UNIVERSAL_UI_PATH_REVIEW.md` (virtuelle UI-Pfade + Grenzen),
+`PROVENANCE_LOSS_AND_BACKUP_DECISION.md`, `R1_CLOSE_FAILURE_REVIEW.md`, `WAVE11_REMAINING_SLICES.md` (endliche Liste S1–S8).
+AP11.6 reine Analysekerne sind abgeschlossen (`erfüllt`); AP06.07 Hardwareabnahme bleibt offen; keine Schema-/Hardware-
+oder Release-Aktion.

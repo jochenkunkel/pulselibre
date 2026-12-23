@@ -9,6 +9,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Deterministic ownership/order tests for the R1 helper-reuse lifecycle; no real Android/SQLite needed. */
 class RecorderHelperReuseLifecycleTest {
@@ -237,6 +238,52 @@ class RecorderHelperReuseLifecycleTest {
             try { store.close() } catch (_: Exception) { }
             lease.release()
             RestoreQuiescenceGate.release(owner)
+        }
+    }
+
+    @Test
+    fun interruptedCloseWaiterDoesNotConfirmCloseAndPhysicalCloseCanStillFinish() {
+        val closeStarted = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        val handle = object : CirqaLineHandle {
+            override fun insertLine(line: String): Boolean = true
+            override fun close() {
+                closeStarted.countDown()
+                check(releaseClose.await(5, TimeUnit.SECONDS)) { "timed out waiting to release close" }
+            }
+        }
+        val store = CirqaDatabaseEventLineStore({ handle })
+        val log = testLog(store)
+        assertTrue(log.append("reading", mapOf("bpm" to 70)))
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val physical = executor.submit<Throwable?> { runCatching { store.close() }.exceptionOrNull() }
+            assertTrue(closeStarted.await(2, TimeUnit.SECONDS))
+            val waiterError = AtomicReference<Throwable?>()
+            val waiter = Thread({
+                waiterError.set(runCatching { store.close() }.exceptionOrNull())
+            }, "r1-interrupted-close-waiter").also { it.start() }
+            val waitUntil = System.nanoTime() + 2_000_000_000L
+            while (store.closeRequestedCount != 2 && System.nanoTime() < waitUntil) Thread.sleep(10)
+            assertEquals("second close waiter must be registered", 2, store.closeRequestedCount)
+            waiter.interrupt()
+            waiter.join(2_000)
+            val failure = waiterError.get()
+            assertTrue("interrupted waiter must fail explicitly: $failure",
+                failure is IllegalStateException && failure.cause is InterruptedException)
+            assertEquals("interrupted waiter must not close or confirm the store",
+                CirqaDatabaseEventLineStore.CloseState.CLOSING, store.closeState)
+            assertEquals(0, store.closeCount)
+            assertEquals(0, store.closeFailureCount)
+            releaseClose.countDown()
+            assertTrue(physical.get(5, TimeUnit.SECONDS) == null)
+            assertEquals(CirqaDatabaseEventLineStore.CloseState.CLOSED, store.closeState)
+            assertEquals(1, store.closeCount)
+            assertEquals(2, store.closeRequestedCount)
+        } finally {
+            releaseClose.countDown()
+            executor.shutdownNow()
+            try { store.close() } catch (_: Exception) { }
         }
     }
 

@@ -51,3 +51,25 @@ Gerät gemessen werden (nur mit separater Freigabe/Lease).
 1. Option A, B oder C (Empfehlung: A beibehalten oder B nach Gerätemessung; C nur mit gesonderter Freigabe).
 2. Falls B: Freigabe der Semantikänderung „Invalidierung nur nach erfolgreichem Commit“ sowie eines späteren
    Mess-/Abnahmeplans; keine Umsetzung im Rahmen dieser Vorlage.
+
+
+## Welle 11: Ergänzte Mess-/Risikobetrachtung (noch keine Semantikänderung)
+- **SQLite-/Voll-Refresh-Kosten:** `TrendCardRetentionMeasurementInstrumentedTest` misst isoliert den vollständigen
+  `DatabaseTrendCardReadPort`-Read (180 synthetische Tage, Events + Refresh + Query) auf API 35 im Targeted-Lauf
+  `51365163526`: 25 Läufe, Median **11,784 ms**, p95 **13,334 ms**, Max **16,091 ms** (Scope
+  `isolated_sqlite_full_port_read_no_ui_no_energy`; synthetische Events, keine UI-/Rendering-/Energie-/Hardwareaussage).
+  Zusammen mit der reinen JVM-Aggregation (Median 16,65 ms) ist ein zusätzlicher vollständiger Trend-Refresh grob im
+  Bereich ~28 ms reine Laufzeit ohne Rendering; das ist keine Geräte-/Akku-Messung.
+- **Häufigkeit/Mehrfachinvalidierungen:** Jeder erfolgreiche FIT-Commit/Backup-Restore/Reset invalidiert zentral; eine
+  Invalidierung pro Datei/Transaktion kann in einer Sitzung mehrfach auftreten. `TrendCardRetentionCostTest` zeigt:
+  5 gezielte Invalidierungen benötigen 5 getrennte Refreshes (keine Bündelung im aktuellen Loader).
+- **Laufender Refresh / erneute Speicherung:** Ein vor der Invalidierung gestarteter Refresh kann sein altes Ergebnis
+  nach der Invalidierung über `TrendCache.store` wieder einfügen; der deterministische Test
+  `multipleInvalidationsEachRequireOneRefreshAndInFlightRefreshCanRepopulateStaleCache` belegt dieses Race-Fenster.
+  Eine gezielte B-Invalidierung muss daher zusätzlich eine Generation/Token-Prüfung nutzen (`storeIfCurrent`-Semantik),
+  sonst ist die unmittelbare Verbesserung durch das Race wieder aufhebbar. Das ist eine Semantik-/Implementierungsänderung
+  und bleibt ohne Owner-Freigabe aus.
+- **Entscheidung B (aktualisiert):** Nur nach erfolgreichem Retention-/Rollup-Commit gezielt invalidieren + Generation
+  Token für laufende Refreshes; keine Invalidierung bei Rollback/Fehler; Frequenzmessung/De-Bounce später auf Gerät.
+  A bleibt Status quo (10-Minuten-/Tagesgrenze), C bleibt größerer Eingriff. Die Empfehlung bleibt **A beibehalten oder B
+  erst nach Gerätemessung/Generation-Design freigeben**; keine produktive Änderung in Welle 11.

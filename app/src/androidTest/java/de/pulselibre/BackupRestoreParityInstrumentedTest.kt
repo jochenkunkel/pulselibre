@@ -490,7 +490,7 @@ class BackupRestoreParityInstrumentedTest {
         }
     }
 
-    @Test fun virtualDevicesBackupRestorePreservesBothIdentitiesConfigurationAndProcessRestart() {
+    @Test fun virtualDevicesBackupRestorePreservesBothIdentitiesConfigurationAndFreshInstances() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val token = "parityvirtual_${System.nanoTime()}"
         val sourceRoot = Files.createTempDirectory(baseContext.cacheDir.toPath(), "parity-virtual-src-").toFile()
@@ -548,7 +548,8 @@ class BackupRestoreParityInstrumentedTest {
                 DatabaseBackup.restore(target, plan)
             }
 
-            // Simulate a process restart: new isolated context, database helper, repository and port instances.
+            // Fresh context, database helper, repository and port instances in the same instrumentation process.
+            // This is NOT a real OS process restart (in-memory statics/process state are not reset here).
             val restarted = DiskPrefsContext(baseContext, targetRoot, target.prefsPrefix)
             val restoredRepository = HistoricalObservationRepository(restarted)
             val afterObservations = restoredRepository.read(query).observations
@@ -559,8 +560,13 @@ class BackupRestoreParityInstrumentedTest {
             val afterBetaSignals = HistoricalObservationSportSignalsReadPort(restoredRepository, de.pulselibre.activities.SportSignalDeviceSelection.Single(VirtualWearableAdapter.BETA_ID)).read(window)
             assertEquals(beforeAlphaSignals, afterAlphaSignals)
             assertEquals(beforeBetaSignals, afterBetaSignals)
-            assertEquals("idempotent re-import after restart sees existing rows", 0,
+            assertEquals("idempotent re-import after fresh instances sees existing rows", 0,
                 DatabaseCanonicalObservationStore(restarted).append(records))
+            val conflicting = records.first().copy(value = records.first().value + 1.0)
+            assertEquals("same identity with changed value stays ignored under current INSERT OR IGNORE",
+                0, DatabaseCanonicalObservationStore(restarted).append(listOf(conflicting)))
+            assertEquals("conflicting re-import did not overwrite restored value", beforeObservations,
+                HistoricalObservationRepository(restarted).read(query).observations)
 
             // Supported vs unsupported: canonical scalar rows/unit/time and settings are restored; vendor metadata,
             // protocol/decoder/sample provenance and live session state are not persisted by the current schema/store.

@@ -29,3 +29,12 @@ Query-Spezifikation/Datenmapping von Android-/SQLite-Implementierungen; keine zw
   nicht erfunden, sondern aus vorhandenen Spalten/Qualitäten abgeleitet.
 - **Nicht extrahiert (bewusst):** `CirqaDatabase`-Monolith (Schema/Transaktionen), `DatabaseBackup`/Journal/Recovery,
   `AggregationMaintenance`/Retention als transaktions-/integritätskritische Admin-Pfade; keine bloße Klassenverschiebung.
+
+## Welle 11 Ergänzung
+- `DatabaseCanonicalObservationStore` bleibt ein **Test-/Audit-Adapter** auf der bestehenden `observations`-Tabelle
+  (Kommentar/`CANONICAL_OBSERVATION_STORE_REVIEW.md`): kompiliertes Statement wird auf Erfolg/Fehler geschlossen;
+  Konfliktverhalten (`INSERT OR IGNORE`, stille Identitätskonflikte) und Batch-Transaktionsgrenze sind nicht für den
+  produktiven Einsatz freigegeben (DECISION_REQUEST). Keine neue DB, kein Schema, keine Änderung an R1/Recorder/Backup.
+- `DatabaseSleepStageReadPort` (nur `BAND`), `DatabaseDashboardSummaryReadPort`/`CirqaDashboardReader` (Service-JSON) und
+  `DatabaseTrendCardReadPort` (Mix aus Events/BAND/observations) bleiben quellspezifische Adapter; generische
+  `IMPORT`-Sichtbarkeit ist eine offene Origin-Policy-Entscheidung (S4).
