@@ -87,6 +87,7 @@ on:
           - de.pulselibre.CanonicalObservationStoreInstrumentedTest
           - de.pulselibre.VirtualTrackerEndToEndInstrumentedTest
           - de.pulselibre.VirtualTrackerUiPathInstrumentedTest
+          - de.pulselibre.GenericDeviceUiIntegrationInstrumentedTest
           - de.pulselibre.TrendCardRetentionMeasurementInstrumentedTest
 
 concurrency:

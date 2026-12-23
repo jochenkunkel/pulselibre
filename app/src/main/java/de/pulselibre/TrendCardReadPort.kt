@@ -19,7 +19,9 @@ internal data class TrendCardReadResult(
     val stressRows: List<Pair<Long, Double>>,
     val activeCalories: List<MonitoringDailyTotals.Sample>,
     val moderateMinutes: List<Pair<Long, Double>>,
-    val vigorousMinutes: List<Pair<Long, Double>>
+    val vigorousMinutes: List<Pair<Long, Double>>,
+    /** Transparent device/origin note for explicitly selected canonical device reads; null on CIRQA default. */
+    val dataOriginNote: String? = null,
 )
 
 /** Typed, batched read boundary for one dashboard trend refresh. */
@@ -27,12 +29,47 @@ internal fun interface TrendCardReadPort {
     fun read(request: TrendCardReadRequest): TrendCardReadResult
 }
 
-/** SQLite adapter: every trend-card input is read through one database helper and one refresh attempt. */
+/**
+ * SQLite adapter: default selection keeps the existing single-helper CIRQA event/BAND/observation queries.
+ * An explicit canonical device selection reads only that device's admitted canonical observations (no CIRQA mixing).
+ */
 internal class DatabaseTrendCardReadPort(
     private val context: Context,
-    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) }
+    private val selectionProvider: (Context) -> CanonicalDeviceSelection = { MeasurementDeviceSelectionStore.read(it) },
+    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
 ) : TrendCardReadPort {
     override fun read(request: TrendCardReadRequest): TrendCardReadResult = helperFactory(context).use { helper ->
+        val selection = selectionProvider(context)
+        if (selection is CanonicalDeviceSelection.Device) {
+            helper.ensureHistoricalStoreCopied()
+            val reader = CanonicalDeviceObservationReader(context)
+            val db = helper.readableDatabase
+            fun rows(metric: String, startMs: Long, endMs: Long): List<CanonicalReading> =
+                reader.readRange(db, selection.deviceId, metric, startMs, endMs)
+            val restReadings = rows("resting_heart_rate", request.historyStart.toEpochMilli(), request.completeDaysEnd.toEpochMilli())
+            val rest = restReadings.map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
+            val stepReadings = rows("steps", request.historyStart.toEpochMilli(), request.completeDaysEnd.toEpochMilli())
+            val steps = stepReadings.map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
+            val stepTodayReadings = rows("steps", request.historyStart.toEpochMilli(), request.stepsWithTodayEnd.toEpochMilli())
+            val stepsWithToday = stepTodayReadings.map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
+            val stressReadings = rows("stress", request.bandWeekStartMs, request.bandWeekEndMs)
+            val stress = stressReadings.map { it.measuredAtMs to it.normalizedValue }
+            val activeReadings = rows("active_calories", request.bandWeekStartMs, request.bandWeekEndMs)
+            val activeCalories = activeReadings
+                .map { MonitoringDailyTotals.Sample(it.measuredAtMs, GENERIC_CANONICAL_ACTIVITY_TYPE, it.normalizedValue) }
+            val moderateReadings = rows("moderate_activity_minutes", request.bandWeekStartMs, request.bandWeekEndMs)
+            val moderate = moderateReadings.map { it.measuredAtMs to it.normalizedValue }
+            val vigorousReadings = rows("vigorous_activity_minutes", request.bandWeekStartMs, request.bandWeekEndMs)
+            val vigorous = vigorousReadings.map { it.measuredAtMs to it.normalizedValue }
+            val allReadings = restReadings + stepTodayReadings + stressReadings + activeReadings + moderateReadings + vigorousReadings
+            val origins = allReadings.map { it.origin }.toSet().joinToString(",") { origin ->
+                if (origin == HistoricalObservationSource.FIT) "FIT" else "IMPORT (unprovenanziert)"
+            }.ifBlank { "keine Daten" }
+            return@use TrendCardReadResult(
+                rest, steps, stepsWithToday, stress, activeCalories, moderate, vigorous,
+                dataOriginNote = "Gerät: ${selection.deviceId} · Quelle: $origins · Qualität über MeasurementAnalysisContract geprüft",
+            )
+        }
         val db = helper.readableDatabase
         val rest = DatabaseDailyValueReadPort.readEvents(
             db, DashboardMeasurement.RESTING_PULSE, request.historyStart, request.completeDaysEnd
@@ -60,5 +97,9 @@ internal class DatabaseTrendCardReadPort(
         } catch (_: Exception) { emptyList<Pair<Long, Double>>() to emptyList() }
 
         TrendCardReadResult(rest, steps, stepsWithToday, stress, activeCalories, moderate, vigorous)
+    }
+
+    private companion object {
+        const val GENERIC_CANONICAL_ACTIVITY_TYPE = 0
     }
 }

@@ -409,6 +409,10 @@ class HistoryOverviewView(
         })
         addView(label(context.getString(R.string.hv_header), 12f, palette.muted),
             LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        snapshot.dataOriginNote?.let { note ->
+            addView(label(note, 12f, palette.muted).apply { tag = "history_origin_note" },
+                LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
         val rangeRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER

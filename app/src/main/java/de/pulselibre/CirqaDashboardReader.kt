@@ -13,7 +13,8 @@ import java.time.ZoneId
  */
 internal class CirqaDashboardReader(
     private val context: Context,
-    private val summaryReadPort: DashboardSummaryReadPort = DatabaseDashboardSummaryReadPort(context)
+    private val summaryReadPort: DashboardSummaryReadPort = DatabaseDashboardSummaryReadPort(context),
+    private val selectionProvider: (Context) -> CanonicalDeviceSelection = { MeasurementDeviceSelectionStore.read(it) },
 ) {
     data class Summary(
         val metrics: List<DashboardMetric>,
@@ -23,9 +24,13 @@ internal class CirqaDashboardReader(
         val bodyBattery: Int? = null,
         val stress: Int? = null,
         val energyForecast: EnergyLevelForecast.Result? = null,
+        val canonicalDeviceId: String? = null,
+        val canonicalRejectedCount: Int = 0,
     )
 
     fun read(now: Instant = Instant.now(), includeTotals: Boolean = true): Summary {
+        val selection = selectionProvider(context)
+        if (selection is CanonicalDeviceSelection.Device) return readCanonical(selection.deviceId, now, includeTotals)
         val latest = mutableMapOf<Int, Pair<Instant, JSONObject>>()
         val stepObservations = mutableListOf<StepObservation>()
         val zone = ZoneId.systemDefault()
@@ -116,7 +121,125 @@ internal class CirqaDashboardReader(
         return Summary(result, snapshot.samples, snapshot.bytes, activity, bodyBattery, stress, energyForecast)
     }
 
+    private fun readCanonical(deviceId: String, now: Instant, includeTotals: Boolean): Summary {
+        val zone = ZoneId.systemDefault()
+        val nowLocal = now.atZone(zone)
+        val todayStart = nowLocal.toLocalDate().atStartOfDay(zone).toInstant()
+        val cutoff = now.plusSeconds(60)
+        val energySettings = EnergyLevelPreferences.read(context)
+        val profile = EnergyLevelPreferences.profile(context, nowLocal.toLocalDate())
+        val energyRequest = if (energySettings.enabled && energySettings.goalEnabled &&
+            EnergyLevelForecast.bmrKcal(profile) != null
+        ) DashboardEnergyReadRequest(
+            rangeStartMs = nowLocal.toLocalDate().minusDays(EnergyLevelForecast.CALIBRATION_WINDOW_DAYS.toLong())
+                .atStartOfDay(zone).toInstant().toEpochMilli(),
+            todayStart = todayStart,
+            now = now
+        ) else null
+        val windowStart = maxOf(todayStart, now.minusSeconds(ActivityDetectionPreference.read(context).windowMinutes * 60L))
+        val snapshot = summaryReadPort.read(
+            DashboardSummaryReadRequest(
+                now, cutoff, windowStart, includeTotals, energyRequest,
+                selectedDeviceId = deviceId, dayStart = todayStart,
+            )
+        )
+        val byMetric = snapshot.canonicalLatest.associateBy { it.metric }
+        fun key(measurement: DashboardMeasurement): String = when (measurement) {
+            DashboardMeasurement.PULSE -> "heart_rate"
+            DashboardMeasurement.RESTING_PULSE -> "resting_heart_rate"
+            DashboardMeasurement.STEPS -> "steps"
+            DashboardMeasurement.GOAL -> "step_goal"
+            DashboardMeasurement.OXYGEN -> "spo2"
+            DashboardMeasurement.RR -> "rr_ms"
+            DashboardMeasurement.STRESS -> "stress"
+            DashboardMeasurement.BODY_BATTERY -> "body_battery"
+            DashboardMeasurement.RESPIRATION -> "respiration"
+            DashboardMeasurement.CALORIES_TOTAL -> "calories_total"
+            DashboardMeasurement.CALORIES_ACTIVE -> "active_calories"
+            DashboardMeasurement.MODERATE -> "moderate_activity_minutes"
+            DashboardMeasurement.VIGOROUS -> "vigorous_activity_minutes"
+        }
+        val metricRows = DashboardMeasurement.entries.map { measurement ->
+            val reading = byMetric[key(measurement)]
+            val unit = when (measurement) {
+                DashboardMeasurement.STRESS, DashboardMeasurement.BODY_BATTERY -> "/ 100"
+                DashboardMeasurement.RESPIRATION -> "/ min"
+                else -> measurement.unit
+            }
+            if (reading != null) {
+                DashboardMetric(
+                    title = measurement.title,
+                    value = "${canonicalValueText(reading.normalizedValue)} $unit".trim(),
+                    note = "Quelle: ${canonicalOriginLabel(reading.origin)} · Gerät: $deviceId · Qualität: ${reading.quality.name}",
+                    receivedAt = reading.receivedAtMs?.let(Instant::ofEpochMilli),
+                )
+            } else {
+                DashboardMetric(
+                    measurement.title, "Keine Messdaten", "Nicht gemessen oder ungültig · Gerät: $deviceId"
+                )
+            }
+        } + listOf(
+            DashboardMetric("Schlaf", "Keine Messdaten", "Schlafkarte nutzt ausgewähltes Gerät: $deviceId"),
+            DashboardMetric(
+                "Ground Rules", "Quellen & Grenzen",
+                "Quelle: kanonisches Gerät $deviceId · keine Vermischung mit CIRQA-Services" +
+                    if (snapshot.canonicalRejectedCount > 0) " · ${snapshot.canonicalRejectedCount} ungültige Werte ausgeschlossen" else ""
+            )
+        )
+        val bodyBattery = byMetric["body_battery"]?.normalizedValue?.toInt()
+        val stress = byMetric["stress"]?.normalizedValue?.toInt()
+        val energyForecast = when {
+            !energySettings.enabled -> EnergyLevelForecast.Result(EnergyLevelForecast.Status.UNAVAILABLE, null,
+                EnergyLevelForecast.Quality.NONE, reason = "display_disabled")
+            !energySettings.goalEnabled -> EnergyLevelForecast.Result(EnergyLevelForecast.Status.UNAVAILABLE, null,
+                EnergyLevelForecast.Quality.NONE, reason = "goal_disabled")
+            EnergyLevelForecast.bmrKcal(profile) == null ->
+                EnergyLevelForecast.calculate(profile, energySettings, nowLocal, null, emptyMap())
+            else -> {
+                val energyReadings = snapshot.canonicalEnergy.filter { it.metric == "active_calories" }
+                val samples = energyReadings.map {
+                    MonitoringDailyTotals.Sample(it.measuredAtMs, CANONICAL_ENERGY_ACTIVITY_TYPE, it.normalizedValue)
+                }
+                val totals = MonitoringDailyTotals.totals(samples, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
+                val prior = totals.filterKeys { it.isBefore(nowLocal.toLocalDate()) }
+                    .filterValues { it.monotonic }.mapValues { it.value.total }
+                val todaySamples = samples.filter {
+                    MonitoringDailyTotals.dayOf(it.timeMs, zone) == nowLocal.toLocalDate()
+                }
+                val todayTotal = totals[nowLocal.toLocalDate()]?.takeIf { it.monotonic }
+                val latestReading = energyReadings.maxByOrNull { it.measuredAtMs }
+                val active = if (todayTotal != null && todaySamples.isNotEmpty() && latestReading != null) {
+                    val lastMs = todaySamples.maxOf { it.timeMs }
+                    EnergyLevelForecast.ActiveEnergy(
+                        todayTotal.total,
+                        Instant.ofEpochMilli(lastMs).atZone(zone),
+                        "kanonisch (${canonicalOriginLabel(latestReading.origin)} · $deviceId)",
+                    )
+                } else null
+                EnergyLevelForecast.calculate(profile, energySettings, nowLocal, active, prior)
+            }
+        }
+        return Summary(
+            metricRows, snapshot.samples, snapshot.bytes, StepActivityEstimate.UNKNOWN,
+            bodyBattery, stress, energyForecast, deviceId, snapshot.canonicalRejectedCount,
+        )
+    }
+
+    private fun canonicalOriginLabel(source: HistoricalObservationSource): String = when (source) {
+        HistoricalObservationSource.FIT -> "FIT"
+        HistoricalObservationSource.UNATTRIBUTED -> "IMPORT (unprovenanziert)"
+    }
+
+    private fun canonicalValueText(value: Double): String {
+        if (!value.isFinite()) return "Ungültig"
+        return if (value == Math.floor(value) && Math.abs(value) <= 9_000_000_000_000_000.0) {
+            value.toLong().toString()
+        } else String.format(java.util.Locale.ROOT, "%.2f", value)
+    }
+
     companion object {
+        private const val CANONICAL_ENERGY_ACTIVITY_TYPE = 0
+
         /**
          * Service 8 is a daily counter too; accept it only when today's valid observations stay monotonic.
          * [payloads] are the stored reading payloads already selected for today's dashboard window in id order.

@@ -28,3 +28,20 @@ Sollen `MISSING_TIMESTAMP`, `OUTSIDE_DISPLAY_RANGE` oder `UNRECOGNIZED` künftig
 Anzeigekontexte **zusätzlich ausgeschlossen** werden? Das wäre eine neue fachliche Ausschlussregel (nicht im
 `MetricCatalog` definiert) und ist nicht eigenmächtig umgesetzt. Bestehende Golden-Tests: `MeasurementAnalysisContractTest`
 (inkl. neuer Matrix-Test) und `HistoricalObservationContractTest`.
+
+## Welle 13B — Q1 produktive Integration (Owner-Freigabe 23.12.2026)
+- `MeasurementAnalysisContract.assessObservation` prüft zusätzlich die Messzeit: fehlende/negative Zeit ist
+  `INVALID_TIME` (technisch ausgeschlossen), Qualitäts-Evidence bleibt separat erhalten. `assess`/Unit-Normalisierung
+  bleiben unverändert.
+- `HistoricalObservationSportSignalsReadPort` nutzt `assessObservation` für jede Zeile; reguläre `read()`-Aufrufe
+  melden sichere Aggregat-Diagnosen (`MeasurementRejectionDiagnostic(metric, rejection, count)`) über optionalen
+  `rejectionObserver` – keine Rohwerte/Zeitstempel/Geräte-IDs. `readByDevice().rejectedByDevice` bleibt Detail-Audit.
+- `CanonicalDeviceObservationReader` (neuer produktiver UI-Gateway für S4) nutzt `assessObservation` identisch und
+  akzeptiert nur admitted normalisierte Werte; abgelehnte Zeilen werden gezählt/ausgeschlossen, niemals als Null oder
+  Patientenwert gespeichert. `UNATTESTED`/`UNRECOGNIZED` bleiben admitted (sofern technisch gültig) und erscheinen in
+  UI-Notizen explizit als Qualität; kein Code wird als `PROFILE_VALID` umgedeutet.
+- Q1-Ausschlussregeln für `MISSING_TIMESTAMP`/`OUTSIDE_DISPLAY_RANGE`/`UNRECOGNIZED` bleiben wie oben dokumentiert
+  ohne neue medizinische Grenzwerte (nur explizite technische Gültigkeit + bestehende `MetricCatalog`-Kontexte).
+- Golden-Tests: `MeasurementAnalysisContractTest.observationTimeIsValidatedSeparatelyFromUnitValueAndQuality`,
+  `HistoricalObservationSportSignalsReadPortSafetyTest.regularReadNotifiesSafeRejectionDiagnosticsWithoutRawValues`;
+  bestehende CIRQA-/Sport-/Einheiten-Golden-Tests unverändert grün.
