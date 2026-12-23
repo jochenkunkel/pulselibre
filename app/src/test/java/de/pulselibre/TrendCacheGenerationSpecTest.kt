@@ -12,36 +12,42 @@ import org.junit.Test
  * here; these tests define the acceptance behavior to implement only after explicit owner approval.
  */
 class TrendCacheGenerationSpecTest {
+    private data class Token(val generation: Long, val sequence: Long)
+
     private class ProposedGate {
         var generation: Long = 0L
             private set
+        private var nextSequence: Long = 0L
+        private var storedSequence: Long = -1L
         var cached: String? = null
-            private set
-        var cachedGeneration: Long = -1L
             private set
         var cachedKeyDay: String? = null
             private set
 
-        fun beginRefresh(): Long = generation
-
-        fun successfulCommit(day: String = "2026-12-23") {
-            generation++
-            cached = null
-            cachedGeneration = -1L
-            cachedKeyDay = null
+        fun beginRefresh(): Token {
+            nextSequence++
+            return Token(generation, nextSequence)
         }
 
-        fun storeIfCurrent(token: Long, result: String, day: String): Boolean {
-            if (token != generation) return false
+        fun successfulCommit() {
+            generation++
+            cached = null
+            cachedKeyDay = null
+            storedSequence = -1L
+        }
+
+        fun storeIfCurrent(token: Token, result: String, day: String): Boolean {
+            if (token.generation != generation) return false
+            if (token.sequence <= storedSequence) return false
+            storedSequence = token.sequence
             cached = result
-            cachedGeneration = generation
             cachedKeyDay = day
             return true
         }
 
-        /** The UI path must reject a result whose refresh token belongs to an invalidated generation. */
-        fun deliverToUiIfCurrent(token: Long, result: String, currentDay: String): String? =
-            if (token == generation && cached == result) result else null
+        /** The UI path must reject a result whose refresh token was invalidated or superseded. */
+        fun deliverToUiIfCurrent(token: Token, result: String): String? =
+            if (token.generation == generation && token.sequence == storedSequence && cached == result) result else null
 
         fun fresh(today: String): String? = cached.takeIf { cachedKeyDay == today }
     }
@@ -50,10 +56,10 @@ class TrendCacheGenerationSpecTest {
         val gate = ProposedGate()
         val token = gate.beginRefresh()
         assertTrue(gate.storeIfCurrent(token, "old", "2026-12-23"))
-        assertEquals("old", gate.deliverToUiIfCurrent(token, "old", "2026-12-23"))
+        assertEquals("old", gate.deliverToUiIfCurrent(token, "old"))
         gate.successfulCommit()
         assertNull("invalidated cache is cleared", gate.fresh("2026-12-23"))
-        assertNull("old result must not be delivered after invalidation", gate.deliverToUiIfCurrent(token, "old", "2026-12-23"))
+        assertNull("old result must not be delivered after invalidation", gate.deliverToUiIfCurrent(token, "old"))
     }
 
     @Test fun invalidationDuringRefreshDiscardsBothCacheAndUiDelivery() {
@@ -62,7 +68,7 @@ class TrendCacheGenerationSpecTest {
         gate.successfulCommit() // commit occurs while the refresh is in flight
         assertFalse("stale refresh must not re-insert into cache", gate.storeIfCurrent(token, "stale", "2026-12-23"))
         assertNull(gate.fresh("2026-12-23"))
-        assertNull("stale refresh must not reach UI", gate.deliverToUiIfCurrent(token, "stale", "2026-12-23"))
+        assertNull("stale refresh must not reach UI", gate.deliverToUiIfCurrent(token, "stale"))
     }
 
     @Test fun refreshAfterInvalidationUsesNewGenerationAndIsAccepted() {
@@ -71,19 +77,19 @@ class TrendCacheGenerationSpecTest {
         val token = gate.beginRefresh()
         assertTrue(gate.storeIfCurrent(token, "fresh", "2026-12-23"))
         assertEquals("fresh", gate.fresh("2026-12-23"))
-        assertEquals("fresh", gate.deliverToUiIfCurrent(token, "fresh", "2026-12-23"))
+        assertEquals("fresh", gate.deliverToUiIfCurrent(token, "fresh"))
     }
 
-    @Test fun concurrentRefreshesOnlyLatestGenerationIsDeliverable() {
+    @Test fun concurrentRefreshesOnlyLatestAcceptedResultIsDeliverable() {
         val gate = ProposedGate()
-        val first = gate.beginRefresh()
-        val second = gate.beginRefresh()
-        gate.successfulCommit()
-        assertFalse(gate.storeIfCurrent(first, "a", "2026-12-23"))
-        assertTrue(gate.storeIfCurrent(second, "b", "2026-12-23"))
-        assertEquals("b", gate.fresh("2026-12-23"))
-        assertNull(gate.deliverToUiIfCurrent(first, "a", "2026-12-23"))
-        assertEquals("b", gate.deliverToUiIfCurrent(second, "b", "2026-12-23"))
+        val older = gate.beginRefresh()
+        val newer = gate.beginRefresh()
+        // The newer refresh finishes first and is stored; the older finishing later must be rejected.
+        assertTrue(gate.storeIfCurrent(newer, "newer", "2026-12-23"))
+        assertFalse("older concurrent result must not overwrite newer", gate.storeIfCurrent(older, "older", "2026-12-23"))
+        assertEquals("newer", gate.fresh("2026-12-23"))
+        assertNull("older concurrent result must not reach UI", gate.deliverToUiIfCurrent(older, "older"))
+        assertEquals("newer", gate.deliverToUiIfCurrent(newer, "newer"))
     }
 
     @Test fun rollbackFailedAggregationAndRestoreResetSequencesAreDeterministic() {
@@ -100,6 +106,7 @@ class TrendCacheGenerationSpecTest {
         gate.successfulCommit()
         assertNull(gate.fresh("2026-12-23"))
         assertFalse(gate.storeIfCurrent(current, "valid", "2026-12-23"))
+        assertNull(gate.deliverToUiIfCurrent(current, "valid"))
     }
 
     @Test fun cacheKeyIsolationByCalendarDayAndGeneration() {
@@ -108,7 +115,7 @@ class TrendCacheGenerationSpecTest {
         assertTrue(gate.storeIfCurrent(token, "day-a", "2026-12-23"))
         assertEquals("day-a", gate.fresh("2026-12-23"))
         assertNull("different calendar day cannot reuse the slot", gate.fresh("2026-12-24"))
-        gate.successfulCommit("2026-12-24")
+        gate.successfulCommit()
         assertNull(gate.fresh("2026-12-23"))
         assertNull(gate.fresh("2026-12-24"))
         assertFalse(gate.storeIfCurrent(token, "old-day-a", "2026-12-23"))
