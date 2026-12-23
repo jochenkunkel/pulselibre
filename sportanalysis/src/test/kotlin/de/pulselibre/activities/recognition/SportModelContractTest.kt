@@ -19,7 +19,7 @@ class SportModelContractTest {
     }
 
     private fun resultSnapshot(result: SportRecognition.Result): String = buildString {
-        append(result.assigned).append('|').append(result.source).append('|').append(result.decision)
+        append(result.assigned?.toString() ?: "null").append('|').append(result.source).append('|').append(result.decision)
         for (candidate in result.candidates) {
             append('|').append(candidate.sport).append(':').append(candidate.score)
                 .append(':').append(candidate.source).append(':').append(candidate.reason)
