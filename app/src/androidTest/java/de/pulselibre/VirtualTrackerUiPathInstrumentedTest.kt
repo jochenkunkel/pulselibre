@@ -102,18 +102,18 @@ class VirtualTrackerUiPathInstrumentedTest {
             }
         }
         // Dense synthetic sport burst in the last minute for the existing 30-second analyzer windows.
-        val burstStart = nowMs - 50_000L
-        listOf(0L, 10_000L, 20_000L, 30_000L, 40_000L).forEachIndexed { index, offset ->
+        val burstStart = nowMs - 80_000L
+        listOf(0L, 10_000L, 20_000L, 30_000L, 40_000L, 50_000L, 60_000L, 70_000L).forEachIndexed { index, offset ->
             val at = burstStart + offset
             add(VirtualObservationSample(
                 "heart_rate", WearableValue.Integer(
-                    if (alpha) listOf(70L, 72L, 71L, 73L, 74L)[index]
-                    else listOf(85L, 86L, 84L, 87L, 85L)[index]
+                    if (alpha) listOf(70L, 72L, 71L, 73L, 74L, 72L, 75L, 73L)[index]
+                    else listOf(85L, 86L, 84L, 87L, 85L, 86L, 88L, 87L)[index]
                 ), "bpm", at,
                 receivedAtMs = at + 15L, sampleId = "${if (alpha) "alpha" else "beta"}-burst-hr-$index"
             ))
             if (!alpha) add(VirtualObservationSample(
-                "speed", WearableValue.Scalar(listOf(2.5, 3.0, 2.75, 3.25, 3.0)[index]), "m/s", at,
+                "speed", WearableValue.Scalar(listOf(2.5, 3.0, 2.75, 3.25, 3.0, 2.8, 3.1, 2.9)[index]), "m/s", at,
                 receivedAtMs = at + 18L, sampleId = "beta-burst-speed-$index"
             ))
         }
@@ -295,7 +295,7 @@ class VirtualTrackerUiPathInstrumentedTest {
                     repository, SportSignalDeviceSelection.Single(VirtualWearableAdapter.ALPHA_ID)
                 )
                 val alphaSignals = alphaPort.read(sportWindow)
-                assertEquals(5, alphaSignals.heartRate.size)
+                assertEquals(8, alphaSignals.heartRate.size)
                 assertEquals(1, alphaSignals.steps.size)
                 val alphaVector = SportSignalAnalyzer.vector(
                     sportWindow.startMs, sportWindow.endMs, emptyList(), alphaPort
@@ -307,8 +307,8 @@ class VirtualTrackerUiPathInstrumentedTest {
                     repository, SportSignalDeviceSelection.Single(VirtualWearableAdapter.BETA_ID)
                 )
                 val betaSignals = betaPort.read(sportWindow)
-                assertEquals(5, betaSignals.heartRate.size)
-                assertEquals(5, betaSignals.speed.size)
+                assertEquals(8, betaSignals.heartRate.size)
+                assertEquals(8, betaSignals.speed.size)
                 assertTrue(betaSignals.steps.isEmpty())
                 val betaVector = SportSignalAnalyzer.vector(
                     sportWindow.startMs, sportWindow.endMs, emptyList(), betaPort
