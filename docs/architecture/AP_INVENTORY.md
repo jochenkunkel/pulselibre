@@ -11,7 +11,14 @@ sowie in den jeweiligen Modul- und Golden-Tests.
   Speicherschlüssel in `app/RestingPulseSources` aus `MetricCatalog`.
 - **Sportanalyse:** `sportanalysis` (Android-freies JVM-Modul) mit Java-Kern `SportRecognition`,
   `SportFeatureExtractor`, `BandStepPatterns`, `PhoneGpsContext`, `SportIntelligence` und Kotlin
-  `SportSignalAnalyzer`; `SportRecognizer` in `app` bleibt Android-Persistenz-/Adapterhülle.
+  `SportSignalAnalyzer`; `SportRecognizer` in `app` bleibt Android-Persistenz-/Adapterhülle. Welle 9:
+  Pre-Start-Step-Snapshots werden vor der Samplebildung ausgeschlossen (negative relative Sekunden bleiben im
+  puren `BandStepPatterns`-Vertrag ungültig), Fensteranalyse über einmaliges Bucketing statt Filter je 30 s
+  (golden-parität inkl. 8 h/Reset/Lücken/GPS).
+- **Tages-Trends/Korrelationen:** `TrendAnalysis`, `PairedCorrelation`, `FitnessOverview`,
+  `RelationshipHypotheses` sind Android-frei nach `wearable-core` verschoben; `TrendCardDataLoader`/UI bleiben app.
+- **Recorder-Helper (R1):** `CirqaDatabaseEventLineStore` ist service-eigener Closeable-Helper für den
+  Recorder-Lifecycle (lazy Open, Reuse, Close nach Drain vor Lease-Release; keine Batch-Transaktion).
 - **Messgrößenregeln:** `MetricCatalog` + `AggregationMetricPolicy` in `datenaggregation` mit expliziten
   `Use`-/`MetricSource`-Kontexten; Golden-Tests für History/Science/Dashboard/FIT-History.
 - **Beobachtungsverträge:** `HistoricalObservation` mit Provenienz-/Qualitäts-/Metadatenverfügbarkeit,
@@ -65,10 +72,13 @@ sowie in den jeweiligen Modul- und Golden-Tests.
   kann Live-Events nicht als kanonische Beobachtungen mit derselben Herkunftstypisierung liefern.
 - **Backup-/Restore-Abdeckung:** Roh-Events, FIT-Quellen/Provenienz/Generationen, Geräte-Metadaten,
   Rollups, Positionen, Einstellungen und Sportmodell sind im versionierten Backup; abgeleitete Projektionen
-  werden beim Restore neu aufgebaut. Neue End-to-End-Parität über isolierte DBs prüft Metropolitan/
-  Beobachtungen, Schlaf, Ruhepuls, Sport-Features und gelernte Referenzen; nicht abgedeckt sind bewusst
-  flüchtige UI-/Diagnose-/Runtime-Stores (siehe `AppSettingsBackup.NON_PORTABLE_STORES`) und beliebige
-  zukünftige Metadatenfelder ohne Schemaänderung.
+  werden beim Restore neu aufgebaut. End-to-End-Parität über isolierte DBs prüft Beobachtungen, Schlaf,
+  Ruhepuls, Sport-Features und gelernte Referenzen; Welle 9 erweitert um reale diskbasierte
+  SharedPreferences-Konfigurationsparität (inkl. ausgeschlossener geräte-lokaler Marker), ältere On-Disk-
+  Modellversion v3→v5, fehlende Modelle (Marker löscht Altmodell) und beschädigte Modelle (Backup verweigert).
+  Nicht abgedeckt sind bewusst flüchtige UI-/Diagnose-/Runtime-Stores (siehe `AppSettingsBackup.NON_PORTABLE_STORES`)
+  und beliebige zukünftige Metadatenfelder ohne Schemaänderung; PositionTrack-Restore setzt eine aktive lokale
+  Session zurück (bestehende Semantik).
 
 ## AP-Kriterien (Evidenzstand)
 
@@ -87,12 +97,15 @@ sowie in den jeweiligen Modul- und Golden-Tests.
   vollständige Matrix über alle Metriken/Hardwareneutralität/Restore-Schema offen.
 - **AP11.5 (teilw.):** Vertrags-/Analysekern getrennt; Storage-/Backup-/Repository-Kapselung und weitere AP11-Teile
   offen. **AP11.7:** deterministische hardwareunabhängige Fixtures bereitgestellt; breite Abdeckung offen.
-- **AP06.01/02/04/05/06:** synthetisch/isoliert belegt (siehe #1199); **AP06.03:** produktive R1-Änderung ohne
-  Owner-Freigabe gesperrt; **AP06.07:** reale Hardware-/Energieabnahme offen.
+- **AP06.01/02/04/05/06:** synthetisch/isoliert belegt (siehe #1199); **AP06.03 R1:** Owner-Freigabe 23.12.2026,
+  implementiert/emulatorisch synthetisch validiert in PR #1313 (Merge `0c69b906`; 526 Tests/0 Fehlern/6 bekannte
+  Skips im FULL, R1-Helper 1 Open/1 Close, SIGKILL-Prefix, WAL/Parallelreader, Restore/Reset); keine Batch-Transaktion;
+  **AP06.07:** reale Hardware-/Energieabnahme offen.
 
 ## Benötigte Owner-Freigaben
 
-1. AP06.03 R1 (Helper-Reuse/Recorder-Write-Pfad) – gesperrt bis ausdrückliche Freigabe; Plan `7967053967`.
+1. AP06.03 R1 (Helper-Reuse/Recorder-Write-Pfad) – **Owner-Freigabe 23.12.2026 erteilt**, PR #1313 umgesetzt;
+   AP06.07 Hardware-/Energieabnahme bleibt bis gesonderter Freigabe offen.
 2. Jede Änderung an bestehenden medizinischen/sportwissenschaftlichen Grenzwerten, Anzeige- oder
    Qualitätssemantiken (z. B. Vereinheitlichung der dokumentierten Kontextunterschiede).
 3. Jede Änderung an Retention/Rollup-Invalidierungssemantik oder Backup-/Restore-/Transaktionsregeln.
