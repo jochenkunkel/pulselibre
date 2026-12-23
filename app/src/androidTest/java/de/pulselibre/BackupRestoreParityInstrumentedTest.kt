@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -293,6 +294,288 @@ class BackupRestoreParityInstrumentedTest {
             model = modelSnapshot(context),
             modelMatch = matchSnapshot(match)
         )
+    }
+
+    private class DiskPrefsContext(
+        base: Context,
+        private val root: File,
+        val prefsPrefix: String,
+    ) : ContextWrapper(base) {
+        private val files = File(root, "files").apply { mkdirs() }
+        private val noBackup = File(root, "no_backup").apply { mkdirs() }
+        private val cache = File(root, "cache").apply { mkdirs() }
+        private val names = LinkedHashSet<String>()
+
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = files
+        override fun getNoBackupFilesDir(): File = noBackup
+        override fun getCacheDir(): File = cache
+        override fun getDatabasePath(name: String): File = File(root, name)
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+            val diskName = "${prefsPrefix}_$name"
+            synchronized(names) { names += diskName }
+            return baseContext.getSharedPreferences(diskName, mode)
+        }
+        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
+            openOrCreateDatabase(name, mode, factory, null)
+        override fun openOrCreateDatabase(
+            name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?, errorHandler: DatabaseErrorHandler?
+        ): SQLiteDatabase = SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+
+        fun clearPersistentPrefs() {
+            val base = baseContext
+            val namesSnapshot = synchronized(names) { names.toList() }
+            for (diskName in namesSnapshot) {
+                base.getSharedPreferences(diskName, Context.MODE_PRIVATE).edit().clear().commit()
+                File(base.applicationInfo.dataDir, "shared_prefs/$diskName.xml").delete()
+            }
+        }
+    }
+
+    private fun putPrefs(
+        context: Context,
+        store: String,
+        block: SharedPreferences.Editor.() -> Unit,
+    ) {
+        check(context.getSharedPreferences(store, Context.MODE_PRIVATE).edit().apply(block).commit())
+    }
+
+    private fun seedPortableConfiguration(context: Context) {
+        putPrefs(context, "local_personal_profile") {
+            putString("display_name", "Parity Profil")
+            putString("gender", "unspecified")
+            putString("birth_date", "1990-05-17")
+            putString("height_cm", "178")
+            putString("weight_kg", "74")
+            putString("step_goal", "12345")
+            putString("wrist", "left")
+            putString("units", "metric")
+            putString("sleep_goal_hours", "8")
+            putString("resting_hr", "54")
+            putString("profile_note", "config parity")
+            putBoolean("fit_parser_fields_store", true)
+            putBoolean("fit_originals_keep", true)
+            putBoolean("place_names_enabled", true)
+            putInt("rollup_raw_days", 14)
+            putInt("rollup_hour_days", 60)
+            putInt("rollup_3h_days", 365)
+            putInt("sleep_diagram_retention_days", 90)
+            putInt("aggregation_859_raw_days", 30)
+            putBoolean("aggregation_859_initialized", true)
+            putBoolean("aggregation_859_5m_enabled", true)
+            putInt("aggregation_859_5m_days", 7)
+            putInt("diagnostic_event_days", 21)
+            putBoolean("energy_level_enabled", true)
+            putBoolean("energy_goal_enabled", true)
+            putInt("energy_target_deficit_kcal", 350)
+            putString("energy_activity_level", "moderate")
+            putBoolean("energy_auto_calibration", true)
+            putString("energy_intake_kcal", "2200")
+            putString("energy_formula_parameter", "balanced")
+            putInt("history_refresh_new_data_min", 5)
+            putInt("history_refresh_idle_min", 15)
+        }
+        putPrefs(context, "app_appearance") {
+            putString("theme", "dark")
+            putString("language", "de")
+        }
+        putPrefs(context, "activity_detection") {
+            putInt("rest_below", 48)
+            putInt("sport_above", 135)
+            putInt("window_minutes", 30)
+            putBoolean("detect_when_app_not_visible", true)
+        }
+        putPrefs(context, "recording_settings") { putBoolean("auto_start_on_app_launch", true) }
+        putPrefs(context, "dashboard_display") { putString("layout_v1", "custom-layout-token") }
+        putPrefs(context, "history_charts") {
+            putString("history_layout_v1", "history-layout-token")
+            putBoolean("expanded_hr_zone", true)
+        }
+        putPrefs(context, "activity_types") { putString("band:1", "Laufen") }
+        putPrefs(context, "activity_hidden") { putBoolean("gps:7", true) }
+        putPrefs(context, "activity_saved") { putString("band:2", "saved-filter") }
+        putPrefs(context, "activity_places_v2") { putString("band:3", "home-place") }
+        putPrefs(context, "activity_multi_profile") { putStringSet("band:4", setOf("alpha", "beta")) }
+        putPrefs(context, "activity_groups") { putBoolean("group_a", true) }
+        putPrefs(context, "analysis_groups") { putBoolean("analysis_b", true) }
+        putPrefs(context, "device_groups") { putBoolean("device_c", true) }
+        putPrefs(context, "position_tracking") {
+            putBoolean("enabled", true)
+            putString("active_session", "device-local-marker") // excluded: must not be restored/exported
+        }
+        putPrefs(context, "sport_recognition") { putBoolean("learning_enabled", true) }
+        putPrefs(context, "daily_backup") {
+            putBoolean("enabled", true)
+            putString("tree_uri", "content://de.pulselibre.test/tree/parity")
+            putInt("hour", 3)
+            putInt("minute", 30)
+            putString("mode", DailyBackupPolicy.Mode.CONTINUOUS.name)
+            putInt("keep_count", 14)
+            putString("last_error_code", "device-local-error") // excluded from backup/export
+        }
+    }
+
+    private fun exportSettings(context: Context): List<String> {
+        val lines = ArrayList<String>()
+        AppSettingsBackup.export(context) { lines += it }
+        return lines
+    }
+
+    @Test fun pocketConfigurationParityUsesRealDiskBackedPrefsAndKeepsExcludedDeviceState() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val token = "paritycfg_${System.nanoTime()}"
+        val sourceRoot = Files.createTempDirectory(baseContext.cacheDir.toPath(), "parity-cfg-source-").toFile()
+        val targetRoot = Files.createTempDirectory(baseContext.cacheDir.toPath(), "parity-cfg-target-").toFile()
+        val source = DiskPrefsContext(baseContext, sourceRoot, "${token}_src")
+        val target = DiskPrefsContext(baseContext, targetRoot, "${token}_tgt")
+        try {
+            seedPortableConfiguration(source)
+            CirqaDatabase(source).use { db ->
+                assertTrue(db.insertLine(liveLine(6, base, mapOf("bpm" to 71))))
+                assertTrue(db.insertLine(liveLine(7, base, mapOf("steps" to 100))))
+            }
+            val beforeLines = exportSettings(source)
+            assertTrue("all seeded portable stores must be exported", beforeLines.size >= 35)
+            assertEquals("excluded device marker is never exported",
+                null, beforeLines.firstOrNull { it.contains("device-local") })
+
+            // Target has stale portable values and a device-local excluded marker that must survive restore.
+            seedPortableConfiguration(target)
+            putPrefs(target, "position_tracking") {
+                putBoolean("enabled", false)
+                putBoolean("bg_location_asked", true)
+                putString("active_session", "target-local-only")
+            }
+            putPrefs(target, "daily_backup") {
+                putString("last_error_code", "target-local-error")
+                putInt("hour", 1)
+            }
+
+            val archive = ByteArrayOutputStream()
+            DatabaseBackup.write(source, archive)
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive.toByteArray())).use { plan ->
+                assertEquals("backup version includes configuration/model", 20, plan.version)
+                DatabaseBackup.restore(target, plan)
+            }
+            assertEquals("configuration parity is exact", beforeLines, exportSettings(target))
+            assertEquals("restored data event parity", 2L, CirqaDatabase(target).use { it.eventCount() })
+            assertEquals("target-excluded device-local prompt marker survives settings restore", true,
+                target.getSharedPreferences("position_tracking", Context.MODE_PRIVATE).getBoolean("bg_location_asked", false))
+            assertNull("excluded active tracking session is cleared by existing PositionTrackBackup.restore",
+                target.getSharedPreferences("position_tracking", Context.MODE_PRIVATE).getString("active_session", null))
+            assertEquals("target-excluded backup diagnostic survives settings restore", "target-local-error",
+                target.getSharedPreferences("daily_backup", Context.MODE_PRIVATE).getString("last_error_code", null))
+
+            // Real persistent backing: XML file exists with committed values, and a fresh context wrapper sees them.
+            val prefsFile = File(baseContext.applicationInfo.dataDir,
+                "shared_prefs/${target.prefsPrefix}_local_personal_profile.xml")
+            assertTrue("real disk SharedPreferences file must exist after restore", prefsFile.isFile)
+            assertTrue("committed config value must be physically persisted", prefsFile.readText().contains("Parity Profil"))
+            val fresh = DiskPrefsContext(baseContext, targetRoot, target.prefsPrefix)
+            assertEquals("fresh context wrapper reads restored configuration from disk", beforeLines, exportSettings(fresh))
+        } finally {
+            source.clearPersistentPrefs()
+            target.clearPersistentPrefs()
+            sourceRoot.deleteRecursively()
+            targetRoot.deleteRecursively()
+        }
+    }
+
+    private fun isolatedRoot(prefix: String): File = Files.createTempDirectory(
+        ApplicationProvider.getApplicationContext<Context>().cacheDir.toPath(), prefix
+    ).toFile()
+
+    private fun versionThreeModelFile(source: Context): File {
+        val learner = SportRecognition.Learner()
+        for (i in 0 until 3) learner.confirm("old-v3-$i", 2, referenceVector(i * 0.03))
+        val model = File(source.noBackupFilesDir, "sport_model_v5.bin")
+        model.parentFile?.mkdirs()
+        SportRecognition.save(model.toPath(), learner)
+        val bytes = model.readBytes()
+        // Header: magic int, version int big-endian; keep all v3-compatible vector/reliability fields.
+        bytes[4] = 0; bytes[5] = 0; bytes[6] = 0; bytes[7] = 3
+        model.writeBytes(bytes)
+        return model
+    }
+
+    @Test fun olderDiskModelIsNormalizedByBackupAndRestoredAsCurrentModel() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val sourceRoot = isolatedRoot("parity-old-model-src-")
+        val targetRoot = isolatedRoot("parity-old-model-tgt-")
+        val source = IsolatedContext(baseContext, sourceRoot)
+        val target = IsolatedContext(baseContext, targetRoot)
+        try {
+            SportRecognizer.restoreModelBytes(source, null) // clear process-global learner before isolated backup
+            versionThreeModelFile(source)
+            CirqaDatabase(source).use { assertTrue(it.insertLine(liveLine(6, base, mapOf("bpm" to 70)))) }
+            val beforeModel = modelSnapshot(source)
+            assertEquals(3, beforeModel.size)
+
+            val archive = ByteArrayOutputStream()
+            val report = DatabaseBackup.write(source, archive)
+            assertTrue("older model must be exported in current wire version", report.sportModelBytes > 0)
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive.toByteArray())).use { plan ->
+                assertTrue(plan.sportModelBytes > 0)
+                DatabaseBackup.restore(target, plan)
+            }
+            assertEquals("model references/features survive older-version normalization", beforeModel, modelSnapshot(target))
+            val targetBytes = File(target.noBackupFilesDir, "sport_model_v5.bin").readBytes()
+            assertEquals("restored model uses current version header", 5,
+                (targetBytes[4].toInt() shl 24) or (targetBytes[5].toInt() shl 16) or
+                    (targetBytes[6].toInt() shl 8) or targetBytes[7].toInt())
+        } finally {
+            SportRecognizer.restoreModelBytes(source, null)
+            SportRecognizer.restoreModelBytes(target, null)
+            sourceRoot.deleteRecursively()
+            targetRoot.deleteRecursively()
+        }
+    }
+
+    @Test fun missingModelClearsStaleTargetAndDamagedModelFailsBackup() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val sourceRoot = isolatedRoot("parity-model-src-")
+        val targetRoot = isolatedRoot("parity-model-tgt-")
+        val source = IsolatedContext(baseContext, sourceRoot)
+        val target = IsolatedContext(baseContext, targetRoot)
+        try {
+            SportRecognizer.restoreModelBytes(source, null)
+            // Missing model: backup carries the explicit absent marker; restore removes a stale target model.
+            SportRecognizer.restoreModelBytes(target, null)
+            val stale = SportRecognition.Learner()
+            stale.confirm("stale-target", 2, referenceVector(0.0))
+            val targetModel = File(target.noBackupFilesDir, "sport_model_v5.bin")
+            targetModel.parentFile?.mkdirs()
+            SportRecognition.save(targetModel.toPath(), stale)
+            CirqaDatabase(source).use { assertTrue(it.insertLine(liveLine(6, base, mapOf("bpm" to 70)))) }
+            val missingArchive = ByteArrayOutputStream()
+            val missingReport = DatabaseBackup.write(source, missingArchive)
+            assertEquals("missing model yields zero model bytes", 0L, missingReport.sportModelBytes)
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(missingArchive.toByteArray())).use { plan ->
+                assertEquals(0L, plan.sportModelBytes)
+                DatabaseBackup.restore(target, plan)
+            }
+            assertTrue("absent model marker removes stale target model file", !targetModel.exists())
+            assertEquals("restored missing model has no references", 0, SportRecognizer.referenceCount(target))
+
+            // Damaged model file: export validation fails the backup instead of silently treating it as empty.
+            SportRecognizer.restoreModelBytes(source, null)
+            val damaged = File(source.noBackupFilesDir, "sport_model_v5.bin")
+            damaged.parentFile?.mkdirs()
+            damaged.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7))
+            var failed = false
+            try {
+                DatabaseBackup.write(source, ByteArrayOutputStream())
+            } catch (_: Exception) {
+                failed = true
+            }
+            assertTrue("damaged persisted sport model must reject the backup", failed)
+            assertEquals("damaged source model remains untouched", 7L, damaged.length())
+        } finally {
+            SportRecognizer.restoreModelBytes(source, null)
+            SportRecognizer.restoreModelBytes(target, null)
+            sourceRoot.deleteRecursively()
+            targetRoot.deleteRecursively()
+        }
     }
 
     @Test fun backupRestoresCanonicalSnapshotsAnalysesAndLearnedReferences() {
