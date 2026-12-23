@@ -204,11 +204,15 @@ class VirtualTrackerUiPathInstrumentedTest {
                 // Dashboard heart rate + step display model from the productive IMPORT projection.
                 val latestHrAt = unified.latest(MeasurementOrigin.IMPORT, "heart_rate", nowMs)
                 assertNotNull(latestHrAt)
-                // Both virtual devices share the same latest timestamp; select Alpha explicitly (never mix devices).
-                val latestHr = repository.read(HistoricalObservationQuery(
-                    Instant.ofEpochMilli(latestHrAt!!), Instant.ofEpochMilli(latestHrAt + 1),
-                    metric = "heart_rate", deviceId = VirtualWearableAdapter.ALPHA_ID, limit = 100,
-                )).observations.single().value
+                assertEquals("latest overall IMPORT HR belongs to Beta's daily sample", nowMs, latestHrAt)
+                // Select Alpha explicitly; never mix devices even when both report the same timestamps.
+                val latestAlphaHr = repository.read(HistoricalObservationQuery(
+                    Instant.ofEpochMilli(nowMs - 7L * 3_600_000L), Instant.ofEpochMilli(nowMs + 1),
+                    metric = "heart_rate", deviceId = VirtualWearableAdapter.ALPHA_ID, limit = 500,
+                )).observations.maxByOrNull { it.measuredAt }
+                assertNotNull("Alpha burst heart-rate must exist", latestAlphaHr)
+                assertEquals(nowMs - 10_000L, latestAlphaHr!!.measuredAt.toEpochMilli())
+                val latestHr = latestAlphaHr.value
                 val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
                 val daySteps = unified.points(MeasurementOrigin.IMPORT, "steps", todayStart, nowMs + 1)
                 assertTrue(daySteps.isNotEmpty())
