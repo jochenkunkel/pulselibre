@@ -17,7 +17,11 @@ internal data class DashboardSummaryReadRequest(
     val cutoff: Instant,
     val windowStart: Instant,
     val includeTotals: Boolean,
-    val energy: DashboardEnergyReadRequest? = null
+    val energy: DashboardEnergyReadRequest? = null,
+    /** Explicit single canonical device; null keeps the existing CIRQA JSON path unchanged. */
+    val selectedDeviceId: String? = null,
+    /** Local day start used only for the selected canonical device's daily steps. */
+    val dayStart: Instant? = null,
 )
 
 internal data class DashboardEnergySnapshot(
@@ -30,7 +34,13 @@ internal data class DashboardSummarySnapshot(
     val windowPayloads: List<String>,
     val samples: Int,
     val bytes: Long,
-    val energy: DashboardEnergySnapshot? = null
+    val energy: DashboardEnergySnapshot? = null,
+    /** Admitted canonical readings for the explicitly selected single device (empty on the CIRQA default path). */
+    val canonicalLatest: List<CanonicalReading> = emptyList(),
+    /** Admitted canonical active-calorie rows in the energy window for the selected device. */
+    val canonicalEnergy: List<CanonicalReading> = emptyList(),
+    /** Safe aggregate count of rejected canonical rows; no raw values/timestamps are exposed. */
+    val canonicalRejectedCount: Int = 0,
 )
 
 internal fun interface DashboardSummaryReadPort {
@@ -47,8 +57,10 @@ internal class DatabaseDashboardSummaryReadPort(
     private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
     private val latestQueryObserver: () -> Unit = {}
 ) : DashboardSummaryReadPort {
-    override fun read(request: DashboardSummaryReadRequest): DashboardSummarySnapshot =
-        helperFactory(context).use { db ->
+    override fun read(request: DashboardSummaryReadRequest): DashboardSummarySnapshot {
+        val selected = request.selectedDeviceId
+        if (selected != null) return readCanonical(request, selected)
+        return helperFactory(context).use { db ->
             val sql = db.readableDatabase
             val services = GarminRealtime.SUPPORTED_SERVICES
             val latest = ArrayList<String>()
@@ -97,6 +109,43 @@ internal class DatabaseDashboardSummaryReadPort(
                 } catch (_: Exception) { DashboardEnergySnapshot() }
             }
             DashboardSummarySnapshot(latest, window, samples, bytes, energy)
+        }
+    }
+
+    private fun readCanonical(request: DashboardSummaryReadRequest, deviceId: String): DashboardSummarySnapshot =
+        helperFactory(context).use { helper ->
+            helper.ensureHistoricalStoreCopied()
+            val db = helper.readableDatabase
+            var rejected = 0
+            val reader = CanonicalDeviceObservationReader(context, rejectionObserver = { list ->
+                rejected += list.sumOf { it.count }
+            })
+            val cutoffMs = request.cutoff.toEpochMilli()
+            val dayStartMs = (request.dayStart ?: request.windowStart).toEpochMilli()
+            val latest = ArrayList<CanonicalReading>()
+            val metrics = listOf(
+                "heart_rate", "resting_heart_rate", "steps", "spo2", "respiration", "stress", "body_battery",
+                "calories_total", "active_calories", "moderate_activity_minutes", "vigorous_activity_minutes", "step_goal",
+                "rr_ms",
+            )
+            for (metric in metrics) {
+                val reading = if (metric == "steps") {
+                    reader.readRange(db, deviceId, metric, dayStartMs, cutoffMs).lastOrNull()
+                } else {
+                    reader.latest(db, deviceId, metric, beforeEpochMillisExclusive = cutoffMs)
+                }
+                if (reading != null) latest += reading
+            }
+            val energyStart = request.energy?.rangeStartMs ?: (dayStartMs - 14L * 86_400_000L).coerceAtLeast(0L)
+            val energyEnd = (request.energy?.now?.toEpochMilli() ?: request.now.toEpochMilli()) + 1L
+            val energyRows = if (energyStart < energyEnd) {
+                reader.readRange(db, deviceId, "active_calories", energyStart, energyEnd)
+            } else emptyList()
+            DashboardSummarySnapshot(
+                latestPayloads = emptyList(), windowPayloads = emptyList(), samples = 0, bytes = 0L,
+                energy = null, canonicalLatest = latest, canonicalEnergy = energyRows,
+                canonicalRejectedCount = rejected,
+            )
         }
 
     companion object {
