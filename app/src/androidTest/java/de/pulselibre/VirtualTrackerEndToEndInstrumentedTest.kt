@@ -179,7 +179,7 @@ class VirtualTrackerEndToEndInstrumentedTest {
                 legacySignals.heartRate.isEmpty() && legacySignals.speed.isEmpty() && legacySignals.steps.isEmpty())
 
             // 10: generic analysis works through canonical read port and existing sport analyzer.
-            val genericAlphaPort = HistoricalObservationSportSignalsReadPort(repository, deviceId = alphaIdentity.id)
+            val genericAlphaPort = HistoricalObservationSportSignalsReadPort(repository, de.pulselibre.activities.SportSignalDeviceSelection.Single(alphaIdentity.id))
             val alphaSignals = genericAlphaPort.read(window)
             assertEquals(7, alphaSignals.heartRate.size) // 6 history + 1 live
             assertEquals(3, alphaSignals.steps.size) // 2 history + 1 live
@@ -189,7 +189,7 @@ class VirtualTrackerEndToEndInstrumentedTest {
             assertNotNull(alphaVector)
             assertNotNull(alphaVector!!.get(SportRecognition.Feature.HR_IQR))
             assertNull("alpha has no speed capability/value", alphaVector.get(SportRecognition.Feature.SPEED_MEDIAN))
-            val genericBetaPort = HistoricalObservationSportSignalsReadPort(repository, deviceId = betaIdentity.id)
+            val genericBetaPort = HistoricalObservationSportSignalsReadPort(repository, de.pulselibre.activities.SportSignalDeviceSelection.Single(betaIdentity.id))
             val betaSignals = genericBetaPort.read(window)
             assertEquals(5, betaSignals.heartRate.size) // 4 history + 1 live
             assertEquals(5, betaSignals.speed.size)

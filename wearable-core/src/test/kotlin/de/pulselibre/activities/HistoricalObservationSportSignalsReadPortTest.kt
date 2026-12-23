@@ -57,7 +57,7 @@ class HistoricalObservationSportSignalsReadPortTest {
             obs("sleep_level", 45_000, 2.0, "profile_code", "sleep-1"),
         )
         val port = PagedPort(rows, pageSize = 1)
-        val signals = HistoricalObservationSportSignalsReadPort(port).read(SportRecognitionSignalsRequest(40_000, 100_000))
+        val signals = HistoricalObservationSportSignalsReadPort(port, SportSignalDeviceSelection.Single("dev-a")).read(SportRecognitionSignalsRequest(40_000, 100_000))
         assertEquals(listOf(ProjectionPoint(40_000, 70.0, "bpm"), ProjectionPoint(50_000, 72.0, "bpm")), signals.heartRate)
         assertEquals(listOf(ProjectionPoint(45_000, 2.5, "m/s")), signals.speed)
         assertEquals(listOf(
@@ -76,9 +76,10 @@ class HistoricalObservationSportSignalsReadPortTest {
             })
         assertEquals(0, port.requests.count { it.metric == "sleep_level" })
         assertTrue(port.requests.any { it.after != null })
-        val device = HistoricalObservationSportSignalsReadPort(port, deviceId = "dev-a").read(SportRecognitionSignalsRequest(40_000, 100_000))
+        assertTrue("every signal query must pin the selected device", port.requests.all { it.deviceId == "dev-a" })
+        val device = HistoricalObservationSportSignalsReadPort(port, SportSignalDeviceSelection.Single("dev-a")).read(SportRecognitionSignalsRequest(40_000, 100_000))
         assertEquals(signals, device)
-        val missingDevice = HistoricalObservationSportSignalsReadPort(port, deviceId = "dev-b").read(SportRecognitionSignalsRequest(40_000, 100_000))
+        val missingDevice = HistoricalObservationSportSignalsReadPort(port, SportSignalDeviceSelection.Single("dev-b")).read(SportRecognitionSignalsRequest(40_000, 100_000))
         assertEquals(SportRecognitionSignals(emptyList(), emptyList(), emptyList()), missingDevice)
     }
 }
