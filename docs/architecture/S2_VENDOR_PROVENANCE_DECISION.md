@@ -1,6 +1,7 @@
 # S2: Vendor-Provenienz und Metadaten — technische Entscheidungsvorlage (Welle 12)
 
-Status: **nur Vorlage, keine Schema-/Migrations-/Produktivänderung**. Bestehendes Schema bleibt unverändert;
+Status: **Owner-Entscheidung 23.12.2026: Option B freigegeben.** Additive generische Provenienztabelle inkl. Schema-,
+Migrations- und Backup-Erweiterung wird in Welle 13C implementiert; der frühere Status „nur Vorlage“ ist überholt. Bestehendes Schema bleibt unverändert;
 generische Zeilen bleiben `UNATTRIBUTED`/`UNKNOWN` (siehe `PROVENANCE_LOSS_AND_BACKUP_DECISION.md`).
 
 ## Tatsächlich benötigte Felder vs. optionale Zukunftswünsche
