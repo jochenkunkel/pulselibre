@@ -1,8 +1,9 @@
-# Entscheidungsvorlage: TrendCache-Invalidierung nach Retention/Rollup/Aggregation (AP07.04, Welle 10)
+# Entscheidung: TrendCache-Invalidierung nach Retention/Rollup/Aggregation (AP07.04, Welle 10–13B)
 
-Status: **Vorlage / nicht umgesetzt**. Bestehende Backup-/Restore-/Transaktions-/Retention-Semantik bleibt unverändert;
-eine Änderung der Invalidierungssemantik benötigt Owner-Freigabe. Keine zweite Persistenz und keine pauschale
-Cache-Invalidierung.
+Status: **Option B umgesetzt (Welle 13B, Owner-Freigabe 23.12.2026)**. Die nachfolgenden Abschnitte aus Welle 10–12
+sind die historische Entscheidungs-/Messhistorie (damals „Vorlage / nicht umgesetzt“); die Umsetzung und ihre
+Nachweise stehen im Abschnitt „Welle 13B“ sowie in `AP_ACCEPTANCE_MATRIX.md`. Keine neue Semantikänderung in Welle 15A;
+keine zweite Persistenz und keine pauschale Cache-Invalidierung.
 
 ## Ausgangslage (belegt)
 - `TrendCache` hält einen Slot für 10 Minuten/Tagesgrenze und invalidierte bislang nicht bei erfolgreichem
@@ -25,7 +26,7 @@ Ein gezielter zusätzlicher Refresh nach erfolgreichem Retention-/Rollup-Commit 
 SQLite-Lese-/Render-Kosten und die Häufigkeit sind nicht Teil dieser Messung und müssten vor einer Umsetzung auf
 Gerät gemessen werden (nur mit separater Freigabe/Lease).
 
-## Optionen
+## Historische Optionen (Welle 10–12; Option B inzwischen umgesetzt)
 
 ### A — Unverändert lassen (Status quo, keine Semantikänderung)
 - Retention-/Rollup-/Aggregationscommits invalidieren `TrendCache` weiterhin nicht direkt.
@@ -47,7 +48,7 @@ Gerät gemessen werden (nur mit separater Freigabe/Lease).
 - Nachteil: größerer Eingriff in Schreibpfade/Transaktionssemantik und potenziell häufige Refreshs; **nicht empfohlen** ohne
   gesonderte Architektur-/Performance-Freigabe.
 
-## Benötigte Owner-Entscheidung
+## Historisch benötigte Owner-Entscheidung (durch Welle-13B-Freigabe Option B erledigt)
 1. Option A, B oder C (Empfehlung: A beibehalten oder B nach Gerätemessung; C nur mit gesonderter Freigabe).
 2. Falls B: Freigabe der Semantikänderung „Invalidierung nur nach erfolgreichem Commit“ sowie eines späteren
    Mess-/Abnahmeplans; keine Umsetzung im Rahmen dieser Vorlage.
@@ -106,3 +107,9 @@ Owner-Freigabe S5 aus; eine Token-Prüfung nur im Cache ohne UI-Prüfung wäre u
   API35-Lauf `51443793607` (XML 3/0; 180 Tage, SQLite + Aggregation + Cache, ohne UI/Energie): 10 Kalt-Refreshes →
   `reads=10`, Median 57,024 ms / P95 168,404 ms; 500 Cache-Hits → keine zusätzlichen Reads, Hit-Rate 1,00, Median
   1,2 µs; Cache-Key `device:<id>` (Default `""`). Keine Änderung an Aggregations-/Retention-Regeln.
+
+## Evidenzabgleich Welle 14/15A (gleiche Software, spätere FULL-Läufe)
+- Der finale Welle-14-L3-FULL-Lauf `51498517516` (XML 562/0/0/6) nennt für den vollständigen TrendCache-/SQLite-Pfad
+  abweichende Messwerte gegenüber älteren Läufen (`51491796974`): u. a. `TrendCache coldMedianMs=74,663` /
+  `P95=136,439 ms` und `TREND_CACHE_SQLITE_READ_COST medianMs=13,265` / `p95=19,906 ms` (synthetisch/Emulator).
+  Die älteren Werte oben bleiben als historische Lauf-Evidenz stehen; keine Hardware-/Energiebehauptung.

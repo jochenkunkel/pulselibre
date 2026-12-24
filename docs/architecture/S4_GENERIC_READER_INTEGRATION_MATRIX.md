@@ -24,14 +24,20 @@ erhalten bleiben.
   (`display_duplicate` nur BAND) und Quellenpriorität dokumentieren und Golden-Parität für alle bestehenden
   CIRQA-Ausgaben nachweisen. Bis zur S4-Entscheidung keine Änderung an Default-Readern.
 
-## Welle 13B — produktive Integration umgesetzt (Owner-Freigabe 23.12.2026)
+## Welle 13B — Codebausteine/isolierte Tests; Korrektur Welle 15A: nicht produktiv verdrahtet
+**Korrektur (L3 `8027819033`):** Die folgenden Bausteine sind umgesetzt, aber **nicht produktiv erreichbar**:
+`MeasurementDeviceSelectionStore.select/clear` wird nur in `androidTest` aufgerufen (keine produktive Geräteauswahl-UI,
+P1-3), der kanonische Store ist nicht produktiv verdrahtet (P1-2), und `DatabaseSleepStageReadPort`/`DashboardOverviewView`
+verlieren generische Herkunft/Qualität bzw. zeigen weiter „Schlafstufen vom Band (FIT)“ (P2-2). Die Aussagen unten zu
+„produktiven“ Pfaden/UI-Werten sind daher als isolierte Test-/Bausteinnachweise zu lesen; Welle 15B/DECISION_REQUEST.
+Historische Welle-13B-Überschrift:
 - **Explizite Geräteauswahl:** `MeasurementDeviceSelectionStore` (`measurement_device_selection/device_id`) wählt genau
   ein Gerät; leere Auswahl = `CirqaDefault` (bestehende CIRQA-Pfade/Golden unverändert). Wechsel invalidiert nur
   `TrendCache`/`SleepCardCache`, keine globale Invalidierung, kein Geräte-Merge.
 - **Gemeinsamer UI-Gateway:** `CanonicalDeviceObservationReader` liest pro Gerät/Metrik über bestehende
   Repository-Queries, validiert mit `MeasurementAnalysisContract.assessObservation`, behält `FIT` vs.
   `IMPORT (unprovenanziert)` als Origin und wirft bei fehlerhaften Seiten-/Cursorverträgen (keine End-Deduplizierung).
-- **Dashboard/Ruhepuls/Energie:** `CirqaDashboardReader`/`DatabaseDashboardSummaryReadPort` nutzen bei Auswahl den
+- **Dashboard/Ruhepuls/Energie (nur mit Test-/Direktauswahl erreichbar; kein produktiver UI-Aufrufer):** `CirqaDashboardReader`/`DatabaseDashboardSummaryReadPort` nutzen bei gesetzter Auswahl den
   kanonischen Pfad: neueste Werte (HR/Steps/Ruhepuls/SpO2/Respiration/Stress/BodyBattery/Kalorien/Ziel),
   Herkunft+Qualität in der Metric-Note, `DashboardOverviewView` rendert diese Werte; Energieprognose nutzt nur
   kanonische `active_calories` (eigene Herkunftsbezeichnung `kanonisch (IMPORT · device)`), Fehlen → bestehender
@@ -39,9 +45,9 @@ erhalten bleiben.
 - **Historie:** `CirqaHistoryReader`/`DatabaseHistoryReadPort` lesen bei Auswahl nur dieses Gerät; `chartSeries`/`allData`
   enthalten normalisierte Werte mit Origin `IMPORT`/`BAND` (nie falsch LIVE/BAND für unprovenanzierte Zeilen),
   `HistorySnapshot.selectedDeviceId`/`dataOriginNote` werden in `HistoryOverviewView` sichtbar angezeigt.
-- **Schlaf:** `DatabaseSleepStageReadPort` liest bei Auswahl kanonische `sleep_level`-Werte des Geräts über denselben
-  Gateway (inkl. Contract-Prüfung); fehlende Capability/Zeilen → leer, kein Nullwert. `SleepCardCache` wird beim Gerätewechsel
-  invalidiert. CIRQA-Default bleibt BAND-only.
+- **Schlaf (Korrektur: kein produktiver Pfad/Etikett):** Im aktuellen Stand liest `DatabaseSleepStageReadPort` nur `BAND`
+  und die produktive Schlafkarte etikettiert generische Daten als „vom Band (FIT)“ (P2-2); die frühere Aussage einer
+  produktiven kanonischen Schlafauswahl ist nicht belegt und bleibt Welle 15B/DECISION_REQUEST.
 - **Trends:** `DatabaseTrendCardReadPort` liest bei Auswahl kanonische `resting_heart_rate`, `steps`, `stress`,
   `active_calories`, Minutenmetriken des Geräts; `TrendCardDataLoader`/`TrendCardView.Data.dataOriginNote` transportiert
   Herkunft; Beta (fehlende Fähigkeiten) liefert leere Reihen, keine erfundenen Werte. Default-Reader unverändert.

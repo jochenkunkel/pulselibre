@@ -1,7 +1,11 @@
 # Kanonischer Observations-Store: Identitätskonflikte und Transaktionsgrenze (Welle 11, 23.12.2026)
 
-Status: **Befund + Regressionstests + DECISION_REQUEST**. Keine Änderung der Konflikt-, Transaktions-, Schema- oder
-Persistenzsemantik. Produktive Aufrufer des Stores wurden nicht erweitert (er wird weiterhin nur von Tests genutzt).
+**Korrekturhinweis (Welle 15A): Historischer Welle-11-Befund, inzwischen durch Welle 13C/15A überholt.** Die
+Abschnitte unten beschreiben den damaligen Teststand (`INSERT OR IGNORE`, stille Konflikte) und den damaligen
+DECISION_REQUEST. Umgesetzt sind heute getrennte Live-/History-Verträge mit typisierten Outcomes, atomarem
+History-Rollback und ehrlicher COMMIT-Fehlerklassifikation (`S1_CANONICAL_STORE_WRITE_CONTRACT.md`; Welle 15A #1343).
+**Weiterhin gültig:** Der Store wird nur von Tests genutzt und ist nicht produktiv verdrahtet (L3 P1-2; Welle 15B/
+Owner-DECISION_REQUEST); die bestehende Identitäts-PK wurde nicht verändert.
 
 ## Tatsächliche SQLite-Identität
 `CirqaDatabase` definiert `observations` mit
