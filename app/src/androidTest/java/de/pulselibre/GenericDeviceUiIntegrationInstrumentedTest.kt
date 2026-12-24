@@ -299,6 +299,11 @@ class GenericDeviceUiIntegrationInstrumentedTest {
                     alpha, "resting_heart_rate", nowMs - 3 * 60 * 60_000L, 57.0, "bpm", "prov-rest", nowMs,
                     prov.copy(sourceKind = GenericObservationSourceKind.LIVE),
                 ),
+                // Stress is read by the TrendCard port inside its current band-week window, so its provenance is visible there.
+                CanonicalObservationRecord(
+                    alpha, "stress", nowMs - 15 * 60_000L, 33.0, "device_scale", "prov-stress", nowMs,
+                    prov.copy(sourceKind = GenericObservationSourceKind.LIVE),
+                ),
             )
             assertTrue(DatabaseCanonicalObservationStore(source).appendAtomic(records).committed)
             assertTrue(MeasurementDeviceSelectionStore.select(source, alpha))
@@ -307,7 +312,7 @@ class GenericDeviceUiIntegrationInstrumentedTest {
                 val repo = HistoricalObservationRepository(context)
                 val rows = repo.read(HistoricalObservationQuery(now.minusSeconds(4 * 3600L), now.plusSeconds(1), limit = 100))
                     .observations.associateBy { it.sampleId }
-                assertEquals(setOf("prov-hr", "prov-rest"), rows.keys)
+                assertEquals(setOf("prov-hr", "prov-rest", "prov-stress"), rows.keys)
                 assertTrue(rows.values.all {
                     it.source == HistoricalObservationSource.GENERIC && it.provenance == null &&
                         it.genericProvenance?.vendor == "acme-ui" &&
@@ -345,7 +350,7 @@ class GenericDeviceUiIntegrationInstrumentedTest {
             val archive = java.io.ByteArrayOutputStream()
             DatabaseBackup.write(source, archive)
             DatabaseBackup.prepareRestore(target, java.io.ByteArrayInputStream(archive.toByteArray())).use { plan ->
-                assertEquals(2L, plan.genericProvenance)
+                assertEquals(3L, plan.genericProvenance)
                 DatabaseBackup.restore(target, plan)
             }
             assertTrue(MeasurementDeviceSelectionStore.select(target, alpha))
