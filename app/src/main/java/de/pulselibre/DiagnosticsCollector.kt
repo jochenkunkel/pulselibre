@@ -40,7 +40,8 @@ internal object DiagnosticsCollector {
             permissionNotifications = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS),
             fitInventory = inventory,
             lastStall = DashboardWorkerWatch.lastStall(context),
-            provenanceMigration = GenericProvenanceMigrationDiagnostics.summary(context)
+            provenanceMigration = GenericProvenanceMigrationDiagnostics.summary(context),
+            canonicalIntegration = WearableCanonicalDiagnostics.summary(context)
         )
     }
 }
