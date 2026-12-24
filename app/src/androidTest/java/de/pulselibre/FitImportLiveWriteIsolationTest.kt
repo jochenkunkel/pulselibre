@@ -386,7 +386,10 @@ class FitImportLiveWriteIsolationTest {
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "diag-contention-").toFile()
         val context = isolatedContext(base, root)
         try {
-            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            CirqaDatabase(context).use {
+                it.ensureHistoricalStoreCopied()
+                UnifiedMeasurements(it.writableDatabase).ensureSchema()
+            }
             val path = context.getDatabasePath("cirqa_measurements.db").absolutePath
 
             // 1) Measure actual SQLite busy timeout + bounded retry failure path while a real writer holds the lock.
@@ -426,10 +429,18 @@ class FitImportLiveWriteIsolationTest {
             val repoMs = (System.nanoTime() - repoStart) / 1_000_000.0
             val unifiedStart = System.nanoTime()
             val unifiedResult = try {
-                val db = CirqaDatabase(context).use { it.writableDatabase }
-                UnifiedMeasurements(db).refreshForRead().toString()
+                CirqaDatabase(context).use { helper ->
+                    UnifiedMeasurements(helper.writableDatabase).refreshForRead().toString()
+                }
             } catch (e: Exception) { e.javaClass.simpleName + ":" + e.message }
             val unifiedMs = (System.nanoTime() - unifiedStart) / 1_000_000.0
+            val repoLatestStart = System.nanoTime()
+            val repoLatestResult = try {
+                HistoricalObservationRepository(context).latest(
+                    LatestHistoricalObservationQuery("heart_rate")
+                )?.sampleId ?: "null"
+            } catch (e: Exception) { e.javaClass.simpleName + ":" + e.message }
+            val repoLatestMs = (System.nanoTime() - repoLatestStart) / 1_000_000.0
             // Release the lock after a short delay; append should retry and persist.
             allowNow(hdb)
             assertTrue("append should finish", finished.await(20, TimeUnit.SECONDS))
@@ -437,15 +448,12 @@ class FitImportLiveWriteIsolationTest {
             val metrics = java.util.concurrent.CopyOnWriteArrayList<CirqaAppendMetrics>()
             // Log results
             Log.i("ContentionDiag", "busyTimeoutFirstMs=$firstBusyMs appendOutcome=${outcome.get()} appendMs=$appendMs " +
-                "repoFailure=$repoFailure repoMs=$repoMs unifiedResult=$unifiedResult unifiedMs=$unifiedMs")
+                "repoFailure=$repoFailure repoMs=$repoMs repoLatest=$repoLatestResult repoLatestMs=$repoLatestMs " +
+                "unifiedResult=$unifiedResult unifiedMs=$unifiedMs")
             holder.close()
             worker.shutdownNow()
 
             // 2) Missing S2 generic table migration during held raw writer lock.
-            val path2 = context.getDatabasePath("missing-generic.db").absolutePath
-            SQLiteDatabase.openDatabase(path2, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
-                // create minimal observations + events for CirqaDatabase open path? Use CirqaDatabase first.
-            }
             val ctx2 = isolatedContext(base, Files.createTempDirectory(base.cacheDir.toPath(), "diag-missing-generic-").toFile())
             try {
                 CirqaDatabase(ctx2).use { it.ensureHistoricalStoreCopied() }
