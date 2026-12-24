@@ -579,7 +579,7 @@ class CanonicalObservationStoreInstrumentedTest {
             db.writableDatabase.execSQL("DROP TABLE generic_observation_provenance")
             db.writableDatabase.execSQL(
                 """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
-                   VALUES('old-device', 'heart_rate', 2_000, 60.0, 'bpm', 'old-plain', 2_100)"""
+                   VALUES('old-device', 'heart_rate', 2000, 60.0, 'bpm', 'old-plain', 2100)"""
             )
             assertEquals(12, db.writableDatabase.version)
         }
@@ -604,12 +604,12 @@ class CanonicalObservationStoreInstrumentedTest {
             assertEquals(2, oldDb.rawQuery("SELECT COUNT(*) FROM observations", null).use { it.moveToFirst(); it.getInt(0) })
             oldDb.execSQL(
                 """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
-                   VALUES('old-device', 'steps', 4_000, 10.0, 'count', 'old-after-new', 4_100)"""
+                   VALUES('old-device', 'steps', 4000, 10.0, 'count', 'old-after-new', 4100)"""
             )
             // Old INSERT OR IGNORE for an existing identity cannot overwrite the new build's row.
             oldDb.execSQL(
                 """INSERT OR IGNORE INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
-                   VALUES('virtual-synthetic-alpha', 'heart_rate', 3_000, 999.0, 'bpm', 'new-prov', 3_100)"""
+                   VALUES('virtual-synthetic-alpha', 'heart_rate', 3000, 999.0, 'bpm', 'new-prov', 3100)"""
             )
             oldDb.rawQuery("PRAGMA foreign_key_check", null).use { c -> assertFalse(c.moveToFirst()) }
         }
@@ -617,19 +617,19 @@ class CanonicalObservationStoreInstrumentedTest {
         val readings = HistoricalObservationRepository(context).read(
             HistoricalObservationQuery(Instant.ofEpochMilli(0L), Instant.ofEpochMilli(5_000L), limit = 100)
         ).observations.associateBy { it.sampleId }
-        assertEquals(3, readings.size)
+        assertEquals(4, readings.size)
         assertEquals(HistoricalObservationSource.GENERIC, readings.getValue("new-prov").source)
         assertEquals(provenance(GenericObservationSourceKind.HISTORY), readings.getValue("new-prov").genericProvenance)
         assertEquals(HistoricalObservationSource.UNATTRIBUTED, readings.getValue("old-plain").source)
         assertEquals(HistoricalObservationSource.UNATTRIBUTED, readings.getValue("old-after-new").source)
-        assertTrue(readings.values.none { it.sampleId == "l3-old-fit" }) // FIT row is read via FIT generation
+        assertEquals(HistoricalObservationSource.FIT, readings.getValue("l3-old-fit").source)
         // Old build reset/restore deletes main.observations; FK cascade must remove provenance and leave no orphan.
         SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { oldDb ->
             oldDb.execSQL("PRAGMA foreign_keys=ON")
             oldDb.execSQL("DELETE FROM observations")
             oldDb.execSQL(
                 """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
-                   VALUES('old-device', 'heart_rate', 2_000, 60.0, 'bpm', 'old-restored', 2_100)"""
+                   VALUES('old-device', 'heart_rate', 2000, 60.0, 'bpm', 'old-restored', 2100)"""
             )
             oldDb.rawQuery("PRAGMA foreign_key_check", null).use { c -> assertFalse(c.moveToFirst()) }
         }
@@ -666,6 +666,109 @@ class CanonicalObservationStoreInstrumentedTest {
             ).use { it.count }
             println("L3_GENERIC_SCHEMA_FOREIGN_KEYS=$foreignKeys")
             assertEquals("existing table with all columns but missing FK must be rejected or repaired", 1, foreignKeys)
+        }
+    }
+
+    private class PrefIsolatedContext(private val base: Context, private val root: File) : ContextWrapper(base) {
+        private val names = LinkedHashSet<String>()
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = root
+        override fun getNoBackupFilesDir(): File = root
+        override fun getCacheDir(): File = File(root, "cache").apply { mkdirs() }
+        override fun getDatabasePath(name: String): File = File(root, name).also { it.parentFile?.mkdirs() }
+        override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+            val diskName = "l3_${root.name}_$name"
+            names += diskName
+            return base.getSharedPreferences(diskName, mode)
+        }
+        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
+            openOrCreateDatabase(name, mode, factory, null)
+        override fun openOrCreateDatabase(
+            name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?, errorHandler: DatabaseErrorHandler?
+        ): SQLiteDatabase = SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+        fun clearPrefs() {
+            names.forEach { base.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
+        }
+    }
+
+    @Test fun measuresGenericProvenanceBackupRestoreAndRetentionAt10kSyntheticRows() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val sourceRoot = Files.createTempDirectory(base.cacheDir.toPath(), "l3-measure-src-").toFile()
+        val targetRoot = Files.createTempDirectory(base.cacheDir.toPath(), "l3-measure-tgt-").toFile()
+        val source = PrefIsolatedContext(base, sourceRoot)
+        val target = PrefIsolatedContext(base, targetRoot)
+        val rowCount = 10_000
+        val now = 1_800_000_000_000L
+        val oldAt = now - 10L * 86_400_000L
+        try {
+            CirqaDatabase(source).use { database ->
+                database.ensureHistoricalStoreCopied()
+                val db = database.writableDatabase
+                db.beginTransaction()
+                try {
+                    val obs = db.compileStatement(
+                        """INSERT INTO observations
+                           (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                           VALUES('measure-device', 'sleep_level', ?, 2.0, 'profile_code', ?, ?)"""
+                    )
+                    val prov = db.compileStatement(
+                        """INSERT INTO generic_observation_provenance
+                           (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
+                            source_kind, quality_code, time_basis, schema_version)
+                           VALUES('measure-device', 'sleep_level', ?, ?, 'measure-vendor', 'measure-protocol',
+                                   'measure-1', 'HISTORY', 'UNATTESTED', 'SYNTHETIC_CLOCK', 1)"""
+                    )
+                    for (i in 0 until rowCount) {
+                        val at = oldAt + i * 1_000L
+                        val sid = "measure-$i"
+                        obs.clearBindings()
+                        obs.bindLong(1, at); obs.bindString(2, sid); obs.bindLong(3, at + 100)
+                        obs.executeInsert()
+                        prov.clearBindings()
+                        prov.bindLong(1, at); prov.bindString(2, sid)
+                        prov.executeInsert()
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            val archive = java.io.ByteArrayOutputStream()
+            val t0 = System.nanoTime()
+            DatabaseBackup.write(source, archive)
+            val backupMs = (System.nanoTime() - t0) / 1_000_000.0
+            val t1 = System.nanoTime()
+            val plan = DatabaseBackup.prepareRestore(target, java.io.ByteArrayInputStream(archive.toByteArray()))
+            val validateMs = (System.nanoTime() - t1) / 1_000_000.0
+            assertEquals(rowCount.toLong(), plan.genericProvenance)
+            val t2 = System.nanoTime()
+            plan.use { DatabaseBackup.restore(target, it) }
+            val restoreMs = (System.nanoTime() - t2) / 1_000_000.0
+            assertEquals(rowCount, count(target))
+            assertEquals(rowCount, provenanceRows(target).size)
+            val t3 = System.nanoTime()
+            val removed = CirqaDatabase(target).use { database ->
+                database.ensureHistoricalStoreCopied()
+                SleepPhaseRetention.apply(database.writableDatabase, java.time.ZoneOffset.UTC, now, days = 1)
+            }
+            val retentionMs = (System.nanoTime() - t3) / 1_000_000.0
+            assertEquals(rowCount.toLong(), removed)
+            assertEquals(0, count(target))
+            assertEquals(0, provenanceRows(target).size)
+            println(
+                "L3_PROVENANCE_RESTORE_RETENTION_MEASURE count=$rowCount " +
+                    "backupMs=${"%.1f".format(java.util.Locale.ROOT, backupMs)} " +
+                    "validateMs=${"%.1f".format(java.util.Locale.ROOT, validateMs)} " +
+                    "restoreMs=${"%.1f".format(java.util.Locale.ROOT, restoreMs)} " +
+                    "retentionMs=${"%.1f".format(java.util.Locale.ROOT, retentionMs)} " +
+                    "archiveBytes=${archive.size()} removed=$removed " +
+                    "scope=synthetic_sqlite_no_hardware_no_energy"
+            )
+        } finally {
+            source.clearPrefs()
+            target.clearPrefs()
+            sourceRoot.deleteRecursively()
+            targetRoot.deleteRecursively()
         }
     }
 
