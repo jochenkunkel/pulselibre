@@ -81,6 +81,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.CirqaRecorderControlsViewTest",
                 "de.pulselibre.MainDashboardPollingControllerTest",
                 "de.pulselibre.FitImportLiveWriteIsolationTest",
+                "de.pulselibre.WriteGateMixedLoadInstrumentedTest",
                 "de.pulselibre.RecorderWriteEfficiencyInstrumentedTest",
                 "de.pulselibre.RecorderHelperReuseBenchmarkInstrumentedTest",
                 "de.pulselibre.RecorderProcessCrashInstrumentedTest",
