@@ -147,12 +147,14 @@ class CirqaDatabase(
                 return@synchronized true
             }
             var contentAlreadyPresent = false
+CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 contentAlreadyPresent = DownloadedFileArchive.store(db, bytes, reference, label, at)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
+}
             }
             pending.file.delete()
             contentAlreadyPresent
@@ -619,12 +621,27 @@ class CirqaDatabase(
         ).use { it.moveToFirst() }
 
     private fun ensureMissingFitGenerations(db: SQLiteDatabase) {
+        // Read paths call ensureHistoricalStoreCopied() on every access. Do not open a write transaction unless a
+        // legacy source actually lacks its active generation: an unconditional BEGIN EXCLUSIVE here made every
+        // repository read/latest fight the live recorder for the SQLite writer lock.
+        if (hasTable(db, "fit_sources") && hasTable(db, "fit_active_generations")) {
+            val missingSource = db.rawQuery(
+                """SELECT 1 FROM fit_sources s
+                   WHERE NOT EXISTS (SELECT 1 FROM fit_active_generations a
+                                     WHERE a.source_sha256 = s.source_sha256)
+                   LIMIT 1""",
+                null
+            ).use { it.moveToFirst() }
+            if (!missingSource) return
+        }
+CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             migrateExistingFitObservationsToGeneration(db)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+}
         }
     }
 
@@ -706,12 +723,16 @@ class CirqaDatabase(
             "decoder_version", "source_kind", "quality_code", "time_basis", "schema_version"
         )
         if (!hasTable(db, "generic_observation_provenance")) {
-            db.beginTransaction()
-            try {
-                createGenericObservationProvenanceSchema(db)
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
+            CirqaSqliteWriteGate.withWrite {
+                if (!hasTable(db, "generic_observation_provenance")) {
+                    db.beginTransaction()
+                    try {
+                        createGenericObservationProvenanceSchema(db)
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                }
             }
             return
         }
@@ -810,12 +831,14 @@ class CirqaDatabase(
             "quality", "timestamp_origin", "decoder_version"
         )
         if (!hasTable(db, "fit_review_candidates")) {
+CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 createFitReviewCandidateSchema(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
+}
             }
             return
         }
@@ -830,6 +853,7 @@ class CirqaDatabase(
             "id", "field_key", "value_text", "unit", "source", "observed_at_ms", "stored_at_ms"
         )
         if (!hasTable(db, "live_device_metadata")) {
+CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 createLiveDeviceMetadataSchema(db)
@@ -837,6 +861,7 @@ class CirqaDatabase(
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
+}
             }
             return
         }
@@ -854,6 +879,7 @@ class CirqaDatabase(
             "global_message_number", "field_number", "decoder_version", "profile_version", "stored_at_ms"
         )
         if (!hasTable(db, "observation_quality")) {
+CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 createObservationQualitySchema(db)
@@ -861,6 +887,7 @@ class CirqaDatabase(
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
+}
             }
             return
         }
@@ -903,6 +930,7 @@ class CirqaDatabase(
             .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
         var removed = 0L
         for (generationId in generations) {
+CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 val rows = db.rawQuery(
@@ -919,6 +947,7 @@ class CirqaDatabase(
                     arrayOf<Any>(FitDecoderGeneration.outputDigest(rows), rows.size, generationId))
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
+}
         }
         return removed
     }
@@ -949,12 +978,14 @@ class CirqaDatabase(
             val file = java.io.File(fitRoot, "$sha.fit")
             val marker = java.io.File(fitRoot, "$sha.fit.discarded")
             if (!marker.exists()) { fitRoot.mkdirs(); marker.writeText(bytes.toString()) }
+CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 db.execSQL("DELETE FROM downloaded_file_references WHERE content_sha256 = ?", arrayOf(sha))
                 db.execSQL("DELETE FROM downloaded_files WHERE content_sha256 = ?", arrayOf(sha))
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
+}
             if (file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) && file.delete()) count++
         }
         return count
@@ -1007,6 +1038,7 @@ class CirqaDatabase(
 
             source.beginTransactionNonExclusive()
             try {
+CirqaSqliteWriteGate.withWrite {
                 destination.beginTransaction()
                 try {
                 val deletedSources = ActivityDataDeletion.sources(destination).toSet()
@@ -1171,6 +1203,7 @@ class CirqaDatabase(
                 destination.setTransactionSuccessful()
                 } finally {
                     destination.endTransaction()
+}
                 }
                 source.setTransactionSuccessful()
             } finally {
@@ -1530,6 +1563,7 @@ class CirqaDatabase(
                 (it.timestampEpochMillis ?: Long.MAX_VALUE) < sleepCutoff }) {
             "Replay includes sleep data outside its retention boundary"
         }
+CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             check(db.rawQuery(
@@ -1583,6 +1617,7 @@ class CirqaDatabase(
             return generationId
         } finally {
             db.endTransaction()
+}
         }
     }
 
@@ -1592,6 +1627,7 @@ class CirqaDatabase(
         require(generationId.matches(Regex("[0-9a-f]{64}")))
         ensureHistoricalStoreCopied()
         val db = writableDatabase
+CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             check(!ActivityDataDeletion.isDeleted(db, sourceSha256)) { "Deleted activity source cannot be activated" }
@@ -1677,6 +1713,7 @@ class CirqaDatabase(
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+}
         }
         TrendCache.invalidate()
         SleepStageInvalidation.invalidate()
@@ -1760,6 +1797,7 @@ class CirqaDatabase(
                 it.observedAtMs >= 0 && storedAtMs >= 0
         }) { "Ungültiger Live-Gerätemetadatenwert" }
         if (values.isEmpty()) return
+CirqaSqliteWriteGate.withWrite {
         writableDatabase.beginTransaction()
         try {
             val insert = writableDatabase.compileStatement(
@@ -1780,6 +1818,7 @@ class CirqaDatabase(
             writableDatabase.setTransactionSuccessful()
         } finally {
             writableDatabase.endTransaction()
+}
         }
     }
 
@@ -1882,6 +1921,7 @@ class CirqaDatabase(
     @Synchronized fun storeRawDeviceMetadata(record: RawDeviceMetadataRecord) {
         require(isValidRawDeviceMetadata(record)) { "Invalid whitelisted raw device metadata" }
         val db = writableDatabase
+CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             db.execSQL(
@@ -1912,6 +1952,7 @@ class CirqaDatabase(
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+}
         }
     }
 
@@ -1936,8 +1977,8 @@ class CirqaDatabase(
         }
 
     /** Store a single locally generated JSONL event immediately, without a second BLE path. */
-    @Synchronized fun insertLine(line: String): Boolean {
-        return insertLine(writableDatabase, line)
+    fun insertLine(line: String): Boolean = withCoordinatedSqliteWrite {
+        synchronized(this) { insertLine(writableDatabase, line) }
     }
 
     /** Raw measured readings in chronological order, not inferred values. */
@@ -2072,6 +2113,7 @@ class CirqaDatabase(
 
     private fun <T> readInLiveTransaction(block: (SQLiteDatabase) -> T): T =
         withLegacyDatabase { db ->
+CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 val result = block(db)
@@ -2079,6 +2121,7 @@ class CirqaDatabase(
                 result
             } finally {
                 db.endTransaction()
+}
             }
         }
 
@@ -2112,6 +2155,7 @@ class CirqaDatabase(
         replacementRollups: Sequence<RollupBackup.Line>? = null,
         genericProvenance: Sequence<StoredGenericObservationProvenance> = emptySequence(),
     ) = withLegacyDatabase { db ->
+CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             // These rows retain source/run references and must be removed before the rows they reference.
@@ -2644,6 +2688,7 @@ class CirqaDatabase(
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+}
         }
     }
 

@@ -100,6 +100,7 @@ internal object ActivityDataDeletion {
             if (it.moveToFirst()) it.getLong(0) else return Result.MISSING_SOURCE_RECORD
         }
 
+CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val buckets = affectedBuckets(db, sha)
@@ -109,6 +110,7 @@ internal object ActivityDataDeletion {
             buckets.forEach { rebuild(db, it) }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+}
 
         if (!fitDir.exists()) fitDir.mkdirs()
         val marker = File(fitDir, "$sha.fit.discarded")

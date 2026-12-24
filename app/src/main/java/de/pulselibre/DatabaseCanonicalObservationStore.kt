@@ -23,6 +23,7 @@ internal class DatabaseCanonicalObservationStore(
             return CanonicalObservationWriteOutcome.Invalid(0, observation, it)
         }
         return try {
+            withCoordinatedSqliteWrite {
             helperFactory(context).use { database ->
                 database.ensureHistoricalStoreCopied()
                 val db = database.writableDatabase
@@ -88,6 +89,7 @@ internal class DatabaseCanonicalObservationStore(
                     insertObservation.close()
                 }
             }
+            }
         } catch (_: SQLiteException) {
             CanonicalObservationWriteOutcome.StorageFailure(0, "open_or_write")
         }
@@ -107,6 +109,7 @@ internal class DatabaseCanonicalObservationStore(
             return CanonicalObservationWriteContract.rolledBackReport(preliminary, "cancelled", cancelled = true)
         }
         return try {
+            withCoordinatedSqliteWrite {
             helperFactory(context).use { database ->
                 database.ensureHistoricalStoreCopied()
                 val db = database.writableDatabase
@@ -197,6 +200,7 @@ internal class DatabaseCanonicalObservationStore(
                     statement?.close()
                     if (inTransaction) db.endTransaction()
                 }
+            }
             }
         } catch (_: SQLiteException) {
             CanonicalObservationWriteContract.rolledBackReport(
