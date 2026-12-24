@@ -6,6 +6,20 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.pulselibre.wearable.core.WearableAdapterRegistry
+import de.pulselibre.wearable.core.WearableCapability
+import de.pulselibre.wearable.core.WearableCollectionMode
+import de.pulselibre.wearable.core.WearableEvent
+import de.pulselibre.wearable.core.WearableEventListener
+import de.pulselibre.wearable.core.WearableIdentity
+import de.pulselibre.wearable.core.WearableOperation
+import de.pulselibre.wearable.core.WearableSyncReason
+import de.pulselibre.wearable.core.WearableValue
+import de.pulselibre.wearable.virtual.VirtualClock
+import de.pulselibre.wearable.virtual.VirtualDeviceSpec
+import de.pulselibre.wearable.virtual.VirtualObservationSample
+import de.pulselibre.wearable.virtual.VirtualWearableAdapter
+import de.pulselibre.wearable.virtual.VirtualWearableSession
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -479,6 +493,262 @@ class WriteGateMixedLoadInstrumentedTest {
             releaseGate.countDown()
             holder.shutdownNow()
             waiter.shutdownNow()
+            context.clearPrefs()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun realisticLightProfileWithBackgroundMaintenanceHasNoRejectionsOrPersistenceFailures() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "writegate-realistic-").toFile()
+        val context = IsolatedContext(base, root, "writegate-real-${System.nanoTime()}")
+        val offersTotal = 40
+        val capacity = 64
+        val liveStore = CirqaDatabaseEventLineStore(context)
+        val liveLog = CirqaLocalLog(liveStore)
+        val liveExecutor = Executors.newSingleThreadExecutor()
+        val queue = BoundedLiveWriteQueue(executor = liveExecutor, capacity = capacity)
+        val maintenance = Executors.newFixedThreadPool(2)
+        val accepted = AtomicInteger(0)
+        val rejected = AtomicInteger(0)
+        val persisted = AtomicInteger(0)
+        val failed = AtomicInteger(0)
+        val completed = AtomicInteger(0)
+        val waitSamplesNs = ConcurrentLinkedQueue<Long>()
+        val writeSamplesNs = ConcurrentLinkedQueue<Long>()
+        val drain = CountDownLatch(1)
+        val now = System.currentTimeMillis()
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val history = maintenance.submit<Int> {
+                val records = (0 until 80).map { index ->
+                    historyRecord(200, index, now - 600_000L + index * 1_000L,
+                        GenericObservationProvenance(
+                            vendor = "realistic-vendor", protocol = "realistic-protocol",
+                            decoderVersion = "realistic-decoder", sourceKind = GenericObservationSourceKind.HISTORY,
+                            qualityCode = "UNATTESTED", timeBasis = "DEVICE_CLOCK", schemaVersion = 1,
+                        ))
+                }
+                val report = DatabaseCanonicalObservationStore(context).appendAtomic(records)
+                assertTrue("realistic background history import must commit", report.committed)
+                report.persistedCount
+            }
+            val backup = maintenance.submit<LongArray> {
+                Thread.sleep(200)
+                val archive = ByteArrayOutputStream()
+                val started = System.nanoTime()
+                val report = DatabaseBackup.write(context, archive)
+                longArrayOf((System.nanoTime() - started) / 1_000_000L, archive.size().toLong(),
+                    report.events, report.canonicalReadings)
+            }
+            for (sequence in 0 until offersTotal) {
+                val submittedNs = System.nanoTime()
+                val result = queue.submit(
+                    onComplete = { completion ->
+                        completed.incrementAndGet()
+                        when (completion) {
+                            LiveWriteTaskResult.PERSISTED -> persisted.incrementAndGet()
+                            LiveWriteTaskResult.NOT_PERSISTED, LiveWriteTaskResult.FAILED -> failed.incrementAndGet()
+                            LiveWriteTaskResult.REJECTED -> failed.incrementAndGet()
+                        }
+                    }
+                ) {
+                    val startedNs = System.nanoTime()
+                    waitSamplesNs.add(startedNs - submittedNs)
+                    val ok = liveLog.append("reading", mapOf(
+                        "service" to 6, "bpm" to (60 + sequence % 35),
+                        "sequence" to sequence, "synthetic" to true, "phase" to "realistic_15b",
+                    ))
+                    writeSamplesNs.add(System.nanoTime() - startedNs)
+                    if (ok) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+                }
+                if (result.accepted) accepted.incrementAndGet() else rejected.incrementAndGet()
+                Thread.sleep(50) // compressed realistic ~20 offers/s live cadence, not overload
+            }
+            queue.shutdown { drain.countDown() }
+            assertTrue("realistic queue drain must finish", drain.await(20, TimeUnit.SECONDS))
+            assertTrue("live writer must terminate", liveExecutor.awaitTermination(20, TimeUnit.SECONDS))
+            val historyPersisted = history.get(20, TimeUnit.SECONDS)
+            val backupResult = backup.get(20, TimeUnit.SECONDS)
+            val backupMs = backupResult[0]
+            val backupBytes = backupResult[1]
+            val backupEvents = backupResult[2]
+            val backupCanonical = backupResult[3]
+            val snapshot = queue.snapshot()
+            liveStore.close()
+
+            assertEquals("all realistic offers accepted", offersTotal, accepted.get())
+            assertEquals("no overflow in realistic profile", 0, rejected.get())
+            assertEquals("all accepted live writes persisted", offersTotal, persisted.get())
+            assertEquals("no failed/rejected write task", 0, failed.get())
+            assertEquals(offersTotal, completed.get())
+            assertEquals(0, snapshot.inFlight)
+            assertEquals(80, historyPersisted)
+            assertTrue("concurrent backup must capture a non-empty archive snapshot", backupBytes > 0)
+            assertTrue("concurrent backup must capture persisted live events or canonical history",
+                backupEvents + backupCanonical > 0)
+            assertTrue("realistic peak queue stays well below bound", snapshot.peakInFlight <= 8)
+            assertEquals(offersTotal.toLong(), snapshot.persisted)
+            CirqaDatabase(context).use { db ->
+                assertEquals(offersTotal.toLong(), db.eventCount())
+                assertEquals(80L, db.readableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM generic_observation_provenance WHERE sample_id LIKE 'mixed-history-200-%'", null
+                ).use { it.moveToFirst(); it.getLong(0) })
+                assertEquals("ok", db.readableDatabase.rawQuery("PRAGMA quick_check", null).use {
+                    it.moveToFirst(); it.getString(0)
+                })
+            }
+            val waits = waitSamplesNs.toList()
+            val writes = writeSamplesNs.toList()
+            assertEquals(offersTotal, waits.size)
+            assertEquals(offersTotal, writes.size)
+            println(
+                "WRITEGATE_REALISTIC_PROFILE offers=$offersTotal accepted=${accepted.get()} " +
+                    "rejected=${rejected.get()} persisted=${persisted.get()} failed=${failed.get()} " +
+                    "historyPersisted=$historyPersisted backupEvents=$backupEvents backupCanonical=$backupCanonical " +
+                    "backupMs=${"%.2f".format(java.util.Locale.ROOT, backupMs.toDouble())} backupBytes=$backupBytes " +
+                    "maxQueue=$capacity peakQueue=${snapshot.peakInFlight} " +
+                    "waitMs[p50,p95,p99,max]=[" +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(waits, 0.50))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(waits, 0.95))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(waits, 0.99))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, ms(waits.maxOrNull() ?: 0L))}] " +
+                    "writeMs[p50,p95,p99,max]=[" +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(writes, 0.50))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(writes, 0.95))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(writes, 0.99))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, ms(writes.maxOrNull() ?: 0L))}] " +
+                    "scope=synthetic_sqlite_no_hardware_no_energy"
+            )
+        } finally {
+            queue.shutdown()
+            maintenance.shutdownNow()
+            liveExecutor.shutdownNow()
+            try { liveStore.close() } catch (_: Throwable) { }
+            context.clearPrefs()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun productiveCanonicalSessionWritesRespectFairWriteGateAndKeepRecoveryGate() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "writegate-productive-").toFile()
+        val context = IsolatedContext(base, root, "writegate-prod-${System.nanoTime()}")
+        val suffix = System.nanoTime().toString()
+        val deviceId = "q6-productive-$suffix"
+        val identity = WearableIdentity(deviceId)
+        val now = System.currentTimeMillis()
+        val spec = VirtualDeviceSpec(
+            identity = identity,
+            capabilities = setOf(WearableCapability.LIVE_METRICS, WearableCapability.HISTORICAL_SYNC),
+            liveMetrics = setOf("heart_rate"),
+            historicalMetrics = setOf("heart_rate"),
+            history = listOf(VirtualObservationSample(
+                "heart_rate", WearableValue.Integer(72), "bpm", now - 3_600_000L,
+                receivedAtMs = now - 3_599_000L, sampleId = "$deviceId-hist-0",
+            )),
+        )
+        val adapter = VirtualWearableAdapter(
+            id = "q6-productive-adapter-$suffix", protocolId = "q6-productive-protocol",
+            clock = VirtualClock(now), specs = listOf(spec),
+        )
+        val registry = WearableAdapterRegistry(listOf(adapter))
+        val prefs = context.getSharedPreferences("cirqa_recorder_state", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            RecorderStorageRecoveryGate.resetProcessStateForTest()
+            assertTrue(RecorderStorageRecoveryGate.recordCloseFailure(prefs))
+            val recoveryBefore = prefs.all.toMap()
+            assertTrue(RecorderStorageRecoveryGate.isRequired(prefs))
+
+            val observer = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
+            val session = WearableAdapters.openCanonicalSession(
+                context, identity, { observer += it }, registry,
+            ) as CanonicalWearableSession
+            val raw = session.underlying as VirtualWearableSession
+            val forwarded = CopyOnWriteArrayList<WearableEvent>()
+            session.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { forwarded += it })
+            try {
+                val holder = Executors.newSingleThreadExecutor()
+                val writer = Executors.newSingleThreadExecutor()
+                val gateHeld = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                try {
+                    holder.submit {
+                        CirqaSqliteWriteGate.withWrite {
+                            gateHeld.countDown()
+                            release.await(10, TimeUnit.SECONDS)
+                        }
+                    }
+                    assertTrue(gateHeld.await(10, TimeUnit.SECONDS))
+                    val liveFuture = writer.submit<Boolean> {
+                        raw.emitLive("heart_rate", WearableValue.Integer(73), "bpm",
+                            measuredAtMs = now - 60_000L, receivedAtMs = now)
+                    }
+                    Thread.sleep(200)
+                    assertFalse("productive live append must wait for held fair write gate", liveFuture.isDone)
+                    release.countDown()
+                    assertTrue(liveFuture.get(10, TimeUnit.SECONDS))
+                    holder.shutdown()
+                    assertTrue(holder.awaitTermination(5, TimeUnit.SECONDS))
+                    val live = observer.filterIsInstance<CanonicalWearableWriteEvent.Live>().single()
+                    assertTrue(live.outcome is CanonicalObservationWriteOutcome.Inserted)
+                } finally {
+                    release.countDown()
+                    holder.shutdownNow()
+                    writer.shutdownNow()
+                }
+
+                val historyHolder = Executors.newSingleThreadExecutor()
+                val historyWriter = Executors.newSingleThreadExecutor()
+                val historyGateHeld = CountDownLatch(1)
+                val historyRelease = CountDownLatch(1)
+                try {
+                    historyHolder.submit {
+                        CirqaSqliteWriteGate.withWrite {
+                            historyGateHeld.countDown()
+                            historyRelease.await(10, TimeUnit.SECONDS)
+                        }
+                    }
+                    assertTrue(historyGateHeld.await(10, TimeUnit.SECONDS))
+                    val historyFuture = historyWriter.submit<Boolean> {
+                        session.syncHistory(WearableSyncReason.MANUAL, WearableEventListener { forwarded += it })
+                        raw.pumpHistory()
+                        true
+                    }
+                    Thread.sleep(200)
+                    assertFalse("productive history import must wait for held fair write gate", historyFuture.isDone)
+                    historyRelease.countDown()
+                    assertTrue(historyFuture.get(10, TimeUnit.SECONDS))
+                    historyHolder.shutdown()
+                    assertTrue(historyHolder.awaitTermination(5, TimeUnit.SECONDS))
+                } finally {
+                    historyRelease.countDown()
+                    historyHolder.shutdownNow()
+                    historyWriter.shutdownNow()
+                }
+                val history = observer.filterIsInstance<CanonicalWearableWriteEvent.History>().single()
+                assertTrue(history.report.committed)
+                assertEquals(1, history.report.persistedCount)
+                assertTrue(forwarded.any { it is WearableEvent.Completed && it.operation == WearableOperation.HISTORICAL_SYNC })
+            } finally {
+                session.close()
+            }
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                assertEquals(2L, db.readableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM observations WHERE device_id = ?", arrayOf(deviceId)
+                ).use { it.moveToFirst(); it.getLong(0) })
+            }
+            assertTrue("productive canonical writes must not clear the recovery gate",
+                RecorderStorageRecoveryGate.isRequired(prefs))
+            assertEquals("productive canonical writes must not mutate recovery/session markers",
+                recoveryBefore, prefs.all.toMap())
+        } finally {
+            RecorderStorageRecoveryGate.resetProcessStateForTest()
+            prefs.edit().clear().commit()
             context.clearPrefs()
             root.deleteRecursively()
         }
