@@ -222,29 +222,29 @@ object PersonalSettings {
         val notes = field(context.getString(R.string.other_note), "profile_note")
         // Explicit device selection for dashboard/history/sleep/trend reads; CIRQA stays the default path.
         heading(PlIcon.CIRQA_BAND, context.getString(R.string.device_selection_heading), context.getString(R.string.device_selection_info))
-        val deviceChoices = try { MeasurementDeviceDirectory.list(context, deviceRegistry) } catch (_: Exception) { emptyList() }
-        val selectedDeviceId = MeasurementDeviceSelectionStore.selectedDeviceId(context)
         val deviceGroup = RadioGroup(context).apply {
             orientation = RadioGroup.VERTICAL
             tag = "settings_device_selection"
         }
         val deviceByRadioId = HashMap<Int, String?>()
-        val selectedRadioId = intArrayOf(-1)
-        fun capabilityText(profile: de.pulselibre.wearable.core.WearableProfile?): String {
-            if (profile == null) return context.getString(R.string.device_selection_no_capabilities)
-            if (profile.capabilities.isEmpty()) return context.getString(R.string.device_selection_no_capabilities)
-            val labels = profile.capabilities.sortedBy { it.name }.map { cap ->
-                context.getString(when (cap) {
-                    de.pulselibre.wearable.core.WearableCapability.LIVE_METRICS -> R.string.device_cap_live_metrics
-                    de.pulselibre.wearable.core.WearableCapability.ACTIVITY_DETECTION -> R.string.device_cap_activity_detection
-                    de.pulselibre.wearable.core.WearableCapability.HISTORICAL_SYNC -> R.string.device_cap_historical_sync
-                    de.pulselibre.wearable.core.WearableCapability.DEVICE_METADATA -> R.string.device_cap_device_metadata
-                    de.pulselibre.wearable.core.WearableCapability.ACTIVITY_CONTROL -> R.string.device_cap_activity_control
-                })
+        fun capabilityText(choice: MeasurementDeviceChoice): String = when (choice.capabilities) {
+            DeviceCapabilityState.UNKNOWN -> context.getString(R.string.device_selection_capabilities_unknown)
+            DeviceCapabilityState.NONE_REPORTED -> context.getString(R.string.device_selection_no_capabilities)
+            DeviceCapabilityState.KNOWN -> {
+                val profile = choice.profile
+                val labels = profile?.capabilities.orEmpty().sortedBy { it.name }.map { cap ->
+                    context.getString(when (cap) {
+                        de.pulselibre.wearable.core.WearableCapability.LIVE_METRICS -> R.string.device_cap_live_metrics
+                        de.pulselibre.wearable.core.WearableCapability.ACTIVITY_DETECTION -> R.string.device_cap_activity_detection
+                        de.pulselibre.wearable.core.WearableCapability.HISTORICAL_SYNC -> R.string.device_cap_historical_sync
+                        de.pulselibre.wearable.core.WearableCapability.DEVICE_METADATA -> R.string.device_cap_device_metadata
+                        de.pulselibre.wearable.core.WearableCapability.ACTIVITY_CONTROL -> R.string.device_cap_activity_control
+                    })
+                }
+                context.getString(R.string.device_selection_capabilities, labels.joinToString(", "))
             }
-            return context.getString(R.string.device_selection_capabilities, labels.joinToString(", "))
         }
-        fun addDeviceRadio(deviceId: String?, label: String, tagName: String) {
+        fun addDeviceRadio(deviceId: String?, label: String, tagName: String): RadioButton {
             val radio = RadioButton(context).apply {
                 id = android.view.View.generateViewId()
                 text = label
@@ -254,23 +254,13 @@ object PersonalSettings {
                 minimumHeight = dp(48)
             }
             deviceByRadioId[radio.id] = deviceId
-            if (deviceId == selectedDeviceId) selectedRadioId[0] = radio.id
             deviceGroup.addView(radio, LinearLayout.LayoutParams(-1, -2))
+            return radio
         }
-        addDeviceRadio(null, context.getString(R.string.device_selection_cirqa_default), "settings_device_cirqa_default")
-        deviceChoices.forEach { choice ->
-            val status = when {
-                choice.profile == null -> context.getString(R.string.device_selection_stored_only)
-                !choice.available -> context.getString(R.string.device_selection_unavailable)
-                choice.stored -> context.getString(R.string.device_selection_stored_available)
-                else -> context.getString(R.string.device_selection_discovered)
-            }
-            val label = context.getString(R.string.device_selection_option, choice.deviceId) + "\n" + status +
-                "\n" + capabilityText(choice.profile)
-            addDeviceRadio(choice.deviceId, label, "settings_device_option_${choice.deviceId}")
-        }
-        if (selectedRadioId[0] >= 0) deviceGroup.check(selectedRadioId[0])
-        else deviceGroup.check(deviceByRadioId.entries.first { it.value == null }.key)
+        val defaultRadio = addDeviceRadio(
+            null, context.getString(R.string.device_selection_cirqa_default), "settings_device_cirqa_default",
+        )
+        deviceGroup.check(defaultRadio.id)
         val deviceSelectionStatus = TextView(context).apply {
             textSize = 12f
             setTextColor(palette.muted)
@@ -281,7 +271,7 @@ object PersonalSettings {
                 } ?: context.getString(R.string.device_selection_status_default)
             }
             update()
-            deviceGroup.setOnCheckedChangeListener { group, checkedId ->
+            deviceGroup.setOnCheckedChangeListener { _, checkedId ->
                 if (!deviceByRadioId.containsKey(checkedId)) return@setOnCheckedChangeListener
                 val chosen = deviceByRadioId[checkedId]
                 val current = MeasurementDeviceSelectionStore.selectedDeviceId(context)
@@ -296,8 +286,58 @@ object PersonalSettings {
                 }
             }
         }
+        val deviceDirectoryStatus = TextView(context).apply {
+            textSize = 12f
+            setTextColor(palette.muted)
+            tag = "settings_device_directory_status"
+            text = context.getString(R.string.device_selection_loading)
+        }
         layout.addView(deviceGroup, LinearLayout.LayoutParams(-1, -2))
         layout.addView(deviceSelectionStatus)
+        layout.addView(deviceDirectoryStatus)
+
+        // DB and discovery run off the UI thread; failures stay visible as source errors, never as confirmed absence.
+        val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread({
+            val snapshotResult = runCatching { MeasurementDeviceDirectory.snapshot(context, deviceRegistry) }
+            uiHandler.post {
+                val snapshot = snapshotResult.getOrNull()
+                if (snapshot == null) {
+                    deviceDirectoryStatus.text = context.getString(R.string.device_selection_directory_failed)
+                    return@post
+                }
+                snapshot.choices.forEach { choice ->
+                    val status = when {
+                        choice.staleSelection -> context.getString(R.string.device_selection_stale)
+                        !choice.registered && !choice.discovered -> context.getString(R.string.device_selection_stored_only)
+                        choice.discovered && choice.connection == DeviceConnectionStatus.AVAILABLE && choice.stored ->
+                            context.getString(R.string.device_selection_stored_discovered_available)
+                        choice.discovered && choice.connection == DeviceConnectionStatus.AVAILABLE ->
+                            context.getString(R.string.device_selection_discovered_available)
+                        choice.discovered && choice.connection == DeviceConnectionStatus.UNAVAILABLE ->
+                            context.getString(R.string.device_selection_discovered_unavailable)
+                        else -> context.getString(R.string.device_selection_registered_unknown)
+                    }
+                    val label = context.getString(R.string.device_selection_option, choice.deviceId) + "\n" + status +
+                        "\n" + capabilityText(choice)
+                    addDeviceRadio(choice.deviceId, label, "settings_device_option_${choice.deviceId}")
+                }
+                // Preserve a selection changed while discovery was running; only check the matching radio explicitly.
+                val currentSelection = MeasurementDeviceSelectionStore.selectedDeviceId(context)
+                val selectedRadio = deviceByRadioId.entries.firstOrNull { it.value == currentSelection }?.key
+                if (selectedRadio != null) deviceGroup.check(selectedRadio)
+                else deviceGroup.check(defaultRadio.id)
+                val notices = ArrayList<String>()
+                if (snapshot.storedState != DeviceDirectoryLoadState.LOADED) {
+                    notices += context.getString(R.string.device_selection_storage_failed)
+                }
+                if (snapshot.discoveryState != DeviceDirectoryLoadState.LOADED) {
+                    notices += context.getString(R.string.device_selection_discovery_failed)
+                }
+                deviceDirectoryStatus.text = notices.joinToString("\n")
+                deviceDirectoryStatus.visibility = if (notices.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+            }
+        }, "measurement-device-directory").start()
 
         heading(PlIcon.RECORD_START, context.getString(R.string.recording_heading), context.getString(R.string.recording_info))
         val autoStart = androidx.appcompat.widget.SwitchCompat(context).apply {

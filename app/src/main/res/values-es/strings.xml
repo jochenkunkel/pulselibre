@@ -1356,6 +1356,16 @@
     <string name="device_selection_status_default">Seleccionado: pulsera CIRQA (predeterminada)</string>
     <string name="device_selection_status_device">Seleccionado: dispositivo %1$s</string>
     <string name="device_selection_save_failed">No se pudo guardar la selección.</string>
+    <string name="device_selection_loading">Cargando dispositivos…</string>
+    <string name="device_selection_directory_failed">No se pudieron cargar los dispositivos. No es posible afirmar nada sobre la disponibilidad.</string>
+    <string name="device_selection_storage_failed">No se pudieron cargar los dispositivos almacenados; disponibilidad desconocida.</string>
+    <string name="device_selection_discovery_failed">La búsqueda de dispositivos falló; los dispositivos ausentes no están confirmados como no disponibles.</string>
+    <string name="device_selection_registered_unknown">Dispositivo almacenado · adaptador registrado, estado de conexión desconocido</string>
+    <string name="device_selection_discovered_unavailable">Dispositivo detectado · no disponible actualmente</string>
+    <string name="device_selection_discovered_available">Dispositivo detectado · disponible</string>
+    <string name="device_selection_stored_discovered_available">Dispositivo almacenado · detectado y disponible</string>
+    <string name="device_selection_stale">Selección guardada · no almacenado y no detectado actualmente (obsoleta)</string>
+    <string name="device_selection_capabilities_unknown">Capacidades desconocidas</string>
     <string name="device_cap_live_metrics">métricas en directo</string>
     <string name="device_cap_activity_detection">detección de actividad</string>
     <string name="device_cap_historical_sync">sincronización histórica</string>
