@@ -486,6 +486,125 @@ class FitImportLiveWriteIsolationTest {
         }
     }
 
+    @Test fun diagnoseMixedLoadContention() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diag-mix-").toFile()
+        val context = isolatedContext(base, root)
+        val now = java.time.Instant.parse("2026-12-24T10:00:00Z")
+        val nowMs = now.toEpochMilli()
+        try {
+            CirqaDatabase(context).use { database ->
+                database.ensureHistoricalStoreCopied()
+                val db = database.writableDatabase
+                db.beginTransaction()
+                try {
+                    val event = """{"schema":1,"type":"reading","received_at_utc":"2026-12-24T09:59:00Z","service":6,"bpm":70}"""
+                    val insert = db.compileStatement("""INSERT OR IGNORE INTO events
+                        (line_sha256, received_at_utc, dashboard_time, kind, service, payload_json)
+                        VALUES(?, ?, ?, 'reading', 6, ?)""")
+                    val hash = java.security.MessageDigest.getInstance("SHA-256")
+                    for (i in 0 until 3000) {
+                        val line = event.replace("09:59:00Z", "09:${(i / 60) % 60}:${i % 60}Z")
+                        val digest = hash.digest((line + i).toByteArray()).joinToString("") { "%02x".format(it) }
+                        insert.clearBindings()
+                        insert.bindString(1, digest)
+                        insert.bindString(2, "2026-12-24T09:${(i / 60) % 60}:${i % 60}Z")
+                        insert.bindString(3, "2026-12-24T09:${(i / 60) % 60}:${i % 60}.000000000Z")
+                        insert.bindString(4, line)
+                        insert.executeInsert()
+                    }
+                    val obs = db.compileStatement("""INSERT INTO observations
+                        (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                        VALUES('band', 'heart_rate', ?, ?, 'bpm', ?, ?)""")
+                    for (i in 0 until 3000) {
+                        obs.clearBindings(); obs.bindLong(1, nowMs - 86_400_000L + i * 1000L); obs.bindDouble(2, 60.0 + i % 30)
+                        obs.bindString(3, "obs-$i"); obs.bindLong(4, nowMs - 86_400_000L + i * 1000L)
+                        obs.executeInsert()
+                    }
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+                UnifiedMeasurements(db).refresh()
+            }
+            val liveLog = CirqaLocalLog(CirqaDatabaseEventLineStore(context))
+            val liveMetrics = java.util.concurrent.CopyOnWriteArrayList<CirqaAppendMetrics>()
+            liveLog.onAppendMetrics = { liveMetrics.add(it) }
+            val liveQueue = BoundedLiveWriteQueue(executor = Executors.newSingleThreadExecutor(), capacity = 64)
+            val accepted = AtomicLong(0)
+            val persisted = AtomicLong(0)
+            val rejected = AtomicLong(0)
+            val readerFailures = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            val maintenanceFailures = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            val stop = AtomicBoolean(false)
+            val reader = Executors.newFixedThreadPool(4)
+            val maint = Executors.newSingleThreadExecutor()
+            val readerTasks = listOf<() -> Unit>(
+                { CirqaDashboardReader(context).read(now) },
+                { CirqaHistoryReader(context).read(HistoryRange.DAY, now) },
+                { DatabaseSleepStageReadPort(context).read(SleepStageReadRequest(nowMs - 86_400_000L, nowMs + 1)) },
+                { DatabaseTrendCardReadPort(context).read(TrendCardReadRequest(
+                    now.minusSeconds(7L * 86400L), now.atZone(java.time.ZoneId.systemDefault()).toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant(),
+                    now.atZone(java.time.ZoneId.systemDefault()).toLocalDate().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant(),
+                    nowMs - 7L * 86400_000L, nowMs + 1)) },
+                { HistoricalObservationRepository(context).latest(LatestHistoricalObservationQuery("heart_rate")) },
+                { HistoricalObservationRepository(context).read(HistoricalObservationQuery(now.minusSeconds(3600), now.plusSeconds(1), limit = 100)) }
+            )
+            repeat(4) { idx ->
+                reader.submit {
+                    var i = idx
+                    while (!stop.get()) {
+                        try { readerTasks[i % readerTasks.size]() } catch (e: Exception) { readerFailures += "${e.javaClass.simpleName}:${e.message}" }
+                        i++
+                    }
+                }
+            }
+            val maintFuture = maint.submit {
+                for (step in 0 until 3) {
+                    if (stop.get()) break
+                    try { DatabaseBackup.write(context, java.io.ByteArrayOutputStream()) }
+                    catch (e: Exception) { maintenanceFailures += "backup:${e.javaClass.simpleName}:${e.message}" }
+                    try { CirqaDatabase(context).use { db -> UnifiedMeasurements(db.writableDatabase).refresh() } }
+                    catch (e: Exception) { maintenanceFailures += "refresh:${e.javaClass.simpleName}:${e.message}" }
+                    try { CirqaDatabase(context).use { db ->
+                        FineObservationRollups.refreshRecent(db.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(), AggregationPreferences.read(context))
+                    } } catch (e: Exception) { maintenanceFailures += "fine:${e.javaClass.simpleName}:${e.message}" }
+                    try { CirqaDatabase(context).use { db ->
+                        LiveRollups.update(db.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(), emptySet(), 0L)
+                    } } catch (e: Exception) { maintenanceFailures += "liverollup:${e.javaClass.simpleName}:${e.message}" }
+                    try { CirqaDatabase(context).use { db ->
+                        ObservationRollups.update(db.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(), emptySet(), 0L)
+                    } } catch (e: Exception) { maintenanceFailures += "obsrollup:${e.javaClass.simpleName}:${e.message}" }
+                }
+            }
+            val liveDone = CountDownLatch(1)
+            val liveStart = System.nanoTime()
+            // Submit 100 readings every 50 ms while readers and maintenance run.
+            val liveThread = Thread {
+                try {
+                    for (i in 0 until 100) {
+                        val submitted = liveQueue.submit { if (liveLog.append("reading", mapOf("service" to 6, "bpm" to 75 + i % 5))) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED }
+                        if (submitted.accepted) accepted.incrementAndGet() else rejected.incrementAndGet()
+                        Thread.sleep(50)
+                    }
+                    liveQueue.shutdown()
+                } finally { liveDone.countDown() }
+            }
+            liveThread.start()
+            assertTrue(liveDone.await(30, TimeUnit.SECONDS))
+            Thread.sleep(500)
+            stop.set(true)
+            maintFuture.get(60, TimeUnit.SECONDS)
+            reader.shutdownNow(); maint.shutdownNow()
+            reader.awaitTermination(10, TimeUnit.SECONDS); maint.awaitTermination(10, TimeUnit.SECONDS)
+            val snap = liveQueue.snapshot()
+            val elapsedMs = (System.nanoTime() - liveStart) / 1_000_000.0
+            Log.i("ContentionDiag", "mix accepted=${accepted.get()} rejected=${rejected.get()} persisted=${snap.persisted} failed=${snap.failed} " +
+                "busyRetries=${liveMetrics.sumOf { it.busyRetries }} maxAppendMs=${liveMetrics.maxOfOrNull { it.elapsedNs }?.let { it / 1_000_000.0 }} " +
+                "maxBusyWaitMs=${liveMetrics.maxOfOrNull { it.busyRetryWaitNs }?.let { it / 1_000_000.0 }} elapsedMs=$elapsedMs " +
+                "readerFailures=${readerFailures.size}:${readerFailures.take(4)} maintenanceFailures=${maintenanceFailures.size}:${maintenanceFailures.take(4)}")
+            liveLog.onAppendMetrics = null
+        } finally { root.deleteRecursively() }
+    }
+
     private fun allowNow(db: SQLiteDatabase) {
         if (db.inTransaction()) db.endTransaction()
     }
