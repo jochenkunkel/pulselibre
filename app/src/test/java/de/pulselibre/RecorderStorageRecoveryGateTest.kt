@@ -5,9 +5,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class RecorderStorageRecoveryGateTest {
+    @Before
+    fun resetGateProcessState() {
+        RecorderStorageRecoveryGate.resetProcessStateForTest("gate-test-process")
+    }
+
     @Test
     fun failurePublishedBeforeCancellableStopPostStillBlocksModeChangeDrainRestart() {
         // Deterministic ordering from the reviewed race:
@@ -84,10 +90,14 @@ class RecorderStorageRecoveryGateTest {
         assertFalse(RecorderStorageRecoveryGate.allowsStart(RecorderStorageRecoveryGate.isRequired(prefs), false))
         assertFalse(RecorderStorageRecoveryGate.allowsAutomaticRestartAfterDrain(
             RecorderStorageRecoveryGate.isRequired(prefs), true))
-        assertTrue(RecorderStorageRecoveryGate.authorizeExplicitStart(prefs))
+        assertTrue(RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true))
         assertFalse(RecorderStorageRecoveryGate.isRequired(prefs))
         assertNull(RecorderStorageRecoveryGate.diagnosticCode(prefs))
         assertFalse(prefs.contains(RecorderStorageRecoveryGate.KEY_DIAGNOSTIC_CODE))
+        assertTrue("session safety marker is pre-persisted", prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, false))
+        assertTrue(RecorderStorageRecoveryGate.completeCleanClose(prefs))
+        assertFalse(prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, false))
+        assertFalse(RecorderStorageRecoveryGate.isRequired(prefs))
     }
 
     @Test
@@ -100,14 +110,84 @@ class RecorderStorageRecoveryGateTest {
             RecorderStorageRecoveryGate.diagnosticCode(prefs))
         assertFalse(RecorderStorageRecoveryGate.allowsStart(true, false))
         assertFalse("failed explicit clear must stay fail-closed",
-            RecorderStorageRecoveryGate.authorizeExplicitStart(prefs))
+            RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true))
         assertTrue(RecorderStorageRecoveryGate.isRequired(prefs))
         assertEquals(RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED,
             RecorderStorageRecoveryGate.diagnosticCode(prefs))
         prefs.failCommit = false
-        assertTrue(RecorderStorageRecoveryGate.authorizeExplicitStart(prefs))
+        assertTrue(RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true))
         assertFalse(RecorderStorageRecoveryGate.isRequired(prefs))
         assertNull(RecorderStorageRecoveryGate.diagnosticCode(prefs))
+        assertTrue(RecorderStorageRecoveryGate.completeCleanClose(prefs))
+    }
+
+    @Test
+    fun prepersistedSessionSafetyStateBlocksAutomaticStartsAfterCombinedCloseAndPrefsFailureAcrossProcessRestart() {
+        val prefs = FakePrefs()
+        assertTrue(RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true))
+        assertFalse("active session in the current process is not a recovery gate",
+            RecorderStorageRecoveryGate.isRequired(prefs))
+
+        // Close failure and SharedPreferences commit failure happen before a process restart. The session marker
+        // committed before recording started is still durable on disk, unlike the in-process fallback.
+        prefs.failCommit = true
+        assertFalse(RecorderStorageRecoveryGate.recordCloseFailure(prefs, atMs = 7777L))
+        assertTrue(RecorderStorageRecoveryGate.isRequired(prefs))
+        RecorderStorageRecoveryGate.simulateProcessRestartForTest("next-process")
+        assertTrue("fresh process must conservatively block automatic starts from the pre-persisted safety marker",
+            RecorderStorageRecoveryGate.isRequired(prefs))
+        assertFalse(RecorderStorageRecoveryGate.allowsStart(RecorderStorageRecoveryGate.isRequired(prefs), false))
+        assertFalse(RecorderStorageRecoveryGate.allowsAutomaticRestartAfterDrain(
+            RecorderStorageRecoveryGate.isRequired(prefs), true))
+        assertEquals("honest diagnostic for an unclosed session when no failure code could be persisted",
+            RecorderStorageRecoveryGate.DIAGNOSTIC_SESSION_UNCLOSED,
+            RecorderStorageRecoveryGate.diagnosticCode(prefs))
+
+        assertFalse("failed durable recovery clear keeps gate and diagnostic",
+            RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true))
+        assertTrue(RecorderStorageRecoveryGate.isRequired(prefs))
+        assertTrue(RecorderStorageRecoveryGate.diagnosticCode(prefs) != null)
+
+        prefs.failCommit = false
+        assertTrue(RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true))
+        assertFalse("successful recovery clear + new session marker replaces the dead session",
+            RecorderStorageRecoveryGate.isRequired(prefs))
+        assertNull(RecorderStorageRecoveryGate.diagnosticCode(prefs))
+        assertTrue(RecorderStorageRecoveryGate.completeCleanClose(prefs))
+        assertFalse(RecorderStorageRecoveryGate.isRequired(prefs))
+    }
+
+    @Test
+    fun storeInitFailureRetainsExistingGateDiagnosticUntilVerifiedExplicitRecoveryStart() {
+        val prefs = FakePrefs()
+        assertTrue(RecorderStorageRecoveryGate.recordCloseFailure(prefs, atMs = 10L))
+        assertEquals(RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED,
+            RecorderStorageRecoveryGate.diagnosticCode(prefs))
+        assertTrue(RecorderStorageRecoveryGate.recordStoreInitFailure(prefs, atMs = 20L))
+        assertTrue(RecorderStorageRecoveryGate.isRequired(prefs))
+        assertEquals("failed recovery start must retain the original close diagnostic",
+            RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED,
+            RecorderStorageRecoveryGate.diagnosticCode(prefs))
+        assertEquals(20L, prefs.getLong(RecorderStorageRecoveryGate.KEY_DIAGNOSTIC_AT_MS, -1L))
+
+        // Only a later verified start with a new session marker clears the gate atomically.
+        assertTrue(RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true))
+        assertFalse(RecorderStorageRecoveryGate.isRequired(prefs))
+        assertNull(RecorderStorageRecoveryGate.diagnosticCode(prefs))
+        assertTrue(RecorderStorageRecoveryGate.completeCleanClose(prefs))
+    }
+
+    @Test
+    fun totalPersistenceFailureStaysInProcessFailClosedWithoutInventingDurableState() {
+        val prefs = FakePrefs(failCommit = true)
+        assertFalse(RecorderStorageRecoveryGate.beginSession(prefs))
+        assertTrue("failed pre-persist keeps the current process fail-closed",
+            RecorderStorageRecoveryGate.isRequired(prefs))
+        assertEquals(RecorderStorageRecoveryGate.DIAGNOSTIC_RECOVERY_STATE_NOT_DURABLE,
+            RecorderStorageRecoveryGate.diagnosticCode(prefs))
+        // Nothing could be persisted; document the honest limit by verifying no durable marker was invented.
+        assertFalse(prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, false))
+        assertFalse(prefs.getBoolean(RecorderStorageRecoveryGate.KEY_REQUIRED, false))
     }
 
 }

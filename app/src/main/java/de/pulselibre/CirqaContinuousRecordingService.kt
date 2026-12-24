@@ -92,6 +92,8 @@ open class CirqaContinuousRecordingService : Service() {
         @Volatile internal var recorderStoreFactoryForTest: ((Context) -> CirqaDatabaseEventLineStore)? = null
         /** Test seam to synchronize a storage-fault post with a blocked service-main mode-change sequence. */
         @Volatile internal var storageFaultPostedForTest: (() -> Unit)? = null
+        /** Test seam for start fail-closed paths (lease/store/session marker), production leaves this null. */
+        @Volatile internal var startRejectedForTest: ((String) -> Unit)? = null
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -204,6 +206,11 @@ open class CirqaContinuousRecordingService : Service() {
     /** R1: lazy helper owned by this recorder lifecycle, or null while using an injected test log / after close. */
     @Volatile private var ownedLineStore: CirqaDatabaseEventLineStore? = null
     @Volatile private var ownedLogClosed = false
+    @Volatile private var storeInitFailure: Throwable? = null
+    /** Explicit user recovery may clear the durable gate only after lease/store initialization succeeded. */
+    private var pendingExplicitRecovery = false
+    /** True only after this service instance persisted the session-start safety marker. */
+    @Volatile private var sessionStarted = false
     private var attempts = 0
     /** Attempts since the last reading: drives the backoff, so a long good connection starts again at 2 s. */
     private var attemptsSinceReading = 0
@@ -225,7 +232,13 @@ open class CirqaContinuousRecordingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        log = createRecorderLog()
+        try {
+            log = createRecorderLog()
+        } catch (failure: Throwable) {
+            // Keep the service process alive long enough to preserve the persisted recovery gate/diagnostic and
+            // let an explicit start retry or fail closed without pretending the store was initialized.
+            storeInitFailure = failure
+        }
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
             .createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.svc_channel), NotificationManager.IMPORTANCE_LOW))
         RecordingPausedNotice.cancel(this) // recording runs again, however it was started
@@ -248,26 +261,61 @@ open class CirqaContinuousRecordingService : Service() {
     /** Called only after the queue drained (or on destroy after shutdown); never releases a helper under an append. */
     @Synchronized
     private fun closeOwnedRecorderStore() {
-        val store = ownedLineStore ?: return
-        // Keep ownership and the closed marker until the physical close has completed; a failed close must never
-        // look like a successful shutdown or allow the writer lease to be released.
-        try {
-            store.close()
-        } catch (failure: Throwable) {
-            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-            if (!RecorderStorageRecoveryGate.recordCloseFailure(prefs)) {
-                failure.addSuppressed(IllegalStateException(
-                    "recovery diagnostic could not be persisted: ${RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED}"
-                ))
+        val store = ownedLineStore
+        if (store != null) {
+            // Keep ownership and the closed marker until the physical close has completed; a failed close must never
+            // look like a successful shutdown or allow the writer lease to be released.
+            try {
+                store.close()
+            } catch (failure: Throwable) {
+                val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                if (!RecorderStorageRecoveryGate.recordCloseFailure(prefs)) {
+                    failure.addSuppressed(IllegalStateException(
+                        "recovery diagnostic could not be persisted: ${RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED}"
+                    ))
+                }
+                throw failure
             }
-            throw failure
         }
-        ownedLineStore = null
-        ownedLogClosed = true
+        if (sessionStarted) {
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            if (!RecorderStorageRecoveryGate.completeCleanClose(prefs)) {
+                val failure = IllegalStateException("recovery clean-session marker could not be persisted")
+                if (!RecorderStorageRecoveryGate.recordCloseFailure(prefs)) {
+                    failure.addSuppressed(IllegalStateException(
+                        "recovery diagnostic could not be persisted: ${RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED}"
+                    ))
+                }
+                throw failure
+            }
+            sessionStarted = false
+        }
+        if (store != null) {
+            ownedLineStore = null
+            ownedLogClosed = true
+        }
+    }
+
+    /** A start that failed before recording began keeps any recovery gate and never enters KEY_RUNNING. */
+    private fun failClosedAfterStartFailure(reason: String) {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        prefs.edit {
+            putBoolean(KEY_RUNNING, false)
+            putBoolean(KEY_STOP_REQUESTED, true)
+            putBoolean(KEY_FULL_WANTED, false)
+            putBoolean(KEY_ACTIVITY_WATCH, false)
+            putBoolean(KEY_VISIBLE_REALTIME, false)
+        }
+        writerLease?.release()
+        writerLease = null
+        startRejectedForTest?.invoke(reason)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     /** Terminal fail-closed handling after a physical close failure: no lease release and no automatic restart. */
     private fun failClosedAfterCloseFailure(failure: Throwable) {
+        pendingExplicitRecovery = false
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         // closeOwnedRecorderStore already attempted durable persistence; keep the in-process decision explicit even
         // if that preferences commit failed.
@@ -382,20 +430,9 @@ open class CirqaContinuousRecordingService : Service() {
         }
         if (explicitUserStart && recoveryWasRequired) {
             // This is the only recovery escape hatch; acknowledgement and lifecycle callbacks do not reach here.
-            if (!RecorderStorageRecoveryGate.authorizeExplicitStart(prefs)) {
-                restartAfterStop = false
-                requestedActivityWatchOnly = false
-                requestedVisibleRealtimeOnly = false
-                if (running && !stopPending) stopCollection("recovery_authorization_not_durable")
-                else if (!running && !stopPending) {
-                    try {
-                        startForeground(ID, notification(getString(R.string.svc_collecting)))
-                    } catch (_: Exception) { }
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
-                return START_NOT_STICKY
-            }
+            // Do not clear the durable gate here: only startCollection may clear it after acquiring the writer lease
+            // and initializing the store. A drain of an existing run keeps the gate until the fresh start succeeds.
+            pendingExplicitRecovery = true
             storageStopPosted.set(false)
             requestedActivityWatchOnly = false
             requestedVisibleRealtimeOnly = false
@@ -415,9 +452,14 @@ open class CirqaContinuousRecordingService : Service() {
             }
         }
         if (RestoreQuiescenceGate.isExclusive()) {
+            pendingExplicitRecovery = false
             restartAfterStop = false
+            startRejectedForTest?.invoke("restore_exclusive")
             if (running) stopCollection("restore_in_progress") else {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit { putBoolean(KEY_RUNNING, false) }
+                try {
+                    startForeground(ID, notification(getString(R.string.svc_collecting)))
+                } catch (_: Exception) { }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -486,7 +528,13 @@ open class CirqaContinuousRecordingService : Service() {
         if (writerLease == null) {
             writerLease = RestoreQuiescenceGate.beginWriter()
             if (writerLease == null) {
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit { putBoolean(KEY_RUNNING, false) }
+                // Failed lease takeover during explicit recovery must leave gate + diagnostic untouched.
+                pendingExplicitRecovery = false
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit {
+                    putBoolean(KEY_RUNNING, false)
+                    putBoolean(KEY_STOP_REQUESTED, true)
+                }
+                startRejectedForTest?.invoke("lease_unavailable")
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -494,6 +542,7 @@ open class CirqaContinuousRecordingService : Service() {
         }
         val bluetooth = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
         if (linkFactory == null && (bluetooth == null || !bluetooth.isEnabled)) {
+            pendingExplicitRecovery = false
             updateNotification(getString(R.string.svc_bt_off))
             getSharedPreferences(PREFS, MODE_PRIVATE).edit { putBoolean(KEY_RUNNING, false) }
             writerLease?.release(); writerLease = null
@@ -501,7 +550,25 @@ open class CirqaContinuousRecordingService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (ownedLogClosed) log = createRecorderLog()
+        if (storeInitFailure != null || ownedLogClosed) {
+            try {
+                log = createRecorderLog()
+                storeInitFailure = null
+            } catch (failure: Throwable) {
+                pendingExplicitRecovery = false
+                RecorderStorageRecoveryGate.recordStoreInitFailure(getSharedPreferences(PREFS, MODE_PRIVATE))
+                failClosedAfterStartFailure("store_init_failed")
+                return START_NOT_STICKY
+            }
+        }
+        val pref = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (!RecorderStorageRecoveryGate.beginSession(pref, clearRecoveryGate = pendingExplicitRecovery)) {
+            pendingExplicitRecovery = false
+            failClosedAfterStartFailure("session_state_not_durable")
+            return START_NOT_STICKY
+        }
+        pendingExplicitRecovery = false
+        sessionStarted = true
         running = true
         recordingGeneration = UUID.randomUUID().toString()
         activityWatchOnly = requestedActivityWatchOnly
@@ -744,7 +811,9 @@ open class CirqaContinuousRecordingService : Service() {
             return
         }
         val recoveryRequired = RecorderStorageRecoveryGate.isRequired(getSharedPreferences(PREFS, MODE_PRIVATE))
-        if (RecorderStorageRecoveryGate.allowsAutomaticRestartAfterDrain(recoveryRequired, restartAfterStop) &&
+        val explicitRecoveryDrain = pendingExplicitRecovery
+        if ((explicitRecoveryDrain ||
+                RecorderStorageRecoveryGate.allowsAutomaticRestartAfterDrain(recoveryRequired, restartAfterStop)) &&
             !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
             restartAfterStop = false
             stopPending = false
@@ -756,6 +825,7 @@ open class CirqaContinuousRecordingService : Service() {
             startCollection()
             return
         }
+        pendingExplicitRecovery = false
         restartAfterStop = false
         writerLease?.release()
         writerLease = null

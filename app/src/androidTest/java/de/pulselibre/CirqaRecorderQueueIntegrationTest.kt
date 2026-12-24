@@ -107,6 +107,7 @@ class CirqaRecorderQueueIntegrationTest {
         CirqaContinuousRecordingService.logFactory = null
         CirqaContinuousRecordingService.recorderLineStoreObserverForTest = null
         CirqaContinuousRecordingService.storageFaultPostedForTest = null
+        CirqaContinuousRecordingService.startRejectedForTest = null
     }
 
     @After
@@ -116,6 +117,8 @@ class CirqaRecorderQueueIntegrationTest {
         CirqaContinuousRecordingService.logFactory = null
         CirqaContinuousRecordingService.recorderLineStoreObserverForTest = null
         CirqaContinuousRecordingService.storageFaultPostedForTest = null
+        CirqaContinuousRecordingService.startRejectedForTest = null
+        CirqaContinuousRecordingService.recorderStoreFactoryForTest = null
         CirqaBleSessionGate.release(bleOwner)
         RestoreQuiescenceGate.release(restoreOwner)
         context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
@@ -812,4 +815,87 @@ class CirqaRecorderQueueIntegrationTest {
             stores.forEach { if (it.isOpen) it.close() }
         }
     }
+    @Test
+    fun failedLeaseTakeoverDuringExplicitRecoveryRetainsGateAndDiagnostic() {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        val exclusiveToken = Any()
+        assertTrue("restore exclusivity must be free before test", RestoreQuiescenceGate.acquire(exclusiveToken))
+        val rejected = CountDownLatch(1)
+        var rejectedReason: String? = null
+        val linkCalls = AtomicInteger(0)
+        try {
+            CirqaContinuousRecordingService.startRejectedForTest = { reason ->
+                rejectedReason = reason
+                rejected.countDown()
+            }
+            CirqaContinuousRecordingService.linkFactory = {
+                linkCalls.incrementAndGet()
+                FakeLink(CountDownLatch(1))
+            }
+            assertTrue(RecorderStorageRecoveryGate.recordCloseFailure(prefs, atMs = 123L))
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START)
+                    .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
+            )
+            assertTrue("lease/exclusivity rejection must be reported", rejected.await(5, TimeUnit.SECONDS))
+            assertEquals("restore_exclusive", rejectedReason)
+            assertTrue("failed lease takeover must keep recovery gate", RecorderStorageRecoveryGate.isRequired(prefs))
+            assertEquals("failed lease takeover must keep diagnostic",
+                RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED,
+                RecorderStorageRecoveryGate.diagnosticCode(prefs))
+            assertEquals("no link may start without writer lease", 0, linkCalls.get())
+            assertFalse(prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false))
+        } finally {
+            RestoreQuiescenceGate.release(exclusiveToken)
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
+            RecorderStorageRecoveryGate.completeCleanClose(prefs)
+        }
+    }
+
+    @Test
+    fun failedStoreInitializationDuringExplicitRecoveryRetainsGateAndDiagnostic() {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        val rejected = CountDownLatch(1)
+        var rejectedReason: String? = null
+        val linkCalls = AtomicInteger(0)
+        try {
+            CirqaContinuousRecordingService.startRejectedForTest = { reason ->
+                rejectedReason = reason
+                rejected.countDown()
+            }
+            CirqaContinuousRecordingService.linkFactory = {
+                linkCalls.incrementAndGet()
+                FakeLink(CountDownLatch(1))
+            }
+            CirqaContinuousRecordingService.recorderStoreFactoryForTest = {
+                throw IllegalStateException("synthetic store initialization failure")
+            }
+            assertTrue(RecorderStorageRecoveryGate.recordCloseFailure(prefs, atMs = 456L))
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START)
+                    .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
+            )
+            assertTrue("store initialization rejection must be reported", rejected.await(5, TimeUnit.SECONDS))
+            assertEquals("store_init_failed", rejectedReason)
+            assertTrue("failed store initialization must keep recovery gate", RecorderStorageRecoveryGate.isRequired(prefs))
+            assertEquals("failed store initialization must retain existing diagnostic",
+                RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED,
+                RecorderStorageRecoveryGate.diagnosticCode(prefs))
+            assertEquals("no link may start after store initialization failure", 0, linkCalls.get())
+            assertFalse(prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false))
+        } finally {
+            CirqaContinuousRecordingService.recorderStoreFactoryForTest = null
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
+            RecorderStorageRecoveryGate.completeCleanClose(prefs)
+        }
+    }
+
 }
