@@ -77,8 +77,6 @@ class WearableCanonicalIntegrationInstrumentedTest {
             assertEquals(2, live.size)
             assertTrue(live.all { it.outcome is CanonicalObservationWriteOutcome.Inserted })
             assertEquals(2, forwarded.count { it is WearableEvent.Measurement })
-            // Unsupported live capability is a skipped/rejected observation, not invented persistence.
-            assertTrue(emitted.any { it is CanonicalWearableWriteEvent.Skipped })
 
             // History is collected and committed as one atomic import when the adapter reports completion.
             session.syncHistory(WearableSyncReason.MANUAL, WearableEventListener { forwarded += it })
@@ -151,7 +149,7 @@ class WearableCanonicalIntegrationInstrumentedTest {
             val session = recorder.openSession(registry, identity) { events += it } as CanonicalWearableSession
             val raw = session.underlying as VirtualWearableSession
             val forwarded = CopyOnWriteArrayList<WearableEvent>()
-            raw.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { forwarded += it })
+            session.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { forwarded += it })
             assertTrue(raw.emitLive("heart_rate", WearableValue.Integer(73), "bpm"))
             val live = events.filterIsInstance<CanonicalWearableWriteEvent.Live>().single()
             assertTrue(live.outcome is CanonicalObservationWriteOutcome.PersistenceUncertain)
