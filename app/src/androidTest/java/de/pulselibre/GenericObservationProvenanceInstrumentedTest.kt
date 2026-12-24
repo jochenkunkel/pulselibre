@@ -890,6 +890,7 @@ class GenericObservationProvenanceInstrumentedTest {
             val parentContext = IsolatedContext(base, dbRoot, "q1crash-$suffix")
             try {
                 CirqaDatabase(parentContext).use { db ->
+                    db.readableDatabase
                     val rows = rawProvenanceState(parentContext)
                     assertEquals(1, rows.size)
                     assertEquals(listOf("welle13c-crash", "heart_rate", "1000", "crash-1", null, null, null,
