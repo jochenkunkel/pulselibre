@@ -464,7 +464,14 @@ class FitImportLiveWriteIsolationTest {
             ))
             CirqaDatabase(context).use { database ->
                 database.ensureHistoricalStoreCopied()
-                UnifiedMeasurements(database.writableDatabase).refresh()
+                val db = database.writableDatabase
+                UnifiedMeasurements(db).refresh()
+                ObservationRollups.ensureSchema(db)
+                LiveRollups.ensureSchema(db)
+                FineObservationRollups.ensureSchema(db)
+                FineObservationRollups.ensureSchema(db, live = true)
+                SleepPhaseRetention.ensureSchema(db)
+                ActivityDataDeletion.ensureSchema(db)
             }
             holderThread.start()
             assertTrue("holder must acquire the coordinated SQLite write lock", locked.await(5, TimeUnit.SECONDS))
