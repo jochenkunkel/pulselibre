@@ -7,9 +7,14 @@ FK-Cascade und validierter Herkunft; Welle 15A (#1344) modelliert unbekanntes/fe
 Sample-ID-Überlappungen im Store und validiert die Tabelle vollständig read-only (Spalten/Typen/PK/FK-CASCADE/CHECKs/
 Index, inkompatible Tabellen fail-closed ohne Auto-Reparatur). **Welle 15B:** produktiver kanonischer Schreibpfad (pulselibre#1348), generische Geräteauswahl-UI und
 Schlaf-UI-Herkunfts-/Qualitätsanzeige (pulselibre#1350) sind umgesetzt/getestet; der Store ist produktiv verdrahtet.
-Der frühere Stand „Store bleibt Test-/Auditadapter“ ist damit historisch. **Offen:** Welle-13C-Alttabellenmigration
-und Backup-Formatversion 22 → `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md` (Owner-Entscheidung; bis dahin fail-closed). `INSERT OR IGNORE`/stille Konflikte im Testadapter sind durch typisierte Outcomes
-ersetzt (Welle 13C/15A).
+Der frühere Stand „Store bleibt Test-/Auditadapter“ ist für den **Code-Pfad** historisch; Welle 15B.1/Q6 stellt klar:
+Der Pfad ist produktiv erreichbar, aber der reale CIRQA-Adapter emittiert `cirqa.service.*`/Pair-Werte und History
+ohne `Measurement`-Events, sodass **produktiv derzeit keine kanonischen Generic-Zeilen persistiert werden**; belegt
+ist kanonische Persistenz nur mit virtuellen/Testadaptern. **Welle 15B.1 umgesetzt (Owner-Freigaben):**
+A2-Migration nur des exakten Welle-13C-Fingerprints (atomar, Originalerhalt, Diagnosezähler, Parität/FK) und Backup
+Format v22 (v20/v21/v22 lesbar; JSON-null vs Literal `"null"`; alte Builds lehnen v22 vor Datenmutation ab); echte
+Altarchive aus `79045c88`/`2d197cd1` belegen die Grenze. Details in `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md`.
+`INSERT OR IGNORE`/stille Konflikte im Store sind durch typisierte Outcomes ersetzt (Welle 13C/15A).
 
 ## Informationsverlust WearableObservation → CanonicalObservationRecord → HistoricalObservation
 | Information | `CanonicalObservationRecord` | `HistoricalObservation` nach Speicherung | Bewertung |
