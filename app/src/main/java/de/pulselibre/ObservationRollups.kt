@@ -175,7 +175,7 @@ object ObservationRollups {
         val metrics = metricList()
         val sources = db.rawQuery("""SELECT DISTINCT source_sha256 FROM fit_observation_provenance WHERE metric IN ($metrics) AND measured_at_ms < ?""",
             arrayOf(cutoff.toString())).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val generations = db.rawQuery("""SELECT DISTINCT generation_id FROM fit_generation_observations WHERE metric IN ($metrics) AND measured_at_ms < ?""",
@@ -190,7 +190,7 @@ CirqaSqliteWriteGate.withWrite {
             db.setTransactionSuccessful()
             return removed
         } finally { db.endTransaction() }
-}
+        }
     }
 
     /** New count and digest over what the generation still holds (observations + any kept raw fields). */
@@ -267,7 +267,7 @@ CirqaSqliteWriteGate.withWrite {
             arrayOf(dayStart.toString(), dayEnd.toString())).use { c ->
             while (c.moveToNext()) series.getOrPut(Triple(c.getString(0), c.getString(1), c.getString(2))) { mutableListOf() } += Value(c.getLong(3), c.getDouble(4), c.getString(5))
         }
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             // Disabled tiers are retained. Never erase a historical bucket on
@@ -289,7 +289,7 @@ CirqaSqliteWriteGate.withWrite {
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
-}
+        }
     }
 
     /** Reads the stored overlapping rows; the decision itself lives in the aggregation module (#859). */
@@ -309,7 +309,7 @@ CirqaSqliteWriteGate.withWrite {
         val origin = if (live) " AND origin='live'" else ""
         val cutoff = if (live) LiveRollups.liveCutoff(db) else rawCutoff(db)
         var removed = 0
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             for (tier in settings.enabledCoarseHours()) {
@@ -360,7 +360,7 @@ CirqaSqliteWriteGate.withWrite {
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
-}
+        }
         if (removed > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         return removed
     }
@@ -606,13 +606,13 @@ object RollupBackup {
 
     /** Replaces rollups, thinning times and cutoff with the backup's (called after the data rows were restored). */
     fun restore(db: SQLiteDatabase, lines: List<Line>) {
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             replaceWithinTransaction(db, lines.asSequence())
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
-}
+        }
     }
 
     /** Replaces derived rows inside the caller's data replacement transaction. */

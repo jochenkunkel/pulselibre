@@ -27,7 +27,7 @@ internal object SleepPhaseRetention {
         val before = cutoff(db)
         val effective = maxOf(target, before)
         if (effective <= 0L) return 0
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val generations = db.rawQuery(
@@ -46,7 +46,7 @@ CirqaSqliteWriteGate.withWrite {
             db.setTransactionSuccessful()
             return removed
         } finally { db.endTransaction() }
-}
+        }
     }
 
     fun restoreCutoff(db: SQLiteDatabase, value: Long) {

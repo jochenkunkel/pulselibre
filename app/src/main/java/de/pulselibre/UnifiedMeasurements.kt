@@ -298,7 +298,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
             query("SELECT id, payload_json FROM events WHERE kind = 'reading' AND id > ? ORDER BY id LIMIT $LIVE_REFRESH_BATCH_SIZE",
                 arrayOf(cursor.toString())).use { rows -> while (rows.moveToNext()) batch += rows.getLong(0) to rows.getString(1) }
             if (batch.isEmpty()) { cursor = maxId; break }
-CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 for ((id, json) in batch) {
@@ -319,7 +319,7 @@ CirqaSqliteWriteGate.withWrite {
                 setState("live_unreadable", unreadable.toString())
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
-}
+            }
         }
         if (state("live_event_id")?.toLongOrNull() != cursor) setState("live_event_id", cursor.toString())
         if (state("live_unreadable")?.toLongOrNull() != unreadable) setState("live_unreadable", unreadable.toString())
@@ -561,7 +561,7 @@ CirqaSqliteWriteGate.withWrite {
         if (previous == signature) return
 
         val previousProjection = ProjectionSignature.decode(previous)
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             if (previousProjection == null || previousProjection.legacySignature != legacySignature) {
@@ -589,7 +589,7 @@ CirqaSqliteWriteGate.withWrite {
             cancellation?.throwIfCanceled()
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
-}
+        }
     }
 
     private fun rebuildHistoricalProjection() {

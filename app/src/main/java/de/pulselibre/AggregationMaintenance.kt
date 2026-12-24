@@ -198,7 +198,7 @@ object AggregationMaintenance {
         val end = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
             .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
         var committedResult = FineObservationRollups.BackfillDayResult(0, 0L, false)
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             ensureCheckpoint(db, live)
@@ -220,7 +220,7 @@ CirqaSqliteWriteGate.withWrite {
             db.setTransactionSuccessful()
             committedResult = result
         } finally { db.endTransaction() }
-}
+        }
         if (committedResult.bucketsWritten > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         return committedResult
     }

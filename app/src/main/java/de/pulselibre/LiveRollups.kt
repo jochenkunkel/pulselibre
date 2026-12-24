@@ -157,7 +157,7 @@ object LiveRollups {
     private fun recomputeDay(db: SQLiteDatabase, dayStart: Long, zone: ZoneId, nowMs: Long, tiers: Set<Int>) {
         val dayEnd = ObservationRollups.bucketEnd(dayStart, 24, zone)
         val rollups = compute(dayRows(db, dayStart, dayEnd), zone, nowMs).filter { it.tierHours in tiers }
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val insert = db.compileStatement("""INSERT OR REPLACE INTO $TABLE (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
@@ -179,7 +179,7 @@ CirqaSqliteWriteGate.withWrite {
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
-}
+        }
     }
 
     /**
@@ -299,7 +299,7 @@ CirqaSqliteWriteGate.withWrite {
             else -> null
         }
         if (blocker == null) {
-CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 removed = db.delete("events", "kind = 'reading' AND dashboard_time < ?", arrayOf(cutoffKey))
@@ -307,7 +307,7 @@ CirqaSqliteWriteGate.withWrite {
                 setCutoff(db, cutoff)
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
-}
+            }
         }
         if (removed > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         if (blocker == null && cutoff < proposedCutoff) blocker = "activity-window"

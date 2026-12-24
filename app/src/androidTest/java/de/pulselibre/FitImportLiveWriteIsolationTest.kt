@@ -428,8 +428,8 @@ class FitImportLiveWriteIsolationTest {
                 assertEquals("sqlite_busy_exhausted", liveLog.lastFailureCode)
                 assertEquals("all bounded retry attempts were used", 6L, busyCount.get())
                 assertTrue("bounded retry budget must not return before trying all attempts", elapsedMs >= 15_000.0)
-                CirqaDatabase(context).use { assertEquals("failed append must not persist a row", 0L, it.eventCount()) }
                 rawWriter.endTransaction()
+                CirqaDatabase(context).use { assertEquals("failed append must not persist a row", 0L, it.eventCount()) }
                 val retry = liveLog.append("reading", mapOf("service" to 6, "bpm" to 72))
                 assertTrue("next append after lock release persists exactly once", retry)
                 CirqaDatabase(context).use { assertEquals(1L, it.eventCount()) }
@@ -653,7 +653,6 @@ class FitImportLiveWriteIsolationTest {
                                         VALUES('mix_probe', 'x', NULL, 'test', ?, ?)""", arrayOf<Any>(round + 1L, round + 1L))
                                     Thread.sleep(350L)
                                     db.setTransactionSuccessful()
-                                } catch (_: Exception) {
                                 } finally {
                                     if (db.inTransaction()) db.endTransaction()
                                 }

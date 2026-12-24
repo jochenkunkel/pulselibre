@@ -187,7 +187,7 @@ object FineObservationRollups {
             .use { it.moveToFirst() }
         if (!hasRawTable) return 0
         var removed = 0
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val rawCutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
@@ -247,7 +247,7 @@ CirqaSqliteWriteGate.withWrite {
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
-}
+        }
         if (removed > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         return removed
     }
@@ -268,7 +268,7 @@ CirqaSqliteWriteGate.withWrite {
         // Never read from before the proven raw boundary. Incomplete first
         // buckets are excluded below, independently for each tier.
         var committedWritten = 0
-CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val earliestBucketStart = maxOf(fromMs, if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db))
@@ -377,7 +377,7 @@ CirqaSqliteWriteGate.withWrite {
             committedWritten = written
         } finally {
             db.endTransaction()
-}
+        }
         }
         if (committedWritten > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         return committedWritten
