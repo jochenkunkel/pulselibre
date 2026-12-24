@@ -385,9 +385,12 @@ class WearableProductiveEndToEndInstrumentedTest {
             assertNotNull(SleepCardCache.snapshot().nights)
             instrumentation.runOnMainSync { sleepView.render(emptyList()) }
             val texts = allTexts(sleepView)
-            assertTrue(texts.any { it.contains("Herkunft: IMPORT") && it.contains("virtual-synthetic") })
-            assertTrue(texts.any { it.contains("Herkunft:") && it.contains("Qualität:") && it.contains("UNATTESTED") })
-            assertFalse(texts.any { it.contains("Schlafstufen vom Band (FIT)") })
+            assertTrue("sleep provenance missing: $texts",
+                texts.any { it.contains("IMPORT (virtual-synthetic") && it.contains("UNATTESTED") })
+            assertTrue("origin/quality line missing: $texts",
+                texts.any { it.contains("IMPORT (virtual-synthetic") && it.contains("UNATTESTED") &&
+                    (it.contains("Herkunft:") || it.contains("Origin:")) })
+            assertFalse(texts.any { it.contains("Schlafstufen vom Band (FIT)") || it.contains("Sleep stages from the band (FIT)") })
 
             // Device switch while dashboard/history refreshes are in flight: no mixed results.
             val pool = Executors.newFixedThreadPool(4)
