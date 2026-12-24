@@ -96,6 +96,7 @@ on:
           - de.pulselibre.PersonalSettingsDialogTest
           - de.pulselibre.DashboardOverviewViewTest
           - de.pulselibre.WearableCanonicalIntegrationInstrumentedTest
+          - de.pulselibre.WearableProductiveEndToEndInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
