@@ -1,41 +1,83 @@
-# Welle-13C-Abschlussstatus (24.12.2026)
+# Welle-13C-Abschlussstatus (24.12.2026, korrigiert nach L3-Gesamtabnahme/Welle 15A)
 
-Basis: Welle-13B-Main `9651b7a24bba6e2cc84a387463c89a62992bc9c1` (FULL `51447601910`, XML 546/0/0/6),
-Statuskorrektur #1335 (`1f332bb49595607abee6a228f766594b64713c6e`), danach S7 #1337 (`925f7943...`), Review #1338
-(`8c31ce2a...`), S1 #1336 (`2d197cd1...`), S2 #1339 (`5a4b63d5...`). Dieser Abschluss-PR dokumentiert den finalen
-Welle-13C-Stand; sein Merge-Commit ist der finale Main-Stand, auf dem der finale FULL-Lauf (`test_scope=FULL`,
-`instrumentation_class=ALL`) gefahren und im Research-#31-Abschlussbericht sowie den Projektnotizen mit Run-ID/XML belegt
-wird. Keine Hardware-, Produktionsdatenbank-, Release- oder ungemigte Transaktions-/Schemaaktion.
+**Korrekturhinweis:** Die ursprüngliche Fassung dieses Dokuments behauptete eine vollständige Produktiv-
+verdrahtung des kanonischen Stores und der generischen Geräteauswahl-UI sowie falsche Testzahlen/Messwerte. Die
+unabhängige L3-Gesamtabnahme (Research #31 `8027819033`) hat die Produktivlücke reproduziert; die Matrix und dieses
+Dokument sind nun auf den tatsächlichen Code-/Teststand korrigiert. Welle 15A behebt die L3-Befunde P1-1/P1-4/P2-1/
+P2-3/P3-5/P3-11/P2-4; **Welle 15A implementiert ausdrücklich nicht** den produktiven Store-Aufrufpfad, die produktive
+Geräteauswahl-UI oder die Schlaf-UI-Herkunftskorrektur (Welle 15B bzw. Owner-DECISION_REQUEST).
 
-## Slices — eindeutiger Status
+## Abnahmeurteil der übergeordneten Tickets (unverändert offen)
+- **#1199 (AP06): Abnahme mit dokumentierter Einschränkung.** AP06.01–AP06.06 und AP06.03 R1/S7 sind software-/
+  emulatorisch belegt; AP06.07 (S8 Hardware/Energie) bleibt offen/gesperrt. Welle 15A härtet S7 (Gate erst nach
+  verifizierter Lease-/Store-Initialisierung, vorab persistierter Session-Sicherheitsmarker, physischer Close-Fehler
+  fail-closed); weitere Crash-Recovery-Semantik bleibt DECISION_REQUEST.
+- **#1200 (AP07): Abnahme nicht bestanden.** Offene L3-Befunde: P1-2 fehlender produktiver kanonischer Schreibpfad
+  (`DatabaseCanonicalObservationStore` nur `androidTest`), P1-3 fehlende produktive Geräteauswahl-UI
+  (`MeasurementDeviceSelectionStore` nur `androidTest`), P2-2 Schlaf-UI etikettiert generische Daten weiter als
+  „Schlafstufen vom Band (FIT)“ und verliert Herkunft/Qualität. P1-1/P1-4/P2-1/P2-3/P3-5/P3-11 wurden in Welle 15A
+  behoben; der CIRQA-Default-Pfad, Q1, S5 und S6 sind software-seitig belegt.
+- **#496 (AP11): Abnahme nicht bestanden.** AP11.5/AP11.7 Produktivverdrahtung/Produktivfreigabe fehlt weiterhin
+  (Testadapter ist kein produktiver Aufrufer); AP11.6/AP11.8-Softwaremodulgrenzen sind belegt; AP11.8-Release #1204
+  bleibt offen/gesperrt. Keines dieser Tickets wird durch Welle 15A geschlossen.
+
+## Slice-Status (korrigiert)
 | Slice | Status | Umsetzung / Nachweis | Restarbeit / Gate |
 |---|---|---|---|
-| **S1** Kanonischer Store Konflikt/Batch-Tx | **erfüllt (Owner-Freigabe C+B 23.12.2026)** | `CanonicalObservationLiveWritePort.appendOne()` (Einzel-Autocommit) und `CanonicalObservationHistoryWritePort.appendAtomic()` (eine SQLite-Transaktion, Abbruch-Callback, typisierter Report); `Inserted`/`IdenticalDuplicate`/`IdentityConflict`/`Invalid`/`StorageFailure`/`RolledBack`; normales `INSERT` nach PK-Klassifikation (kein stilles `INSERT OR IGNORE`), vollständiger History-Rollback bei Konflikt/Invalid/Cancel/SQLite-/Commitfehler, geplante Inserts niemals als `Inserted`/persistiert gemeldet; `RolledBack`/`StorageFailure(commit)`-Semantik im Fix `d165779f`, Testkorrektur `73e28c10`. Live-R1-Einzel-Autocommit unverändert. Tests `CanonicalObservationStoreInstrumentedTest` (10), `CanonicalObservationWriteContractTest`, `BackupRestoreParityInstrumentedTest`, `VirtualTrackerEndToEnd/UiPath`, `GenericDeviceUiIntegration`; bestehende Identitäts-PK, keine neue Identitätsregel. **PR #1336**, finaler Head `cabd74ce1d927a8018eef379db43df4e12936862`, Merge `2d197cd18e522e6857aea1240180ea10d65612e5`; gezielt API-35 `51474970965` (`BackupRestoreParityInstrumentedTest`) success; **FULL `51474974540` XML 553/0/0/6**; Pflichtchecks Build/Graph/dependency-review pass. | — |
-| **S2** Vendor-Provenienz/Metadaten-Schema | **erfüllt (Owner-Freigabe B 23.12.2026)** | Additive Tabelle `generic_observation_provenance` (PK + FK `ON DELETE CASCADE` auf `observations`; `vendor`, `protocol`, `decoder_version`, `source_kind LIVE/HISTORY`, `quality_code`, `time_basis`, `schema_version`), `onCreate` + idempotente `onOpen`-Migration ohne Backfill; `user_version` bleibt **12** (Altbuild-kompatibel, kein destruktives Downgrade). `GenericObservationProvenance`/`GenericObservationSourceKind`, `HistoricalObservationSource.GENERIC`, `CanonicalObservationRecord.provenance`; Observation+Provenienz in derselben Atomik, `IdentityConflict(PROVENANCE)` statt stillem Enrichment/Überschreiben; FK-Cascade bei Löschung/Retention/Rollup/Reset, keine Waisen, keine Rohprovenienz für Aggregatbuckets. `HistoricalObservationRepository`/`CanonicalDeviceObservationReader` und produktive Dashboard-/History-/Trend-Pfade zeigen Herkunft/Qualität (nicht pauschal FIT/BAND/LIVE). Backup v21 `canonical_generic_observation_provenance.jsonl` mit Manifest/Prüfsummen/FK-/FIT-Überlappungsvalidierung, v20-Altbackups restore als `UNATTRIBUTED`, Konfiguration/Sportmodell-Parität erhalten; Orphan-Backup-Ablehnung typisiert (`IllegalArgumentException`, Staging-`PRAGMA foreign_key_check`). Tests `GenericObservationProvenanceInstrumentedTest` (4), `GenericObservationProvenanceMeasurementInstrumentedTest`, `CanonicalObservationStoreInstrumentedTest`, `GenericDeviceUiIntegrationInstrumentedTest`, `BackupRestoreParityInstrumentedTest`, `VirtualTrackerEndToEnd/UiPath`, `DatabaseBackupTest`/`CirqaStorageMigrationTest`/`CirqaDataModelV9InstrumentedTest`; Testisolation des prozess-globalen `SportRecognizer`-Learners im Backup-Test gefixt (`9c386657`). **PR #1339**, finaler Head `9c386657a1068a322a36a08a34007527ea45d498`, Merge `5a4b63d5db5d82dd956007a08b1f3a62f52a316f`; gezielt API-35 `GenericObservationProvenanceInstrumentedTest` `51488830569` 4/0, `GenericDeviceUiIntegrationInstrumentedTest` `51488907740` 3/0, `BackupRestoreParityInstrumentedTest` `51490824121` 5/0; **FULL `51491796974` XML 562/0/0/6**; Pflichtchecks pass. | — |
-| **S7** Close-Fehler-Recovery-Gate | **erfüllt (Owner-Freigabe B 23.12.2026)** | `CirqaDatabaseEventLineStore` bleibt bei physischem Close-Fehler `FAILED` fail-closed (keine Appends/Reopen/falscher Close-Erfolg); `CirqaContinuousRecordingService` persistiert required + stabilen Diagnosecode `R1_EVENT_STORE_CLOSE_FAILED` + Zeitstempel, hält `writerLease` absichtlich bis Prozessende (keine Auto-Lease-Freigabe, kein Auto-Neustart); `RecorderStorageRecoveryGate` Commit-Fehler-Fallback; UI-Hinweis `cirqa_recorder_recovery_diagnostic` in en/de/es/fr; neuer Crash-Test-Modus `PHASE_CLOSE_FAILURE`. Tests `RecorderStorageRecoveryGateTest`, `CirqaRecorderControlsViewTest`, `RecorderProcessCrashInstrumentedTest` (Prozessneustart, Auto-Start blockiert, expliziter Start), bestehende Close-Konkurrenz-/Lease-/Restore-Quieszenz-Tests. **PR #1337**, Head `98e7c64b5e1f5f8cd95db33ac7608c3f9fdc8eea`, Merge `925f794361e37ba15b249d9b3eced418c07b4001`; gezielt API-35 `51460442047`/`51462754163` success; **FULL `51464882079` XML 548/0/0/6**; Pflichtchecks pass. | — |
-| **Review** S6-Truncation-Cursor / `latest()`-Vertrag / S25-Stabilität | **erfüllt** | `FitHistoryTypedPager` validiert `page.next` auch bei innerseitiger Truncation (Cursor=letzte Zeile, fortschreitend; `null` gültig) – Fehler wird nicht mehr vom Truncation-Fast-Path übersprungen; `FitHistoryTypedPagerTest` erweitert. `CanonicalDeviceObservationReader.latest()`-Vertrag per API-35-Regressionstest bestätigt (ungültigster neuester Wert → `null`, kein stale älterer Wert; Bereichsleser schließen ungültige Zeilen aus); Doku `MEASUREMENT_QUALITY_MATRIX.md`/`S6_FITHISTORY_PAGING_REVIEW.md`. S25-Lease-Suite 5× lokal 6/6 stabil. **PR #1338**, Head `092afa1f321028fb1b27e08c38910c10214b62ff`, Merge `8c31ce2a94d8da6373eee7e35d58d3e44629555b`; API-35 `51466832089` success; keine neuen Refactorings. | — |
-| **S3** Storage-gepinnter Snapshot/`snapshotVersion` | **bewusst als Architekturgrenze (FINAL_UNPINNED)** | `snapshotVersion=null`/`FINAL_UNPINNED`, keine künstliche Version, kein Transaktions-/Snapshot-/Schema-Umbau; explizite Zustände getestet. | Kein Umbau ohne neue Freigabe |
-| **S4/S5/S6/Q1** | **erfolgreich erhalten** | Produktive generische UI-Integration, TrendCache Option B, FitHistory-Typisierung/Paging und Q1-Messqualitätsvertrag unverändert weitergetragen; alle Ziele in `AP_ACCEPTANCE_MATRIX.md` erfüllt. | — |
-| **S8/AP06.07** | **Hardwarevalidierung erforderlich/gesperrt** | Nur Plan `R1_HARDWARE_ACCEPTANCE_PLAN.md`; keine Geräte-/Lease-/Energiebehauptung. | Owner-Freigabe + exklusive Geräte-Lease; kein Release |
+| **S1** Kanonischer Store/Transaktionsvertrag | **Test-/Auditadapter implementiert; produktiv nicht verdrahtet** | `CanonicalObservationLiveWritePort.appendOne()` (Einzel-Autocommit) und `CanonicalObservationHistoryWritePort.appendAtomic()` (eine SQLite-Transaktion, Abbruch-Callback, typisierte Reports); normale `INSERT`s nach PK-Klassifikation, typisierte Outcomes `Inserted`/`IdenticalDuplicate`/`IdentityConflict`/`Invalid`/`StorageFailure`/`RolledBack` + `PersistenceUncertain`; echte `endTransaction()`-COMMIT-Fehler werden als `StorageFailure(index=null, operation="commit")` und nie als `insert`/Duplikat/`open_or_migrate` klassifiziert (Welle 15A #1343); History-Rollback bei Konflikt/Invalid/Cancel/SQLite-/COMMIT-Fehler; geplante Inserts nie als persistiert gemeldet; `PersistenceUncertain` statt erfundener Rollback-Bestätigung bei unklarem Zustand; bestehende Identitäts-PK unverändert; R1-Live-Einzelautocommit unverändert. Tests: `CanonicalObservationStoreInstrumentedTest` (FULL `51498517516`: 13 Tests = 10 Basis + 3 S2-Provenienz; L3-Reviewbranch 19 Tests mit 3 beabsichtigten Soll-Verletzungen in `51551654293`, u. a. echter Deferred-FK-COMMIT-Fehler, Alt-Neu-Alt-Neu-Roundtrip, 10k-Backup/Restore/Retention), `CanonicalObservationWriteContractTest`, `BackupRestoreParityInstrumentedTest`, `VirtualTrackerEndToEnd/UiPath`. | **Kein produktiver Aufrufer in `app/src/main`/debug** (nur `androidTest`) → P1-2; Welle 15B/DECISION_REQUEST; AP07.01/AP11.5 bleiben offen |
+| **S2** Vendor-Provenienz/Metadaten-Schema | **Schema/Reader/Backup/Validierung implementiert; produktiver Schreibpfad/UI offen** | Additive Tabelle `generic_observation_provenance` (PK + FK `ON DELETE CASCADE` auf `observations`, additive Migration ohne Backfill, `user_version` bleibt 12), Backup v21; `GenericObservationSourceKind`; Observation+Provenienz atomar, `IdentityConflict(PROVENANCE)`; FK-Cascade bei Löschung/Retention/Rollup/Reset; Welle 15A (#1344): unbekanntes/fehlendes/leeres/Whitespace-Protokoll ehrlich als `NULL` modelliert (keine erfundene Metadaten, keine Konvertierungs-Exception, bekannte Herkunft bleibt), Store/Repository/Backup normalisieren konsistent, FIT-/Generic-Sample-ID-Überlappung wird im Store typisiert abgewiesen, vollständige Schema-Prüfung (Spalten/Typen/PK/FK-CASCADE/CHECKs/Index) über read-only `sqlite_master`-Query, DDL nur bei fehlender Tabelle unter fairem Gate, inkompatible Tabellen fail-closed ohne destruktive Auto-Reparatur. Tests `GenericObservationProvenanceInstrumentedTest`, `GenericObservationProvenanceMeasurementInstrumentedTest`, `CanonicalObservationStoreInstrumentedTest` (Alt-/Konflikt-/Backup-Roundtrips), `BackupRestoreParityInstrumentedTest`; 10k-Messung `backupMs=1460,3 validateMs=1749,3 restoreMs=1146,5 retentionMs=70,7 archiveBytes=154182 removed=10000` (L3-Review `51551654293`, erster Lauf `752,8/948,0/609,7/45,1` je nach Fixture; synthetisch/ohne Hardware). | Produktiver Store-/Schreibpfad fehlt (P1-2); generische UI nicht produktiv erreichbar (P1-3), Schlaf-UI-Herkunftsetikett offen (P2-2) → Welle 15B/DECISION_REQUEST |
+| **S7** Close-Fehler-Recovery-Gate | **Software/Emulator gehärtet; Hardware/weitere Crash-Semantik offen** | `CirqaDatabaseEventLineStore` bleibt bei physischem Close-Fehler `FAILED` fail-closed (keine Appends/Reopen/falscher Close-Erfolg); `CirqaContinuousRecordingService` hält `writerLease` absichtlich, persistiert Gate/Diagnostik und startet nicht automatisch neu; Welle 15A (#1345): expliziter Start löscht Gate+Diagnose erst nach erfolgreicher Writer-Lease-/Store-Initialisierung, fehlgeschlagene Lease-Übernahme/Store-Initialisierung erhält Gate+Diagnose; vorab persistierter Session-Sicherheitsmarker (Session-ID/Prozess-Token) blockiert automatische Starts nach Prozessneustart auch bei gleichzeitigem SharedPreferences-Commit-Fehler; Totalausfall bleibt in-process fail-closed ohne erfundene Persistenzgarantie. Tests `RecorderStorageRecoveryGateTest`, `CirqaRecorderControlsViewTest`, `CirqaRecorderQueueIntegrationTest` (gehaltene Lease/Store-Fehler/explizite Recovery), `RecorderProcessCrashInstrumentedTest` (echte SIGKILL-Prozessneustarts inkl. Close+Prefs-Fehler), Lifecycle-/Queue-Tests. | Weitere Crash-Recovery-Semantik (z. B. wiederholte Persistenzfehler/Recovery-Konflikte) = DECISION_REQUEST; AP06.07 Hardware/Energie gesperrt (S8); keine Lease-Freigabe/Auto-Neustart |
+| **S3** Storage-gepinnter Snapshot/`snapshotVersion` | **bewusst als Architekturgrenze (`FINAL_UNPINNED`)** | `snapshotVersion=null`, keine künstliche Version, kein Transaktions-/Snapshot-/Schema-Umbau. | Kein Umbau ohne neue Owner-Freigabe |
+| **S4** Generische IMPORT-UI/Produktivpfad | **nicht erfüllt (produktive Geräteauswahl-UI und Schlaf-Herkunft offen)** | Isolierte UI-/Adaptertests (`GenericDeviceUiIntegrationInstrumentedTest`, `VirtualTrackerUiPathInstrumentedTest`) belegen Render-/Projektionspfade mit Testdaten; `MeasurementDeviceSelectionStore.select/clear` hat keinen produktiven UI-Aufrufer; `DatabaseSleepStageReadPort` verwirft Herkunft/Qualität, `DashboardOverviewView` zeigt weiter `sleep_band_title` „Schlafstufen vom Band (FIT)“. | P1-3/P2-2: Welle 15B/DECISION_REQUEST; Matrix nicht länger als „erfüllt“ führen |
+| **S5** TrendCache Option B | **erfüllt (Welle 13B, Owner-Freigabe 23.12.2026)** | Generation/Refresh-Sequenz, `storeIfCurrent`/`acceptIfCurrent`, Invalidierung nur nach erfolgreichen Commits, keine globale Invalidierung; `TrendCacheProductionGenerationTest`, `CacheInvalidationExpansionTest`, `TrendCardRetentionMeasurementInstrumentedTest`. | Keine Änderung in 15A |
+| **S6** FitHistory-Typisierung/Paging | **erfüllt (Welle 12/13C; Welle 15A P1-1 behoben)** | Typisierte Contracts/Pager; `DatabaseFitHistoryReadPort.readTyped` filtert in Welle 15A ausschließlich `source=FIT` (FIT/GENERIC/UNATTRIBUTED im selben Fenster gemischt reproduziert in `51551654293`, Regression übernommen), Paging/Cursor/Truncation/Metadaten und reduzierter CIRQA-Read unverändert. | Keine neue Schema-/Transaktionsänderung |
+| **Q1** Messqualitätsvertrag | **erfüllt (Welle 13C)** | `MeasurementAnalysisContract`, `INVALID_TIME`/`UNATTESTED`-Regeln, Golden-Tests; keine erfundenen Qualitäten. | — |
+| **S8/AP06.07** Hardware/Energie | **Hardwarevalidierung erforderlich/gesperrt** | Nur Plan `R1_HARDWARE_ACCEPTANCE_PLAN.md`; keine Geräte-/Lease-/Energiebehauptung in Welle 15A. | Owner-Freigabe + exklusive Geräte-Lease; Release #1204 gesperrt |
 
-## Messwerte Welle 13C (synthetisch, ohne Hardware-/Energiebehauptung)
-- **S2 10k/100k** (`GenericObservationProvenanceMeasurementInstrumentedTest`, finaler FULL-Lauf `51491796974` auf
-  `9c386657`): 10.000 → DB 1.765.376→4.227.072 B (Δ 2.461.696 B, 246,2 B/Zeile), Insert Basis/Provenienz
-  106,1/109,2 ms, `latest(GENERIC)` 18,02 ms, Backup 1.000,1 ms/155.703 B; 100.000 → 15.015.936→39.911.424 B
-  (Δ 24.895.488 B, 249,0 B/Zeile), Insert 876,9/1.084,2 ms, `latest` 123,18 ms, Backup 10.461,5 ms/1.501.482 B.
-  Früherer gezielter Lauf `51468371574` auf `ad7e56dd` bestätigte den gleichen linearen Rahmen. `scope=synthetic_sqlite_backup_query_no_hardware_no_energy`.
-- **Finale CI-Nachweise:** FULL auf finalem S1-Head `cabd74ce` `51474974540` XML **553/0/0/6**; FULL auf finalem
-  S2-Head `9c386657` `51491796974` XML **562/0/0/6**; FULL auf S7-Head `98e7c64b` `51464882079` XML **548/0/0/6**.
-  Alle 6 Skips sind bestehende opt-in-/Umgebungs-Skips (Bluetooth-Assume, 2× private S10-Args, 3× opt-in
-  Benchmark-Args); 0 Failures, 0 Errors. Die S1/S2-FULL-Läufe enthalten die jeweiligen neuen Klassen und
-  gezielten Tests; PR-Pflichtchecks (Build/Unit/Lint/APK, Graph, dependency-review) auf den finalen Heads grün.
-- **Abschluss/Integration:** Closure-PR aktualisiert AP-Matrix/Status/Doku und wird regulär gemergt; der finale
-  Main-FULL (`test_scope=FULL`, `instrumentation_class=ALL`) wird auf dem exakten Closure-Merge-Stand gefahren und
-  mit Run-ID/XML in Research #31, `MEMORY.md`/`TASKS.md`/`KNOWLEDGE.md` und im Abschlussbericht belegt.
+- **Schema-Kompatibilitätsgrenze:** Vor Welle 15A erzeugte `generic_observation_provenance`-Tabellen (Protokoll
+  `NOT NULL`, alter CHECK ohne Trim/Nullable-Optionalfelder) lehnt die strikte Validierung **fail-closed** ab; keine
+  destruktive Auto-Reparatur, keine weitere Migration ohne DECISION_REQUEST/Owner-Freigabe. Alt-Schema-12-Datenbanken
+  ohne Tabelle werden additiv mit dem neuen Schema ergänzt. Backup v21 mit nonblank Protokoll bleibt kompatibel; ein
+  Backup mit unbekanntem Protokoll (`null`) setzt die neue Parser-/Schema-Fassung voraus.
 
-## Verbleibende Gates
-1. **S8/AP06.07:** Hardware-/Energieabnahme nur mit Owner-Freigabe und exklusiver Geräte-Lease; weiterhin gesperrt.
-2. **Release:** kein Release autorisiert; AP11.8-/#1204-Release-Gate bleibt offen.
-3. **Tickets:** #1199/#1200/#496 bleiben offen, solange L3-Review/Release-/Hardware-Gates nicht abgeschlossen sind;
-   die Software-Slices S1/S2/S7 und Q1/S4/S5/S6 sind umgesetzt und auf exakten Heads belegt.
-4. **S3:** bewusst `FINAL_UNPINNED`; keine Transaktions-/Snapshot-/Schemaänderung ohne neue Owner-Freigabe.
+## Korrigierte Mess-/Evidenzangaben
+- **Testzahlen:** `CanonicalObservationStoreInstrumentedTest` hatte im FULL `51498517516` tatsächlich **13** Tests
+  (10 Basis + 3 S2-Provenienz), nicht 10; der unabhängige L3-Reviewbranch `9889bb38` hatte 19 Tests mit 3 absichtlichen
+  Soll-Verletzungen (`51551654293`: P1-1 FIT-Mix, P2-1 Schema-FK, P1-4 COMMIT-Klassifikation; positive Alt-/Neu-/
+  10k-Backup-Roundtrips). `GenericObservationProvenanceInstrumentedTest` 4/0 im FULL `51498517516`; `BackupRestoreParity` 5/0.
+- **Abweichende Laufwerte:** Die älteren FULL-/Review-Werte (`51491796974`, 10k/100k-S2) bleiben als historische Evidenz
+  stehen; der finale Welle-14-L3-FULL `51498517516` nennt u. a. `baselineInsertMs=171,0/1590,0`,
+  `provenanceInsertMs=196,7/1994,8`, `latestQueryMs=18,46/114,08`, `backupMs=930,3/9684,1`,
+  `TrendCache coldMedianMs=74,663/P95=136,439`, `TREND_CACHE_SQLITE_READ_COST medianMs=13,265/p95=19,906`.
+  Keine Widerspruchsbehauptung: unterschiedliche Läufe/Softwarestände, hier nur Zuordnung korrigiert.
+- **Welle-15A-Evidenz (Feature-Main `a28438a4df51ed72ff09d445c20f578ce51361ef`):**
+  - **#1343 Q1/Q2** (`server/wave15a-q12-fit-commit`, alter Head `dac713d3cd10517f0f010dcfcda026e4c99a9307`, finaler
+    Head `9bd22b41e6331af26e40c605b803fc1c3c3c8a6d`, Merge `0d14cf1aa96d3490c9fc631d052c7fc51a2829c1`):
+    CLOUD-Targeted `51599043217` (CanonicalObservationStore) success; gezielter ProcessCrash-Nachweis `51604720987`
+    success (erster FULL `51600615396` scheiterte nur an einem bestehenden Child-Start-Timeout
+    `Crash-test child did not publish atomic PID marker within 30s`); FULL auf exakt finalem Head `51612357983`
+    **XML 574/0/0/6**, `CanonicalObservationStoreInstrumentedTest` 17/0. PR-Pflichtchecks success.
+  - **#1344 Q3/Q4** (`server/wave15a-q34-provenance-schema`, alter Head `3ada54e4c82becd5771d17cfda907d7bbb534951`,
+    finaler Head `ca5dd7b700f47bc2a013409d3a76abe6e098a2a8`, Merge `a28438a4df51ed72ff09d445c20f578ce51361ef`):
+    Targeted `51602033516` (CanonicalObservationStore) und `51602107544` (GenericObservationProvenance) success;
+    FULL auf altem Head `51606969463` **XML 577/0/0/6**; kombinierter Q12+Q34-Targeted `51613206831` success; finaler
+    Head nach Q5-Integration Targeted `51617604962` success; PR-Pflichtchecks success. Enthält Alt-Schema→Neu→Alt→Neu-
+    Roundtrip ohne Waisen, 10k-Backup/Restore/Retention, inkompatible Schema-Varianten fail-closed ohne Auto-Reparatur,
+    paralleles Helper-Open, Unknown-Protocol/Whitespace-Normalisierung, FIT-Sample-ID-Überlappungsschutz im Store.
+  - **#1345 Q5** (`server/wave15a-q5-recovery-gate`, Head `17385b3a111b40742324ae02a97a6381211e7e9a` +
+    finaler Merge-Head `049b18fa76563b43cb24c5f421ca8b79e276cd07`, Merge
+    `1e879998060086dc9a3cdebb7cd347d504cee21e`): Targeted `51607220133` (CirqaRecorderQueueIntegrationTest XML
+    14/0/0/0) und `51608947768` (RecorderProcessCrashInstrumentedTest XML 5/0/0, inkl. kombiniertem
+    Close-/Prefs-Fehler-/SIGKILL-/Prozessneustart-Fall) success; FULL auf `17385b3a` **XML 571/0/0/6**; finaler
+    Head Targeted `51615707864` success (Queue-Klasse); PR-Pflichtchecks success.
+  - **#1346 Q6** (`server/wave15a-q6-writegate`, Head `8a55ee35549d6b6b46046d68c1e98d9552d9823a`, Merge
+    `e3c1ebd6ad9d1369bc71911af622e4fe1498692c`): Targeted `51608943532` XML 2/0/0/0; Mixed-Load 10.000 Angebote:
+    accepted 9107, rejected 893, persisted 9107, failed 0, duplicates 0, maxQueue/peak 64, wait P50/P95/P99/max
+    0,33/10,94/93,49/195,44 ms, write P50/P95/P99/max 0,12/1,06/1,31/189,66 ms, History 400 inserted/1 duplicate,
+    FIT 250, Retention 40, Backup 300 Events/13.759 B/183,23 ms (`scope=synthetic_sqlite_no_hardware_no_energy`);
+    PR-Pflichtchecks success.
+  - **Doku-PR:** dieser Abschluss-PR korrigiert die verbliebenen Architektur-/Abnahmedokumente auf den finalen
+    Feature-Main `a28438a4`; der finale Main-FULL nach diesem Merge wird im Research-#31-Abschlussbericht und in
+    `MEMORY.md`/`TASKS.md`/`KNOWLEDGE.md`/Session-Doku mit Run-ID/XML geführt. **#1341 ist extern auf CLOSED gesetzt**,
+    bleibt fachlich bis Release-Abnahme Blocker; neue WriteGate-Risiken wurden dort dokumentiert. Kein
+    Release/Hardware/Produktiv-DB-Eingriff.

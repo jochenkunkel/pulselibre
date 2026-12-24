@@ -15,7 +15,10 @@ Status: Test-/Doku-Slice, keine Änderung an Backup-/Restore-/Transaktions-/Sche
 6. Assertions: exakte Gleichheit der 23 `HistoricalObservation`-Zeilen inkl. beider Geräte-IDs und Reihenfolge;
    Count 23; beide Geräte-Signalabfragen (`HistoricalObservationSportSignalsReadPort` inkl. ±60-s-Stepp-Fenster)
    identisch vor/nach Restore; exportierte Einstellungszeilen exakt gleich; erneuter `append` derselben Records liefert 0
-   (idempotent nach frischen Instanzen); ein späterer identischer Schlüssel mit geändertem Wert bleibt unter dem aktuellen `INSERT OR IGNORE` unverändert (Konfliktbefund, keine bestätigte Zielsemantik); keine erfundene Provenienz/Metadatenzeilen.
+   (idempotent nach frischen Instanzen); der frühere `INSERT OR IGNORE`-Konfliktbefund ist durch die typisierten
+Canonical-Write-Outcomes (Welle 13C/15A) überholt: gleiche Identität mit abweichendem Wert wird als `IdentityConflict`
+abgewiesen, nicht still ignoriert; der Store bleibt Test-/Auditadapter ohne produktiven Aufrufer; keine erfundene
+Provenienz/Metadatenzeilen.
 
 ## Unterstützte vs. nicht unterstützte Felder
 

@@ -1,4 +1,14 @@
-# Herkunfts-/Metadatenverlust und Backup-Entscheidungsvorlage (Welle 11)
+# Herkunfts-/Metadatenverlust und Backup-Entscheidungsvorlage (Welle 11, Stand Welle 15A korrigiert)
+
+**Korrekturhinweis Welle 15A:** Die Tabellen unten sind der historische Welle-11-Ausgangsstand vor der Owner-Freigabe B.
+Heute existiert die additive Tabelle `generic_observation_provenance` (Schema-Version bleibt 12) mit Backup v21,
+FK-Cascade und validierter Herkunft; Welle 15A (#1344) modelliert unbekanntes/fehlendes/blankes Protokoll ehrlich als
+`NULL` ohne erfundene Metadaten/Exception, normalisiert Store/Repository/Backup konsistent, verhindert FIT-/Generic-
+Sample-ID-Überlappungen im Store und validiert die Tabelle vollständig read-only (Spalten/Typen/PK/FK-CASCADE/CHECKs/
+Index, inkompatible Tabellen fail-closed ohne Auto-Reparatur). **Weiterhin offen:** produktiver kanonischer Schreibpfad
+(P1-2), generische Geräteauswahl-UI (P1-3) und Schlaf-UI-Herkunftsanzeige (P2-2) → Welle 15B/DECISION_REQUEST; der
+Store bleibt Test-/Auditadapter. `INSERT OR IGNORE`/stille Konflikte im Testadapter sind durch typisierte Outcomes
+ersetzt (Welle 13C/15A).
 
 ## Informationsverlust WearableObservation → CanonicalObservationRecord → HistoricalObservation
 | Information | `CanonicalObservationRecord` | `HistoricalObservation` nach Speicherung | Bewertung |
