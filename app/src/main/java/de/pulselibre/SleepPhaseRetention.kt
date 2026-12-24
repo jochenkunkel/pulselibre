@@ -8,7 +8,10 @@ internal object SleepPhaseRetention {
     private const val TABLE = "sleep_phase_retention_state"
 
     fun ensureSchema(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE (id INTEGER PRIMARY KEY CHECK(id=1), cutoff_ms INTEGER NOT NULL)")
+        if (db.hasUserTable(TABLE)) return
+        CirqaSqliteWriteGate.withWrite {
+            db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE (id INTEGER PRIMARY KEY CHECK(id=1), cutoff_ms INTEGER NOT NULL)")
+        }
     }
 
     fun cutoff(db: SQLiteDatabase): Long {

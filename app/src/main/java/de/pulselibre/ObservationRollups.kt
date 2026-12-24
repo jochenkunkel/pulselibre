@@ -83,23 +83,27 @@ object ObservationRollups {
 
     fun ensureSchema(db: SQLiteDatabase) {
         FitRetentionLedger.ensureSchema(db)
-        db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
-            device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
-            tier_hours INTEGER NOT NULL CHECK(tier_hours IN (1, 3, 24)),
-            bucket_start_ms INTEGER NOT NULL, bucket_end_ms INTEGER NOT NULL CHECK(bucket_end_ms > bucket_start_ms),
-            value_count INTEGER NOT NULL CHECK(value_count > 0), value_sum REAL NOT NULL,
-            value_min REAL NOT NULL, value_max REAL NOT NULL CHECK(value_max >= value_min),
-            first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, last_value REAL NOT NULL,
-            aggregation_version INTEGER NOT NULL, computed_at_ms INTEGER NOT NULL,
-            PRIMARY KEY(device_id, metric, unit, tier_hours, bucket_start_ms)
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_by_time ON $TABLE(tier_hours, bucket_start_ms)")
-        // #810 step 4: per FIT source, values of rolled-up metrics before this time were thinned (re-imports respect it)
-        db.execSQL("""CREATE TABLE IF NOT EXISTS $THINNING_TABLE (
-            source_sha256 TEXT PRIMARY KEY NOT NULL CHECK(length(source_sha256) = 64),
-            before_ms INTEGER NOT NULL CHECK(before_ms >= 0))""")
-        // own state table: unified_state belongs to the derived history table and is cleared when that is rebuilt
-        db.execSQL("CREATE TABLE IF NOT EXISTS $STATE_TABLE(key TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL)")
+        if (db.hasUserTable(TABLE) && db.hasUserIndex("${TABLE}_by_time") &&
+            db.hasUserTable(THINNING_TABLE) && db.hasUserTable(STATE_TABLE)) return
+        CirqaSqliteWriteGate.withWrite {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
+                tier_hours INTEGER NOT NULL CHECK(tier_hours IN (1, 3, 24)),
+                bucket_start_ms INTEGER NOT NULL, bucket_end_ms INTEGER NOT NULL CHECK(bucket_end_ms > bucket_start_ms),
+                value_count INTEGER NOT NULL CHECK(value_count > 0), value_sum REAL NOT NULL,
+                value_min REAL NOT NULL, value_max REAL NOT NULL CHECK(value_max >= value_min),
+                first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, last_value REAL NOT NULL,
+                aggregation_version INTEGER NOT NULL, computed_at_ms INTEGER NOT NULL,
+                PRIMARY KEY(device_id, metric, unit, tier_hours, bucket_start_ms)
+            )""")
+            db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_by_time ON $TABLE(tier_hours, bucket_start_ms)")
+            // #810 step 4: per FIT source, values of rolled-up metrics before this time were thinned (re-imports respect it)
+            db.execSQL("""CREATE TABLE IF NOT EXISTS $THINNING_TABLE (
+                source_sha256 TEXT PRIMARY KEY NOT NULL CHECK(length(source_sha256) = 64),
+                before_ms INTEGER NOT NULL CHECK(before_ms >= 0))""")
+            // own state table: unified_state belongs to the derived history table and is cleared when that is rebuilt
+            db.execSQL("CREATE TABLE IF NOT EXISTS $STATE_TABLE(key TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL)")
+        }
     }
 
     const val THINNING_TABLE = "observation_thinning"

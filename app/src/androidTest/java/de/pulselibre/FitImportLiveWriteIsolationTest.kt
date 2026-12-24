@@ -488,6 +488,26 @@ class FitImportLiveWriteIsolationTest {
             }
             val refreshMs = (System.nanoTime() - refreshStart) / 1_000_000.0
             assertTrue("steady refresh for read must stay read-only, took $refreshMs ms", refreshed && refreshMs < 2_000.0)
+            val rollupReadStart = System.nanoTime()
+            val rollupEmpty = CirqaDatabase(context).use { helper ->
+                val db = helper.readableDatabase
+                ObservationRollups.ensureSchema(db)
+                val displayed = ObservationRollups.forDisplay(db, 0L, 5_000L).isEmpty()
+                val liveCutoff = LiveRollups.liveCutoff(db)
+                val exported = ArrayList<String>()
+                RollupBackup.export(db) { exported += it }
+                displayed && liveCutoff == 0L && exported.isEmpty()
+            }
+            val rollupReadMs = (System.nanoTime() - rollupReadStart) / 1_000_000.0
+            assertTrue("rollup/export read paths must not acquire a writer lock, took $rollupReadMs ms",
+                rollupEmpty && rollupReadMs < 2_000.0)
+            val historyStart = System.nanoTime()
+            val history = CirqaHistoryReader(context).read(
+                HistoryRange.DAY, java.time.Instant.ofEpochMilli(5_000L)
+            )
+            val historyMs = (System.nanoTime() - historyStart) / 1_000_000.0
+            assertTrue("history read path must stay read-only while writer lock is held, took $historyMs ms",
+                historyMs < 2_000.0)
         } finally {
             release.countDown()
             holderThread.join(10_000)

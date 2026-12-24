@@ -28,7 +28,10 @@ internal object ActivityDataDeletion {
     }
 
     fun ensureSchema(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE (source_sha256 TEXT PRIMARY KEY NOT NULL CHECK(length(source_sha256)=64))")
+        if (db.hasUserTable(TABLE)) return
+        CirqaSqliteWriteGate.withWrite {
+            db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE (source_sha256 TEXT PRIMARY KEY NOT NULL CHECK(length(source_sha256)=64))")
+        }
     }
 
     fun isDeleted(db: SQLiteDatabase, sha: String): Boolean {
