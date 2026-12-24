@@ -127,7 +127,9 @@ class WearableCanonicalIntegrationInstrumentedTest {
             val end = Instant.ofEpochMilli(VirtualWearableAdapter.BASE_MS + 4 * 3_600_000L)
             val rows = repo.read(HistoricalObservationQuery(start, end, deviceId = VirtualWearableAdapter.ALPHA_ID, limit = 5_000)).observations
             assertTrue(rows.any { it.metric == "heart_rate" && it.source == HistoricalObservationSource.GENERIC })
-            assertTrue(rows.all { it.genericProvenance != null && it.genericProvenance!!.sourceKind == GenericObservationSourceKind.HISTORY })
+            assertTrue(rows.all { it.genericProvenance != null })
+            assertTrue(rows.any { it.genericProvenance!!.sourceKind == GenericObservationSourceKind.LIVE })
+            assertTrue(rows.any { it.genericProvenance!!.sourceKind == GenericObservationSourceKind.HISTORY })
         } finally {
             context.filesDir.deleteRecursively()
         }
