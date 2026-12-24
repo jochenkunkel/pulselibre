@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -378,6 +379,107 @@ class FitImportLiveWriteIsolationTest {
             if (!liveWorker.awaitTermination(10, TimeUnit.SECONDS)) liveWorker.shutdownNow()
             root.deleteRecursively()
         }
+    }
+
+    @Test fun diagnoseBusyTimeoutAndReadPathWriters() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diag-contention-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val path = context.getDatabasePath("cirqa_measurements.db").absolutePath
+
+            // 1) Measure actual SQLite busy timeout + bounded retry failure path while a real writer holds the lock.
+            val holder = CirqaDatabase(context)
+            val hdb = holder.writableDatabase
+            hdb.beginTransaction()
+            hdb.execSQL("""INSERT INTO events(line_sha256, received_at_utc, dashboard_time, kind, service, payload_json)
+                VALUES('diag-holder', '2026-12-24T09:51:00Z', '2026-12-24T09:51:00.000000000Z', 'reading', 6, '{}')""")
+            val log = CirqaLocalLog(CirqaDatabaseEventLineStore(context))
+            val busySeen = CountDownLatch(1)
+            val firstBusyNs = AtomicLong(0)
+            val retryStartNs = AtomicLong(0)
+            log.onSqliteBusyForTest = {
+                if (firstBusyNs.get() == 0L) {
+                    firstBusyNs.set(System.nanoTime())
+                    busySeen.countDown()
+                }
+            }
+            val finished = CountDownLatch(1)
+            val outcome = AtomicBoolean(false)
+            val worker = Executors.newSingleThreadExecutor()
+            retryStartNs.set(System.nanoTime())
+            worker.submit {
+                outcome.set(log.append("reading", mapOf("service" to 6, "bpm" to 71)))
+                finished.countDown()
+            }
+            assertTrue("first real BUSY should occur", busySeen.await(15, TimeUnit.SECONDS))
+            val firstBusyMs = (firstBusyNs.get() - retryStartNs.get()) / 1_000_000.0
+            // Typical read paths while the writer transaction is held.
+            val repoStart = System.nanoTime()
+            val repoFailure = try {
+                HistoricalObservationRepository(context).read(HistoricalObservationQuery(
+                    java.time.Instant.ofEpochMilli(0), java.time.Instant.ofEpochMilli(1_000_000L), limit = 10
+                ))
+                "none"
+            } catch (e: Exception) { e.javaClass.simpleName + ":" + e.message }
+            val repoMs = (System.nanoTime() - repoStart) / 1_000_000.0
+            val unifiedStart = System.nanoTime()
+            val unifiedResult = try {
+                val db = CirqaDatabase(context).use { it.writableDatabase }
+                UnifiedMeasurements(db).refreshForRead().toString()
+            } catch (e: Exception) { e.javaClass.simpleName + ":" + e.message }
+            val unifiedMs = (System.nanoTime() - unifiedStart) / 1_000_000.0
+            // Release the lock after a short delay; append should retry and persist.
+            allowNow(hdb)
+            assertTrue("append should finish", finished.await(20, TimeUnit.SECONDS))
+            val appendMs = (System.nanoTime() - retryStartNs.get()) / 1_000_000.0
+            val metrics = java.util.concurrent.CopyOnWriteArrayList<CirqaAppendMetrics>()
+            // Log results
+            Log.i("ContentionDiag", "busyTimeoutFirstMs=$firstBusyMs appendOutcome=${outcome.get()} appendMs=$appendMs " +
+                "repoFailure=$repoFailure repoMs=$repoMs unifiedResult=$unifiedResult unifiedMs=$unifiedMs")
+            holder.close()
+            worker.shutdownNow()
+
+            // 2) Missing S2 generic table migration during held raw writer lock.
+            val path2 = context.getDatabasePath("missing-generic.db").absolutePath
+            SQLiteDatabase.openDatabase(path2, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+                // create minimal observations + events for CirqaDatabase open path? Use CirqaDatabase first.
+            }
+            val ctx2 = isolatedContext(base, Files.createTempDirectory(base.cacheDir.toPath(), "diag-missing-generic-").toFile())
+            try {
+                CirqaDatabase(ctx2).use { it.ensureHistoricalStoreCopied() }
+                val dbPath2 = ctx2.getDatabasePath("cirqa_measurements.db").absolutePath
+                SQLiteDatabase.openDatabase(dbPath2, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+                    raw.execSQL("DROP TABLE IF EXISTS generic_observation_provenance")
+                }
+                val rawWriter = SQLiteDatabase.openDatabase(dbPath2, null, SQLiteDatabase.OPEN_READWRITE)
+                rawWriter.beginTransaction()
+                rawWriter.execSQL("""INSERT INTO events(line_sha256, received_at_utc, dashboard_time, kind, service, payload_json)
+                    VALUES('diag-raw-holder', '2026-12-24T09:51:00Z', '2026-12-24T09:51:00.000000000Z', 'reading', 6, '{}')""")
+                var openResult = "none"
+                val openStart = System.nanoTime()
+                val openLog = CirqaLocalLog(CirqaDatabaseEventLineStore(ctx2))
+                val openOutcome = openLog.append("reading", mapOf("service" to 6, "bpm" to 72))
+                val openMs = (System.nanoTime() - openStart) / 1_000_000.0
+                Log.i("ContentionDiag", "missingGenericAppendOutcome=$openOutcome openMs=$openMs failure=${openLog.lastFailureCode}")
+                rawWriter.endTransaction()
+                rawWriter.close()
+                val after = CirqaDatabase(ctx2).use { db ->
+                    db.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='generic_observation_provenance'", null)
+                        .use { it.moveToFirst() }
+                }
+                Log.i("ContentionDiag", "genericTableExistsAfterRelease=$after")
+            } finally {
+                ctx2.filesDir.parentFile?.deleteRecursively()
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun allowNow(db: SQLiteDatabase) {
+        if (db.inTransaction()) db.endTransaction()
     }
 
     private fun syntheticHeartRateFit(): ByteArray {
