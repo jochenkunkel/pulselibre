@@ -5,9 +5,10 @@ Heute existiert die additive Tabelle `generic_observation_provenance` (Schema-Ve
 FK-Cascade und validierter Herkunft; Welle 15A (#1344) modelliert unbekanntes/fehlendes/blankes Protokoll ehrlich als
 `NULL` ohne erfundene Metadaten/Exception, normalisiert Store/Repository/Backup konsistent, verhindert FIT-/Generic-
 Sample-ID-Überlappungen im Store und validiert die Tabelle vollständig read-only (Spalten/Typen/PK/FK-CASCADE/CHECKs/
-Index, inkompatible Tabellen fail-closed ohne Auto-Reparatur). **Weiterhin offen:** produktiver kanonischer Schreibpfad
-(P1-2), generische Geräteauswahl-UI (P1-3) und Schlaf-UI-Herkunftsanzeige (P2-2) → Welle 15B/DECISION_REQUEST; der
-Store bleibt Test-/Auditadapter. `INSERT OR IGNORE`/stille Konflikte im Testadapter sind durch typisierte Outcomes
+Index, inkompatible Tabellen fail-closed ohne Auto-Reparatur). **Welle 15B:** produktiver kanonischer Schreibpfad (pulselibre#1348), generische Geräteauswahl-UI und
+Schlaf-UI-Herkunfts-/Qualitätsanzeige (pulselibre#1350) sind umgesetzt/getestet; der Store ist produktiv verdrahtet.
+Der frühere Stand „Store bleibt Test-/Auditadapter“ ist damit historisch. **Offen:** Welle-13C-Alttabellenmigration
+und Backup-Formatversion 22 → `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md` (Owner-Entscheidung; bis dahin fail-closed). `INSERT OR IGNORE`/stille Konflikte im Testadapter sind durch typisierte Outcomes
 ersetzt (Welle 13C/15A).
 
 ## Informationsverlust WearableObservation → CanonicalObservationRecord → HistoricalObservation
@@ -48,3 +49,13 @@ generisch darstellen. Optionen:
 
 Bis zur Entscheidung: keine Schemaänderung/Migration, keine erfundene FIT-Provenienz, keine zusätzliche DB; der
 kanonische Store bleibt Test-only. Umsetzung von B wäre ein eigener endlicher Slice (siehe AP-Matrix).
+
+
+## Welle 15B Nachtrag: Welle-13C-Bestandstabellen und Backup v21/null
+- Ein echter Welle-13C-Build (Commit `79045c88`) enthält `protocol TEXT NOT NULL CHECK(length(protocol) > 0)` ohne
+  Trim-Checks auf optionalen Feldern. Welle 15A (#1344) akzeptiert nur die normalisierte nullable Definition; alte
+  Tabellen (auch leer) werden beim Helper-Open fail-closed abgelehnt, ohne Daten zu löschen/zu überschreiben.
+- Backup v21 mit `protocol=null` wird vom aktuellen Parser gelesen; Welle 13C las `protocol` mit
+  `JSONObject.getString`, das JSON-`null` zum Literal `"null"` koerziert und damit ein Protokoll erfinden würde.
+- Regressionstests und sicherer Migrations-/Backup-v22-Entwurf (Empfehlung A1 + v22) stehen in
+  `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md`; Umsetzung erst nach Owner-Freigabe.

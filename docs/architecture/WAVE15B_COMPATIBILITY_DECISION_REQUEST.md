@@ -42,6 +42,9 @@ Die Fixture-DDL ist verbatim aus dem echten Welle-13C-APK extrahiert (Kommentar 
 getestet werden leere und befüllte alte Tabellen, unveränderte Tabelle/Zeilen nach fehlgeschlagenem Open,
 Recorder-/Dashboard-/History-/Backup-/Restore-Pfade, v21-null-Protokoll-Parser (Literal-`null`-Koerzion) und
 konkurrierendes Helper-Open unter dem fairen WriteGate. Kein Produktionsdatenbank-/Hardware-/Gerätezugriff.
+Targeted API35 `51647355950` (PR #1349): 9 Tests / 0 Failures / 0 Errors / 0 Skips; Haupt-Build, Dependency Review
+und Dependency Graph grün. Ein erster Lauf `51646088947` zeigte die alte Parser-Annahme (JSONException) als falsch;
+der Test belegt seitdem die tatsächliche Literal-`"null"`-Koerzion.
 
 ## 3. Sicherer Migrationsentwurf (nur nach Freigabe umzusetzen)
 
