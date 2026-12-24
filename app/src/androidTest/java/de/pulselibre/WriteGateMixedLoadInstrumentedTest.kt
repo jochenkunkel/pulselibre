@@ -483,4 +483,127 @@ class WriteGateMixedLoadInstrumentedTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun realisticLightProfileWithBackgroundMaintenanceHasNoRejectionsOrPersistenceFailures() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "writegate-realistic-").toFile()
+        val context = IsolatedContext(base, root, "writegate-real-${System.nanoTime()}")
+        val offersTotal = 40
+        val capacity = 64
+        val liveStore = CirqaDatabaseEventLineStore(context)
+        val liveLog = CirqaLocalLog(liveStore)
+        val liveExecutor = Executors.newSingleThreadExecutor()
+        val queue = BoundedLiveWriteQueue(executor = liveExecutor, capacity = capacity)
+        val maintenance = Executors.newFixedThreadPool(2)
+        val accepted = AtomicInteger(0)
+        val rejected = AtomicInteger(0)
+        val persisted = AtomicInteger(0)
+        val failed = AtomicInteger(0)
+        val completed = AtomicInteger(0)
+        val waitSamplesNs = ConcurrentLinkedQueue<Long>()
+        val writeSamplesNs = ConcurrentLinkedQueue<Long>()
+        val drain = CountDownLatch(1)
+        val now = System.currentTimeMillis()
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            val history = maintenance.submit<Int> {
+                val records = (0 until 80).map { index ->
+                    historyRecord(200, index, now - 600_000L + index * 1_000L,
+                        GenericObservationProvenance(
+                            vendor = "realistic-vendor", protocol = "realistic-protocol",
+                            decoderVersion = "realistic-decoder", sourceKind = GenericObservationSourceKind.HISTORY,
+                            qualityCode = "UNATTESTED", timeBasis = "DEVICE_CLOCK", schemaVersion = 1,
+                        ))
+                }
+                val report = DatabaseCanonicalObservationStore(context).appendAtomic(records)
+                assertTrue("realistic background history import must commit", report.committed)
+                report.persistedCount
+            }
+            val backup = maintenance.submit<Int> {
+                Thread.sleep(200)
+                val archive = ByteArrayOutputStream()
+                DatabaseBackup.write(context, archive).events.toInt().also { assertTrue(archive.size() > 0) }
+            }
+            for (sequence in 0 until offersTotal) {
+                val submittedNs = System.nanoTime()
+                val result = queue.submit(
+                    onComplete = { completion ->
+                        completed.incrementAndGet()
+                        when (completion) {
+                            LiveWriteTaskResult.PERSISTED -> persisted.incrementAndGet()
+                            LiveWriteTaskResult.NOT_PERSISTED, LiveWriteTaskResult.FAILED -> failed.incrementAndGet()
+                            LiveWriteTaskResult.REJECTED -> failed.incrementAndGet()
+                        }
+                    }
+                ) {
+                    val startedNs = System.nanoTime()
+                    waitSamplesNs.add(startedNs - submittedNs)
+                    val ok = liveLog.append("reading", mapOf(
+                        "service" to 6, "bpm" to (60 + sequence % 35),
+                        "sequence" to sequence, "synthetic" to true, "phase" to "realistic_15b",
+                    ))
+                    writeSamplesNs.add(System.nanoTime() - startedNs)
+                    if (ok) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+                }
+                if (result.accepted) accepted.incrementAndGet() else rejected.incrementAndGet()
+                Thread.sleep(50) // compressed realistic ~20 offers/s live cadence, not overload
+            }
+            queue.shutdown { drain.countDown() }
+            assertTrue("realistic queue drain must finish", drain.await(20, TimeUnit.SECONDS))
+            assertTrue("live writer must terminate", liveExecutor.awaitTermination(20, TimeUnit.SECONDS))
+            val historyPersisted = history.get(20, TimeUnit.SECONDS)
+            val backupEvents = backup.get(20, TimeUnit.SECONDS)
+            val snapshot = queue.snapshot()
+            liveStore.close()
+
+            assertEquals("all realistic offers accepted", offersTotal, accepted.get())
+            assertEquals("no overflow in realistic profile", 0, rejected.get())
+            assertEquals("all accepted live writes persisted", offersTotal, persisted.get())
+            assertEquals("no failed/rejected write task", 0, failed.get())
+            assertEquals(offersTotal, completed.get())
+            assertEquals(0, snapshot.inFlight)
+            assertEquals(80, historyPersisted)
+            assertTrue("backup must include persisted events and history", backupEvents >= offersTotal + 80)
+            assertTrue("realistic peak queue stays well below bound", snapshot.peakInFlight <= 8)
+            assertEquals(offersTotal.toLong(), snapshot.persisted)
+            CirqaDatabase(context).use { db ->
+                assertEquals(offersTotal.toLong(), db.eventCount())
+                assertEquals(80L, db.readableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM generic_observation_provenance WHERE sample_id LIKE 'mixed-history-200-%'", null
+                ).use { it.moveToFirst(); it.getLong(0) })
+                assertEquals("ok", db.readableDatabase.rawQuery("PRAGMA quick_check", null).use {
+                    it.moveToFirst(); it.getString(0)
+                })
+            }
+            val waits = waitSamplesNs.toList()
+            val writes = writeSamplesNs.toList()
+            assertEquals(offersTotal, waits.size)
+            assertEquals(offersTotal, writes.size)
+            println(
+                "WRITEGATE_REALISTIC_PROFILE offers=$offersTotal accepted=${accepted.get()} " +
+                    "rejected=${rejected.get()} persisted=${persisted.get()} failed=${failed.get()} " +
+                    "historyPersisted=$historyPersisted backupEvents=$backupEvents " +
+                    "maxQueue=$capacity peakQueue=${snapshot.peakInFlight} " +
+                    "waitMs[p50,p95,p99,max]=[" +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(waits, 0.50))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(waits, 0.95))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(waits, 0.99))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, ms(waits.maxOrNull() ?: 0L))}] " +
+                    "writeMs[p50,p95,p99,max]=[" +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(writes, 0.50))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(writes, 0.95))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, percentileMs(writes, 0.99))}," +
+                    "${"%.2f".format(java.util.Locale.ROOT, ms(writes.maxOrNull() ?: 0L))}] " +
+                    "scope=synthetic_sqlite_no_hardware_no_energy"
+            )
+        } finally {
+            queue.shutdown()
+            maintenance.shutdownNow()
+            liveExecutor.shutdownNow()
+            try { liveStore.close() } catch (_: Throwable) { }
+            context.clearPrefs()
+            root.deleteRecursively()
+        }
+    }
 }
