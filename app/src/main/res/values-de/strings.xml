@@ -1348,6 +1348,16 @@
     <string name="device_selection_status_default">Ausgewählt: CIRQA-Band (Standard)</string>
     <string name="device_selection_status_device">Ausgewählt: Gerät %1$s</string>
     <string name="device_selection_save_failed">Auswahl konnte nicht gespeichert werden.</string>
+    <string name="device_selection_loading">Geräte werden geladen…</string>
+    <string name="device_selection_directory_failed">Geräte konnten nicht geladen werden. Keine Aussage zur Verfügbarkeit möglich.</string>
+    <string name="device_selection_storage_failed">Gespeicherte Geräte konnten nicht geladen werden; Verfügbarkeit unbekannt.</string>
+    <string name="device_selection_discovery_failed">Gerätesuche fehlgeschlagen; fehlende Geräte sind nicht bestätigt abwesend.</string>
+    <string name="device_selection_registered_unknown">Gespeichertes Gerät · Adapter registriert, Verbindungsstatus unbekannt</string>
+    <string name="device_selection_discovered_unavailable">Gefundenes Gerät · derzeit nicht verfügbar</string>
+    <string name="device_selection_discovered_available">Gefundenes Gerät · verfügbar</string>
+    <string name="device_selection_stored_discovered_available">Gespeichertes Gerät · gefunden und verfügbar</string>
+    <string name="device_selection_stale">Gespeicherte Auswahl · nicht gespeichert und derzeit nicht gefunden (veraltet)</string>
+    <string name="device_selection_capabilities_unknown">Capabilities unbekannt</string>
     <string name="device_cap_live_metrics">Live-Messwerte</string>
     <string name="device_cap_activity_detection">Aktivitätserkennung</string>
     <string name="device_cap_historical_sync">Historienabgleich</string>

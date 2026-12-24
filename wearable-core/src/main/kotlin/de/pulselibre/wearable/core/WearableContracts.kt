@@ -174,6 +174,15 @@ interface WearableSession {
     fun closeWhenQuiescent(onQuiescent: () -> Unit)
 }
 
+/** Structured discovery result that keeps adapter failures distinguishable from a confirmed empty list. */
+data class WearableDiscoveryResult(
+    val devices: List<WearableDiscoveredDevice>,
+    val adaptersConsulted: Int,
+    val failedAdapters: Int,
+) {
+    val complete: Boolean get() = failedAdapters == 0
+}
+
 /** Resolves devices without importing Android discovery types or assuming a vendor. */
 class WearableAdapterRegistry(adapters: Collection<WearableAdapter>) {
     private val byId = adapters.associateBy(WearableAdapter::id)
@@ -187,10 +196,26 @@ class WearableAdapterRegistry(adapters: Collection<WearableAdapter>) {
         byId.values.firstOrNull { it.supports(identity) }
 
     /** Optional discovery results from registered adapters that implement [WearableDiscovery]. */
-    fun discoverAll(): List<WearableDiscoveredDevice> =
-        byId.values.filterIsInstance<WearableDiscovery>().flatMap { discovery ->
-            try { discovery.discover() } catch (_: Exception) { emptyList() }
+    fun discoverAll(): List<WearableDiscoveredDevice> = discoverAllWithResult().devices
+
+    /**
+     * Discovery with explicit completeness: an adapter exception is counted and never reported as a confirmed empty
+     * device list. Callers that only need devices can keep using [discoverAll]; UI/status callers use this result.
+     */
+    fun discoverAllWithResult(): WearableDiscoveryResult {
+        val devices = ArrayList<WearableDiscoveredDevice>()
+        var consulted = 0
+        var failed = 0
+        byId.values.filterIsInstance<WearableDiscovery>().forEach { discovery ->
+            consulted++
+            try {
+                devices += discovery.discover()
+            } catch (_: Exception) {
+                failed++
+            }
         }
+        return WearableDiscoveryResult(devices, consulted, failed)
+    }
 }
 
 /** Process-wide vendor-neutral job reservation and exclusive transport ownership. */
