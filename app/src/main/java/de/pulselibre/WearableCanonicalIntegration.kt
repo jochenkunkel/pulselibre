@@ -449,19 +449,20 @@ internal class CanonicalWearableSession(
     override fun requestEndActivity(): Boolean =
         if (WearableCapability.ACTIVITY_CONTROL in profile.capabilities) delegate.requestEndActivity() else false
 
+    private fun takeActiveHistory(): WearableOperationHandle? = synchronized(historyLock) {
+        val current = activeHistory
+        activeHistory = null
+        current
+    }
+
     override fun close() {
-        synchronized(historyLock) {
-            activeHistory?.cancel("session_closed")
-            activeHistory = null
-        }
+        // Cancel callbacks/listeners always run outside historyLock.
+        takeActiveHistory()?.cancel("session_closed")
         delegate.close()
     }
 
     override fun closeWhenQuiescent(onQuiescent: () -> Unit) {
-        synchronized(historyLock) {
-            activeHistory?.cancel("session_closed")
-            activeHistory = null
-        }
+        takeActiveHistory()?.cancel("session_closed")
         delegate.closeWhenQuiescent(onQuiescent)
     }
 
