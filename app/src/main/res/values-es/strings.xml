@@ -225,6 +225,7 @@
     <string name="main_rec_storage_cause_corrupt">SQLite indicó corrupción de la base de datos</string>
     <string name="main_rec_storage_cause_unknown">la escritura no terminó (detalles no disponibles)</string>
     <string name="main_rec_storage_fault_acknowledge">Confirmar aviso de almacenamiento</string>
+    <string name="main_rec_close_failure_recovery">La recuperación de la grabación está bloqueada tras un fallo al cerrar el almacén (diagnóstico: %1$s). No hubo reinicio automático ni liberación de concesión; inicia la grabación explícitamente para recuperarte o reinicia la aplicación si es necesario.</string>
     <string name="main_rec_confirm_title">Iniciar la recopilación de CIRQA</string>
     <!-- REVIEW: heikler Text, Freigabe Projektinhaber -->
     <string name="main_rec_confirm_message">PulseLibre se conecta activamente a la pulsera CIRQA por Bluetooth y recibe las mediciones en tiempo real disponibles a través de una conexión continua. Si la conexión se interrumpe, la app intenta reconectar. Las mediciones se guardan localmente en este dispositivo. No se cargan datos históricos FIT. Mientras tanto, Android muestra una notificación permanente con un botón de detención (Android 13+: las notificaciones deben estar permitidas); el sistema aún puede finalizar el servicio. Otras apps pueden afectar a la conexión Bluetooth. ¿Iniciar ahora?</string>
