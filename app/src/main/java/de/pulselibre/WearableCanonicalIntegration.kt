@@ -31,14 +31,28 @@ internal sealed interface CanonicalWearableWriteEvent {
     data class Skipped(val metricId: String, val reason: String) : CanonicalWearableWriteEvent
 }
 
+private enum class HistoryState { COLLECTING, COMMITTING, TERMINATED }
+
+/** Pure admission result for one adapter measurement before any storage call. */
+private sealed interface CanonicalDecision {
+    data class Admitted(val record: CanonicalObservationRecord) : CanonicalDecision
+    data class Skipped(val metricId: String, val reason: String) : CanonicalDecision
+}
+
 /**
  * Productive vendor-neutral wearable→canonical storage integration.
  *
  * - Live measurements from any [WearableSession] are validated through [MeasurementAnalysisContract] and written
  *   one record at a time through [CanonicalObservationLiveWritePort] (single autocommit confirmation).
- * - History measurements are collected for the active sync operation and written atomically through
- *   [CanonicalObservationHistoryWritePort] only when the adapter reports HISTORICAL_SYNC completion; cancellation,
- *   connection failure or an adapter terminal event discards the pending batch without a partial commit.
+ * - History measurements are collected in a bounded buffer for the active sync operation and written atomically
+ *   through [CanonicalObservationHistoryWritePort] only when the adapter reports HISTORICAL_SYNC completion;
+ *   cancellation before commit, overflow, connection failure or an adapter terminal event discards the pending
+ *   batch without a partial commit. A commit that has already begun reports its actual persisted/rolled-back/
+ *   uncertain outcome, never an invented rollback confirmation.
+ * - Storage failures and typed non-committed outcomes are recorded through [WearableCanonicalDiagnostics]
+ *   independently of the optional observer; expected CIRQA `cirqa.service.*` markers are skipped without being
+ *   reported as storage failures. Observer callbacks never run under internal locks and an observer exception
+ *   cannot alter storage state or break the adapter event stream.
  * - Unsupported or vendor-specific non-catalog metrics (for example the legacy CIRQA `cirqa.service.*` realtime
  *   markers or Pair values) are explicitly skipped, so the existing CIRQA recorder/FIT paths stay unchanged and are
  *   never silently rewritten by this layer.
@@ -49,7 +63,14 @@ internal class WearableCanonicalRecorder(
     context: Context,
     private val livePort: CanonicalObservationLiveWritePort = DatabaseCanonicalObservationStore(context),
     private val historyPort: CanonicalObservationHistoryWritePort = DatabaseCanonicalObservationStore(context),
+    private val maxHistoryRecords: Int = MAX_HISTORY_RECORDS,
 ) {
+    private val contextRef: Context = context.applicationContext
+
+    init {
+        require(maxHistoryRecords > 0) { "maxHistoryRecords must be positive" }
+    }
+
     fun openSession(
         registry: WearableAdapterRegistry,
         identity: WearableIdentity,
@@ -72,8 +93,8 @@ internal class WearableCanonicalRecorder(
             try {
                 recordLive(event.observation, observer)
             } catch (failure: Exception) {
-                // Canonical integration must never hide the adapter event or kill the established recorder path.
-                observer?.invoke(CanonicalWearableWriteEvent.Skipped(event.observation.metricId,
+                WearableCanonicalDiagnostics.recordLiveException(contextRef, failure.javaClass.simpleName)
+                notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(event.observation.metricId,
                     "integration_exception_${failure.javaClass.simpleName}"))
             }
         }
@@ -91,26 +112,27 @@ internal class WearableCanonicalRecorder(
         observation: de.pulselibre.wearable.core.WearableObservation,
         observer: ((CanonicalWearableWriteEvent) -> Unit)?,
     ) {
-        val record = canonicalRecord(observation, observer) ?: return
-        val outcome = livePort.appendOne(record)
-        observer?.invoke(CanonicalWearableWriteEvent.Live(record, outcome))
+        when (val decision = canonicalDecision(observation)) {
+            is CanonicalDecision.Skipped -> {
+                // Expected legacy CIRQA markers are not storage errors; diagnostics counts only non-admitted values.
+                notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(decision.metricId, decision.reason))
+            }
+            is CanonicalDecision.Admitted -> {
+                val record = decision.record
+                val outcome = livePort.appendOne(record)
+                WearableCanonicalDiagnostics.recordLiveOutcome(contextRef, outcome)
+                notifyObserver(observer, CanonicalWearableWriteEvent.Live(record, outcome))
+            }
+        }
     }
 
     /** Only explicit, contract-admitted canonical metrics with honest generic provenance enter canonical storage. */
-    private fun canonicalRecord(
-        observation: de.pulselibre.wearable.core.WearableObservation,
-        observer: ((CanonicalWearableWriteEvent) -> Unit)?,
-    ): CanonicalObservationRecord? {
-        // Legacy CIRQA realtime service markers are vendor-specific JSON payloads, not admitted canonical metrics.
+    private fun canonicalDecision(observation: de.pulselibre.wearable.core.WearableObservation): CanonicalDecision {
         if (observation.metricId.startsWith("cirqa.service.")) {
-            observer?.invoke(CanonicalWearableWriteEvent.Skipped(observation.metricId, "UNKNOWN_METRIC"))
-            return null
+            return CanonicalDecision.Skipped(observation.metricId, "UNKNOWN_METRIC")
         }
         val record = observation.toCanonicalObservationRecord()
-        if (record == null) {
-            observer?.invoke(CanonicalWearableWriteEvent.Skipped(observation.metricId, "unsupported_value"))
-            return null
-        }
+            ?: return CanonicalDecision.Skipped(observation.metricId, "unsupported_value")
         val assessment = MeasurementAnalysisContract.assessObservation(
             rawMetric = record.metric,
             rawUnit = record.unit,
@@ -121,11 +143,19 @@ internal class WearableCanonicalRecorder(
             use = MetricCatalog.Use.SCIENCE_ANALYSIS,
         )
         if (!assessment.admitted) {
-            observer?.invoke(CanonicalWearableWriteEvent.Skipped(record.metric,
-                assessment.rejection?.name ?: "rejected"))
-            return null
+            return CanonicalDecision.Skipped(record.metric, assessment.rejection?.name ?: "rejected")
         }
-        return record
+        return CanonicalDecision.Admitted(record)
+    }
+
+    /** Observer exceptions are isolated from storage/session state and never propagate into the adapter stream. */
+    private fun notifyObserver(observer: ((CanonicalWearableWriteEvent) -> Unit)?, event: CanonicalWearableWriteEvent) {
+        if (observer == null) return
+        try { observer.invoke(event) } catch (_: Exception) { }
+    }
+
+    private fun notifyForward(listener: WearableEventListener, event: WearableEvent) {
+        try { listener.onEvent(event) } catch (_: Exception) { }
     }
 
     private inner class HistorySession(
@@ -135,96 +165,215 @@ internal class WearableCanonicalRecorder(
     ) : WearableOperationHandle {
         private val lock = Any()
         private val records = ArrayList<CanonicalObservationRecord>()
-        private var started = false
-        private var finished = false
+        private var state = HistoryState.COLLECTING
         private var handle: WearableOperationHandle? = null
+        private var cancelRequested = false
+        private var terminalForwarded = false
+
+        private fun claimTerminalForwardLocked(): Boolean {
+            if (terminalForwarded) return false
+            terminalForwarded = true
+            return true
+        }
 
         fun start(reason: WearableSyncReason) {
-            val listener = WearableEventListener { event ->
-                when (event) {
-                    is WearableEvent.Measurement -> {
-                        val record = synchronized(lock) {
-                            if (finished) null else canonicalRecord(event.observation, observer)
-                        }
-                        if (record != null) synchronized(lock) {
-                            if (!finished) records += record
-                        }
-                    }
-                    is WearableEvent.Completed -> {
-                        if (event.operation == WearableOperation.HISTORICAL_SYNC) completeHistory(event)
-                        else forward.onEvent(event)
-                    }
-                    is WearableEvent.Failed -> {
-                        if (event.operation == WearableOperation.HISTORICAL_SYNC) discardPending()
-                        forward.onEvent(event)
-                    }
-                    is WearableEvent.SessionEnded -> {
-                        // A transport summary is terminal for pending generic history; never commit a partial batch.
-                        discardPending()
-                        forward.onEvent(event)
-                    }
-                    else -> forward.onEvent(event)
-                }
-            }
-            started = true
-            handle = try {
+            val listener = WearableEventListener { event -> onEvent(event) }
+            val opened = try {
                 session.syncHistory(reason, listener)
             } catch (failure: Exception) {
-                forward.onEvent(WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
-                    de.pulselibre.wearable.core.WearableFailure(
-                        de.pulselibre.wearable.core.WearableFailureKind.PROTOCOL, false,
-                        failure.safeMessageOrClass(),
-                    )))
-                WearableOperationHandle { }
+                val shouldReport = synchronized(lock) {
+                    if (state == HistoryState.COLLECTING) {
+                        state = HistoryState.TERMINATED
+                        records.clear()
+                        claimTerminalForwardLocked()
+                    } else false
+                }
+                if (shouldReport) {
+                    WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_start_exception",
+                        failure.javaClass.simpleName)
+                    notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
+                        WearableFailure(WearableFailureKind.PROTOCOL, false, "canonical_history_start_failed_${failure.javaClass.simpleName}")))
+                }
+                return
+            }
+            var cancelNow = false
+            synchronized(lock) {
+                handle = opened
+                if (cancelRequested && state == HistoryState.TERMINATED) cancelNow = true
+            }
+            if (cancelNow) try { opened.cancel("canonical_history_cancelled") } catch (_: Exception) { }
+        }
+
+        private fun onEvent(event: WearableEvent) {
+            when (event) {
+                is WearableEvent.Measurement -> onMeasurement(event)
+                is WearableEvent.Completed -> {
+                    if (event.operation == WearableOperation.HISTORICAL_SYNC) completeHistory(event)
+                    else notifyForward(forward, event)
+                }
+                is WearableEvent.Failed -> {
+                    if (event.operation == WearableOperation.HISTORICAL_SYNC) onFailed(event)
+                    else notifyForward(forward, event)
+                }
+                is WearableEvent.SessionEnded -> onSessionEnded(event)
+                else -> notifyForward(forward, event)
+            }
+        }
+
+        private fun onMeasurement(event: WearableEvent.Measurement) {
+            val decision = canonicalDecision(event.observation)
+            if (decision is CanonicalDecision.Skipped) {
+                notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(decision.metricId, decision.reason))
+                return
+            }
+            val record = (decision as CanonicalDecision.Admitted).record
+            var overflowed = false
+            var handleToCancel: WearableOperationHandle? = null
+            var terminalToSend: WearableEvent.Failed? = null
+            synchronized(lock) {
+                when (state) {
+                    HistoryState.COLLECTING -> {
+                        if (records.size >= maxHistoryRecords) {
+                            state = HistoryState.TERMINATED
+                            records.clear()
+                            cancelRequested = true
+                            overflowed = true
+                            handleToCancel = handle
+                            terminalToSend = if (claimTerminalForwardLocked()) {
+                                WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC, WearableFailure(
+                                    WearableFailureKind.PROTOCOL, false, "canonical_history_buffer_limit_exceeded",
+                                ))
+                            } else null
+                        } else {
+                            records.add(record)
+                            terminalToSend = null
+                        }
+                    }
+                    HistoryState.COMMITTING, HistoryState.TERMINATED -> terminalToSend = null
+                }
+            }
+            if (overflowed) {
+                WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_buffer_limit", null)
+                try { handleToCancel?.cancel("canonical_history_buffer_limit_exceeded") } catch (_: Exception) { }
+                if (terminalToSend != null) notifyForward(forward, terminalToSend)
             }
         }
 
         private fun completeHistory(completed: WearableEvent.Completed) {
             val pending: List<CanonicalObservationRecord>
             synchronized(lock) {
-                if (finished) return
-                finished = true
+                if (state != HistoryState.COLLECTING) return
+                state = HistoryState.COMMITTING
                 pending = records.toList()
                 records.clear()
             }
             if (pending.isEmpty()) {
-                forward.onEvent(completed)
+                val send = synchronized(lock) {
+                    state = HistoryState.TERMINATED
+                    claimTerminalForwardLocked()
+                }
+                if (send) notifyForward(forward, completed)
                 return
             }
             val report = try {
-                historyPort.appendAtomic(pending)
+                historyPort.appendAtomic(pending, cancelled = { synchronized(lock) { cancelRequested } })
             } catch (failure: Exception) {
-                forward.onEvent(WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
-                    de.pulselibre.wearable.core.WearableFailure(
-                        de.pulselibre.wearable.core.WearableFailureKind.STORAGE, false,
-                        "canonical_history_import_failed_${failure.javaClass.simpleName}",
-                    )))
+                val send = synchronized(lock) {
+                    state = HistoryState.TERMINATED
+                    claimTerminalForwardLocked()
+                }
+                WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_storage_failure",
+                    failure.javaClass.simpleName)
+                if (send) notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
+                    WearableFailure(WearableFailureKind.STORAGE, false,
+                        "canonical_history_import_failed_${failure.javaClass.simpleName}")))
                 return
             }
-            observer?.invoke(CanonicalWearableWriteEvent.History(report, pending))
+            val cancelledAtResult = synchronized(lock) {
+                state = HistoryState.TERMINATED
+                cancelRequested
+            }
+            WearableCanonicalDiagnostics.recordHistoryReport(contextRef, report)
+            notifyObserver(observer, CanonicalWearableWriteEvent.History(report, pending))
+            val send = synchronized(lock) { claimTerminalForwardLocked() }
             if (report.committed) {
-                forward.onEvent(completed)
-            } else {
-                // A rolled-back / invalid / conflict history import never confirms completion.
-                forward.onEvent(WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
-                    de.pulselibre.wearable.core.WearableFailure(
-                        de.pulselibre.wearable.core.WearableFailureKind.STORAGE, false,
-                        "canonical_history_import_not_committed",
-                    )))
+                if (send) notifyForward(forward, completed)
+            } else if (send) {
+                val cancelled = report.cancelled ||
+                    (cancelledAtResult && report.persistenceUncertainCount == 0 &&
+                        report.storageFailureCount == 0 && report.conflictCount == 0 && report.invalidCount == 0)
+                notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC, WearableFailure(
+                    if (cancelled) WearableFailureKind.CANCELLED else WearableFailureKind.STORAGE,
+                    false,
+                    if (cancelled) "canonical_history_import_cancelled" else "canonical_history_import_not_committed",
+                )))
             }
         }
 
-        private fun discardPending() {
-            synchronized(lock) {
-                finished = true
-                records.clear()
+        private fun onFailed(event: WearableEvent.Failed) {
+            val send = synchronized(lock) {
+                if (state == HistoryState.COLLECTING) {
+                    state = HistoryState.TERMINATED
+                    records.clear()
+                    claimTerminalForwardLocked()
+                } else false
             }
+            if (send) notifyForward(forward, event)
+        }
+
+        private fun onSessionEnded(event: WearableEvent.SessionEnded) {
+            val send: Boolean
+            synchronized(lock) {
+                if (state == HistoryState.COLLECTING) {
+                    state = HistoryState.TERMINATED
+                    records.clear()
+                    send = claimTerminalForwardLocked()
+                } else {
+                    // During COMMITTING the completed SQLite outcome is authoritative; terminal summaries are not
+                    // duplicated. After termination no second terminal event is forwarded.
+                    send = false
+                }
+            }
+            if (send) notifyForward(forward, event)
         }
 
         override fun cancel(reason: String?) {
-            discardPending()
-            handle?.cancel(reason)
+            var cancelHandle: WearableOperationHandle? = null
+            var sendCancelled = false
+            synchronized(lock) {
+                when (state) {
+                    HistoryState.COLLECTING -> {
+                        state = HistoryState.TERMINATED
+                        records.clear()
+                        cancelRequested = true
+                        cancelHandle = handle
+                        sendCancelled = claimTerminalForwardLocked()
+                    }
+                    HistoryState.COMMITTING -> {
+                        // Commit already started: actual report decides; cancellation is passed into the atomic store.
+                        cancelRequested = true
+                        cancelHandle = handle
+                    }
+                    HistoryState.TERMINATED -> {
+                        cancelRequested = true
+                    }
+                }
+            }
+            val adapterHandle = cancelHandle
+            if (adapterHandle != null) {
+                try { adapterHandle.cancel(reason ?: "canonical_history_cancelled") } catch (_: Exception) { }
+            }
+            if (sendCancelled) {
+                WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_cancelled", null)
+                notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
+                    WearableFailure(WearableFailureKind.CANCELLED, false, "canonical_history_import_cancelled")))
+            }
         }
+    }
+
+    companion object {
+        /** Aligned with CanonicalDeviceObservationReader.maxRows default and below FitHistoryTypedPager's 150k cap. */
+        const val MAX_HISTORY_RECORDS = 100_000
     }
 }
 
