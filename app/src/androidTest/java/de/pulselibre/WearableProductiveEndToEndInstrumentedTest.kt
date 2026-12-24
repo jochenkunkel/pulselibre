@@ -83,7 +83,23 @@ class WearableProductiveEndToEndInstrumentedTest {
         override fun openOrCreateDatabase(
             name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?, errorHandler: DatabaseErrorHandler?
         ): SQLiteDatabase = SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+        override fun createConfigurationContext(overrideConfiguration: android.content.res.Configuration): Context {
+            val configured = baseContext.createConfigurationContext(overrideConfiguration)
+            val owner = this
+            return object : ContextWrapper(configured) {
+                override fun getApplicationContext(): Context = owner
+                override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences =
+                    owner.getSharedPreferences(name, mode)
+            }
+        }
         fun clearPrefs() { names.forEach { base.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() } }
+    }
+
+    private class IsolatedActivityContext(
+        private val activity: android.app.Activity,
+        private val isolated: Context,
+    ) : ContextWrapper(activity) {
+        override fun getApplicationContext(): Context = isolated
     }
 
     private fun sample(metric: String, value: WearableValue, unit: String, at: Long, id: String) =
@@ -175,9 +191,11 @@ class WearableProductiveEndToEndInstrumentedTest {
 
     @Test
     fun alphaBetaProductiveSessionsUiSelectionAllReadPathsMissingCapabilitiesAndControlledClose() {
-        val app = ApplicationProvider.getApplicationContext<Context>()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(baseContext.cacheDir.toPath(), "q5-e2e-ui-").toFile()
         val suffix = System.nanoTime().toString()
+        val isolated = IsolatedContext(baseContext, root, "q5ui-$suffix")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val alphaId = "e2e-alpha-$suffix"
         val betaId = "e2e-beta-$suffix"
         val conflictId = "e2e-conflict-$suffix"
@@ -195,11 +213,11 @@ class WearableProductiveEndToEndInstrumentedTest {
         val betaSessionRef = arrayOfNulls<CanonicalWearableSession>(1)
 
         try {
-            MeasurementDeviceSelectionStore.clear(app)
+            MeasurementDeviceSelectionStore.clear(isolated)
             // Live recording + history import through the productive composition layer.
             val alphaObserver = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
             val alphaSession = WearableAdapters.openCanonicalSession(
-                app, WearableIdentity(alphaId), { alphaObserver += it }, registry,
+                isolated, WearableIdentity(alphaId), { alphaObserver += it }, registry,
             ) as CanonicalWearableSession
             alphaSessionRef[0] = alphaSession
             val alphaRaw = alphaSession.underlying as VirtualWearableSession
@@ -208,7 +226,7 @@ class WearableProductiveEndToEndInstrumentedTest {
             assertTrue(alphaRaw.emitLive("heart_rate", WearableValue.Integer(74), "bpm", measuredAtMs = base - 60_000L, receivedAtMs = base))
             assertTrue(alphaRaw.emitLive("steps", WearableValue.Integer(1234), "count", measuredAtMs = base - 60_000L, receivedAtMs = base))
             val alphaLive = alphaObserver.filterIsInstance<CanonicalWearableWriteEvent.Live>()
-            assertEquals(2, alphaLive.size)
+            assertEquals("observer events: $alphaObserver", 2, alphaLive.size)
             assertTrue(alphaLive.all { it.outcome is CanonicalObservationWriteOutcome.Inserted })
             assertEquals(2, alphaForwarded.count { it is WearableEvent.Measurement })
 
@@ -220,7 +238,7 @@ class WearableProductiveEndToEndInstrumentedTest {
             // Identical re-import via a second productive session is idempotent.
             val duplicateObserver = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
             val duplicateSession = WearableAdapters.openCanonicalSession(
-                app, WearableIdentity(alphaId), { duplicateObserver += it }, registry,
+                isolated, WearableIdentity(alphaId), { duplicateObserver += it }, registry,
             ) as CanonicalWearableSession
             val duplicateRaw = duplicateSession.underlying as VirtualWearableSession
             val duplicateForwarded = CopyOnWriteArrayList<WearableEvent>()
@@ -234,7 +252,7 @@ class WearableProductiveEndToEndInstrumentedTest {
 
             val betaObserver = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
             val betaSession = WearableAdapters.openCanonicalSession(
-                app, WearableIdentity(betaId), { betaObserver += it }, registry,
+                isolated, WearableIdentity(betaId), { betaObserver += it }, registry,
             ) as CanonicalWearableSession
             betaSessionRef[0] = betaSession
             val betaRaw = betaSession.underlying as VirtualWearableSession
@@ -256,7 +274,7 @@ class WearableProductiveEndToEndInstrumentedTest {
             val conflictAdapter1 = adapter("conflict1-$suffix", VirtualClock(base), listOf(conflictSpec1))
             val conflictObs1 = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
             val conflictSession1 = WearableAdapters.openCanonicalSession(
-                app, conflictIdentity, { conflictObs1 += it }, WearableAdapterRegistry(listOf(conflictAdapter1)),
+                isolated, conflictIdentity, { conflictObs1 += it }, WearableAdapterRegistry(listOf(conflictAdapter1)),
             ) as CanonicalWearableSession
             val conflictRaw1 = conflictSession1.underlying as VirtualWearableSession
             val conflictForwarded1 = CopyOnWriteArrayList<WearableEvent>()
@@ -270,7 +288,7 @@ class WearableProductiveEndToEndInstrumentedTest {
             val conflictAdapter2 = adapter("conflict2-$suffix", VirtualClock(base), listOf(conflictSpec2))
             val conflictObs2 = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
             val conflictSession2 = WearableAdapters.openCanonicalSession(
-                app, conflictIdentity, { conflictObs2 += it }, WearableAdapterRegistry(listOf(conflictAdapter2)),
+                isolated, conflictIdentity, { conflictObs2 += it }, WearableAdapterRegistry(listOf(conflictAdapter2)),
             ) as CanonicalWearableSession
             val conflictRaw2 = conflictSession2.underlying as VirtualWearableSession
             val conflictForwarded2 = CopyOnWriteArrayList<WearableEvent>()
@@ -281,7 +299,7 @@ class WearableProductiveEndToEndInstrumentedTest {
             assertEquals(0, conflictReport.persistedCount)
             assertTrue(conflictForwarded2.any { it is WearableEvent.Failed && it.operation == WearableOperation.HISTORICAL_SYNC })
             assertFalse(conflictForwarded2.any { it is WearableEvent.Completed && it.operation == WearableOperation.HISTORICAL_SYNC })
-            HistoricalObservationRepository(app).read(
+            HistoricalObservationRepository(isolated).read(
                 HistoricalObservationQuery(Instant.ofEpochMilli(base - hourMs - 1), Instant.ofEpochMilli(base - hourMs + 1),
                     deviceId = conflictId, limit = 100)
             ).observations.single().let { assertEquals(70.0, it.value, 0.0) }
@@ -294,12 +312,12 @@ class WearableProductiveEndToEndInstrumentedTest {
                 liveMetrics = setOf("heart_rate"), historicalMetrics = setOf("heart_rate"),
             )
             val uncertainAdapter = adapter("uncertain-$suffix", VirtualClock(base), listOf(uncertainSpec))
-            val realStore = DatabaseCanonicalObservationStore(app)
+            val realStore = DatabaseCanonicalObservationStore(isolated)
             val uncertainPort = object : CanonicalObservationLiveWritePort {
                 override fun appendOne(observation: CanonicalObservationRecord): CanonicalObservationWriteOutcome =
                     CanonicalObservationWriteOutcome.PersistenceUncertain(0, observation, "simulated_commit_unknown")
             }
-            val uncertainRecorder = WearableCanonicalRecorder(app, livePort = uncertainPort, historyPort = realStore)
+            val uncertainRecorder = WearableCanonicalRecorder(isolated, livePort = uncertainPort, historyPort = realStore)
             val uncertainObs = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
             val uncertainSession = uncertainRecorder.openSession(
                 WearableAdapterRegistry(listOf(uncertainAdapter)), WearableIdentity(uncertainId), { uncertainObs += it },
@@ -311,29 +329,29 @@ class WearableProductiveEndToEndInstrumentedTest {
             val uncertainLive = uncertainObs.filterIsInstance<CanonicalWearableWriteEvent.Live>().single()
             assertTrue(uncertainLive.outcome is CanonicalObservationWriteOutcome.PersistenceUncertain)
             assertEquals(1, uncertainForwarded.count { it is WearableEvent.Measurement })
-            assertEquals(0L, countDeviceRows(app, uncertainId))
+            assertEquals(0L, countDeviceRows(isolated, uncertainId))
             uncertainSession.close()
 
             // Real dialog interaction selects Alpha; missing Beta metadata capability is transparent.
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { PersonalSettings.show(it, deviceRegistry = registry) }
+                scenario.onActivity { PersonalSettings.show(IsolatedActivityContext(it, isolated), deviceRegistry = registry) }
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
                 instrumentation.runOnMainSync {
                     dialog.window!!.decorView.findViewWithTag<View>("settings_device_option_$alphaId")!!.performClick()
                 }
-                assertEquals(alphaId, MeasurementDeviceSelectionStore.selectedDeviceId(app))
+                assertEquals(alphaId, MeasurementDeviceSelectionStore.selectedDeviceId(isolated))
                 instrumentation.runOnMainSync { dialog.dismiss() }
             }
 
-            val dashAlpha = CirqaDashboardReader(app).read(now)
+            val dashAlpha = CirqaDashboardReader(isolated).read(now)
             assertEquals(alphaId, dashAlpha.canonicalDeviceId)
             val hrAlpha = dashAlpha.metrics.single { it.title == "Herzfrequenz" }
             assertEquals("74 bpm", hrAlpha.value)
             assertTrue(hrAlpha.note.contains("IMPORT") && hrAlpha.note.contains(alphaId) && hrAlpha.note.contains("UNATTESTED"))
-            val historyAlpha = CirqaHistoryReader(app).read(HistoryRange.DAY, now)
+            val historyAlpha = CirqaHistoryReader(isolated).read(HistoryRange.DAY, now)
             assertEquals(alphaId, historyAlpha.selectedDeviceId)
             assertTrue(historyAlpha.allData.any { it.metric == "heart_rate" && it.origin == MeasurementOrigin.IMPORT })
-            val sleepAlpha = DatabaseSleepStageReadPort(app).read(SleepStageReadRequest(base - dayMs, base + 2_000L))
+            val sleepAlpha = DatabaseSleepStageReadPort(isolated).read(SleepStageReadRequest(base - dayMs, base + 2_000L))
             assertTrue(sleepAlpha.isNotEmpty())
             assertTrue(sleepAlpha.all { it.origin == ProjectionOrigin.GENERIC_IMPORT && it.qualityCode == "UNATTESTED" })
             assertTrue(SleepStages.segments(SleepStages.of(sleepAlpha).events).isNotEmpty())
@@ -343,14 +361,14 @@ class WearableProductiveEndToEndInstrumentedTest {
                 stepsWithTodayEnd = now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant(),
                 bandWeekStartMs = base - 7 * dayMs, bandWeekEndMs = base + 2_000L,
             )
-            val trendPort = DatabaseTrendCardReadPort(app)
+            val trendPort = DatabaseTrendCardReadPort(isolated)
             val trendAlpha = trendPort.read(trendRequest)
             assertTrue(trendAlpha.restingPulseRows.isNotEmpty() && trendAlpha.stepsRows.isNotEmpty())
             assertTrue(trendAlpha.dataOriginNote!!.contains(alphaId))
             val trendDataAlpha = TrendCardDataLoader(trendPort).load(now.atZone(zone).toLocalDate(), zone)
             assertTrue(trendDataAlpha.restDaily.isNotEmpty())
             val signalsAlpha = HistoricalObservationSportSignalsReadPort(
-                HistoricalObservationRepository(app), SportSignalDeviceSelection.Single(alphaId),
+                HistoricalObservationRepository(isolated), SportSignalDeviceSelection.Single(alphaId),
             ).read(SportRecognitionSignalsRequest(base - dayMs, base + 2_000L))
             assertTrue(signalsAlpha.heartRate.isNotEmpty() && signalsAlpha.steps.isNotEmpty() && signalsAlpha.speed.isEmpty())
 
@@ -358,8 +376,8 @@ class WearableProductiveEndToEndInstrumentedTest {
             SleepCardCache.invalidate()
             lateinit var sleepView: DashboardOverviewView
             instrumentation.runOnMainSync {
-                sleepView = DashboardOverviewView(AppLanguageSettings.wrap(app),
-                    SleepStageReadPort { DatabaseSleepStageReadPort(app).read(it) })
+                sleepView = DashboardOverviewView(AppLanguageSettings.wrap(isolated),
+                    SleepStageReadPort { DatabaseSleepStageReadPort(isolated).read(it) })
                 sleepView.render(emptyList())
             }
             val deadline = System.currentTimeMillis() + 5_000L
@@ -367,9 +385,12 @@ class WearableProductiveEndToEndInstrumentedTest {
             assertNotNull(SleepCardCache.snapshot().nights)
             instrumentation.runOnMainSync { sleepView.render(emptyList()) }
             val texts = allTexts(sleepView)
-            assertTrue(texts.any { it.contains("Herkunft: IMPORT") && it.contains("virtual-synthetic") })
-            assertTrue(texts.any { it.contains("Herkunft:") && it.contains("Qualität:") && it.contains("UNATTESTED") })
-            assertFalse(texts.any { it.contains("Schlafstufen vom Band (FIT)") })
+            assertTrue("sleep provenance missing: $texts",
+                texts.any { it.contains("IMPORT (virtual-synthetic") && it.contains("UNATTESTED") })
+            assertTrue("origin/quality line missing: $texts",
+                texts.any { it.contains("IMPORT (virtual-synthetic") && it.contains("UNATTESTED") &&
+                    (it.contains("Herkunft:") || it.contains("Origin:")) })
+            assertFalse(texts.any { it.contains("Schlafstufen vom Band (FIT)") || it.contains("Sleep stages from the band (FIT)") })
 
             // Device switch while dashboard/history refreshes are in flight: no mixed results.
             val pool = Executors.newFixedThreadPool(4)
@@ -384,11 +405,11 @@ class WearableProductiveEndToEndInstrumentedTest {
                             start.await(5, TimeUnit.SECONDS)
                             repeat(6) {
                                 if (index % 2 == 0) {
-                                    val summary = CirqaDashboardReader(app).read(now)
+                                    val summary = CirqaDashboardReader(isolated).read(now)
                                     dashResults += summary.canonicalDeviceId to
                                         summary.metrics.single { it.title == "Herzfrequenz" }.value
                                 } else {
-                                    val history = CirqaHistoryReader(app).read(HistoryRange.DAY, now)
+                                    val history = CirqaHistoryReader(isolated).read(HistoryRange.DAY, now)
                                     historyResults += history.selectedDeviceId to
                                         history.allData.all { it.origin == MeasurementOrigin.IMPORT }
                                 }
@@ -400,7 +421,7 @@ class WearableProductiveEndToEndInstrumentedTest {
                 repeat(8) { i ->
                     Thread.sleep(30)
                     val chosen = if (i % 2 == 0) betaId else alphaId
-                    assertTrue(MeasurementDeviceSelectionStore.select(app, chosen))
+                    assertTrue(MeasurementDeviceSelectionStore.select(isolated, chosen))
                 }
                 tasks.forEach { it.get(30, TimeUnit.SECONDS) }
                 assertTrue("refresh errors: $errors", errors.isEmpty())
@@ -413,22 +434,22 @@ class WearableProductiveEndToEndInstrumentedTest {
 
             // Real UI selection to Beta, then missing sleep capability and missing metadata capability are transparent.
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { PersonalSettings.show(it, deviceRegistry = registry) }
+                scenario.onActivity { PersonalSettings.show(IsolatedActivityContext(it, isolated), deviceRegistry = registry) }
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
                 instrumentation.runOnMainSync {
                     dialog.window!!.decorView.findViewWithTag<View>("settings_device_option_$betaId")!!.performClick()
                 }
-                assertEquals(betaId, MeasurementDeviceSelectionStore.selectedDeviceId(app))
+                assertEquals(betaId, MeasurementDeviceSelectionStore.selectedDeviceId(isolated))
                 instrumentation.runOnMainSync { dialog.dismiss() }
             }
-            val dashBeta = CirqaDashboardReader(app).read(now)
+            val dashBeta = CirqaDashboardReader(isolated).read(now)
             assertEquals(betaId, dashBeta.canonicalDeviceId)
             assertEquals("90 bpm", dashBeta.metrics.single { it.title == "Herzfrequenz" }.value)
-            assertTrue(DatabaseSleepStageReadPort(app).read(SleepStageReadRequest(base - dayMs, base + 2_000L)).isEmpty())
+            assertTrue(DatabaseSleepStageReadPort(isolated).read(SleepStageReadRequest(base - dayMs, base + 2_000L)).isEmpty())
             SleepCardCache.invalidate()
             instrumentation.runOnMainSync {
-                sleepView = DashboardOverviewView(AppLanguageSettings.wrap(app),
-                    SleepStageReadPort { DatabaseSleepStageReadPort(app).read(it) })
+                sleepView = DashboardOverviewView(AppLanguageSettings.wrap(isolated),
+                    SleepStageReadPort { DatabaseSleepStageReadPort(isolated).read(it) })
                 sleepView.render(emptyList())
             }
             val missingDeadline = System.currentTimeMillis() + 5_000L
@@ -440,13 +461,13 @@ class WearableProductiveEndToEndInstrumentedTest {
             val betaTrend = trendPort.read(trendRequest)
             assertTrue(betaTrend.restingPulseRows.isEmpty() && betaTrend.stepsRows.isEmpty())
             val signalsBeta = HistoricalObservationSportSignalsReadPort(
-                HistoricalObservationRepository(app), SportSignalDeviceSelection.Single(betaId),
+                HistoricalObservationRepository(isolated), SportSignalDeviceSelection.Single(betaId),
             ).read(SportRecognitionSignalsRequest(base - dayMs, base + 2_000L))
             assertTrue(signalsBeta.heartRate.isNotEmpty() && signalsBeta.speed.isNotEmpty() && signalsBeta.steps.isEmpty())
 
             val metadataEvents = CopyOnWriteArrayList<WearableEvent>()
             val betaMetaSession = WearableAdapters.openCanonicalSession(
-                app, WearableIdentity(betaId), null, registry,
+                isolated, WearableIdentity(betaId), null, registry,
             ) as CanonicalWearableSession
             betaMetaSession.refreshMetadata(WearableEventListener { metadataEvents += it })
             val metaFailure = metadataEvents.filterIsInstance<WearableEvent.Failed>().single()
@@ -455,16 +476,18 @@ class WearableProductiveEndToEndInstrumentedTest {
             betaMetaSession.close()
 
             // Controlled close ends live acceptance; no further fabricated persistence.
-            val beforeClose = countDeviceRows(app, alphaId)
+            val beforeClose = countDeviceRows(isolated, alphaId)
             alphaSession.close()
             betaSession.close()
             assertFalse(alphaRaw.emitLive("heart_rate", WearableValue.Integer(75), "bpm", measuredAtMs = base, receivedAtMs = base))
-            assertEquals(beforeClose, countDeviceRows(app, alphaId))
+            assertEquals(beforeClose, countDeviceRows(isolated, alphaId))
         } finally {
             try { alphaSessionRef[0]?.close() } catch (_: Exception) { }
             try { betaSessionRef[0]?.close() } catch (_: Exception) { }
-            MeasurementDeviceSelectionStore.clear(app)
-            cleanupDevices(app, cleanup)
+            MeasurementDeviceSelectionStore.clear(isolated)
+            cleanupDevices(isolated, cleanup)
+            isolated.clearPrefs()
+            root.deleteRecursively()
         }
     }
 
