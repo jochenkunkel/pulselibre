@@ -3,10 +3,9 @@
 Status: **Owner-Entscheidung 23.12.2026: Option C+B freigegeben und in Welle 13C umgesetzt.**
 `DatabaseCanonicalObservationStore` implementiert getrennte `CanonicalObservationLiveWritePort`- und
 `CanonicalObservationHistoryWritePort`-Verträge mit echten SQLite-Ergebnissen, atomarem History-Rollback und
-unverändertem R1-Live-Recorder. Die bestehende
-`DatabaseCanonicalObservationStore` bleibt test-only und unverändert (`INSERT OR IGNORE` + Batch-Tx; siehe
-`CANONICAL_OBSERVATION_STORE_REVIEW.md`). Die übergeordnete Architektursteuerung empfiehlt Option C (typisierte
-Ergebnisse); die Umsetzung braucht eine Owner-Entscheidung über Konflikt- und Transaktionsregeln.
+unverändertem R1-Live-Recorder. Der frühere test-only-Zustand (`INSERT OR IGNORE` + Batch-Tx; siehe
+`CANONICAL_OBSERVATION_STORE_REVIEW.md`) ist überholt; die produktive Umsetzung klassifiziert vor normalem
+`INSERT` und rollt History-Importe bei Konflikt/Invalid/Cancel/SQLite-/Commitfehler vollständig zurück.
 
 ## Vorbereiteter reiner Vertrag
 `CanonicalObservationWriteContract` (in `wearable-core`, Android-/SQLite-frei, nicht verdrahtet):
