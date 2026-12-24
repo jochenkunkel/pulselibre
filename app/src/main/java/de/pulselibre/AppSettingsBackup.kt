@@ -22,7 +22,7 @@ internal object AppSettingsBackup {
         "cirqa_historical_sync_v1", "cirqa_item_list_repeatability", "cirqa_next_transaction_probe", "explicit_app_exit",
         "cirqa_recorder_state", "cirqa_sync_attempt", "cirqa_targeted_pull_manifest_v1", "cirqa_test_laboratory",
         "communication_trace", "dashboard_diagnostics", "historical_sync_energy_policy", "live_first_history_scheduler",
-        "storage_maintenance", "measurement_device_selection"
+        "storage_maintenance", "measurement_device_selection", "wearable_canonical_diagnostics"
     )
     private val PROFILE_KEYS = setOf(
         // Current and legacy profile fields.

@@ -39,7 +39,8 @@ internal object DiagnosticsCollector {
             permissionScan = Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_SCAN),
             permissionNotifications = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS),
             fitInventory = inventory,
-            lastStall = DashboardWorkerWatch.lastStall(context)
+            lastStall = DashboardWorkerWatch.lastStall(context),
+            canonicalIntegration = WearableCanonicalDiagnostics.summary(context)
         )
     }
 }
