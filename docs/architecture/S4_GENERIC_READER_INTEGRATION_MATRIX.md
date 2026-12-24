@@ -58,3 +58,23 @@ Historische Welle-13B-Überschrift:
   Werten. Bestehende Backup-/Restore-Parität für Alpha/Beta (`BackupRestoreParityInstrumentedTest`) bleibt gültig;
   Auswahl ist eine lokale UI-Präferenz, keine zu sichernde Messzeile. Bestehende CIRQA-Golden-Tests bleiben unverändert.
   Targeted API-35 `51441569543`: XML 2/0/0/0.
+
+## Welle 15B — produktive Integration umgesetzt (historische 15A-Korrektur bleibt gültig)
+Die in Welle 15A als fehlend markierten Punkte sind in Welle 15B umgesetzt und getestet:
+- **Produktive Geräteauswahl-UI:** Der vorhandene `PersonalSettings`-Dialog ruft `MeasurementDeviceSelectionStore.select/clear`
+  über die Auswahl „CIRQA-Band (Standard)“ und `MeasurementDeviceDirectory`-Optionen (gespeicherte kanonische Geräte,
+  Discovery-Adapter, aktuelle Auswahl, Capabilities/Verfügbarkeit) produktiv auf; Wechsel persistiert und invalidiert
+  gezielt `TrendCache`/`SleepCardCache` (Refresh über `onSaved`). Echte Radio-/Dialog-Interaktionen und Wiederöffnen
+  testet `PersonalSettingsDialogTest` (Targeted API35 `51646088979`).
+- **Produktiver kanonischer Schreibpfad:** `WearableAdapters.openCanonicalSession`/`WearableCanonicalSession` sind in
+  `CirqaContinuousRecordingService` (Live) und `MainActivity` (History) verdrahtet; `DatabaseCanonicalObservationStore`
+  ist damit produktiv erreichbar (Live-Einzel-`appendOne`, atomarer History-Import, typisierte Outcomes inkl.
+  `PersistenceUncertain`). `WearableCanonicalIntegrationInstrumentedTest` (`51649372091`) und Q5-E2E belegen den Pfad.
+- **Schlaf-Herkunft/-Qualität:** `ProjectionPoint`/`SleepStages.Event` transportieren optionale Herkunft/Qualität;
+  `DatabaseSleepStageReadPort` trennt FIT/Generic/unattributiert; `DashboardOverviewView` zeigt nur für FIT den
+  Band-Titel/-Bewertung und für generische/unbekannte Daten ehrliche Herkunft/Qualität, fehlende Sleep-Capability
+  transparent. Tests `DatabaseSleepStageReadPortTest` (`51647817275`) und `DashboardOverviewViewTest` (`51647375509`).
+- **Default/Golden:** Ohne Auswahl bleibt der CIRQA-Default-Pfad unverändert; Q5-E2E testet Dashboard, History, Sleep,
+  Trend und Analyse für Alpha/Beta über dieselbe produktive Schicht inkl. Gerätewechsel während Reads, Capability-Lücken,
+  Backup/Restore in frischer isolierter Instanz und kontrolliertem Session-Ende. Keine Hardware-/Release-Behauptung;
+  Q0-Kompatibilitätsmigration/Backup-v22 bleiben Owner-DECISION_REQUEST.

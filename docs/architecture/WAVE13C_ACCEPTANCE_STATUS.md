@@ -81,3 +81,18 @@ Geräteauswahl-UI oder die Schlaf-UI-Herkunftskorrektur (Welle 15B bzw. Owner-DE
     `MEMORY.md`/`TASKS.md`/`KNOWLEDGE.md`/Session-Doku mit Run-ID/XML geführt. **#1341 ist extern auf CLOSED gesetzt**,
     bleibt fachlich bis Release-Abnahme Blocker; neue WriteGate-Risiken wurden dort dokumentiert. Kein
     Release/Hardware/Produktiv-DB-Eingriff.
+
+## Welle-15B-Nachtrag (Statuskorrektur)
+- **S1/S2 produktiv:** `DatabaseCanonicalObservationStore` ist über `WearableCanonicalSession` in Live-/History-Pfaden
+  produktiv erreichbar (PR #1348; Tests `WearableCanonicalIntegrationInstrumentedTest` Targeted `51649372091`, Q5-E2E).
+  R1-Event-/FIT-Pfade und S3-`FINAL_UNPINNED` bleiben unverändert.
+- **S4 produktiv:** Geräteauswahl-UI in `PersonalSettings` (PR #1350; `PersonalSettingsDialogTest` `51646088979`),
+  Schlaf-Herkunft/-Qualität in Read-Port/UI (`DatabaseSleepStageReadPortTest` `51647817275`,
+  `DashboardOverviewViewTest` `51647375509`); Q5-E2E belegt Alpha/Beta über Produktivschicht/UI/Backup-Restore.
+- **Q0-Kompatibilität:** Welle-13C-Provenienztabellen bleiben fail-closed; Regressionstests (PR #1349, Targeted
+  `51647355950`) mit DDL aus echtem alten APK und Parser-Literal-`null`-Befund; sicherer Migrations-/Backup-v22-Entwurf
+  in `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md` — **Owner-Entscheidung erforderlich**, keine Migration umgesetzt.
+- **Q6:** Realistisches WriteGate-Lastprofil und Interaktionstest produktiver kanonischer Writes mit WriteGate/
+  Recovery-Gate (PR #1351) ohne Queue-/Retry-/Timeout-Erhöhung.
+- **Offen:** #1199/#1200/#496 bleiben OPEN; #1341 formal CLOSED, fachlich weiter Release-Blocker; S8/AP06.07 Hardware/
+  Lease gesperrt; #1204 kein Release. Keine Hardware-/Produktions-DB-Aktion.
