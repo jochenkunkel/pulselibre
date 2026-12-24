@@ -454,8 +454,12 @@ open class CirqaContinuousRecordingService : Service() {
         if (RestoreQuiescenceGate.isExclusive()) {
             pendingExplicitRecovery = false
             restartAfterStop = false
+            startRejectedForTest?.invoke("restore_exclusive")
             if (running) stopCollection("restore_in_progress") else {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit { putBoolean(KEY_RUNNING, false) }
+                try {
+                    startForeground(ID, notification(getString(R.string.svc_collecting)))
+                } catch (_: Exception) { }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }

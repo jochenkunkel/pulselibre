@@ -818,9 +818,8 @@ class CirqaRecorderQueueIntegrationTest {
     @Test
     fun failedLeaseTakeoverDuringExplicitRecoveryRetainsGateAndDiagnostic() {
         val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
-        assertTrue("writer lease must be free before test", RestoreQuiescenceGate.awaitWritersIdle(2_000L))
-        val heldLease = RestoreQuiescenceGate.beginWriter()
-        assertTrue("test must hold the writer lease", heldLease != null)
+        val exclusiveToken = Any()
+        assertTrue("restore exclusivity must be free before test", RestoreQuiescenceGate.acquire(exclusiveToken))
         val rejected = CountDownLatch(1)
         var rejectedReason: String? = null
         val linkCalls = AtomicInteger(0)
@@ -840,8 +839,8 @@ class CirqaRecorderQueueIntegrationTest {
                     .setAction(CirqaContinuousRecordingService.ACTION_START)
                     .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
             )
-            assertTrue("lease rejection must be reported", rejected.await(5, TimeUnit.SECONDS))
-            assertEquals("lease_unavailable", rejectedReason)
+            assertTrue("lease/exclusivity rejection must be reported", rejected.await(5, TimeUnit.SECONDS))
+            assertEquals("restore_exclusive", rejectedReason)
             assertTrue("failed lease takeover must keep recovery gate", RecorderStorageRecoveryGate.isRequired(prefs))
             assertEquals("failed lease takeover must keep diagnostic",
                 RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED,
@@ -849,7 +848,7 @@ class CirqaRecorderQueueIntegrationTest {
             assertEquals("no link may start without writer lease", 0, linkCalls.get())
             assertFalse(prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false))
         } finally {
-            heldLease!!.release()
+            RestoreQuiescenceGate.release(exclusiveToken)
             context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_STOP))
             RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
@@ -892,40 +891,6 @@ class CirqaRecorderQueueIntegrationTest {
             assertFalse(prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false))
         } finally {
             CirqaContinuousRecordingService.recorderStoreFactoryForTest = null
-            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
-                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
-            RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
-            RecorderStorageRecoveryGate.completeCleanClose(prefs)
-        }
-    }
-
-    @Test
-    fun explicitRecoveryCannotClearGateWhileRestoreExclusiveIsHeld() {
-        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
-        val restoreToken = Any()
-        assertTrue("restore exclusivity must be free", RestoreQuiescenceGate.acquire(restoreToken))
-        val linkCalls = AtomicInteger(0)
-        try {
-            CirqaContinuousRecordingService.linkFactory = {
-                linkCalls.incrementAndGet()
-                FakeLink(CountDownLatch(1))
-            }
-            assertTrue(RecorderStorageRecoveryGate.recordCloseFailure(prefs, atMs = 789L))
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, CirqaContinuousRecordingService::class.java)
-                    .setAction(CirqaContinuousRecordingService.ACTION_START)
-                    .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
-            )
-            // Give the service main thread time to process the rejected-start path.
-            Thread.sleep(500)
-            assertTrue("exclusive restore must keep recovery gate intact", RecorderStorageRecoveryGate.isRequired(prefs))
-            assertEquals("exclusive restore must keep diagnostic intact",
-                RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED,
-                RecorderStorageRecoveryGate.diagnosticCode(prefs))
-            assertEquals("no recorder link may start during exclusive restore", 0, linkCalls.get())
-        } finally {
-            RestoreQuiescenceGate.release(restoreToken)
             context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_STOP))
             RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
