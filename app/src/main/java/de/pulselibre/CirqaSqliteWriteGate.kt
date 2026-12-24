@@ -13,6 +13,14 @@ import kotlin.concurrent.withLock
  * in this fair lock makes the live write wait on our own coordination point instead, and fairness ensures it gets
  * the next turn between two bulk transactions. Locks held outside this gate (another process, raw SQLite connection
  * or persistent failure) still hit the existing bounded SQLite busy retry/fail-closed path unchanged.
+ *
+ * Observed lock nesting (outer -> inner), kept consistent by the mixed-load/cancellation instrumentation:
+ * writer lease/exclusivity (service/backup) -> queue monitor only for admission/snapshot, never while executing
+ * a task -> live store lock -> fair write gate -> helper/database monitor -> SQLite transaction/locks. Canonical
+ * store and FIT/history maintenance acquire the fair write gate before opening/touching their own helper; backup
+ * takes a writer lease and its restore lock before reading its own helper. A task callback runs outside the queue
+ * monitor, and a physical close runs outside the event-line store lock. No path waits on a queue/store lock while
+ * holding the SQLite write gate; keep this ordering if new coordinated paths are added.
  */
 internal object CirqaSqliteWriteGate {
     internal val lock = ReentrantLock(true)
