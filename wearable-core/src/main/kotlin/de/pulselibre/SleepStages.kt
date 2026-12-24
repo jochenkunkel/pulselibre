@@ -23,7 +23,13 @@ object SleepStages {
     /** Fixed stage colours (dark blue deep, light blue light, violet REM, magenta awake); rows and labels carry meaning too. */
     val COLORS: Map<Int, Int> = mapOf(DEEP to 0xFF1E3A8A.toInt(), LIGHT to 0xFF60A5FA.toInt(), REM to 0xFF8B5CF6.toInt(), AWAKE to 0xFFDB2777.toInt())
 
-    data class Event(val atMs: Long, val code: Int)
+    data class Event(
+        val atMs: Long,
+        val code: Int,
+        val origin: ProjectionOrigin = ProjectionOrigin.UNKNOWN,
+        val qualityCode: String? = null,
+        val originDetail: String? = null,
+    )
     /** One reported stage from the previous report [startMs] until its own report [endMs) (half-open). */
     data class Segment(val startMs: Long, val endMs: Long, val code: Int)
 
@@ -98,7 +104,8 @@ object SleepStages {
     /** Keeps only profile codes 0–4 in time order; anything else is not a known stage and is not shown. */
     fun of(points: List<ProjectionPoint>): Night = Night(points.asSequence()
         .filter { it.unit == "profile_code" && it.value.isFinite() && it.value == Math.floor(it.value) && it.value in 0.0..4.0 }
-        .map { Event(it.measuredAtMs, it.value.toInt()) }.sortedBy { it.atMs }.toList())
+        .map { Event(it.measuredAtMs, it.value.toInt(), it.origin, it.qualityCode, it.originDetail) }
+        .sortedBy { it.atMs }.toList())
 
     /** Convert the existing typed read result to stage events; the query remains behind [SleepStageReadPort]. */
     fun read(port: SleepStageReadPort, now: Long = System.currentTimeMillis()): Night =
