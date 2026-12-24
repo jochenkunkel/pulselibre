@@ -358,7 +358,8 @@ class WearableProductiveEndToEndInstrumentedTest {
             SleepCardCache.invalidate()
             lateinit var sleepView: DashboardOverviewView
             instrumentation.runOnMainSync {
-                sleepView = DashboardOverviewView(app, SleepStageReadPort { DatabaseSleepStageReadPort(app).read(it) })
+                sleepView = DashboardOverviewView(AppLanguageSettings.wrap(app),
+                    SleepStageReadPort { DatabaseSleepStageReadPort(app).read(it) })
                 sleepView.render(emptyList())
             }
             val deadline = System.currentTimeMillis() + 5_000L
@@ -426,7 +427,8 @@ class WearableProductiveEndToEndInstrumentedTest {
             assertTrue(DatabaseSleepStageReadPort(app).read(SleepStageReadRequest(base - dayMs, base + 2_000L)).isEmpty())
             SleepCardCache.invalidate()
             instrumentation.runOnMainSync {
-                sleepView = DashboardOverviewView(app, SleepStageReadPort { DatabaseSleepStageReadPort(app).read(it) })
+                sleepView = DashboardOverviewView(AppLanguageSettings.wrap(app),
+                    SleepStageReadPort { DatabaseSleepStageReadPort(app).read(it) })
                 sleepView.render(emptyList())
             }
             val missingDeadline = System.currentTimeMillis() + 5_000L
@@ -538,7 +540,8 @@ class WearableProductiveEndToEndInstrumentedTest {
             )
             assertEquals(sourceTrend, targetTrend)
             assertEquals(SpO2DisplaySettings.read(source), SpO2DisplaySettings.read(target))
-            assertEquals(SpO2DisplaySettings(96, 91), SpO2DisplaySettings.read(target))
+            assertEquals(96, SpO2DisplaySettings.read(target).greenFrom)
+            assertEquals(91, SpO2DisplaySettings.read(target).redBelow)
         } finally {
             source.clearPrefs(); target.clearPrefs()
             sourceRoot.deleteRecursively(); targetRoot.deleteRecursively()
