@@ -1348,6 +1348,16 @@
     <string name="device_selection_status_default">Selected: CIRQA band (default)</string>
     <string name="device_selection_status_device">Selected: device %1$s</string>
     <string name="device_selection_save_failed">Selection could not be saved.</string>
+    <string name="device_selection_loading">Loading devices…</string>
+    <string name="device_selection_directory_failed">Devices could not be loaded. No statement about availability is possible.</string>
+    <string name="device_selection_storage_failed">Stored devices could not be loaded; availability is unknown.</string>
+    <string name="device_selection_discovery_failed">Device discovery failed; missing devices are not confirmed absent.</string>
+    <string name="device_selection_registered_unknown">Stored device · adapter registered, connection status unknown</string>
+    <string name="device_selection_discovered_unavailable">Found device · currently unavailable</string>
+    <string name="device_selection_discovered_available">Found device · available</string>
+    <string name="device_selection_stored_discovered_available">Stored device · found and available</string>
+    <string name="device_selection_stale">Saved selection · not stored and not currently found (stale)</string>
+    <string name="device_selection_capabilities_unknown">Capabilities unknown</string>
     <string name="device_cap_live_metrics">live metrics</string>
     <string name="device_cap_activity_detection">activity detection</string>
     <string name="device_cap_historical_sync">historical sync</string>
