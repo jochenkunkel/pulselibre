@@ -601,7 +601,7 @@ class CanonicalObservationStoreInstrumentedTest {
         SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { oldDb ->
             oldDb.execSQL("PRAGMA foreign_keys=ON")
             assertEquals(12, oldDb.version)
-            assertEquals(2, oldDb.rawQuery("SELECT COUNT(*) FROM observations", null).use { it.moveToFirst(); it.getInt(0) })
+            assertEquals(3, oldDb.rawQuery("SELECT COUNT(*) FROM observations", null).use { it.moveToFirst(); it.getInt(0) })
             oldDb.execSQL(
                 """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
                    VALUES('old-device', 'steps', 4000, 10.0, 'count', 'old-after-new', 4100)"""
@@ -619,6 +619,7 @@ class CanonicalObservationStoreInstrumentedTest {
         ).observations.associateBy { it.sampleId }
         assertEquals(4, readings.size)
         assertEquals(HistoricalObservationSource.GENERIC, readings.getValue("new-prov").source)
+        assertEquals(72.0, readings.getValue("new-prov").value, 0.0)
         assertEquals(provenance(GenericObservationSourceKind.HISTORY), readings.getValue("new-prov").genericProvenance)
         assertEquals(HistoricalObservationSource.UNATTRIBUTED, readings.getValue("old-plain").source)
         assertEquals(HistoricalObservationSource.UNATTRIBUTED, readings.getValue("old-after-new").source)
