@@ -180,6 +180,18 @@ class WearableProductiveEndToEndInstrumentedTest {
         } catch (_: Exception) { }
     }
 
+    private fun awaitDeviceOption(dialog: androidx.appcompat.app.AlertDialog, tag: String, timeoutMs: Long = 8_000L): View {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        var found: View? = null
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            instrumentation.runOnMainSync { found = dialog.window?.decorView?.findViewWithTag(tag) }
+            if (found != null) return found!!
+            Thread.sleep(25)
+        }
+        throw AssertionError("device option $tag not found within ${timeoutMs}ms")
+    }
+
     private fun allTexts(view: View): List<String> = buildList {
         fun walk(v: View) {
             if (v is TextView) add(v.text.toString())
@@ -336,9 +348,8 @@ class WearableProductiveEndToEndInstrumentedTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { PersonalSettings.show(IsolatedActivityContext(it, isolated), deviceRegistry = registry) }
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
-                instrumentation.runOnMainSync {
-                    dialog.window!!.decorView.findViewWithTag<View>("settings_device_option_$alphaId")!!.performClick()
-                }
+                val alphaOption = awaitDeviceOption(dialog, "settings_device_option_$alphaId")
+                instrumentation.runOnMainSync { alphaOption.performClick() }
                 assertEquals(alphaId, MeasurementDeviceSelectionStore.selectedDeviceId(isolated))
                 instrumentation.runOnMainSync { dialog.dismiss() }
             }
@@ -436,9 +447,8 @@ class WearableProductiveEndToEndInstrumentedTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { PersonalSettings.show(IsolatedActivityContext(it, isolated), deviceRegistry = registry) }
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
-                instrumentation.runOnMainSync {
-                    dialog.window!!.decorView.findViewWithTag<View>("settings_device_option_$betaId")!!.performClick()
-                }
+                val betaOption = awaitDeviceOption(dialog, "settings_device_option_$betaId")
+                instrumentation.runOnMainSync { betaOption.performClick() }
                 assertEquals(betaId, MeasurementDeviceSelectionStore.selectedDeviceId(isolated))
                 instrumentation.runOnMainSync { dialog.dismiss() }
             }
