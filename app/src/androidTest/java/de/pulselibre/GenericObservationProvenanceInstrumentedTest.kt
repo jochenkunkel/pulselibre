@@ -354,4 +354,63 @@ class GenericObservationProvenanceInstrumentedTest {
         }
     }
 
+    @Test fun unknownProtocolRoundTripsAsNullThroughStoreRepositoryAndBackupWithoutInventingMetadata() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val sourceRoot = Files.createTempDirectory(base.cacheDir.toPath(), "q3-unknown-src-").toFile()
+        val targetRoot = Files.createTempDirectory(base.cacheDir.toPath(), "q3-unknown-tgt-").toFile()
+        val source = IsolatedContext(base, sourceRoot, "q3-${System.nanoTime()}")
+        val target = IsolatedContext(base, targetRoot, "q3t-${System.nanoTime()}")
+        try {
+            val unknown = provenance(GenericObservationSourceKind.HISTORY, quality = null).copy(protocol = null)
+            val item = record("unknown-protocol", 10_000L, prov = unknown)
+            val store = DatabaseCanonicalObservationStore(source)
+            val first = store.appendAtomic(listOf(item))
+            assertTrue(first.committed)
+            assertEquals(1, first.persistedCount)
+            CirqaDatabase(source).use { database ->
+                database.readableDatabase.rawQuery(
+                    """SELECT protocol IS NULL, vendor, decoder_version, source_kind, quality_code, time_basis
+                       FROM generic_observation_provenance WHERE sample_id='unknown-protocol'""", null
+                ).use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals(1, c.getInt(0))
+                    assertEquals("acme-test", c.getString(1))
+                    assertEquals("decoder-9", c.getString(2))
+                    assertEquals("HISTORY", c.getString(3))
+                    assertTrue(c.isNull(4))
+                    assertEquals("DEVICE_CLOCK", c.getString(5))
+                }
+            }
+            val duplicate = store.appendAtomic(listOf(item.copy()))
+            assertTrue(duplicate.committed)
+            assertEquals(1, duplicate.identicalDuplicateCount)
+            val conflict = store.appendAtomic(listOf(item.copy(provenance = unknown.copy(protocol = "later-known"))))
+            assertFalse(conflict.committed)
+            assertEquals(1, conflict.conflictCount)
+            val reading = HistoricalObservationRepository(source).read(
+                HistoricalObservationQuery(Instant.ofEpochMilli(0), Instant.ofEpochMilli(20_000L), limit = 100)
+            ).observations.single()
+            assertEquals(HistoricalObservationSource.GENERIC, reading.source)
+            assertNull(reading.provenance)
+            assertEquals(unknown, reading.genericProvenance)
+
+            val archive = ByteArrayOutputStream().also { DatabaseBackup.write(source, it) }.toByteArray()
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive)).use { plan ->
+                assertEquals(1L, plan.genericProvenance)
+                DatabaseBackup.restore(target, plan)
+            }
+            val restored = HistoricalObservationRepository(target).read(
+                HistoricalObservationQuery(Instant.ofEpochMilli(0), Instant.ofEpochMilli(20_000L), limit = 100)
+            ).observations.single()
+            assertEquals(HistoricalObservationSource.GENERIC, restored.source)
+            assertEquals(unknown, restored.genericProvenance)
+            assertNull(restored.genericProvenance!!.protocol)
+            assertEquals(1, count(target, "generic_observation_provenance"))
+        } finally {
+            source.clearPrefs(); target.clearPrefs()
+            sourceRoot.deleteRecursively(); targetRoot.deleteRecursively()
+        }
+    }
+
+
 }

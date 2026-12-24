@@ -697,48 +697,63 @@ class CirqaDatabase(
 
     /** Additive generic (non-FIT) observation provenance; old schema version 12 builds ignore this table. */
     private fun createGenericObservationProvenanceSchema(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS generic_observation_provenance (
-            device_id TEXT NOT NULL,
-            metric TEXT NOT NULL,
-            measured_at_ms INTEGER NOT NULL CHECK(measured_at_ms >= 0),
-            sample_id TEXT NOT NULL DEFAULT '',
-            vendor TEXT,
-            protocol TEXT NOT NULL CHECK(length(protocol) > 0),
-            decoder_version TEXT,
-            source_kind TEXT NOT NULL CHECK(source_kind IN ('LIVE', 'HISTORY')),
-            quality_code TEXT,
-            time_basis TEXT,
-            schema_version INTEGER NOT NULL DEFAULT 1 CHECK(schema_version >= 1),
-            PRIMARY KEY(device_id, metric, measured_at_ms, sample_id),
-            FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
-                REFERENCES observations(device_id, metric, measured_at_ms, sample_id) ON DELETE CASCADE
-        )""")
-        db.execSQL("""CREATE INDEX IF NOT EXISTS generic_provenance_by_vendor_protocol
-            ON generic_observation_provenance(vendor, protocol, measured_at_ms)""")
+        db.execSQL(GENERIC_PROVENANCE_TABLE_DDL)
+        db.execSQL(GENERIC_PROVENANCE_INDEX_DDL)
     }
 
+    private data class GenericProvenanceSchemaSql(val table: String?, val index: String?)
+
+    /** Single read-only sqlite_master query (no per-column PRAGMA loop on every helper open). */
+    private fun readGenericProvenanceSchemaSql(db: SQLiteDatabase): GenericProvenanceSchemaSql {
+        var table: String? = null
+        var index: String? = null
+        db.rawQuery(
+            """SELECT type, sql FROM sqlite_master
+               WHERE type IN ('table', 'index')
+                 AND name IN ('generic_observation_provenance', 'generic_provenance_by_vendor_protocol')""",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val sql = cursor.getString(1) ?: continue
+                when (cursor.getString(0)) {
+                    "table" -> table = sql
+                    "index" -> index = sql
+                }
+            }
+        }
+        return GenericProvenanceSchemaSql(table, index)
+    }
+
+    private fun canonicalSchemaSql(sql: String): String = sql.trim().lowercase()
+        .replace(Regex("\\s+"), " ")
+        .replace("if not exists ", "")
+
     private fun ensureGenericObservationProvenanceAvailable(db: SQLiteDatabase) {
-        val required = listOf(
-            "device_id", "metric", "measured_at_ms", "sample_id", "vendor", "protocol",
-            "decoder_version", "source_kind", "quality_code", "time_basis", "schema_version"
-        )
-        if (!hasTable(db, "generic_observation_provenance")) {
-                CirqaSqliteWriteGate.withWrite {
-                if (!hasTable(db, "generic_observation_provenance")) {
+        var schema = readGenericProvenanceSchemaSql(db)
+        if (schema.table == null) {
+            // Read paths call onOpen on every access. DDL only when the additive table is genuinely missing, under
+            // the fair write gate and re-checked inside so parallel helper opens cannot race or rewrite rows.
+            CirqaSqliteWriteGate.withWrite {
+                if (readGenericProvenanceSchemaSql(db).table == null) {
                     db.beginTransaction()
                     try {
                         createGenericObservationProvenanceSchema(db)
                         db.setTransactionSuccessful()
                     } finally {
                         db.endTransaction()
-                }
+                    }
                 }
             }
-            return
+            schema = readGenericProvenanceSchemaSql(db)
         }
-        val missing = required.filterNot { hasColumn(db, "generic_observation_provenance", it) }
-        require(missing.isEmpty()) {
-            "generic_observation_provenance has an incompatible schema (missing ${missing.joinToString()})"
+        val expectedTable = canonicalSchemaSql(GENERIC_PROVENANCE_TABLE_DDL)
+        val expectedIndex = canonicalSchemaSql(GENERIC_PROVENANCE_INDEX_DDL)
+        val tableOk = schema.table?.let(::canonicalSchemaSql) == expectedTable
+        val indexOk = schema.index?.let(::canonicalSchemaSql) == expectedIndex
+        require(tableOk && indexOk) {
+            "generic_observation_provenance has an incompatible schema " +
+                "(tableValid=$tableOk, indexValid=$indexOk; expected columns/types, primary key, " +
+                "foreign key ON DELETE CASCADE, CHECK constraints and index)"
         }
     }
 
@@ -2330,7 +2345,8 @@ class CirqaDatabase(
                 val provenance = item.provenance
                 if (provenance.vendor == null) genericProvenanceInsert.bindNull(5)
                 else genericProvenanceInsert.bindString(5, provenance.vendor)
-                genericProvenanceInsert.bindString(6, provenance.protocol)
+                if (provenance.protocol == null) genericProvenanceInsert.bindNull(6)
+                else genericProvenanceInsert.bindString(6, provenance.protocol)
                 if (provenance.decoderVersion == null) genericProvenanceInsert.bindNull(7)
                 else genericProvenanceInsert.bindString(7, provenance.decoderVersion)
                 genericProvenanceInsert.bindString(8, provenance.sourceKind.name)
@@ -2685,6 +2701,15 @@ class CirqaDatabase(
             insertAuditReplacement(db, "import_errors", auditImportErrors)
             insertAuditReplacement(db, "observation_status_events", auditStatusEvents)
             replacementRollups?.let { RollupBackup.replaceWithinTransaction(db, it) }
+            db.rawQuery(
+                """SELECT 1 FROM main.generic_observation_provenance g
+                   JOIN main.fit_observation_provenance f ON f.sample_id = g.sample_id LIMIT 1""",
+                null
+            ).use { conflict ->
+                require(!conflict.moveToFirst()) {
+                    "Generische Provenienz überschneidet sich mit FIT-Provenienz"
+                }
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -2807,6 +2832,26 @@ class CirqaDatabase(
 
     companion object {
         const val DATABASE_NAME = "cirqa_measurements.db"
+
+        private const val GENERIC_PROVENANCE_TABLE_DDL = """CREATE TABLE IF NOT EXISTS generic_observation_provenance (
+            device_id TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            measured_at_ms INTEGER NOT NULL CHECK(measured_at_ms >= 0),
+            sample_id TEXT NOT NULL DEFAULT '',
+            vendor TEXT CHECK(vendor IS NULL OR length(trim(vendor)) > 0),
+            protocol TEXT CHECK(protocol IS NULL OR length(trim(protocol)) > 0),
+            decoder_version TEXT CHECK(decoder_version IS NULL OR length(trim(decoder_version)) > 0),
+            source_kind TEXT NOT NULL CHECK(source_kind IN ('LIVE', 'HISTORY')),
+            quality_code TEXT CHECK(quality_code IS NULL OR length(trim(quality_code)) > 0),
+            time_basis TEXT CHECK(time_basis IS NULL OR length(trim(time_basis)) > 0),
+            schema_version INTEGER NOT NULL DEFAULT 1 CHECK(schema_version >= 1),
+            PRIMARY KEY(device_id, metric, measured_at_ms, sample_id),
+            FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
+                REFERENCES observations(device_id, metric, measured_at_ms, sample_id) ON DELETE CASCADE
+        )"""
+
+        private const val GENERIC_PROVENANCE_INDEX_DDL = """CREATE INDEX IF NOT EXISTS generic_provenance_by_vendor_protocol
+            ON generic_observation_provenance(vendor, protocol, measured_at_ms)"""
 
         /**
          * SQLiteOpenHelper synchronizes only per helper instance. A history pull can

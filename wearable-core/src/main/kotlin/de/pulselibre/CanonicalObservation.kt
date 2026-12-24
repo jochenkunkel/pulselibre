@@ -40,12 +40,12 @@ fun WearableObservation.toCanonicalObservationRecord(): CanonicalObservationReco
     if (!numeric.isFinite()) return null
     val generic = provenance.sourceKind?.let { kind ->
         GenericObservationProvenance(
-            vendor = provenance.vendor,
-            protocol = provenance.protocolId,
-            decoderVersion = provenance.decoderVersion,
+            vendor = GenericObservationProvenance.normalizeOptional(provenance.vendor),
+            protocol = GenericObservationProvenance.normalizeOptional(provenance.protocolId),
+            decoderVersion = GenericObservationProvenance.normalizeOptional(provenance.decoderVersion),
             sourceKind = kind,
-            qualityCode = provenance.qualityCode,
-            timeBasis = provenance.timeBasis,
+            qualityCode = GenericObservationProvenance.normalizeOptional(provenance.qualityCode),
+            timeBasis = GenericObservationProvenance.normalizeOptional(provenance.timeBasis),
         )
     }
     return CanonicalObservationRecord(

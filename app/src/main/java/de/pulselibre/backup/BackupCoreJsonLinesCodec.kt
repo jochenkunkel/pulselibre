@@ -48,30 +48,34 @@ internal class BackupCoreJsonLinesCodec {
         .toString()
 
     fun parseGenericProvenance(line: String): StoredGenericObservationProvenance {
-        val item = JSONObject(line)
-        val sourceKind = when (item.getString("source_kind")) {
-            "LIVE" -> GenericObservationSourceKind.LIVE
-            "HISTORY" -> GenericObservationSourceKind.HISTORY
-            else -> throw IllegalArgumentException("Unbekannte generische Herkunftsart im Backup")
+        try {
+            val item = JSONObject(line)
+            val sourceKind = when (item.getString("source_kind")) {
+                "LIVE" -> GenericObservationSourceKind.LIVE
+                "HISTORY" -> GenericObservationSourceKind.HISTORY
+                else -> throw IllegalArgumentException("Unbekannte generische Herkunftsart im Backup")
+            }
+            val provenance = GenericObservationProvenance(
+                vendor = GenericObservationProvenance.normalizeOptional(item.nullableString("vendor")),
+                protocol = GenericObservationProvenance.normalizeOptional(item.nullableString("protocol")),
+                decoderVersion = GenericObservationProvenance.normalizeOptional(item.nullableString("decoder_version")),
+                sourceKind = sourceKind,
+                qualityCode = GenericObservationProvenance.normalizeOptional(item.nullableString("quality_code")),
+                timeBasis = GenericObservationProvenance.normalizeOptional(item.nullableString("time_basis")),
+                schemaVersion = item.getInt("schema_version"),
+            )
+            val stored = StoredGenericObservationProvenance(
+                deviceId = item.getString("device_id"),
+                metric = item.getString("metric"),
+                measuredAtEpochMillis = item.getLong("measured_at_ms"),
+                sampleId = item.getString("sample_id"),
+                provenance = provenance,
+            )
+            require(stored.isValid()) { "Ungültige generische Provenienz im Backup" }
+            return stored
+        } catch (failure: org.json.JSONException) {
+            throw IllegalArgumentException("Ungültige generische Provenienz im Backup", failure)
         }
-        val provenance = GenericObservationProvenance(
-            vendor = item.nullableString("vendor"),
-            protocol = item.getString("protocol"),
-            decoderVersion = item.nullableString("decoder_version"),
-            sourceKind = sourceKind,
-            qualityCode = item.nullableString("quality_code"),
-            timeBasis = item.nullableString("time_basis"),
-            schemaVersion = item.getInt("schema_version"),
-        )
-        val stored = StoredGenericObservationProvenance(
-            deviceId = item.getString("device_id"),
-            metric = item.getString("metric"),
-            measuredAtEpochMillis = item.getLong("measured_at_ms"),
-            sampleId = item.getString("sample_id"),
-            provenance = provenance,
-        )
-        require(stored.isValid()) { "Ungültige generische Provenienz im Backup" }
-        return stored
     }
 
     fun encodeGenericProvenance(stored: StoredGenericObservationProvenance): String {
@@ -83,7 +87,7 @@ internal class BackupCoreJsonLinesCodec {
             .put("measured_at_ms", stored.measuredAtEpochMillis)
             .put("sample_id", stored.sampleId)
             .put("vendor", provenance.vendor ?: JSONObject.NULL)
-            .put("protocol", provenance.protocol)
+            .put("protocol", provenance.protocol ?: JSONObject.NULL)
             .put("decoder_version", provenance.decoderVersion ?: JSONObject.NULL)
             .put("source_kind", provenance.sourceKind.name)
             .put("quality_code", provenance.qualityCode ?: JSONObject.NULL)

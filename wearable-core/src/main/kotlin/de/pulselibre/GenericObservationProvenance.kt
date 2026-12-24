@@ -9,7 +9,8 @@ enum class GenericObservationSourceKind { LIVE, HISTORY }
  */
 data class GenericObservationProvenance(
     val vendor: String? = null,
-    val protocol: String,
+    /** Null means the adapter did not provide a known protocol; no placeholder protocol is invented. */
+    val protocol: String? = null,
     val decoderVersion: String? = null,
     val sourceKind: GenericObservationSourceKind,
     val qualityCode: String? = null,
@@ -17,7 +18,7 @@ data class GenericObservationProvenance(
     val schemaVersion: Int = 1,
 ) {
     init {
-        require(protocol.isNotBlank()) { "protocol must not be blank" }
+        require(protocol == null || protocol.isNotBlank()) { "protocol must not be blank when present" }
         require(vendor == null || vendor.isNotBlank()) { "vendor must not be blank when present" }
         require(decoderVersion == null || decoderVersion.isNotBlank()) {
             "decoderVersion must not be blank when present"
@@ -27,5 +28,10 @@ data class GenericObservationProvenance(
         }
         require(timeBasis == null || timeBasis.isNotBlank()) { "timeBasis must not be blank when present" }
         require(schemaVersion >= 1) { "schemaVersion must be positive" }
+    }
+
+    companion object {
+        /** Blank/whitespace-only adapter or legacy values mean unknown protocol; non-blank values stay verbatim. */
+        fun normalizeOptional(value: String?): String? = value?.takeIf { it.isNotBlank() }
     }
 }
