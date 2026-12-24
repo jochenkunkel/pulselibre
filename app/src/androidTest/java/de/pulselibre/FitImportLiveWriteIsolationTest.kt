@@ -607,6 +607,75 @@ class FitImportLiveWriteIsolationTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun diagnoseRefreshBacklogWhileLiveRecords() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diag-refresh-mix-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            val count = 50_000
+            CirqaDatabase(context).use { database ->
+                database.ensureHistoricalStoreCopied()
+                val db = database.writableDatabase
+                db.beginTransaction()
+                try {
+                    val insert = db.compileStatement("""INSERT INTO events
+                        (line_sha256, received_at_utc, dashboard_time, kind, service, payload_json)
+                        VALUES(?, ?, ?, 'reading', 6, ?)""")
+                    val baseMs = java.time.Instant.parse("2026-12-24T08:00:00Z").toEpochMilli()
+                    val fmt = java.time.format.DateTimeFormatter.ISO_INSTANT
+                    for (i in 0 until count) {
+                        val ts = java.time.Instant.ofEpochMilli(baseMs + i * 1000L).toString()
+                        val line = """{"schema":1,"type":"reading","received_at_utc":"$ts","service":6,"bpm":${60 + i % 40}}"""
+                        insert.clearBindings(); insert.bindString(1, "diag-$i"); insert.bindString(2, ts); insert.bindString(3, ts); insert.bindString(4, line)
+                        insert.executeInsert()
+                    }
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+            }
+            val liveLog = CirqaLocalLog(CirqaDatabaseEventLineStore(context))
+            val liveMetrics = java.util.concurrent.CopyOnWriteArrayList<CirqaAppendMetrics>()
+            liveLog.onAppendMetrics = { liveMetrics.add(it) }
+            val liveQueue = BoundedLiveWriteQueue(executor = Executors.newSingleThreadExecutor(), capacity = 64)
+            val accepted = AtomicLong(0); val rejected = AtomicLong(0)
+            val refreshError = java.util.concurrent.atomic.AtomicReference<String?>(null)
+            val refreshStart = CountDownLatch(1)
+            val refreshDone = CountDownLatch(1)
+            val refreshTimes = AtomicLong(0)
+            val refreshThread = Thread {
+                try {
+                    refreshStart.await()
+                    val t0 = System.nanoTime()
+                    CirqaDatabase(context).use { db ->
+                        UnifiedMeasurements(db.writableDatabase).refresh()
+                    }
+                    refreshTimes.set(System.nanoTime() - t0)
+                } catch (e: Exception) { refreshError.set("${e.javaClass.simpleName}:${e.message}") }
+                finally { refreshDone.countDown() }
+            }
+            refreshThread.start()
+            val liveThread = Thread {
+                for (i in 0 until 120) {
+                    val r = liveQueue.submit { if (liveLog.append("reading", mapOf("service" to 6, "bpm" to 75))) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED }
+                    if (r.accepted) accepted.incrementAndGet() else rejected.incrementAndGet()
+                    if (i == 5) refreshStart.countDown()
+                    Thread.sleep(50)
+                }
+                liveQueue.shutdown()
+            }
+            liveThread.start()
+            assertTrue(refreshDone.await(30, TimeUnit.SECONDS))
+            liveThread.join(30_000)
+            liveQueue.shutdown()
+            Thread.sleep(300)
+            val snap = liveQueue.snapshot()
+            Log.i("ContentionDiag", "refreshMix accepted=${accepted.get()} rejected=${rejected.get()} persisted=${snap.persisted} failed=${snap.failed} " +
+                "busyRetries=${liveMetrics.sumOf { it.busyRetries }} maxAppendMs=${liveMetrics.maxOfOrNull { it.elapsedNs }?.let { it / 1_000_000.0 }} " +
+                "refreshMs=${refreshTimes.get() / 1_000_000.0} refreshError=${refreshError.get()} " +
+                "busySamples=${liveMetrics.count { it.busyRetries > 0 }}")
+            liveLog.onAppendMetrics = null
+        } finally { root.deleteRecursively() }
+    }
+
     private fun allowNow(db: SQLiteDatabase) {
         if (db.inTransaction()) db.endTransaction()
     }
