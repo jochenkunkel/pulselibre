@@ -188,9 +188,10 @@ internal class DatabaseCanonicalObservationStore(
                     db.setTransactionSuccessful()
                     plan.copy(committed = true, cancelled = false)
                 } catch (failure: SQLiteException) {
+                    val failedIndex = if (operation == "commit" || operation == "begin_transaction") null else activeIndex
                     CanonicalObservationWriteContract.rolledBackReport(
                         plan, "storage_failure",
-                        failedIndex = activeIndex, failedOperation = operation,
+                        failedIndex = failedIndex, failedOperation = operation,
                     )
                 } finally {
                     statement?.close()

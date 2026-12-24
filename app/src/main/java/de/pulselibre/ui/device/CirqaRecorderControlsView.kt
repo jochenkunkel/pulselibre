@@ -51,6 +51,13 @@ class CirqaRecorderControlsView(
         setTypeface(null, Typeface.BOLD)
         visibility = View.GONE
     }
+    private val recoveryDiagnosticLabel = TextView(context).apply {
+        tag = RECOVERY_DIAGNOSTIC_TAG
+        textSize = 14f
+        setTextColor(palette.pulse)
+        setTypeface(null, Typeface.BOLD)
+        visibility = View.GONE
+    }
     private val storageFaultAcknowledge = actionButton(
         label = context.getString(R.string.main_rec_storage_fault_acknowledge),
         primary = false,
@@ -63,6 +70,7 @@ class CirqaRecorderControlsView(
 
     private var lastRunning: Boolean? = null
     private var lastStorageFaultText: String? = null
+    private var lastRecoveryDiagnosticText: String? = null
 
     init {
         orientation = VERTICAL
@@ -73,6 +81,7 @@ class CirqaRecorderControlsView(
             addView(stopButton, LayoutParams(0, -2, 1f))
         }
         addView(buttons, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        addView(recoveryDiagnosticLabel, LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         addView(storageFaultLabel, LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         addView(storageFaultAcknowledge, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         showRunning(false)
@@ -96,6 +105,23 @@ class CirqaRecorderControlsView(
     fun showStarting() = showState(context.getString(R.string.main_rec_starting), PlIcon.HOURGLASS)
 
     fun showStopping() = showState(context.getString(R.string.main_rec_stopping), PlIcon.HOURGLASS)
+
+    /** Persistent close-failure recovery hint; hidden only when no diagnostic code is required. */
+    internal fun showRecoveryDiagnostic(diagnosticCode: String?) {
+        if (diagnosticCode == null) {
+            if (lastRecoveryDiagnosticText != null) {
+                lastRecoveryDiagnosticText = null
+                recoveryDiagnosticLabel.visibility = View.GONE
+            }
+            return
+        }
+        val message = context.getString(R.string.main_rec_close_failure_recovery, diagnosticCode)
+        if (message != lastRecoveryDiagnosticText) {
+            lastRecoveryDiagnosticText = message
+            recoveryDiagnosticLabel.text = message
+            recoveryDiagnosticLabel.visibility = View.VISIBLE
+        }
+    }
 
     internal fun showStorageFault(fault: RecorderStorageFault, currentGeneration: String?, running: Boolean) {
         if (!fault.active) {
@@ -205,5 +231,6 @@ class CirqaRecorderControlsView(
         const val STOP_TAG = "cirqa_recorder_stop"
         const val STORAGE_FAULT_TAG = "cirqa_recorder_storage_fault"
         const val STORAGE_FAULT_ACK_TAG = "cirqa_recorder_storage_fault_acknowledge"
+        const val RECOVERY_DIAGNOSTIC_TAG = "cirqa_recorder_recovery_diagnostic"
     }
 }

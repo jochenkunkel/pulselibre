@@ -1271,6 +1271,7 @@ class MainActivity : AppCompatActivity() {
             val running = RecorderStatus.isRunning(prefs)
             recorderControls.showRunning(running)
             val fault = RecorderStorageFaultStore.read(prefs)
+            recorderControls.showRecoveryDiagnostic(RecorderStorageRecoveryGate.diagnosticCode(prefs))
             recorderControls.showStorageFault(
                 fault = fault,
                 currentGeneration = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null),
