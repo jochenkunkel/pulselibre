@@ -419,10 +419,10 @@ class PersonalSettingsDialogTest {
                 instrumentation.runOnMainSync {
                     val status = dialog.window!!.decorView
                         .findViewWithTag<android.widget.TextView>("settings_device_directory_status")
-                    assertEquals(context.getString(R.string.device_selection_loading), status!!.text.toString())
+                    assertEquals(status!!.context.getString(R.string.device_selection_loading), status.text.toString())
                 }
                 val discovered = awaitDeviceView(dialog, "settings_device_option_$discoveredId") as android.widget.RadioButton
-                assertTrue(discovered.text.toString().contains(context.getString(R.string.device_selection_discovered_available)))
+                assertTrue(discovered.text.toString().contains(discovered.context.getString(R.string.device_selection_discovered_available)))
                 instrumentation.runOnMainSync { dialog.dismiss() }
 
                 // Discovery error must remain visible instead of showing an empty confirmed list.
@@ -444,7 +444,8 @@ class PersonalSettingsDialogTest {
                         val status = failedDialog.window!!.decorView
                             .findViewWithTag<android.widget.TextView>("settings_device_directory_status")
                         val text = status?.text?.toString().orEmpty()
-                        if (text.contains(context.getString(R.string.device_selection_discovery_failed))) notice = text
+                        val expected = status?.context?.getString(R.string.device_selection_discovery_failed).orEmpty()
+                        if (expected.isNotEmpty() && text.contains(expected)) notice = text
                     }
                     if (notice != null) break
                     Thread.sleep(25)
@@ -467,7 +468,7 @@ class PersonalSettingsDialogTest {
                 scenario.onActivity { PersonalSettings.show(it, deviceRegistry = registry) }
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
                 val stale = awaitDeviceView(dialog, "settings_device_option_$staleId") as android.widget.RadioButton
-                assertTrue(stale.text.toString().contains(context.getString(R.string.device_selection_stale)))
+                assertTrue(stale.text.toString().contains(stale.context.getString(R.string.device_selection_stale)))
                 instrumentation.runOnMainSync {
                     assertTrue("stale persisted selection must stay checked", stale.isChecked)
                     val status = dialog.window!!.decorView
