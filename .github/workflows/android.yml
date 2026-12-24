@@ -93,6 +93,7 @@ on:
           - de.pulselibre.GenericDeviceUiIntegrationInstrumentedTest
           - de.pulselibre.TrendCardRetentionMeasurementInstrumentedTest
           - de.pulselibre.FitHistoryTypedPagerMeasurementInstrumentedTest
+          - de.pulselibre.WearableCanonicalIntegrationInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
