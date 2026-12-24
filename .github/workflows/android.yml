@@ -95,6 +95,7 @@ on:
           - de.pulselibre.FitHistoryTypedPagerMeasurementInstrumentedTest
           - de.pulselibre.PersonalSettingsDialogTest
           - de.pulselibre.DashboardOverviewViewTest
+          - de.pulselibre.WearableCanonicalIntegrationInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.

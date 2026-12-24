@@ -1748,16 +1748,15 @@ class MainActivity : AppCompatActivity() {
             onResult("CIRQA historical sync: terminal=failed,reason=$reason")
         }
         val identity = WearableIdentity(CirqaWearableProfile.IDENTITY_ID)
-        val wearableAdapter = WearableAdapters.registry(this).adapterFor(identity)
-        if (wearableAdapter == null) {
-            failBeforeTransport("no-wearable-adapter")
-            return@pauseRecordingForSync
-        }
         historicalDownloadHandle?.cancel("A newer historical sync replaced this attempt")
         val session = try {
-            wearableAdapter.openSession(identity)
+            WearableAdapters.openCanonicalSession(this, identity)
         } catch (failure: Exception) {
             failBeforeTransport("session-open-${failure.javaClass.simpleName}")
+            return@pauseRecordingForSync
+        }
+        if (session == null) {
+            failBeforeTransport("no-wearable-adapter")
             return@pauseRecordingForSync
         }
         try {
@@ -1769,9 +1768,13 @@ class MainActivity : AppCompatActivity() {
         }
         historicalDownloadHandle = null
         syncLog("download start attempt=$attempt endActivity=$endActivity recordingPaused=$paused")
-        (session as? CirqaWearableSession)?.onBandActivity = { code ->
+        val bandActivity = { code: Int ->
             BandActivityStore.recordCode(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), code, System.currentTimeMillis())
             runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand(); connectionIndicatorRefresh?.invoke() } }
+        }
+        when (session) {
+            is CirqaWearableSession -> session.onBandActivity = bandActivity
+            is CanonicalWearableSession -> session.onBandActivity = bandActivity
         }
         var syncFinishedSynchronously = false
         fun handleResult(message: String) {

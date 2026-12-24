@@ -117,6 +117,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.FitHistoryTypedPagerMeasurementInstrumentedTest",
                 "de.pulselibre.PersonalSettingsDialogTest",
                 "de.pulselibre.DashboardOverviewViewTest",
+                "de.pulselibre.WearableCanonicalIntegrationInstrumentedTest",
             ],
         )
 

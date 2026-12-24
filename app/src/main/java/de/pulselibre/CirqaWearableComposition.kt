@@ -171,6 +171,14 @@ internal object WearableAdapters {
                 },
             ),
         )
+
+    /** Productive session opener: every adapter session goes through the canonical integration layer. */
+    fun openCanonicalSession(
+        context: Context,
+        identity: WearableIdentity,
+        observer: ((CanonicalWearableWriteEvent) -> Unit)? = null,
+        registry: de.pulselibre.wearable.core.WearableAdapterRegistry = registry(context),
+    ): WearableSession? = WearableCanonicalRecorder(context).openSession(registry, identity, observer)
 }
 
 /** Compatibility bridge while the service's established local log and watchdog remain in the app module. */
@@ -186,8 +194,11 @@ internal class CirqaRecorderLink(private val session: WearableSession) : Recorde
 
     private fun start(mode: WearableCollectionMode, result: (String) -> Unit) {
         startResult = result
-        (session as? CirqaWearableSession)?.onBandActivity = { onBandActivity?.invoke(it) }
-        session.startCollection(mode, WearableEventListener { event ->
+        when (session) {
+            is CirqaWearableSession -> session.onBandActivity = { onBandActivity?.invoke(it) }
+            is CanonicalWearableSession -> session.onBandActivity = { onBandActivity?.invoke(it) }
+        }
+        val forward = WearableEventListener { event ->
             when (event) {
                 is WearableEvent.Measurement -> {
                     val decoded = event.observation.toGarminRealtimeReading() ?: return@WearableEventListener
@@ -200,7 +211,8 @@ internal class CirqaRecorderLink(private val session: WearableSession) : Recorde
                 is WearableEvent.Status -> startResult?.invoke(event.message)
                 is WearableEvent.Completed, is WearableEvent.Progress -> Unit
             }
-        })
+        }
+        session.startCollection(mode, forward)
     }
 
     override fun close() = session.close()
