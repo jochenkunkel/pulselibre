@@ -104,7 +104,8 @@ Geräteauswahl-UI oder die Schlaf-UI-Herkunftskorrektur (Welle 15B bzw. Owner-DE
   verbatim; Diagnosezähler ohne personenbezogene Daten). Unbekannte Schemata bleiben fail-closed; Wiederöffnen ohne DDL;
   realer alter DB-Fixture aus `79045c88` (im alten Build erzeugt) migriert erfolgreich; SIGKILL nach Copy vor Commit
   rollt zurück und Wiederholung migriert. Kein Altprovenienz-Export, keine unkontrollierte Downgrade-Reparatur.
-  Targeted API-35 `51687051254` (Head `0c45f78b`): 18/0/0/0; PR-Checks `51687058145`/`51687058130`/`51687058133` grün.
+  Targeted API-35 `51687051254` (Head `0c45f78b`) und `51688502464` (finaler Head `72c7936e`): jeweils 18/0/0/0;
+  PR-Checks `51687058145`/`51687058130`/`51687058133` grün; Merge `8d9cc20c7acdd993c67a602f949ffdf12d101803`.
 - **Q2/Backup v22:** Manifest 22 (gleiche Einträge wie v21); v20→UNATTRIBUTED, v21/v22 lesbar/restaurierbar; JSON-null
   vs Literal `"null"` erhalten; echte v20- und v21-Altarchive aus alten Builds (`2d197cd1`, `79045c88`) als Assets;
   alter Build lehnt v22 vor Parser/Datenmutation ab (API-35-Nachweis).
