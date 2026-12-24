@@ -22,7 +22,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipOutputStream
-import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -555,7 +554,7 @@ class GenericObservationProvenanceInstrumentedTest {
         } finally { raw.close() }
     }
 
-    @Test fun backupV21WithNullProtocolIsCurrentParseableButRejectedByLegacyWelle13cParser() = withContext { _, context ->
+    @Test fun backupV21WithNullProtocolIsCurrentParseableButLegacyParserCoercesNullToLiteral() = withContext { _, context ->
         val unknown = provenance(GenericObservationSourceKind.HISTORY, quality = null).copy(protocol = null)
         val item = record("null-protocol-line", 30_000L, prov = unknown)
         val store = DatabaseCanonicalObservationStore(context)
@@ -568,9 +567,25 @@ class GenericObservationProvenanceInstrumentedTest {
         assertTrue("current encoder must keep unknown protocol explicitly null", line.contains("\"protocol\":null"))
         val parsed = codec.parseGenericProvenance(line)
         assertNull(parsed.provenance.protocol)
-        // Welle 13C (commit 5560f8a3) parsed protocol with item.getString("protocol"): JSON null throws.
-        val legacyFailure = expectFailure { JSONObject(line).getString("protocol") }
-        assertTrue(legacyFailure is JSONException)
+        // Welle 13C (commit 5560f8a3) parsed protocol with item.getString("protocol"). Android's org.json
+        // coerces JSONObject.NULL to the string "null" instead of failing: the legacy parser would silently restore
+        // that invented literal as protocol metadata (and old schema accepts non-empty "null").
+        val legacyProtocol = JSONObject(line).getString("protocol")
+        assertEquals("null", legacyProtocol)
+        assertTrue(legacyProtocol.isNotBlank())
+        val legacyParsed = GenericObservationProvenance(
+            vendor = JSONObject(line).getString("vendor"),
+            protocol = legacyProtocol,
+            decoderVersion = JSONObject(line).getString("decoder_version"),
+            sourceKind = GenericObservationSourceKind.HISTORY,
+            qualityCode = null,
+            timeBasis = JSONObject(line).getString("time_basis"),
+            schemaVersion = 1,
+        )
+        assertEquals("null", legacyParsed.protocol)
+        assertTrue("legacy parse would accept the invented literal protocol",
+            StoredGenericObservationProvenance(item.deviceId, item.metric, item.measuredAtEpochMillis,
+                item.sampleId, legacyParsed).isValid())
         // The archive version is still 21, so old builds cannot reject this archive by version before line parsing.
         val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
         DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive)).use { plan ->

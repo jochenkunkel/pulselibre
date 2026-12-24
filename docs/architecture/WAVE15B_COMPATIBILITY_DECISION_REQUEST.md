@@ -23,8 +23,9 @@ weiterhin additiv.
   Tabelle und alle Zeilen bleiben unverändert, die App ist mit dieser DB aber nicht benutzbar.
 - Saubere DBs und Alt-Schema-12-DBs **ohne** die additive Tabelle werden weiterhin additiv ergänzt (getestet).
 - Backup v21: Aktueller Encoder schreibt unbekanntes Protokoll als JSON `null`. Aktueller Parser akzeptiert das
-  (`nullableString`), Welle 13C (`5560f8a3`) las `protocol` mit `item.getString("protocol")` und wirft bei
-  JSON-`null` eine `JSONException` (keine erfundene Protokollangabe, aber später/unspezifischer Fehler).
+  (`nullableString`). Welle 13C (`5560f8a3`) las `protocol` mit `item.getString("protocol")`; Androids
+  `org.json` wirft dabei **nicht**, sondern liefert den Literal-String `"null"`. Der alte Parser würde also das
+  erfundene Protokoll `"null"` akzeptieren und in seiner alten Tabelle persistieren – ein stiller Metadatenfehler.
   Die Manifest-Version ist weiterhin **21**, daher kann ein alter Build das neue Archiv nicht schon an der
   Version ablehnen. Alte v21-Archive mit echtem Protokoll bleiben für aktuellen Code lesbar; v20 bleibt lesbar
   und wird als `UNATTRIBUTED` ohne Provenienz restoret.
@@ -34,13 +35,13 @@ weiterhin additiv.
 In `GenericObservationProvenanceInstrumentedTest` ergänzt (Welle 15B):
 - `welle13cEmptyLegacyProvenanceTableIsRejectedFailClosedWithoutMutation`
 - `welle13cFilledLegacyProvenanceTableIsKeptIntactWhenRecorderDashboardAndRestoreFailClosed`
-- `backupV21WithNullProtocolIsCurrentParseableButRejectedByLegacyWelle13cParser`
+- `backupV21WithNullProtocolIsCurrentParseableButLegacyParserCoercesNullToLiteral`
 - `concurrentFreshHelperOpensCreateOneValidSchemaOnFirstObservationWriteGate`
 
 Die Fixture-DDL ist verbatim aus dem echten Welle-13C-APK extrahiert (Kommentar im Test mit Commit/APK-SHA);
 getestet werden leere und befüllte alte Tabellen, unveränderte Tabelle/Zeilen nach fehlgeschlagenem Open,
-Recorder-/Dashboard-/History-/Backup-/Restore-Pfade, v21-null-Protokoll-Parser und konkurrierendes Helper-Open
-unter dem fairen WriteGate. Kein Produktionsdatenbank-/Hardware-/Gerätezugriff.
+Recorder-/Dashboard-/History-/Backup-/Restore-Pfade, v21-null-Protokoll-Parser (Literal-`null`-Koerzion) und
+konkurrierendes Helper-Open unter dem fairen WriteGate. Kein Produktionsdatenbank-/Hardware-/Gerätezugriff.
 
 ## 3. Sicherer Migrationsentwurf (nur nach Freigabe umzusetzen)
 
