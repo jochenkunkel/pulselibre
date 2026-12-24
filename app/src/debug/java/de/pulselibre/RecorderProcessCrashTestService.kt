@@ -37,7 +37,7 @@ class RecorderProcessCrashTestService : Service() {
         val runToken = intent?.getStringExtra(EXTRA_RUN_TOKEN)
         val namespace = intent?.getStringExtra(EXTRA_NAMESPACE)
         if (root == null || phase !in setOf(PHASE_QUEUE_KILL, PHASE_FAULT_KILL, PHASE_VERIFY_RECOVERY,
-                PHASE_R1_QUEUE_KILL, PHASE_R1_RESTART, PHASE_CLOSE_FAILURE) ||
+                PHASE_R1_QUEUE_KILL, PHASE_R1_RESTART, PHASE_CLOSE_FAILURE, PHASE_CLOSE_PREFS_FAILURE) ||
             !RecorderCrashTestIsolation.isToken(runToken) || !RecorderCrashTestIsolation.isToken(namespace)) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -93,6 +93,7 @@ class RecorderProcessCrashTestService : Service() {
                     PHASE_R1_QUEUE_KILL -> runR1QueueKill(canonicalSignals, token, namespaceToken)
                     PHASE_R1_RESTART -> runR1Restart(canonicalSignals, token, namespaceToken)
                     PHASE_CLOSE_FAILURE -> runCloseFailure(canonicalSignals, token, namespaceToken)
+                    PHASE_CLOSE_PREFS_FAILURE -> runClosePrefsFailure(canonicalSignals, token, namespaceToken)
                     else -> error("Unknown crash-test phase: $requestedPhase")
                 }
             } catch (failure: Throwable) {
@@ -361,6 +362,73 @@ class RecorderProcessCrashTestService : Service() {
         CountDownLatch(1).await(2, TimeUnit.MINUTES)
     }
 
+    private fun runClosePrefsFailure(signals: File, runToken: String, namespace: String) {
+        val prefs = namespacedPrefs(namespace, CirqaContinuousRecordingService.PREFS)
+        val dbName = RecorderCrashTestIsolation.databaseName(namespace)
+        CirqaContinuousRecordingService.writerQueueFactory = { BoundedLiveWriteQueue(capacity = 8) }
+        CirqaContinuousRecordingService.linkFactory = { EmittingLink(listOf(101)) }
+        CirqaContinuousRecordingService.logFactory = null
+        CirqaContinuousRecordingService.recorderStoreFactoryForTest = {
+            CirqaDatabaseEventLineStore {
+                object : CirqaLineHandle {
+                    override fun insertLine(line: String): Boolean = true
+                    override fun close() {
+                        publishMarker(signals, "close_attempted", "$runToken|${Process.myPid()}")
+                        throw IllegalStateException("synthetic physical close failure during prefs failure")
+                    }
+                }
+            }
+        }
+        RecorderCrashTestHostService.namespace = namespace
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, RecorderCrashTestHostService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_START)
+                .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
+        )
+        val runningDeadline = SystemClock.elapsedRealtime() + 10_000
+        while (SystemClock.elapsedRealtime() < runningDeadline &&
+            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false)) {
+            Thread.sleep(25)
+        }
+        check(prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false)) {
+            "Close-failure-with-prefs-failure service did not start"
+        }
+        check(prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, false)) {
+            "Session safety state was not persisted before recording started"
+        }
+        // From now on every SharedPreferences commit/apply fails, simulating an unwritable disk at close time.
+        RecorderCrashTestHostService.failPrefsCommitForTest = true
+        startService(Intent(this, RecorderCrashTestHostService::class.java)
+            .setAction(CirqaContinuousRecordingService.ACTION_STOP)
+            .putExtra(CirqaContinuousRecordingService.EXTRA_USER_STOP, true))
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        var recorded = false
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (File(signals, "close_attempted").isFile &&
+                RecorderStorageRecoveryGate.isRequired(prefs) &&
+                RecorderStorageRecoveryGate.diagnosticCode(prefs) ==
+                RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED) {
+                publishMarker(
+                    signals,
+                    "close_prefs_failure_recorded",
+                    "$runToken|gate=${RecorderStorageRecoveryGate.isRequired(prefs)}|diagnostic=${
+                        RecorderStorageRecoveryGate.diagnosticCode(prefs)
+                    }",
+                )
+                recorded = true
+                break
+            }
+            Thread.sleep(25)
+        }
+        check(recorded) {
+            "Close failure with failed prefs did not stay fail-closed in-process: gate=${
+                RecorderStorageRecoveryGate.isRequired(prefs)
+            } code=${RecorderStorageRecoveryGate.diagnosticCode(prefs)}"
+        }
+        CountDownLatch(1).await(2, TimeUnit.MINUTES)
+    }
+
     private fun runVerifyRecovery(signals: File, runToken: String, namespace: String) {
         val prefs = namespacedPrefs(namespace, CirqaContinuousRecordingService.PREFS)
         val dbName = RecorderCrashTestIsolation.databaseName(namespace)
@@ -412,6 +480,7 @@ class RecorderProcessCrashTestService : Service() {
             "Rejected automatic start returned an unexpected result: ${automaticResult.get()}"
         }
 
+        val diagnosticBeforeExplicit = RecorderStorageRecoveryGate.diagnosticCode(prefs)
         RecorderCrashTestHostService.onDestroyObserved = null
         RecorderCrashTestHostService.onStartHandled = { intent, result ->
             if (intent?.action == CirqaContinuousRecordingService.ACTION_START &&
@@ -449,7 +518,8 @@ class RecorderProcessCrashTestService : Service() {
         publishMarker(
             signals,
             "verify_done",
-            "$runToken|automatic=$automaticCalls|explicit=$explicitCalls|gateCleared=$gateCleared",
+            "$runToken|automatic=$automaticCalls|explicit=$explicitCalls|gateCleared=$gateCleared|" +
+                "diagnosticBefore=${diagnosticBeforeExplicit ?: "null"}",
         )
     }
 
@@ -531,6 +601,7 @@ class RecorderProcessCrashTestService : Service() {
         const val PHASE_R1_QUEUE_KILL = "r1_queue_kill"
         const val PHASE_R1_RESTART = "r1_restart"
         const val PHASE_CLOSE_FAILURE = "close_failure"
+        const val PHASE_CLOSE_PREFS_FAILURE = "close_prefs_failure"
         private const val EXPLICIT_APP_EXIT_PREFS = "explicit_app_exit"
         private const val NOTIFICATION_CHANNEL = "recorder_process_crash_test"
         private const val NOTIFICATION_ID = 1499
