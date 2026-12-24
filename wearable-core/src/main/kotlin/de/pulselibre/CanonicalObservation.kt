@@ -48,9 +48,21 @@ fun WearableObservation.toCanonicalObservationRecord(): CanonicalObservationReco
 }
 
 /**
- * Write port for vendor-neutral canonical observations. Implementations must be idempotent for identical records and
- * must not change schema, transactions or any existing FIT/live path.
+ * Separate live write contract for vendor-neutral canonical observations: one record, one autocommit confirmation.
+ * It never changes the existing R1 recorder event path; identity conflicts are reported, never silently overwritten.
  */
-fun interface CanonicalObservationWritePort {
-    fun append(observations: List<CanonicalObservationRecord>): Int
+interface CanonicalObservationLiveWritePort {
+    fun appendOne(observation: CanonicalObservationRecord): CanonicalObservationWriteOutcome
+}
+
+/**
+ * Separate history-import contract: one atomic SQLite transaction with typed per-record outcomes. Any invalid row,
+ * identity conflict, cancellation or storage/commit failure rolls back the whole import; callers receive no
+ * confirmation for rolled-back inserts.
+ */
+interface CanonicalObservationHistoryWritePort {
+    fun appendAtomic(
+        observations: List<CanonicalObservationRecord>,
+        cancelled: () -> Boolean = { false },
+    ): CanonicalObservationWriteReport
 }

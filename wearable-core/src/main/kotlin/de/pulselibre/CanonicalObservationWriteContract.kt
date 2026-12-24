@@ -4,8 +4,8 @@ package de.pulselibre
 enum class CanonicalConflictField { VALUE, UNIT, RECEIVED_AT }
 
 /**
- * Proposed per-observation write outcome for the canonical store (S1 contract preparation; not wired to the SQLite
- * adapter and not a transaction-semantic change). The list is returned per record; a batch report groups them.
+ * Per-observation write outcome for the canonical store. A row is only [Inserted] when the history commit actually
+ * succeeded; an atomic history import converts planned inserts to [RolledBack] whenever it commits nothing.
  */
 sealed interface CanonicalObservationWriteOutcome {
     val record: CanonicalObservationRecord?
@@ -31,24 +31,40 @@ sealed interface CanonicalObservationWriteOutcome {
     ) : CanonicalObservationWriteOutcome {
         override val record: CanonicalObservationRecord? = null
     }
+    /** A planned insert that was not persisted because the atomic history import rolled back. */
+    data class RolledBack(
+        val index: Int,
+        override val record: CanonicalObservationRecord?,
+        val reason: String,
+    ) : CanonicalObservationWriteOutcome
 }
 
-/** Batch summary of per-record outcomes; the caller chooses whether to commit all or autocommit each row. */
-data class CanonicalObservationWriteReport(val outcomes: List<CanonicalObservationWriteOutcome>) {
+/**
+ * Batch summary of per-record outcomes. [committed] distinguishes an actually committed SQLite transaction from a
+ * rolled-back planning result; [persistedCount] is zero whenever nothing was committed.
+ */
+data class CanonicalObservationWriteReport(
+    val outcomes: List<CanonicalObservationWriteOutcome>,
+    val committed: Boolean = true,
+    val cancelled: Boolean = false,
+) {
     val insertedCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.Inserted }
     val identicalDuplicateCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.IdenticalDuplicate }
     val conflictCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.IdentityConflict }
     val invalidCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.Invalid }
     val storageFailureCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.StorageFailure }
-    /** True when atomic rollback (Option B) would be required instead of committing any row. */
-    val wouldRequireRollback: Boolean get() = outcomes.any {
+    val rolledBackCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.RolledBack }
+    val wouldRequireRollback: Boolean get() = !committed || cancelled || outcomes.any {
         it is CanonicalObservationWriteOutcome.IdentityConflict ||
             it is CanonicalObservationWriteOutcome.Invalid ||
-            it is CanonicalObservationWriteOutcome.StorageFailure
+            it is CanonicalObservationWriteOutcome.StorageFailure ||
+            it is CanonicalObservationWriteOutcome.RolledBack
     }
+    /** Count actually committed as new rows; never counts rolled-back or merely planned inserts. */
+    val persistedCount: Int get() = if (committed && !wouldRequireRollback) insertedCount else 0
 }
 
-/** Pure classification contract for owner decision S1; it performs no I/O and defines no conflict policy activation. */
+/** Pure classification contract for owner approval S1; it performs no I/O and defines no additional identity rule. */
 object CanonicalObservationWriteContract {
     fun identityKey(record: CanonicalObservationRecord): String =
         "${record.deviceId}\u0000${record.metric}\u0000${record.measuredAtEpochMillis}\u0000${record.sampleId}"
@@ -102,5 +118,29 @@ object CanonicalObservationWriteContract {
             }
         }
         return CanonicalObservationWriteReport(outcomes)
+    }
+
+    /** Converts a failed atomic import plan to a non-committed report that never exposes rolled-back rows as Inserted. */
+    fun rolledBackReport(
+        plan: CanonicalObservationWriteReport,
+        reason: String,
+        cancelled: Boolean = false,
+        failedIndex: Int? = null,
+        failedOperation: String? = null,
+    ): CanonicalObservationWriteReport {
+        val outcomes = plan.outcomes.mapIndexedNotNull { index, outcome ->
+            when {
+                outcome is CanonicalObservationWriteOutcome.Inserted &&
+                    failedIndex == index && failedOperation != null ->
+                    CanonicalObservationWriteOutcome.StorageFailure(index, failedOperation)
+                outcome is CanonicalObservationWriteOutcome.Inserted ->
+                    CanonicalObservationWriteOutcome.RolledBack(index, outcome.record, reason)
+                else -> outcome
+            }
+        }.toMutableList()
+        if (failedOperation != null && failedIndex == null) {
+            outcomes += CanonicalObservationWriteOutcome.StorageFailure(null, failedOperation)
+        }
+        return CanonicalObservationWriteReport(outcomes, committed = false, cancelled = cancelled)
     }
 }

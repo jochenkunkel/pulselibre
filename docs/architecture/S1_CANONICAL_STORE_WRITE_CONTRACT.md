@@ -1,8 +1,9 @@
 # S1: Typisierte Schreibergebnisse und Transaktionsoptionen (Welle 12, 23.12.2026)
 
-Status: **Owner-Entscheidung 23.12.2026: Option C+B freigegeben.** Vertrag vorbereitet; Umsetzung der getrennten
-Live-/History-Verträge mit typisierten SQLite-Ergebnissen und atomarem History-Rollback in Welle 13C. Der frühere
-Status „Owner-Entscheidung erforderlich“ ist überholt. Die bestehende
+Status: **Owner-Entscheidung 23.12.2026: Option C+B freigegeben und in Welle 13C umgesetzt.**
+`DatabaseCanonicalObservationStore` implementiert getrennte `CanonicalObservationLiveWritePort`- und
+`CanonicalObservationHistoryWritePort`-Verträge mit echten SQLite-Ergebnissen, atomarem History-Rollback und
+unverändertem R1-Live-Recorder. Die bestehende
 `DatabaseCanonicalObservationStore` bleibt test-only und unverändert (`INSERT OR IGNORE` + Batch-Tx; siehe
 `CANONICAL_OBSERVATION_STORE_REVIEW.md`). Die übergeordnete Architektursteuerung empfiehlt Option C (typisierte
 Ergebnisse); die Umsetzung braucht eine Owner-Entscheidung über Konflikt- und Transaktionsregeln.
@@ -46,3 +47,20 @@ Ergebnisse); die Umsetzung braucht eine Owner-Entscheidung über Konflikt- und T
 Option **C** als Zielarchitektur (getrennte Live-/History-Semantik) mit typisierten Ergebnissen nach Vertrag; für
 History-Import Option B (atomarer Rollback bei Konflikt) und für Live weiterhin R1-Einzelbestätigung. Keine
 Store-/Transaktionsänderung vor ausdrücklicher Freigabe; der reine Vertrag kann danach ohne API-Bruch verdrahtet werden.
+
+## Umsetzung Welle 13C
+- **Getrennte Verträge:** `CanonicalObservationLiveWritePort.appendOne()` (eine Beobachtung, Autocommit; bei
+  optionaler generischer Provenienz gemeinsamer Observation+Provenance-Commit) und
+  `CanonicalObservationHistoryWritePort.appendAtomic()` (eine SQLite-Transaktion, Abbruch-Callback, typisierter Report).
+- **SQLite-Ergebnisse:** bestehende PK `(device_id, metric, measured_at_ms, sample_id)` bleibt unverändert; bestehende
+  Zeilen werden per gebatchter PK-Abfrage klassifiziert. Exakte Duplikate (`IdenticalDuplicate`) sind idempotent;
+  abweichender Wert/Einheit/Empfangszeit/Provenienz ist `IdentityConflict`; ungültige Zeilen sind `Invalid` vor
+  Helper-Öffnung; SQLite-/Commitfehler sind `StorageFailure`; abgebrochene Importe sind `cancelled`.
+- **Kein stilles Ignorieren:** `INSERT OR IGNORE` wurde im kanonischen Store durch normales `INSERT` nach
+  Konfliktprüfung ersetzt. Jeder Fehler/ Konflikt/Cancel rollt die gesamte History-Transaktion zurück; geplante
+  Inserts werden als `RolledBack`/`StorageFailure` gemeldet, `committed=false`, `persistedCount=0`, niemals `Inserted`.
+- **R1 unverändert:** `CirqaContinuousRecordingService`/`CirqaDatabaseEventLineStore`/`BoundedLiveWriteQueue`
+  behalten Einzel-Autocommit und bestehende Recovery-Semantik; keine Batch-Transaktion im Recorder.
+- **Tests:** `CanonicalObservationStoreInstrumentedTest` (Duplikate/Konflikte/Reimport/ungültige Zeilen/mehrere Geräte/
+  SQLite-Trigger-Rollback/Commitfehler/Cancel/paralleler Leser/Live-Vertrag), `CanonicalObservationWriteContractTest`,
+  Backup-Parität/Conflicting-Reimport in `BackupRestoreParityInstrumentedTest`.

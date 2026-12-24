@@ -131,10 +131,13 @@ class VirtualTrackerEndToEndInstrumentedTest {
             assertTrue(alphaRecords.any { it.metric == "sleep_level" })
             assertFalse(fullBetaRecords.any { it.metric == "sleep_level" || it.metric == "steps" })
             val store = DatabaseCanonicalObservationStore(context)
-            assertEquals(13, store.append(alphaRecords))
-            assertEquals(3, store.append(partialBetaRecords))
-            assertEquals("refetch inserts only the seven missing rows", 7, store.append(fullBetaRecords))
-            assertEquals(0, store.append(alphaRecords + fullBetaRecords))
+            assertEquals(13, store.appendAtomic(alphaRecords).persistedCount)
+            assertEquals(3, store.appendAtomic(partialBetaRecords).persistedCount)
+            assertEquals("refetch inserts only the seven missing rows", 7,
+                store.appendAtomic(fullBetaRecords).persistedCount)
+            val repeated = store.appendAtomic(alphaRecords + fullBetaRecords)
+            assertTrue(repeated.committed && repeated.persistedCount == 0)
+            assertEquals(0, repeated.conflictCount + repeated.invalidCount + repeated.storageFailureCount)
 
             // 8: existing canonical read ports see both synthetic devices and all observations.
             val repository = HistoricalObservationRepository(context)

@@ -87,7 +87,7 @@ class GenericDeviceUiIntegrationInstrumentedTest {
             records += rec(alpha, "resting_heart_rate", morning, 55.0 + (d % 4), "bpm", "a-rest-$d")
             records += rec(alpha, "active_calories", noon, 250.0 + d * 10.0, "kcal", "a-energy-day-$d")
         }
-        assertEquals(records.size, DatabaseCanonicalObservationStore(context).append(records))
+        assertEquals(records.size, DatabaseCanonicalObservationStore(context).appendAtomic(records).persistedCount)
         putPrefs(context, SpO2DisplaySettings.STORE) {
             putString("age_years", "30")
             putString("height_cm", "175")
