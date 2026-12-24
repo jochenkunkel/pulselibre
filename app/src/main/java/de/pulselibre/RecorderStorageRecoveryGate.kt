@@ -147,6 +147,14 @@ internal object RecorderStorageRecoveryGate {
     }
 
     /**
+     * Legacy low-level helper retained for existing tests/callers: equivalents a verified explicit start that
+     * atomically clears the gate/diagnostic and pre-persists the new session marker. The service itself calls this
+     * logic via [beginSession] only after writer lease acquisition and store initialization succeeded.
+     */
+    fun authorizeExplicitStart(prefs: SharedPreferences): Boolean =
+        beginSession(prefs, clearRecoveryGate = true)
+
+    /**
      * Persist the recovery gate and stable close-failure diagnostic code. Returns whether the preferences commit
      * succeeded; on failure the in-process fallback still blocks starts until a successful explicit start.
      */
