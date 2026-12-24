@@ -510,7 +510,7 @@ class GenericObservationProvenanceInstrumentedTest {
 
     private fun installWave13cRows(context: Context, rows: List<LegacyRow>) {
         val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).absolutePath
-        if (!File(path).exists()) CirqaDatabase(context).use { }
+        if (!File(path).exists()) CirqaDatabase(context).use { it.writableDatabase }
         val db = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
             db.execSQL("DROP INDEX IF EXISTS generic_provenance_by_vendor_protocol")
@@ -848,7 +848,7 @@ class GenericObservationProvenanceInstrumentedTest {
         try {
             val start = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
                 "am startservice -n $serviceName --es ${ProvenanceMigrationCrashTestService.EXTRA_ROOT} " +
-                    "--es ${ProvenanceMigrationCrashTestService.EXTRA_RUN_TOKEN} $runToken"
+                    "${root.canonicalPath} --es ${ProvenanceMigrationCrashTestService.EXTRA_RUN_TOKEN} $runToken"
             )
             val startOutput = ParcelFileDescriptor.AutoCloseInputStream(start).bufferedReader().use { it.readText() }
             assertTrue("could not start migration crash service: $startOutput", "Starting service" in startOutput)
