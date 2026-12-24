@@ -37,6 +37,16 @@ sealed interface CanonicalObservationWriteOutcome {
         override val record: CanonicalObservationRecord?,
         val reason: String,
     ) : CanonicalObservationWriteOutcome
+
+    /**
+     * A planned insert whose persistence could not be verified after a failed COMMIT/rollback cleanup. This outcome
+     * deliberately claims neither persistence nor rollback; callers must not treat it as persisted or duplicate.
+     */
+    data class PersistenceUncertain(
+        val index: Int,
+        override val record: CanonicalObservationRecord?,
+        val reason: String,
+    ) : CanonicalObservationWriteOutcome
 }
 
 /**
@@ -54,11 +64,13 @@ data class CanonicalObservationWriteReport(
     val invalidCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.Invalid }
     val storageFailureCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.StorageFailure }
     val rolledBackCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.RolledBack }
+    val persistenceUncertainCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.PersistenceUncertain }
     val wouldRequireRollback: Boolean get() = !committed || cancelled || outcomes.any {
         it is CanonicalObservationWriteOutcome.IdentityConflict ||
             it is CanonicalObservationWriteOutcome.Invalid ||
             it is CanonicalObservationWriteOutcome.StorageFailure ||
-            it is CanonicalObservationWriteOutcome.RolledBack
+            it is CanonicalObservationWriteOutcome.RolledBack ||
+            it is CanonicalObservationWriteOutcome.PersistenceUncertain
     }
     /** Count actually committed as new rows; never counts rolled-back or merely planned inserts. */
     val persistedCount: Int get() = if (committed && !wouldRequireRollback) insertedCount else 0
@@ -143,5 +155,31 @@ object CanonicalObservationWriteContract {
             outcomes += CanonicalObservationWriteOutcome.StorageFailure(null, failedOperation)
         }
         return CanonicalObservationWriteReport(outcomes, committed = false, cancelled = cancelled)
+    }
+
+    /**
+     * Converts a failed commit/rollback whose final SQLite state could not be verified into an honest report:
+     * planned inserts become [CanonicalObservationWriteOutcome.PersistenceUncertain] (never RolledBack/Inserted).
+     */
+    fun uncertainReport(
+        plan: CanonicalObservationWriteReport,
+        reason: String,
+        failedIndex: Int? = null,
+        failedOperation: String? = null,
+    ): CanonicalObservationWriteReport {
+        val outcomes = plan.outcomes.mapIndexedNotNull { index, outcome ->
+            when {
+                outcome is CanonicalObservationWriteOutcome.Inserted &&
+                    failedIndex == index && failedOperation != null ->
+                    CanonicalObservationWriteOutcome.StorageFailure(index, failedOperation)
+                outcome is CanonicalObservationWriteOutcome.Inserted ->
+                    CanonicalObservationWriteOutcome.PersistenceUncertain(index, outcome.record, reason)
+                else -> outcome
+            }
+        }.toMutableList()
+        if (failedOperation != null && failedIndex == null) {
+            outcomes += CanonicalObservationWriteOutcome.StorageFailure(null, failedOperation)
+        }
+        return CanonicalObservationWriteReport(outcomes, committed = false, cancelled = false)
     }
 }
