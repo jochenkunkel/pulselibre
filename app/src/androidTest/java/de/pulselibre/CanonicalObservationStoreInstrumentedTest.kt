@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -474,6 +475,198 @@ class CanonicalObservationStoreInstrumentedTest {
             (conflict as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
         assertEquals(1, provenanceRows(context).size)
         assertEquals(1, count(context))
+    }
+
+    /** Creates a real SQLite COMMIT failure: the trigger's child row violates a DEFERRABLE FK only at COMMIT. */
+    private fun createDeferredCommitFailureTrigger(context: Context) {
+        CirqaDatabase(context).use { db ->
+            db.writableDatabase.execSQL("CREATE TABLE l3_parent(id INTEGER PRIMARY KEY)")
+            db.writableDatabase.execSQL(
+                """CREATE TABLE l3_child(pid INTEGER NOT NULL,
+                   FOREIGN KEY(pid) REFERENCES l3_parent(id) DEFERRABLE INITIALLY DEFERRED)"""
+            )
+            db.writableDatabase.execSQL(
+                """CREATE TRIGGER l3_deferred_commit_failure AFTER INSERT ON observations
+                   BEGIN INSERT INTO l3_child(pid) VALUES (NEW.measured_at_ms); END"""
+            )
+        }
+    }
+
+    @Test fun actualSqliteCommitFailureIsAttributedToCommitAndRollsBackWholeAtomicImport() = withStore { context, store ->
+        createDeferredCommitFailureTrigger(context)
+        val report = store.appendAtomic(listOf(
+            rec(sample = "commit-a", at = 1_000L),
+            rec(sample = "commit-b", at = 2_000L),
+        ))
+        val failures = report.outcomes.filterIsInstance<CanonicalObservationWriteOutcome.StorageFailure>()
+        println("L3_ACTUAL_COMMIT_FAILURE_ATOMIC committed=${report.committed} persisted=${report.persistedCount} outcomes=${report.outcomes}")
+        assertFalse("failed COMMIT must not report committed", report.committed)
+        assertEquals(0, report.persistedCount)
+        assertEquals(0, report.insertedCount)
+        assertEquals("no rows may survive a failed COMMIT", 0, count(context))
+        assertEquals("actual COMMIT failure must be attributed to operation=commit",
+            listOf("commit"), failures.map { it.operation })
+        assertEquals("COMMIT failure must not blame an index", listOf<Int?>(null), failures.map { it.index })
+    }
+
+    @Test fun actualSqliteCommitFailureInLiveWriteWithProvenanceIsNeverDuplicateOrInserted() = withStore { context, store ->
+        createDeferredCommitFailureTrigger(context)
+        val record = rec(sample = "live-commit", at = 1_000L)
+            .copy(provenance = provenance(GenericObservationSourceKind.LIVE))
+        val outcome = store.appendOne(record)
+        println("L3_ACTUAL_COMMIT_FAILURE_LIVE outcome=$outcome persistedRows=${count(context)}")
+        assertEquals("failed COMMIT must not persist rows", 0, count(context))
+        assertTrue("failed COMMIT must be reported as StorageFailure, was $outcome",
+            outcome is CanonicalObservationWriteOutcome.StorageFailure)
+    }
+
+    private fun fitObservation(id: String, at: Long, value: Double, sha: String, ordinal: Int) =
+        FitHistoricalObservations.Observation(
+            metric = FitHistoricalObservations.Metric.HEART_RATE,
+            timestampEpochMillis = at,
+            value = value,
+            unit = FitHistoricalObservations.Metric.HEART_RATE.unit,
+            sourceFileSha256 = sha,
+            recordOrdinal = ordinal,
+            globalMessageNumber = 20,
+            fieldNumber = 3,
+            quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+            idempotencyKey = id,
+            duplicateFingerprint = "fingerprint-$id",
+            timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+        )
+
+    @Test fun fitHistoryTypedReadMustNotIncludeGenericObservations() = withStore { context, _ ->
+        val sha = "e".repeat(64)
+        CirqaDatabase(context).use { db ->
+            db.commitFitFile(
+                sourceSha256 = sha,
+                fileBytes = 128,
+                relativePath = "verified_fit/$sha.fit",
+                validatedAtEpochMillis = 10_000,
+                decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                observations = listOf(fitObservation("l3-fit-a", 1_000L, 70.0, sha, 1)),
+                deviceKey = "fit-device",
+            )
+        }
+        val generic = CanonicalObservationRecord(
+            "fit-device", "heart_rate", 1_500L, 99.0, "bpm", "generic-in-window", 1_600L,
+            provenance(GenericObservationSourceKind.HISTORY),
+        )
+        assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(listOf(generic)).committed)
+        val typed = FitHistoryReader(DatabaseFitHistoryReadPort(context))
+            .readTyped(Instant.ofEpochMilli(1_000L), Instant.ofEpochMilli(3_000L))
+        println("L3_FIT_TYPED sampleIds=${typed.observations.map { it.sampleId }} sources=${typed.observations.map { it.source }}")
+        assertEquals("FitHistory.readTyped must contain FIT rows only",
+            listOf("l3-fit-a"), typed.observations.map { it.sampleId })
+    }
+
+    @Test fun oldSchemaBuildCanReopenNewDatabaseAndRoundTripWithoutOrphans() = withStore { context, store ->
+        val sha = "d".repeat(64)
+        CirqaDatabase(context).use { db ->
+            db.commitFitFile(
+                sourceSha256 = sha,
+                fileBytes = 128,
+                relativePath = "verified_fit/$sha.fit",
+                validatedAtEpochMillis = 10_000,
+                decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                observations = listOf(fitObservation("l3-old-fit", 1_000L, 70.0, sha, 1)),
+                deviceKey = "fit-device",
+            )
+            // Pre-#1339 schema 12 state: no generic provenance table, one plain observation.
+            db.writableDatabase.execSQL("DROP TABLE generic_observation_provenance")
+            db.writableDatabase.execSQL(
+                """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                   VALUES('old-device', 'heart_rate', 2_000, 60.0, 'bpm', 'old-plain', 2_100)"""
+            )
+            assertEquals(12, db.writableDatabase.version)
+        }
+        // Neu: onOpen creates the additive table idempotently, no backfill, version remains 12.
+        CirqaDatabase(context).use { db ->
+            assertTrue(db.readableDatabase.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='generic_observation_provenance'", null
+            ).use { it.moveToFirst() })
+            assertEquals(12, db.readableDatabase.version)
+            assertEquals(0, db.readableDatabase.rawQuery(
+                "SELECT COUNT(*) FROM generic_observation_provenance", null
+            ).use { it.moveToFirst(); it.getInt(0) })
+        }
+        val newRow = rec(sample = "new-prov", at = 3_000L).copy(provenance = provenance(GenericObservationSourceKind.HISTORY))
+        assertTrue(store.appendAtomic(listOf(newRow)).committed)
+        assertEquals(1, provenanceRows(context).size)
+        // Altbuild reopen: same user_version 12, no knowledge of the additive table, FK enabled as in CirqaDatabase.
+        val path = context.getDatabasePath("cirqa_measurements.db").absolutePath
+        SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { oldDb ->
+            oldDb.execSQL("PRAGMA foreign_keys=ON")
+            assertEquals(12, oldDb.version)
+            assertEquals(2, oldDb.rawQuery("SELECT COUNT(*) FROM observations", null).use { it.moveToFirst(); it.getInt(0) })
+            oldDb.execSQL(
+                """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                   VALUES('old-device', 'steps', 4_000, 10.0, 'count', 'old-after-new', 4_100)"""
+            )
+            // Old INSERT OR IGNORE for an existing identity cannot overwrite the new build's row.
+            oldDb.execSQL(
+                """INSERT OR IGNORE INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                   VALUES('virtual-synthetic-alpha', 'heart_rate', 3_000, 999.0, 'bpm', 'new-prov', 3_100)"""
+            )
+            oldDb.rawQuery("PRAGMA foreign_key_check", null).use { c -> assertFalse(c.moveToFirst()) }
+        }
+        // Neu: the old build did not touch provenance; new row still GENERIC, old rows UNATTRIBUTED.
+        val readings = HistoricalObservationRepository(context).read(
+            HistoricalObservationQuery(Instant.ofEpochMilli(0L), Instant.ofEpochMilli(5_000L), limit = 100)
+        ).observations.associateBy { it.sampleId }
+        assertEquals(3, readings.size)
+        assertEquals(HistoricalObservationSource.GENERIC, readings.getValue("new-prov").source)
+        assertEquals(provenance(GenericObservationSourceKind.HISTORY), readings.getValue("new-prov").genericProvenance)
+        assertEquals(HistoricalObservationSource.UNATTRIBUTED, readings.getValue("old-plain").source)
+        assertEquals(HistoricalObservationSource.UNATTRIBUTED, readings.getValue("old-after-new").source)
+        assertTrue(readings.values.none { it.sampleId == "l3-old-fit" }) // FIT row is read via FIT generation
+        // Old build reset/restore deletes main.observations; FK cascade must remove provenance and leave no orphan.
+        SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { oldDb ->
+            oldDb.execSQL("PRAGMA foreign_keys=ON")
+            oldDb.execSQL("DELETE FROM observations")
+            oldDb.execSQL(
+                """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                   VALUES('old-device', 'heart_rate', 2_000, 60.0, 'bpm', 'old-restored', 2_100)"""
+            )
+            oldDb.rawQuery("PRAGMA foreign_key_check", null).use { c -> assertFalse(c.moveToFirst()) }
+        }
+        CirqaDatabase(context).use { db ->
+            assertEquals("no orphan provenance after old build delete/restore", 0,
+                db.readableDatabase.rawQuery("SELECT COUNT(*) FROM generic_observation_provenance", null)
+                    .use { it.moveToFirst(); it.getInt(0) })
+            assertTrue("no FK violations after old build round trip",
+                db.readableDatabase.rawQuery("PRAGMA foreign_key_check", null).use { !it.moveToFirst() })
+        }
+        // Neu: writing provenance works again after the old build round trip.
+        val again = rec(sample = "new-after-old", at = 5_000L)
+            .copy(provenance = provenance(GenericObservationSourceKind.HISTORY))
+        assertTrue(store.appendAtomic(listOf(again)).committed)
+        assertEquals(1, provenanceRows(context).size)
+    }
+
+    @Test fun incompatibleGenericProvenanceSchemaShouldNotBeSilentlyAccepted() = withStore { context, _ ->
+        CirqaDatabase(context).use { db ->
+            db.ensureHistoricalStoreCopied()
+            db.writableDatabase.execSQL("DROP TABLE generic_observation_provenance")
+            db.writableDatabase.execSQL(
+                """CREATE TABLE generic_observation_provenance (
+                   device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
+                   sample_id TEXT NOT NULL DEFAULT '', vendor TEXT, protocol TEXT NOT NULL,
+                   decoder_version TEXT, source_kind TEXT NOT NULL, quality_code TEXT, time_basis TEXT,
+                   schema_version INTEGER NOT NULL)"""
+            )
+        }
+        CirqaDatabase(context).use { db ->
+            db.ensureHistoricalStoreCopied()
+            val foreignKeys = db.readableDatabase.rawQuery(
+                "PRAGMA foreign_key_list(generic_observation_provenance)", null
+            ).use { it.count }
+            println("L3_GENERIC_SCHEMA_FOREIGN_KEYS=$foreignKeys")
+            assertEquals("existing table with all columns but missing FK must be rejected or repaired", 1, foreignKeys)
+        }
     }
 
 }
