@@ -6,6 +6,7 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.pulselibre.activities.SportRecognizer
 import de.pulselibre.activities.recognition.SportRecognition
 import de.pulselibre.activities.recognition.SportRecognition.Feature
 import java.io.ByteArrayInputStream
@@ -240,6 +241,9 @@ class GenericObservationProvenanceInstrumentedTest {
         val target = IsolatedContext(base, targetRoot)
         val oldTarget = IsolatedContext(base, oldTargetRoot)
         try {
+            // Clear the process-global cached sport learner so this isolated context's model file is authoritative
+            // during backup, independent of instrumentation test order.
+            SportRecognizer.restoreModelBytes(source, null)
             assertTrue(source.getSharedPreferences("local_personal_profile", Context.MODE_PRIVATE).edit()
                 .putString("display_name", "S2 Provenance Profil").commit())
             seedModel(source)
@@ -286,6 +290,9 @@ class GenericObservationProvenanceInstrumentedTest {
                     .getString("display_name", null))
             assertTrue(File(oldTarget.noBackupFilesDir, "sport_model_v5.bin").readBytes().contentEquals(modelBytes))
         } finally {
+            SportRecognizer.restoreModelBytes(source, null)
+            SportRecognizer.restoreModelBytes(target, null)
+            SportRecognizer.restoreModelBytes(oldTarget, null)
             source.clearPrefs(); target.clearPrefs(); oldTarget.clearPrefs()
             sourceRoot.deleteRecursively(); targetRoot.deleteRecursively(); oldTargetRoot.deleteRecursively()
         }
