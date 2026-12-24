@@ -17,5 +17,10 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice"
             android:process=":recorderCrashTest" />
+        <service
+            android:name=".ProvenanceMigrationCrashTestService"
+            android:exported="true"
+            android:process=":provenanceMigrationCrashTest"
+            android:stopWithTask="false" />
     </application>
 </manifest>

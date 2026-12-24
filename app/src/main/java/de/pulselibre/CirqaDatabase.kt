@@ -728,6 +728,32 @@ class CirqaDatabase(
         .replace(Regex("\\s+"), " ")
         .replace("if not exists ", "")
 
+    private fun isCurrentGenericProvenanceSchema(schema: GenericProvenanceSchemaSql): Boolean =
+        schema.table?.let(::canonicalSchemaSql) == canonicalSchemaSql(GENERIC_PROVENANCE_TABLE_DDL) &&
+            schema.index?.let(::canonicalSchemaSql) == canonicalSchemaSql(GENERIC_PROVENANCE_INDEX_DDL)
+
+    private fun isKnownWave13cGenericProvenanceSchema(schema: GenericProvenanceSchemaSql): Boolean =
+        schema.table?.let(::canonicalSchemaSql) == canonicalSchemaSql(LEGACY_WAVE13C_GENERIC_PROVENANCE_TABLE_DDL) &&
+            schema.index?.let(::canonicalSchemaSql) == canonicalSchemaSql(GENERIC_PROVENANCE_INDEX_DDL)
+
+    private fun incompatibleGenericProvenanceSchema(schema: GenericProvenanceSchemaSql): Nothing {
+        val tableOk = schema.table?.let(::canonicalSchemaSql) == canonicalSchemaSql(GENERIC_PROVENANCE_TABLE_DDL)
+        val indexOk = schema.index?.let(::canonicalSchemaSql) == canonicalSchemaSql(GENERIC_PROVENANCE_INDEX_DDL)
+        throw IllegalArgumentException(
+            "generic_observation_provenance has an incompatible schema " +
+                "(tableValid=$tableOk, indexValid=$indexOk; expected columns/types, primary key, " +
+                "foreign key ON DELETE CASCADE, CHECK constraints and index; unknown legacy schemas are not migrated)"
+        )
+    }
+
+    /**
+     * Known additive provenance table handling. Current schema: read-only validation, no DDL.
+     * Missing table (pre-S2 / schema 12): create additively once under the fair write gate.
+     * Known Welle-13C table (exact DDL fingerprint): approved A2 migration under the fair write gate,
+     * one atomic SQLite transaction, only empty/whitespace-only provenance texts become NULL, all other
+     * columns/rows preserved verbatim; any failure rolls back and keeps the original table.
+     * Any other schema/version remains fail-closed.
+     */
     private fun ensureGenericObservationProvenanceAvailable(db: SQLiteDatabase) {
         var schema = readGenericProvenanceSchemaSql(db)
         if (schema.table == null) {
@@ -746,14 +772,188 @@ class CirqaDatabase(
             }
             schema = readGenericProvenanceSchemaSql(db)
         }
-        val expectedTable = canonicalSchemaSql(GENERIC_PROVENANCE_TABLE_DDL)
-        val expectedIndex = canonicalSchemaSql(GENERIC_PROVENANCE_INDEX_DDL)
-        val tableOk = schema.table?.let(::canonicalSchemaSql) == expectedTable
-        val indexOk = schema.index?.let(::canonicalSchemaSql) == expectedIndex
-        require(tableOk && indexOk) {
-            "generic_observation_provenance has an incompatible schema " +
-                "(tableValid=$tableOk, indexValid=$indexOk; expected columns/types, primary key, " +
-                "foreign key ON DELETE CASCADE, CHECK constraints and index)"
+        if (isCurrentGenericProvenanceSchema(schema)) return
+        if (!isKnownWave13cGenericProvenanceSchema(schema)) incompatibleGenericProvenanceSchema(schema)
+        migrateKnownWave13cGenericProvenance(db)
+        val migrated = readGenericProvenanceSchemaSql(db)
+        if (!isCurrentGenericProvenanceSchema(migrated)) incompatibleGenericProvenanceSchema(migrated)
+    }
+
+    private data class Wave13cCopyStats(
+        val rowCount: Int,
+        val normalized: Map<String, Int>,
+    )
+
+    private val legacyWave13cColumns = listOf(
+        "device_id", "metric", "measured_at_ms", "sample_id", "vendor", "protocol",
+        "decoder_version", "source_kind", "quality_code", "time_basis", "schema_version",
+    )
+
+    private fun migrateKnownWave13cGenericProvenance(db: SQLiteDatabase) {
+        CirqaSqliteWriteGate.withWrite {
+            // Re-check after taking the gate: another helper may have completed the migration meanwhile.
+            var schema = readGenericProvenanceSchemaSql(db)
+            if (isCurrentGenericProvenanceSchema(schema)) return@withWrite
+            if (!isKnownWave13cGenericProvenanceSchema(schema)) incompatibleGenericProvenanceSchema(schema)
+            if (hasTable(db, LEGACY_WAVE13C_TEMP_TABLE)) {
+                throw IllegalArgumentException(
+                    "generic_observation_provenance migration intermediate table exists; refusing unknown state"
+                )
+            }
+            var stage = "prepare"
+            var successCounts: Map<String, Int> = emptyMap()
+            var successRows = 0
+            try {
+                db.beginTransaction()
+                var migrated = false
+                try {
+                    // The transaction may have waited for another connection; re-check it is still the exact legacy table.
+                    schema = readGenericProvenanceSchemaSql(db)
+                    if (isCurrentGenericProvenanceSchema(schema)) {
+                        db.setTransactionSuccessful()
+                        migrated = true
+                    } else {
+                        if (!isKnownWave13cGenericProvenanceSchema(schema)) incompatibleGenericProvenanceSchema(schema)
+                        stage = "rename"
+                        db.execSQL("DROP INDEX IF EXISTS generic_provenance_by_vendor_protocol")
+                        db.execSQL("ALTER TABLE generic_observation_provenance RENAME TO $LEGACY_WAVE13C_TEMP_TABLE")
+                        stage = "create"
+                        db.execSQL(GENERIC_PROVENANCE_TABLE_DDL)
+                        db.execSQL(GENERIC_PROVENANCE_INDEX_DDL)
+                        stage = "copy"
+                        migrationBeforeCopyForTest?.invoke(db)
+                        val copied = copyWave13cNormalized(db)
+                        migrationAfterCopyForTest?.invoke(db)
+                        stage = "verify"
+                        verifyWave13cMigrationParity(db, copied.rowCount)
+                        if (!isCurrentGenericProvenanceSchema(readGenericProvenanceSchemaSql(db))) {
+                            throw IllegalStateException("generic_observation_provenance migration schema verification failed")
+                        }
+                        stage = "foreign_key_check"
+                        db.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
+                            if (cursor.moveToFirst()) throw IllegalStateException("generic_observation_provenance foreign_key_check failed")
+                        }
+                        stage = "drop_legacy"
+                        db.execSQL("DROP TABLE $LEGACY_WAVE13C_TEMP_TABLE")
+                        if (hasTable(db, LEGACY_WAVE13C_TEMP_TABLE)) {
+                            throw IllegalStateException("generic_observation_provenance legacy table still present")
+                        }
+                        stage = "commit"
+                        migrationBeforeCommitForTest?.invoke(db)
+                        db.setTransactionSuccessful()
+                        successCounts = copied.normalized
+                        successRows = copied.rowCount
+                        migrated = true
+                    }
+                } finally {
+                    db.endTransaction()
+                }
+                if (migrated && stage != "prepare") {
+                    GenericProvenanceMigrationDiagnostics.recordSuccess(
+                        contextRef, System.currentTimeMillis(), successRows, successCounts,
+                    )
+                }
+            } catch (failure: Exception) {
+                GenericProvenanceMigrationDiagnostics.recordFailure(
+                    contextRef, stage, failure.javaClass.simpleName,
+                )
+                throw failure
+            }
+        }
+    }
+
+    private fun countRows(db: SQLiteDatabase, table: String): Int =
+        db.rawQuery("SELECT COUNT(*) FROM $table", null).use { cursor ->
+            if (!cursor.moveToFirst()) 0 else cursor.getInt(0)
+        }
+
+    /** Kotlin-side copy uses the same Unicode-aware blank definition as GenericObservationProvenance. */
+    private fun copyWave13cNormalized(db: SQLiteDatabase): Wave13cCopyStats {
+        val normalizedFields = GenericProvenanceMigrationDiagnostics.NORMALIZED_FIELDS.toSet()
+        val counts = GenericProvenanceMigrationDiagnostics.NORMALIZED_FIELDS.associateWith { 0 }.toMutableMap()
+        val columns = legacyWave13cColumns
+        val sql = "INSERT INTO generic_observation_provenance (${columns.joinToString(", ")}) " +
+            "VALUES (${columns.joinToString(", ") { "?" }})"
+        var rows = 0
+        db.compileStatement(sql).use { statement ->
+            db.rawQuery(
+                "SELECT ${columns.joinToString(", ")} FROM $LEGACY_WAVE13C_TEMP_TABLE " +
+                    "ORDER BY device_id, metric, measured_at_ms, sample_id",
+                null,
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    columns.forEachIndexed { index, column ->
+                        val bindIndex = index + 1
+                        if (cursor.isNull(index)) {
+                            statement.bindNull(bindIndex)
+                        } else if (column == "measured_at_ms" || column == "schema_version") {
+                            statement.bindLong(bindIndex, cursor.getLong(index))
+                        } else if (column in normalizedFields) {
+                            val raw = cursor.getString(index)
+                            val normalized = GenericObservationProvenance.normalizeOptional(raw)
+                            if (normalized == null) counts[column] = counts.getValue(column) + 1
+                            if (normalized == null) statement.bindNull(bindIndex)
+                            else statement.bindString(bindIndex, normalized)
+                        } else {
+                            statement.bindString(bindIndex, cursor.getString(index))
+                        }
+                    }
+                    statement.executeInsert()
+                    rows++
+                }
+            }
+        }
+        return Wave13cCopyStats(rows, counts)
+    }
+
+    private fun verifyWave13cMigrationParity(db: SQLiteDatabase, expectedRowCount: Int) {
+        if (countRows(db, "generic_observation_provenance") != expectedRowCount) {
+            throw IllegalStateException("generic_observation_provenance migration row count mismatch")
+        }
+        val normalizedFields = GenericProvenanceMigrationDiagnostics.NORMALIZED_FIELDS.toSet()
+        val columns = legacyWave13cColumns
+        val select = "SELECT ${columns.joinToString(", ")} FROM "
+        val order = " ORDER BY device_id, metric, measured_at_ms, sample_id"
+        fun values(cursor: android.database.Cursor, normalize: Boolean): List<Any?> =
+            columns.mapIndexed { index, column ->
+                if (cursor.isNull(index)) null
+                else if (column == "measured_at_ms" || column == "schema_version") cursor.getLong(index)
+                else if (normalize && column in normalizedFields)
+                    GenericObservationProvenance.normalizeOptional(cursor.getString(index))
+                else cursor.getString(index)
+            }
+        db.rawQuery(select + LEGACY_WAVE13C_TEMP_TABLE + order, null).use { oldCursor ->
+            db.rawQuery(select + "generic_observation_provenance" + order, null).use { newCursor ->
+                var compared = 0
+                while (true) {
+                    val hasOld = oldCursor.moveToNext()
+                    val hasNew = newCursor.moveToNext()
+                    if (!hasOld && !hasNew) break
+                    if (hasOld != hasNew) {
+                        throw IllegalStateException("generic_observation_provenance migration row parity mismatch")
+                    }
+                    val oldValues = values(oldCursor, normalize = true)
+                    val newValues = values(newCursor, normalize = false)
+                    if (oldValues != newValues) {
+                        throw IllegalStateException("generic_observation_provenance migration value parity mismatch")
+                    }
+                    compared++
+                }
+                if (compared != expectedRowCount) {
+                    throw IllegalStateException("generic_observation_provenance migration parity row count mismatch")
+                }
+            }
+        }
+        // New table must contain no remaining blank optional text (CHECK constraints already enforce this).
+        GenericProvenanceMigrationDiagnostics.NORMALIZED_FIELDS.forEach { field ->
+            val remaining = db.rawQuery(
+                "SELECT COUNT(*) FROM generic_observation_provenance WHERE $field IS NOT NULL " +
+                    "AND trim($field, ' ' || char(9) || char(10) || char(11) || char(12) || char(13)) = ''",
+                null,
+            ).use { cursor -> if (!cursor.moveToFirst()) 0 else cursor.getInt(0) }
+            if (remaining != 0) {
+                throw IllegalStateException("generic_observation_provenance migration blank value remains")
+            }
         }
     }
 
@@ -2832,6 +3032,31 @@ class CirqaDatabase(
 
     companion object {
         const val DATABASE_NAME = "cirqa_measurements.db"
+
+        private const val LEGACY_WAVE13C_TEMP_TABLE = "generic_observation_provenance__wave13c_legacy"
+
+        /** Exact table fingerprint from the real Welle-13C APK (commit 79045c88, classes14.dex). */
+        private const val LEGACY_WAVE13C_GENERIC_PROVENANCE_TABLE_DDL = """CREATE TABLE IF NOT EXISTS generic_observation_provenance (
+            device_id TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            measured_at_ms INTEGER NOT NULL CHECK(measured_at_ms >= 0),
+            sample_id TEXT NOT NULL DEFAULT '',
+            vendor TEXT,
+            protocol TEXT NOT NULL CHECK(length(protocol) > 0),
+            decoder_version TEXT,
+            source_kind TEXT NOT NULL CHECK(source_kind IN ('LIVE', 'HISTORY')),
+            quality_code TEXT,
+            time_basis TEXT,
+            schema_version INTEGER NOT NULL DEFAULT 1 CHECK(schema_version >= 1),
+            PRIMARY KEY(device_id, metric, measured_at_ms, sample_id),
+            FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
+                REFERENCES observations(device_id, metric, measured_at_ms, sample_id) ON DELETE CASCADE
+        )"""
+
+        /** Test-only failure injection at the approved migration transaction boundaries. */
+        @Volatile internal var migrationBeforeCopyForTest: ((SQLiteDatabase) -> Unit)? = null
+        @Volatile internal var migrationAfterCopyForTest: ((SQLiteDatabase) -> Unit)? = null
+        @Volatile internal var migrationBeforeCommitForTest: ((SQLiteDatabase) -> Unit)? = null
 
         private const val GENERIC_PROVENANCE_TABLE_DDL = """CREATE TABLE IF NOT EXISTS generic_observation_provenance (
             device_id TEXT NOT NULL,

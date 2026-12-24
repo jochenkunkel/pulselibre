@@ -24,7 +24,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
-internal const val BACKUP_VERSION = 21 // v21 adds additive generic observation provenance (v20: settings/model/avatar)
+internal const val BACKUP_VERSION = 22 // v22: compatible provenance semantics (nullable protocol); v21 entries are unchanged
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
  * lines; real data (all FIT field generations, original files) passed it, every backup failed and left a 0-byte file.
@@ -97,6 +97,8 @@ private val BACKUP_V14_ENTRIES = BACKUP_V13_ENTRIES + RollupBackup.ENTRY
 private val BACKUP_V19_ENTRIES = BACKUP_V14_ENTRIES + SportModelBackup.ENTRY
 private val BACKUP_V20_ENTRIES = BACKUP_V19_ENTRIES + AvatarBackup.ENTRY
 private val BACKUP_V21_ENTRIES = BACKUP_V20_ENTRIES + GENERIC_PROVENANCE_ENTRY
+/** v22 keeps the v21 entry set; the version separates old parsers that misinterpret JSON null as literal "null". */
+private val BACKUP_V22_ENTRIES = BACKUP_V21_ENTRIES
 
 data class DatabaseBackupReport(
     val createdAt: String,
@@ -175,7 +177,7 @@ object DatabaseBackup {
     }
     private val archiveExtractor by lazy {
         de.pulselibre.backup.BackupArchiveExtractor(
-            allowedEntries = BACKUP_V21_ENTRIES,
+            allowedEntries = BACKUP_V22_ENTRIES,
             manifestEntry = MANIFEST_ENTRY,
             maxEntryBytes = MAX_ENTRY_BYTES,
             maxUncompressedBytes = MAX_UNCOMPRESSED_BYTES,
@@ -281,7 +283,8 @@ object DatabaseBackup {
                 14, 15, 16, 17, 18 -> BACKUP_V14_ENTRIES
                 19 -> BACKUP_V19_ENTRIES
                 20 -> BACKUP_V20_ENTRIES
-                BACKUP_VERSION -> BACKUP_V21_ENTRIES
+                21 -> BACKUP_V21_ENTRIES
+                BACKUP_VERSION -> BACKUP_V22_ENTRIES
                 else -> throw IllegalArgumentException("Backup-Version wird nicht unterstützt")
             }
             require(extracted.keys == dataEntries + MANIFEST_ENTRY) {
@@ -748,7 +751,7 @@ object DatabaseBackup {
     private fun writeArchive(context: Context, target: File, progress: BackupProgress): DatabaseBackupReport {
         val now = Instant.now().toString()
         val metadata = JSONObject()
-        val entriesTotal = BACKUP_V21_ENTRIES.size
+        val entriesTotal = BACKUP_V22_ENTRIES.size
         var eventCount = 0L
         var readingCount = 0L
         var cursorCount = 0L

@@ -25,6 +25,8 @@ internal data class DiagnosticsSnapshot(
     val fitInventory: String,
     /** Where a day view last waited too long for the dashboard worker (stack frames only), or null. */
     val lastStall: String? = null,
+    /** Counters-only summary of the approved generic provenance schema migration, or null if not run. */
+    val provenanceMigration: String? = null,
     /** Fixed counters-only summary of the productive canonical wearable integration, or null when no event occurred. */
     val canonicalIntegration: String? = null
 )
@@ -47,6 +49,7 @@ internal object DiagnosticsFormat {
         appendLine("Android: ${s.androidRelease} (API ${s.sdkInt}) · ${s.deviceModel}")
         appendLine("Datenbank-Integrität (quick_check): ${s.dbIntegrity}")
         append("Datenbankgröße: ${bytes(s.dbBytes)}")
+        s.provenanceMigration?.let { append("\n").append(it) }
         s.canonicalIntegration?.let { append("\n").append(it) }
         s.lastStall?.let { append("\nLetzte hängende Ansicht (nur Programmstellen): ").append(it) }
     }
