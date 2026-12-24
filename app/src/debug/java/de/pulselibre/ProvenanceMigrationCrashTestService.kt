@@ -57,7 +57,8 @@ class ProvenanceMigrationCrashTestService : Service() {
                             schema_version INTEGER NOT NULL DEFAULT 1 CHECK(schema_version >= 1),
                             PRIMARY KEY(device_id, metric, measured_at_ms, sample_id),
                             FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
-                                REFERENCES observations(device_id, metric, measured_at_ms, sample_id) ON DELETE CASCADE)""")
+                                REFERENCES observations(device_id, metric, measured_at_ms, sample_id) ON DELETE CASCADE
+                        )""")
                         db.execSQL("""CREATE INDEX generic_provenance_by_vendor_protocol
                             ON generic_observation_provenance(vendor, protocol, measured_at_ms)""")
                         db.execSQL("""INSERT INTO observations
