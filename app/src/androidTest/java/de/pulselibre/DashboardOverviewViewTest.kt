@@ -272,4 +272,106 @@ class DashboardOverviewViewTest {
             assertTrue(portrait.contentDescription.contains("Illustration"))
         }
     }
+
+    private fun waitForTag(view: View, tagName: String, timeoutMs: Long = 5_000L): View {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            var found: View? = null
+            instrumentation.runOnMainSync { found = view.findViewWithTag(tagName) }
+            if (found != null) return found
+            Thread.sleep(20)
+        }
+        throw AssertionError("view tag '$tagName' not found")
+    }
+
+    private fun allTexts(view: View): List<String> = descendants(view).mapNotNull { v ->
+        when (v) {
+            is android.widget.TextView -> v.text?.toString()
+            else -> v.contentDescription?.toString()
+        }
+    }
+
+    /** Runs the asynchronous sleep-card read, waits for the published snapshot, then renders from cache. */
+    private fun renderSleepCard(port: SleepStageReadPort): DashboardOverviewView {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = context(1f, 400)
+        SleepCardCache.invalidate()
+        lateinit var view: DashboardOverviewView
+        instrumentation.runOnMainSync {
+            view = DashboardOverviewView(ctx, port)
+            view.render(emptyList())
+        }
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (SleepCardCache.snapshot().nights == null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+        }
+        assertNotNull("sleep card read did not publish a snapshot", SleepCardCache.snapshot().nights)
+        instrumentation.runOnMainSync { view.render(emptyList()) }
+        return view
+    }
+
+    @Test fun genericSleepStagesShowStoredOriginAndQualityAndNeverBandFitTitle() {
+        val now = System.currentTimeMillis()
+        val points = listOf(
+            ProjectionPoint(now - 3_600_000L, 1.0, "profile_code", origin = ProjectionOrigin.GENERIC_IMPORT,
+                qualityCode = "UNATTESTED", originDetail = "IMPORT (acme · generic-hr · HISTORY)"),
+            ProjectionPoint(now - 1_800_000L, 2.0, "profile_code", origin = ProjectionOrigin.GENERIC_IMPORT,
+                qualityCode = "UNATTESTED", originDetail = "IMPORT (acme · generic-hr · HISTORY)"),
+        )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val view = renderSleepCard(SleepStageReadPort { points })
+        waitForTag(view, "sleep_origin_title")
+        val texts = allTexts(view)
+        assertTrue(texts.any { it.contains("Schlafstufen · IMPORT (acme · generic-hr · HISTORY)") })
+        assertTrue(texts.any { it.contains("Herkunft: IMPORT (acme · generic-hr · HISTORY)") && it.contains("Qualität: UNATTESTED") })
+        assertFalse("generic sleep data must never be labeled band FIT",
+            texts.any { it.contains("Schlafstufen vom Band (FIT)") || it.contains("Sleep stages from the band (FIT)") })
+        instrumentation.runOnMainSync {
+            assertNull("band-only assessment must not be shown for generic sleep data", view.findViewWithTag<View>("sleep_assessment"))
+        }
+    }
+
+    @Test fun unknownSleepOriginAndMissingSleepCapabilityStayTransparent() {
+        val now = System.currentTimeMillis()
+        val unknown = listOf(
+            ProjectionPoint(now - 3_600_000L, 1.0, "profile_code"),
+            ProjectionPoint(now - 1_800_000L, 3.0, "profile_code"),
+        )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val view = renderSleepCard(SleepStageReadPort { unknown })
+        waitForTag(view, "sleep_origin_title")
+        val texts = allTexts(view)
+        assertTrue(texts.any { it.contains("Unbekannte Herkunft") })
+        assertTrue(texts.any { it.contains("Qualität: nicht gespeichert") })
+        assertFalse(texts.any { it.contains("Schlafstufen vom Band (FIT)") })
+    }
+
+    @Test fun selectedDeviceWithoutSleepStagesShowsMissingCapabilityInsteadOfInventedData() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val missing = "missing-sleep-capability-device"
+        assertTrue(MeasurementDeviceSelectionStore.select(appContext, missing))
+        try {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val view = renderSleepCard(SleepStageReadPort { emptyList() })
+            val empty = waitForTag(view, "sleep_device_no_stages") as android.widget.TextView
+            assertTrue(empty.text.toString().contains(missing))
+        } finally {
+            MeasurementDeviceSelectionStore.clear(appContext)
+        }
+    }
+
+    @Test fun bandFitSleepStagesKeepExistingBandTitleAndShowProvenance() {
+        val now = System.currentTimeMillis()
+        val points = listOf(
+            ProjectionPoint(now - 3_600_000L, 1.0, "profile_code", origin = ProjectionOrigin.BAND_FIT),
+            ProjectionPoint(now - 1_800_000L, 2.0, "profile_code", origin = ProjectionOrigin.BAND_FIT),
+        )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val view = renderSleepCard(SleepStageReadPort { points })
+        waitForTag(view, "sleep_origin_title")
+        val texts = allTexts(view)
+        assertTrue(texts.any { it == "Schlafstufen vom Band (FIT)" })
+        assertTrue(texts.any { it.contains("Herkunft: Band (FIT)") && it.contains("Qualität: nicht gespeichert") })
+    }
 }
