@@ -1,15 +1,16 @@
-# AP-Abnahmematrix (Welle 13B, evidenzbasiert, 23.12.2026)
+# AP-Abnahmematrix (Welle 13C, evidenzbasiert, 24.12.2026)
 
 Keine geschätzten Prozentsätze. Jedes Unterkriterium hat **genau einen** Abschlussstatus:
 `erfüllt` · `noch konkret zu implementieren` · `Owner-Entscheidung erforderlich` · `Hardwarevalidierung erforderlich` ·
 `bewusst nicht Bestandteil der ursprünglichen Anforderung`.
 Quellen: Welle-12-Main `f1c9aa519e28579bf1ca9f44d7615b5b000d1d95` (FULL 540/0/0/6), Welle-13B-PRs #1330
 (S5 TrendCache Option B), #1331 (Q1 Messwertqualität + S4 produktive UI-Integration), #1332 (S6 FitHistory-Paging),
-Abschluss-PR (AP-Matrix/Welle-13B-Status), integrierte Tests und Research #31. Aktueller Welle-13B-Stand:
-`WAVE13B_ACCEPTANCE_STATUS.md`. Hinweis: Für Welle 13A lagen in Git/GitHub/Research #31 keine Commits oder
+Welle-13C-PRs #1335 (Statuskorrektur), #1336 (S1 C+B), #1337 (S7 B), #1338 (Review-Verhärtung), #1339 (S2 B),
+Abschluss-PR (AP-Matrix/Welle-13C-Status), integrierte Tests und Research #31. Aktueller Stand:
+`WAVE13C_ACCEPTANCE_STATUS.md`. Hinweis: Für Welle 13A lagen in Git/GitHub/Research #31 keine Commits oder
 Abschlussberichte vor; Basis war Live-Main `f1c9aa51` (Welle 12). **Owner-Freigaben für S1 (C+B), S2 (B) und S7 (B)
-wurden am 23.12.2026 ausdrücklich erteilt; der frühere „Owner-Entscheidung erforderlich“-Status war fehlerhaft und ist
-in Welle 13C korrigiert.**
+wurden am 23.12.2026 ausdrücklich erteilt und in Welle 13C umgesetzt; der frühere „Owner-Entscheidung erforderlich“-Status
+war fehlerhaft und ist korrigiert.**
 Offene Tickets bleiben offen, solange ein Unterkriterium nicht `erfüllt` ist.
 
 ## AP07 (#1200) – Gemeinsame Datenzugriffs-/Query-Schicht
@@ -62,7 +63,7 @@ Offene Tickets bleiben offen, solange ein Unterkriterium nicht `erfüllt` ist.
 | AP06.03 | Dauerhafter Close-Fehler: Diagnose/Recovery-Gate-Erweiterung | S7 Option B umgesetzt: `RecorderStorageRecoveryGate` persistiert required + stabilen Code `R1_EVENT_STORE_CLOSE_FAILED` (+ Prozess-Fallback bei Commit-Fehler), `CirqaContinuousRecordingService` bleibt bei physischem Close-Fehler fail-closed ohne Lease-Freigabe/Auto-Neustart, `CirqaRecorderControlsView` zeigt persistenten Recovery-Hinweis; Tests `RecorderStorageRecoveryGateTest`, `CirqaRecorderControlsViewTest`, `RecorderProcessCrashInstrumentedTest` (Prozessneustart/auto-blockiert/explicit), `RecorderHelperReuseLifecycleTest`, `CirqaDatabaseEventLineStoreTest`; `R1_CLOSE_FAILURE_REVIEW.md`, `S7_R1_CLOSE_RECOVERY_DECISION.md` | **erfüllt** | S7 umgesetzt (Owner-Freigabe B 23.12.2026) |
 | AP06.07 | Reale Hardware-/Energieeffizienzabnahme R1 (CPU/PSS/WAL/Akku/Reconnect/Restore) | nur `R1_HARDWARE_ACCEPTANCE_PLAN.md` | **Hardwarevalidierung erforderlich** | S8; gesperrt bis Owner-Freigabe + exklusive Geräte-Lease |
 
-## Owner-Entscheidungen / beschlossene Grenzen (Stand Welle 13B)
+## Owner-Entscheidungen / beschlossene Grenzen (Stand Welle 13C)
 1. **S1:** Konflikt-/Batch-Tx-Option A/B/C für `DatabaseCanonicalObservationStore` (`CANONICAL_OBSERVATION_STORE_REVIEW.md`) — **Owner-Freigabe C+B am 23.12.2026 erteilt und in Welle 13C umgesetzt** (getrennte Live-/History-Schreibverträge, typisierte SQLite-Ergebnisse, atomarer History-Rollback; Live-Recorder R1 unverändert).
 2. **S2:** Vendor-Provenienz/Metadaten-Schema (`PROVENANCE_LOSS_AND_BACKUP_DECISION.md`) — **Owner-Freigabe B am 23.12.2026 erteilt und in Welle 13C umgesetzt** (additive generische Provenienztabelle inkl. idempotenter Schema-Migration ohne Backfill, Backup v21/Altbackup-Kompatibilität, FK-Cascade, Reader/UI-Anbindung).
 3. **S3:** Storage-gepinnter Snapshot/`snapshotVersion` — **bewusst als Architekturgrenze entschieden**: `FINAL_UNPINNED`/`snapshotVersion=null` beibehalten, keine künstliche Version, kein Transaktions-/Snapshot-/Schema-Umbau.

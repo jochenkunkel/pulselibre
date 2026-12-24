@@ -2,8 +2,8 @@
 
 Status: **Owner-Entscheidung 23.12.2026: Option B freigegeben und in Welle 13C umgesetzt.** Additive generische
 Provenienztabelle inkl. Schema-, Migrations- und Backup-Erweiterung ist implementiert und getestet; der frühere Status
-„nur Vorlage“ ist überholt. Bestehendes Schema bleibt unverändert;
-generische Zeilen bleiben `UNATTRIBUTED`/`UNKNOWN` (siehe `PROVENANCE_LOSS_AND_BACKUP_DECISION.md`).
+„nur Vorlage“ ist überholt. Bestehende `observations`-Spalten und FIT-Provenienz bleiben unverändert; Bestandszeilen
+ohne Provenienz bleiben `UNATTRIBUTED`/`UNKNOWN` (siehe `PROVENANCE_LOSS_AND_BACKUP_DECISION.md`).
 
 ## Tatsächlich benötigte Felder vs. optionale Zukunftswünsche
 | Feld | Bedarf | Begründung |
@@ -72,13 +72,18 @@ generische Zeilen bleiben `UNATTRIBUTED`/`UNKNOWN` (siehe `PROVENANCE_LOSS_AND_B
   Messung 10k/100k synthetischer Beobachtungen in `GenericObservationProvenanceMeasurementInstrumentedTest`.
 
 ## Messung Welle 13C (API 35, synthetisch)
-`GenericObservationProvenanceMeasurementInstrumentedTest` (Lauf `51468371574`, Head `ad7e56dd`, isolierte SQLite-Instanz,
-keine Hardware-/Energieaussage; `scope=synthetic_sqlite_backup_query_no_hardware_no_energy`):
+`GenericObservationProvenanceMeasurementInstrumentedTest` (finaler FULL-Lauf `51491796974` auf finalem Head
+`9c386657a1068a322a36a08a34007527ea45d498`; isolierte SQLite-Instanz, keine Hardware-/Energieaussage;
+`scope=synthetic_sqlite_backup_query_no_hardware_no_energy`):
 
 | Zeilen | DB-Basis (Bytes) | DB mit Provenienz (Bytes) | Delta (Bytes) | Delta/Zeile | Insert Basis (ms) | Insert Provenienz (ms) | `latest(GENERIC)` (ms) | Backup (ms) | Backup (Bytes) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 10.000 | 1.765.376 | 4.227.072 | 2.461.696 | 246,2 | 176,9 | 119,7 | 21,81 | 1.042,2 | 155.702 |
-| 100.000 | 15.015.936 | 39.911.424 | 24.895.488 | 249,0 | 922,8 | 1.162,1 | 122,27 | 10.479,7 | 1.501.482 |
+| 10.000 | 1.765.376 | 4.227.072 | 2.461.696 | 246,2 | 106,1 | 109,2 | 18,02 | 1.000,1 | 155.703 |
+| 100.000 | 15.015.936 | 39.911.424 | 24.895.488 | 249,0 | 876,9 | 1.084,2 | 123,18 | 10.461,5 | 1.501.482 |
 
 Die Messung belegt lineare Zeilenkosten der additiven Provenienztabelle, erfolgreichen `latest(GENERIC)`-Join und
 v21-Backup mit Provenienz; sie ersetzt keinen echten Geräte-/Hardware-Nachweis und ist kein Release-Nachweis.
+Vorheriger gezielter Lauf `51468371574` auf `ad7e56dd` lag im gleichen Rahmen (10k 246,2 B/Zeile; 100k 249,0 B/Zeile).
+Finale Nachweise auf `9c386657`: gezielt API-35 `GenericObservationProvenanceInstrumentedTest` `51488830569` 4/0,
+`GenericDeviceUiIntegrationInstrumentedTest` `51488907740` 3/0, `BackupRestoreParityInstrumentedTest` `51490824121` 5/0;
+FULL `51491796974` XML 562/0/0/6; PR #1339 Merge `5a4b63d5db5d82dd956007a08b1f3a62f52a316f`.
