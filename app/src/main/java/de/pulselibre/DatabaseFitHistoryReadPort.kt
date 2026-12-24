@@ -63,7 +63,10 @@ internal class DatabaseFitHistoryReadPort(
                 maxPoints = FitHistoryMapping.MAX_POINTS,
                 pageLimit = FIT_TYPED_PAGE_LIMIT,
             ) { query ->
-                repository.readHistoricalObservationPage(helper.readableDatabase, query)
+                repository.readHistoricalObservationPage(
+                    helper.readableDatabase,
+                    query.copy(source = HistoricalObservationSource.FIT)
+                )
             }
             val (kinds, duplicates) = unified.bandSummaryCounts(series.metric, startMs, endMs)
             FitHistoryTypedWindowSnapshot(

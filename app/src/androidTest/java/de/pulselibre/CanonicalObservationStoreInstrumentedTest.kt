@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -49,11 +50,15 @@ class CanonicalObservationStoreInstrumentedTest {
             block(context, DatabaseCanonicalObservationStore(context))
         } finally {
             DatabaseCanonicalObservationStore.beforeCommitForTest = null
+            DatabaseCanonicalObservationStore.endTransactionForTest = null
             root.deleteRecursively()
         }
     }
 
-    @After fun clearCommitHook() { DatabaseCanonicalObservationStore.beforeCommitForTest = null }
+    @After fun clearCommitHook() {
+        DatabaseCanonicalObservationStore.beforeCommitForTest = null
+        DatabaseCanonicalObservationStore.endTransactionForTest = null
+    }
 
     private fun rec(
         device: String = "virtual-synthetic-alpha",
@@ -475,5 +480,109 @@ class CanonicalObservationStoreInstrumentedTest {
         assertEquals(1, provenanceRows(context).size)
         assertEquals(1, count(context))
     }
+
+    /** Creates a real SQLite COMMIT failure: the trigger's child row violates a DEFERRABLE FK only at COMMIT. */
+    private fun createDeferredCommitFailureTrigger(context: Context) {
+        CirqaDatabase(context).use { db ->
+            db.writableDatabase.execSQL("CREATE TABLE l3_parent(id INTEGER PRIMARY KEY)")
+            db.writableDatabase.execSQL(
+                """CREATE TABLE l3_child(pid INTEGER NOT NULL,
+                   FOREIGN KEY(pid) REFERENCES l3_parent(id) DEFERRABLE INITIALLY DEFERRED)"""
+            )
+            db.writableDatabase.execSQL(
+                """CREATE TRIGGER l3_deferred_commit_failure AFTER INSERT ON observations
+                   BEGIN INSERT INTO l3_child(pid) VALUES (NEW.measured_at_ms); END"""
+            )
+        }
+    }
+
+    @Test fun actualSqliteCommitFailureIsAttributedToCommitAndRollsBackWholeAtomicImport() = withStore { context, store ->
+        createDeferredCommitFailureTrigger(context)
+        val report = store.appendAtomic(listOf(
+            rec(sample = "commit-a", at = 1_000L),
+            rec(sample = "commit-b", at = 2_000L),
+        ))
+        val failures = report.outcomes.filterIsInstance<CanonicalObservationWriteOutcome.StorageFailure>()
+        println("L3_ACTUAL_COMMIT_FAILURE_ATOMIC committed=${report.committed} persisted=${report.persistedCount} outcomes=${report.outcomes}")
+        assertFalse("failed COMMIT must not report committed", report.committed)
+        assertEquals(0, report.persistedCount)
+        assertEquals(0, report.insertedCount)
+        assertEquals("no rows may survive a failed COMMIT", 0, count(context))
+        assertEquals("actual COMMIT failure must be attributed to operation=commit",
+            listOf("commit"), failures.map { it.operation })
+        assertEquals("COMMIT failure must not blame an index", listOf<Int?>(null), failures.map { it.index })
+    }
+
+    @Test fun actualSqliteCommitFailureInLiveWriteWithProvenanceIsNeverDuplicateOrInserted() = withStore { context, store ->
+        createDeferredCommitFailureTrigger(context)
+        val record = rec(sample = "live-commit", at = 1_000L)
+            .copy(provenance = provenance(GenericObservationSourceKind.LIVE))
+        val outcome = store.appendOne(record)
+        println("L3_ACTUAL_COMMIT_FAILURE_LIVE outcome=$outcome persistedRows=${count(context)}")
+        assertEquals("failed COMMIT must not persist rows", 0, count(context))
+        assertTrue("failed COMMIT must be reported as StorageFailure, was $outcome",
+            outcome is CanonicalObservationWriteOutcome.StorageFailure)
+        assertEquals("live COMMIT failure must be attributed to operation=commit",
+            "commit", (outcome as CanonicalObservationWriteOutcome.StorageFailure).operation)
+    }
+
+    @Test fun ambiguousCommitStateIsReportedUncertainWithoutInventedRollback() = withStore { context, store ->
+        DatabaseCanonicalObservationStore.endTransactionForTest = { db ->
+            db.endTransaction() // actual commit succeeds
+            throw SQLiteException("synthetic exception after actual commit")
+        }
+        val report = store.appendAtomic(listOf(rec(sample = "ambiguous-1"), rec(sample = "ambiguous-2", at = 2_000L)))
+        DatabaseCanonicalObservationStore.endTransactionForTest = null
+        assertFalse("ambiguous commit must not be confirmed as committed", report.committed)
+        assertEquals(0, report.persistedCount)
+        assertEquals(0, report.insertedCount)
+        assertEquals("no invented RolledBack confirmation", 0, report.rolledBackCount)
+        assertEquals(2, report.persistenceUncertainCount)
+        assertEquals(listOf("commit"), report.outcomes.filterIsInstance<CanonicalObservationWriteOutcome.StorageFailure>().map { it.operation })
+        assertEquals(2, count(context)) // state is truly uncertain, not hidden by fabricated rollback
+    }
+
+    private fun fitObservation(id: String, at: Long, value: Double, sha: String, ordinal: Int) =
+        FitHistoricalObservations.Observation(
+            metric = FitHistoricalObservations.Metric.HEART_RATE,
+            timestampEpochMillis = at,
+            value = value,
+            unit = FitHistoricalObservations.Metric.HEART_RATE.unit,
+            sourceFileSha256 = sha,
+            recordOrdinal = ordinal,
+            globalMessageNumber = 20,
+            fieldNumber = 3,
+            quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+            idempotencyKey = id,
+            duplicateFingerprint = "fingerprint-$id",
+            timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+        )
+
+    @Test fun fitHistoryTypedReadMustNotIncludeGenericObservations() = withStore { context, _ ->
+        val sha = "e".repeat(64)
+        CirqaDatabase(context).use { db ->
+            db.commitFitFile(
+                sourceSha256 = sha,
+                fileBytes = 128,
+                relativePath = "verified_fit/$sha.fit",
+                validatedAtEpochMillis = 10_000,
+                decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                observations = listOf(fitObservation("l3-fit-a", 1_000L, 70.0, sha, 1)),
+                deviceKey = "fit-device",
+            )
+        }
+        val generic = CanonicalObservationRecord(
+            "fit-device", "heart_rate", 1_500L, 99.0, "bpm", "generic-in-window", 1_600L,
+            provenance(GenericObservationSourceKind.HISTORY),
+        )
+        assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(listOf(generic)).committed)
+        val typed = FitHistoryReader(DatabaseFitHistoryReadPort(context))
+            .readTyped(Instant.ofEpochMilli(1_000L), Instant.ofEpochMilli(3_000L))
+        println("L3_FIT_TYPED sampleIds=${typed.observations.map { it.sampleId }} sources=${typed.observations.map { it.source }}")
+        assertEquals("FitHistory.readTyped must contain FIT rows only",
+            listOf("l3-fit-a"), typed.observations.map { it.sampleId })
+    }
+
 
 }
