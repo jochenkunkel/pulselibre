@@ -469,7 +469,7 @@ class BackupRestoreParityInstrumentedTest {
             val archive = ByteArrayOutputStream()
             DatabaseBackup.write(source, archive)
             DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive.toByteArray())).use { plan ->
-                assertEquals("backup version includes configuration/model/generic provenance", 21, plan.version)
+                assertEquals("backup version includes configuration/model/generic provenance", BACKUP_VERSION, plan.version)
                 DatabaseBackup.restore(target, plan)
             }
             assertEquals("configuration parity is exact", beforeLines, exportSettings(target))
@@ -740,7 +740,7 @@ class BackupRestoreParityInstrumentedTest {
             assertTrue("sport model must be included in the backup", report.sportModelBytes > 0)
 
             DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive.toByteArray())).use { plan ->
-                assertEquals(21, plan.version)
+                assertEquals(BACKUP_VERSION, plan.version)
                 assertTrue(plan.sportModelBytes > 0)
                 DatabaseBackup.restore(target, plan)
             }
