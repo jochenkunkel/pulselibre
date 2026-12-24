@@ -140,4 +140,18 @@ class CirqaRecorderControlsViewTest {
         }
         assertEquals(1, acknowledged)
     }
+
+    @Test fun persistentCloseFailureRecoveryHintShowsStableDiagnosticCodeUntilCleared() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = CirqaRecorderControlsView(context, {}, {})
+            val hint = view.findViewWithTag<TextView>("cirqa_recorder_recovery_diagnostic")
+            assertEquals(View.GONE, hint.visibility)
+            view.showRecoveryDiagnostic(RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED)
+            assertEquals(View.VISIBLE, hint.visibility)
+            assertTrue(hint.text.toString().contains(RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED))
+            view.showRecoveryDiagnostic(null)
+            assertEquals(View.GONE, hint.visibility)
+        }
+    }
+
 }

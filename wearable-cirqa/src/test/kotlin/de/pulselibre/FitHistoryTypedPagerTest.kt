@@ -124,6 +124,36 @@ class FitHistoryTypedPagerTest {
         assertFalse("exact maxPoints with no extra cursor is not truncated", exact.truncated)
     }
 
+    @Test fun truncatedPageStillValidatesFinalCursorContract() {
+        val r0 = row(0); val r1 = row(1); val r2 = row(2)
+        // Truncation occurs inside this page (out has maxPoints=2 before r2), but its cursor must still be
+        // validated instead of being skipped on the truncation fast path.
+        try {
+            read(maxPoints = 2, pageLimit = 3) { page(listOf(r0, r1, r2), cursor(r1)) }
+            fail("truncated page with cursor not pointing to page's last row must fail")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("does not point to the last delivered row"))
+        }
+        val valid = read(maxPoints = 2, pageLimit = 3) { page(listOf(r0, r1, r2), cursor(r2)) }
+        assertEquals(listOf(r0, r1), valid.observations)
+        assertTrue(valid.truncated)
+        val nullCursor = read(maxPoints = 2, pageLimit = 3) { page(listOf(r0, r1, r2), null) }
+        assertEquals(listOf(r0, r1), nullCursor.observations)
+        assertTrue(nullCursor.truncated)
+
+        var calls = 0
+        try {
+            read(maxPoints = 3, pageLimit = 2) {
+                calls++
+                if (calls == 1) page(listOf(r0, r1), cursor(r1))
+                else page(listOf(r2, row(3)), cursor(r1)) // repeats previous cursor instead of advancing
+            }
+            fail("truncated second page with wrong cursor must fail")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("does not point to the last delivered row"))
+        }
+    }
+
     @Test fun invalidWindowIsEmptyWithoutCallingPort() {
         var calls = 0
         val result = FitHistoryTypedPager.read("heart_rate", end, start, queryPage = { calls++; page(emptyList()) })

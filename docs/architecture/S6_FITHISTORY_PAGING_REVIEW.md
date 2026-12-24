@@ -25,3 +25,11 @@ Status: Härtung umgesetzt; keine Schema-/SQL-Änderung, keine neue Abfrage im r
   5.000/25.000/100.000/150.000 `HistoricalObservation`-Objekten: Median 6,24 / 42,69 / 134,58 / 196,16 ms, Max 7,36 /
   43,84 / 144,79 / 201,42 ms, ca. retained-heap-Delta 1.875.968 / 6.881.280 / 23.580.672 / 30.167.040 B (keine SQLite-/
   Hardware-/Energiebehauptung); 150.001 Zeilen → 150.000 + `truncated=true`.
+
+## Welle 13C — Review-Nacharbeit Truncation-Cursor
+- `FitHistoryTypedPager` validiert den `page.next`-Cursor jetzt auch dann, wenn die Seite wegen `maxPoints`
+  abgeschnitten wird (Truncation innerhalb der Seite): `next` muss weiterhin exakt auf die letzte Zeile der Seite
+  zeigen und gegenüber dem vorherigen Cursor fortschreiten; `null` bleibt gültig. Der Fehler wird nicht mehr durch
+  den Truncation-Fast-Path übersprungen.
+- Test `FitHistoryTypedPagerTest.truncatedPageStillValidatesFinalCursorContract` deckt falschen, nicht
+  fortschreitenden und gültigen/null Cursor bei Truncation ab; bestehende Truncation-/Exact-Count-Fälle unverändert.
