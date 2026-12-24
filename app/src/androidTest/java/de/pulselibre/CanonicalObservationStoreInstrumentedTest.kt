@@ -7,8 +7,11 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -475,5 +478,364 @@ class CanonicalObservationStoreInstrumentedTest {
         assertEquals(1, provenanceRows(context).size)
         assertEquals(1, count(context))
     }
+
+    private fun fitObservation(id: String, at: Long, value: Double, sha: String, ordinal: Int) =
+        FitHistoricalObservations.Observation(
+            metric = FitHistoricalObservations.Metric.HEART_RATE,
+            timestampEpochMillis = at,
+            value = value,
+            unit = FitHistoricalObservations.Metric.HEART_RATE.unit,
+            sourceFileSha256 = sha,
+            recordOrdinal = ordinal,
+            globalMessageNumber = 20,
+            fieldNumber = 3,
+            quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+            idempotencyKey = id,
+            duplicateFingerprint = "fingerprint-$id",
+            timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+        )
+
+    @Test fun oldSchemaBuildCanReopenNewDatabaseAndRoundTripWithoutOrphans() = withStore { context, store ->
+        val sha = "d".repeat(64)
+        CirqaDatabase(context).use { db ->
+            db.commitFitFile(
+                sourceSha256 = sha,
+                fileBytes = 128,
+                relativePath = "verified_fit/$sha.fit",
+                validatedAtEpochMillis = 10_000,
+                decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                observations = listOf(fitObservation("l3-old-fit", 1_000L, 70.0, sha, 1)),
+                deviceKey = "fit-device",
+            )
+            // Pre-#1339 schema 12 state: no generic provenance table, one plain observation.
+            db.writableDatabase.execSQL("DROP TABLE generic_observation_provenance")
+            db.writableDatabase.execSQL(
+                """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                   VALUES('old-device', 'heart_rate', 2000, 60.0, 'bpm', 'old-plain', 2100)"""
+            )
+            assertEquals(12, db.writableDatabase.version)
+        }
+        // Neu: onOpen creates the additive table idempotently, no backfill, version remains 12.
+        CirqaDatabase(context).use { db ->
+            assertTrue(db.readableDatabase.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='generic_observation_provenance'", null
+            ).use { it.moveToFirst() })
+            assertEquals(12, db.readableDatabase.version)
+            assertEquals(0, db.readableDatabase.rawQuery(
+                "SELECT COUNT(*) FROM generic_observation_provenance", null
+            ).use { it.moveToFirst(); it.getInt(0) })
+        }
+        val newRow = rec(sample = "new-prov", at = 3_000L).copy(provenance = provenance(GenericObservationSourceKind.HISTORY))
+        assertTrue(store.appendAtomic(listOf(newRow)).committed)
+        assertEquals(1, provenanceRows(context).size)
+        // Altbuild reopen: same user_version 12, no knowledge of the additive table, FK enabled as in CirqaDatabase.
+        val path = context.getDatabasePath("cirqa_measurements.db").absolutePath
+        SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { oldDb ->
+            oldDb.execSQL("PRAGMA foreign_keys=ON")
+            assertEquals(12, oldDb.version)
+            assertEquals(3, oldDb.rawQuery("SELECT COUNT(*) FROM observations", null).use { it.moveToFirst(); it.getInt(0) })
+            oldDb.execSQL(
+                """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                   VALUES('old-device', 'steps', 4000, 10.0, 'count', 'old-after-new', 4100)"""
+            )
+            // Old INSERT OR IGNORE for an existing identity cannot overwrite the new build's row.
+            oldDb.execSQL(
+                """INSERT OR IGNORE INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                   VALUES('virtual-synthetic-alpha', 'heart_rate', 3000, 999.0, 'bpm', 'new-prov', 3100)"""
+            )
+            oldDb.rawQuery("PRAGMA foreign_key_check", null).use { c -> assertFalse(c.moveToFirst()) }
+        }
+        // Neu: the old build did not touch provenance; new row still GENERIC, old rows UNATTRIBUTED.
+        val readings = HistoricalObservationRepository(context).read(
+            HistoricalObservationQuery(Instant.ofEpochMilli(0L), Instant.ofEpochMilli(5_000L), limit = 100)
+        ).observations.associateBy { it.sampleId }
+        assertEquals(4, readings.size)
+        assertEquals(HistoricalObservationSource.GENERIC, readings.getValue("new-prov").source)
+        assertEquals(72.0, readings.getValue("new-prov").value, 0.0)
+        assertEquals(provenance(GenericObservationSourceKind.HISTORY), readings.getValue("new-prov").genericProvenance)
+        assertEquals(HistoricalObservationSource.UNATTRIBUTED, readings.getValue("old-plain").source)
+        assertEquals(HistoricalObservationSource.UNATTRIBUTED, readings.getValue("old-after-new").source)
+        assertEquals(HistoricalObservationSource.FIT, readings.getValue("l3-old-fit").source)
+        // Old build reset/restore deletes main.observations; FK cascade must remove provenance and leave no orphan.
+        SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { oldDb ->
+            oldDb.execSQL("PRAGMA foreign_keys=ON")
+            oldDb.execSQL("DELETE FROM observations")
+            oldDb.execSQL(
+                """INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                   VALUES('old-device', 'heart_rate', 2000, 60.0, 'bpm', 'old-restored', 2100)"""
+            )
+            oldDb.rawQuery("PRAGMA foreign_key_check", null).use { c -> assertFalse(c.moveToFirst()) }
+        }
+        CirqaDatabase(context).use { db ->
+            assertEquals("no orphan provenance after old build delete/restore", 0,
+                db.readableDatabase.rawQuery("SELECT COUNT(*) FROM generic_observation_provenance", null)
+                    .use { it.moveToFirst(); it.getInt(0) })
+            assertTrue("no FK violations after old build round trip",
+                db.readableDatabase.rawQuery("PRAGMA foreign_key_check", null).use { !it.moveToFirst() })
+        }
+        // Neu: writing provenance works again after the old build round trip.
+        val again = rec(sample = "new-after-old", at = 5_000L)
+            .copy(provenance = provenance(GenericObservationSourceKind.HISTORY))
+        assertTrue(store.appendAtomic(listOf(again)).committed)
+        assertEquals(1, provenanceRows(context).size)
+    }
+
+    @Test fun incompatibleGenericProvenanceSchemaShouldNotBeSilentlyAccepted() = withStore { context, _ ->
+        CirqaDatabase(context).use { db ->
+            db.ensureHistoricalStoreCopied()
+            db.writableDatabase.execSQL("DROP TABLE generic_observation_provenance")
+            db.writableDatabase.execSQL(
+                """CREATE TABLE generic_observation_provenance (
+                   device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
+                   sample_id TEXT NOT NULL DEFAULT '', vendor TEXT, protocol TEXT NOT NULL,
+                   decoder_version TEXT, source_kind TEXT NOT NULL, quality_code TEXT, time_basis TEXT,
+                   schema_version INTEGER NOT NULL)"""
+            )
+        }
+        val failure = runCatching { CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() } }.exceptionOrNull()
+        assertTrue("incompatible generic provenance table must fail closed, was $failure",
+            failure is IllegalArgumentException && failure.message!!.contains("incompatible schema"))
+        val path = context.getDatabasePath("cirqa_measurements.db").absolutePath
+        SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+            raw.rawQuery("PRAGMA foreign_key_list(generic_observation_provenance)", null).use {
+                assertEquals("incompatible table must not be silently accepted or auto-repaired", 0, it.count)
+            }
+            raw.rawQuery("PRAGMA table_info(generic_observation_provenance)", null).use { info ->
+                val columns = buildList { while (info.moveToNext()) add(info.getString(1)) }
+                assertEquals(11, columns.size)
+            }
+        }
+    }
+
+    private fun withRawDatabaseSchema(context: Context, ddl: String) {
+        val path = context.getDatabasePath("cirqa_measurements.db").absolutePath
+        SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+            raw.execSQL("PRAGMA foreign_keys=OFF")
+            raw.execSQL("DROP TABLE generic_observation_provenance")
+            raw.execSQL(ddl)
+        }
+    }
+
+    @Test fun incompatibleSchemaVariantsMissingIndexOrWrongChecksAreRejectedWithoutRepair() = withStore { context, _ ->
+        CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+        val path = context.getDatabasePath("cirqa_measurements.db").absolutePath
+        SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP INDEX generic_provenance_by_vendor_protocol")
+        }
+        val missingIndex = runCatching { CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() } }.exceptionOrNull()
+        assertTrue("missing index must fail closed, was $missingIndex",
+            missingIndex is IllegalArgumentException && missingIndex.message!!.contains("incompatible schema"))
+        withRawDatabaseSchema(context,
+            """CREATE TABLE generic_observation_provenance (
+               device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
+               sample_id TEXT NOT NULL DEFAULT '', vendor TEXT, protocol TEXT,
+               decoder_version TEXT, source_kind TEXT NOT NULL, quality_code TEXT, time_basis TEXT,
+               schema_version INTEGER NOT NULL DEFAULT 1,
+               PRIMARY KEY(device_id, metric, measured_at_ms, sample_id),
+               FOREIGN KEY(device_id, metric, measured_at_ms, sample_id) REFERENCES observations(device_id, metric, measured_at_ms, sample_id)
+            )"""
+        )
+        val wrongChecks = runCatching { CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() } }.exceptionOrNull()
+        assertTrue("missing CHECK/CASCADE must fail closed, was $wrongChecks",
+            wrongChecks is IllegalArgumentException && wrongChecks.message!!.contains("incompatible schema"))
+    }
+
+    @Test fun parallelHelperOpenAndMissingTableMigrationValidateOnceWithoutSqliteBusyOrDuplicateDdl() = withStore { context, _ ->
+        CirqaDatabase(context).use { db ->
+            db.ensureHistoricalStoreCopied()
+            db.writableDatabase.execSQL("DROP TABLE generic_observation_provenance")
+        }
+        val threads = 6
+        val start = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(threads)
+        try {
+            val futures = (0 until threads).map {
+                executor.submit<Boolean> {
+                    start.await(5, TimeUnit.SECONDS)
+                    CirqaDatabase(context).use { db ->
+                        db.ensureHistoricalStoreCopied()
+                        db.readableDatabase.rawQuery(
+                            "SELECT COUNT(*) FROM generic_observation_provenance", null
+                        ).use { c -> c.moveToFirst() && c.getInt(0) == 0 }
+                    }
+                }
+            }
+            start.countDown()
+            futures.forEach { assertTrue(it.get(20, TimeUnit.SECONDS)) }
+        } finally {
+            executor.shutdownNow()
+        }
+        CirqaDatabase(context).use { db ->
+            val dbRaw = db.readableDatabase
+            assertEquals(1, dbRaw.rawQuery(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='generic_observation_provenance'", null
+            ).use { it.moveToFirst(); it.getInt(0) })
+            assertEquals(1, dbRaw.rawQuery(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='generic_provenance_by_vendor_protocol'", null
+            ).use { it.moveToFirst(); it.getInt(0) })
+            val schemaVersion = dbRaw.rawQuery("PRAGMA schema_version", null).use { it.moveToFirst(); it.getInt(0) }
+            HistoricalObservationRepository(context).read(
+                HistoricalObservationQuery(Instant.ofEpochMilli(0), Instant.ofEpochMilli(10_000L), limit = 100)
+            )
+            assertEquals("normal read path must not execute DDL", schemaVersion,
+                dbRaw.rawQuery("PRAGMA schema_version", null).use { it.moveToFirst(); it.getInt(0) })
+        }
+    }
+
+    @Test fun genericProvenanceWithFitOverlappingSampleIdIsRejectedSoAcceptedDataKeepsBackupsRestorable() = withStore { context, store ->
+        val fitSha = "f".repeat(64)
+        CirqaDatabase(context).use { db ->
+            db.ensureHistoricalStoreCopied()
+            val raw = db.writableDatabase
+            raw.execSQL("""INSERT INTO fit_sources
+                (source_sha256, file_bytes, relative_path, validated_at_ms, decoder_version, profile_version)
+                VALUES(?, 128, ?, 1000, 'decoder-1', 'profile-1')""", arrayOf(fitSha, "verified_fit/$fitSha.fit"))
+            raw.execSQL("""INSERT INTO observations
+                (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                VALUES('fit-device', 'heart_rate', 1000, 70.0, 'bpm', 'shared-sample', 1100)""")
+            raw.execSQL("""INSERT INTO fit_observation_provenance
+                (sample_id, device_id, metric, measured_at_ms, source_sha256, record_ordinal,
+                 global_message_number, field_number, quality, decoder_version)
+                VALUES('shared-sample', 'fit-device', 'heart_rate', 1000, ?, 1, 20, 3, 'PROFILE_VALID', 'decoder-1')""",
+                arrayOf(fitSha))
+        }
+        val overlapping = rec(device = "generic-device", at = 2_000L, sample = "shared-sample")
+            .copy(provenance = provenance())
+        val atomic = store.appendAtomic(listOf(overlapping))
+        assertFalse(atomic.committed)
+        val invalid = atomic.outcomes.single()
+        assertTrue("FIT overlap must be typed Invalid, was $invalid", invalid is CanonicalObservationWriteOutcome.Invalid)
+        assertEquals("fit_sample_id_overlap", (invalid as CanonicalObservationWriteOutcome.Invalid).reason)
+        assertEquals(0, atomic.insertedCount)
+        assertEquals(1, count(context))
+        val live = store.appendOne(overlapping)
+        assertTrue(live is CanonicalObservationWriteOutcome.Invalid)
+        assertEquals("fit_sample_id_overlap", (live as CanonicalObservationWriteOutcome.Invalid).reason)
+        assertEquals(1, count(context))
+
+        val accepted = rec(device = "generic-device", at = 3_000L, sample = "generic-sample")
+            .copy(provenance = provenance())
+        assertTrue(store.appendAtomic(listOf(accepted)).committed)
+        val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+        val targetBase = ApplicationProvider.getApplicationContext<Context>()
+        val targetRoot = Files.createTempDirectory(targetBase.cacheDir.toPath(), "fit-overlap-target-").toFile()
+        val target = IsolatedContext(targetBase, targetRoot)
+        try {
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive)).use { plan ->
+                assertEquals(1L, plan.genericProvenance)
+                DatabaseBackup.restore(target, plan)
+            }
+            val restored = HistoricalObservationRepository(target).read(
+                HistoricalObservationQuery(Instant.ofEpochMilli(0), Instant.ofEpochMilli(10_000L), limit = 100)
+            ).observations
+            assertTrue(restored.any { it.sampleId == "generic-sample" && it.source == HistoricalObservationSource.GENERIC })
+        } finally {
+            targetRoot.deleteRecursively()
+        }
+    }
+    private class PrefIsolatedContext(private val base: Context, private val root: File) : ContextWrapper(base) {
+        private val names = LinkedHashSet<String>()
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = root
+        override fun getNoBackupFilesDir(): File = root
+        override fun getCacheDir(): File = File(root, "cache").apply { mkdirs() }
+        override fun getDatabasePath(name: String): File = File(root, name).also { it.parentFile?.mkdirs() }
+        override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+            val diskName = "l3_${root.name}_$name"
+            names += diskName
+            return base.getSharedPreferences(diskName, mode)
+        }
+        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
+            openOrCreateDatabase(name, mode, factory, null)
+        override fun openOrCreateDatabase(
+            name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?, errorHandler: DatabaseErrorHandler?
+        ): SQLiteDatabase = SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+        fun clearPrefs() {
+            names.forEach { base.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
+        }
+    }
+
+    @Test fun measuresGenericProvenanceBackupRestoreAndRetentionAt10kSyntheticRows() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val sourceRoot = Files.createTempDirectory(base.cacheDir.toPath(), "l3-measure-src-").toFile()
+        val targetRoot = Files.createTempDirectory(base.cacheDir.toPath(), "l3-measure-tgt-").toFile()
+        val source = PrefIsolatedContext(base, sourceRoot)
+        val target = PrefIsolatedContext(base, targetRoot)
+        val rowCount = 10_000
+        val now = 1_800_000_000_000L
+        val oldAt = now - 10L * 86_400_000L
+        try {
+            CirqaDatabase(source).use { database ->
+                database.ensureHistoricalStoreCopied()
+                val db = database.writableDatabase
+                db.beginTransaction()
+                try {
+                    val obs = db.compileStatement(
+                        """INSERT INTO observations
+                           (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                           VALUES('measure-device', 'sleep_level', ?, 2.0, 'profile_code', ?, ?)"""
+                    )
+                    val prov = db.compileStatement(
+                        """INSERT INTO generic_observation_provenance
+                           (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
+                            source_kind, quality_code, time_basis, schema_version)
+                           VALUES('measure-device', 'sleep_level', ?, ?, 'measure-vendor', 'measure-protocol',
+                                   'measure-1', 'HISTORY', 'UNATTESTED', 'SYNTHETIC_CLOCK', 1)"""
+                    )
+                    for (i in 0 until rowCount) {
+                        val at = oldAt + i * 1_000L
+                        val sid = "measure-$i"
+                        obs.clearBindings()
+                        obs.bindLong(1, at); obs.bindString(2, sid); obs.bindLong(3, at + 100)
+                        obs.executeInsert()
+                        prov.clearBindings()
+                        prov.bindLong(1, at); prov.bindString(2, sid)
+                        prov.executeInsert()
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            val archive = java.io.ByteArrayOutputStream()
+            val t0 = System.nanoTime()
+            DatabaseBackup.write(source, archive)
+            val backupMs = (System.nanoTime() - t0) / 1_000_000.0
+            val t1 = System.nanoTime()
+            val plan = DatabaseBackup.prepareRestore(target, java.io.ByteArrayInputStream(archive.toByteArray()))
+            val validateMs = (System.nanoTime() - t1) / 1_000_000.0
+            assertEquals(rowCount.toLong(), plan.genericProvenance)
+            val t2 = System.nanoTime()
+            plan.use { DatabaseBackup.restore(target, it) }
+            val restoreMs = (System.nanoTime() - t2) / 1_000_000.0
+            assertEquals(rowCount, count(target))
+            assertEquals(rowCount, provenanceRows(target).size)
+            val t3 = System.nanoTime()
+            val removed = CirqaDatabase(target).use { database ->
+                database.ensureHistoricalStoreCopied()
+                SleepPhaseRetention.apply(database.writableDatabase, java.time.ZoneOffset.UTC, now, days = 1)
+            }
+            val retentionMs = (System.nanoTime() - t3) / 1_000_000.0
+            assertEquals(rowCount.toLong(), removed)
+            assertEquals(0, count(target))
+            assertEquals(0, provenanceRows(target).size)
+            println(
+                "L3_PROVENANCE_RESTORE_RETENTION_MEASURE count=$rowCount " +
+                    "backupMs=${"%.1f".format(java.util.Locale.ROOT, backupMs)} " +
+                    "validateMs=${"%.1f".format(java.util.Locale.ROOT, validateMs)} " +
+                    "restoreMs=${"%.1f".format(java.util.Locale.ROOT, restoreMs)} " +
+                    "retentionMs=${"%.1f".format(java.util.Locale.ROOT, retentionMs)} " +
+                    "archiveBytes=${archive.size()} removed=$removed " +
+                    "scope=synthetic_sqlite_no_hardware_no_energy"
+            )
+        } finally {
+            source.clearPrefs()
+            target.clearPrefs()
+            sourceRoot.deleteRecursively()
+            targetRoot.deleteRecursively()
+        }
+    }
+
 
 }

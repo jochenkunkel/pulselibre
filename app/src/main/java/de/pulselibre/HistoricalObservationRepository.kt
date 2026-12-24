@@ -209,17 +209,17 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             decoderVersion = getString(12),
             timestampOrigin = getString(13)
         )
-        val generic = if (isNull(15)) null else GenericObservationProvenance(
-            vendor = if (isNull(14)) null else getString(14),
-            protocol = getString(15),
-            decoderVersion = if (isNull(16)) null else getString(16),
+        val generic = if (isNull(20)) null else GenericObservationProvenance(
+            vendor = if (isNull(14)) null else GenericObservationProvenance.normalizeOptional(getString(14)),
+            protocol = if (isNull(15)) null else GenericObservationProvenance.normalizeOptional(getString(15)),
+            decoderVersion = if (isNull(16)) null else GenericObservationProvenance.normalizeOptional(getString(16)),
             sourceKind = when (getString(17)) {
                 "LIVE" -> GenericObservationSourceKind.LIVE
                 "HISTORY" -> GenericObservationSourceKind.HISTORY
                 else -> error("Unknown generic provenance source kind")
             },
-            qualityCode = if (isNull(18)) null else getString(18),
-            timeBasis = if (isNull(19)) null else getString(19),
+            qualityCode = if (isNull(18)) null else GenericObservationProvenance.normalizeOptional(getString(18)),
+            timeBasis = if (isNull(19)) null else GenericObservationProvenance.normalizeOptional(getString(19)),
             schemaVersion = getInt(20)
         )
         return HistoricalObservation(
@@ -238,9 +238,9 @@ class HistoricalObservationRepository(private val context: Context) : Historical
     private fun sourcePredicate(source: HistoricalObservationSource): String = when (source) {
         HistoricalObservationSource.FIT -> " AND o.source_sha256 IS NOT NULL"
         HistoricalObservationSource.GENERIC ->
-            " AND o.source_sha256 IS NULL AND o.generic_protocol IS NOT NULL"
+            " AND o.source_sha256 IS NULL AND o.generic_source_kind IS NOT NULL"
         HistoricalObservationSource.UNATTRIBUTED ->
-            " AND o.source_sha256 IS NULL AND o.generic_protocol IS NULL"
+            " AND o.source_sha256 IS NULL AND o.generic_source_kind IS NULL"
     }
 
     private companion object {

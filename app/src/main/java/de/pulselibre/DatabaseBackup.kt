@@ -885,16 +885,16 @@ object DatabaseBackup {
                                 measuredAtEpochMillis = rows.getLong(2),
                                 sampleId = rows.getString(3),
                                 provenance = GenericObservationProvenance(
-                                    vendor = if (rows.isNull(4)) null else rows.getString(4),
-                                    protocol = rows.getString(5),
-                                    decoderVersion = if (rows.isNull(6)) null else rows.getString(6),
+                                    vendor = if (rows.isNull(4)) null else GenericObservationProvenance.normalizeOptional(rows.getString(4)),
+                                    protocol = if (rows.isNull(5)) null else GenericObservationProvenance.normalizeOptional(rows.getString(5)),
+                                    decoderVersion = if (rows.isNull(6)) null else GenericObservationProvenance.normalizeOptional(rows.getString(6)),
                                     sourceKind = when (rows.getString(7)) {
                                         "LIVE" -> GenericObservationSourceKind.LIVE
                                         "HISTORY" -> GenericObservationSourceKind.HISTORY
                                         else -> error("Unknown stored generic provenance source kind")
                                     },
-                                    qualityCode = if (rows.isNull(8)) null else rows.getString(8),
-                                    timeBasis = if (rows.isNull(9)) null else rows.getString(9),
+                                    qualityCode = if (rows.isNull(8)) null else GenericObservationProvenance.normalizeOptional(rows.getString(8)),
+                                    timeBasis = if (rows.isNull(9)) null else GenericObservationProvenance.normalizeOptional(rows.getString(9)),
                                     schemaVersion = rows.getInt(10),
                                 ),
                             )))
@@ -1378,8 +1378,9 @@ object DatabaseBackup {
                 sample_id TEXT NOT NULL, PRIMARY KEY(device_id, metric, measured_at_ms, sample_id))""")
             db.execSQL("CREATE TABLE fit_provenance (sample_id TEXT PRIMARY KEY NOT NULL)")
             db.execSQL("""CREATE TABLE generic_provenance (
-                device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
-                sample_id TEXT NOT NULL, source_kind TEXT NOT NULL CHECK(source_kind IN ('LIVE', 'HISTORY')),
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL CHECK(measured_at_ms >= 0),
+                sample_id TEXT NOT NULL, protocol TEXT CHECK(protocol IS NULL OR length(trim(protocol)) > 0),
+                source_kind TEXT NOT NULL CHECK(source_kind IN ('LIVE', 'HISTORY')),
                 schema_version INTEGER NOT NULL CHECK(schema_version >= 1),
                 PRIMARY KEY(device_id, metric, measured_at_ms, sample_id),
                 FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
@@ -1406,10 +1407,10 @@ object DatabaseBackup {
                     lines.forEach { line ->
                         val item = parseGenericProvenance(line)
                         db.execSQL(
-                            """INSERT INTO generic_provenance(device_id, metric, measured_at_ms, sample_id,
-                                   source_kind, schema_version) VALUES(?, ?, ?, ?, ?, ?)""",
+                            """INSERT INTO generic_provenance(device_id, metric, measured_at_ms, sample_id, protocol,
+                                   source_kind, schema_version) VALUES(?, ?, ?, ?, ?, ?, ?)""",
                             arrayOf<Any?>(item.deviceId, item.metric, item.measuredAtEpochMillis, item.sampleId,
-                                item.provenance.sourceKind.name, item.provenance.schemaVersion)
+                                item.provenance.protocol, item.provenance.sourceKind.name, item.provenance.schemaVersion)
                         )
                     }
                 }

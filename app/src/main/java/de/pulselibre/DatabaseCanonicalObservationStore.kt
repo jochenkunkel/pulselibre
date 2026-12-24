@@ -33,6 +33,9 @@ internal class DatabaseCanonicalObservationStore(
                     listOfNotNull(existing),
                 ).outcomes.single()
                 if (classified !is CanonicalObservationWriteOutcome.Inserted) return@use classified
+                if (observation.provenance != null && fitProvenanceSampleIds(db, listOf(observation.sampleId)).isNotEmpty()) {
+                    return@use CanonicalObservationWriteOutcome.Invalid(0, observation, "fit_sample_id_overlap")
+                }
                 val provenance = observation.provenance
                 val insertObservation = db.compileStatement(
                     """INSERT INTO observations
@@ -122,7 +125,7 @@ internal class DatabaseCanonicalObservationStore(
                     db.beginTransaction()
                     inTransaction = true
                     val existing = findExisting(db, observations)
-                    plan = CanonicalObservationWriteContract.classify(observations, existing)
+                    plan = rejectFitProvenanceOverlap(db, CanonicalObservationWriteContract.classify(observations, existing))
                     if (plan.wouldRequireRollback) {
                         return@use CanonicalObservationWriteContract.rolledBackReport(plan, "invalid_or_conflict")
                     }
@@ -209,6 +212,40 @@ internal class DatabaseCanonicalObservationStore(
         }
     }
 
+    /** FIT provenance sample IDs share the canonical sample_id namespace; accepted generic rows must not clash. */
+    private fun fitProvenanceSampleIds(db: SQLiteDatabase, sampleIds: List<String>): Set<String> {
+        val result = LinkedHashSet<String>()
+        for (chunk in sampleIds.distinct().chunked(200)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            db.rawQuery(
+                "SELECT sample_id FROM fit_observation_provenance WHERE sample_id IN ($placeholders)",
+                chunk.toTypedArray()
+            ).use { cursor -> while (cursor.moveToNext()) result += cursor.getString(0) }
+        }
+        return result
+    }
+
+    private fun rejectFitProvenanceOverlap(
+        db: SQLiteDatabase,
+        plan: CanonicalObservationWriteReport,
+    ): CanonicalObservationWriteReport {
+        val candidateIds = plan.outcomes.mapIndexedNotNull { index, outcome ->
+            if (outcome is CanonicalObservationWriteOutcome.Inserted && outcome.record.provenance != null) {
+                index to outcome.record.sampleId
+            } else null
+        }
+        if (candidateIds.isEmpty()) return plan
+        val overlaps = fitProvenanceSampleIds(db, candidateIds.map { it.second })
+        if (overlaps.isEmpty()) return plan
+        val outcomeById = candidateIds.associate { it.first to it.second }
+        return plan.copy(outcomes = plan.outcomes.mapIndexed { index, outcome ->
+            val sampleId = outcomeById[index]
+            if (sampleId != null && sampleId in overlaps && outcome is CanonicalObservationWriteOutcome.Inserted) {
+                CanonicalObservationWriteOutcome.Invalid(index, outcome.record, "fit_sample_id_overlap")
+            } else outcome
+        })
+    }
+
     private fun findExisting(db: SQLiteDatabase, records: List<CanonicalObservationRecord>): List<CanonicalObservationRecord> {
         val unique = LinkedHashMap<String, CanonicalObservationRecord>()
         records.forEach { unique.putIfAbsent(CanonicalObservationWriteContract.identityKey(it), it) }
@@ -236,17 +273,17 @@ internal class DatabaseCanonicalObservationStore(
             }
             db.rawQuery(sql, args.toTypedArray()).use { cursor ->
                 while (cursor.moveToNext()) {
-                    val provenance = if (cursor.isNull(8)) null else GenericObservationProvenance(
-                        vendor = if (cursor.isNull(7)) null else cursor.getString(7),
-                        protocol = cursor.getString(8),
-                        decoderVersion = if (cursor.isNull(9)) null else cursor.getString(9),
+                    val provenance = if (cursor.isNull(10)) null else GenericObservationProvenance(
+                        vendor = if (cursor.isNull(7)) null else GenericObservationProvenance.normalizeOptional(cursor.getString(7)),
+                        protocol = if (cursor.isNull(8)) null else GenericObservationProvenance.normalizeOptional(cursor.getString(8)),
+                        decoderVersion = if (cursor.isNull(9)) null else GenericObservationProvenance.normalizeOptional(cursor.getString(9)),
                         sourceKind = when (cursor.getString(10)) {
                             "LIVE" -> GenericObservationSourceKind.LIVE
                             "HISTORY" -> GenericObservationSourceKind.HISTORY
                             else -> error("Unknown generic provenance source kind")
                         },
-                        qualityCode = if (cursor.isNull(11)) null else cursor.getString(11),
-                        timeBasis = if (cursor.isNull(12)) null else cursor.getString(12),
+                        qualityCode = if (cursor.isNull(11)) null else GenericObservationProvenance.normalizeOptional(cursor.getString(11)),
+                        timeBasis = if (cursor.isNull(12)) null else GenericObservationProvenance.normalizeOptional(cursor.getString(12)),
                         schemaVersion = cursor.getInt(13),
                     )
                     found += CanonicalObservationRecord(
@@ -276,7 +313,7 @@ internal class DatabaseCanonicalObservationStore(
         statement.bindLong(3, record.measuredAtEpochMillis)
         statement.bindString(4, record.sampleId)
         if (provenance.vendor == null) statement.bindNull(5) else statement.bindString(5, provenance.vendor)
-        statement.bindString(6, provenance.protocol)
+        if (provenance.protocol == null) statement.bindNull(6) else statement.bindString(6, provenance.protocol)
         if (provenance.decoderVersion == null) statement.bindNull(7)
         else statement.bindString(7, provenance.decoderVersion)
         statement.bindString(8, provenance.sourceKind.name)
