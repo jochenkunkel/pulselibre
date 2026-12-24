@@ -23,7 +23,8 @@ class RecorderCrashTestHostService : CirqaContinuousRecordingService() {
     override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
         val token = checkNotNull(namespace) { "Recorder crash-test prefs namespace is not configured" }
         val prefsName = requireNotNull(name) { "SharedPreferences name must not be null" }
-        return super.getSharedPreferences(RecorderCrashTestIsolation.prefsName(token, prefsName), mode)
+        val delegate = super.getSharedPreferences(RecorderCrashTestIsolation.prefsName(token, prefsName), mode)
+        return if (failPrefsCommitForTest) FailingCommitSharedPreferences(delegate) else delegate
     }
 
     override fun getDatabasePath(name: String): java.io.File {
@@ -61,7 +62,37 @@ class RecorderCrashTestHostService : CirqaContinuousRecordingService() {
         @Volatile internal var namespace: String? = null
         @Volatile internal var onStartHandled: ((Intent?, Int) -> Unit)? = null
         @Volatile internal var onDestroyObserved: (() -> Unit)? = null
+        /** Test-only simulation of a storage/SharedPreferences failure during close; reads still see durable disk. */
+        @Volatile internal var failPrefsCommitForTest: Boolean = false
     }
+}
+
+private class FailingCommitSharedPreferences(private val delegate: SharedPreferences) : SharedPreferences {
+    override fun getAll(): MutableMap<String, *> = delegate.all
+    override fun getString(key: String, defValue: String?): String? = delegate.getString(key, defValue)
+    override fun getStringSet(key: String, defValues: MutableSet<String>?): MutableSet<String>? =
+        delegate.getStringSet(key, defValues)
+    override fun getInt(key: String, defValue: Int): Int = delegate.getInt(key, defValue)
+    override fun getLong(key: String, defValue: Long): Long = delegate.getLong(key, defValue)
+    override fun getFloat(key: String, defValue: Float): Float = delegate.getFloat(key, defValue)
+    override fun getBoolean(key: String, defValue: Boolean): Boolean = delegate.getBoolean(key, defValue)
+    override fun contains(key: String): Boolean = delegate.contains(key)
+    override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+        private val inner = delegate.edit()
+        override fun putString(key: String, value: String?): SharedPreferences.Editor = apply { inner.putString(key, value) }
+        override fun putStringSet(key: String, values: MutableSet<String>?): SharedPreferences.Editor =
+            apply { inner.putStringSet(key, values) }
+        override fun putInt(key: String, value: Int): SharedPreferences.Editor = apply { inner.putInt(key, value) }
+        override fun putLong(key: String, value: Long): SharedPreferences.Editor = apply { inner.putLong(key, value) }
+        override fun putFloat(key: String, value: Float): SharedPreferences.Editor = apply { inner.putFloat(key, value) }
+        override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor = apply { inner.putBoolean(key, value) }
+        override fun remove(key: String): SharedPreferences.Editor = apply { inner.remove(key) }
+        override fun clear(): SharedPreferences.Editor = apply { inner.clear() }
+        override fun commit(): Boolean = false
+        override fun apply() = Unit
+    }
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
 }
 
 internal object RecorderCrashTestIsolation {
