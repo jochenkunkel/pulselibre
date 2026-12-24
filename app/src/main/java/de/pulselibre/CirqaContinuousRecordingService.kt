@@ -684,12 +684,10 @@ open class CirqaContinuousRecordingService : Service() {
                 scheduleReconnect(token, "bluetooth_off")
                 return
             }
-            val wearableAdapter = WearableAdapters.registry(this)
-                .adapterFor(de.pulselibre.wearable.core.WearableIdentity(CirqaWearableProfile.IDENTITY_ID))
-                ?: error("No wearable adapter is registered")
-            val session = wearableAdapter.openSession(
+            val session = WearableAdapters.openCanonicalSession(
+                this,
                 de.pulselibre.wearable.core.WearableIdentity(CirqaWearableProfile.IDENTITY_ID),
-            )
+            ) ?: error("No wearable adapter is registered")
             CirqaRecorderLink(session).also { link ->
                 link.onBandActivity = { code ->
                     handler.post {

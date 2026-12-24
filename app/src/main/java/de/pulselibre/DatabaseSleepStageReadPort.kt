@@ -26,7 +26,20 @@ internal class DatabaseSleepStageReadPort(
                     SleepStages.METRIC,
                     request.startInclusiveMs,
                     request.endExclusiveMs,
-                ).map { ProjectionPoint(it.measuredAtMs, it.normalizedValue, it.normalizedUnit) }
+                ).map { reading ->
+                    ProjectionPoint(
+                        measuredAtMs = reading.measuredAtMs,
+                        value = reading.normalizedValue,
+                        unit = reading.normalizedUnit,
+                        origin = when (reading.origin) {
+                            HistoricalObservationSource.FIT -> ProjectionOrigin.BAND_FIT
+                            HistoricalObservationSource.GENERIC -> ProjectionOrigin.GENERIC_IMPORT
+                            HistoricalObservationSource.UNATTRIBUTED -> ProjectionOrigin.UNATTRIBUTED_IMPORT
+                        },
+                        qualityCode = reading.qualityDisplayText(),
+                        originDetail = reading.originDisplayLabel(),
+                    )
+                }
             }
         }
         return helperFactory(contextRef).use { db ->
@@ -38,7 +51,7 @@ internal class DatabaseSleepStageReadPort(
                 SleepStages.METRIC,
                 request.startInclusiveMs,
                 request.endExclusiveMs
-            )
+            ).map { it.copy(origin = ProjectionOrigin.BAND_FIT) }
         }
     }
 }

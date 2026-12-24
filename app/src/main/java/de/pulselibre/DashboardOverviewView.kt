@@ -652,9 +652,22 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val app = context.applicationContext
         fun fill(nights: List<SleepStages.Night>) {
             run {
-                if (nights.isEmpty()) return@run
+                if (nights.isEmpty()) {
+                    val selected = MeasurementDeviceSelectionStore.selectedDeviceId(context)
+                    box.removeAllViews()
+                    if (selected != null) {
+                        box.addView(label(context.getString(R.string.sleep_device_no_stages, selected), 12f, muted).apply {
+                            tag = "sleep_device_no_stages"
+                        })
+                        box.visibility = View.VISIBLE
+                    } else box.visibility = View.GONE
+                    return@run
+                }
+                box.findViewWithTag<View>("sleep_device_no_stages")?.let { box.removeAllViews() }
                 // #762: the headline must not say "no data" while band stages are shown below (no duration is claimed)
-                content.findViewWithTag<TextView>("metric_value")?.text = context.getString(R.string.sleep_band_value)
+                val onlyBand = nights.all { night -> night.events.all { it.origin == ProjectionOrigin.BAND_FIT } }
+                content.findViewWithTag<TextView>("metric_value")?.text =
+                    context.getString(if (onlyBand) R.string.sleep_band_value else R.string.sleep_stages_value)
                 // the selected night survives the frequent re-renders of the overview
                 var index = nights.indexOfFirst { it.firstMs == selectedSleepNightMs }.takeIf { it >= 0 } ?: nights.lastIndex
                 fun show() { selectedSleepNightMs = nights[index].firstMs; renderNight(box, nights, index) { index = it; show() } }
@@ -703,7 +716,29 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
         val day = DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale)
         val c = night.counts
-        box.addView(label(context.getString(R.string.sleep_band_title), 13f, ink, true))
+        val origins = night.events.map { it.origin }.toSet()
+        val bandOnly = origins.isNotEmpty() && origins.all { it == ProjectionOrigin.BAND_FIT }
+        val originDetail = night.events.mapNotNull { it.originDetail }.distinct()
+        fun originLabel(origin: ProjectionOrigin, detail: List<String>): String = when (origin) {
+            ProjectionOrigin.BAND_FIT -> context.getString(R.string.sleep_origin_band_fit)
+            ProjectionOrigin.GENERIC_IMPORT -> detail.joinToString(", ").ifBlank { context.getString(R.string.sleep_origin_import) }
+            ProjectionOrigin.UNATTRIBUTED_IMPORT -> context.getString(R.string.sleep_origin_unprovenanced)
+            ProjectionOrigin.LIVE -> context.getString(R.string.sleep_origin_live)
+            ProjectionOrigin.UNKNOWN -> context.getString(R.string.sleep_origin_unknown)
+        }
+        val originText = origins.sortedBy { it.name }.joinToString(", ") { originLabel(it, originDetail) }
+        val qualityText = night.events.map { it.qualityCode }
+            .distinct()
+            .joinToString(", ") { it ?: context.getString(R.string.sleep_quality_not_stored) }
+        val title = if (bandOnly) context.getString(R.string.sleep_band_title)
+            else context.getString(R.string.sleep_origin_title, originText)
+        box.addView(label(title, 13f, ink, true).apply {
+            tag = "sleep_origin_title"
+            contentDescription = context.getString(R.string.sleep_provenance_cd, originText, qualityText)
+        })
+        box.addView(label(context.getString(R.string.sleep_provenance_line, originText, qualityText), 12f, muted).apply {
+            tag = "sleep_provenance"
+        })
         val nav = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun step(symbol: String, cd: Int, target: Int, tagName: String) = label(symbol, 20f, if (target in nights.indices) palette.accent else muted, true).apply {
             gravity = Gravity.CENTER; minWidth = dp(48); minHeight = dp(48); tag = tagName
@@ -754,12 +789,14 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         // #1029: score and quality stay visible; everything below is folded and opened per night
         val details = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; tag = "sleep_details" }
         val sleepCache = SleepCardCache.snapshot()
-        BandSleepAssessment.forNight(sleepCache.assessments, night.firstMs, night.lastMs)?.let {
+        // Band-only assessment/scores are never shown for generic or unknown-origin sleep data.
+        if (bandOnly) BandSleepAssessment.forNight(sleepCache.assessments, night.firstMs, night.lastMs)?.let {
             renderAssessment(box, details, it, time, locale, sleepCache)
         }
         details.addView(label(context.getString(R.string.sleep_band_legend, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0), 11f, muted)
             .apply { tag = "sleep_band_changes" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        details.addView(label(context.getString(R.string.sleep_band_note), 11f, muted).apply { tag = "sleep_band_note" })
+        details.addView(label(context.getString(if (bandOnly) R.string.sleep_band_note else R.string.sleep_generic_note),
+            11f, muted).apply { tag = "sleep_band_note" })
         val expanded = sleepDetailsExpandedFor == night.firstMs
         details.visibility = if (expanded) View.VISIBLE else View.GONE
         box.addView(label(context.getString(if (expanded) R.string.sleep_details_hide else R.string.sleep_details_show), 13f, palette.accent, true).apply {
