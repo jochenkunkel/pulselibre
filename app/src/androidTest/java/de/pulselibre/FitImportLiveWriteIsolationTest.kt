@@ -568,10 +568,12 @@ class FitImportLiveWriteIsolationTest {
                         FineObservationRollups.refreshRecent(db.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(), AggregationPreferences.read(context))
                     } } catch (e: Exception) { maintenanceFailures += "fine:${e.javaClass.simpleName}:${e.message}" }
                     try { CirqaDatabase(context).use { db ->
-                        LiveRollups.update(db.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(), emptySet(), 0L)
+                        val prefs = AggregationPreferences.read(context)
+                        LiveRollups.update(db.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(), prefs.enabledCoarseHours(), prefs.coarseKeepMs())
                     } } catch (e: Exception) { maintenanceFailures += "liverollup:${e.javaClass.simpleName}:${e.message}" }
                     try { CirqaDatabase(context).use { db ->
-                        ObservationRollups.update(db.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(), emptySet(), 0L)
+                        val prefs = AggregationPreferences.read(context)
+                        ObservationRollups.update(db.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(), prefs.enabledCoarseHours(), prefs.coarseKeepMs())
                     } } catch (e: Exception) { maintenanceFailures += "obsrollup:${e.javaClass.simpleName}:${e.message}" }
                 }
             }
