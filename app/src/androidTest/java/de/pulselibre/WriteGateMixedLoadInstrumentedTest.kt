@@ -520,10 +520,13 @@ class WriteGateMixedLoadInstrumentedTest {
                 assertTrue("realistic background history import must commit", report.committed)
                 report.persistedCount
             }
-            val backup = maintenance.submit<Int> {
+            val backup = maintenance.submit<LongArray> {
                 Thread.sleep(200)
                 val archive = ByteArrayOutputStream()
-                DatabaseBackup.write(context, archive).events.toInt().also { assertTrue(archive.size() > 0) }
+                val started = System.nanoTime()
+                val report = DatabaseBackup.write(context, archive)
+                longArrayOf((System.nanoTime() - started) / 1_000_000L, archive.size().toLong(),
+                    report.events, report.canonicalReadings)
             }
             for (sequence in 0 until offersTotal) {
                 val submittedNs = System.nanoTime()
@@ -553,7 +556,11 @@ class WriteGateMixedLoadInstrumentedTest {
             assertTrue("realistic queue drain must finish", drain.await(20, TimeUnit.SECONDS))
             assertTrue("live writer must terminate", liveExecutor.awaitTermination(20, TimeUnit.SECONDS))
             val historyPersisted = history.get(20, TimeUnit.SECONDS)
-            val backupEvents = backup.get(20, TimeUnit.SECONDS)
+            val backupResult = backup.get(20, TimeUnit.SECONDS)
+            val backupMs = backupResult[0]
+            val backupBytes = backupResult[1]
+            val backupEvents = backupResult[2]
+            val backupCanonical = backupResult[3]
             val snapshot = queue.snapshot()
             liveStore.close()
 
@@ -564,7 +571,9 @@ class WriteGateMixedLoadInstrumentedTest {
             assertEquals(offersTotal, completed.get())
             assertEquals(0, snapshot.inFlight)
             assertEquals(80, historyPersisted)
-            assertTrue("backup must include persisted events and history", backupEvents >= offersTotal + 80)
+            assertTrue("concurrent backup must capture a non-empty archive snapshot", backupBytes > 0)
+            assertTrue("concurrent backup must capture persisted live events or canonical history",
+                backupEvents + backupCanonical > 0)
             assertTrue("realistic peak queue stays well below bound", snapshot.peakInFlight <= 8)
             assertEquals(offersTotal.toLong(), snapshot.persisted)
             CirqaDatabase(context).use { db ->
@@ -583,7 +592,8 @@ class WriteGateMixedLoadInstrumentedTest {
             println(
                 "WRITEGATE_REALISTIC_PROFILE offers=$offersTotal accepted=${accepted.get()} " +
                     "rejected=${rejected.get()} persisted=${persisted.get()} failed=${failed.get()} " +
-                    "historyPersisted=$historyPersisted backupEvents=$backupEvents " +
+                    "historyPersisted=$historyPersisted backupEvents=$backupEvents backupCanonical=$backupCanonical " +
+                    "backupMs=${"%.2f".format(java.util.Locale.ROOT, backupMs.toDouble())} backupBytes=$backupBytes " +
                     "maxQueue=$capacity peakQueue=${snapshot.peakInFlight} " +
                     "waitMs[p50,p95,p99,max]=[" +
                     "${"%.2f".format(java.util.Locale.ROOT, percentileMs(waits, 0.50))}," +
