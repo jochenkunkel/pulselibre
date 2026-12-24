@@ -70,3 +70,15 @@ generische Zeilen bleiben `UNATTRIBUTED`/`UNKNOWN` (siehe `PROVENANCE_LOSS_AND_B
   `CanonicalObservationStoreInstrumentedTest` (Provenienz-Persistenz/-Konflikt/Rollback), `GenericDeviceUiIntegrationInstrumentedTest`
   (Herkunft/Qualität in UI nach Backup/Restore), `BackupRestoreParityInstrumentedTest`, `DatabaseBackupTest`.
   Messung 10k/100k synthetischer Beobachtungen in `GenericObservationProvenanceMeasurementInstrumentedTest`.
+
+## Messung Welle 13C (API 35, synthetisch)
+`GenericObservationProvenanceMeasurementInstrumentedTest` (Lauf `51468371574`, Head `ad7e56dd`, isolierte SQLite-Instanz,
+keine Hardware-/Energieaussage; `scope=synthetic_sqlite_backup_query_no_hardware_no_energy`):
+
+| Zeilen | DB-Basis (Bytes) | DB mit Provenienz (Bytes) | Delta (Bytes) | Delta/Zeile | Insert Basis (ms) | Insert Provenienz (ms) | `latest(GENERIC)` (ms) | Backup (ms) | Backup (Bytes) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10.000 | 1.765.376 | 4.227.072 | 2.461.696 | 246,2 | 176,9 | 119,7 | 21,81 | 1.042,2 | 155.702 |
+| 100.000 | 15.015.936 | 39.911.424 | 24.895.488 | 249,0 | 922,8 | 1.162,1 | 122,27 | 10.479,7 | 1.501.482 |
+
+Die Messung belegt lineare Zeilenkosten der additiven Provenienztabelle, erfolgreichen `latest(GENERIC)`-Join und
+v21-Backup mit Provenienz; sie ersetzt keinen echten Geräte-/Hardware-Nachweis und ist kein Release-Nachweis.
