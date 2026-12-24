@@ -115,6 +115,8 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.GenericDeviceUiIntegrationInstrumentedTest",
                 "de.pulselibre.TrendCardRetentionMeasurementInstrumentedTest",
                 "de.pulselibre.FitHistoryTypedPagerMeasurementInstrumentedTest",
+                "de.pulselibre.PersonalSettingsDialogTest",
+                "de.pulselibre.DashboardOverviewViewTest",
                 "de.pulselibre.WearableCanonicalIntegrationInstrumentedTest",
             ],
         )

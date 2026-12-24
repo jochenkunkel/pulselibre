@@ -7,6 +7,15 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import de.pulselibre.ui.settings.PersonalSettings
+import de.pulselibre.wearable.core.WearableAdapter
+import de.pulselibre.wearable.core.WearableAdapterRegistry
+import de.pulselibre.wearable.core.WearableCapability
+import de.pulselibre.wearable.core.WearableDiscoveredDevice
+import de.pulselibre.wearable.core.WearableDiscovery
+import de.pulselibre.wearable.core.WearableIdentity
+import de.pulselibre.wearable.core.WearableProfile
+import de.pulselibre.wearable.core.WearableSession
+import de.pulselibre.wearable.core.WearableTransport
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -125,5 +134,90 @@ class PersonalSettingsDialogTest {
             assertTrue(store.getBoolean("auto_start_on_app_launch", false))
         }
         store.edit().clear().commit()
+    }
+
+    @Test fun deviceSelectionUiShowsStoredAndDiscoveredDevicesPersistsAndCallsProductiveStore() {
+        val context = instrumentation.targetContext
+        val discoveredId = "ui-discovered-${System.nanoTime()}"
+        val storedOnlyId = "ui-stored-${System.nanoTime()}"
+        val profile = WearableProfile("ui-test-adapter", setOf(WearableTransport.SYNTHETIC),
+            setOf(WearableCapability.LIVE_METRICS, WearableCapability.HISTORICAL_SYNC))
+        val adapter = object : WearableAdapter, WearableDiscovery {
+            override val id = "ui-test-adapter"
+            override fun supports(identity: WearableIdentity) = identity.id == discoveredId
+            override fun profile(identity: WearableIdentity) = profile
+            override fun openSession(identity: WearableIdentity): WearableSession = error("settings UI must not open a session")
+            override fun discover() = listOf(WearableDiscoveredDevice(WearableIdentity(discoveredId), profile, available = true))
+        }
+        val registry = WearableAdapterRegistry(listOf(adapter))
+        // Stored canonical device without registered adapter: must be visible and honestly marked stored-only.
+        val seq = System.nanoTime()
+        assertEquals(1, DatabaseCanonicalObservationStore(context).appendAtomic(listOf(
+            CanonicalObservationRecord(storedOnlyId, "heart_rate", System.currentTimeMillis() - 60_000L,
+                71.0, "bpm", "ui-device-$seq", System.currentTimeMillis() - 59_000L)
+        )).persistedCount)
+        assertTrue(MeasurementDeviceSelectionStore.clear(context))
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    PersonalSettings.show(activity, deviceRegistry = registry)
+                }
+                val dialog = DialogTestSupport.awaitDialog("Messgerät")
+                var storedText: String? = null
+                var discoveredText: String? = null
+                instrumentation.runOnMainSync {
+                    val decor = dialog.window!!.decorView
+                    val stored = decor.findViewWithTag<android.widget.RadioButton>("settings_device_option_$storedOnlyId")
+                    val discovered = decor.findViewWithTag<android.widget.RadioButton>("settings_device_option_$discoveredId")
+                    assertNotNull("stored device option missing", stored)
+                    assertNotNull("discovered device option missing", discovered)
+                    storedText = stored!!.text.toString()
+                    discoveredText = discovered!!.text.toString()
+                    val default = decor.findViewWithTag<android.widget.RadioButton>("settings_device_cirqa_default")
+                    assertNotNull(default)
+                    assertTrue("CIRQA must remain default", default!!.isChecked)
+                }
+                assertTrue(storedText.orEmpty().contains("kein Adapter registriert"))
+                assertTrue(storedText.orEmpty().contains("Capabilities unbekannt"))
+                assertTrue(discoveredText.orEmpty().contains("Live-Messwerte"))
+                assertTrue(discoveredText.orEmpty().contains("Historienabgleich"))
+                // Actual user click on the discovered device radio.
+                instrumentation.runOnMainSync {
+                    dialog.window!!.decorView.findViewWithTag<android.view.View>("settings_device_option_$discoveredId")!!.performClick()
+                }
+                assertEquals(discoveredId, MeasurementDeviceSelectionStore.selectedDeviceId(context))
+                // Actual user click on the stored-only device radio.
+                instrumentation.runOnMainSync {
+                    dialog.window!!.decorView.findViewWithTag<android.view.View>("settings_device_option_$storedOnlyId")!!.performClick()
+                }
+                assertEquals(storedOnlyId, MeasurementDeviceSelectionStore.selectedDeviceId(context))
+                // Reopen the dialog (fresh UI after restart): selection stays checked.
+                instrumentation.runOnMainSync { dialog.dismiss() }
+                scenario.onActivity { activity ->
+                    PersonalSettings.show(activity, deviceRegistry = registry)
+                }
+                val reopened = DialogTestSupport.awaitDialog("Messgerät")
+                instrumentation.runOnMainSync {
+                    val selected = reopened.window!!.decorView
+                        .findViewWithTag<android.widget.RadioButton>("settings_device_option_$storedOnlyId")
+                    assertNotNull(selected)
+                    assertTrue("persisted selection must be checked after reopening", selected!!.isChecked)
+                    val status = reopened.window!!.decorView
+                        .findViewWithTag<android.widget.TextView>("settings_device_selection_status")
+                    assertTrue(status!!.text.toString().contains(storedOnlyId))
+                    // Back to explicit CIRQA default through the radio control.
+                    reopened.window!!.decorView.findViewWithTag<android.view.View>("settings_device_cirqa_default")!!.performClick()
+                }
+                assertNull(MeasurementDeviceSelectionStore.selectedDeviceId(context))
+                instrumentation.runOnMainSync { reopened.dismiss() }
+            }
+        } finally {
+            MeasurementDeviceSelectionStore.clear(context)
+            try {
+                CirqaDatabase(context).use { helper ->
+                    helper.writableDatabase.delete("observations", "device_id = ?", arrayOf(storedOnlyId))
+                }
+            } catch (_: Exception) {}
+        }
     }
 }

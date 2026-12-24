@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -54,15 +55,64 @@ class DatabaseSleepStageReadPortTest {
             assertEquals(1, refreshes)
             assertEquals(
                 listOf(
-                    ProjectionPoint(1_000L, 2.0, "profile_code"),
-                    ProjectionPoint(2_000L, 5.0, "percent"),
-                    ProjectionPoint(2_500L, 3.0, "profile_code"),
-                    ProjectionPoint(3_000L, 4.0, "profile_code")
+                    ProjectionPoint(1_000L, 2.0, "profile_code", origin = ProjectionOrigin.BAND_FIT),
+                    ProjectionPoint(2_000L, 5.0, "percent", origin = ProjectionOrigin.BAND_FIT),
+                    ProjectionPoint(2_500L, 3.0, "profile_code", origin = ProjectionOrigin.BAND_FIT),
+                    ProjectionPoint(3_000L, 4.0, "profile_code", origin = ProjectionOrigin.BAND_FIT)
                 ),
                 points
             )
             val mapped = SleepStages.of(points)
             assertEquals(listOf(2, 3, 4), mapped.events.map { it.code })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun canonicalDeviceSleepReadKeepsStoredOriginQualityAndDoesNotLabelGenericAsBandFit() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "sleep-stage-provenance-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            val device = "canonical-sleep-device"
+            val at = System.currentTimeMillis() - 3_600_000L
+            val records = listOf(
+                CanonicalObservationRecord(
+                    deviceId = device, metric = "sleep_level", measuredAtEpochMillis = at,
+                    value = 2.0, unit = "profile_code", sampleId = "sleep-1", receivedAtEpochMillis = at + 10L,
+                    provenance = GenericObservationProvenance(
+                        vendor = "acme", protocol = "generic-hr", sourceKind = GenericObservationSourceKind.HISTORY,
+                        qualityCode = "UNATTESTED",
+                    ),
+                ),
+                CanonicalObservationRecord(
+                    deviceId = device, metric = "sleep_level", measuredAtEpochMillis = at + 1_800_000L,
+                    value = 3.0, unit = "profile_code", sampleId = "sleep-2", receivedAtEpochMillis = at + 1_800_010L,
+                    provenance = GenericObservationProvenance(
+                        vendor = "acme", protocol = "generic-hr", sourceKind = GenericObservationSourceKind.HISTORY,
+                        qualityCode = "UNATTESTED",
+                    ),
+                ),
+            )
+            assertEquals(2, DatabaseCanonicalObservationStore(context).appendAtomic(records).persistedCount)
+            MeasurementDeviceSelectionStore.clear(context)
+            assertTrue(MeasurementDeviceSelectionStore.select(context, device))
+            try {
+                val points = DatabaseSleepStageReadPort(context).read(
+                    SleepStageReadRequest(at - 1_000L, at + 3_600_000L)
+                )
+                assertEquals(2, points.size)
+                assertEquals(setOf(ProjectionOrigin.GENERIC_IMPORT), points.map { it.origin }.toSet())
+                assertEquals(setOf("UNATTESTED"), points.map { it.qualityCode }.toSet())
+                assertTrue(points.all { it.originDetail!!.contains("IMPORT (acme · generic-hr · HISTORY)") })
+                val night = SleepStages.of(points)
+                assertTrue(night.events.all { it.origin == ProjectionOrigin.GENERIC_IMPORT })
+                assertTrue(night.events.all { it.qualityCode == "UNATTESTED" })
+                assertEquals(2, night.events.size)
+                assertEquals(1, SleepStages.segments(night.events).size)
+            } finally {
+                MeasurementDeviceSelectionStore.clear(context)
+            }
         } finally {
             root.deleteRecursively()
         }

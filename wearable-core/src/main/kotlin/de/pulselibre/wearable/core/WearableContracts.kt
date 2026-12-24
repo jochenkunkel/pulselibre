@@ -185,6 +185,12 @@ class WearableAdapterRegistry(adapters: Collection<WearableAdapter>) {
 
     fun adapterFor(identity: WearableIdentity): WearableAdapter? =
         byId.values.firstOrNull { it.supports(identity) }
+
+    /** Optional discovery results from registered adapters that implement [WearableDiscovery]. */
+    fun discoverAll(): List<WearableDiscoveredDevice> =
+        byId.values.filterIsInstance<WearableDiscovery>().flatMap { discovery ->
+            try { discovery.discover() } catch (_: Exception) { emptyList() }
+        }
 }
 
 /** Process-wide vendor-neutral job reservation and exclusive transport ownership. */
