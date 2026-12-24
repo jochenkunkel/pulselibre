@@ -160,7 +160,30 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         }
     }
 
+    /** Read-only readiness check: avoids DDL/write-lock acquisition on every steady-state refresh. */
+    private fun schemaIsCurrent(): Boolean {
+        val hasState = query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_state'", null)
+            .use { it.moveToFirst() }
+        if (!hasState) return false
+        val hasTable = query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_measurements'", null)
+            .use { it.moveToFirst() }
+        if (!hasTable) return false
+        if (state(SCHEMA_KEY) != SCHEMA_VERSION) return false
+        val columns = query("PRAGMA table_info(unified_measurements)", null).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(1)) }
+        }
+        if ("fit_message" !in columns || "display_duplicate" !in columns) return false
+        for (index in listOf("unified_measurements_by_time", "unified_measurements_by_series")) {
+            val hasIndex = query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", arrayOf(index))
+                .use { it.moveToFirst() }
+            if (!hasIndex) return false
+        }
+        return true
+    }
+
     fun ensureSchema(): Unit = REFRESH_LOCK.withLock {
+        if (schemaIsCurrent()) return@withLock
+        withCoordinatedSqliteWrite {
         db.execSQL("CREATE TABLE IF NOT EXISTS unified_state(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         val hasTable = query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_measurements'", null)
             .use { it.moveToFirst() }
@@ -207,6 +230,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         // switch. Pure index, no data change; created in place on existing tables (layout 4 -> 5).
         db.execSQL("CREATE INDEX IF NOT EXISTS unified_measurements_by_series ON unified_measurements(origin, metric, measured_at_ms)")
         if (state(SCHEMA_KEY) != SCHEMA_VERSION) setState(SCHEMA_KEY, SCHEMA_VERSION)
+        }
     }
 
     /** Brings the table up to date; cheap when nothing changed. Idempotent, safe to call often, one at a time. */
@@ -245,7 +269,9 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         query("SELECT value FROM unified_state WHERE key = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getString(0) else null }
 
     private fun setState(key: String, value: String) {
-        db.execSQL("INSERT OR REPLACE INTO unified_state(key, value) VALUES(?, ?)", arrayOf(key, value))
+        withCoordinatedSqliteWrite {
+            db.execSQL("INSERT OR REPLACE INTO unified_state(key, value) VALUES(?, ?)", arrayOf(key, value))
+        }
     }
 
     private fun scalar(sql: String): Long = query(sql, null).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L }
@@ -272,6 +298,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
             query("SELECT id, payload_json FROM events WHERE kind = 'reading' AND id > ? ORDER BY id LIMIT $LIVE_REFRESH_BATCH_SIZE",
                 arrayOf(cursor.toString())).use { rows -> while (rows.moveToNext()) batch += rows.getLong(0) to rows.getString(1) }
             if (batch.isEmpty()) { cursor = maxId; break }
+            CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 for ((id, json) in batch) {
@@ -292,6 +319,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                 setState("live_unreadable", unreadable.toString())
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
+            }
         }
         if (state("live_event_id")?.toLongOrNull() != cursor) setState("live_event_id", cursor.toString())
         if (state("live_unreadable")?.toLongOrNull() != unreadable) setState("live_unreadable", unreadable.toString())
@@ -533,6 +561,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         if (previous == signature) return
 
         val previousProjection = ProjectionSignature.decode(previous)
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             if (previousProjection == null || previousProjection.legacySignature != legacySignature) {
@@ -560,6 +589,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
             cancellation?.throwIfCanceled()
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        }
     }
 
     private fun rebuildHistoricalProjection() {

@@ -74,13 +74,16 @@ object LiveRollups {
     }
 
     fun ensureSchema(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
-            device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL, tier_hours INTEGER NOT NULL,
-            bucket_start_ms INTEGER NOT NULL, bucket_end_ms INTEGER NOT NULL, value_count INTEGER NOT NULL,
-            value_sum REAL NOT NULL, value_min REAL NOT NULL, value_max REAL NOT NULL, first_ms INTEGER NOT NULL,
-            last_ms INTEGER NOT NULL, last_value REAL NOT NULL, aggregation_version INTEGER NOT NULL, computed_at_ms INTEGER NOT NULL,
-            PRIMARY KEY(device_id, metric, unit, tier_hours, bucket_start_ms))""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_by_time ON $TABLE(tier_hours, bucket_start_ms)")
+        if (db.hasUserTable(TABLE) && db.hasUserIndex("${TABLE}_by_time")) return
+        CirqaSqliteWriteGate.withWrite {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL, tier_hours INTEGER NOT NULL,
+                bucket_start_ms INTEGER NOT NULL, bucket_end_ms INTEGER NOT NULL, value_count INTEGER NOT NULL,
+                value_sum REAL NOT NULL, value_min REAL NOT NULL, value_max REAL NOT NULL, first_ms INTEGER NOT NULL,
+                last_ms INTEGER NOT NULL, last_value REAL NOT NULL, aggregation_version INTEGER NOT NULL, computed_at_ms INTEGER NOT NULL,
+                PRIMARY KEY(device_id, metric, unit, tier_hours, bucket_start_ms))""")
+            db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_by_time ON $TABLE(tier_hours, bucket_start_ms)")
+        }
     }
 
     private val sourceMetrics get() = (KINDS.keys + RR_METRIC).joinToString(",") { "'$it'" }
@@ -157,6 +160,7 @@ object LiveRollups {
     private fun recomputeDay(db: SQLiteDatabase, dayStart: Long, zone: ZoneId, nowMs: Long, tiers: Set<Int>) {
         val dayEnd = ObservationRollups.bucketEnd(dayStart, 24, zone)
         val rollups = compute(dayRows(db, dayStart, dayEnd), zone, nowMs).filter { it.tierHours in tiers }
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val insert = db.compileStatement("""INSERT OR REPLACE INTO $TABLE (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
@@ -178,6 +182,7 @@ object LiveRollups {
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        }
     }
 
     /**
@@ -297,6 +302,7 @@ object LiveRollups {
             else -> null
         }
         if (blocker == null) {
+            CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
                 removed = db.delete("events", "kind = 'reading' AND dashboard_time < ?", arrayOf(cutoffKey))
@@ -304,6 +310,7 @@ object LiveRollups {
                 setCutoff(db, cutoff)
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
+            }
         }
         if (removed > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         if (blocker == null && cutoff < proposedCutoff) blocker = "activity-window"

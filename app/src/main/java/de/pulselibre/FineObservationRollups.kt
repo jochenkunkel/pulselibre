@@ -23,17 +23,20 @@ object FineObservationRollups {
     fun ensureSchema(db: SQLiteDatabase, live: Boolean = false) {
         if (!live) FitRetentionLedger.ensureSchema(db)
         val TABLE = if (live) LIVE_TABLE else FineObservationRollups.TABLE
-        db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
-            device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
-            tier_minutes INTEGER NOT NULL CHECK(tier_minutes IN (5, 15)),
-            bucket_start_ms INTEGER NOT NULL, bucket_end_ms INTEGER NOT NULL,
-            value_count INTEGER NOT NULL CHECK(value_count > 0),
-            value_sum REAL NOT NULL, value_min REAL NOT NULL, value_max REAL NOT NULL,
-            last_ms INTEGER NOT NULL, last_value REAL NOT NULL,
-            aggregation_version INTEGER NOT NULL,
-            PRIMARY KEY(device_id, metric, unit, tier_minutes, bucket_start_ms)
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_time ON $TABLE(tier_minutes, bucket_start_ms)")
+        if (db.hasUserTable(TABLE) && db.hasUserIndex("${TABLE}_time")) return
+        CirqaSqliteWriteGate.withWrite {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
+                device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
+                tier_minutes INTEGER NOT NULL CHECK(tier_minutes IN (5, 15)),
+                bucket_start_ms INTEGER NOT NULL, bucket_end_ms INTEGER NOT NULL,
+                value_count INTEGER NOT NULL CHECK(value_count > 0),
+                value_sum REAL NOT NULL, value_min REAL NOT NULL, value_max REAL NOT NULL,
+                last_ms INTEGER NOT NULL, last_value REAL NOT NULL,
+                aggregation_version INTEGER NOT NULL,
+                PRIMARY KEY(device_id, metric, unit, tier_minutes, bucket_start_ms)
+            )""")
+            db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_time ON $TABLE(tier_minutes, bucket_start_ms)")
+        }
     }
 
     /**
@@ -187,6 +190,7 @@ object FineObservationRollups {
             .use { it.moveToFirst() }
         if (!hasRawTable) return 0
         var removed = 0
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val rawCutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
@@ -246,6 +250,7 @@ object FineObservationRollups {
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        }
         if (removed > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         return removed
     }
@@ -266,6 +271,7 @@ object FineObservationRollups {
         // Never read from before the proven raw boundary. Incomplete first
         // buckets are excluded below, independently for each tier.
         var committedWritten = 0
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val earliestBucketStart = maxOf(fromMs, if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db))
@@ -374,6 +380,7 @@ object FineObservationRollups {
             committedWritten = written
         } finally {
             db.endTransaction()
+        }
         }
         if (committedWritten > 0 && !db.inTransaction()) TrendCache.invalidateAfterSuccessfulCommit()
         return committedWritten

@@ -77,32 +77,31 @@ internal object FitRetentionLedger {
     }
 
     fun ensureSchema(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
-            generation_id TEXT NOT NULL, sample_id TEXT NOT NULL, device_id TEXT NOT NULL,
-            metric TEXT NOT NULL, unit TEXT NOT NULL, day_start_ms INTEGER NOT NULL, day_end_ms INTEGER NOT NULL,
-            source_sha256 TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(generation_id,sample_id))""")
-        val hasSource = db.rawQuery("PRAGMA table_info($TABLE)", null).use { c ->
-            val name = c.getColumnIndexOrThrow("name")
-            var found = false
-            while (c.moveToNext()) if (c.getString(name) == "source_sha256") found = true
-            found
-        }
-        if (!hasSource) {
-            // Migrate early #859 ledgers without losing their JSON-proven source identity.
-            db.execSQL("ALTER TABLE $TABLE ADD COLUMN source_sha256 TEXT")
-        }
-        val missingSources = db.rawQuery("SELECT rowid,payload FROM $TABLE WHERE source_sha256 IS NULL", null).use { c ->
-            buildList {
-                while (c.moveToNext()) add(c.getLong(0) to JSONObject(c.getString(1)).getString("source"))
+        if (db.hasUserTable(TABLE) && db.hasUserColumn(TABLE, "source_sha256") &&
+            db.hasUserIndex("${TABLE}_series") && db.hasUserIndex("${TABLE}_source")) return
+        CirqaSqliteWriteGate.withWrite {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
+                generation_id TEXT NOT NULL, sample_id TEXT NOT NULL, device_id TEXT NOT NULL,
+                metric TEXT NOT NULL, unit TEXT NOT NULL, day_start_ms INTEGER NOT NULL, day_end_ms INTEGER NOT NULL,
+                source_sha256 TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(generation_id,sample_id))""")
+            val hasSource = db.hasUserColumn(TABLE, "source_sha256")
+            if (!hasSource) {
+                // Migrate early #859 ledgers without losing their JSON-proven source identity.
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN source_sha256 TEXT")
             }
+            val missingSources = db.rawQuery("SELECT rowid,payload FROM $TABLE WHERE source_sha256 IS NULL", null).use { c ->
+                buildList {
+                    while (c.moveToNext()) add(c.getLong(0) to JSONObject(c.getString(1)).getString("source"))
+                }
+            }
+            missingSources.forEach { (rowId, source) ->
+                db.execSQL("UPDATE $TABLE SET source_sha256=? WHERE rowid=?", arrayOf<Any>(source, rowId))
+            }
+            check(!db.rawQuery("SELECT 1 FROM $TABLE WHERE source_sha256 IS NULL OR length(source_sha256) != 64 LIMIT 1", null)
+                .use { it.moveToFirst() }) { "FIT retention ledger contains an invalid source identity" }
+            db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_series ON $TABLE(device_id,metric,unit,day_start_ms,day_end_ms)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_source ON $TABLE(source_sha256)")
         }
-        missingSources.forEach { (rowId, source) ->
-            db.execSQL("UPDATE $TABLE SET source_sha256=? WHERE rowid=?", arrayOf<Any>(source, rowId))
-        }
-        check(!db.rawQuery("SELECT 1 FROM $TABLE WHERE source_sha256 IS NULL OR length(source_sha256) != 64 LIMIT 1", null)
-            .use { it.moveToFirst() }) { "FIT retention ledger contains an invalid source identity" }
-        db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_series ON $TABLE(device_id,metric,unit,day_start_ms,day_end_ms)")
-        db.execSQL("CREATE INDEX IF NOT EXISTS ${TABLE}_source ON $TABLE(source_sha256)")
     }
 
     /** Caller must have run [ensureSchema] in the containing transaction. */

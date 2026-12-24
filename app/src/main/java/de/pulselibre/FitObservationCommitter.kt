@@ -109,6 +109,7 @@ internal object FitObservationCommitter {
             )
         }
         val changedMetrics = records.asSequence().map { it.metric }.toSet()
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             db.execSQL(
@@ -344,6 +345,7 @@ internal object FitObservationCommitter {
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
         }
         TrendCache.invalidateAfterSuccessfulCommit() // new FIT data committed: cached trends are outdated (A6-33)
         SleepStageInvalidation.invalidateIfChanged(changedMetrics, retainedFields.map { it.globalMessageNumber })
@@ -624,6 +626,7 @@ internal object FitObservationCommitter {
                 it.definitionCount in 0..1_000_000 && it.observedMessageCount in 0..1_000_000
         }) { "FIT field inventory does not match validated source or limits" }
         if (ActivityDataDeletion.isDeleted(db, sourceSha256)) return false
+        CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
             val registered = db.rawQuery(
@@ -635,6 +638,7 @@ internal object FitObservationCommitter {
             return true
         } finally {
             db.endTransaction()
+        }
         }
     }
 
