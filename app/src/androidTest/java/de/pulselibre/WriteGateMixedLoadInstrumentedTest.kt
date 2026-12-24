@@ -173,7 +173,6 @@ class WriteGateMixedLoadInstrumentedTest {
         try {
             CirqaDatabase(context).use { database ->
                 database.ensureHistoricalStoreCopied()
-                database.writableDatabase.execSQL("PRAGMA wal_autocheckpoint=1000")
             }
             // Seed old synthetic sleep rows for the concurrent retention pass.
             val seedReport = DatabaseCanonicalObservationStore(context).appendAtomic(oldSleep)
