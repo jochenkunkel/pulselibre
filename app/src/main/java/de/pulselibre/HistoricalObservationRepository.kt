@@ -31,7 +31,7 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             args += it
         }
         query.source?.let {
-            where.append(if (it == HistoricalObservationSource.FIT) " AND o.source_sha256 IS NOT NULL" else " AND o.source_sha256 IS NULL")
+            where.append(sourcePredicate(it))
         }
         query.beforeEpochMillisExclusive?.let {
             where.append(" AND o.measured_at_ms < ?")
@@ -41,7 +41,9 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             """SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.unit,
                       o.sample_id, o.received_at_ms, o.source_sha256, o.record_ordinal,
                       o.global_message_number, o.field_number, o.quality, o.decoder_version,
-                      o.timestamp_origin
+                      o.timestamp_origin, o.generic_vendor, o.generic_protocol,
+                      o.generic_decoder_version, o.generic_source_kind, o.generic_quality_code,
+                      o.generic_time_basis, o.generic_schema_version
                FROM ($OBSERVATION_SOURCE) AS o
                WHERE $where
                ORDER BY o.measured_at_ms DESC, o.device_id DESC, o.metric DESC, o.sample_id DESC
@@ -79,8 +81,7 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             args += it
         }
         query.source?.let {
-            where.append(if (it == HistoricalObservationSource.FIT)
-                " AND o.source_sha256 IS NOT NULL" else " AND o.source_sha256 IS NULL")
+            where.append(sourcePredicate(it))
         }
         query.after?.let { cursor ->
             where.append(
@@ -103,7 +104,9 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             """SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.unit,
                       o.sample_id, o.received_at_ms, o.source_sha256, o.record_ordinal,
                       o.global_message_number, o.field_number, o.quality, o.decoder_version,
-                      o.timestamp_origin
+                      o.timestamp_origin, o.generic_vendor, o.generic_protocol,
+                      o.generic_decoder_version, o.generic_source_kind, o.generic_quality_code,
+                      o.generic_time_basis, o.generic_schema_version
                FROM ($OBSERVATION_SOURCE) AS o
                WHERE $where
                ORDER BY o.measured_at_ms, o.device_id, o.metric, o.sample_id
@@ -206,6 +209,19 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             decoderVersion = getString(12),
             timestampOrigin = getString(13)
         )
+        val generic = if (isNull(15)) null else GenericObservationProvenance(
+            vendor = if (isNull(14)) null else getString(14),
+            protocol = getString(15),
+            decoderVersion = if (isNull(16)) null else getString(16),
+            sourceKind = when (getString(17)) {
+                "LIVE" -> GenericObservationSourceKind.LIVE
+                "HISTORY" -> GenericObservationSourceKind.HISTORY
+                else -> error("Unknown generic provenance source kind")
+            },
+            qualityCode = if (isNull(18)) null else getString(18),
+            timeBasis = if (isNull(19)) null else getString(19),
+            schemaVersion = getInt(20)
+        )
         return HistoricalObservation(
             deviceId = getString(0),
             metric = getString(1),
@@ -214,8 +230,17 @@ class HistoricalObservationRepository(private val context: Context) : Historical
             unit = getString(4),
             sampleId = getString(5),
             receivedAt = if (isNull(6)) null else Instant.ofEpochMilli(getLong(6)),
-            provenance = provenance
+            provenance = provenance,
+            genericProvenance = generic,
         )
+    }
+
+    private fun sourcePredicate(source: HistoricalObservationSource): String = when (source) {
+        HistoricalObservationSource.FIT -> " AND o.source_sha256 IS NOT NULL"
+        HistoricalObservationSource.GENERIC ->
+            " AND o.source_sha256 IS NULL AND o.generic_protocol IS NOT NULL"
+        HistoricalObservationSource.UNATTRIBUTED ->
+            " AND o.source_sha256 IS NULL AND o.generic_protocol IS NULL"
     }
 
     private companion object {
@@ -224,15 +249,23 @@ class HistoricalObservationRepository(private val context: Context) : Historical
                    r.sample_id, r.received_at_ms, NULL AS source_sha256,
                    NULL AS record_ordinal, NULL AS global_message_number,
                    NULL AS field_number, NULL AS quality, NULL AS decoder_version,
-                   NULL AS timestamp_origin
+                   NULL AS timestamp_origin,
+                   gp.vendor AS generic_vendor, gp.protocol AS generic_protocol,
+                   gp.decoder_version AS generic_decoder_version,
+                   gp.source_kind AS generic_source_kind, gp.quality_code AS generic_quality_code,
+                   gp.time_basis AS generic_time_basis, gp.schema_version AS generic_schema_version
             FROM observations r
             LEFT JOIN fit_observation_provenance p ON p.sample_id = r.sample_id
+            LEFT JOIN generic_observation_provenance gp ON gp.device_id = r.device_id
+                AND gp.metric = r.metric AND gp.measured_at_ms = r.measured_at_ms
+                AND gp.sample_id = r.sample_id
             WHERE p.sample_id IS NULL
             UNION ALL
             SELECT g.device_id, g.metric, g.measured_at_ms, g.value, g.unit,
                    g.sample_id, g.received_at_ms, f.source_sha256, g.record_ordinal,
                    g.global_message_number, g.field_number, g.quality,
-                   f.decoder_version, g.timestamp_origin
+                   f.decoder_version, g.timestamp_origin,
+                   NULL, NULL, NULL, NULL, NULL, NULL, NULL
             FROM fit_generation_observations g
             JOIN fit_active_generations a ON a.generation_id = g.generation_id
             JOIN fit_decoder_generations f ON f.generation_id = g.generation_id

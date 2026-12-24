@@ -245,7 +245,7 @@ class HistoricalObservationSportSignalsReadPort(
                     rawUnit = observation.unit,
                     rawValue = observation.value,
                     measuredAtEpochMillis = measuredAtMs,
-                    qualityCode = observation.provenance?.quality,
+                    qualityCode = observation.provenance?.quality ?: observation.genericProvenance?.qualityCode,
                     source = if (observation.provenance != null) MetricSource.FIT else null,
                     use = MetricCatalog.Use.SCIENCE_ANALYSIS,
                 )

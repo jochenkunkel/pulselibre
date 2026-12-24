@@ -1,5 +1,6 @@
 package de.pulselibre.wearable.virtual
 
+import de.pulselibre.GenericObservationSourceKind
 import de.pulselibre.wearable.core.WearableActivityState
 import de.pulselibre.wearable.core.WearableAdapter
 import de.pulselibre.wearable.core.WearableCapability
@@ -296,6 +297,10 @@ class VirtualWearableSession internal constructor(
                 protocolId = adapter.protocolId,
                 decoderVersion = "virtual-1",
                 sampleId = "live-${connectionGeneration}-${nextLiveSequence++}",
+                vendor = "virtual-synthetic",
+                sourceKind = GenericObservationSourceKind.LIVE,
+                qualityCode = "UNATTESTED",
+                timeBasis = "SYNTHETIC_CLOCK",
             ),
         )
         activeListener.onEvent(WearableEvent.Measurement(observation))
@@ -393,6 +398,10 @@ class VirtualWearableSession internal constructor(
                 protocolId = adapter.protocolId,
                 decoderVersion = "virtual-1",
                 sampleId = sample.sampleId,
+                vendor = "virtual-synthetic",
+                sourceKind = GenericObservationSourceKind.HISTORY,
+                qualityCode = "UNATTESTED",
+                timeBasis = "SYNTHETIC_CLOCK",
             ),
         )
         operation.listener.onEvent(WearableEvent.Measurement(observation))

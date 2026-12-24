@@ -279,4 +279,88 @@ class GenericDeviceUiIntegrationInstrumentedTest {
         }
     }
 
+
+    @Test fun genericProvenanceAndQualityRemainVisibleInProductiveReadersAfterBackupRestore() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val sourceRoot = Files.createTempDirectory(base.cacheDir.toPath(), "s2-ui-src-").toFile()
+        val targetRoot = Files.createTempDirectory(base.cacheDir.toPath(), "s2-ui-tgt-").toFile()
+        val source = PrefIsolatedContext(base, sourceRoot)
+        val target = PrefIsolatedContext(base, targetRoot)
+        val nowMs = now.toEpochMilli()
+        val prov = GenericObservationProvenance(
+            vendor = "acme-ui", protocol = "acme-ui-protocol", decoderVersion = "ui-dec-7",
+            sourceKind = GenericObservationSourceKind.HISTORY, qualityCode = "UNATTESTED",
+            timeBasis = "DEVICE_CLOCK", schemaVersion = 1,
+        )
+        try {
+            val records = listOf(
+                CanonicalObservationRecord(alpha, "heart_rate", nowMs - 30 * 60_000L, 77.0, "bpm", "prov-hr", nowMs, prov),
+                CanonicalObservationRecord(
+                    alpha, "resting_heart_rate", nowMs - 3 * 60 * 60_000L, 57.0, "bpm", "prov-rest", nowMs,
+                    prov.copy(sourceKind = GenericObservationSourceKind.LIVE),
+                ),
+                // Stress is read by the TrendCard port inside its current band-week window, so its provenance is visible there.
+                CanonicalObservationRecord(
+                    alpha, "stress", nowMs - 15 * 60_000L, 33.0, "device_scale", "prov-stress", nowMs,
+                    prov.copy(sourceKind = GenericObservationSourceKind.LIVE),
+                ),
+            )
+            assertTrue(DatabaseCanonicalObservationStore(source).appendAtomic(records).committed)
+            assertTrue(MeasurementDeviceSelectionStore.select(source, alpha))
+
+            fun assertVisible(context: Context) {
+                val repo = HistoricalObservationRepository(context)
+                val rows = repo.read(HistoricalObservationQuery(now.minusSeconds(4 * 3600L), now.plusSeconds(1), limit = 100))
+                    .observations.associateBy { it.sampleId }
+                assertEquals(setOf("prov-hr", "prov-rest", "prov-stress"), rows.keys)
+                assertTrue(rows.values.all {
+                    it.source == HistoricalObservationSource.GENERIC && it.provenance == null &&
+                        it.genericProvenance?.vendor == "acme-ui" &&
+                        it.genericProvenance?.protocol == "acme-ui-protocol" &&
+                        it.genericProvenance?.decoderVersion == "ui-dec-7" &&
+                        it.genericProvenance?.qualityCode == "UNATTESTED" &&
+                        it.genericProvenance?.timeBasis == "DEVICE_CLOCK" &&
+                        it.genericProvenance?.schemaVersion == 1
+                })
+                val dash = CirqaDashboardReader(context).read(now)
+                val hr = dash.metrics.single { it.title == "Herzfrequenz" }
+                assertEquals("77 bpm", hr.value)
+                assertTrue(hr.note.contains("IMPORT (acme-ui · acme-ui-protocol · HISTORY)"))
+                assertTrue(hr.note.contains("Qualität: UNATTESTED"))
+                assertFalse(hr.note.contains("FIT"))
+                val history = CirqaHistoryReader(context).read(HistoryRange.DAY, now)
+                assertEquals(alpha, history.selectedDeviceId)
+                val historyNote = requireNotNull(history.dataOriginNote)
+                assertTrue(historyNote.contains("acme-ui"))
+                assertTrue(historyNote.contains("acme-ui-protocol"))
+                assertTrue(historyNote.contains("Qualität UNATTESTED"))
+                assertTrue(history.allData.all { it.origin == MeasurementOrigin.IMPORT })
+                val trend = DatabaseTrendCardReadPort(context).read(TrendCardReadRequest(
+                    historyStart = now.minusSeconds(180L * 86_400L),
+                    completeDaysEnd = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant(),
+                    stepsWithTodayEnd = now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant(),
+                    bandWeekStartMs = nowMs - 7L * dayMs, bandWeekEndMs = nowMs + 1L,
+                ))
+                val trendNote = requireNotNull(trend.dataOriginNote)
+                assertTrue(trendNote.contains("acme-ui"))
+                assertTrue(trendNote.contains("LIVE"))
+                assertTrue(trendNote.contains("Qualität UNATTESTED"))
+            }
+            assertVisible(source)
+            val archive = java.io.ByteArrayOutputStream()
+            DatabaseBackup.write(source, archive)
+            DatabaseBackup.prepareRestore(target, java.io.ByteArrayInputStream(archive.toByteArray())).use { plan ->
+                assertEquals(3L, plan.genericProvenance)
+                DatabaseBackup.restore(target, plan)
+            }
+            assertTrue(MeasurementDeviceSelectionStore.select(target, alpha))
+            assertVisible(target)
+        } finally {
+            source.clearPrefs()
+            target.clearPrefs()
+            sourceRoot.deleteRecursively()
+            targetRoot.deleteRecursively()
+        }
+    }
+
 }

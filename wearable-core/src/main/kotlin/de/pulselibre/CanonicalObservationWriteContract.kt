@@ -1,7 +1,7 @@
 package de.pulselibre
 
 /** Fields that can differ inside the existing canonical primary key identity. */
-enum class CanonicalConflictField { VALUE, UNIT, RECEIVED_AT }
+enum class CanonicalConflictField { VALUE, UNIT, RECEIVED_AT, PROVENANCE }
 
 /**
  * Per-observation write outcome for the canonical store. A row is only [Inserted] when the history commit actually
@@ -111,6 +111,7 @@ object CanonicalObservationWriteContract {
                         if (record.value.toBits() != first.value.toBits()) add(CanonicalConflictField.VALUE)
                         if (record.unit != first.unit) add(CanonicalConflictField.UNIT)
                         if (record.receivedAtEpochMillis != first.receivedAtEpochMillis) add(CanonicalConflictField.RECEIVED_AT)
+                        if (record.provenance != first.provenance) add(CanonicalConflictField.PROVENANCE)
                     }
                     if (fields.isEmpty()) CanonicalObservationWriteOutcome.IdenticalDuplicate(record, first)
                     else CanonicalObservationWriteOutcome.IdentityConflict(record, first, fields)

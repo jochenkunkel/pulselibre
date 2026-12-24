@@ -168,10 +168,11 @@ internal class DatabaseHistoryReadPort(
                     )
                 }.sortedWith(compareBy({ it.dayIndex }, { it.origin.code }, { it.metric }, { it.unit }))
             } else emptyList()
-            val origins = allReadings.values.map { it.origin }.toSet()
-            val originText = origins.joinToString(",") { origin ->
-                if (origin == HistoricalObservationSource.FIT) "FIT" else "IMPORT (unprovenanziert)"
-            }.ifBlank { "keine Daten" }
+            val originText = allReadings.values
+                .map { "${it.originDisplayLabel()} · Qualität ${it.qualityDisplayText()}" }
+                .distinct()
+                .joinToString(", ")
+                .ifBlank { "keine Daten" }
             HistorySnapshot(
                 range = request.range, start = start, end = windowEnd,
                 heartRate = emptyList(), oxygen = emptyList(),

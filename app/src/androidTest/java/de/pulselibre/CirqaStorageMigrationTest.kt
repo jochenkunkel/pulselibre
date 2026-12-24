@@ -31,6 +31,10 @@ class CirqaStorageMigrationTest {
             CirqaDatabase(context).use { database ->
                 val db = database.writableDatabase
                 assertEquals(12, db.version)
+                assertTrue("additive generic provenance table is created during upgrade/open", db.rawQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='generic_observation_provenance'",
+                    null
+                ).use { it.moveToFirst() })
                 assertTrue(db.rawQuery(
                     "SELECT 1 FROM pragma_table_info('fit_decoder_generations') WHERE name='decoded_field_count'",
                     null

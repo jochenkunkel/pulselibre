@@ -469,7 +469,7 @@ class BackupRestoreParityInstrumentedTest {
             val archive = ByteArrayOutputStream()
             DatabaseBackup.write(source, archive)
             DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive.toByteArray())).use { plan ->
-                assertEquals("backup version includes configuration/model", 20, plan.version)
+                assertEquals("backup version includes configuration/model/generic provenance", 21, plan.version)
                 DatabaseBackup.restore(target, plan)
             }
             assertEquals("configuration parity is exact", beforeLines, exportSettings(target))
@@ -540,8 +540,15 @@ class BackupRestoreParityInstrumentedTest {
             assertEquals(setOf(VirtualWearableAdapter.ALPHA_ID, VirtualWearableAdapter.BETA_ID),
                 beforeObservations.map { it.deviceId }.toSet())
             assertTrue(beforeObservations.all {
-                it.source == HistoricalObservationSource.UNATTRIBUTED &&
-                    it.qualityKind == HistoricalObservationQuality.UNKNOWN && it.provenance == null
+                it.source == HistoricalObservationSource.GENERIC && it.provenance == null &&
+                    it.genericProvenance != null &&
+                    it.genericProvenance!!.vendor == "virtual-synthetic" &&
+                    it.genericProvenance!!.protocol == "virtual-synthetic-protocol" &&
+                    it.genericProvenance!!.decoderVersion == "virtual-1" &&
+                    it.genericProvenance!!.qualityCode == "UNATTESTED" &&
+                    it.genericProvenance!!.timeBasis == "SYNTHETIC_CLOCK" &&
+                    it.genericProvenance!!.schemaVersion == 1 &&
+                    it.qualityKind == HistoricalObservationQuality.UNKNOWN
             })
             val beforeSettings = exportSettings(source)
             val window = SportRecognitionSignalsRequest(VirtualWearableAdapter.BASE_MS, VirtualWearableAdapter.BASE_MS + 60_000L)
@@ -583,10 +590,18 @@ class BackupRestoreParityInstrumentedTest {
             assertEquals("conflicting re-import did not overwrite restored value", beforeObservations,
                 HistoricalObservationRepository(restarted).read(query).observations)
 
-            // Supported vs unsupported: canonical scalar rows/unit/time and settings are restored; vendor metadata,
-            // protocol/decoder/sample provenance and live session state are not persisted by the current schema/store.
-            assertTrue("no metadata table or synthetic metadata row is invented",
-                afterObservations.none { it.provenance != null || it.source != HistoricalObservationSource.UNATTRIBUTED })
+            // Supported vs unsupported: canonical rows/unit/time, generic provenance and settings are restored; FIT
+            // provenance stays absent for generic rows and no FIT metadata is invented.
+            assertTrue("restored generic rows keep generic provenance and never become FIT",
+                afterObservations.none { it.provenance != null || it.source != HistoricalObservationSource.GENERIC })
+            assertTrue("generic provenance is exact after restore", afterObservations.all {
+                it.genericProvenance != null &&
+                    it.genericProvenance!!.vendor == "virtual-synthetic" &&
+                    it.genericProvenance!!.protocol == "virtual-synthetic-protocol" &&
+                    it.genericProvenance!!.sourceKind in setOf(
+                        GenericObservationSourceKind.LIVE, GenericObservationSourceKind.HISTORY
+                    )
+            })
             assertNull(afterObservations.firstOrNull { it.metric == "sleep_level" }?.provenance)
         } finally {
             source.clearPersistentPrefs()
@@ -725,7 +740,7 @@ class BackupRestoreParityInstrumentedTest {
             assertTrue("sport model must be included in the backup", report.sportModelBytes > 0)
 
             DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive.toByteArray())).use { plan ->
-                assertEquals(20, plan.version)
+                assertEquals(21, plan.version)
                 assertTrue(plan.sportModelBytes > 0)
                 DatabaseBackup.restore(target, plan)
             }

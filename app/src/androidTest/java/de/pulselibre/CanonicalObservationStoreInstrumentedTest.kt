@@ -372,4 +372,108 @@ class CanonicalObservationStoreInstrumentedTest {
             DatabaseCanonicalObservationStore.beforeCommitForTest = null
         }
     }
+
+    private fun provenance(
+        source: GenericObservationSourceKind = GenericObservationSourceKind.HISTORY,
+        vendor: String = "acme-test",
+        decoder: String = "decoder-9",
+    ) = GenericObservationProvenance(
+        vendor = vendor,
+        protocol = "acme-protocol",
+        decoderVersion = decoder,
+        sourceKind = source,
+        qualityCode = "UNATTESTED",
+        timeBasis = "DEVICE_CLOCK",
+        schemaVersion = 1,
+    )
+
+    private fun provenanceRows(context: Context): List<String> =
+        CirqaDatabase(context).use { db ->
+            db.readableDatabase.rawQuery(
+                """SELECT device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
+                          source_kind, quality_code, time_basis, schema_version
+                   FROM generic_observation_provenance ORDER BY sample_id""", null
+            ).use { c -> buildList {
+                while (c.moveToNext()) add((0..10).joinToString("|") {
+                    when { c.isNull(it) -> "null"; it in setOf(2, 10) -> c.getLong(it).toString(); else -> c.getString(it) }
+                })
+            } }
+        }
+
+    @Test fun atomicHistoryImportStoresProvenanceWithObservationAndRejectsProvenanceConflicts() = withStore { context, store ->
+        val withProv = rec(sample = "prov-1", value = 77.0).copy(provenance = provenance())
+        val withoutProv = rec(sample = "plain-1", at = 2_000L, value = 78.0)
+        val first = store.appendAtomic(listOf(withProv, withoutProv))
+        assertTrue(first.committed)
+        assertEquals(2, first.persistedCount)
+        assertEquals(listOf(
+            "virtual-synthetic-alpha|heart_rate|1000|prov-1|acme-test|acme-protocol|decoder-9|HISTORY|UNATTESTED|DEVICE_CLOCK|1"
+        ), provenanceRows(context))
+
+        val duplicate = store.appendAtomic(listOf(withProv.copy()))
+        assertTrue(duplicate.committed)
+        assertEquals(0, duplicate.persistedCount)
+        assertEquals(1, duplicate.identicalDuplicateCount)
+        assertEquals(1, provenanceRows(context).size)
+
+        val changedProvenance = withProv.copy(provenance = provenance(decoder = "decoder-10"))
+        val conflict = store.appendAtomic(listOf(changedProvenance))
+        assertFalse(conflict.committed)
+        assertEquals(0, conflict.persistedCount)
+        assertEquals(0, conflict.insertedCount)
+        assertEquals(1, conflict.conflictCount)
+        assertEquals(setOf(CanonicalConflictField.PROVENANCE),
+            (conflict.outcomes.single() as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
+        assertEquals("provenance conflict must not overwrite stored provenance", 1, provenanceRows(context).size)
+
+        val missingProvenance = store.appendAtomic(listOf(withProv.copy(provenance = null)))
+        assertFalse(missingProvenance.committed)
+        assertEquals(1, missingProvenance.conflictCount)
+        val noBackfill = store.appendAtomic(listOf(withoutProv.copy(provenance = provenance())))
+        assertFalse(noBackfill.committed)
+        assertEquals(1, noBackfill.conflictCount)
+        assertTrue(noBackfill.outcomes.none { it is CanonicalObservationWriteOutcome.Inserted })
+        assertEquals("existing unprovenanced row is not silently enriched", 1, provenanceRows(context).size)
+    }
+
+    @Test fun provenanceStorageFailureRollsBackObservationAndProvenanceTogether() = withStore { context, store ->
+        CirqaDatabase(context).use { db ->
+            db.writableDatabase.execSQL(
+                """CREATE TRIGGER fail_generic_provenance BEFORE INSERT ON generic_observation_provenance
+                   WHEN NEW.sample_id = 'prov-boom' BEGIN SELECT RAISE(ABORT, 'synthetic provenance failure'); END"""
+            )
+        }
+        val good = rec(sample = "prov-good", at = 1_000L).copy(provenance = provenance())
+        val boom = rec(sample = "prov-boom", at = 2_000L).copy(provenance = provenance(source = GenericObservationSourceKind.LIVE))
+        val report = store.appendAtomic(listOf(good, boom))
+        assertFalse(report.committed)
+        assertEquals(0, report.persistedCount)
+        assertEquals(0, report.insertedCount)
+        assertTrue(report.storageFailureCount >= 1)
+        assertTrue(report.rolledBackCount >= 1)
+        assertEquals("observation insert must roll back when provenance insert fails", 0, count(context))
+        assertEquals("no partial/orphan provenance row", 0, provenanceRows(context).size)
+
+        CirqaDatabase(context).use { db -> db.writableDatabase.execSQL("DROP TRIGGER fail_generic_provenance") }
+        val retry = store.appendAtomic(listOf(good, boom))
+        assertTrue(retry.committed)
+        assertEquals(2, retry.persistedCount)
+        assertEquals(2, count(context))
+        assertEquals(2, provenanceRows(context).size)
+    }
+
+    @Test fun liveSingleWritePersistsProvenanceAndRejectsProvenanceChange() = withStore { context, store ->
+        val first = rec(sample = "live-prov", value = 81.0).copy(provenance = provenance(GenericObservationSourceKind.LIVE))
+        assertTrue(store.appendOne(first) is CanonicalObservationWriteOutcome.Inserted)
+        assertEquals(1, count(context))
+        assertEquals(1, provenanceRows(context).size)
+        assertTrue(store.appendOne(first.copy()) is CanonicalObservationWriteOutcome.IdenticalDuplicate)
+        val conflict = store.appendOne(first.copy(provenance = provenance(GenericObservationSourceKind.LIVE, vendor = "other")))
+        assertTrue(conflict is CanonicalObservationWriteOutcome.IdentityConflict)
+        assertEquals(setOf(CanonicalConflictField.PROVENANCE),
+            (conflict as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
+        assertEquals(1, provenanceRows(context).size)
+        assertEquals(1, count(context))
+    }
+
 }

@@ -7,7 +7,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-enum class HistoricalObservationSource { FIT, UNATTRIBUTED }
+enum class HistoricalObservationSource { FIT, GENERIC, UNATTRIBUTED }
 enum class HistoricalObservationTimeBasis { FIT_DIRECT, FIT_RECONSTRUCTED, UNKNOWN }
 enum class HistoricalObservationQuality { PROFILE_VALID, MISSING_TIMESTAMP, OUTSIDE_DISPLAY_RANGE, UNKNOWN }
 enum class HistoricalObservationUnitKind {
@@ -54,10 +54,16 @@ data class HistoricalObservation(
     val unit: String,
     val sampleId: String,
     val receivedAt: Instant?,
-    val provenance: Provenance?
+    val provenance: Provenance?,
+    /** Additive generic (non-FIT) provenance; never interpreted as FIT provenance. */
+    val genericProvenance: GenericObservationProvenance? = null,
 ) {
     val source: HistoricalObservationSource
-        get() = if (provenance == null) HistoricalObservationSource.UNATTRIBUTED else HistoricalObservationSource.FIT
+        get() = when {
+            provenance != null -> HistoricalObservationSource.FIT
+            genericProvenance != null -> HistoricalObservationSource.GENERIC
+            else -> HistoricalObservationSource.UNATTRIBUTED
+        }
     val sourceId: String? get() = provenance?.sourceFileSha256
     /** FIT-only semantics come from the shared aggregation policy; unattributed rows remain unknown. */
     val valueKind: HistoricalObservationValueKind
@@ -84,13 +90,16 @@ data class HistoricalObservation(
             "device_scale" -> HistoricalObservationUnitKind.DEVICE_SCALE
             else -> HistoricalObservationUnitKind.UNKNOWN
         }
+    private val storedQualityCode: String?
+        get() = provenance?.quality ?: genericProvenance?.qualityCode
     val qualityKind: HistoricalObservationQuality
-        get() = when (provenance?.quality) {
+        get() = when (storedQualityCode) {
             "PROFILE_VALID" -> HistoricalObservationQuality.PROFILE_VALID
             "MISSING_TIMESTAMP" -> HistoricalObservationQuality.MISSING_TIMESTAMP
             "OUTSIDE_DISPLAY_RANGE" -> HistoricalObservationQuality.OUTSIDE_DISPLAY_RANGE
             else -> HistoricalObservationQuality.UNKNOWN
         }
+    /** FIT-specific time basis; generic provenance exposes [genericProvenance]?.timeBasis separately. */
     val timeBasis: HistoricalObservationTimeBasis
         get() = when (provenance?.timestampOrigin) {
             "DIRECT" -> HistoricalObservationTimeBasis.FIT_DIRECT
@@ -107,18 +116,24 @@ data class HistoricalObservation(
             else -> ObservationMetadataAvailability.UNKNOWN
         }
     val provenanceAvailability: ObservationMetadataAvailability
-        get() = if (provenance == null) ObservationMetadataAvailability.UNAVAILABLE else ObservationMetadataAvailability.PROVEN
+        get() = if (provenance == null && genericProvenance == null) ObservationMetadataAvailability.UNAVAILABLE
+        else ObservationMetadataAvailability.PROVEN
     val qualityAvailability: ObservationMetadataAvailability
         get() = when {
-            provenance == null -> ObservationMetadataAvailability.UNAVAILABLE
+            provenance == null && genericProvenance == null -> ObservationMetadataAvailability.UNAVAILABLE
+            storedQualityCode.isNullOrBlank() -> ObservationMetadataAvailability.UNAVAILABLE
             qualityKind != HistoricalObservationQuality.UNKNOWN -> ObservationMetadataAvailability.PROVEN
             else -> ObservationMetadataAvailability.UNKNOWN
         }
     val timestampBasisAvailability: ObservationMetadataAvailability
         get() = when {
-            provenance == null -> ObservationMetadataAvailability.UNAVAILABLE
-            timeBasis != HistoricalObservationTimeBasis.UNKNOWN -> ObservationMetadataAvailability.PROVEN
-            else -> ObservationMetadataAvailability.UNKNOWN
+            provenance != null && timeBasis != HistoricalObservationTimeBasis.UNKNOWN ->
+                ObservationMetadataAvailability.PROVEN
+            provenance != null -> ObservationMetadataAvailability.UNKNOWN
+            genericProvenance != null && !genericProvenance.timeBasis.isNullOrBlank() ->
+                ObservationMetadataAvailability.PROVEN
+            genericProvenance != null -> ObservationMetadataAvailability.UNAVAILABLE
+            else -> ObservationMetadataAvailability.UNAVAILABLE
         }
     val deviceIdAvailability: ObservationMetadataAvailability
         get() = if (deviceId.isBlank()) ObservationMetadataAvailability.UNAVAILABLE else ObservationMetadataAvailability.PROVEN
