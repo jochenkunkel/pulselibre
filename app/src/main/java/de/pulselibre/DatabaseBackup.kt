@@ -1371,7 +1371,8 @@ object DatabaseBackup {
         val stagingFile = File(directory, ".generic-provenance-reference-validation.db")
         val db = SQLiteDatabase.openOrCreateDatabase(stagingFile, null)
         try {
-            db.setForeignKeyConstraintsEnabled(true)
+            // Validation staging DB: insert verbatim lines and report orphan/invalid references through a typed
+            // IllegalArgumentException from PRAGMA foreign_key_check instead of a raw SQLiteConstraintException.
             db.execSQL("""CREATE TABLE observations (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
                 sample_id TEXT NOT NULL, PRIMARY KEY(device_id, metric, measured_at_ms, sample_id))""")
