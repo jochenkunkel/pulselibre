@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteException
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
+import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,6 +21,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.concurrent.CountDownLatch
@@ -510,7 +512,10 @@ class GenericObservationProvenanceInstrumentedTest {
 
     private fun installWave13cRows(context: Context, rows: List<LegacyRow>) {
         val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).absolutePath
-        if (!File(path).exists()) CirqaDatabase(context).use { it.writableDatabase }
+        if (!File(path).exists()) CirqaDatabase(context).use { helper ->
+            helper.ensureHistoricalStoreCopied()
+            helper.writableDatabase
+        }
         val db = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
             db.execSQL("DROP INDEX IF EXISTS generic_provenance_by_vendor_protocol")
@@ -746,6 +751,7 @@ class GenericObservationProvenanceInstrumentedTest {
             }
             // After clearing the injected failures the next open migrates the retained original successfully.
             CirqaDatabase(context).use { db ->
+                db.readableDatabase
                 val rows = rawProvenanceState(context)
                 assertEquals(1, rows.size)
                 assertEquals(null, rows.single()[4])
@@ -1139,5 +1145,143 @@ class GenericObservationProvenanceInstrumentedTest {
 
     private fun failWith(failure: Throwable?) {
         if (failure != null) throw AssertionError("concurrent helper open failed", failure)
+    }
+
+    private fun assetBytes(name: String): ByteArray =
+        InstrumentationRegistry.getInstrumentation().context.assets.open(name).use { stream ->
+            Base64.decode(stream.readBytes().toString(Charsets.UTF_8), Base64.DEFAULT)
+        }
+
+    @Test fun realWelle13cDatabaseFixtureMigratesToCurrentSchemaPreservingRows() = withContext { _, context ->
+        val dbBytes = GZIPInputStream(ByteArrayInputStream(
+            assetBytes("wave15b1_v21_database.sqlite.gz.b64")
+        )).use { it.readBytes() }
+        val dbFile = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        dbFile.parentFile?.mkdirs()
+        dbFile.writeBytes(dbBytes)
+        val raw = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            val legacySql = raw.rawQuery(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='generic_observation_provenance'", null
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            assertNotNull(legacySql)
+            assertTrue(legacySql!!.contains("protocol TEXT NOT NULL CHECK(length(protocol) > 0)"))
+            assertEquals(2, raw.rawQuery("SELECT COUNT(*) FROM generic_observation_provenance", null)
+                .use { it.moveToFirst(); it.getInt(0) })
+            assertEquals(2, raw.rawQuery("SELECT COUNT(*) FROM observations", null)
+                .use { it.moveToFirst(); it.getInt(0) })
+        } finally { raw.close() }
+
+        CirqaDatabase(context).use { db ->
+            val tableSql = db.readableDatabase.rawQuery(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='generic_observation_provenance'", null
+            ).use { it.moveToFirst(); it.getString(0) }
+            assertTrue(tableSql.contains("protocol TEXT CHECK(protocol IS NULL"))
+            assertFalse(tableSql.contains("protocol TEXT NOT NULL"))
+            assertTrue(db.readableDatabase.rawQuery("PRAGMA foreign_key_check", null).use { !it.moveToFirst() })
+            assertEquals(12, db.readableDatabase.rawQuery("PRAGMA user_version", null)
+                .use { it.moveToFirst(); it.getInt(0) })
+            assertEquals(2, db.readableDatabase.rawQuery("SELECT COUNT(*) FROM observations", null)
+                .use { it.moveToFirst(); it.getInt(0) })
+            val delta = db.readableDatabase.rawQuery("""SELECT value, unit, received_at_ms FROM observations
+                WHERE sample_id='legacy-v21-full'""", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                listOf(cursor.getDouble(0), cursor.getString(1), cursor.getLong(2))
+            }
+            assertEquals(listOf(72.0, "bpm", 10_100L), delta)
+        }
+        val rows = rawProvenanceState(context).associateBy { it[3] }
+        assertEquals(setOf("legacy-v21-full", "legacy-v21-min"), rows.keys)
+        assertEquals(listOf("legacy-v21-device", "heart_rate", "10000", "legacy-v21-full", "acme-test",
+            "acme-protocol-v2", "decoder-9", "HISTORY", "UNATTESTED", "DEVICE_CLOCK", "1"),
+            rows.getValue("legacy-v21-full"))
+        assertEquals(listOf("legacy-v21-device", "steps", "20000", "legacy-v21-min", null,
+            "legacy-only-protocol", null, "LIVE", null, null, "2"), rows.getValue("legacy-v21-min"))
+        val diagnostics = GenericProvenanceMigrationDiagnostics.read(context)!!
+        assertEquals("migrated", diagnostics.status)
+        assertEquals(2, diagnostics.rowCount)
+        assertTrue(diagnostics.normalized.values.all { it == 0 })
+        val beforeReopen = CirqaDatabase(context).use { db ->
+            db.readableDatabase.rawQuery("PRAGMA schema_version", null).use { it.moveToFirst(); it.getInt(0) }
+        }
+        CirqaDatabase.migrationBeforeCopyForTest = { throw AssertionError("real migrated DB must stay read-only") }
+        try {
+            CirqaDatabase(context).use { db ->
+                assertEquals(beforeReopen, db.readableDatabase.rawQuery("PRAGMA schema_version", null)
+                    .use { it.moveToFirst(); it.getInt(0) })
+            }
+        } finally { resetMigrationHooks() }
+        assertEquals(diagnostics, GenericProvenanceMigrationDiagnostics.read(context))
+    }
+
+    @Test fun realWelle13cV21ArchiveAndDerivedV22RestorePortableConfigModelAndProvenance() = withContext { base, context ->
+        val archive = assetBytes("wave15b1_v21_backup.b64")
+        val variants = listOf(21 to archive, 22 to rewriteManifestVersion(archive, 22))
+        for ((version, bytes) in variants) {
+            val root = Files.createTempDirectory(base.cacheDir.toPath(), "q2-real-$version-").toFile()
+            val target = IsolatedContext(base, root, "q2real$version-${System.nanoTime()}")
+            try {
+                DatabaseBackup.prepareRestore(target, ByteArrayInputStream(bytes)).use { plan ->
+                    assertEquals(version, plan.version)
+                    assertEquals(2L, plan.genericProvenance)
+                    assertEquals(1L, plan.appSettings)
+                    assertTrue(plan.sportModelBytes > 0)
+                    DatabaseBackup.restore(target, plan)
+                }
+                val restored = HistoricalObservationRepository(target).read(
+                    HistoricalObservationQuery(Instant.ofEpochMilli(0), Instant.ofEpochMilli(30_000L), limit = 100)
+                ).observations.associateBy { it.sampleId }
+                assertEquals(setOf("legacy-v21-full", "legacy-v21-min"), restored.keys)
+                val full = restored.getValue("legacy-v21-full")
+                assertEquals(HistoricalObservationSource.GENERIC, full.source)
+                assertEquals("acme-protocol-v2", full.genericProvenance!!.protocol)
+                assertEquals("acme-test", full.genericProvenance!!.vendor)
+                assertEquals("decoder-9", full.genericProvenance!!.decoderVersion)
+                assertEquals("DEVICE_CLOCK", full.genericProvenance!!.timeBasis)
+                val minimal = restored.getValue("legacy-v21-min")
+                assertEquals(HistoricalObservationSource.GENERIC, minimal.source)
+                assertEquals("legacy-only-protocol", minimal.genericProvenance!!.protocol)
+                assertNull(minimal.genericProvenance!!.vendor)
+                assertNull(minimal.genericProvenance!!.decoderVersion)
+                assertEquals(2, minimal.genericProvenance!!.schemaVersion)
+                assertEquals("Legacy V21 Fixture",
+                    target.getSharedPreferences("local_personal_profile", Context.MODE_PRIVATE)
+                        .getString("display_name", null))
+                val model = File(target.noBackupFilesDir, "sport_model_v5.bin")
+                assertTrue("learned model reference must be restored", model.isFile && model.length() > 0)
+            } finally {
+                target.clearPrefs(); root.deleteRecursively()
+            }
+        }
+    }
+
+    @Test fun realV20ArchiveRestoresUnattributedAndPreservesPortableConfigAndModel() = withContext { base, context ->
+        val archive = assetBytes("wave15b1_v20_backup.b64")
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "q2-real-v20-").toFile()
+        val target = IsolatedContext(base, root, "q2realv20-${System.nanoTime()}")
+        try {
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive)).use { plan ->
+                assertEquals(20, plan.version)
+                assertEquals(0L, plan.genericProvenance)
+                assertEquals(1L, plan.appSettings)
+                assertTrue(plan.sportModelBytes > 0)
+                DatabaseBackup.restore(target, plan)
+            }
+            val restored = HistoricalObservationRepository(target).read(
+                HistoricalObservationQuery(Instant.ofEpochMilli(0), Instant.ofEpochMilli(30_000L), limit = 100)
+            ).observations.associateBy { it.sampleId }
+            assertEquals(setOf("legacy-v20-hr", "legacy-v20-steps"), restored.keys)
+            assertTrue("v20 backup has no generic provenance and must restore as UNATTRIBUTED",
+                restored.values.all { it.source == HistoricalObservationSource.UNATTRIBUTED &&
+                    it.genericProvenance == null && it.provenance == null })
+            assertEquals(0, count(target, "generic_observation_provenance"))
+            assertEquals("Legacy V20 Fixture",
+                target.getSharedPreferences("local_personal_profile", Context.MODE_PRIVATE)
+                    .getString("display_name", null))
+            val model = File(target.noBackupFilesDir, "sport_model_v5.bin")
+            assertTrue("learned model reference must be restored from real v20 archive", model.isFile && model.length() > 0)
+        } finally {
+            target.clearPrefs(); root.deleteRecursively()
+        }
     }
 }

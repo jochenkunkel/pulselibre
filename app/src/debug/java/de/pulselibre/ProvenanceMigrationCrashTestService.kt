@@ -38,21 +38,22 @@ class ProvenanceMigrationCrashTestService : Service() {
                 val context = isolatedContext(dbRoot)
                 val dbPath = File(dbRoot, CirqaDatabase.DATABASE_NAME)
                 if (!dbPath.exists()) {
-                    val db = SQLiteDatabase.openOrCreateDatabase(dbPath, null)
-                    try {
-                        db.execSQL("""CREATE TABLE observations (
-                            device_id TEXT NOT NULL, metric TEXT NOT NULL,
-                            measured_at_ms INTEGER NOT NULL CHECK(measured_at_ms >= 0),
-                            value REAL NOT NULL, unit TEXT NOT NULL,
-                            sample_id TEXT NOT NULL DEFAULT '', received_at_ms INTEGER,
-                            PRIMARY KEY(device_id, metric, measured_at_ms, sample_id))""")
+                    CirqaDatabase(context).use { database ->
+                        database.ensureHistoricalStoreCopied()
+                        val db = database.writableDatabase
+                        db.execSQL("DROP INDEX IF EXISTS generic_provenance_by_vendor_protocol")
+                        db.execSQL("DROP TABLE generic_observation_provenance")
                         db.execSQL("""CREATE TABLE generic_observation_provenance (
-                            device_id TEXT NOT NULL, metric TEXT NOT NULL,
+                            device_id TEXT NOT NULL,
+                            metric TEXT NOT NULL,
                             measured_at_ms INTEGER NOT NULL CHECK(measured_at_ms >= 0),
-                            sample_id TEXT NOT NULL DEFAULT '', vendor TEXT,
+                            sample_id TEXT NOT NULL DEFAULT '',
+                            vendor TEXT,
                             protocol TEXT NOT NULL CHECK(length(protocol) > 0),
-                            decoder_version TEXT, source_kind TEXT NOT NULL CHECK(source_kind IN ('LIVE', 'HISTORY')),
-                            quality_code TEXT, time_basis TEXT,
+                            decoder_version TEXT,
+                            source_kind TEXT NOT NULL CHECK(source_kind IN ('LIVE', 'HISTORY')),
+                            quality_code TEXT,
+                            time_basis TEXT,
                             schema_version INTEGER NOT NULL DEFAULT 1 CHECK(schema_version >= 1),
                             PRIMARY KEY(device_id, metric, measured_at_ms, sample_id),
                             FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
@@ -67,8 +68,7 @@ class ProvenanceMigrationCrashTestService : Service() {
                              source_kind, quality_code, time_basis, schema_version)
                             VALUES('welle13c-crash', 'heart_rate', 1000, 'crash-1', '  ', '   ', NULL,
                              'HISTORY', 'UNATTESTED', 'DEVICE_CLOCK', 1)""")
-                        db.version = 12
-                    } finally { db.close() }
+                    }
                 }
                 CirqaDatabase.migrationAfterCopyForTest = {
                     publishMarker(signals, "migration_copy_done", "$runToken|${Process.myPid()}")
@@ -77,7 +77,10 @@ class ProvenanceMigrationCrashTestService : Service() {
                 CirqaDatabase(context).use { it.readableDatabase }
                 publishMarker(signals, "migration_unexpectedly_completed", "$runToken|${Process.myPid()}")
             } catch (failure: Throwable) {
-                try { publishMarker(signals, "failure", "$runToken|${failure.javaClass.name}") } catch (_: Throwable) { }
+                try {
+                    val detail = failure.message.orEmpty().replace('|', '/').take(240)
+                    publishMarker(signals, "failure", "$runToken|${failure.javaClass.name}|$detail")
+                } catch (_: Throwable) { }
             } finally {
                 stopSelf(startId)
             }
