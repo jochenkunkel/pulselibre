@@ -467,29 +467,37 @@ internal class DatabaseCanonicalObservationStore(
                             }
                         }
                         // On a real/ambiguous COMMIT or rollback failure, retire the helper before fresh verification.
-                        if (commitFailure != null || rollbackFailure != null) {
-                            lifecycle.retireOpenHelper()
-                        }
+                        val helperRetireFailed = if (commitFailure != null || rollbackFailure != null) {
+                            !lifecycle.retireOpenHelper()
+                        } else false
+                        fun withHelperFailure(report: CanonicalObservationWriteReport): CanonicalObservationWriteReport =
+                            if (!helperRetireFailed) report else report.copy(
+                                outcomes = report.outcomes + CanonicalObservationWriteOutcome.StorageFailure(
+                                    null, "helper_close_failure",
+                                ),
+                            )
                         // Transaction/helper retired. Commit error attribution must not become open_or_migrate or insert.
                         commitFailure?.let {
                             val rollbackProven = verifyPlannedInsertsAbsent(plan)
                             return@withCoordinatedSqliteWrite if (rollbackProven) {
-                                CanonicalObservationWriteContract.rolledBackReport(
+                                withHelperFailure(CanonicalObservationWriteContract.rolledBackReport(
                                     plan, "commit_failure",
                                     failedIndex = null, failedOperation = "commit",
-                                )
+                                ))
                             } else {
-                                CanonicalObservationWriteContract.uncertainReport(
+                                withHelperFailure(CanonicalObservationWriteContract.uncertainReport(
                                     plan, "commit_failure",
                                     failedIndex = null, failedOperation = "commit",
-                                )
+                                ))
                             }
                         }
                         rollbackFailure?.let {
-                            return@withCoordinatedSqliteWrite CanonicalObservationWriteContract.uncertainReport(
-                                plan, "rollback_failure",
-                                failedIndex = failedIndex,
-                                failedOperation = if (failedIndex == null) "rollback" else failedOperation,
+                            return@withCoordinatedSqliteWrite withHelperFailure(
+                                CanonicalObservationWriteContract.uncertainReport(
+                                    plan, "rollback_failure",
+                                    failedIndex = failedIndex,
+                                    failedOperation = if (failedIndex == null) "rollback" else failedOperation,
+                                )
                             )
                         }
                         bodyFailure?.let {

@@ -127,6 +127,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.Wave16bShadowParityInstrumentedTest",
                 "de.pulselibre.L3Wave16cLifecycleAcceptanceInstrumentedTest",
                 "de.pulselibre.Wave16dLifecycleRaceInstrumentedTest",
+                "de.pulselibre.Wave16dDiagnosticsPersistenceInstrumentedTest",
             ],
         )
 
