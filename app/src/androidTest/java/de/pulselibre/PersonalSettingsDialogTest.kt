@@ -584,6 +584,8 @@ class PersonalSettingsDialogTest {
         val context = ControlledSelectionContext(instrumentation.targetContext)
         try {
             assertTrue(MeasurementDeviceSelectionStore.select(context, "w16a-initial"))
+            context.commitAttempts.set(0)
+            context.commitThreadName.set(null)
             val trendBefore = TrendCache.currentGenerationForTest()
             val sleepBefore = SleepCardCache.snapshot().version
             context.mode = ControlledCommitMode.BLOCK_THEN_COMMIT
@@ -689,7 +691,10 @@ class PersonalSettingsDialogTest {
                     val release = CountDownLatch(1)
                     context.blockEntered = entered
                     context.blockRelease = release
-                    PersonalSettings.show(context, onSaved = { savedCount.incrementAndGet() }, deviceRegistry = registry)
+                    PersonalSettings.show(context, onSaved = {
+                        val c = savedCount.incrementAndGet()
+                        println("W16A_UI_SAVED_FIRST count=$c selected=${MeasurementDeviceSelectionStore.selectedDeviceId(context)}")
+                    }, deviceRegistry = registry)
                 }
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
                 val alphaRadio = awaitDeviceView(dialog, "settings_device_option_$alpha") as android.widget.RadioButton
@@ -740,7 +745,10 @@ class PersonalSettingsDialogTest {
                 scenario.onActivity { activity ->
                     val context = ControlledSelectionContext(activity, backingName)
                     reopenedContext = context
-                    PersonalSettings.show(context, onSaved = { savedCount.incrementAndGet() }, deviceRegistry = registry)
+                    PersonalSettings.show(context, onSaved = {
+                        val c = savedCount.incrementAndGet()
+                        println("W16A_UI_SAVED_REOPEN count=$c selected=${MeasurementDeviceSelectionStore.selectedDeviceId(context)}")
+                    }, deviceRegistry = registry)
                 }
                 val reopened = DialogTestSupport.awaitDialog("Messgerät")
                 val betaReopened = awaitDeviceView(reopened, "settings_device_option_$beta") as android.widget.RadioButton
@@ -749,6 +757,7 @@ class PersonalSettingsDialogTest {
                 }
                 awaitSelectionStatus(reopened, beta)
                 assertEquals(beta, MeasurementDeviceSelectionStore.selectedDeviceId(reopenedContext!!))
+                println("W16A_UI_STATE saved=${savedCount.get()} commits=${firstContext.commitAttempts.get()} reopenedCommits=${reopenedContext!!.commitAttempts.get()} selected=${MeasurementDeviceSelectionStore.selectedDeviceId(reopenedContext!!)}")
                 assertEquals(2, savedCount.get())
                 instrumentation.runOnMainSync { reopened.dismiss() }
             }
