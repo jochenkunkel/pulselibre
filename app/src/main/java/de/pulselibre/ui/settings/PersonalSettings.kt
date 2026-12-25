@@ -279,6 +279,7 @@ object PersonalSettings {
             val chosen = deviceByRadioId[checkedId]
             val current = MeasurementDeviceSelectionStore.selectedDeviceId(context)
             val hasPending = pendingSelectionToken != null
+            println("W16A_UI_LISTENER chosen=$chosen current=$current hasPending=$hasPending checked=$checkedId")
             if (chosen == current && !hasPending) return@setOnCheckedChangeListener
             if (hasPending && chosen == pendingSelectionId) return@setOnCheckedChangeListener
             deviceSelectionStatus.text = context.getString(R.string.device_selection_saving)
@@ -342,6 +343,7 @@ object PersonalSettings {
                 // Preserve a selection changed while discovery was running; only check the matching radio explicitly.
                 val currentSelection = MeasurementDeviceSelectionStore.selectedDeviceId(context)
                 val selectedRadio = deviceByRadioId.entries.firstOrNull { it.value == currentSelection }?.key
+                println("W16A_UI_DIRECTORY current=$currentSelection selectedRadio=$selectedRadio")
                 if (selectedRadio != null) deviceGroup.check(selectedRadio)
                 else deviceGroup.check(defaultRadio.id)
                 val notices = ArrayList<String>()

@@ -492,7 +492,7 @@ class PersonalSettingsDialogTest {
                     assertTrue(status!!.text.toString().contains(staleId))
                     dialog.window!!.decorView.findViewWithTag<android.view.View>("settings_device_cirqa_default")!!.performClick()
                 }
-                assertNull(MeasurementDeviceSelectionStore.selectedDeviceId(context))
+                awaitSelection(context, null)
                 instrumentation.runOnMainSync { dialog.dismiss() }
             }
         } finally {
