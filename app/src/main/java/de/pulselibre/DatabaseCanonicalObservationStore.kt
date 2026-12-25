@@ -14,6 +14,16 @@ import android.database.sqlite.SQLiteStatement
  * Identity is the existing `observations` primary key `(device_id, metric, measured_at_ms, sample_id)`; no new
  * identity rule and no schema change are introduced here. The existing R1 recorder event path is untouched.
  */
+private data class ExistingIdentity(
+    val deviceId: String,
+    val metric: String,
+    val measuredAtEpochMillis: Long,
+    val sampleId: String,
+)
+
+private fun CanonicalObservationRecord.existingIdentity(): ExistingIdentity =
+    ExistingIdentity(deviceId, metric, measuredAtEpochMillis, sampleId)
+
 internal class DatabaseCanonicalObservationStore(
     private val context: Context,
     private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
@@ -168,8 +178,12 @@ internal class DatabaseCanonicalObservationStore(
         if (cancelled()) {
             return CanonicalObservationWriteContract.rolledBackReport(preliminary, "cancelled", cancelled = true)
         }
+        val phaseObserver = atomicWritePhaseForTest
+        phaseObserver?.invoke(AtomicWritePhase.PREPARED)
         return try {
+            try {
             withCoordinatedSqliteWrite {
+                phaseObserver?.invoke(AtomicWritePhase.GATE_ACQUIRED)
                 var plan = preliminary
                 var committed = false
                 var commitFailure: SQLiteException? = null
@@ -189,9 +203,11 @@ internal class DatabaseCanonicalObservationStore(
                         db.beginTransaction()
                         inTransaction = true
                         val existing = findExisting(db, observations)
-                        plan = rejectFitProvenanceOverlap(
-                            db, CanonicalObservationWriteContract.classify(observations, existing),
-                        )
+                        // Pure in-batch classification ran before the gate; reuse its outcome objects when the
+                        // database has no matching rows. Existing-row conflicts are still classified inside this TX.
+                        val classified = if (existing.isEmpty()) preliminary
+                        else CanonicalObservationWriteContract.classify(observations, existing)
+                        plan = rejectFitProvenanceOverlap(db, classified)
                         if (plan.wouldRequireRollback) {
                             earlyReport = CanonicalObservationWriteContract.rolledBackReport(plan, "invalid_or_conflict")
                             return@use
@@ -332,10 +348,13 @@ internal class DatabaseCanonicalObservationStore(
                     failedIndex = null, failedOperation = "commit",
                 )
             }
-        } catch (_: SQLiteException) {
-            CanonicalObservationWriteContract.rolledBackReport(
-                preliminary, "storage_failure", failedOperation = "open_or_migrate",
-            )
+            } catch (_: SQLiteException) {
+                CanonicalObservationWriteContract.rolledBackReport(
+                    preliminary, "storage_failure", failedOperation = "open_or_migrate",
+                )
+            }
+        } finally {
+            phaseObserver?.invoke(AtomicWritePhase.GATE_RELEASED)
         }
     }
 
@@ -355,13 +374,22 @@ internal class DatabaseCanonicalObservationStore(
 
     /** FIT provenance sample IDs share the canonical sample_id namespace; accepted generic rows must not clash. */
     private fun fitProvenanceSampleIds(db: SQLiteDatabase, sampleIds: List<String>): Set<String> {
+        if (sampleIds.isEmpty()) return emptySet()
+        val hasFitSamples = db.rawQuery("SELECT 1 FROM fit_observation_provenance LIMIT 1", null)
+            .use { it.moveToFirst() }
+        if (!hasFitSamples) return emptySet()
         val result = LinkedHashSet<String>()
-        for (chunk in sampleIds.distinct().chunked(200)) {
+        val unique = if (sampleIds.size > 1) sampleIds.distinct() else sampleIds
+        var start = 0
+        while (start < unique.size) {
+            val end = minOf(start + 200, unique.size)
+            val chunk = unique.subList(start, end)
             val placeholders = chunk.joinToString(",") { "?" }
             db.rawQuery(
                 "SELECT sample_id FROM fit_observation_provenance WHERE sample_id IN ($placeholders)",
                 chunk.toTypedArray()
             ).use { cursor -> while (cursor.moveToNext()) result += cursor.getString(0) }
+            start = end
         }
         return result
     }
@@ -370,32 +398,46 @@ internal class DatabaseCanonicalObservationStore(
         db: SQLiteDatabase,
         plan: CanonicalObservationWriteReport,
     ): CanonicalObservationWriteReport {
-        val candidateIds = plan.outcomes.mapIndexedNotNull { index, outcome ->
+        val candidateSampleIds = ArrayList<String>()
+        for (outcome in plan.outcomes) {
             if (outcome is CanonicalObservationWriteOutcome.Inserted && outcome.record.provenance != null) {
-                index to outcome.record.sampleId
-            } else null
+                candidateSampleIds += outcome.record.sampleId
+            }
         }
-        if (candidateIds.isEmpty()) return plan
-        val overlaps = fitProvenanceSampleIds(db, candidateIds.map { it.second })
+        if (candidateSampleIds.isEmpty()) return plan
+        val overlaps = fitProvenanceSampleIds(db, candidateSampleIds)
         if (overlaps.isEmpty()) return plan
-        val outcomeById = candidateIds.associate { it.first to it.second }
-        return plan.copy(outcomes = plan.outcomes.mapIndexed { index, outcome ->
-            val sampleId = outcomeById[index]
-            if (sampleId != null && sampleId in overlaps && outcome is CanonicalObservationWriteOutcome.Inserted) {
-                CanonicalObservationWriteOutcome.Invalid(index, outcome.record, "fit_sample_id_overlap")
-            } else outcome
-        })
+        val replaced = ArrayList<CanonicalObservationWriteOutcome>(plan.outcomes.size)
+        for (outcome in plan.outcomes) {
+            if (outcome is CanonicalObservationWriteOutcome.Inserted && outcome.record.provenance != null &&
+                outcome.record.sampleId in overlaps) {
+                val index = replaced.size
+                replaced += CanonicalObservationWriteOutcome.Invalid(index, outcome.record, "fit_sample_id_overlap")
+            } else {
+                replaced += outcome
+            }
+        }
+        return plan.copy(outcomes = replaced)
     }
 
     private fun findExisting(db: SQLiteDatabase, records: List<CanonicalObservationRecord>): List<CanonicalObservationRecord> {
-        val unique = LinkedHashMap<String, CanonicalObservationRecord>()
-        records.forEach { unique.putIfAbsent(CanonicalObservationWriteContract.identityKey(it), it) }
+        val unique = HashMap<ExistingIdentity, CanonicalObservationRecord>(records.size.coerceAtLeast(1))
+        for (record in records) unique.putIfAbsent(record.existingIdentity(), record)
+        val uniqueRows = unique.values.toList()
+        if (uniqueRows.isEmpty()) return emptyList()
         val found = ArrayList<CanonicalObservationRecord>()
-        for (chunk in unique.values.chunked(200)) {
-            val values = chunk.joinToString(",") {
-                "(?, ?, CAST(? AS INTEGER), ?)"
+        val placeholderChunk = "(?, ?, CAST(? AS INTEGER), ?)"
+        var cachedCount = -1
+        var cachedValues = ""
+        var start = 0
+        while (start < uniqueRows.size) {
+            val end = minOf(start + 200, uniqueRows.size)
+            val count = end - start
+            if (count != cachedCount) {
+                cachedCount = count
+                cachedValues = List(count) { placeholderChunk }.joinToString(",")
             }
-            val sql = """WITH ids(device_id, metric, measured_at_ms, sample_id) AS (VALUES $values)
+            val sql = """WITH ids(device_id, metric, measured_at_ms, sample_id) AS (VALUES $cachedValues)
                 SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.unit, o.sample_id, o.received_at_ms,
                        gp.vendor, gp.protocol, gp.decoder_version, gp.source_kind, gp.quality_code,
                        gp.time_basis, gp.schema_version
@@ -405,14 +447,16 @@ internal class DatabaseCanonicalObservationStore(
                 LEFT JOIN generic_observation_provenance gp ON gp.device_id = o.device_id
                     AND gp.metric = o.metric AND gp.measured_at_ms = o.measured_at_ms
                     AND gp.sample_id = o.sample_id"""
-            val args = ArrayList<String>(chunk.size * 4)
-            chunk.forEach { record ->
-                args += record.deviceId
-                args += record.metric
-                args += record.measuredAtEpochMillis.toString()
-                args += record.sampleId
+            val args = Array(count * 4) { "" }
+            var arg = 0
+            for (index in start until end) {
+                val record = uniqueRows[index]
+                args[arg++] = record.deviceId
+                args[arg++] = record.metric
+                args[arg++] = record.measuredAtEpochMillis.toString()
+                args[arg++] = record.sampleId
             }
-            db.rawQuery(sql, args.toTypedArray()).use { cursor ->
+            db.rawQuery(sql, args).use { cursor ->
                 while (cursor.moveToNext()) {
                     val provenance = if (cursor.isNull(10)) null else GenericObservationProvenance(
                         vendor = if (cursor.isNull(7)) null else GenericObservationProvenance.normalizeOptional(cursor.getString(7)),
@@ -439,6 +483,7 @@ internal class DatabaseCanonicalObservationStore(
                     )
                 }
             }
+            start = end
         }
         return found
     }
@@ -448,7 +493,6 @@ internal class DatabaseCanonicalObservationStore(
         record: CanonicalObservationRecord,
         provenance: GenericObservationProvenance,
     ) {
-        statement.clearBindings()
         statement.bindString(1, record.deviceId)
         statement.bindString(2, record.metric)
         statement.bindLong(3, record.measuredAtEpochMillis)
@@ -466,7 +510,6 @@ internal class DatabaseCanonicalObservationStore(
     }
 
     private fun bindObservation(statement: SQLiteStatement, record: CanonicalObservationRecord) {
-        statement.clearBindings()
         statement.bindString(1, record.deviceId)
         statement.bindString(2, record.metric)
         statement.bindLong(3, record.measuredAtEpochMillis)
@@ -477,7 +520,11 @@ internal class DatabaseCanonicalObservationStore(
         if (received == null) statement.bindNull(7) else statement.bindLong(7, received)
     }
 
+    internal enum class AtomicWritePhase { PREPARED, GATE_ACQUIRED, GATE_RELEASED }
+
     internal companion object {
+        /** Deterministic measurement seam around the atomic write gate; production leaves this null. */
+        @Volatile internal var atomicWritePhaseForTest: ((AtomicWritePhase) -> Unit)? = null
         /** Deterministic test seam for the commit boundary; production leaves this null. */
         @Volatile internal var beforeCommitForTest: (() -> Unit)? = null
         /** Deterministic test seam for the actual endTransaction boundary; production leaves this null. */

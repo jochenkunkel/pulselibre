@@ -193,7 +193,7 @@ internal class WearableCanonicalRecorder(
         private val observer: ((CanonicalWearableWriteEvent) -> Unit)?,
     ) : WearableOperationHandle {
         private val lock = Any()
-        private val records = ArrayList<CanonicalObservationRecord>()
+        private var records = ArrayList<CanonicalObservationRecord>()
         private var state = HistoryState.COLLECTING
         private var handle: WearableOperationHandle? = null
         private var cancelRequested = false
@@ -302,8 +302,9 @@ internal class WearableCanonicalRecorder(
             synchronized(lock) {
                 if (state != HistoryState.COLLECTING) return
                 state = HistoryState.COMMITTING
-                pending = records.toList()
-                records.clear()
+                // Swap the buffer instead of copying a large pending list; no writer can append in COMMITTING.
+                pending = records
+                records = ArrayList()
             }
             if (pending.isEmpty()) {
                 val send = synchronized(lock) {

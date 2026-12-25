@@ -98,6 +98,7 @@ on:
           - de.pulselibre.WearableCanonicalIntegrationInstrumentedTest
           - de.pulselibre.WearableProductiveEndToEndInstrumentedTest
           - de.pulselibre.Wave16aDiagnosticsInstrumentedTest
+          - de.pulselibre.Wave16aHistoryPerformanceInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
