@@ -27,6 +27,7 @@ import de.pulselibre.wearable.core.WearableValue
 import java.io.Closeable
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -134,10 +135,12 @@ class Wave16f1LifecycleContractInstrumentedTest {
         private val closeFailure: Throwable? = null,
     ) : CanonicalObservationLiveWritePort, CanonicalObservationHistoryWritePort, Closeable {
         val closeCount = AtomicInteger(0)
+        val liveRecords = CopyOnWriteArrayList<CanonicalObservationRecord>()
+        val historyRecords = CopyOnWriteArrayList<CanonicalObservationRecord>()
         @Volatile var closed = false
         override fun appendOne(observation: CanonicalObservationRecord): CanonicalObservationWriteOutcome =
             if (closed) CanonicalObservationWriteOutcome.StorageFailure(0, "closed")
-            else CanonicalObservationWriteOutcome.Inserted(observation)
+            else { liveRecords += observation; CanonicalObservationWriteOutcome.Inserted(observation) }
         override fun appendAtomic(
             observations: List<CanonicalObservationRecord>,
             cancelled: () -> Boolean,
@@ -145,7 +148,7 @@ class Wave16f1LifecycleContractInstrumentedTest {
             if (closed) CanonicalObservationWriteContract.rolledBackReport(
                 CanonicalObservationWriteContract.classify(observations),
                 "storage_failure", failedOperation = "closed",
-            ) else CanonicalObservationWriteContract.classify(observations)
+            ) else { historyRecords += observations; CanonicalObservationWriteContract.classify(observations) }
         override fun close() {
             closeCount.incrementAndGet()
             closed = true
