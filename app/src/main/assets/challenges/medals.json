@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "viewBox": [
+    0,
+    0,
+    352,
+    352
+  ],
+  "palette": {
+    "background": "#170D2B",
+    "glow": "#40105E",
+    "mint": "#65F5AC",
+    "ink": "#F7F5FF",
+    "orange": "#FF872D"
+  },
+  "tiers": [
+    {
+      "id": "gold",
+      "rank": 1,
+      "asset": "gold.svg"
+    },
+    {
+      "id": "silver",
+      "rank": 2,
+      "asset": "silver.svg"
+    },
+    {
+      "id": "bronze",
+      "rank": 3,
+      "asset": "bronze.svg"
+    }
+  ]
+}

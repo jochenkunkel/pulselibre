@@ -2,4 +2,6 @@
 <!-- #792: only the generated activity images are shared, from their own cache folder -->
 <paths>
     <cache-path name="activity_share" path="activity_share/" />
+    <!-- Gamification: generated challenge/streak posters share from their own cache folder -->
+    <cache-path name="gamification_share" path="gamification_share/" />
 </paths>
