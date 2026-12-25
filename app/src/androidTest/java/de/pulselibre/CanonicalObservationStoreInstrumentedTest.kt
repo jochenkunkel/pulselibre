@@ -48,11 +48,13 @@ class CanonicalObservationStoreInstrumentedTest {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "canonical-store-").toFile()
         val context = IsolatedContext(base, root)
+        val store = DatabaseCanonicalObservationStore(context)
         try {
-            block(context, DatabaseCanonicalObservationStore(context))
+            block(context, store)
         } finally {
             DatabaseCanonicalObservationStore.beforeCommitForTest = null
             DatabaseCanonicalObservationStore.endTransactionForTest = null
+            try { store.close() } catch (_: Throwable) {}
             root.deleteRecursively()
         }
     }
