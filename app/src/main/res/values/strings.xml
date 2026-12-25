@@ -1348,6 +1348,7 @@
     <string name="device_selection_status_default">Selected: CIRQA band (default)</string>
     <string name="device_selection_status_device">Selected: device %1$s</string>
     <string name="device_selection_save_failed">Selection could not be saved.</string>
+    <string name="device_selection_saving">Saving selection…</string>
     <string name="device_selection_loading">Loading devices…</string>
     <string name="device_selection_directory_failed">Devices could not be loaded. No statement about availability is possible.</string>
     <string name="device_selection_storage_failed">Stored devices could not be loaded; availability is unknown.</string>

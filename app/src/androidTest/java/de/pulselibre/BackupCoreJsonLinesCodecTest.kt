@@ -85,6 +85,38 @@ class BackupCoreJsonLinesCodecTest {
         assertNull(codec.parseGenericProvenance(blankVendor).provenance.vendor)
     }
 
+    @Test fun genericProvenanceRestoreNormalizesUnicodeWhitespaceOnlyValuesToNull() {
+        val base = StoredGenericObservationProvenance(
+            deviceId = "synthetic-device",
+            metric = "heart_rate",
+            measuredAtEpochMillis = 1_000L,
+            sampleId = "sample-unicode",
+            provenance = GenericObservationProvenance(
+                vendor = "vendor-x", protocol = "proto-x", decoderVersion = "decoder-1",
+                sourceKind = GenericObservationSourceKind.HISTORY, qualityCode = "UNATTESTED",
+                timeBasis = "DEVICE_CLOCK", schemaVersion = 1,
+            ),
+        )
+        val encoded = JSONObject(codec.encodeGenericProvenance(base))
+        for (value in listOf("\u00A0", "\u2007", "\u202F", "\u3000", "\t\n", " \u00A0 ")) {
+            val parsed = codec.parseGenericProvenance(
+                JSONObject(encoded.toString())
+                    .put("vendor", value).put("protocol", value).put("decoder_version", value)
+                    .put("quality_code", value).put("time_basis", value)
+                    .toString()
+            )
+            assertNull(value, parsed.provenance.vendor)
+            assertNull(value, parsed.provenance.protocol)
+            assertNull(value, parsed.provenance.decoderVersion)
+            assertNull(value, parsed.provenance.qualityCode)
+            assertNull(value, parsed.provenance.timeBasis)
+            assertEquals(GenericObservationSourceKind.HISTORY, parsed.provenance.sourceKind)
+            assertEquals(1, parsed.provenance.schemaVersion)
+        }
+        val verbatim = JSONObject(encoded.toString()).put("vendor", "\u00A0acme\u00A0").toString()
+        assertEquals("\u00A0acme\u00A0", codec.parseGenericProvenance(verbatim).provenance.vendor)
+    }
+
     @Test fun genericProvenanceRejectsMalformedOrInvalidLinesWithTypedIllegalArgumentException() {
         assertThrows(IllegalArgumentException::class.java) { codec.parseGenericProvenance("not json") }
         assertThrows(IllegalArgumentException::class.java) {
