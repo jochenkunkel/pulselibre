@@ -34,9 +34,12 @@ inklusive `StorageFailure`, `RolledBack`, `PersistenceUncertain` bleiben unverä
 - **Lock-Reihenfolge (16A-Erkenntnisse):** Lifecycle-Lock (Store-Owner) → fairer `CirqaSqliteWriteGate` →
   Helper-/DB-Monitor → SQLite. `close()` hält den Lifecycle-Lock nicht während des physischen Helper-Close; es gibt
   keinen Pfad, der WriteGate hält und auf denselben Lifecycle-Lock wartet. Live/History haben getrennte Owner-Locks.
-- **Session-Lebensdauer:** `WearableCanonicalRecorder` ist `Closeable` und schließt beide (ggf. identischen) Store-Ports
-  einmal; `CanonicalWearableSession.close()/closeWhenQuiescent()` schließen den Recorder nach Adapter-Close, damit
-  keine lazy Helper nach Sitzungsende offen bleiben. Synthetische Tests ohne Session-Close sind isolierte Tests.
+- **Session-Lebensdauer:** `WearableCanonicalRecorder` ist `Closeable`, führt aktive Sessions referenzgezählt und
+  schließt beide (ggf. identischen) Store-Ports einmal, sobald die letzte aktive Session `close()/closeWhenQuiescent()`
+  durchläuft (nach Adapter-Close); damit bleiben keine lazy Helper nach Sitzungsende offen. Ein wiederverwendeter
+  Recorder legt für eine spätere Session neue Default-Stores an (geschlossene Store-Instanzen bleiben dauerhaft
+  geschlossen; ein Close-Fehler bleibt fail-closed und verhindert stilles Wiederöffnen). Synthetische Tests ohne
+  Session-Close sind isolierte Tests.
 
 ## Tests
 
