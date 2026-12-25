@@ -321,6 +321,12 @@ internal class WearableCanonicalRecorder(
      * Admission and write are coordinated by [lock]: a callback either registers as in-flight while its session token
      * is active, or is rejected as SESSION_CLOSED. Deactivation cannot race between the check and the write because
      * both happen under the same lock; close waits for registered in-flight operations rather than closing under them.
+     *
+     * Linearization/callback order (Welle 16F.1): admission under [lock] -> storage/diagnostic write outside [lock] ->
+     * [endOperation] under [lock] -> external observer and forward callbacks outside [lock] and outside in-flight
+     * accounting. Reentrant recorder/session close from an observer therefore cannot wait for its own operation;
+     * concurrent close still waits for every admitted write before closing owned stores. Results/failures are carried
+     * unchanged from the write into the observer event.
      */
     fun liveListener(
         token: CanonicalSessionToken,
@@ -338,20 +344,21 @@ internal class WearableCanonicalRecorder(
                     livePort
                 }
             }
-            if (port == null) {
-                notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(
-                    event.observation.metricId, "SESSION_CLOSED"))
+            val notification = if (port == null) {
+                CanonicalWearableWriteEvent.Skipped(event.observation.metricId, "SESSION_CLOSED")
             } else {
                 try {
-                    recordLive(port, event.observation, observer)
+                    persistLive(port, event.observation)
                 } catch (failure: Exception) {
                     WearableCanonicalDiagnostics.recordLiveException(contextRef, failure.javaClass.simpleName)
-                    notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(event.observation.metricId,
-                        "integration_exception_${failure.javaClass.simpleName}"))
+                    CanonicalWearableWriteEvent.Skipped(event.observation.metricId,
+                        "integration_exception_${failure.javaClass.simpleName}")
                 } finally {
                     endOperation(token)
                 }
             }
+            // External callbacks run only after the in-flight operation is complete and no recorder lock is held.
+            notifyObserver(observer, notification)
         }
         notifyForward(forward, event)
     }
@@ -364,26 +371,24 @@ internal class WearableCanonicalRecorder(
         observer: ((CanonicalWearableWriteEvent) -> Unit)? = null,
     ): WearableOperationHandle = HistorySession(session, token, forward, observer).also { it.start(reason) }
 
-    private fun recordLive(
+    /** Storage/diagnostic-only part of a live write; never invokes external callbacks or waits for another write. */
+    private fun persistLive(
         port: CanonicalObservationLiveWritePort,
         observation: de.pulselibre.wearable.core.WearableObservation,
-        observer: ((CanonicalWearableWriteEvent) -> Unit)?,
-    ) {
-        when (val decision = canonicalDecision(observation)) {
-            is CanonicalDecision.Skipped -> {
-                // Expected legacy CIRQA markers are not storage/invalid errors; real rejected generic
-                // observations are diagnosed without requiring an optional observer.
-                if (!decision.expectedCirqaMarker) {
-                    WearableCanonicalDiagnostics.recordLiveSkipped(contextRef, decision.reason)
-                }
-                notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(decision.metricId, decision.reason))
+    ): CanonicalWearableWriteEvent = when (val decision = canonicalDecision(observation)) {
+        is CanonicalDecision.Skipped -> {
+            // Expected legacy CIRQA markers are not storage/invalid errors; real rejected generic
+            // observations are diagnosed without requiring an optional observer.
+            if (!decision.expectedCirqaMarker) {
+                WearableCanonicalDiagnostics.recordLiveSkipped(contextRef, decision.reason)
             }
-            is CanonicalDecision.Admitted -> {
-                val record = decision.record
-                val outcome = port.appendOne(record)
-                WearableCanonicalDiagnostics.recordLiveOutcome(contextRef, outcome)
-                notifyObserver(observer, CanonicalWearableWriteEvent.Live(record, outcome))
-            }
+            CanonicalWearableWriteEvent.Skipped(decision.metricId, decision.reason)
+        }
+        is CanonicalDecision.Admitted -> {
+            val record = decision.record
+            val outcome = port.appendOne(record)
+            WearableCanonicalDiagnostics.recordLiveOutcome(contextRef, outcome)
+            CanonicalWearableWriteEvent.Live(record, outcome)
         }
     }
 
@@ -580,9 +585,18 @@ internal class WearableCanonicalRecorder(
                     WearableFailure(WearableFailureKind.CANCELLED, false, "canonical_history_import_cancelled")))
                 return
             }
-            val report = try {
-                port.appendAtomic(pending, cancelled = { synchronized(lock) { cancelRequested } })
+            var report: CanonicalObservationWriteReport? = null
+            var appendFailure: Exception? = null
+            try {
+                report = port.appendAtomic(pending, cancelled = { synchronized(lock) { cancelRequested } })
             } catch (failure: Exception) {
+                appendFailure = failure
+            } finally {
+                endOperation(token)
+            }
+            val committedReport = report
+            if (committedReport == null) {
+                val failure = appendFailure ?: IllegalStateException("canonical history append failed")
                 val send = synchronized(lock) {
                     state = HistoryState.TERMINATED
                     claimTerminalForwardLocked()
@@ -594,22 +608,21 @@ internal class WearableCanonicalRecorder(
                     WearableFailure(WearableFailureKind.STORAGE, false,
                         "canonical_history_import_failed_${failure.javaClass.simpleName}")))
                 return
-            } finally {
-                endOperation(token)
             }
             val cancelledAtResult = synchronized(lock) {
                 state = HistoryState.TERMINATED
                 cancelRequested
             }
-            WearableCanonicalDiagnostics.recordHistoryReport(contextRef, report)
-            notifyObserver(observer, CanonicalWearableWriteEvent.History(report, pending))
+            WearableCanonicalDiagnostics.recordHistoryReport(contextRef, committedReport)
+            notifyObserver(observer, CanonicalWearableWriteEvent.History(committedReport, pending))
             val send = synchronized(lock) { claimTerminalForwardLocked() }
-            if (report.committed) {
+            if (committedReport.committed) {
                 if (send) notifyForward(forward, completed)
             } else if (send) {
-                val cancelled = report.cancelled ||
-                    (cancelledAtResult && report.persistenceUncertainCount == 0 &&
-                        report.storageFailureCount == 0 && report.conflictCount == 0 && report.invalidCount == 0)
+                val cancelled = committedReport.cancelled ||
+                    (cancelledAtResult && committedReport.persistenceUncertainCount == 0 &&
+                        committedReport.storageFailureCount == 0 && committedReport.conflictCount == 0 &&
+                        committedReport.invalidCount == 0)
                 notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC, WearableFailure(
                     if (cancelled) WearableFailureKind.CANCELLED else WearableFailureKind.STORAGE,
                     false,
