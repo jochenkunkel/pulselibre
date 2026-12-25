@@ -93,6 +93,7 @@ class L3Wave16eAcceptanceInstrumentedTest {
 
     private class FakeSession(
         override val identity: WearableIdentity,
+        private val closeFailure: Throwable? = null,
     ) : WearableSession {
         override val profile = WearableProfile("l3w16e-adapter", setOf(WearableTransport.SYNTHETIC),
             setOf(WearableCapability.LIVE_METRICS, WearableCapability.HISTORICAL_SYNC))
@@ -106,7 +107,7 @@ class L3Wave16eAcceptanceInstrumentedTest {
         }
         override fun refreshMetadata(listener: WearableEventListener): WearableOperationHandle = WearableOperationHandle { }
         override fun requestEndActivity(): Boolean = false
-        override fun close() = Unit
+        override fun close() { closeFailure?.let { throw it } }
         override fun closeWhenQuiescent(onQuiescent: () -> Unit) = onQuiescent()
         fun emit(sampleId: String, metric: String = "heart_rate", unit: String = "bpm") {
             liveListener!!.onEvent(WearableEvent.Measurement(WearableObservation(
@@ -205,7 +206,10 @@ class L3Wave16eAcceptanceInstrumentedTest {
             }
             repeat(20) { cycle(it, write = true) }
             val size20 = map.size
-            assertEquals("20 real write cycles persisted", 20L, rowCount(context, "cycle-19"))
+            val totalRows = CirqaDatabase(context).use { helper ->
+                helper.readableDatabase.rawQuery("SELECT COUNT(*) FROM observations", null).use { it.moveToFirst(); it.getInt(0) }
+            }
+            assertEquals("20 real write cycles persisted", 20, totalRows)
             repeat(80) { cycle(20 + it, write = false) }
             val size100 = map.size
             repeat(900) { cycle(100 + it, write = false) }
@@ -353,4 +357,40 @@ class L3Wave16eAcceptanceInstrumentedTest {
                 2, snapshot.counts["history_uncommitted_records"])
         } finally { WearableCanonicalDiagnostics.clear(context); context.cleanup() }
     }
+    // --- Q2: delegate close failure must stay non-reopenable after an explicit close --------------------
+    @Test fun delegateCloseFailureMustRemainNonReopenableEvenAfterExplicitClose() {
+        val context = isolated("delegate-reopen")
+        try {
+            val recorder = WearableCanonicalRecorder(context)
+            val delegateFailure = IllegalStateException("l3w16e-delegate-close")
+            val s1 = FakeSession(WearableIdentity("l3w16e-dfr-1"), closeFailure = delegateFailure)
+            val c1 = recorder.openSession(registry(s1), s1.identity) as CanonicalWearableSession
+            c1.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            s1.emit("dfr-before")
+            assertEquals(1L, rowCount(context, "dfr-before"))
+            val thrown = try { c1.close(); null } catch (t: Throwable) { t }
+            assertTrue("delegate failure must be thrown", thrown === delegateFailure)
+
+            // Direct reopen: ports were closed, so the write must fail closed.
+            val s2 = FakeSession(WearableIdentity("l3w16e-dfr-2"))
+            val c2 = recorder.openSession(registry(s2), s2.identity) as CanonicalWearableSession
+            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            s2.emit("dfr-direct")
+            val directRows = rowCount(context, "dfr-direct")
+            c2.close()
+
+            // Explicit close followed by a new session must still not reopen after the failed close.
+            recorder.close()
+            val s3 = FakeSession(WearableIdentity("l3w16e-dfr-3"))
+            val c3 = recorder.openSession(registry(s3), s3.identity) as CanonicalWearableSession
+            c3.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            s3.emit("dfr-after-explicit-close")
+            val afterExplicitRows = rowCount(context, "dfr-after-explicit-close")
+            println("L3_16E_DELEGATE_FAILURE_REOPEN directRows=$directRows afterExplicitCloseRows=$afterExplicitRows")
+            assertEquals("direct reopen must not write", 0L, directRows)
+            assertEquals("failed delegate close must stay non-reopenable", 0L, afterExplicitRows)
+            c3.close()
+        } finally { context.cleanup() }
+    }
+
 }
