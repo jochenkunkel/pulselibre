@@ -54,6 +54,7 @@ class ChallengesActivity : AppCompatActivity() {
     private var customEnd: LocalDate = LocalDate.now().plusDays(1)
     private val customGoals = ArrayList<GoalSpec>()
     private var customGoalCounter = 0
+    private var customRepeat = false
     private var goalDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -148,9 +149,9 @@ class ChallengesActivity : AppCompatActivity() {
             return
         }
         val prefs = value.state.preferences
-        if (!prefs.gamificationEnabled) {
-            content.addView(ui.text(getString(R.string.gm_empty_running), 15f, ui.palette.muted), ui.fullWidth())
-            content.addView(ui.button(getString(R.string.gm_open_settings), primary = true) {
+        if (!prefs.gamificationEnabled || !prefs.challengesEnabled) {
+            content.addView(ui.text(getString(R.string.gm_challenges_disabled), 15f, ui.palette.muted), ui.fullWidth())
+            content.addView(ui.button(getString(R.string.gm_open_settings), primary = true, tagName = "challenges_disabled_settings") {
                 GamificationSettingsDialog.show(this) { reload() }
             }, ui.fullWidth(top = 8))
             return
@@ -249,7 +250,18 @@ class ChallengesActivity : AppCompatActivity() {
                     confirmCancel(snapshot.instanceId, snapshot.rule.title)
                 }, LinearLayout.LayoutParams(0, ui.dp(44), 1f))
             }
+            if (evaluation.status == ChallengeStatus.REACHED || evaluation.status == ChallengeStatus.EXPIRED) {
+                actions.addView(ui.button(getString(R.string.gm_restart), tagName = "challenge_restart_${snapshot.instanceId}") {
+                    confirmAccept(snapshot.rule)
+                }, LinearLayout.LayoutParams(0, ui.dp(44), 1f).apply { if (actions.childCount > 0) leftMargin = ui.dp(8) })
+            }
             if (actions.childCount > 0) card.addView(actions)
+        } else {
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
+            actions.addView(ui.button(getString(R.string.gm_restart), tagName = "challenge_restart_${snapshot.instanceId}") {
+                confirmAccept(snapshot.rule)
+            }, LinearLayout.LayoutParams(0, ui.dp(44), 1f))
+            card.addView(actions)
         }
         return card
     }
@@ -448,6 +460,15 @@ class ChallengesActivity : AppCompatActivity() {
         card.addView(ui.button(getString(R.string.gm_custom_add_goal), tagName = "custom_add_goal") {
             showGoalDialog(value)
         }, ui.fullWidth(top = 6))
+        val repeatSwitch = ui.switchRow(getString(R.string.gm_custom_repeat), customRepeat, "custom_repeat")
+        repeatSwitch.setOnCheckedChangeListener { _, checked ->
+            if (customRepeat != checked) {
+                customRepeat = checked
+                render()
+            }
+        }
+        card.addView(repeatSwitch, ui.fullWidth(top = 6))
+        card.addView(ui.text(getString(R.string.gm_custom_repeat_note), 11f, ui.palette.muted), ui.fullWidth())
 
         val preview = buildCustomRule(titleField.second.text.toString(), report = false)
         val previewCard = ui.card()
@@ -766,6 +787,10 @@ class ChallengesActivity : AppCompatActivity() {
         val errors = ArrayList<String>()
         if (customGoals.isEmpty()) errors += getString(R.string.gm_custom_goal_empty)
         val period = periodSpecFor(customPeriod, customStart, customEnd)
+        if (customRepeat && customPeriod == PeriodKind.CUSTOM) errors += getString(R.string.gm_custom_repeat_error)
+        val repetition = if (customRepeat) {
+            RepetitionSpec(enabled = true, interval = if (customPeriod == PeriodKind.CUSTOM) PeriodKind.MONTH else customPeriod, maxInstances = 3)
+        } else RepetitionSpec()
         val base = ChallengeRule(
             schemaVersion = ChallengeRule.SCHEMA_VERSION,
             ruleId = "custom-pending",
@@ -778,7 +803,7 @@ class ChallengesActivity : AppCompatActivity() {
             goals = customGoals.toList(),
             medals = MedalSpec(),
             difficulty = Difficulty.NORMAL,
-            repetition = RepetitionSpec(),
+            repetition = repetition,
         )
         val id = ChallengeGenerator.customRuleId(title, base)
         val rule = base.copy(ruleId = id, description = "${title} (${getString(R.string.gm_custom_title)})")

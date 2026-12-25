@@ -2098,4 +2098,9 @@
     <string name="gm_action_back">Atrás</string>
     <string name="gm_share_target_summary">%1$d objetivos · bronce 100 %%, plata %2$s×, oro %3$s×</string>
     <string name="gm_challenge_no_goal_data">Aún no hay datos de progreso: los valores ausentes no se tratan como cero ni como éxito.</string>
+    <string name="gm_restart">Reiniciar</string>
+    <string name="gm_challenges_disabled">Los retos están desactivados. Actívalos en los ajustes de gamificación.</string>
+    <string name="gm_custom_repeat">Recurrente (3 periodos)</string>
+    <string name="gm_custom_repeat_note">La repetición crea instancias separadas con sus propios periodos; los resultados anteriores no cambian.</string>
+    <string name="gm_custom_repeat_error">Un periodo propio no puede repetirse automáticamente.</string>
 </resources>

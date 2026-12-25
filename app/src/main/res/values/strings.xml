@@ -2086,4 +2086,9 @@
     <string name="gm_action_back">Back</string>
     <string name="gm_share_target_summary">%1$d sub-goals · bronze 100 %%, silver %2$s×, gold %3$s×</string>
     <string name="gm_challenge_no_goal_data">No progress data yet – missing values are never treated as zero or success.</string>
+    <string name="gm_restart">Restart</string>
+    <string name="gm_challenges_disabled">Challenges are disabled. Enable them in the gamification settings.</string>
+    <string name="gm_custom_repeat">Recurring (3 periods)</string>
+    <string name="gm_custom_repeat_note">Recurrence creates separate instances with their own windows; old results stay unchanged.</string>
+    <string name="gm_custom_repeat_error">A custom period cannot recur automatically.</string>
 </resources>
