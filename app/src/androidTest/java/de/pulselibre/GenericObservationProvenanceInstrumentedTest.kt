@@ -1285,4 +1285,135 @@ class GenericObservationProvenanceInstrumentedTest {
             target.clearPrefs(); root.deleteRecursively()
         }
     }
+
+    private fun freshIsolatedContext(base: Context, label: String): Pair<IsolatedContext, File> {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "wave16a-$label-").toFile()
+        return IsolatedContext(base, root, "w16a-$label-${System.nanoTime()}") to root
+    }
+
+    private fun schemaSnapshot(context: Context): List<String> {
+        val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).absolutePath
+        val raw = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            return raw.rawQuery(
+                "SELECT type, name, tbl_name, COALESCE(sql, '') FROM sqlite_master ORDER BY type, name", null
+            ).use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) {
+                        add((0..3).joinToString("|") { if (cursor.isNull(it)) "" else cursor.getString(it) })
+                    }
+                }
+            }
+        } finally { raw.close() }
+    }
+
+    @Test fun unknownDependentSchemaObjectsRejectA2MigrationWithoutAnyMutation() = withContext { base, _ ->
+        val variants = listOf(
+            "extra-index" to listOf(
+                "CREATE INDEX l3_extra_index ON generic_observation_provenance(sample_id)",
+            ),
+            "trigger-on-target" to listOf(
+                "CREATE TRIGGER l3_extra_trigger AFTER INSERT ON generic_observation_provenance BEGIN SELECT 1; END",
+            ),
+            "trigger-on-other-quoted" to listOf(
+                "CREATE TABLE l3_other(id INTEGER PRIMARY KEY, sid TEXT)",
+                "CREATE TRIGGER l3_other_trigger AFTER INSERT ON l3_other BEGIN " +
+                    "UPDATE \"generic_observation_provenance\" SET vendor = vendor WHERE sample_id = NEW.sid; END",
+            ),
+            "view-bracket-quoted" to listOf(
+                "CREATE VIEW l3_extra_view AS SELECT sample_id, protocol FROM [generic_observation_provenance]",
+            ),
+            "incoming-fk-quoted" to listOf(
+                "CREATE TABLE l3_external_child(id INTEGER PRIMARY KEY, dev TEXT, met TEXT, at INTEGER, sid TEXT, " +
+                    "FOREIGN KEY(dev, met, at, sid) REFERENCES \"generic_observation_provenance\"" +
+                    "(device_id, metric, measured_at_ms, sample_id))",
+            ),
+            "quoted-case-variants" to listOf(
+                "CREATE TABLE l3_case_child(id INTEGER PRIMARY KEY, dev TEXT, met TEXT, at INTEGER, sid TEXT, " +
+                    "FOREIGN KEY(dev, met, at, sid) REFERENCES [GENERIC_OBSERVATION_PROVENANCE]" +
+                    "(device_id, metric, measured_at_ms, sample_id))",
+                "CREATE VIEW l3_tick_view AS SELECT sample_id FROM `generic_observation_provenance`",
+            ),
+            "combination" to listOf(
+                "CREATE INDEX l3_extra_index ON generic_observation_provenance(sample_id)",
+                "CREATE TRIGGER l3_extra_trigger AFTER INSERT ON generic_observation_provenance BEGIN SELECT 1; END",
+                "CREATE VIEW l3_extra_view AS SELECT sample_id FROM generic_observation_provenance",
+                "CREATE TABLE l3_external_child(id INTEGER PRIMARY KEY, dev TEXT, met TEXT, at INTEGER, sid TEXT, " +
+                    "FOREIGN KEY(dev, met, at, sid) REFERENCES generic_observation_provenance" +
+                    "(device_id, metric, measured_at_ms, sample_id))",
+            ),
+        )
+        for ((label, statements) in variants) {
+            val (context, root) = freshIsolatedContext(base, label)
+            try {
+                installWave13cRows(context, listOf(
+                    normalizedRow("welle13c-dep", "heart_rate", 10_000L, "dep-1", 70.0, "bpm", 10_100L,
+                        vendor = " l3w15-vendor ", protocol = " \t\n ")
+                ))
+                val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).absolutePath
+                SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+                    statements.forEach { raw.execSQL(it) }
+                }
+                val beforeSchema = schemaSnapshot(context)
+                val beforeRows = rawProvenanceState(context)
+                val failure = expectFailure { CirqaDatabase(context).use { it.readableDatabase } }
+                assertTrue("$label: unexpected failure $failure",
+                    failure is IllegalArgumentException && failure.message!!.contains("unknown dependent schema objects"))
+                assertEquals("$label: original schema/extras must stay untouched", beforeSchema, schemaSnapshot(context))
+                assertEquals("$label: original provenance rows must stay untouched", beforeRows, rawProvenanceState(context))
+                assertTrue("$label: legacy table fingerprint stays intact",
+                    rawTableSql(context, "generic_observation_provenance")!!.contains("protocol TEXT NOT NULL"))
+                val diag = GenericProvenanceMigrationDiagnostics.read(context)!!
+                assertEquals("$label", "failed", diag.status)
+                assertEquals("$label", "dependencies", diag.failureStage)
+                assertEquals("$label", "IllegalArgumentException", diag.failureType)
+            } finally {
+                resetMigrationHooks()
+                context.clearPrefs()
+                root.deleteRecursively()
+            }
+        }
+    }
+
+    @Test fun realSqliteCommitFailureViaDeferredForeignKeyRollsBackAndRecordsCommitStage() = withContext { _, context ->
+        installWave13cRows(context, listOf(
+            normalizedRow("welle13c-commit", "heart_rate", 10_000L, "commit-1", 70.0, "bpm", 10_100L,
+                vendor = "  ", protocol = "   ")
+        ))
+        CirqaDatabase.migrationBeforeCommitForTest = { db ->
+            db.execSQL("CREATE TABLE l3_commit_parent(id INTEGER PRIMARY KEY)")
+            db.execSQL("""CREATE TABLE l3_commit_child(pid INTEGER NOT NULL,
+                FOREIGN KEY(pid) REFERENCES l3_commit_parent(id) DEFERRABLE INITIALLY DEFERRED)""")
+            db.execSQL("INSERT INTO l3_commit_child(pid) VALUES (1)")
+        }
+        val failure = try {
+            expectFailure { CirqaDatabase(context).use { it.readableDatabase } }
+        } finally {
+            resetMigrationHooks()
+        }
+        assertTrue("expected real SQLite constraint failure, got $failure", failure is SQLiteException || failure.cause is SQLiteException)
+        assertTrue("original legacy DDL must survive failed COMMIT",
+            rawTableSql(context, "generic_observation_provenance")!!.contains("protocol TEXT NOT NULL"))
+        assertEquals(listOf("welle13c-commit", "heart_rate", "10000", "commit-1", "  ", "   ", null,
+            "HISTORY", "UNATTESTED", "DEVICE_CLOCK", "1"), rawProvenanceState(context).single())
+        assertFalse("temporary legacy table must roll back",
+            schemaSnapshot(context).any { it.contains("|generic_observation_provenance__wave13c_legacy|") })
+        assertFalse("hook-created deferred FK tables must roll back",
+            schemaSnapshot(context).any { it.contains("|l3_commit_child|") || it.contains("|l3_commit_parent|") })
+        val failedDiag = GenericProvenanceMigrationDiagnostics.read(context)!!
+        assertEquals("failed", failedDiag.status)
+        assertEquals("commit", failedDiag.failureStage)
+        assertEquals("SQLiteConstraintException", failedDiag.failureType)
+
+        // Without the hook the retained original migrates successfully and normalizes whitespace-only texts.
+        CirqaDatabase(context).use { it.readableDatabase }
+        val rows = rawProvenanceState(context)
+        assertEquals(listOf("welle13c-commit", "heart_rate", "10000", "commit-1", null, null, null,
+            "HISTORY", "UNATTESTED", "DEVICE_CLOCK", "1"), rows.single())
+        val diag = GenericProvenanceMigrationDiagnostics.read(context)!!
+        assertEquals("migrated", diag.status)
+        assertEquals(1, diag.normalized["vendor"])
+        assertEquals(1, diag.normalized["protocol"])
+        assertNull(diag.failureStage)
+    }
 }

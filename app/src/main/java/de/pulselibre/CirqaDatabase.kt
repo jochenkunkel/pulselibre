@@ -746,6 +746,140 @@ class CirqaDatabase(
         )
     }
 
+    private data class UnknownGenericProvenanceDependencies(
+        val indexes: Int,
+        val triggers: Int,
+        val views: Int,
+        val incomingForeignKeys: Int,
+    ) {
+        val total: Int get() = indexes + triggers + views + incomingForeignKeys
+    }
+
+    /**
+     * Fail-closed dependency guard for the A2 table rebuild. SQLite's sqlite_master carries no dependency graph for
+     * views or trigger bodies, so they are checked with a SQL identifier tokenizer (quoted identifiers, comments and
+     * string literals handled); incoming FKs use real PRAGMA foreign_key_list metadata rather than textual search.
+     * The exact legacy table, its explicit index and its PK autoindex are the only allowed objects.
+     */
+    private fun inspectUnknownGenericProvenanceDependencies(db: SQLiteDatabase): UnknownGenericProvenanceDependencies {
+        val target = LEGACY_WAVE13C_TABLE_NAME
+        val allowedIndex = GENERIC_PROVENANCE_INDEX_NAME
+        val allowedAutoIndex = "sqlite_autoindex_${LEGACY_WAVE13C_TABLE_NAME}_1"
+        var indexes = 0
+        var triggers = 0
+        var views = 0
+        var incomingForeignKeys = 0
+        db.rawQuery(
+            "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('index', 'trigger', 'view') ORDER BY type, name",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val type = cursor.getString(0)
+                val name = cursor.getString(1)
+                val tableName = cursor.getString(2)
+                val sql = cursor.getString(3)
+                when (type) {
+                    "index" -> {
+                        val attachedToTarget = tableName.equals(target, ignoreCase = true)
+                        if (attachedToTarget && name.equals(allowedIndex, ignoreCase = true)) continue
+                        if (attachedToTarget && sql == null && name.equals(allowedAutoIndex, ignoreCase = true)) continue
+                        if (attachedToTarget) indexes++
+                    }
+                    "trigger" -> {
+                        if (tableName.equals(target, ignoreCase = true) || sqlReferencesIdentifier(sql, target)) triggers++
+                    }
+                    "view" -> {
+                        if (sqlReferencesIdentifier(sql, target)) views++
+                    }
+                }
+            }
+        }
+        db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+            null,
+        ).use { tables ->
+            while (tables.moveToNext()) {
+                val table = tables.getString(0)
+                if (table.equals(target, ignoreCase = true)) continue
+                val quoted = "\"" + table.replace("\"", "\"\"") + "\""
+                db.rawQuery("PRAGMA foreign_key_list($quoted)", null).use { fk ->
+                    val referencedColumn = fk.getColumnIndexOrThrow("table")
+                    while (fk.moveToNext()) {
+                        if (fk.getString(referencedColumn).equals(target, ignoreCase = true)) incomingForeignKeys++
+                    }
+                }
+            }
+        }
+        return UnknownGenericProvenanceDependencies(indexes, triggers, views, incomingForeignKeys)
+    }
+
+    /** SQLite identifier-aware reference scan: quoted identifiers, comments and string literals are handled. */
+    private fun sqlReferencesIdentifier(sql: String?, identifier: String): Boolean {
+        if (sql.isNullOrBlank()) return false
+        var index = 0
+        while (index < sql.length) {
+            val c = sql[index]
+            when {
+                c.isWhitespace() -> index++
+                c == '-' && index + 1 < sql.length && sql[index + 1] == '-' -> {
+                    index += 2
+                    while (index < sql.length && sql[index] != '\n' && sql[index] != '\r') index++
+                }
+                c == '/' && index + 1 < sql.length && sql[index + 1] == '*' -> {
+                    index += 2
+                    while (index + 1 < sql.length && !(sql[index] == '*' && sql[index + 1] == '/')) index++
+                    index = if (index + 1 < sql.length) index + 2 else sql.length
+                }
+                c == '\'' -> {
+                    index++
+                    while (index < sql.length) {
+                        if (sql[index] == '\'') {
+                            if (index + 1 < sql.length && sql[index + 1] == '\'') index += 2
+                            else { index++; break }
+                        } else index++
+                    }
+                }
+                c == '"' || c == '`' || c == '[' -> {
+                    val closing = if (c == '[') ']' else c
+                    val token = StringBuilder()
+                    index++
+                    while (index < sql.length) {
+                        val ch = sql[index]
+                        if (ch == closing) {
+                            if (closing != ']' && index + 1 < sql.length && sql[index + 1] == closing) {
+                                token.append(closing); index += 2
+                            } else { index++; break }
+                        } else { token.append(ch); index++ }
+                    }
+                    if (token.toString().equals(identifier, ignoreCase = true)) return true
+                }
+                c.isLetterOrDigit() || c == '_' || c == '$' || c.code > 127 -> {
+                    val token = StringBuilder()
+                    while (index < sql.length) {
+                        val ch = sql[index]
+                        if (ch.isLetterOrDigit() || ch == '_' || ch == '$' || ch.code > 127) {
+                            token.append(ch); index++
+                        } else break
+                    }
+                    if (token.toString().equals(identifier, ignoreCase = true)) return true
+                }
+                else -> index++
+            }
+        }
+        return false
+    }
+
+    private fun rejectUnknownGenericProvenanceDependencies(db: SQLiteDatabase) {
+        val unknown = inspectUnknownGenericProvenanceDependencies(db)
+        if (unknown.total > 0) {
+            throw IllegalArgumentException(
+                "generic_observation_provenance has unknown dependent schema objects " +
+                    "(indexes=${unknown.indexes}, triggers=${unknown.triggers}, views=${unknown.views}, " +
+                    "incomingForeignKeys=${unknown.incomingForeignKeys}); refusing migration without DDL"
+            )
+        }
+    }
+
     /**
      * Known additive provenance table handling. Current schema: read-only validation, no DDL.
      * Missing table (pre-S2 / schema 12): create additively once under the fair write gate.
@@ -795,25 +929,29 @@ class CirqaDatabase(
             var schema = readGenericProvenanceSchemaSql(db)
             if (isCurrentGenericProvenanceSchema(schema)) return@withWrite
             if (!isKnownWave13cGenericProvenanceSchema(schema)) incompatibleGenericProvenanceSchema(schema)
-            if (hasTable(db, LEGACY_WAVE13C_TEMP_TABLE)) {
-                throw IllegalArgumentException(
-                    "generic_observation_provenance migration intermediate table exists; refusing unknown state"
-                )
-            }
             var stage = "prepare"
             var successCounts: Map<String, Int> = emptyMap()
             var successRows = 0
             try {
+                if (hasTable(db, LEGACY_WAVE13C_TEMP_TABLE)) {
+                    throw IllegalArgumentException(
+                        "generic_observation_provenance migration intermediate table exists; refusing unknown state"
+                    )
+                }
+                // Check under the fair write gate before opening the transaction; re-checked inside the transaction.
+                stage = "dependencies"
+                rejectUnknownGenericProvenanceDependencies(db)
                 db.beginTransaction()
-                var migrated = false
+                var migratedHere = false
                 try {
-                    // The transaction may have waited for another connection; re-check it is still the exact legacy table.
+                    // The transaction may have waited for another connection; re-check schema and all dependencies.
                     schema = readGenericProvenanceSchemaSql(db)
                     if (isCurrentGenericProvenanceSchema(schema)) {
                         db.setTransactionSuccessful()
-                        migrated = true
                     } else {
                         if (!isKnownWave13cGenericProvenanceSchema(schema)) incompatibleGenericProvenanceSchema(schema)
+                        stage = "dependencies"
+                        rejectUnknownGenericProvenanceDependencies(db)
                         stage = "rename"
                         db.execSQL("DROP INDEX IF EXISTS generic_provenance_by_vendor_protocol")
                         db.execSQL("ALTER TABLE generic_observation_provenance RENAME TO $LEGACY_WAVE13C_TEMP_TABLE")
@@ -843,12 +981,12 @@ class CirqaDatabase(
                         db.setTransactionSuccessful()
                         successCounts = copied.normalized
                         successRows = copied.rowCount
-                        migrated = true
+                        migratedHere = true
                     }
                 } finally {
                     db.endTransaction()
                 }
-                if (migrated && stage != "prepare") {
+                if (migratedHere) {
                     GenericProvenanceMigrationDiagnostics.recordSuccess(
                         contextRef, System.currentTimeMillis(), successRows, successCounts,
                     )
@@ -3033,6 +3171,8 @@ class CirqaDatabase(
     companion object {
         const val DATABASE_NAME = "cirqa_measurements.db"
 
+        private const val LEGACY_WAVE13C_TABLE_NAME = "generic_observation_provenance"
+        private const val GENERIC_PROVENANCE_INDEX_NAME = "generic_provenance_by_vendor_protocol"
         private const val LEGACY_WAVE13C_TEMP_TABLE = "generic_observation_provenance__wave13c_legacy"
 
         /** Exact table fingerprint from the real Welle-13C APK (commit 79045c88, classes14.dex). */
