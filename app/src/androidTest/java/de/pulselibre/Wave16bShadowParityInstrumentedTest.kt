@@ -6,6 +6,7 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.pulselibre.activities.DatabaseSportRecognitionSignalsReadPort
 import de.pulselibre.activities.HistoricalObservationSportSignalsReadPort
 import de.pulselibre.activities.SportRecognitionSignalsRequest
 import de.pulselibre.activities.SportSignalDeviceSelection
