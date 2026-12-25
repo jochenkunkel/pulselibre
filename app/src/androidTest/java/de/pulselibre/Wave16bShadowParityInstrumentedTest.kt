@@ -156,6 +156,8 @@ class Wave16bShadowParityInstrumentedTest {
                     assertTrue("R1 event must insert", db.insertLine(json.toString()))
                     legacySource += (index + 1) to json
                 }
+                // Production refreshes the derived LIVE projection before readers (sport port does not refresh itself).
+                assertTrue(UnifiedMeasurements(db.writableDatabase).refreshForRead())
             }
             // B: pure mapping proposals written to a separate isolated synthetic canonical DB.
             val store = DatabaseCanonicalObservationStore(contextB)
