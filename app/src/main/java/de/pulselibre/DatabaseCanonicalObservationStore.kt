@@ -47,7 +47,7 @@ internal class CanonicalObservationStoreLifecycle(
     private val lock = ReentrantLock()
     private val closeDone = lock.newCondition()
     private var helper: CirqaDatabase? = null
-    private var state = State.OPEN
+    @Volatile private var state = State.OPEN
     private var closeFailure: Throwable? = null
 
     internal var openCount: Int = 0
@@ -61,7 +61,7 @@ internal class CanonicalObservationStoreLifecycle(
     internal var closeFailureCount: Int = 0
         private set
 
-    internal val stateForTest: State get() = lock.withLock { state }
+    internal val stateForTest: State get() = state
     internal val hasOpenHelperForTest: Boolean get() = lock.withLock { helper != null }
 
     /** Runs an operation under the owner lock only while OPEN; returns null when closed/failed. */

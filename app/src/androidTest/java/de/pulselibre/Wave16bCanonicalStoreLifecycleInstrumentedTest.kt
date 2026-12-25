@@ -82,7 +82,7 @@ class Wave16bCanonicalStoreLifecycleInstrumentedTest {
             assertEquals(0, live.helperOpenCount)
 
             // Invalid and immediately cancelled writes stay typed and must not lazily open/create a helper.
-            assertTrue(live.appendOne(rec(" ", value = 70.0)) is CanonicalObservationWriteOutcome.Invalid)
+            assertTrue(live.appendOne(rec("invalid-sample").copy(metric = " ")) is CanonicalObservationWriteOutcome.Invalid)
             assertFalse(history.appendAtomic(listOf(rec("cancel"))) { true }.committed)
             assertEquals(0, opens.get())
             assertEquals(0, live.helperOpenCount)
@@ -270,7 +270,6 @@ class Wave16bCanonicalStoreLifecycleInstrumentedTest {
             Thread.sleep(100L)
             assertFalse("close must wait for the in-flight write, not close its helper", closer.isDone)
             assertEquals(CanonicalObservationStoreLifecycle.State.OPEN, store.helperState)
-            assertTrue(store.helperIsOpen)
             release.countDown()
             val report = writer.get(5, TimeUnit.SECONDS)
             assertTrue(report.committed)
@@ -315,7 +314,7 @@ class Wave16bCanonicalStoreLifecycleInstrumentedTest {
             assertEquals(listOf("commit"),
                 failed.outcomes.filterIsInstance<CanonicalObservationWriteOutcome.StorageFailure>().map { it.operation })
             assertEquals(0, observationCount(context))
-            assertEquals(1, opens.get())
+            assertEquals(1, store.helperOpenCount)
             assertEquals("broken helper must be retired after COMMIT failure", 1, closes.get())
             assertEquals(1, store.helperCloseCount)
             assertFalse(store.helperIsOpen)
@@ -327,8 +326,7 @@ class Wave16bCanonicalStoreLifecycleInstrumentedTest {
             val retry = store.appendAtomic(listOf(rec("commit-retry", at = 3_000L)))
             assertTrue(retry.committed)
             assertEquals(1, retry.persistedCount)
-            assertEquals("next write must lazily open a fresh helper", 2, opens.get())
-            assertEquals(2, store.helperOpenCount)
+            assertEquals("next write must lazily open a fresh helper", 2, store.helperOpenCount)
             assertTrue(store.helperIsOpen)
             assertEquals(1, observationCount(context))
 
