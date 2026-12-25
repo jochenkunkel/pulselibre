@@ -76,6 +76,17 @@ data class CanonicalObservationWriteReport(
     val persistedCount: Int get() = if (committed && !wouldRequireRollback) insertedCount else 0
 }
 
+/** Compact allocation-light identity key used by batch planning; exact same four PK columns as the canonical table. */
+internal data class CanonicalObservationIdentity(
+    val deviceId: String,
+    val metric: String,
+    val measuredAtEpochMillis: Long,
+    val sampleId: String,
+)
+
+internal fun CanonicalObservationRecord.identity(): CanonicalObservationIdentity =
+    CanonicalObservationIdentity(deviceId, metric, measuredAtEpochMillis, sampleId)
+
 /** Pure classification contract for owner approval S1; it performs no I/O and defines no additional identity rule. */
 object CanonicalObservationWriteContract {
     fun identityKey(record: CanonicalObservationRecord): String =
@@ -103,30 +114,47 @@ object CanonicalObservationWriteContract {
         existing: List<CanonicalObservationRecord> = emptyList(),
         requireSampleId: Boolean = false,
     ): CanonicalObservationWriteReport {
-        val firstByIdentity = LinkedHashMap<String, CanonicalObservationRecord>()
+        val expected = existing.size + records.size
+        val mapCapacity = ((expected.toLong() * 4L / 3L) + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val firstByIdentity = HashMap<CanonicalObservationIdentity, CanonicalObservationRecord>(mapCapacity)
         for (row in existing) {
-            val reason = invalidReason(row, requireSampleId = false)
-            if (reason == null) firstByIdentity.putIfAbsent(identityKey(row), row)
+            if (invalidReason(row, requireSampleId = false) == null) {
+                firstByIdentity.putIfAbsent(row.identity(), row)
+            }
         }
-        val outcomes = records.mapIndexed { index, record ->
+        val outcomes = ArrayList<CanonicalObservationWriteOutcome>(records.size)
+        for ((index, record) in records.withIndex()) {
             val invalid = invalidReason(record, requireSampleId)
             if (invalid != null) {
-                CanonicalObservationWriteOutcome.Invalid(index, record, invalid)
+                outcomes += CanonicalObservationWriteOutcome.Invalid(index, record, invalid)
+                continue
+            }
+            val key = record.identity()
+            val first = firstByIdentity[key]
+            if (first == null) {
+                firstByIdentity[key] = record
+                outcomes += CanonicalObservationWriteOutcome.Inserted(record)
             } else {
-                val key = identityKey(record)
-                val first = firstByIdentity[key]
-                if (first == null) {
-                    firstByIdentity[key] = record
-                    CanonicalObservationWriteOutcome.Inserted(record)
+                var fields: MutableSet<CanonicalConflictField>? = null
+                if (record.value.toBits() != first.value.toBits()) {
+                    fields = linkedSetOf(CanonicalConflictField.VALUE)
+                }
+                if (record.unit != first.unit) {
+                    if (fields == null) fields = linkedSetOf()
+                    fields += CanonicalConflictField.UNIT
+                }
+                if (record.receivedAtEpochMillis != first.receivedAtEpochMillis) {
+                    if (fields == null) fields = linkedSetOf()
+                    fields += CanonicalConflictField.RECEIVED_AT
+                }
+                if (record.provenance != first.provenance) {
+                    if (fields == null) fields = linkedSetOf()
+                    fields += CanonicalConflictField.PROVENANCE
+                }
+                outcomes += if (fields == null) {
+                    CanonicalObservationWriteOutcome.IdenticalDuplicate(record, first)
                 } else {
-                    val fields = buildSet {
-                        if (record.value.toBits() != first.value.toBits()) add(CanonicalConflictField.VALUE)
-                        if (record.unit != first.unit) add(CanonicalConflictField.UNIT)
-                        if (record.receivedAtEpochMillis != first.receivedAtEpochMillis) add(CanonicalConflictField.RECEIVED_AT)
-                        if (record.provenance != first.provenance) add(CanonicalConflictField.PROVENANCE)
-                    }
-                    if (fields.isEmpty()) CanonicalObservationWriteOutcome.IdenticalDuplicate(record, first)
-                    else CanonicalObservationWriteOutcome.IdentityConflict(record, first, fields)
+                    CanonicalObservationWriteOutcome.IdentityConflict(record, first, fields)
                 }
             }
         }

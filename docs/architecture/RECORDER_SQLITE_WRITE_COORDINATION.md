@@ -44,3 +44,18 @@ accepted/persisted/failed/rejected-Zählungen und ohne Duplikate. Zusätzlich ge
 für R1, Backup/Restore, S1/S2-Provenienz und FULL. Keine Hardware-/Produktionsdatenbank-Aktion.
 Der exakt im Feld um 09:51 wirkende Lockhalter ist ohne Build-SHA/Logs nicht rekonstruierbar; reproduzierbar und
 behoben sind die oben belegten Schreib-Lesepfad- und Koordinationsursachen.
+
+## Welle 16A: tatsächliche onOpen-/WriteGate-Aufrufmatrix (deterministisch geprüft)
+
+| Aufruf / Situation | Gehaltene Sperren | Tatsächliches Verhalten | Nachweis |
+|---|---|---|---|
+| `CirqaDatabase.onOpen` bei vollständigem Schema | SQLiteOpenHelper-/DB-Monitor | Prüfungen (`sqlite_master`/Spalten/Tabellen) sind read-only und nehmen **keinen** WriteGate; laufen nicht auf einem gehaltenen WriteGate-Writer | `Wave16aLockMatrixInstrumentedTest.completeSchemaOnOpenIsReadOnlyWhileMissingDdlOnOpenWaitsForWriteGate` |
+| `onOpen` bei fehlender additiver Tabelle/DDL | Helper-/DB-Monitor → fairer `CirqaSqliteWriteGate` | Wartet auf den Gate-Inhaber, führt **keine** DDL vor Gate-Freigabe aus; nach Freigabe transaktionale additive DDL; keine Datenlöschung | derselbe Test |
+| `onOpen`-DDL auf demselben Thread, der das Gate bereits hält | ReentrantLock (fair) | Re-entry desselben Threads ohne Deadlock; DDL bleibt unter dem äußeren Gate | `Wave16aLockMatrixInstrumentedTest.onOpenMigrationReentersWriteGateOnSameThreadWithoutDeadlock` |
+| A2-Migration im `onOpen`/Helper-Pfad | Helper-/DB-Monitor → fairer WriteGate (inkl. Recheck in TX) | Exakter Welle-13C-Fingerprint migriert transaktional; unbekannte Schemata/abhängige Objekte fail-closed ohne Mutation | `GenericObservationProvenanceInstrumentedTest`, `FitImportLiveWriteIsolationTest.genericTableMigrationWaitsForCoordinatedWriterAndPersistsFirstReading` |
+| R1-Live `CirqaLocalLog` → `CirqaDatabase.insertLine` | fairer WriteGate → Helper-/DB-Monitor → SQLite-Autocommit | Wartet am Gate (nicht im SQLite-Busy-Retry), persistiert nach Freigabe genau einmal, Ack/`true` erst nach Persistenz, 0 Busy-Retries bei koordiniertem Halter | `Wave16aLockMatrixInstrumentedTest.r1LiveAutocommitWaitsOnWriteGateWithoutBusyRetriesAndAcksOnlyAfterPersistence` |
+| Langlebiger R1-Store vs. Bulk-TX | Recorder-Store-Lock (nur Append/Close) → fairer Gate (nur Append) | Queue-Admission/Snapshot nie während Task-Ausführung; Callbacks außerhalb Queue-Monitor; Close physisch nach Drain/fail-closed; keine Store-/Queue-/Callback-Sperre während `onOpen`-Gate-Wartezeit | `CirqaRecorderQueueIntegrationTest`, `RecorderProcessCrashInstrumentedTest`, `FitImportLiveWriteIsolationTest` |
+| Unkoordinierte/äußere SQLite-Locks | kein Gate | Unveränderter begrenzter Busy-Retry endet sichtbar fail-closed (`sqlite_busy_exhausted`), kein stiller Drop/keine Retry-Erhöhung | `FitImportLiveWriteIsolationTest`, `#1341` bleibt fachlicher Release-Blocker |
+
+Keine Lockordnungs-/Queue-/Retry-/Timeout-/Lease-/Recovery-/Close-Semantik wurde in Welle 16A geändert; die Matrix
+dokumentiert das tatsächliche Verhalten der bestehenden Pfade.
