@@ -199,8 +199,8 @@ class GamificationControllerInstrumentedTest {
         assertEquals(DayState.REACHED, dashboard.primaryStreak!!.evaluation.todayState)
 
         // Active calories and active minutes are independent metrics with their own histories.
-        controller.configureStreakGoal(StreakMetric.ACTIVE_CALORIES_KCAL, true, StreakGoalSettings.activeCalories(450.0), effectiveFrom = today)
-        controller.configureStreakGoal(StreakMetric.ACTIVE_MINUTES, true, StreakGoalSettings.activeMinutes(30.0), effectiveFrom = today)
+        controller.configureStreakGoal(StreakMetric.ACTIVE_CALORIES_KCAL, true, StreakGoalSettings.activeCalories(450.0), effectiveFrom = today.minusDays(1))
+        controller.configureStreakGoal(StreakMetric.ACTIVE_MINUTES, true, StreakGoalSettings.activeMinutes(30.0), effectiveFrom = today.minusDays(1))
         dashboard = (controller.loadDashboard() as GamificationOutcome.Success).value
         val kcal = dashboard.streaks.first { it.metric == StreakMetric.ACTIVE_CALORIES_KCAL }
         val minutes = dashboard.streaks.first { it.metric == StreakMetric.ACTIVE_MINUTES }
