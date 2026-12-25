@@ -1,4 +1,4 @@
-# AP-Abnahmematrix (Welle 13C, evidenzbasiert, 24.12.2026)
+# AP-Abnahmematrix (fortgeschrieben bis Welle 16A, 25.12.2026; Basis Welle 13C)
 
 Keine geschätzten Prozentsätze. Jedes Unterkriterium hat **genau einen** Abschlussstatus:
 `erfüllt` · `noch konkret zu implementieren` · `Owner-Entscheidung erforderlich` · `Hardwarevalidierung erforderlich` ·
@@ -13,7 +13,7 @@ wurden am 23.12.2026 ausdrücklich erteilt und in Welle 13C umgesetzt; der früh
 war fehlerhaft und ist korrigiert.**
 Offene Tickets bleiben offen, solange ein Unterkriterium nicht `erfüllt` ist.
 
-## Welle-15A-Korrektur (L3-Gesamtabnahme `8027819033`)
+## Welle-15A-Korrektur (L3-Gesamtabnahme `8027819033`; historischer Zwischenstand)
 Die Matrix wurde nach der unabhängigen L3-Abnahme korrigiert: **#1200 (AP07) und #496 (AP11) sind nicht bestanden**
 (offen: P1-2 fehlender produktiver kanonischer Store-Aufrufpfad, P1-3 fehlende produktive Geräteauswahl-UI, P2-2
 Schlaf-UI-Herkunftsetikett). Welle 15A behebt P1-1/P1-4/P2-1/P2-3/P3-5/P3-11/P2-4 (PRs #1343–#1346) und korrigiert
@@ -21,7 +21,7 @@ die Doku; **nicht** in 15A umgesetzt sind Produktivverdrahtung, Geräteauswahl-U
 Owner-DECISION_REQUEST). #1199 (AP06) bleibt eine Abnahme mit dokumentierter Einschränkung (AP06.07 Hardware offen).
 Keine Produktiv-/Hardware-/Release-Behauptung; offene Tickets bleiben offen.
 
-## Welle-15B-Ergänzung (Produktivverdrahtung, Geräteauswahl, Schlaf-Herkunft, Kompatibilitätsgrenze)
+## Welle-15B-Ergänzung (Produktivverdrahtung, Geräteauswahl, Schlaf-Herkunft, Kompatibilitätsgrenze; historischer Zwischenstand vor 15B.1)
 Umgesetzt/belegt in Welle 15B (PRs #1349 Q0, #1350 Q3/Q4, #1348 Q2, #1351 Q6, #1352 Q5-E2E, Q7-Doku-PR; finaler
 Main-SHA und Testlauf-IDs im Abschlussbericht):
 - **AP07.01/AP11.5 produktiver kanonischer Schreibpfad:** `WearableAdapters.openCanonicalSession` ist der produktive
@@ -43,9 +43,9 @@ Main-SHA und Testlauf-IDs im Abschlussbericht):
 - **Q0-Kompatibilitätsgrenze:** Welle-13C-Tabellen (`protocol NOT NULL`, alte CHECKs) werden weiter fail-closed
   abgelehnt; Regressionstests nutzen die aus dem echten Welle-13C-APK extrahierte DDL (leer/befüllt,
   Recorder-/Dashboard-/Repository-/Backup-/Restore-Pfade, paralleles Helper-Open unter WriteGate,
-  v21-`protocol=null`-Literal-`"null"`-Koerzion des alten Parsers). Sicherer Migrations- und Backup-v22-Entwurf in
-  `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md`; Migration/v22 bleiben **Owner-Entscheidung erforderlich**
-  (Targeted `51647355950`).
+  v21-`protocol=null`-Literal-`"null"`-Koerzion des alten Parsers). **Historischer Welle-15B-Zwischenstand:**
+  damals Entwurf in `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md`; Migration/v22 in Welle 15B.1 umgesetzt (siehe oben),
+  Targeted `51647355950`.
 - **Q5/Q6:** Alpha/Beta laufen über dieselbe produktive Kompositionsschicht (Live/History/Duplikate/Konflikt/
   `PersistenceUncertain`/UI-Auswahl/Read-Pfade/Backup-Restore/Parität); WriteGate- und Recovery-Gate-
   Wechselwirkungen produktiver Writes sind getestet; realistische Lastprofilkennzahlen werden berichtet
@@ -97,6 +97,32 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
   keine CIRQA-Migration. WriteGate-/Queue-/Retry-/Timeout-/Recorder-TX-/Recovery-Sicherheitsverträge sind unverändert
   und werden mit realistischer Last und 10.000-Angeboten erneut gemessen (keine Verhaltensänderung).
 
+## Welle-16A-Ergänzung (technische Stabilisierung, 25.12.2026)
+- **Q1/P1-15C-1:** Vor jeder migrationsbedingten DDL prüft `CirqaDatabase` alle unbekannten abhängigen
+  Schemaobjekte (Extra-Indizes, Trigger, Views, eingehende FKs) unter fairer `CirqaSqliteWriteGate` und erneut in
+  der Transaktion; unbekannte Objekte/Schemata → fail-closed ohne Mutation; exakter Welle-13C-Fingerprint migriert
+  weiter. Tests: `GenericObservationProvenanceInstrumentedTest` (Dependency-Varianten, Deferred-FK-COMMIT-Fehler).
+- **Q2/P2-15C-2/3/4/6:** Atomare saturating Diagnosezähler, koaleszierte asynchrone Full-Snapshot-Persistenz mit
+  explizitem Flush, getrennte letzte Fehler/Erfolge, Skip-/Reject-Klassifikation ohne Observer, History-Discards und
+  ehrliche Persistenzunsicherheit; Diagnosefehler verändern Store/Ack/Recovery/Lease nie. Tests:
+  `Wave16aDiagnosticsInstrumentedTest`, `WearableCanonicalIntegrationInstrumentedTest`.
+- **Q3/P2-15C-5:** History-Buffer-Swap statt Kopie, vermeidbare String-Keys/Kopien/Doppelklassifikation reduziert;
+  5k/25k/50k/100k-Messung mit 3 Wiederholungen und realistische R1-Live-Last während 50k-Import belegt; Atomarität,
+  100k-Limit/typisierte Outcomes/`PersistenceUncertain` unverändert. Tests: `Wave16aHistoryPerformanceInstrumentedTest`.
+- **Q4/P3-15C-7/8:** Ehrliche Migrationsdiagnose bei `commit()==false`/Exception (erfolgreiche Migration nie als
+  fehlgeschlagen), Unicode-Whitespace-Tests an Write-/Restore-/Migrationsgrenzen, SQLite-ASCII-CHECK-Grenze ohne DDL
+  contained; Geräteauswahl-Commit off-main mit Token/Latest-Wins, ehrlichem Fehler, Reopen/Persistenz und gezielter
+  Cache-Invalidierung. Tests: `GenericObservationProvenanceInstrumentedTest`, `PersonalSettingsDialogTest`,
+  `BackupCoreJsonLinesCodecTest`, `GenericObservationProvenanceWhitespaceTest`.
+- **Q5/#1341:** Deterministische Lock-/Aufrufmatrix `SQLiteOpenHelper.onOpen` vs. `CirqaSqliteWriteGate` (Read-only-
+  Check, gated DDL, Reentrancy, R1-Autocommit/Ack nach Persistenz/0 Busy-Retries); keine Queue-/Retry-/Timeout-/
+  Lease-/Recovery-/Close-Semantikänderung; #1341 bleibt fachlicher Release-Blocker. Tests:
+  `Wave16aLockMatrixInstrumentedTest` + bestehende R1/Recovery/WriteGate-Suiten.
+- **Q6/Fünf Stufen:** Architektur **ja**; produktiver Einstieg **ja**; virtuelle Adapter nutzen produktive
+  Komponenten **ja (nur Test-Fixtures)**; reale Geräte erzeugen kanonische Beobachtungen **nein (CIRQA)**; reale
+  kanonische Persistenz **nein/0 Zeilen (CIRQA)**. Keine Produktiv-/Hardware-/Release-Behauptung; #1199/#1200/#496
+  bleiben offen, AP06.07/S8 und #1204 gesperrt. Details in `DATA_FLOW_COMPARISON.md` und `STORAGE_RESPONSIBILITIES.md`.
+
 ## AP07 (#1200) – Gemeinsame Datenzugriffs-/Query-Schicht
 
 | Kriterium | Unterkriterium (Originalanforderung) | Code-/Testbeleg | Abschlussstatus | Restarbeit / Owner |
@@ -111,7 +137,6 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
 | AP07.02 | FitHistory-Zeilen vollständig qualitäts-/provenienztypisiert | `FitHistoryTypedWindowSnapshot`/`FitHistoryReadPort.readTyped`/`FitHistoryReader.readTyped` + bestehendes `HistoricalObservation` (Device/Sample/Received/Qualität/Provenienz/Zeitbasis/Completeness); `FitHistoryTypedPager` validiert Seitenverträge strikt (kein finales `distinctBy`, Cursor/Sortierung/Überlappung/Zeitgrenzen/Snapshot-Wechsel/Seitengröße, explizite Truncation); `read()`/`ProjectionPoint` bleiben bewusst reduziert; `FIT_HISTORY_TYPING.md`, `S6_FITHISTORY_PAGING_REVIEW.md` | **erfüllt** | S6 + 13B-Paging umgesetzt; keine neue SQL im reduzierten Pfad, keine Schemaänderung |
 | AP07.02 | Vendor-Protokoll-/Metadatenprovenienz im Schema | Additive Tabelle `generic_observation_provenance` (PK/FK `ON DELETE CASCADE`; nullable, getrimmtes Protokoll = unbekannt; Schema-Version bleibt 12; Backup v22 mit v20→UNATTRIBUTED/v21/v22-Kompatibilität); Welle 15A #1344: konsistente Unknown-Protocol-/Optional-Normalisierung in Store/Repository/Backup, FIT-Sample-ID-Überlappung typisiert abgewiesen, vollständige read-only Schema-Prüfung (Spalten/Typen/PK/FK-CASCADE/CHECKs/Index), inkompatible Tabellen fail-closed ohne Auto-Reparatur; Welle 15B.1: genehmigte A2-Migration nur des exakten Welle-13C-Fingerprints (atomare Transaktion, Paritäts-/FK-Prüfung, Diagnosezähler, Originalerhalt), Backup v22 mit erhaltenem JSON-null vs Literal `"null"`, echte v20/v21-Altarchive; Tests `GenericObservationProvenanceInstrumentedTest`, `CanonicalObservationStoreInstrumentedTest`, `BackupRestoreParityInstrumentedTest`, `DatabaseBackupTest` u. a. | **erfüllt** (Schema-/Daten-/Backup-/Migrations-Ebene) | Keine erfundenen Metadaten; unbekannte/inkompatible Schemata bleiben fail-closed; tatsächliche produktive CIRQA-Persistenz siehe AP07.01-Q6-Zeile |
 | AP07.02 | Kompatibilität Welle-13C-Provenienztabelle und Backup v21/v22/null-Protokoll | Regressionstests mit DDL aus echtem Welle-13C-APK sowie echten Artefakten des alten Builds `79045c88` (reale alte DB + v21-Archiv, v22-Ablehnung vor Mutation, alte `getString`-Literal-`null`-Koerzion) und `2d197cd1` (reales v20-Archiv). A2-Migration: leere/befüllte Alt-Tabelle, Whitespace-only in allen 5 Feldern (inkl. Nicht-ASCII-`isBlank`), führende/nachfolgende Leerzeichen bleiben verbatim, Kopier-/Commit-Fehler + Originalerhalt, SIGKILL nach Copy vor Commit + Wiederholung, paralleles Helper-Open unter fairem WriteGate, unbekannte Schemata fail-closed, Wiederöffnen ohne DDL, Recorder/Dashboard/History/Retention/Backup/Restore danach; exakte Parität + `foreign_key_check`; Diagnosezähler ohne personenbezogene Daten. Backup v20→UNATTRIBUTED, v21/v22-Roundtrips mit Profil/Modell, Prüfsummen-/Manifest-/Entry-/FK-Tamper abgelehnt, alte Builds lehnen v22 an der Version vor dem Parser ab. Entscheidung und Umsetzungsnachweis in `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md` | **erfüllt** (Software/Emulator; echte Altbuild-Artefakte auf isolierten API-35-Emulatoren) | Downgrade-Grenze dokumentiert: neuer Code repariert nicht zurück; alte Builds können v22 nicht lesen und auf nullable Protokollzeilen besteht kein unterstützter Downgrade-Pfad; Wiederherstellung nur über aktuellen Build/Backup. Keine Produktionsdatenbank-/Hardware-Aktion |
-| AP07.02 | Kompatibilität Welle-13C-Provenienztabelle und Backup v21/null-Protokoll | Regressionstests mit DDL aus echtem Welle-13C-APK: alte leere/befüllte Tabelle wird fail-closed abgelehnt und bleibt unverändert; Recorder/Dashboard/Repository/Backup/Restore betroffen; paralleles Helper-Open unter fairem WriteGate; aktueller Parser akzeptiert `protocol=null`, alter Welle-13C-Parser koerziert JSON-null zu Literal `"null"` (erfundenes Protokoll) bei Manifest-Version 21; Entwurf für enge transaktionale Migration (Empfehlung A1) und Backup-Version 22 in `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md`; Targeted `51647355950` | **Owner-Entscheidung erforderlich** | DECISION_REQUEST: Option A1/A2, Backup v22, ggf. Export; bis dahin fail-closed, keine Migration/Formatänderung |
 | AP07.03 | Reine Domain ohne Android/SQLite; typisierte Storage-Adapter; Latest/Range-HR-Golden | `wearable-core`/`sportanalysis`/`datenaggregation`; `HistoricalObservation*`, `SportSignalAnalyzer`, `MeasurementAnalysisContract`, `EnergyLevelForecast`, `EnergyBalanceTrend`, `NightStatsCore`; Adapter app-seitig | **erfüllt** | — |
 | AP07.03 | Paging-/Cursor-Ressourcengrenzen im generischen Port | `HistoricalObservationSportSignalsReadPortSafetyTest`, `FitHistoryTypedPagerTest`, `FitHistoryTypedPagerMeasurementInstrumentedTest` (5k/25k/100k/150k synthetisch, 150001 explizit truncated), `CanonicalDeviceObservationReader`, `MULTIDEVICE_UNIT_PAGING_CONTRACTS.md`, `S6_FITHISTORY_PAGING_REVIEW.md` | **erfüllt** | — |
 | AP07.04 | FIT-/Backup-/Reset-Invalidierung + typisierte GUI-Ports | `CacheInvalidationExpansionTest`, `InvalidationMatrixTest`, `InvalidationMatrixTest`, `BackupRestoreParityInstrumentedTest` | **erfüllt** | — |
@@ -137,7 +162,7 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
 | AP11.7 | Herstellerneutraler Fake-Tracker bis Storage/Query/Analyse inkl. Capability-Matrix, Fehler/Reconnect/Cancel/Quieszenz | `VirtualWearableAdapter/Session`, `VirtualTrackerEndToEndInstrumentedTest` (API35), `VirtualWearableTrackerTest` | **erfüllt** | — |
 | AP11.7 | Backup-/Restore-Parität mehrerer virtueller Geräte/Config/frische Instanzen | `BackupRestoreParityInstrumentedTest.virtualDevicesBackupRestore...FreshInstances`, `VIRTUAL_TRACKER_BACKUP_PARITY.md` | **erfüllt** | ausdrücklich kein echter Prozessneustart behauptet |
 | AP11.7 | Virtueller Tracker bis zu produktiven UI-Pfaden (History/Sport/Sleep/Trend/Dashboard-Modell) | Alpha/Beta laufen in Q5-E2E über dieselbe produktive Schicht (`WearableAdapters.openCanonicalSession` → Store → Reader/UI); `VirtualTrackerUiPathInstrumentedTest`/`GenericDeviceUiIntegrationInstrumentedTest` bleiben zusätzliche Belege; produktive UI-Auswahl, Dashboard/History/Sleep/Trend/Analyse, Backup/Restore/Parität, Capability-Lücken und Session-Ende getestet; CIRQA-Default unverändert | **erfüllt** (Software/Emulator) | Testfixtures bleiben `wearable-core/src/testFixtures`, kein Fixture im Produktionsartefakt; keine Hardwarebehauptung |
-| AP11.7 | Sichtbarkeit unprovenanzierter IMPORT-Daten in produktivem Dashboard/Sleep/Trend | Produktive Geräteauswahl-UI + Herkunft/Qualität in Dashboard/History/Sleep/Trend/Analyse; generische Schlafdaten nie als Band/FIT, unbekannte Herkunft/Qualität „nicht gespeichert“ transparent, fehlende Capability leer; Tests `PersonalSettingsDialogTest`, `DashboardOverviewViewTest`, `DatabaseSleepStageReadPortTest`, Q5-E2E | **erfüllt** (Software/Emulator) | CIRQA-Golden unverändert; keine neue Quellenpriorität/Vermischung; Q0-Kompatibilität offen |
+| AP11.7 | Sichtbarkeit unprovenanzierter IMPORT-Daten in produktivem Dashboard/Sleep/Trend | Produktive Geräteauswahl-UI + Herkunft/Qualität in Dashboard/History/Sleep/Trend/Analyse; generische Schlafdaten nie als Band/FIT, unbekannte Herkunft/Qualität „nicht gespeichert“ transparent, fehlende Capability leer; Tests `PersonalSettingsDialogTest`, `DashboardOverviewViewTest`, `DatabaseSleepStageReadPortTest`, Q5-E2E | **erfüllt** (Software/Emulator) | CIRQA-Golden unverändert; keine neue Quellenpriorität/Vermischung; Q0/A2-Migration umgesetzt (Owner-Freigabe), unbekannte Schemata/abhängige Objekte fail-closed; produktive CIRQA-Persistenz 0 (AP07.01/Q6) |
 | AP11.7 | Vendor-Metadaten/Provenienz persistent | Additive Provenienztabelle, Backup v22 (v20/v21/v22 lesbar), A2-Migration des bekannten Welle-13C-Fingerprints, FK-Cascade, Unknown-Protocol-NULL/Validierung (Welle 15A #1344), echte v20/v21-Altarchive; `GenericObservationProvenanceInstrumentedTest`, `BackupRestoreParityInstrumentedTest`, `DatabaseBackupTest` | **erfüllt** (Daten-/Schema-/Backup-/Migrations-Ebene) | Produktiv erreichbarer Pfad vorhanden, aber produktive CIRQA-Events erzeugen derzeit keine kanonischen Zeilen (Q6, siehe AP07.01); keine Produktivbehauptung |
 | AP11.8 | Modulgrenzen, keine Zyklen, Android-freie Core-Module, Architektur-/Workflow-Tests, Doku | `test_wearable_module_boundaries.py`, `test_workflow_structure.py`, Gradle-Module, `AP_INVENTORY.md`, `STORAGE_RESPONSIBILITIES.md`, `DATABASE_LIFECYCLE.md` | **erfüllt** | — |
 | AP11.8 | Gesamtabnahme/Release #1204 | Hardware- und Owner-Gates offen; kein Release autorisiert | **Hardwarevalidierung erforderlich** | S8 + Owner-Release-Freigabe |
@@ -152,7 +177,7 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
 
 ## Owner-Entscheidungen / beschlossene Grenzen (Stand Welle 13C)
 1. **S1:** Konflikt-/Batch-Tx-Option A/B/C für `DatabaseCanonicalObservationStore` (`CANONICAL_OBSERVATION_STORE_REVIEW.md`) — **Owner-Freigabe C+B am 23.12.2026; Software-Verträge/Commit-Härtung umgesetzt (Welle 15A #1343); Welle 15B #1348 verdrahtet den Store produktiv über `WearableCanonicalSession` (Live/History), R1-Event-Pfad unverändert.**
-2. **S2:** Vendor-Provenienz/Metadaten-Schema (`PROVENANCE_LOSS_AND_BACKUP_DECISION.md`) — **Owner-Freigabe B am 23.12.2026; Schema/Reader/Backup/Validierung umgesetzt (Welle 15A #1344: Unknown-Protocol-NULL, strikte Schema-Prüfung, FIT-Überlappungsschutz), produktiver Schreibpfad/UI weiterhin offen**.
+2. **S2:** Vendor-Provenienz/Metadaten-Schema (`PROVENANCE_LOSS_AND_BACKUP_DECISION.md`) — **Owner-Freigabe B am 23.12.2026; Schema/Reader/Backup/Validierung umgesetzt (Welle 15A #1344: Unknown-Protocol-NULL, strikte Schema-Prüfung, FIT-Überlappungsschutz); Welle 15B/15B.1/16A: Produktivpfad/UI, A2-Migration, Backup v22, Dependency-Guard und Unicode-Grenzen umgesetzt; tatsächliche CIRQA-konische Persistenz bleibt AP07.01/Q6 (0 Zeilen)**.
 3. **S3:** Storage-gepinnter Snapshot/`snapshotVersion` — **bewusst als Architekturgrenze entschieden**: `FINAL_UNPINNED`/`snapshotVersion=null` beibehalten, keine künstliche Version, kein Transaktions-/Snapshot-/Schema-Umbau.
 4. **S4:** Generische IMPORT-Zeilen in Dashboard/History/Schlaf/Trend — **Welle 15B umgesetzt** (Owner-Freigabe vorhanden): produktive Geräteauswahl-UI (#1350), Herkunft/Qualität und ehrliches Schlaf-Label (#1350), Q5-E2E; CIRQA-Default/Golden unverändert, keine Gerätevermischung.
 5. **S5:** TrendCache — **umgesetzt als Option B** (Owner-Freigabe 23.12.2026): Generation+Refresh-Sequenz für Cache **und** UI, gezielte Invalidierung nur nach erfolgreichen Commits, keine globale Invalidierung, keine Änderung der Aggregations-/Retention-Regeln.
@@ -162,7 +187,13 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
 
 9. **Q0-Kompatibilität (Welle 15B → 15B.1 umgesetzt):** Owner-Freigaben A2, Backup-Format v22 und Diagnose (ohne Altprovenienz-Export) liegen vor; umgesetzt in Welle 15B.1. Nur der exakte Welle-13C-Fingerprint wird atomar migriert (Originalerhalt bei Fehlern), unbekannte Schemata bleiben fail-closed; v22 wird von alten Builds vor Parser/Datenmutation abgelehnt; v20/v21/v22 werden gelesen/restauriert; JSON-`null` und Literal `"null"` bleiben getrennt; Details/Altbuild-Evidenz in `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md`.
 
-Endliche Umsetzungsliste: `WAVE11_REMAINING_SLICES.md` (S1–S8). **Korrigierter Stand Welle 15B.1:** A2-Migration, Backup v22, Q3/Q4-Diagnose/History-Puffer, ehrliche Geräteverfügbarkeit + nicht-blockierende UI und ehrlicher Q6-Datenfluss-Audit umgesetzt; S1/S2-Pfad verdrahtet, S4/Schlaf-Herkunft belegt; **tatsächliche kanonische Persistenz produktiver CIRQA-Ereignisse bleibt offen** (nur Test-/Virtuelladapter, keine erfundenen Adapter/CIRQA-Migration), S3 (`FINAL_UNPINNED`), S8/AP06.07 Hardware und #1341-Releaseblocker bleiben offen. Der vorangehende Stand Welle 15A: S5/S6/Q1 und S3-Entscheidung
-belegt; S1/S2/S7 software-/emulatorisch umgesetzt und in 15A gehärtet, aber **S1/S2 produktiv nicht verdrahtet**, S4/S6-UI
-nicht produktiv erreichbar, S7-Hardware (AP06.07) offen; #1200/#496 bleiben nicht bestanden, #1199 mit dokumentierter
-Einschränkung; #1341 Release-Blocker; kein Release/Hardware/Produktiv-DB-Eingriff.
+Endliche Umsetzungsliste: `WAVE11_REMAINING_SLICES.md` (S1–S8; **historische Planungsliste**, Status dort nur damaliger
+Stand). **Korrigierter Stand Welle 15B.1/16A:** A2-Migration mit Dependency-Guard (Q1), Backup v22, atomare/
+koaleszierte Diagnose (Q2), optimierte History-/WriteGate-Messung und realistische R1-Live-Last (Q3),
+ehrliche Migrationsdiagnose/Unicode-Grenzen/off-main Geräteauswahl (Q4), deterministische onOpen/WriteGate-
+Lockmatrix (Q5) und bereinigte Dokumentation (Q6) sind umgesetzt; S1/S2-Pfad verdrahtet, S4/S5/S6/S7 belegt.
+**Tatsächliche kanonische Persistenz produktiver CIRQA-Ereignisse bleibt offen/0** (nur Test-/Virtuelladapter; fünf
+getrennte Stufen in `DATA_FLOW_COMPARISON.md`), S3 (`FINAL_UNPINNED`), S8/AP06.07 Hardware und #1341-Releaseblocker
+bleiben offen. Der frühere Stand Welle 15A (S1/S2 damals nicht verdrahtet, S4/S6-UI nicht erreichbar) ist historisch
+und durch Welle 15B/15B.1 abgelöst; #1200/#496 bleiben nicht bestanden, #1199 mit dokumentierter Einschränkung;
+kein Release/Hardware/Produktiv-DB-Eingriff.
