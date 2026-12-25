@@ -122,6 +122,8 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.Wave16aDiagnosticsInstrumentedTest",
                 "de.pulselibre.Wave16aHistoryPerformanceInstrumentedTest",
                 "de.pulselibre.Wave16aLockMatrixInstrumentedTest",
+                "de.pulselibre.Wave16bCanonicalStoreLifecycleInstrumentedTest",
+                "de.pulselibre.Wave16bCanonicalStoreBenchmarkInstrumentedTest",
             ],
         )
 

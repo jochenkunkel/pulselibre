@@ -4,6 +4,9 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteStatement
+import java.io.Closeable
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Productive SQLite adapter for the separated canonical observation write contracts:
@@ -24,142 +27,289 @@ private data class ExistingIdentity(
 private fun CanonicalObservationRecord.existingIdentity(): ExistingIdentity =
     ExistingIdentity(deviceId, metric, measuredAtEpochMillis, sampleId)
 
+/**
+ * Lifecycle-owned SQLite helper for one [DatabaseCanonicalObservationStore] owner.
+ *
+ * Every store instance owns a lazy helper, never a process-global singleton. Live and History sessions each have
+ * their own store owner and therefore separate helpers; no helper is shared between them. The state machine is
+ * OPEN -> CLOSING -> CLOSED/FAILED: writes hold this lifecycle lock across the fair WriteGate and SQLite transaction,
+ * so close waits for an in-flight write instead of closing under it. New writes during CLOSING/CLOSED/FAILED are
+ * rejected immediately with a typed storage outcome and never touch SQLite. Physical helper close runs at most once
+ * per opened helper; a close failure leaves FAILED (fail-closed) and is reported to every closer.
+ */
+internal class CanonicalObservationStoreLifecycle(
+    private val context: Context,
+    private val helperFactory: (Context) -> CirqaDatabase,
+    private val physicalClose: (CirqaDatabase) -> Unit,
+) : Closeable {
+    internal enum class State { OPEN, CLOSING, CLOSED, FAILED }
+
+    private val lock = ReentrantLock()
+    private val closeDone = lock.newCondition()
+    private var helper: CirqaDatabase? = null
+    private var state = State.OPEN
+    private var closeFailure: Throwable? = null
+
+    internal var openCount: Int = 0
+        private set
+    internal var closeRequestedCount: Int = 0
+        private set
+    internal var closeStartedCount: Int = 0
+        private set
+    internal var closeCount: Int = 0
+        private set
+    internal var closeFailureCount: Int = 0
+        private set
+
+    internal val stateForTest: State get() = lock.withLock { state }
+    internal val hasOpenHelperForTest: Boolean get() = lock.withLock { helper != null }
+
+    /** Runs an operation under the owner lock only while OPEN; returns null when closed/failed. */
+    internal fun <T> withOpenStore(block: () -> T): T? = lock.withLock {
+        if (state != State.OPEN) return@withLock null
+        block()
+    }
+
+    /** Lazily creates/reuses this owner's single helper while the caller holds [withOpenStore]. */
+    internal fun <T> use(block: (CirqaDatabase) -> T): T = lock.withLock {
+        check(state == State.OPEN) { "canonical store helper is not open" }
+        val current = helper ?: helperFactory(context).also {
+            helper = it
+            openCount++
+        }
+        block(current)
+    }
+
+    /** Closes/retires the current helper after an uncertain transaction so the next write starts on a fresh one. */
+    internal fun retireOpenHelper(): Boolean = lock.withLock {
+        if (state != State.OPEN) return@withLock false
+        val current = helper ?: return@withLock true
+        helper = null
+        try {
+            physicalClose(current)
+            closeCount++
+            true
+        } catch (failure: Throwable) {
+            closeFailure = failure
+            closeFailureCount++
+            state = State.FAILED
+            closeDone.signalAll()
+            false
+        }
+    }
+
+    override fun close() {
+        var physical: CirqaDatabase? = null
+        lock.withLock {
+            closeRequestedCount++
+            when (state) {
+                State.CLOSED -> return
+                State.FAILED -> throw failure()
+                State.OPEN -> {
+                    state = State.CLOSING
+                    closeStartedCount++
+                    physical = helper
+                    helper = null
+                }
+                State.CLOSING -> {
+                    while (state == State.CLOSING) {
+                        try {
+                            closeDone.await()
+                        } catch (interrupted: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            throw IllegalStateException("Interrupted while waiting for canonical store close", interrupted)
+                        }
+                    }
+                    if (state == State.FAILED) throw failure()
+                    return
+                }
+            }
+        }
+        val target = physical
+        if (target == null) {
+            markClosed(physicalHandleClosed = false)
+            return
+        }
+        try {
+            physicalClose(target)
+        } catch (failure: Throwable) {
+            lock.withLock {
+                closeFailure = failure
+                closeFailureCount++
+                state = State.FAILED
+                closeDone.signalAll()
+            }
+            throw failure
+        }
+        markClosed(physicalHandleClosed = true)
+    }
+
+    private fun markClosed(physicalHandleClosed: Boolean) = lock.withLock {
+        state = State.CLOSED
+        if (physicalHandleClosed) closeCount++
+        closeDone.signalAll()
+    }
+
+    private fun failure(): Throwable = closeFailure ?: IllegalStateException("Canonical store helper close failed")
+}
+
 internal class DatabaseCanonicalObservationStore(
     private val context: Context,
+    private val helperCloser: (CirqaDatabase) -> Unit = { it.close() },
     private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
-) : CanonicalObservationHistoryWritePort, CanonicalObservationLiveWritePort {
+) : CanonicalObservationHistoryWritePort, CanonicalObservationLiveWritePort, Closeable {
+    private val lifecycle = CanonicalObservationStoreLifecycle(context, helperFactory, helperCloser)
+
+    override fun close() = lifecycle.close()
+
+    internal val helperOpenCount: Int get() = lifecycle.openCount
+    internal val helperCloseRequestedCount: Int get() = lifecycle.closeRequestedCount
+    internal val helperCloseStartedCount: Int get() = lifecycle.closeStartedCount
+    internal val helperCloseCount: Int get() = lifecycle.closeCount
+    internal val helperCloseFailureCount: Int get() = lifecycle.closeFailureCount
+    internal val helperState: CanonicalObservationStoreLifecycle.State get() = lifecycle.stateForTest
+    internal val helperIsOpen: Boolean get() = lifecycle.hasOpenHelperForTest
     override fun appendOne(observation: CanonicalObservationRecord): CanonicalObservationWriteOutcome {
         CanonicalObservationWriteContract.invalidReason(observation)?.let {
             return CanonicalObservationWriteOutcome.Invalid(0, observation, it)
         }
         return try {
-            withCoordinatedSqliteWrite {
-                var committed = false
-                var commitFailure: SQLiteException? = null
-                var bodyFailure: SQLiteException? = null
-                var rollbackFailure: SQLiteException? = null
-                var failedOperation: String? = null
-                var racedOutcome: CanonicalObservationWriteOutcome? = null
-                var inserted = false
-                helperFactory(context).use { database ->
-                    database.ensureHistoricalStoreCopied()
-                    val db = database.writableDatabase
-                    val existing = findExisting(db, listOf(observation)).firstOrNull()
-                    val classified = CanonicalObservationWriteContract.classify(
-                        listOf(observation),
-                        listOfNotNull(existing),
-                    ).outcomes.single()
-                    if (classified !is CanonicalObservationWriteOutcome.Inserted) {
-                        racedOutcome = classified
-                        return@use
-                    }
-                    if (observation.provenance != null &&
-                        fitProvenanceSampleIds(db, listOf(observation.sampleId)).isNotEmpty()) {
-                        racedOutcome = CanonicalObservationWriteOutcome.Invalid(
-                            0, observation, "fit_sample_id_overlap",
+            val outcome = lifecycle.withOpenStore {
+                withCoordinatedSqliteWrite {
+                    var committed = false
+                    var commitFailure: SQLiteException? = null
+                    var bodyFailure: SQLiteException? = null
+                    var rollbackFailure: SQLiteException? = null
+                    var failedOperation: String? = null
+                    var racedOutcome: CanonicalObservationWriteOutcome? = null
+                    var inserted = false
+                    lifecycle.use { database ->
+                        database.ensureHistoricalStoreCopied()
+                        val db = database.writableDatabase
+                        val existing = findExisting(db, listOf(observation)).firstOrNull()
+                        val classified = CanonicalObservationWriteContract.classify(
+                            listOf(observation),
+                            listOfNotNull(existing),
+                        ).outcomes.single()
+                        if (classified !is CanonicalObservationWriteOutcome.Inserted) {
+                            racedOutcome = classified
+                            return@use
+                        }
+                        if (observation.provenance != null &&
+                            fitProvenanceSampleIds(db, listOf(observation.sampleId)).isNotEmpty()) {
+                            racedOutcome = CanonicalObservationWriteOutcome.Invalid(
+                                0, observation, "fit_sample_id_overlap",
+                            )
+                            return@use
+                        }
+                        val provenance = observation.provenance
+                        val insertObservation = db.compileStatement(
+                            """INSERT INTO observations
+                               (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                               VALUES(?, ?, ?, ?, ?, ?, ?)"""
                         )
-                        return@use
-                    }
-                    val provenance = observation.provenance
-                    val insertObservation = db.compileStatement(
-                        """INSERT INTO observations
-                           (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
-                           VALUES(?, ?, ?, ?, ?, ?, ?)"""
-                    )
-                    val insertProvenance = if (provenance == null) null else db.compileStatement(
-                        """INSERT INTO generic_observation_provenance
-                           (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
-                            source_kind, quality_code, time_basis, schema_version)
-                           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
-                    )
-                    var inTransaction = false
-                    var operation = "insert"
-                    try {
-                        if (provenance == null) {
-                            bindObservation(insertObservation, observation)
-                            if (insertObservation.executeInsert() == -1L) {
-                                racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
-                            } else {
-                                inserted = true
-                            }
-                        } else {
-                            // Generic live write stays one-record confirmed, but observation+provenance commit together.
-                            db.beginTransaction()
-                            inTransaction = true
-                            bindObservation(insertObservation, observation)
-                            if (insertObservation.executeInsert() == -1L) {
-                                racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
-                            } else {
-                                operation = "insert_provenance"
-                                bindProvenance(insertProvenance!!, observation, provenance)
-                                if (insertProvenance.executeInsert() == -1L) {
-                                    racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(0, "insert_provenance")
+                        val insertProvenance = if (provenance == null) null else db.compileStatement(
+                            """INSERT INTO generic_observation_provenance
+                               (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
+                                source_kind, quality_code, time_basis, schema_version)
+                               VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                        )
+                        var inTransaction = false
+                        var operation = "insert"
+                        try {
+                            if (provenance == null) {
+                                bindObservation(insertObservation, observation)
+                                if (insertObservation.executeInsert() == -1L) {
+                                    racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
                                 } else {
-                                    operation = "commit"
-                                    db.setTransactionSuccessful()
-                                    try {
-                                        endTransactionForTest?.invoke(db) ?: db.endTransaction()
-                                        inTransaction = false
-                                        committed = true
-                                        inserted = true
-                                    } catch (failure: SQLiteException) {
-                                        inTransaction = false
-                                        commitFailure = failure
+                                    inserted = true
+                                }
+                            } else {
+                                // Generic live write stays one-record confirmed, but observation+provenance commit together.
+                                db.beginTransaction()
+                                inTransaction = true
+                                bindObservation(insertObservation, observation)
+                                if (insertObservation.executeInsert() == -1L) {
+                                    racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
+                                } else {
+                                    operation = "insert_provenance"
+                                    bindProvenance(insertProvenance!!, observation, provenance)
+                                    if (insertProvenance.executeInsert() == -1L) {
+                                        racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(0, "insert_provenance")
+                                    } else {
+                                        operation = "commit"
+                                        db.setTransactionSuccessful()
+                                        try {
+                                            endTransactionForTest?.invoke(db) ?: db.endTransaction()
+                                            inTransaction = false
+                                            committed = true
+                                            inserted = true
+                                        } catch (failure: SQLiteException) {
+                                            inTransaction = false
+                                            commitFailure = failure
+                                        }
                                     }
                                 }
                             }
-                        }
-                    } catch (failure: SQLiteException) {
-                        if (operation == "commit") {
-                            commitFailure = failure
-                        } else if (provenance == null) {
-                            // A concurrent writer may have inserted the same identity between the lookup and the insert.
-                            val raced = findExisting(db, listOf(observation)).firstOrNull()
-                            val outcome = if (raced == null) null else CanonicalObservationWriteContract.classify(
-                                listOf(observation),
-                                listOf(raced),
-                            ).outcomes.single()
-                            if (outcome != null && outcome !is CanonicalObservationWriteOutcome.Inserted) {
-                                racedOutcome = outcome
+                        } catch (failure: SQLiteException) {
+                            if (operation == "commit") {
+                                commitFailure = failure
+                            } else if (provenance == null) {
+                                // A concurrent writer may have inserted the same identity between the lookup and the insert.
+                                val raced = findExisting(db, listOf(observation)).firstOrNull()
+                                val outcome = if (raced == null) null else CanonicalObservationWriteContract.classify(
+                                    listOf(observation),
+                                    listOf(raced),
+                                ).outcomes.single()
+                                if (outcome != null && outcome !is CanonicalObservationWriteOutcome.Inserted) {
+                                    racedOutcome = outcome
+                                } else {
+                                    bodyFailure = failure
+                                    failedOperation = operation
+                                }
                             } else {
                                 bodyFailure = failure
                                 failedOperation = operation
                             }
-                        } else {
-                            bodyFailure = failure
-                            failedOperation = operation
-                        }
-                    } finally {
-                        if (inTransaction) {
-                            try {
-                                db.endTransaction()
-                            } catch (failure: SQLiteException) {
-                                rollbackFailure = failure
+                        } finally {
+                            if (inTransaction) {
+                                try {
+                                    db.endTransaction()
+                                } catch (failure: SQLiteException) {
+                                    rollbackFailure = failure
+                                }
                             }
+                            insertProvenance?.close()
+                            insertObservation.close()
                         }
-                        insertProvenance?.close()
-                        insertObservation.close()
                     }
+                    // If a native COMMIT/rollback failed, retire this helper before any fresh DB verification/next write.
+                    if (commitFailure != null || rollbackFailure != null) {
+                        if (!lifecycle.retireOpenHelper()) {
+                            return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.PersistenceUncertain(
+                                0, observation, "helper_close_failure",
+                            )
+                        }
+                    }
+                    commitFailure?.let {
+                        return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.StorageFailure(0, "commit")
+                    }
+                    rollbackFailure?.let {
+                        return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.PersistenceUncertain(
+                            0, observation, "rollback_failure"
+                        )
+                    }
+                    bodyFailure?.let {
+                        return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.StorageFailure(
+                            0, failedOperation ?: "write"
+                        )
+                    }
+                    racedOutcome?.let { return@withCoordinatedSqliteWrite it }
+                    if (inserted) CanonicalObservationWriteOutcome.Inserted(observation)
+                    else CanonicalObservationWriteOutcome.StorageFailure(0, "write")
                 }
-                // The helper is closed here. If a native COMMIT failed and left the transaction active, closing
-                // rolls it back before verification; commit failures are never reclassified as insert/duplicate.
-                commitFailure?.let {
-                    return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.StorageFailure(0, "commit")
-                }
-                rollbackFailure?.let {
-                    return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.PersistenceUncertain(
-                        0, observation, "rollback_failure"
-                    )
-                }
-                bodyFailure?.let {
-                    return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.StorageFailure(
-                        0, failedOperation ?: "write"
-                    )
-                }
-                racedOutcome?.let { return@withCoordinatedSqliteWrite it }
-                if (inserted) CanonicalObservationWriteOutcome.Inserted(observation)
-                else CanonicalObservationWriteOutcome.StorageFailure(0, "write")
             }
+            outcome ?: CanonicalObservationWriteOutcome.StorageFailure(0, "closed")
         } catch (_: SQLiteException) {
             CanonicalObservationWriteOutcome.StorageFailure(0, "open_or_write")
         }
@@ -180,181 +330,192 @@ internal class DatabaseCanonicalObservationStore(
         }
         val phaseObserver = atomicWritePhaseForTest
         phaseObserver?.invoke(AtomicWritePhase.PREPARED)
+        var gateAcquired = false
         return try {
-            try {
-            withCoordinatedSqliteWrite {
-                phaseObserver?.invoke(AtomicWritePhase.GATE_ACQUIRED)
-                var plan = preliminary
-                var committed = false
-                var commitFailure: SQLiteException? = null
-                var bodyFailure: SQLiteException? = null
-                var rollbackFailure: SQLiteException? = null
-                var failedIndex: Int? = null
-                var failedOperation: String? = null
-                var earlyReport: CanonicalObservationWriteReport? = null
-                helperFactory(context).use { database ->
-                    database.ensureHistoricalStoreCopied()
-                    val db = database.writableDatabase
-                    var inTransaction = false
-                    var statement: SQLiteStatement? = null
-                    var activeIndex: Int? = null
-                    var operation = "begin_transaction"
-                    try {
-                        db.beginTransaction()
-                        inTransaction = true
-                        val existing = findExisting(db, observations)
-                        // Pure in-batch classification ran before the gate; reuse its outcome objects when the
-                        // database has no matching rows. Existing-row conflicts are still classified inside this TX.
-                        val classified = if (existing.isEmpty()) preliminary
-                        else CanonicalObservationWriteContract.classify(observations, existing)
-                        plan = rejectFitProvenanceOverlap(db, classified)
-                        if (plan.wouldRequireRollback) {
-                            earlyReport = CanonicalObservationWriteContract.rolledBackReport(plan, "invalid_or_conflict")
-                            return@use
-                        }
-                        if (cancelled()) {
-                            earlyReport = CanonicalObservationWriteContract.rolledBackReport(
-                                plan, "cancelled", cancelled = true,
-                            )
-                            return@use
-                        }
-                        operation = "insert"
-                        val insert = db.compileStatement(
-                            """INSERT INTO observations
-                               (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
-                               VALUES(?, ?, ?, ?, ?, ?, ?)"""
-                        )
-                        val insertProvenance = db.compileStatement(
-                            """INSERT INTO generic_observation_provenance
-                               (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
-                                source_kind, quality_code, time_basis, schema_version)
-                               VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
-                        )
-                        statement = insert
-                        try {
-                            for ((index, outcome) in plan.outcomes.withIndex()) {
+            val report = lifecycle.withOpenStore {
+                try {
+                    withCoordinatedSqliteWrite {
+                        gateAcquired = true
+                        phaseObserver?.invoke(AtomicWritePhase.GATE_ACQUIRED)
+                        var plan = preliminary
+                        var committed = false
+                        var commitFailure: SQLiteException? = null
+                        var bodyFailure: SQLiteException? = null
+                        var rollbackFailure: SQLiteException? = null
+                        var failedIndex: Int? = null
+                        var failedOperation: String? = null
+                        var earlyReport: CanonicalObservationWriteReport? = null
+                        lifecycle.use { database ->
+                            database.ensureHistoricalStoreCopied()
+                            val db = database.writableDatabase
+                            var inTransaction = false
+                            var statement: SQLiteStatement? = null
+                            var activeIndex: Int? = null
+                            var operation = "begin_transaction"
+                            try {
+                                db.beginTransaction()
+                                inTransaction = true
+                                val existing = findExisting(db, observations)
+                                // Pure in-batch classification ran before the gate; reuse its outcome objects when the
+                                // database has no matching rows. Existing-row conflicts are still classified inside this TX.
+                                val classified = if (existing.isEmpty()) preliminary
+                                else CanonicalObservationWriteContract.classify(observations, existing)
+                                plan = rejectFitProvenanceOverlap(db, classified)
+                                if (plan.wouldRequireRollback) {
+                                    earlyReport = CanonicalObservationWriteContract.rolledBackReport(plan, "invalid_or_conflict")
+                                    return@use
+                                }
                                 if (cancelled()) {
                                     earlyReport = CanonicalObservationWriteContract.rolledBackReport(
                                         plan, "cancelled", cancelled = true,
                                     )
                                     return@use
                                 }
-                                if (outcome is CanonicalObservationWriteOutcome.Inserted) {
-                                    activeIndex = index
-                                    bindObservation(insert, outcome.record)
-                                    if (insert.executeInsert() == -1L) {
-                                        earlyReport = CanonicalObservationWriteContract.rolledBackReport(
-                                            plan, "storage_failure",
-                                            failedIndex = index, failedOperation = "insert",
-                                        )
-                                        return@use
-                                    }
-                                    outcome.record.provenance?.let { provenance ->
-                                        operation = "insert_provenance"
-                                        bindProvenance(insertProvenance, outcome.record, provenance)
-                                        if (insertProvenance.executeInsert() == -1L) {
+                                operation = "insert"
+                                val insert = db.compileStatement(
+                                    """INSERT INTO observations
+                                       (device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                                       VALUES(?, ?, ?, ?, ?, ?, ?)"""
+                                )
+                                val insertProvenance = db.compileStatement(
+                                    """INSERT INTO generic_observation_provenance
+                                       (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
+                                        source_kind, quality_code, time_basis, schema_version)
+                                       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                                )
+                                statement = insert
+                                try {
+                                    for ((index, outcome) in plan.outcomes.withIndex()) {
+                                        if (cancelled()) {
                                             earlyReport = CanonicalObservationWriteContract.rolledBackReport(
-                                                plan, "storage_failure",
-                                                failedIndex = index, failedOperation = "insert_provenance",
+                                                plan, "cancelled", cancelled = true,
                                             )
                                             return@use
                                         }
-                                        operation = "insert"
+                                        if (outcome is CanonicalObservationWriteOutcome.Inserted) {
+                                            activeIndex = index
+                                            bindObservation(insert, outcome.record)
+                                            if (insert.executeInsert() == -1L) {
+                                                earlyReport = CanonicalObservationWriteContract.rolledBackReport(
+                                                    plan, "storage_failure",
+                                                    failedIndex = index, failedOperation = "insert",
+                                                )
+                                                return@use
+                                            }
+                                            outcome.record.provenance?.let { provenance ->
+                                                operation = "insert_provenance"
+                                                bindProvenance(insertProvenance, outcome.record, provenance)
+                                                if (insertProvenance.executeInsert() == -1L) {
+                                                    earlyReport = CanonicalObservationWriteContract.rolledBackReport(
+                                                        plan, "storage_failure",
+                                                        failedIndex = index, failedOperation = "insert_provenance",
+                                                    )
+                                                    return@use
+                                                }
+                                                operation = "insert"
+                                            }
+                                        }
                                     }
+                                } finally {
+                                    insertProvenance.close()
                                 }
-                            }
-                        } finally {
-                            insertProvenance.close()
-                        }
-                        if (cancelled()) {
-                            earlyReport = CanonicalObservationWriteContract.rolledBackReport(
-                                plan, "cancelled", cancelled = true,
-                            )
-                            return@use
-                        }
-                        operation = "commit"
-                        beforeCommitForTest?.invoke()
-                        if (cancelled()) {
-                            earlyReport = CanonicalObservationWriteContract.rolledBackReport(
-                                plan, "cancelled", cancelled = true,
-                            )
-                            return@use
-                        }
-                        db.setTransactionSuccessful()
-                        try {
-                            endTransactionForTest?.invoke(db) ?: db.endTransaction()
-                            inTransaction = false
-                            committed = true
-                        } catch (failure: SQLiteException) {
-                            // Android has already released its transaction stack; closing the helper below also
-                            // rolls back any native transaction left active by the failed COMMIT.
-                            inTransaction = false
-                            commitFailure = failure
-                        }
-                    } catch (failure: SQLiteException) {
-                        if (operation == "commit" && db.inTransaction()) {
-                            commitFailure = failure
-                        } else {
-                            bodyFailure = failure
-                            failedIndex = if (operation == "commit" || operation == "begin_transaction") null else activeIndex
-                            failedOperation = operation
-                        }
-                    } finally {
-                        try { statement?.close() } catch (_: SQLiteException) {}
-                        if (inTransaction) {
-                            if (db.inTransaction()) {
+                                if (cancelled()) {
+                                    earlyReport = CanonicalObservationWriteContract.rolledBackReport(
+                                        plan, "cancelled", cancelled = true,
+                                    )
+                                    return@use
+                                }
+                                operation = "commit"
+                                beforeCommitForTest?.invoke()
+                                if (cancelled()) {
+                                    earlyReport = CanonicalObservationWriteContract.rolledBackReport(
+                                        plan, "cancelled", cancelled = true,
+                                    )
+                                    return@use
+                                }
+                                db.setTransactionSuccessful()
                                 try {
-                                    db.endTransaction()
+                                    endTransactionForTest?.invoke(db) ?: db.endTransaction()
+                                    inTransaction = false
+                                    committed = true
                                 } catch (failure: SQLiteException) {
-                                    rollbackFailure = failure
+                                    // Android has already released its transaction stack; retiring the helper below
+                                    // also rolls back any native transaction left active by the failed COMMIT.
+                                    inTransaction = false
+                                    commitFailure = failure
+                                }
+                            } catch (failure: SQLiteException) {
+                                if (operation == "commit" && db.inTransaction()) {
+                                    commitFailure = failure
+                                } else {
+                                    bodyFailure = failure
+                                    failedIndex = if (operation == "commit" || operation == "begin_transaction") null else activeIndex
+                                    failedOperation = operation
+                                }
+                            } finally {
+                                try { statement?.close() } catch (_: SQLiteException) {}
+                                if (inTransaction) {
+                                    if (db.inTransaction()) {
+                                        try {
+                                            db.endTransaction()
+                                        } catch (failure: SQLiteException) {
+                                            rollbackFailure = failure
+                                        }
+                                    }
+                                    inTransaction = false
                                 }
                             }
-                            inTransaction = false
                         }
-                    }
-                }
-                // Transaction/helper closed. Commit error attribution must not become open_or_migrate or insert.
-                commitFailure?.let {
-                    val rollbackProven = verifyPlannedInsertsAbsent(plan)
-                    return@withCoordinatedSqliteWrite if (rollbackProven) {
-                        CanonicalObservationWriteContract.rolledBackReport(
-                            plan, "commit_failure",
+                        // On a real/ambiguous COMMIT or rollback failure, retire the helper before fresh verification.
+                        if (commitFailure != null || rollbackFailure != null) {
+                            lifecycle.retireOpenHelper()
+                        }
+                        // Transaction/helper retired. Commit error attribution must not become open_or_migrate or insert.
+                        commitFailure?.let {
+                            val rollbackProven = verifyPlannedInsertsAbsent(plan)
+                            return@withCoordinatedSqliteWrite if (rollbackProven) {
+                                CanonicalObservationWriteContract.rolledBackReport(
+                                    plan, "commit_failure",
+                                    failedIndex = null, failedOperation = "commit",
+                                )
+                            } else {
+                                CanonicalObservationWriteContract.uncertainReport(
+                                    plan, "commit_failure",
+                                    failedIndex = null, failedOperation = "commit",
+                                )
+                            }
+                        }
+                        rollbackFailure?.let {
+                            return@withCoordinatedSqliteWrite CanonicalObservationWriteContract.uncertainReport(
+                                plan, "rollback_failure",
+                                failedIndex = failedIndex,
+                                failedOperation = if (failedIndex == null) "rollback" else failedOperation,
+                            )
+                        }
+                        bodyFailure?.let {
+                            return@withCoordinatedSqliteWrite CanonicalObservationWriteContract.rolledBackReport(
+                                plan, "storage_failure",
+                                failedIndex = failedIndex, failedOperation = failedOperation,
+                            )
+                        }
+                        earlyReport?.let { return@withCoordinatedSqliteWrite it }
+                        if (committed) plan.copy(committed = true, cancelled = false)
+                        else CanonicalObservationWriteContract.uncertainReport(
+                            plan, "unknown_state",
                             failedIndex = null, failedOperation = "commit",
                         )
-                    } else {
-                        CanonicalObservationWriteContract.uncertainReport(
-                            plan, "commit_failure",
-                            failedIndex = null, failedOperation = "commit",
-                        )
                     }
-                }
-                rollbackFailure?.let {
-                    return@withCoordinatedSqliteWrite CanonicalObservationWriteContract.uncertainReport(
-                        plan, "rollback_failure",
-                        failedIndex = failedIndex,
-                        failedOperation = if (failedIndex == null) "rollback" else failedOperation,
+                } catch (_: SQLiteException) {
+                    CanonicalObservationWriteContract.rolledBackReport(
+                        preliminary, "storage_failure", failedOperation = "open_or_migrate",
                     )
                 }
-                bodyFailure?.let {
-                    return@withCoordinatedSqliteWrite CanonicalObservationWriteContract.rolledBackReport(
-                        plan, "storage_failure",
-                        failedIndex = failedIndex, failedOperation = failedOperation,
-                    )
-                }
-                earlyReport?.let { return@withCoordinatedSqliteWrite it }
-                if (committed) plan.copy(committed = true, cancelled = false)
-                else CanonicalObservationWriteContract.uncertainReport(
-                    plan, "unknown_state",
-                    failedIndex = null, failedOperation = "commit",
-                )
             }
-            } catch (_: SQLiteException) {
-                CanonicalObservationWriteContract.rolledBackReport(
-                    preliminary, "storage_failure", failedOperation = "open_or_migrate",
-                )
-            }
+            report ?: CanonicalObservationWriteContract.rolledBackReport(
+                preliminary, "storage_failure", failedOperation = "closed",
+            )
         } finally {
-            phaseObserver?.invoke(AtomicWritePhase.GATE_RELEASED)
+            if (gateAcquired) phaseObserver?.invoke(AtomicWritePhase.GATE_RELEASED)
         }
     }
 
