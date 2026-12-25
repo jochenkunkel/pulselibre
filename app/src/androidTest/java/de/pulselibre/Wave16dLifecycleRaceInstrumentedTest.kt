@@ -391,8 +391,9 @@ class Wave16dLifecycleRaceInstrumentedTest {
             val canonical = recorder.openSession(registry(session), session.identity) as CanonicalWearableSession
             val thrown = try { canonical.closeWhenQuiescent { }; null } catch (t: Throwable) { t }
             assertTrue("primary delegate failure must be preserved", thrown === primary)
-            assertEquals(listOf(secondary), thrown!!.suppressed.toList())
-            assertEquals("failed delegate close must trigger fail-closed port close once", 1, livePort.closeCount.get())
+            assertTrue("caller-owned port close failure must not be invoked or suppressed", thrown!!.suppressed.isEmpty())
+            assertEquals("caller-owned port must not be closed on delegate failure", 0, livePort.closeCount.get())
+            assertFalse("caller-owned port must remain open", livePort.closed)
         } finally { context.cleanup() }
     }
 
@@ -546,11 +547,25 @@ class Wave16dLifecycleRaceInstrumentedTest {
             assertEquals(1, externalLive.records.count { it.sampleId == "mixed-live-2" })
             c2.close()
             recorder.close()
-            assertEquals("explicit recorder close closes closeable external port once", 1, externalLive.closeCount.get())
+            assertEquals("explicit recorder close must not close caller-owned external port", 0, externalLive.closeCount.get())
+            assertFalse("caller-owned external port must remain open", externalLive.closed)
+            // The caller-owned port remains reusable by a fresh recorder; owned default history is recreated.
+            val s3 = FakeSession(WearableIdentity("w16d-mixed-3"))
+            val c3 = recorder.openSession(registry(s3), s3.identity) as CanonicalWearableSession
+            c3.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            c3.syncHistory(WearableSyncReason.MANUAL, WearableEventListener { })
+            s3.emit(live = true, sampleId = "mixed-live-after-close")
+            s3.emit(live = false, sampleId = "mixed-hist-after-close", sourceKind = GenericObservationSourceKind.HISTORY)
+            s3.emitCompletedHistory()
+            assertEquals(1, externalLive.records.count { it.sampleId == "mixed-live-after-close" })
+            assertEquals(1L, rowCount(context, "mixed-hist-after-close"))
+            c3.close()
+            recorder.close()
+            assertEquals(0, externalLive.closeCount.get())
         } finally { context.cleanup() }
     }
 
-    @Test fun delegateCloseFailurePreservesPrimaryAndSuppressesPortFailure() {
+    @Test fun delegateCloseFailurePreservesPrimaryAndDoesNotCloseCallerOwnedPort() {
         val context = isolated("primary-secondary")
         val secondary = IllegalStateException("w16d-live-port-secondary")
         val primary = IllegalStateException("w16d-delegate-primary")
@@ -563,12 +578,13 @@ class Wave16dLifecycleRaceInstrumentedTest {
             val canonical = recorder.openSession(registry(session), session.identity) as CanonicalWearableSession
             val thrown = try { canonical.close(); null } catch (t: Throwable) { t }
             assertTrue("delegate failure must be primary", thrown === primary)
-            assertEquals(listOf(secondary), thrown!!.suppressed.toList())
-            assertEquals(1, externalLive.closeCount.get())
+            assertTrue("caller-owned port close failure must not be invoked or suppressed", thrown!!.suppressed.isEmpty())
+            assertEquals("caller-owned port must not be closed on delegate failure", 0, externalLive.closeCount.get())
+            assertFalse("caller-owned port must remain open", externalLive.closed)
         } finally { context.cleanup() }
     }
 
-    @Test fun cleanExplicitCloseAllowsFreshDefaultReopenAndFailedCloseFailsClosed() {
+    @Test fun cleanExplicitCloseAllowsFreshDefaultReopenAndCallerOwnedFailureIsIgnored() {
         val context = isolated("reopen-clean")
         val recorder = WearableCanonicalRecorder(context)
         try {
@@ -586,22 +602,26 @@ class Wave16dLifecycleRaceInstrumentedTest {
             c2.close()
             recorder.close()
         } finally { context.cleanup() }
-        val failedContext = isolated("reopen-failed")
+        val callerOwnedContext = isolated("caller-owned-close-failure")
         try {
             val failure = IllegalStateException("w16d-reopen-failure")
             val port = RecordingPort(live = true, closeFailure = failure)
-            val failed = WearableCanonicalRecorder(failedContext, livePort = port,
+            val failed = WearableCanonicalRecorder(callerOwnedContext, livePort = port,
                 historyPort = RecordingPort(live = false))
             val thrown = try { failed.close(); null } catch (t: Throwable) { t }
-            assertTrue(thrown === failure)
-            val reopened = try {
-                failed.openSession(registry(FakeSession(WearableIdentity("w16d-reopen-fail"))),
-                    WearableIdentity("w16d-reopen-fail"))
-                null
-            } catch (t: Throwable) { t }
-            assertTrue(reopened is IllegalStateException)
-            assertTrue("failed close cause must be preserved", reopened!!.cause === failure)
-        } finally { failedContext.cleanup() }
+            assertNull("caller-owned port failure must not fail recorder close", thrown)
+            assertEquals("caller-owned port must not be closed", 0, port.closeCount.get())
+            assertFalse("caller-owned port must remain open", port.closed)
+            val s3 = FakeSession(WearableIdentity("w16d-reopen-caller-owned"))
+            val c3 = failed.openSession(registry(s3), s3.identity) as CanonicalWearableSession
+            c3.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            s3.emit(live = true, sampleId = "reopen-after-caller-owned-failure")
+            assertEquals(listOf("reopen-after-caller-owned-failure"),
+                port.records.filter { it.sampleId == "reopen-after-caller-owned-failure" }.map { it.sampleId })
+            c3.close()
+            failed.close()
+            assertEquals(0, port.closeCount.get())
+        } finally { callerOwnedContext.cleanup() }
     }
 
     @Test fun repeatedOpenCloseCyclesReleaseDatabaseHelpers() {

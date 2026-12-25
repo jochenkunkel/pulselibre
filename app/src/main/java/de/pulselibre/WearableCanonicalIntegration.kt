@@ -112,9 +112,11 @@ internal class WearableCanonicalRecorder(
 
     /**
      * Explicit recorder close. With active sessions this becomes a deferred terminal close: new sessions are
-     * rejected, in-flight writes are allowed to finish, and owned/external closeable ports are closed only after
-     * the last active session released (so an active session is never closed under). With no active sessions all
-     * closeable ports are closed once, preserving the first failure and attaching later failures as suppressed.
+     * rejected, in-flight writes are allowed to finish, and owned default ports are closed only after the last
+     * active session released (so an active session is never closed under). With no active sessions owned default
+     * ports are closed once, preserving the first failure and attaching later owned-port failures as suppressed.
+     * Caller-injected ports are never closed by the recorder (Owner decision Welle 16F.1 Q2): they remain usable
+     * and owned by the caller after recorder/session close or failure paths.
      */
     override fun close() {
         lock.withLock {
@@ -166,10 +168,11 @@ internal class WearableCanonicalRecorder(
         return CanonicalSessionToken(++nextSessionId)
     }
 
-    private fun closePortsLocked(includeExternal: Boolean): Throwable? {
+    /** Closes only recorder-owned default ports, each at most once; caller-injected ports are never touched. */
+    private fun closeOwnedPortsLocked(): Throwable? {
         var failure: Throwable? = null
         fun closeOne(port: Any, owned: Boolean) {
-            if (!includeExternal && !owned) return
+            if (!owned) return
             val closeable = port as? Closeable ?: return
             if (closedPorts.containsKey(closeable)) return
             closedPorts[closeable] = true
@@ -187,7 +190,7 @@ internal class WearableCanonicalRecorder(
     private fun performExplicitCloseLocked() {
         if (state == RecorderState.CLOSED) return
         if (state == RecorderState.FAILED) throw failureLocked()
-        val failure = closePortsLocked(includeExternal = true)
+        val failure = closeOwnedPortsLocked()
         explicitCloseRequested = false
         if (failure != null) {
             if (closeFailure == null) closeFailure = failure
@@ -199,7 +202,7 @@ internal class WearableCanonicalRecorder(
 
     private fun performAutoCloseOwnedLocked() {
         if (state == RecorderState.FAILED || state == RecorderState.CLOSED) return
-        val failure = closePortsLocked(includeExternal = false)
+        val failure = closeOwnedPortsLocked()
         defaultsReleased = ownsDefaultLive || ownsDefaultHistory
         if (failure != null) {
             if (closeFailure == null) closeFailure = failure
@@ -270,9 +273,10 @@ internal class WearableCanonicalRecorder(
     }
 
     /**
-     * Delegate close failure is fail-closed: closes all closeable ports once (including external) only when no
-     * other session remains active, preserves [primary] as the primary exception and attaches a port-close failure
-     * as suppressed. Physical port-close failure transitions the recorder to permanent FAILED.
+     * Delegate close failure is fail-closed for recorder-owned resources: owned default ports are closed once only
+     * when no other session remains active, [primary] is preserved as the primary exception and only an owned-port
+     * close failure is attached as suppressed (transition to permanent FAILED). Caller-injected ports are never
+     * closed here and remain usable by the caller.
      */
     internal fun releaseSessionAfterDelegateFailure(token: CanonicalSessionToken, primary: Throwable): Throwable {
         lock.withLock {
@@ -281,14 +285,13 @@ internal class WearableCanonicalRecorder(
             token.released = true
             if (activeSessions > 0) activeSessions--
             if (activeSessions == 0) {
-                val portFailure = closePortsLocked(includeExternal = true)
+                val portFailure = closeOwnedPortsLocked()
                 if (portFailure != null) {
                     if (closeFailure == null) closeFailure = portFailure
                     state = RecorderState.FAILED
                     primary.addSuppressed(portFailure)
                 }
-                // Successful port cleanup keeps the recorder non-reopenable for defaults (defaultsReleased=false)
-                // and closed ports stay marked in closedPorts; adapter sessions may still open but writes fail closed.
+                // Successful owned-port cleanup keeps defaults non-reopenable; caller-owned ports stay open.
             } else {
                 closeAllWhenIdle = true
             }
