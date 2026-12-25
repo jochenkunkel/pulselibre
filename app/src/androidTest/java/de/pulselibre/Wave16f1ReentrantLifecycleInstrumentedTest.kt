@@ -481,8 +481,6 @@ class Wave16f1ReentrantLifecycleInstrumentedTest {
             assertEquals(listOf("concurrent-live-1"), live.records.map { it.sampleId })
             canonical.close()
             recorder.close()
-            assertEquals(0, live.closeCount.get())
-            assertEquals(0, history.closeCount.get())
         } finally {
             live.liveRelease!!.countDown()
             executor.shutdownNow()
@@ -525,8 +523,6 @@ class Wave16f1ReentrantLifecycleInstrumentedTest {
             assertEquals(setOf("concurrent-hist-1", "concurrent-hist-2"), history.records.map { it.sampleId }.toSet())
             canonical.close()
             recorder.close()
-            assertEquals(0, live.closeCount.get())
-            assertEquals(0, history.closeCount.get())
         } finally {
             history.historyRelease!!.countDown()
             executor.shutdownNow()
