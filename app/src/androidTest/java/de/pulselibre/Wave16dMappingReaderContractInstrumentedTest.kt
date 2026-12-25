@@ -94,14 +94,20 @@ class Wave16dMappingReaderContractInstrumentedTest {
             .put("service", service)
             .also { json -> fields.forEach { (key, value) -> json.put(key, value) } }
 
+    private fun unquote(field: String): String =
+        if (field.length >= 2 && field.startsWith("\"") && field.endsWith("\"")) {
+            field.substring(1, field.length - 1).replace("\"\"", "\"")
+        } else field
+
     private fun csvRows(csv: String): List<Map<String, String>> {
         val lines = csv.trim().lines()
         assertTrue(lines.isNotEmpty())
-        val header = lines.first().split(',')
-        assertEquals("device_id,metric,measured_at_utc,measured_at_epoch_ms,value,unit,sample_id,received_at_utc", lines.first())
+        val header = lines.first().split(',').map { it.trim('\uFEFF') }
+        assertEquals("device_id,metric,measured_at_utc,measured_at_epoch_ms,value,unit,sample_id,received_at_utc",
+            lines.first().trim('\uFEFF'))
         return lines.drop(1).filter { it.isNotBlank() }.map { line ->
             val cols = line.split(',')
-            header.indices.associate { header[it] to cols[it] }
+            header.indices.associate { header[it] to unquote(cols[it]) }
         }
     }
 
