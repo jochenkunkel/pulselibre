@@ -1394,7 +1394,7 @@ class GenericObservationProvenanceInstrumentedTest {
         assertTrue("expected real SQLite constraint failure, got $failure", failure is SQLiteException || failure.cause is SQLiteException)
         assertTrue("original legacy DDL must survive failed COMMIT",
             rawTableSql(context, "generic_observation_provenance")!!.contains("protocol TEXT NOT NULL"))
-        assertEquals(listOf("welle13c-commit", "heart_rate", "10000", "commit-1", "  ", "   ", null,
+        assertEquals(listOf("welle13c-commit", "heart_rate", "10000", "commit-1", "  ", "   ", "dec-1",
             "HISTORY", "UNATTESTED", "DEVICE_CLOCK", "1"), rawProvenanceState(context).single())
         assertFalse("temporary legacy table must roll back",
             schemaSnapshot(context).any { it.contains("|generic_observation_provenance__wave13c_legacy|") })
@@ -1408,7 +1408,7 @@ class GenericObservationProvenanceInstrumentedTest {
         // Without the hook the retained original migrates successfully and normalizes whitespace-only texts.
         CirqaDatabase(context).use { it.readableDatabase }
         val rows = rawProvenanceState(context)
-        assertEquals(listOf("welle13c-commit", "heart_rate", "10000", "commit-1", null, null, null,
+        assertEquals(listOf("welle13c-commit", "heart_rate", "10000", "commit-1", null, null, "dec-1",
             "HISTORY", "UNATTESTED", "DEVICE_CLOCK", "1"), rows.single())
         val diag = GenericProvenanceMigrationDiagnostics.read(context)!!
         assertEquals("migrated", diag.status)
