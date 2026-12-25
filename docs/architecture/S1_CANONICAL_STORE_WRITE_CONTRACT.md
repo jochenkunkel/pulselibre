@@ -1,8 +1,9 @@
-# S1: Typisierte Schreibergebnisse und Transaktionsoptionen (Welle 12, 23.12.2026; Umsetzung bis Welle 16A)
+# S1: Typisierte Schreibergebnisse und Transaktionsoptionen (Welle 12, 23.12.2026; Umsetzung bis Welle 16D)
 
 Status: **Owner-Entscheidung 23.12.2026: Option C+B freigegeben und in Welle 13C umgesetzt; Welle 15B hat den Store
 über `WearableAdapters.openCanonicalSession` produktiv erreichbar gemacht (Live/History), Welle 16A hat Diagnose/
-History-Pfad stabilisiert.** `DatabaseCanonicalObservationStore` implementiert getrennte
+History-Pfad stabilisiert; Welle 16D (nach 16C-Review) härtet Recorder-/Session-Lifecycle, Diagnose-Klassifikation,
+begrenzte Retries und `appendAtomic`-Helper-Retire-Sichtbarkeit.** `DatabaseCanonicalObservationStore` implementiert getrennte
 `CanonicalObservationLiveWritePort`- und `CanonicalObservationHistoryWritePort`-Verträge mit echten
 SQLite-Ergebnissen, atomarem History-Rollback und unverändertem R1-Live-Recorder. Der frühere test-only-Zustand
 (`INSERT OR IGNORE` + Batch-Tx; siehe `CANONICAL_OBSERVATION_STORE_REVIEW.md`) ist überholt; die Store-Implementierung

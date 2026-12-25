@@ -1,4 +1,4 @@
-# AP-Abnahmematrix (fortgeschrieben bis Welle 16A, 25.12.2026; Basis Welle 13C)
+# AP-Abnahmematrix (fortgeschrieben bis Welle 16D, 25.12.2026; Basis Welle 13C)
 
 Keine geschätzten Prozentsätze. Jedes Unterkriterium hat **genau einen** Abschlussstatus:
 `erfüllt` · `noch konkret zu implementieren` · `Owner-Entscheidung erforderlich` · `Hardwarevalidierung erforderlich` ·
@@ -12,6 +12,10 @@ Abschlussberichte vor; Basis war Live-Main `f1c9aa51` (Welle 12). **Owner-Freiga
 wurden am 23.12.2026 ausdrücklich erteilt und in Welle 13C umgesetzt; der frühere „Owner-Entscheidung erforderlich“-Status
 war fehlerhaft und ist korrigiert.**
 Offene Tickets bleiben offen, solange ein Unterkriterium nicht `erfüllt` ist.
+
+**Abgrenzung AP07.01/AP11.5 (Welle 16D):** Die beiden AP07.01-Zeilen „Produktiver Komponentenpfad/Verträge" und
+„Tatsächliche kanonische Persistenz realer CIRQA-Ereignisse" sind getrennte Unterkriterien. „Pfad/Verträge erfüllt"
+behauptet ausdrücklich **keine** reale CIRQA-konische Persistenz (Stufe D/E: nein/0 Zeilen).
 
 ## Welle-15A-Korrektur (L3-Gesamtabnahme `8027819033`; historischer Zwischenstand)
 Die Matrix wurde nach der unabhängigen L3-Abnahme korrigiert: **#1200 (AP07) und #496 (AP11) sind nicht bestanden**
@@ -129,6 +133,42 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
   reale Geräte erzeugen kanonische Beobachtungen nein (CIRQA); reale kanonische Persistenz nein/0 Zeilen (CIRQA).
   #1199/#1200/#496 bleiben offen; #1341 fachlicher Release-Blocker; AP06.07/S8 Hardware+Lease und #1204 gesperrt.
 
+## Welle-16D-Ergänzung (Nachprüfung 16C; Session-Lifecycle, Diagnose, Tagesgrenzen, Verträge, Planung)
+- **Q1 Session-/Helper-Lifecycle (P1-16C-1/2, P2-16C-3/4/5):** `WearableCanonicalRecorder` besitzt einen expliziten
+  Session-/Port-Ownership-Zustandsautomaten: explizites Recorder-Close schließt keine Stores unter aktiven Sessions,
+  neue Sessions werden während eines Close-Vorgangs abgelehnt, Session-Tokens sperren späte Callbacks atomar gegen
+  neue Stores, In-Flight-Live-/History-Writes werden vor Port-Close abgewartet, externe Closeable-Ports bleiben bei
+  normalem Session-Ende unangetastet, Session-Referenzen werden exakt einmal freigegeben; Delegate-Close-Fehler
+  bleiben primär, Port-Close-Fehler suppressed; physische Close-Fehler bleiben fail-closed; sauberer Default-Close
+  erlaubt frische Stores, fehlgeschlagener Close blockiert Reopen. Tests: unveränderte
+  `L3Wave16cLifecycleAcceptanceInstrumentedTest` + `Wave16dLifecycleRaceInstrumentedTest`.
+- **Q2 Diagnose/Persistenz (P2-16C-6, P3-16C-8/9):** exakte, überlappungsfreie Reason-Code-Klassifikation
+  (`UNKNOWN_METRIC` ≠ `INVALID_METRIC`), `appendAtomic` meldet Helper-Retire-Fehler zusätzlich transparent
+  (`helper_close_failure`) ohne bewiesenen Rollback fälschlich als ungewiss zu deklarieren, begrenzte automatische
+  Diagnose-Retries (`MAX_AUTO_RETRIES`) + expliziter Worker-Flush-Punkt `DiagnosticsCollector.collect` inkl.
+  `GenericProvenanceMigrationDiagnostics.retryPendingPersistence`; keine synchrone Disk-I/O pro Messung.
+  Tests: `Wave16dDiagnosticsPersistenceInstrumentedTest` + bestehende Diagnose-/Store-Tests.
+- **Q3 Tagesgrenzen (P2-16C-7):** kanonisches Dashboard liest `step_goal` wie `steps` ausschließlich im lokalen
+  Kalendertag `[dayStart, cutoff)`; DST-23/25h, exakte Grenzen, verspätete Vortagsbeobachtungen, mehrere Geräte und
+  Out-of-order-Fälle getestet (`L3Wave16cExtendedShadowParityInstrumentedTest`,
+  `Wave16dDashboardDayBoundaryInstrumentedTest`).
+- **Q4 Mapping/Reader-Verträge (P3-16C-11 u. Shadow):** Mapping nutzt explizit `RAW_VALIDATION`, Ruhepuls ist
+  `REPEATED_DAILY_VALUE`, `ActiveCaloriesSourceContract` trennt `calories_active_live`/`active_calories` (kein Alias/
+  keine Summe), Counter-Reset-Szenarien nur dokumentiert/getestet (keine Aggregationsänderung), Export-Parität über
+  tatsächlichen `DatabaseUnifiedExportReadPort`; Doku `WAVE16D_MAPPING_READER_CONTRACTS.md`.
+- **Q5 Zeitbasis/Sample-ID (P3-16C-10):** freier Zeitbasis-String durch typisierte
+  `CirqaDeviceClockEvidence`/Enum-Protokoll ersetzt; Empfangs-/Verarbeitungs-/Gerätezeit getrennt;
+  `CirqaSessionSequencePrototype` mit Nonce/Ordinal/Overflow-Grenzen; keine Produktivaktivierung; Doku
+  `WAVE16D_TIME_AND_SAMPLE_IDENTITY.md`.
+- **Q6/Q7 Writer-Vertrag und Reader-Inventar (P3-16C-12/13):** `WAVE17_R1_CANONICAL_MIGRATION_PLAN.md` enthält
+  implementierbare Writer-Zustandsmaschine/Crash-Matrix/Read-back/Downgrade-Grenze, vollständige Consumer-Matrix
+  inkl. `TileWeekTimeReadPort`, `TileActiveCaloriesReadPort`, `TileInsights` und klare historische Kennzeichnung in
+  `DATA_FLOW_COMPARISON.md`, `S1_CANONICAL_STORE_WRITE_CONTRACT.md`, `WAVE11_REMAINING_SLICES.md`,
+  `STORAGE_RESPONSIBILITIES.md`; Modelltests `Wave17WriterStateMachineModelTest`.
+- **Fünf Stufen A–E unverändert:** A Verträge ja; B produktive Einstiegspunkte ja; C virtuelle Adapter ja (nur
+  Test-Fixtures); D reale CIRQA-Messwerte kanonisch erzeugt nein; E reale kanonische Persistenz nein/0 Zeilen
+  (CIRQA). **Keine Produktivumschaltung, keine R1-/Hardware-/Release-Aktion; #496/#1199/#1200/#1341-Grenzen bleiben.**
+
 ## Welle-16A-Ergänzung (technische Stabilisierung, 25.12.2026)
 - **Q1/P1-15C-1:** Vor jeder migrationsbedingten DDL prüft `CirqaDatabase` alle unbekannten abhängigen
   Schemaobjekte (Extra-Indizes, Trigger, Views, eingehende FKs) unter fairer `CirqaSqliteWriteGate` und erneut in
@@ -160,8 +200,8 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
 | Kriterium | Unterkriterium (Originalanforderung) | Code-/Testbeleg | Abschlussstatus | Restarbeit / Owner |
 |---|---|---|---|---|
 | AP07.01 | Repository-/Read-Port-/DTO-Pfade für Latest/Range/Count/Aggregate/Sleep/Activity/Export; keine konkurrierende Abstraktion | `HistoricalObservationRepository`, `HistoricalObservationQueryPort`, `SleepStageReadPort`, `DashboardSummaryReadPort`, `HistoryReadPort`, `ActivitiesReadPort`, Export-Ports; Contract-/SQLite-Tests | **erfüllt** | — |
-| AP07.01 | Produktiver generischer Schreib-/Store-Pfad `DatabaseCanonicalObservationStore` (Konflikt-/Batch-Tx-Semantik) | `WearableAdapters.openCanonicalSession` → `WearableCanonicalSession`/`WearableCanonicalRecorder` ist in `CirqaContinuousRecordingService` (Live) und `MainActivity` (History) verdrahtet und in `DatabaseCanonicalObservationStore` erreichbar; getrennte Live-/History-Verträge, typisierte Outcomes inkl. `PersistenceUncertain`, echte COMMIT-Fehlerklassifikation, atomarer History-Rollback, Capability-Prüfung, ehrliche Provenienz, CIRQA-Marker explizit übersprungen, Observer-unabhängige Diagnose und begrenzter History-Puffer (Welle 15B.1); R1-Event-Pfad unverändert; Tests `WearableCanonicalIntegrationInstrumentedTest` (`51649372091`, 15B.1 gefüllt), Q5-E2E, `CanonicalObservationStoreInstrumentedTest`, JVM `CanonicalObservationWriteContractTest` | **erfüllt** (Pfad/Verdrahtung; Software/Emulator) | Verdrahtung ist nicht gleich tatsächliche produktive Persistenz: siehe nächste Zeile. Keine Hardware-/Energie-/CIRQA-Produktivmigration behauptet; S3 bleibt `FINAL_UNPINNED`; Identitäts-PK unverändert |
-| AP07.01 | Tatsächliche kanonische Persistenz produktiver Ereignisse (Q6-Audit Welle 15B.1) | Produktiver CIRQA-Adapter erzeugt Live-`cirqa.service.*`-Marker (Pair- oder Integer-Werte) und History-Progress/Status/SessionEnded, aber keine `Measurement`-Events; `WearableCanonicalRecorder.canonicalDecision` überspringt `cirqa.service.*` als `UNKNOWN_METRIC` bzw. Pair/unvollständige Werte als `unsupported_value`. Damit entstehen produktiv keine `observations`+`generic_observation_provenance`-Zeilen; tatsächliche kanonische Zeilen sind nur mit virtuellen/Testadaptern belegt (`WearableCanonicalIntegrationInstrumentedTest`, Q5-E2E). Bestehende CIRQA-R1-Event-/FIT-Pfade persistieren weiter unverändert | **noch konkret zu implementieren** (nur mit realem Adapter/Owner-Freigabe; keine erfundenen Herstelleradapter) | Ehrliche Grenze: produktiv erreichbare Schicht ≠ produktiv persistierte Ereignisse; keine CIRQA-Migration ohne Freigabe; Testadapter bleiben Testfixtures |
+| AP07.01 | Produktiver kanonischer Komponentenpfad/Verträge `DatabaseCanonicalObservationStore` (nur Pfad/Verträge, **nicht** reale CIRQA-Datenpersistenz) | `WearableAdapters.openCanonicalSession` → `WearableCanonicalSession`/`WearableCanonicalRecorder` ist in `CirqaContinuousRecordingService` (Live) und `MainActivity` (History) verdrahtet und in `DatabaseCanonicalObservationStore` erreichbar; getrennte Live-/History-Verträge, typisierte Outcomes inkl. `PersistenceUncertain`, echte COMMIT-Fehlerklassifikation, atomarer History-Rollback, Capability-Prüfung, ehrliche Provenienz, CIRQA-Marker explizit übersprungen, Observer-unabhängige Diagnose und begrenzter History-Puffer (Welle 15B.1); R1-Event-Pfad unverändert; Tests `WearableCanonicalIntegrationInstrumentedTest` (`51649372091`, 15B.1 gefüllt), Q5-E2E, `CanonicalObservationStoreInstrumentedTest`, JVM `CanonicalObservationWriteContractTest` | **erfüllt** (Pfad/Verdrahtung; Software/Emulator) | Verdrahtung ist nicht gleich tatsächliche produktive Persistenz: siehe nächste Zeile. Keine Hardware-/Energie-/CIRQA-Produktivmigration behauptet; S3 bleibt `FINAL_UNPINNED`; Identitäts-PK unverändert |
+| AP07.01 | Tatsächliche kanonische Persistenz realer CIRQA-Ereignisse (Stufe D/E; Q6-Audit Welle 15B.1) | Produktiver CIRQA-Adapter erzeugt Live-`cirqa.service.*`-Marker (Pair- oder Integer-Werte) und History-Progress/Status/SessionEnded, aber keine `Measurement`-Events; `WearableCanonicalRecorder.canonicalDecision` überspringt `cirqa.service.*` als `UNKNOWN_METRIC` bzw. Pair/unvollständige Werte als `unsupported_value`. Damit entstehen produktiv keine `observations`+`generic_observation_provenance`-Zeilen; tatsächliche kanonische Zeilen sind nur mit virtuellen/Testadaptern belegt (`WearableCanonicalIntegrationInstrumentedTest`, Q5-E2E). Bestehende CIRQA-R1-Event-/FIT-Pfade persistieren weiter unverändert | **noch konkret zu implementieren** (nur mit realem Adapter/Owner-Freigabe; keine erfundenen Herstelleradapter) | Ehrliche Grenze: produktiv erreichbare Schicht ≠ produktiv persistierte Ereignisse; keine CIRQA-Migration ohne Freigabe; Testadapter bleiben Testfixtures |
 | AP07.01 | Recorder-/Admin-Schreibadapter (R1-`CirqaDatabaseEventLineStore`, `AggregationMaintenance`, Restore) | `RECORDER_HELPER_REUSE.md`, `DATABASE_LIFECYCLE.md`, Lifecycle-/Restore-Tests | **bewusst nicht Bestandteil der ursprünglichen Anforderung** | eigene Storage-Kriterien AP11.5/AP06 |
 | AP07.02 | Typisierte Query-Verträge: Herkunft, Qualität, Einheit, Zeitstempeltyp, IDs, Counter/Gauge, lokale Tage, Availability | `HistoricalObservation*`, `HistoricalObservationPagingTest`, `HistoricalObservationRepositoryTest`, `SNAPSHOT_AND_QUALITY_CONTRACTS.md` | **erfüllt** | — |
 | AP07.02 | Explizite Snapshot-Zustände (`TRUNCATED`/`FINAL_UNPINNED`/`FINAL_PINNED`) und nie `null` als konsistent | `HistoricalObservationContractTest.snapshotStateNeverTreatsUnpinnedFinalPage...`, `SNAPSHOT_AND_QUALITY_CONTRACTS.md` | **erfüllt** | — |
@@ -188,7 +228,7 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
 |---|---|---|---|---|
 | AP11.5 | Storage-/Datei-/Diagnose-/R1-Lifecycle-Kapselung | `DatabaseFiles`, `DatabaseDiagnosticsReadPort`, `CirqaDatabaseEventLineStore`, `R1_CLOSE_FAILURE_REVIEW.md`, Lifecycle-/Diagnose-/Restore-Tests | **erfüllt** | — |
 | AP11.5 | `CirqaDatabase`/`UnifiedMeasurements`/`DatabaseBackup` vollständig in kleine Einheiten zerlegen | bewusst nicht Selbstzweck; große Adapter dokumentiert in `DATABASE_LIFECYCLE.md` | **bewusst nicht Bestandteil der ursprünglichen Anforderung** | keine kosmetische Zerlegung |
-| AP11.5 | Kanonischer Store produktiv freigeben | `WearableAdapters.openCanonicalSession`/`WearableCanonicalSession` produktiv in `CirqaContinuousRecordingService` (Live) und `MainActivity` (History) auf `DatabaseCanonicalObservationStore`; typisierte Verträge/COMMIT-/Rollback-Härtung, Capability-/Provenienz-/Cancel-Handling, Observer-unabhängige Live-Diagnose, begrenzter History-Puffer; R1-Event-Pfad/WriteGate/Recovery/Lease unverändert; S3 bewusst FINAL_UNPINNED; Tests `WearableCanonicalIntegrationInstrumentedTest` (15B.1 gefüllt), Q5-E2E, `WriteGateMixedLoadInstrumentedTest` | **erfüllt** (Pfad/Software/Emulator) | Tatsächliche kanonische Persistenz produktiver CIRQA-Ereignisse derzeit 0 (Q6: nur Test-/Virtuelladapter); Hardware-/Energieabnahme AP06.07 offen; Release #1204 nicht autorisiert |
+| AP11.5 | Kanonischen Komponentenpfad freigeben (nur Pfad/Verträge; reale CIRQA-Persistenz bleibt offen) | `WearableAdapters.openCanonicalSession`/`WearableCanonicalSession` produktiv in `CirqaContinuousRecordingService` (Live) und `MainActivity` (History) auf `DatabaseCanonicalObservationStore`; typisierte Verträge/COMMIT-/Rollback-Härtung, Capability-/Provenienz-/Cancel-Handling, Observer-unabhängige Live-Diagnose, begrenzter History-Puffer; R1-Event-Pfad/WriteGate/Recovery/Lease unverändert; S3 bewusst FINAL_UNPINNED; Tests `WearableCanonicalIntegrationInstrumentedTest` (15B.1 gefüllt), Q5-E2E, `WriteGateMixedLoadInstrumentedTest` | **erfüllt** (Pfad/Software/Emulator) | Tatsächliche kanonische Persistenz produktiver CIRQA-Ereignisse derzeit 0 (Q6: nur Test-/Virtuelladapter); Hardware-/Energieabnahme AP06.07 offen; Release #1204 nicht autorisiert |
 | AP11.6 | Reine Analyse-/Aggregationskerne ohne Android/SQLite/UI-Imports; numerische Golden-Tests; ungeklärte Semantik nicht erfunden | `TrendAnalysis`/`PairedCorrelation`/`FitnessOverview`/`RelationshipHypotheses`/`SleepStages`/`RestingPulseDaily`/`NightStatsCore`/`EnergyLevelForecast`/`EnergyBalanceTrend`/`SportSignalAnalyzer` in `wearable-core`/`sportanalysis`; Architekturtests; Core-JVM-Golden | **erfüllt** | Android-`NightStats.read`/UI sind explizit Kompositionsadapter, keine fehlende reine Berechnung; #1185-RR/IBI bleibt außerhalb dieses Kriteriums |
 | AP11.6 | Analyseübergabe mit Einheiten-/Qualitätsverträgen | `MeasurementAnalysisContract` + Golden-Tests | **erfüllt** | — |
 | AP11.7 | Herstellerneutraler Fake-Tracker bis Storage/Query/Analyse inkl. Capability-Matrix, Fehler/Reconnect/Cancel/Quieszenz | `VirtualWearableAdapter/Session`, `VirtualTrackerEndToEndInstrumentedTest` (API35), `VirtualWearableTrackerTest` | **erfüllt** | — |
