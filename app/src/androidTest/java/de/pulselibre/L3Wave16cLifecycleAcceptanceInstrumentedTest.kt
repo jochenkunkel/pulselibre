@@ -77,6 +77,7 @@ class L3Wave16cLifecycleAcceptanceInstrumentedTest {
     private class FakeSession(
         override val identity: WearableIdentity,
         private val throwOnCloseWhenQuiescent: Boolean = false,
+        private val closeFailure: Throwable? = null,
     ) : WearableSession {
         override val profile = WearableProfile("l3w16c-adapter", setOf(WearableTransport.SYNTHETIC),
             setOf(WearableCapability.LIVE_METRICS, WearableCapability.HISTORICAL_SYNC))
@@ -94,7 +95,10 @@ class L3Wave16cLifecycleAcceptanceInstrumentedTest {
         }
         override fun refreshMetadata(listener: WearableEventListener): WearableOperationHandle = WearableOperationHandle { }
         override fun requestEndActivity(): Boolean = false
-        override fun close() { closeCalls.incrementAndGet() }
+        override fun close() {
+            closeCalls.incrementAndGet()
+            closeFailure?.let { throw it }
+        }
         override fun closeWhenQuiescent(onQuiescent: () -> Unit) {
             if (throwOnCloseWhenQuiescent) throw IllegalStateException("synthetic closeWhenQuiescent failure")
             onQuiescent()
@@ -599,6 +603,25 @@ class L3Wave16cLifecycleAcceptanceInstrumentedTest {
             executor.shutdownNow()
             context.cleanup()
         }
+    }
+
+    // --- Session close error preservation when port close also fails -----------------
+    @Test fun delegateCloseFailureIsPreservedWhenPortCloseAlsoFails() {
+        val context = isolated("delegate-close-failure")
+        val delegateFailure = IllegalStateException("l3w16c-delegate-close-failure")
+        val portFailure = IllegalStateException("l3w16c-port-close-failure")
+        val live = TrackingPort(live = true, closeFailure = portFailure)
+        try {
+            val recorder = WearableCanonicalRecorder(context, livePort = live, historyPort = TrackingPort(live = false))
+            val fake = FakeSession(WearableIdentity("l3w16c-delegate-close"), closeFailure = delegateFailure)
+            val session = recorder.openSession(registry(fake), fake.identity) as CanonicalWearableSession
+            val thrown = try { session.close(); null } catch (t: Throwable) { t }
+            println("L3_16C_DELEGATE_CLOSE_FAILURE thrown=$thrown suppressed=${thrown?.suppressed?.toList()} " +
+                "delegateCloseCalls=${fake.closeCalls.get()} portCloseCount=${live.closeCount.get()}")
+            assertTrue("original delegate close failure must not be replaced", thrown === delegateFailure)
+            assertEquals("subsequent port close failure must be preserved as suppressed",
+                listOf<Throwable>(portFailure), thrown!!.suppressed.toList())
+        } finally { context.cleanup() }
     }
 
 }

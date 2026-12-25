@@ -416,4 +416,47 @@ class L3Wave16cExtendedShadowParityInstrumentedTest {
             assertTrue(latest.note.contains("IMPORT"))
         } finally { context.cleanup() }
     }
+    // --- Stale step goal from the previous day must not be shown as today's goal -----------------------------
+    @Test fun dayRolloverDoesNotShowPreviousDayStepGoal() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val previous = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+            val zone = ZoneId.of("Europe/Berlin")
+            val today = LocalDate.of(2026, 10, 26)
+            val now = today.atTime(12, 0).atZone(zone).toInstant()
+            val yesterdaySteps = FixtureEvent(
+                today.minusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
+                7, GarminRealtime.Reading.Steps(3000, 8000),
+            )
+            val rootA = Files.createTempDirectory(base.cacheDir.toPath(), "l3w16c-goal-a-").toFile()
+            val rootB = Files.createTempDirectory(base.cacheDir.toPath(), "l3w16c-goal-b-").toFile()
+            val contextA = IsolatedContext(base, rootA)
+            val contextB = IsolatedContext(base, rootB)
+            val device = "l3w16c-goal-device-${System.nanoTime()}"
+            try {
+                CirqaDatabase(contextA).use { db ->
+                    assertTrue(db.insertLine(r1EventJson(yesterdaySteps).toString()))
+                    assertTrue(UnifiedMeasurements(db.writableDatabase).refreshForRead())
+                }
+                assertTrue(seedCanonical(contextB, device, listOf(yesterdaySteps)) == 1)
+                assertTrue(MeasurementDeviceSelectionStore.select(contextB, device))
+                val legacy = CirqaDashboardReader(contextA).read(now).metrics.associate { it.title to it.value }
+                val canonical = CirqaDashboardReader(contextB).read(now).metrics.associate { it.title to it.value }
+                println("L3_16C_STALE_GOAL legacySteps=${legacy["Schritte (Tageszähler)"]} canonicalSteps=${canonical["Schritte (Tageszähler)"]} " +
+                    "legacyGoal=${legacy["Schrittziel"]} canonicalGoal=${canonical["Schrittziel"]}")
+                assertEquals("previous day step must not appear as today's steps",
+                    legacy["Schritte (Tageszähler)"], canonical["Schritte (Tageszähler)"])
+                assertEquals("previous day step goal must not appear as today's goal",
+                    legacy["Schrittziel"], canonical["Schrittziel"])
+            } finally {
+                MeasurementDeviceSelectionStore.clear(contextB)
+                contextA.cleanup()
+                contextB.cleanup()
+            }
+        } finally {
+            TimeZone.setDefault(previous)
+        }
+    }
+
 }
