@@ -49,7 +49,6 @@ class Wave16bShadowParityInstrumentedTest {
         }
         fun cleanup() {
             prefNames.forEach { base.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
-            try { android.content.ContextWrapper::class.java } catch (_: Throwable) {}
             root.deleteRecursively()
         }
         override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
