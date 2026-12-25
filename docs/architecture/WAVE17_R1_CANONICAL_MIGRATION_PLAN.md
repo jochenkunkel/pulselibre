@@ -460,6 +460,149 @@ bleibt bis zur ausdrücklichen Owner-Freigabe (Abschnitt 12) gesperrt.
 - **Erforderliche Owner-Freigabe:** Abnahmebericht und separater Produktiv-Cutover-Beschluss; Hardware-/Release-
   Gates.
 
+
+## 13. Implementierbare Writer-Zustandsmaschine und Crash-Vertrag (Welle 16D Q6, nur Spezifikation)
+
+**Status:** Spezifikation/Vorbereitung; keine Implementierung, keine Produktivumschaltung. Persistenzmedium und
+Schema-/Backup-Version bleiben Owner-Gate D5/D7.
+
+### 13.1 Persistenter Modus-/Epochen-Datensatz
+
+Ein einziger atomar ersetzter Kontroll-Datensatz (Name `writer-mode-v1`, kein paralleles Flag) enthält:
+
+| Feld | Typ/Bedeutung |
+|---|---|
+| `revision` | monoton steigende Ganzzahl; jede erfolgreiche Zustandsänderung +1 |
+| `activeMode` | `R1_EVENTS` oder `CANONICAL_OBSERVATIONS` (nur stabile aktive Modi) |
+| `activeEpochId` | UUID/ULID der aktiven Writer-Epoche; bei Mode-Wechsel neu vergeben |
+| `previousCanonicalEpochId` | letzte kanonische Epoche (für Rollback-Sichtbarkeit), sonst null |
+| `intent` | `NONE`, `TO_CANONICAL(epoch)`, `TO_R1(epoch)` (nur während Quieszenz-Übergang; persistiert vor Commit) |
+| `checksum` | Prüfsumme über obige Felder (z. B. SHA-256); Länge/Versionskennung im Kopf |
+
+Regeln: (1) Genau ein Datensatz; Update per atomarem Replace (temporäre Datei + fsync + rename oder bestehende
+SQLite-Transaktion/metadata — Medienwahl D5) mit anschließendem Read-back und Bytevergleich; (2) `revision` streng
+monoton; (3) fehlender, unlesbarer, falscher Version/Checksum oder widersprüchlicher Datensatz (z. B.
+`activeMode`/`intent` passen nicht zusammen) ⇒ **FAIL_CLOSED_STARTUP**; (4) `activeEpochId` darf sich nur bei
+erfolgreichem Moduswechsel ändern; jede Epoche hat genau einen aktiven Writer.
+
+### 13.2 Zustände und Transitionstabelle
+
+| Zustand | Erlaubter Übergang | Vorbedingung/Aktion |
+|---|---|---|
+| `R1_ACTIVE(epoch)` | → `QUIESCING_TO_CANONICAL` | neuer Modus-Cutover angefordert (D5/D7/D8-Freigabe); Admission stoppen, Queue drainieren, History beenden, Store physisch schließen, Lease/Writer freigeben |
+| `QUIESCING_TO_CANONICAL` | → `R1_ACTIVE` (Abbruch vor Commit) oder → `CANONICAL_ACTIVE(newEpoch)` | persistiertes `intent=TO_CANONICAL`; keine Writes mehr; Crash ⇒ Startup FAIL_CLOSED |
+| `CANONICAL_ACTIVE(epoch)` | → `QUIESCING_TO_R1` | Rollback angefordert; Quieszenz wie oben; kanonische Zeilen bleiben unberührt |
+| `QUIESCING_TO_R1` | → `CANONICAL_ACTIVE` (Abbruch) oder → `R1_ACTIVE(newEpoch)` | `intent=TO_R1`; Crash ⇒ Startup FAIL_CLOSED; `previousCanonicalEpochId` bleibt erhalten |
+| `FAIL_CLOSED` | nur explizite Owner-/Diagnose-Freigabe (kein Auto-Start) | Startup mit fehlendem/korruptem Datensatz, READ-BACK-Mismatch, unklarem Commit oder inkonsistentem Intent |
+
+**Append-Gate:** Sowohl R1- als auch kanonischer Writer prüfen vor jedem Append den verifizierten aktiven Modus und
+`activeEpochId` unter derselben Exklusivitäts-/Lease-Grenze. Der nicht aktive Pfad lehnt typisiert ab
+(`writer_mode_not_active`/`closed`) und darf weder SQLite öffnen noch schreiben. Kein Auto-Fallback zwischen Pfaden.
+**Quieszenz-Vorbedingung:** Moduswechsel nur wenn Queue leer/gestoppt, keine History-Transaktion aktiv, Store
+physisch geschlossen, Lease freigegeben und kein Writer-Thread registriert; sonst Transition verweigert.
+
+### 13.3 Crash-Matrix (jeder Zwischenzustand)
+
+| Crash-Zeitpunkt | Persistierter Zustand | Startup-Ergebnis | Daten/Writer |
+|---|---|---|---|
+| vor Quieszenz | `R1_ACTIVE`, `intent=NONE` | normaler R1-Start nach bestehendem Recovery-Gate/Lease | R1 unverändert, keine kanonischen Writes |
+| während Drain/Queue/History | `R1_ACTIVE` + ggf. `intent=TO_*` | **FAIL_CLOSED** wenn Intent gesetzt; sonst normaler Recovery-Gate | keine neuen Writes während Drain; Queue-/Lease-Konsistenz aus bestehendem Recovery-Gate |
+| nach physischem Close, vor Mode-Commit | alter Modus, ggf. `intent=TO_*` | FAIL_CLOSED bei Intent; kein Auto-Writer | keine Writes; alte Daten unverändert |
+| während atomarem Mode-/Intent-Commit | Datei alt/neu/teilweise/korrupt | bei alt/neu mit passendem Intent ggf. FAIL_CLOSED; korrupt/Read-back-Mismatch FAIL_CLOSED | **kein** Writer startet automatisch; double-write unmöglich |
+| nach Commit, vor Start des neuen Writers | `ACTIVE` neuer Modus, neuer Epoch | nur neuer Modus/Writer startet (nach Lease/Recovery) | neue Epoche; keine Second-Writer |
+| während neuem Writer | `ACTIVE` neuer Modus | neuer Modus startet nach Recovery; alte Epoche bleibt historisch | keine Rückkehr zum alten Auto-Writer |
+| während Rollback analog | `intent=TO_R1`/`R1_ACTIVE` | FAIL_CLOSED bei offenem Intent; sonst R1 | kanonische Zeilen erhalten, nicht gelöscht/umgeschrieben |
+| Read-back-Mismatch/CommitReturnedFalse/Exception | beliebig | FAIL_CLOSED_STARTUP, Diagnosecode ohne Werte/IDs | kein Auto-Start, kein Auto-Retry des Mode-Wechsels |
+
+**Invarianten:** (I1) höchstens ein aktiver Writer je Zeitpunkt; (I2) keine Writes während Quieszenz/unklarem Modus;
+(I3) Modus-/Epochenwechsel nur nach verifiziertem Read-back; (I4) kein Auto-Start im FAIL_CLOSED-Zustand;
+(I5) Alt-Events und kanonische Zeilen werden bei Rollback nicht gelöscht/umgeschrieben; (I6) jede Epoche ist
+eindeutig und monoton; (I7) das Append-Gate prüft Modus+Epoche atomar mit der Lease-/Writer-Exklusivität.
+
+### 13.4 Backup/Restore, Retention, wiederholter Cutover und Downgrade
+
+- **Backup/Restore v22:** Enthält `writer-mode-v1` derzeit nicht (non-portable Kontrollzustand bzw. neue
+  Backup-Version wäre D7). Restore läuft unter Quieszenz; nach Restore fehlt der Mode-Datensatz ⇒ Startup
+  FAIL_CLOSED, Nutzer/Owner muss Modus explizit bestätigen. Eine spätere v23-Freigabe könnte Mode/Epoche atomar
+  mit Backuplich prüfen; bis dahin keine automatische Wiederherstellung eines Writer-Modus.
+- **Retention:** Alt-R1-Events werden bei kanonischem Modus nicht gelöscht, solange sie einzige Quelle sind;
+  kanonische Zeilen werden nicht gelöscht/überschrieben. Retention-/Compaction-Entscheidungen bleiben H1/D6.
+- **Wiederholter Cutover/Rollback:** Jeder Wechsel erzeugt neue `activeEpochId` und erhöht `revision`; endete
+  kanonische Epochen bleiben in `previousCanonicalEpochId`-Historie/Zeilen erhalten und über explizite
+  Geräte-/Epoch-Sicht lesbar (D6). Kein Umschreiben alter Zeilen, keine erneute Verwendung alter Epochen-IDs.
+- **Downgrade auf ältere App-Versionen (realistische Grenze):** Ein neuer Build kann einen Downgrade nicht
+  verhindern. Ältere Stände kennen `writer-mode-v1` nicht, ignorieren ihn und schreiben weiter R1-Events in
+  `events`; v22-Backups können sie nicht lesen und kanonische Zeilen sind für sie unsichtbar. Ein Downgrade kann
+  dadurch R1- und kanonische Daten parallel erzeugen (kein Doppelwrite desselben Ereignisses durch neuen Code,
+  aber getrennte Writers über Zeit). Technisch durchsetzbar sind nur: Versions-/Schema-Gate im neuen Build,
+  dokumentierte Nicht-Unterstützung, kein automatisches Löschen/Reparieren, und die Owner-/Release-Policy, die ein
+  Downgrade untersagt. Eine Durchsetzung gegen eine bereits installierte alte Binary ist nicht möglich.
+
+### 13.5 Modelltests
+
+`app/src/test/java/de/pulselibre/Wave17WriterStateMachineModelTest.kt` modelliert den Zustandsautomaten
+(test-only, keine Produktionsimplementierung) und prüft die Invarianten I1–I7, die Crash-Matrix, atomaren
+Read-back, FAIL_CLOSED, Epochenmonotonie, Rollback-Erhalt/Sichtbarkeit und die nicht durchsetzbare
+Downgrade-Grenze. Keine neue Schema-/Backup-Version und keine Änderung an R1/Recovery/Lease.
+
+## 14. Vollständige Consumer-Inventur und Rollback-Matrix (Welle 16D Q7)
+
+### 14.1 Direkte SQL-Leser der R1-`events`-Tabelle (Quellcode-Suche)
+
+| Reader/Datei (Aufrufstelle) | Datenquelle | R1-Abhängigkeit | Geplanter kanonischer Reader | Verhalten nach Rollback | Erforderliche Tests | Offene Entscheidung |
+|---|---|---|---|---|---|---|
+| `DatabaseDashboardSummaryReadPort`/`DashboardSummaryReadPort.kt:75-106,125-145,155-165` (DashboardSummaryReadPort, `CirqaDashboardReader`) | `events` Latest/Service-7-Fenster/Service-8-Energie/Zählung | vollständig; Default CIRQA | `CanonicalDeviceObservationReader.readRange/latest` je Metrik (Dashboard `step_goal`/`steps` lokal begrenzt) | Default R1 liest `events`; explizite Gerätesicht liest erhaltene kanonische Zeilen | Q3 Tagesgrenzen, Shadow-Dashboard, Energie-/Export-Parität | D3 `active_calories`-Key, Ruhepuls, Reader-Priorität |
+| `CirqaDashboardReader.kt:37-106` (`MainActivity.readDashboard`/Polling) | via `DashboardSummaryReadPort` + JSON Service-6/7/8 | ja (CIRQA-JSON/Default) | `readCanonical` über `DashboardSummaryReadPort`/`CanonicalDeviceObservationReader` | Default R1; kanonische Auswahl bleibt read-only | Dashboard-Golden, DST/Tagesziel, UI-Render, Energie | D3/D4 |
+| `DatabaseDailyValueReadPort.kt:18-80` (`DatabaseTrendCardReadPort`, DailyValueReader) | `events` Service-JSON per LIKE | ja | `CanonicalDeviceObservationReader.readRange(last)` je Metrik | R1-Default liest `events`; kanonische Zeilen via Gerätesicht | Daily-Parität, 23/25h, Reset, out-of-order | D3 Counter-/Reset-Regel |
+| `DatabaseDashboardDayReadPort.kt` (`DashboardDayReader`/Tile/Dashboard) | `events` Service-JSON | ja | `CanonicalDeviceObservationReader` readRange/aggregate | R1-Default; kanonische Gerätesicht | Tagesdetail/Histogramm-Parität, fehlende Werte | D3/D4 |
+| `UnifiedMeasurements.kt:280-330, ...` (`CirqaHistoryReader`, `DatabaseUnifiedExportReadPort`, `DatabaseSportRecognitionSignalsReadPort`, `DatabaseTrendCardReadPort` Stress) | `events.payload_json` → `unified_measurements` (LIVE), plus BAND/IMPORT | ja (Live-Refresh) | `CanonicalDeviceObservationReader`/Repository + `UnifiedMeasurements.historyChartSeries`/Export | R1-Default/Projection aus `events`; Rollback liest Alt-Events, kanonische Sicht separat | Refresh-/Export-/History-/Sport-Parität, Replay/Reset | D3 Reader-Prioritäten; keine Quellenvermischung |
+| `LiveRollups.kt:151,289` (`LiveRollups.forDisplay/ensureRollups`) | `events` Payload/Rollups | ja (Live-Rollups/Retention) | Rollups auf `observations`/`CanonicalDeviceObservationReader` (W17-Q5) | Alt-R1-Rollups bleiben für Alt-Events; keine Löschung | Rollup-/Retention-/Backup-Parität | D6 Retention |
+| `CirqaDatabase.kt:90,1159,2341-2435` (`latestEventId`, `readingLines`, `allLines`, `eventCount`, `eventBytes`) | `events` (Polling/Backup/Maintenance/Diagnose) | ja | zukünftige Modus-/Epochen-Sicht + `observations`-Zählung (Q5) | Altablesung bleibt für Alt-Events; keine Löschung | Backup-/Diagnose-/Polling-/Reset-Tests | D5/D6/D7 |
+| `DeviceStatsReadPort.kt:50-85` | `events` Service-/Zeitstatistik/Session-Kinds | ja | Modusbewusste Statistik (`observations` + `events` ohne Vermischung) | Altstatistik aus `events`; kanonische separat kennzeichnen | Statistik-Parität, keine Doppelzählung | D3/D6 |
+| `DatabaseDiagnosticsReadPort.kt`/`DatabaseSqliteDiagnosticsReadPort` | Tabellenwhitelist inkl. `events`/`observations`/`fit_*`, `quick_check` | ja (Diagnose) | um kanonische Tabellen/Modusstatus erweitern (nur lesend, aggregiert) | Diagnose bleibt lesend; keine Werte/IDs | Diagnose-Export, Tabellen-/Integritätsprüfung | keine personenbezogenen Daten; D5 |
+| `NightOxygenEventReadPort.kt:31` | `events` Service 19 | ja (Night-Oxygen) | `CanonicalDeviceObservationReader` `spo2` + Zeitfenster | Alt-Events bleiben lesbar; keine Schlafstufen erfinden | Night-Oxygen-Parität, fehlende Werte | D3/D6 |
+| `WearableStatusReadPort.kt:30,49` | `events` Service 21/6 | ja (Status/Kachel) | kanonische `respiration`/`heart_rate` Statusprojektion | Altstatus aus `events`; kanonisch separat | Status-/Kachel-Tests, fehlende Werte | D3/D4 |
+| `TileWeekTimeReadPort.kt:19-59` (`TileInsights.kt:98,105`) | `events` via `windows JOIN events` (±30 min Vortage) | **ja; war in 16B-Inventar fehlend** | `CanonicalDeviceObservationReader`/Repository readRange für gewählte(s) Gerät + Zeitfenster; kumulativ letzter Wert, Gauge-Mittel | Alt-Events liefern Vortage; kanonische Epoche separat/explizit | 23/25h, lokale ±30-min-Fenster, fehlende Tage, kumulativ/Gauge, Mehrgeräte, keine Vermischung | D3/D4/D6 |
+| `LiveRetentionProtection.kt:85-110` | `events` Retention-Schutz/Payload | ja (Löschschutz) | erweiterter Löschschutz für Alt-Events + kanonische Zeilen | Alt-Events werden nicht vor Sicherung gelöscht | Retention-/Backup-/Restore-Tests | D6 H1/H2 |
+| `DatabaseBackup.kt`/`CirqaDatabase.kt` Export/Maintenance | `events` JSONL/Restore/Reset/Replay | ja | v22-sichert Alt + kanonisch; Mode/Epoche = D5/D7 | Alt-Events + kanonische Zeilen erhalten; Restore fail-closed ohne Modus | v20/v21/v22, Alt+kanonisch, Mode-Restore | D5/D6/D7 |
+| `CirqaTestLaboratoryActivity`/`CirqaLocalLog.kt` (`reading/append/lines/sizeBytes`) | Test-/Diagnose-Reads/`eventCount` | Test-/Diagnose | Testadapter getrennt; keine Produktivdaten | synthetisch isoliert | Testlabor-Isolation | keine Produktivfreigabe |
+
+### 14.2 Indirekte Konsumenten/Aufrufer (über obige Ports)
+
+`MainActivity`/`ui/main/MainDashboardPollingController` (Dashboard/Polling/Maintenance), `ExportActivity` (CSV),
+`DashboardOverviewView`/`TrendCardView`/`SleepStageStripView` (View-Projektionen), `RecorderAttemptGate`
+(Recorder-Status), `FitStorageSettings`/`FitFileInventory` (FIT-spezifisch, nicht R1-Eventquelle),
+`BleCapture`/`Cirqa5050PostWriteEvidence`/`NocturnalOxygen` (Status-/Diagnose-/Night-Projektion),
+`DatabaseSportRecognitionSignalsReadPort` (Sport über Unified/Events), `DatabaseFitHistoryReadPort` (FIT-only,
+nicht `events`), `DatabaseSleepStageReadPort` (FIT/BAND, nicht R1-Events) sind über die obigen Ports erfasst; bei
+jedem Readerwechsel sind Aufrufer, Golden-/UI-Tests und Modus-/Rollback-Verhalten mitzuprüfen.
+
+### 14.3 TileActiveCaloriesReadPort/TileInsights (FIT-Quelle, indirekter Consumer)
+
+`TileActiveCaloriesReadPort.kt:38-60` (`DatabaseTileActiveCaloriesReadPort`) liest FIT `MonitoringDailyTotals`
+(`fit_generation_observations`/Point-Samples), nicht `events`; `TileInsights.kt:96-141` kombiniert
+`TileWeekTimeReadPort` (events), `DashboardDayReader` (events/JSON), `FitHistoryReader` (FIT) und
+`TileActiveCaloriesReadPort`. Nach einem R1-Cutover müssen Tile-Insights: (a) `TileWeekTimeReadPort` auf kanonische
+Gerätesicht umstellen (Q4), (b) `TileActiveCaloriesReadPort` gemäß `ActiveCaloriesSourceContract` strikt getrennt
+halten (`active_calories` FIT vs. `calories_active_live` LIVE; keine Addition) und (c) bei Rollback Alt-Events bzw.
+explizite kanonische Epoche getrennt anzeigen. Tests: gemischtes FIT+LIVE-Tile, fehlende Vortage, Zeitfenster,
+Rollback, keine Quellenvermischung. Offene Entscheidungen: D3 Key-/Reader-Vertrag, D4 Geräteidentität, D6
+Rollback-Sicht.
+
+## 15. Fünf Architekturstufen A–E (Welle 16D, unverändert)
+
+- **A Herstellerneutrale Verträge:** JA (`WearableAdapter`/`Session`/`Event`, `MeasurementAnalysisContract`,
+  `MetricCatalog`, reine Module `wearable-core`/`wearable-cirqa`/`datenaggregation`/`sportanalysis`, neue
+  `ActiveCaloriesSourceContract`/Zeit-/Sample-ID-Prototypen).
+- **B Produktive Einstiegspunkte:** JA (`WearableAdapters.openCanonicalSession` in
+  `CirqaContinuousRecordingService`/`MainActivity`, `DatabaseCanonicalObservationStore` erreichbar; R1/FIT bleiben
+  Default/produktiv).
+- **C Virtuelle Adapter:** JA, nur Test-Fixtures (laufen über produktive Ports/Store; keine Produktion).
+- **D Reale CIRQA-Messwerte kanonisch erzeugt:** **NEIN**; `cirqa.service.*`/Pair/fehlende Messzeit werden
+  übersprungen; Mapping/Zeit/ID sind reine, nicht angeschlossene Prototypen.
+- **E Reale CIRQA-Messwerte kanonisch persistiert:** **NEIN/0 Zeilen**; R1-`events`/FIT bleiben produktiv. Keine
+  Migration/Cutover-Implementierung, keine falsche Vollständigkeitsbehauptung.
+
 ## 12. Owner-Entscheidungen als explizite Gates (D1–D8)
 
 | ID | Entscheidung | Empfohlener Ausgangspunkt | Blockiert |
