@@ -173,7 +173,7 @@ keine erfundenen Herstelleradapter/CIRQA-Migration. Die Welle-13C-Migration (Own
 
 ## Welle 16B Ergänzung (Lifecycle-Helper, reine Mapping-/Zeitkonzepte, Shadow-Parität, Welle-17-Plan)
 - **Q1:** `WAVE16B_CANONICAL_HELPER_LIFECYCLE.md`; Tests `Wave16bCanonicalStoreLifecycleInstrumentedTest` und
-  `Wave16bCanonicalStoreBenchmarkInstrumentedTest` (synthetische Benchmarks 1k/10k/50k + 1k Live + 10k Diagnose;
+  `Wave16bCanonicalStoreBenchmarkInstrumentedTest` (synthetische Benchmarks 1k/10k/50k + 1k Live + 10k Diagnose inkl. WriteGate-Haltedauer;
   keine Hardware-/Energiebehauptung).
 - **Q2/Q3:** reine, Android-freie Konzepte `CirqaCanonicalMapping.kt`/`CirqaTimeAndSampleIdentity.kt` in
   `wearable-cirqa`; vollständige Mapping-/Zeit-/Sample-ID-Matrix in `WAVE16B_CIRQA_MAPPING_TIME_IDENTITY.md`; keine
