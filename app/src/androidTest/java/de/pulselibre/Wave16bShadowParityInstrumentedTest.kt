@@ -224,10 +224,13 @@ class Wave16bShadowParityInstrumentedTest {
                 val reader = CanonicalDeviceObservationReader(contextB)
                 for (metric in DashboardMeasurement.values()) {
                     val legacy = DatabaseDailyValueReadPort(contextA)
-                        .read(metric, dailyStart, dailyEnd).map { it.first.toEpochMilli() to it.second }
+                        .read(metric, dailyStart, dailyEnd)
+                        .map { it.first.toEpochMilli() to it.second }
+                        .sortedWith(compareBy({ it.first }, { it.second }))
                     val canonical = reader.readRange(dbB, deviceId, canonicalKey(metric),
                         dailyStart.toEpochMilli(), dailyEnd.toEpochMilli())
                         .map { it.measuredAtMs to it.normalizedValue }
+                        .sortedWith(compareBy({ it.first }, { it.second }))
                     if (legacy != canonical) dailyDiffs += metric.name
                     if (metric != DashboardMeasurement.CALORIES_ACTIVE) {
                         assertEquals("daily parity ${metric.name}: legacy=$legacy canonical=$canonical", legacy, canonical)
