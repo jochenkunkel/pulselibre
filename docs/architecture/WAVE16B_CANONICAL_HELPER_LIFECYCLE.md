@@ -51,5 +51,7 @@ inklusive `StorageFailure`, `RolledBack`, `PersistenceUncertain` bleiben unverä
 
 `Wave16bCanonicalStoreBenchmarkInstrumentedTest` misst 1k/10k/50k synthetische Beobachtungen (100er History-Chunks,
 alter Helper-pro-Aufruf vs. neuer Owner-Helper) sowie 1k Live-Einzelwrites: Helper-Open-/Close-Anzahl, Durchsatz,
-P50/P95/P99/max, Heap/GC, CPU/PSS/AvailMem/API, DB-/WAL-Größen sowie 10k-Diagnose-Record-/Flush-Kosten. Die konkreten
+P50/P95/P99/max, Heap/GC, CPU/PSS/AvailMem/API, DB-/WAL-Größen, WriteGate-Haltedauer (äußerer
+reentranter `CirqaSqliteWriteGate.withWrite`-Messrahmen um jeden Append; Hold-Zeit, nicht Wartezeit) sowie
+10k-Diagnose-Record-/Flush-Kosten. Die konkreten
 Messwerte stehen im Abschlussbericht/Research #31 (keine Hardware-/Energiebehauptung).
