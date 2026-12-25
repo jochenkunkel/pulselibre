@@ -99,6 +99,45 @@ Stand: finaler Welle-16A-Main `61d33891ea2c25acdf22bdb77fb61f277735c599`; alle P
   Daten nach Rollback (a) unzugänglich aber erhalten, (b) über eine aktuelle-Build-Lesefallback-Ansicht verfügbar oder
   (c) nur nach erneutem Upgrade verfügbar sind.
 
+
+### 4.1 Konkretes Rollback-Verfügbarkeitsdesign für neue kanonische Daten (Vorschlag, Owner-Gate D6)
+
+Damit nach einem späteren Rollback auf den R1-Pfad **neu gespeicherte kanonische Daten weiterhin verfügbar bleiben**,
+wird folgendes Verhalten verbindlich vorgeschlagen:
+
+1. **Unveränderliche Aufbewahrung:** Kanonische Zeilen in `observations` + `generic_observation_provenance` werden bei
+   einem Modus-Rollback weder gelöscht noch in `events` zurückgeschrieben oder umgeschrieben. Retention/Compaction
+   darf sie nur nach denselben freigegebenen Regeln wie andere Beobachtungen behandeln; vor einer etwaigen Löschung
+   muss eine Sicherung/Exportmöglichkeit bestehen. Backup v22 (bzw. die freigegebene Version) exportiert sie
+   unverändert; Restore stellt sie wieder her.
+2. **Persistierter Modus-/Epochenwechsel:** Der Wechsel `CANONICAL_OBSERVATIONS → R1_EVENTS` wird erst nach
+   Quieszenz (Admission-Stopp, Queue-Drain, History-Ende, physischer Store-Close) atomar persistiert und per
+   Read-back verifiziert; bei Commit-/Read-back-Fehler bleibt der Prozess fail-closed und startet keinen Writer.
+   Die neue Epoche erhält eine eigene `epochId`; die vorherige kanonische Epoche bleibt als beendete Epoche
+   auditierbar. Kein Feature-Flag allein, keine zweite aktive Schreibquelle.
+3. **Getrennte Lesbarkeit ohne Doppelanzeige:** Die bestehende explizite Geräteauswahl
+   (`MeasurementDeviceSelectionStore`/`CanonicalDeviceObservationReader`) bleibt nach dem Rollback erhalten und
+   funktioniert weiter read-only auf den kanonischen Zeilen des gewählten Geräts, während der R1-Default-Pfad
+   ausschließlich `events` liest. Die UI kennzeichnet Gerät/Quelle/Epoche; es werden keine R1-Events und keine
+   kanonischen Zeilen desselben Ereignisses still gemischt oder doppelt dargestellt.
+4. **Optionale Default-Sichtbarkeit:** Falls der Owner neue kanonische Daten nach Rollback auch ohne explizite
+   Geräteauswahl sehen will, implementiert W17-Q4 eine read-only `CanonicalEpochReadView` für die beendete
+   kanonische Epoche (Zeit-/Gerätefilter aus persistierter Epoche, Kennzeichnung „kanonische Epoche“). Sie darf
+   nicht mit R1-Live-Events desselben Zeitraums deduplizieren oder überschreiben; ein Mischen ist nur als
+   ausdrücklich gekennzeichnete, disjunkte Zeitraumansicht zulässig. Ohne D6-Freigabe bleibt die explizite
+   Geräteauswahl der verbindliche Weg.
+5. **Alte Builds/Grenzen:** Ein Downgrade auf alte Builds, die kanonische Tabellen/Backups nicht kennen, kann diese
+   Daten nicht anzeigen (dokumentierte Grenze; kein automatisches Löschen). Innerhalb desselben freigegebenen
+   Builds bleibt die Verfügbarkeit über Punkt 3 (und optional Punkt 4) gegeben.
+6. **Erneuter Cutover:** Ein späterer erneuter Wechsel auf `CANONICAL_OBSERVATIONS` startet eine neue Epoche; die
+   Lesbarkeit der alten kanonischen Epoche bleibt erhalten, ohne neue Writes zu duplizieren. Jede Epoche hat genau
+   einen aktiven Writer.
+
+**Akzeptanztest für dieses Design (W17-Q4/Q6):** kanonisch schreiben (A) → Rollback auf R1 → weitere R1-Events
+schreiben (B) → A über explizite kanonische Gerätesicht und B über R1-Default lesen → Backup/Restore → Export
+genau einmal → kein Verlust, keine Doppelanzeige, keine `events`-Umschreibung, kein Auto-Writer-Start. Der Test
+läuft ausschließlich auf isolierten synthetischen DBs/Emulator, nie auf Produktionsdaten.
+
 ## 5. Geräteidentität und CIRQA-Default
 
 - `CanonicalDeviceSelection.CirqaDefault` bleibt der unveränderte Standardpfad; keine automatische Vermischung von
