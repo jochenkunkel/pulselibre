@@ -129,7 +129,7 @@ internal class DatabaseDashboardSummaryReadPort(
                 "rr_ms",
             )
             for (metric in metrics) {
-                val reading = if (metric == "steps") {
+                val reading = if (metric == "steps" || metric == "step_goal") {
                     reader.readRange(db, deviceId, metric, dayStartMs, cutoffMs).lastOrNull()
                 } else {
                     reader.latest(db, deviceId, metric, beforeEpochMillisExclusive = cutoffMs)

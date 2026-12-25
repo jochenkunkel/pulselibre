@@ -16,7 +16,10 @@ import de.pulselibre.wearable.core.WearableProfile
 import de.pulselibre.wearable.core.WearableSession
 import de.pulselibre.wearable.core.WearableSyncReason
 import java.io.Closeable
+import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** Typed outcome emitted by the productive canonical wearable integration (never a fabricated persistence claim). */
 internal sealed interface CanonicalWearableWriteEvent {
@@ -34,6 +37,14 @@ internal sealed interface CanonicalWearableWriteEvent {
 }
 
 private enum class HistoryState { COLLECTING, COMMITTING, TERMINATED }
+private enum class RecorderState { OPEN, CLOSE_REQUESTED, CLOSED, FAILED }
+
+/** Session-generation token; mutable fields are guarded by the owning recorder's state lock. */
+internal class CanonicalSessionToken internal constructor(internal val id: Long) {
+    internal var active = true
+    internal var inFlight = 0
+    internal var released = false
+}
 
 /** Pure admission result for one adapter measurement before any storage call. */
 private sealed interface CanonicalDecision {
@@ -73,72 +84,216 @@ internal class WearableCanonicalRecorder(
     private val maxHistoryRecords: Int = MAX_HISTORY_RECORDS,
 ) : Closeable {
     private val contextRef: Context = context.applicationContext
-    private val closeLock = Any()
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
     private val ownsDefaultLive = livePort == null
     private val ownsDefaultHistory = historyPort == null
-    @Volatile private var livePort: CanonicalObservationLiveWritePort =
+    private var livePort: CanonicalObservationLiveWritePort =
         livePort ?: DatabaseCanonicalObservationStore(context)
-    @Volatile private var historyPort: CanonicalObservationHistoryWritePort =
+    private var historyPort: CanonicalObservationHistoryWritePort =
         historyPort ?: DatabaseCanonicalObservationStore(context)
+    /** Ports already physically closed by this recorder; prevents double close and preserves shared-instance dedupe. */
+    private val closedPorts = IdentityHashMap<Closeable, Boolean>()
     private var activeSessions = 0
-    private var closed = false
+    private var inFlightOperations = 0
+    private var defaultsReleased = false
+    private var explicitCloseRequested = false
+    private var closeAllWhenIdle = false
+    private var state = RecorderState.OPEN
     private var closeFailure: Throwable? = null
+    private var nextSessionId = 0L
 
     init {
         require(maxHistoryRecords > 0) { "maxHistoryRecords must be positive" }
     }
 
-    /** Closes the lifecycle-owned canonical stores; live and history owners are independent and closed once each. */
+    private fun failureLocked(): Throwable =
+        closeFailure ?: IllegalStateException("canonical recorder close failed")
+
+    /**
+     * Explicit recorder close. With active sessions this becomes a deferred terminal close: new sessions are
+     * rejected, in-flight writes are allowed to finish, and owned/external closeable ports are closed only after
+     * the last active session released (so an active session is never closed under). With no active sessions all
+     * closeable ports are closed once, preserving the first failure and attaching later failures as suppressed.
+     */
     override fun close() {
-        synchronized(closeLock) { closeOwnedPortsLocked() }
+        lock.withLock {
+            when (state) {
+                RecorderState.FAILED -> throw failureLocked()
+                RecorderState.CLOSED -> return
+                RecorderState.OPEN, RecorderState.CLOSE_REQUESTED -> {
+                    explicitCloseRequested = true
+                    while (inFlightOperations > 0) changed.awaitUninterruptibly()
+                    when (state) {
+                        RecorderState.FAILED -> throw failureLocked()
+                        RecorderState.CLOSED -> return
+                        else -> {
+                            if (activeSessions > 0) {
+                                state = RecorderState.CLOSE_REQUESTED
+                                return
+                            }
+                            performExplicitCloseLocked()
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    private fun ensureReusableLocked() {
+    /**
+     * Prepares a new session token while holding [lock]. Owned default stores are recreated lazily after a clean
+     * automatic/clean explicit release; failed port closes stay FAILED and block reopen, external Closeable ports are
+     * never silently recreated.
+     */
+    private fun ensureReusableLocked(): CanonicalSessionToken {
         closeFailure?.let { throw IllegalStateException("canonical recorder close failed", it) }
-        if (!closed) return
-        if (ownsDefaultLive) livePort = DatabaseCanonicalObservationStore(context)
-        if (ownsDefaultHistory) historyPort = DatabaseCanonicalObservationStore(context)
-        closed = false
+        if (state == RecorderState.FAILED) {
+            throw IllegalStateException("canonical recorder close failed", closeFailure)
+        }
+        if (explicitCloseRequested || state == RecorderState.CLOSE_REQUESTED) {
+            throw IllegalStateException("canonical recorder is closing")
+        }
+        if (state == RecorderState.CLOSED) {
+            if (ownsDefaultLive) livePort = DatabaseCanonicalObservationStore(context)
+            if (ownsDefaultHistory) historyPort = DatabaseCanonicalObservationStore(context)
+            defaultsReleased = false
+            state = RecorderState.OPEN
+        } else if (defaultsReleased) {
+            if (ownsDefaultLive) livePort = DatabaseCanonicalObservationStore(context)
+            if (ownsDefaultHistory) historyPort = DatabaseCanonicalObservationStore(context)
+            defaultsReleased = false
+        }
+        return CanonicalSessionToken(++nextSessionId)
     }
 
-    /** Closes lifecycle-owned ports once; a failed close is retained fail-closed and never silently reset. */
-    private fun closeOwnedPortsLocked() {
-        if (closed) {
-            closeFailure?.let { throw it }
-            return
-        }
+    private fun closePortsLocked(includeExternal: Boolean): Throwable? {
         var failure: Throwable? = null
-        val live = livePort as? Closeable
-        val history = historyPort as? Closeable
-        if (live != null && live !== history) {
-            try { live.close() } catch (t: Throwable) { failure = t }
-        }
-        if (history != null) {
+        fun closeOne(port: Any, owned: Boolean) {
+            if (!includeExternal && !owned) return
+            val closeable = port as? Closeable ?: return
+            if (closedPorts.containsKey(closeable)) return
+            closedPorts[closeable] = true
             try {
-                history.close()
+                closeable.close()
             } catch (t: Throwable) {
                 if (failure == null) failure = t else failure.addSuppressed(t)
             }
         }
-        closed = true
+        closeOne(livePort, ownsDefaultLive)
+        if ((historyPort as Any) !== (livePort as Any)) closeOne(historyPort, ownsDefaultHistory)
+        return failure
+    }
+
+    private fun performExplicitCloseLocked() {
+        if (state == RecorderState.CLOSED) return
+        if (state == RecorderState.FAILED) throw failureLocked()
+        val failure = closePortsLocked(includeExternal = true)
+        explicitCloseRequested = false
         if (failure != null) {
-            closeFailure = failure
+            if (closeFailure == null) closeFailure = failure
+            state = RecorderState.FAILED
+            throw failure
+        }
+        state = RecorderState.CLOSED
+    }
+
+    private fun performAutoCloseOwnedLocked() {
+        if (state == RecorderState.FAILED || state == RecorderState.CLOSED) return
+        val failure = closePortsLocked(includeExternal = false)
+        defaultsReleased = ownsDefaultLive || ownsDefaultHistory
+        if (failure != null) {
+            if (closeFailure == null) closeFailure = failure
+            state = RecorderState.FAILED
             throw failure
         }
     }
 
-    private fun acquireSession() {
-        synchronized(closeLock) {
-            ensureReusableLocked()
-            activeSessions++
+    private fun acquireSession(): CanonicalSessionToken = lock.withLock {
+        val token = ensureReusableLocked()
+        activeSessions++
+        token
+    }
+
+    private fun deactivateLocked(token: CanonicalSessionToken) {
+        token.active = false
+    }
+
+    /** Blocks new callbacks for this session immediately; in-flight admitted operations may still complete. */
+    internal fun deactivateSession(token: CanonicalSessionToken) {
+        lock.withLock { deactivateLocked(token) }
+    }
+
+    internal fun isSessionActive(token: CanonicalSessionToken): Boolean = lock.withLock {
+        token.active && !token.released
+    }
+
+    private fun awaitTokenIdleLocked(token: CanonicalSessionToken) {
+        deactivateLocked(token)
+        while (token.inFlight > 0) changed.awaitUninterruptibly()
+    }
+
+    private fun beginHistoryCommit(token: CanonicalSessionToken): CanonicalObservationHistoryWritePort? = lock.withLock {
+        if (!token.active || token.released || state == RecorderState.FAILED || state == RecorderState.CLOSED) {
+            null
+        } else {
+            token.inFlight++
+            inFlightOperations++
+            historyPort
         }
     }
 
-    /** Called once per closed session; closes shared default stores only after the last active session ends. */
-    internal fun releaseSession() {
-        synchronized(closeLock) {
+    private fun endOperation(token: CanonicalSessionToken) {
+        lock.withLock {
+            if (token.inFlight > 0) token.inFlight--
+            if (inFlightOperations > 0) inFlightOperations--
+            changed.signalAll()
+        }
+    }
+
+    /** Normal session release: deactivates, waits for admitted writes, closes owned defaults only (never external). */
+    internal fun releaseSession(token: CanonicalSessionToken) {
+        lock.withLock {
+            awaitTokenIdleLocked(token)
+            if (token.released) return
+            token.released = true
             if (activeSessions > 0) activeSessions--
-            if (activeSessions == 0) closeOwnedPortsLocked()
+            if (activeSessions == 0) {
+                when {
+                    explicitCloseRequested || closeAllWhenIdle -> {
+                        closeAllWhenIdle = false
+                        performExplicitCloseLocked()
+                    }
+                    else -> performAutoCloseOwnedLocked()
+                }
+            }
+        }
+    }
+
+    /**
+     * Delegate close failure is fail-closed: closes all closeable ports once (including external) only when no
+     * other session remains active, preserves [primary] as the primary exception and attaches a port-close failure
+     * as suppressed. Physical port-close failure transitions the recorder to permanent FAILED.
+     */
+    internal fun releaseSessionAfterDelegateFailure(token: CanonicalSessionToken, primary: Throwable): Throwable {
+        lock.withLock {
+            awaitTokenIdleLocked(token)
+            if (token.released) return primary
+            token.released = true
+            if (activeSessions > 0) activeSessions--
+            if (activeSessions == 0) {
+                val portFailure = closePortsLocked(includeExternal = true)
+                if (portFailure != null) {
+                    if (closeFailure == null) closeFailure = portFailure
+                    state = RecorderState.FAILED
+                    primary.addSuppressed(portFailure)
+                }
+                // Successful port cleanup keeps the recorder non-reopenable for defaults (defaultsReleased=false)
+                // and closed ports stay marked in closedPorts; adapter sessions may still open but writes fail closed.
+            } else {
+                closeAllWhenIdle = true
+            }
+            changed.signalAll()
+            return primary
         }
     }
 
@@ -153,39 +308,64 @@ internal class WearableCanonicalRecorder(
         } catch (_: Exception) {
             return null
         }
-        try {
+        val token = try {
             acquireSession()
         } catch (t: Throwable) {
             try { session.close() } catch (_: Throwable) {}
             throw t
         }
-        return CanonicalWearableSession(session, this, observer)
+        return CanonicalWearableSession(session, this, token, observer)
     }
 
+    /**
+     * Admission and write are coordinated by [lock]: a callback either registers as in-flight while its session token
+     * is active, or is rejected as SESSION_CLOSED. Deactivation cannot race between the check and the write because
+     * both happen under the same lock; close waits for registered in-flight operations rather than closing under them.
+     */
     fun liveListener(
+        token: CanonicalSessionToken,
         forward: WearableEventListener,
         observer: ((CanonicalWearableWriteEvent) -> Unit)? = null,
     ): WearableEventListener = WearableEventListener { event ->
         if (event is WearableEvent.Measurement) {
-            try {
-                recordLive(event.observation, observer)
-            } catch (failure: Exception) {
-                WearableCanonicalDiagnostics.recordLiveException(contextRef, failure.javaClass.simpleName)
-                notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(event.observation.metricId,
-                    "integration_exception_${failure.javaClass.simpleName}"))
+            val port = lock.withLock {
+                if (!token.active || token.released || state == RecorderState.FAILED ||
+                    state == RecorderState.CLOSED) {
+                    null
+                } else {
+                    token.inFlight++
+                    inFlightOperations++
+                    livePort
+                }
+            }
+            if (port == null) {
+                notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(
+                    event.observation.metricId, "SESSION_CLOSED"))
+            } else {
+                try {
+                    recordLive(port, event.observation, observer)
+                } catch (failure: Exception) {
+                    WearableCanonicalDiagnostics.recordLiveException(contextRef, failure.javaClass.simpleName)
+                    notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(event.observation.metricId,
+                        "integration_exception_${failure.javaClass.simpleName}"))
+                } finally {
+                    endOperation(token)
+                }
             }
         }
-        forward.onEvent(event)
+        notifyForward(forward, event)
     }
 
     fun syncHistory(
         session: WearableSession,
+        token: CanonicalSessionToken,
         reason: WearableSyncReason,
         forward: WearableEventListener,
         observer: ((CanonicalWearableWriteEvent) -> Unit)? = null,
-    ): WearableOperationHandle = HistorySession(session, forward, observer).also { it.start(reason) }
+    ): WearableOperationHandle = HistorySession(session, token, forward, observer).also { it.start(reason) }
 
     private fun recordLive(
+        port: CanonicalObservationLiveWritePort,
         observation: de.pulselibre.wearable.core.WearableObservation,
         observer: ((CanonicalWearableWriteEvent) -> Unit)?,
     ) {
@@ -200,7 +380,7 @@ internal class WearableCanonicalRecorder(
             }
             is CanonicalDecision.Admitted -> {
                 val record = decision.record
-                val outcome = livePort.appendOne(record)
+                val outcome = port.appendOne(record)
                 WearableCanonicalDiagnostics.recordLiveOutcome(contextRef, outcome)
                 notifyObserver(observer, CanonicalWearableWriteEvent.Live(record, outcome))
             }
@@ -261,6 +441,7 @@ internal class WearableCanonicalRecorder(
 
     private inner class HistorySession(
         private val session: WearableSession,
+        private val token: CanonicalSessionToken,
         private val forward: WearableEventListener,
         private val observer: ((CanonicalWearableWriteEvent) -> Unit)?,
     ) : WearableOperationHandle {
@@ -325,6 +506,7 @@ internal class WearableCanonicalRecorder(
         }
 
         private fun onMeasurement(event: WearableEvent.Measurement) {
+            if (!isSessionActive(token)) return
             val decision = canonicalDecision(event.observation)
             if (decision is CanonicalDecision.Skipped) {
                 if (!decision.expectedCirqaMarker) {
@@ -386,8 +568,20 @@ internal class WearableCanonicalRecorder(
                 if (send) notifyForward(forward, completed)
                 return
             }
+            val port = beginHistoryCommit(token)
+            if (port == null) {
+                val send = synchronized(lock) {
+                    state = HistoryState.TERMINATED
+                    claimTerminalForwardLocked()
+                }
+                WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_cancelled", null)
+                WearableCanonicalDiagnostics.recordHistoryPendingDiscarded(contextRef, pending.size)
+                if (send) notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
+                    WearableFailure(WearableFailureKind.CANCELLED, false, "canonical_history_import_cancelled")))
+                return
+            }
             val report = try {
-                historyPort.appendAtomic(pending, cancelled = { synchronized(lock) { cancelRequested } })
+                port.appendAtomic(pending, cancelled = { synchronized(lock) { cancelRequested } })
             } catch (failure: Exception) {
                 val send = synchronized(lock) {
                     state = HistoryState.TERMINATED
@@ -400,6 +594,8 @@ internal class WearableCanonicalRecorder(
                     WearableFailure(WearableFailureKind.STORAGE, false,
                         "canonical_history_import_failed_${failure.javaClass.simpleName}")))
                 return
+            } finally {
+                endOperation(token)
             }
             val cancelledAtResult = synchronized(lock) {
                 state = HistoryState.TERMINATED
@@ -513,6 +709,7 @@ private fun Exception.safeMessageOrClass(): String = message?.take(120) ?: javaC
 internal class CanonicalWearableSession(
     private val delegate: WearableSession,
     private val recorder: WearableCanonicalRecorder,
+    private val token: CanonicalSessionToken,
     private val observer: ((CanonicalWearableWriteEvent) -> Unit)? = null,
 ) : WearableSession {
     override val identity: WearableIdentity get() = delegate.identity
@@ -546,7 +743,7 @@ internal class CanonicalWearableSession(
             )))
             return
         }
-        delegate.startCollection(mode, recorder.liveListener(listener, observer))
+        delegate.startCollection(mode, recorder.liveListener(token, listener, observer))
     }
 
     override fun syncHistory(reason: WearableSyncReason, listener: WearableEventListener): WearableOperationHandle {
@@ -556,7 +753,7 @@ internal class CanonicalWearableSession(
             )))
             return WearableOperationHandle { }
         }
-        val handle = recorder.syncHistory(delegate, reason, listener, observer)
+        val handle = recorder.syncHistory(delegate, token, reason, listener, observer)
         synchronized(historyLock) { activeHistory = handle }
         return object : WearableOperationHandle {
             override fun cancel(reason: String?) {
@@ -585,31 +782,55 @@ internal class CanonicalWearableSession(
         current
     }
 
-    private val releaseOnce = AtomicBoolean(false)
-
-    private fun releaseRecorderOnce() {
-        if (releaseOnce.compareAndSet(false, true)) recorder.releaseSession()
-    }
+    private val closeStarted = AtomicBoolean(false)
 
     override fun close() {
-        // Cancel callbacks/listeners always run outside historyLock; release the recorder owner once even when
-        // the adapter close fails, so no lazy helper remains open after the last session is gone.
+        if (!closeStarted.compareAndSet(false, true)) return
+        // Cancel active history and block new callbacks immediately; release waits for admitted writes.
         takeActiveHistory()?.cancel("session_closed")
-        try {
+        recorder.deactivateSession(token)
+        val delegateFailure = try {
             delegate.close()
-        } finally {
-            releaseRecorderOnce()
+            null
+        } catch (t: Throwable) {
+            t
         }
+        if (delegateFailure != null) {
+            throw recorder.releaseSessionAfterDelegateFailure(token, delegateFailure)
+        }
+        recorder.releaseSession(token)
     }
 
     override fun closeWhenQuiescent(onQuiescent: () -> Unit) {
+        if (!closeStarted.compareAndSet(false, true)) return
         takeActiveHistory()?.cancel("session_closed")
-        delegate.closeWhenQuiescent {
-            try {
-                releaseRecorderOnce()
-            } finally {
-                onQuiescent()
+        recorder.deactivateSession(token)
+        val callbackEntered = AtomicBoolean(false)
+        try {
+            delegate.closeWhenQuiescent {
+                if (callbackEntered.compareAndSet(false, true)) {
+                    val releaseFailure = try {
+                        recorder.releaseSession(token)
+                        null
+                    } catch (t: Throwable) {
+                        t
+                    }
+                    if (releaseFailure != null) {
+                        try {
+                            onQuiescent()
+                        } catch (t: Throwable) {
+                            releaseFailure.addSuppressed(t)
+                        }
+                        throw releaseFailure
+                    }
+                    onQuiescent()
+                }
             }
+        } catch (t: Throwable) {
+            if (!callbackEntered.get()) {
+                throw recorder.releaseSessionAfterDelegateFailure(token, t)
+            }
+            throw t
         }
     }
 

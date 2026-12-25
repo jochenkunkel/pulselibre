@@ -1,17 +1,35 @@
 package de.pulselibre.wearable.cirqa.protocol
 
-/** Welle 16B Quest 3: pure concepts/test prototypes; final productive decision remains with the Owner. */
+/** Welle 16B/16D Quest 3/5: pure concepts/test prototypes; final productive decision remains with the Owner. */
 enum class CirqaTimeBasisKind { DEVICE_CLOCK_CONFIRMED, RECEPTION_CLOCK_ONLY, UNKNOWN }
 
 /**
+ * Typed evidence for a device clock. A free-form string is intentionally not accepted: a device measurement time is
+ * only confirmed when a typed, parser-backed protocol field is supplied. CIRQA realtime currently has no decoded
+ * device timestamp field, so it cannot produce confirmed device-clock evidence until an approved decoder adds one.
+ */
+enum class CirqaDeviceClockProtocol { FIT_DEVICE_TIME }
+
+enum class CirqaDeviceClockField { FIT_FILE_CREATION_TIME, FIT_RECORD_TIMESTAMP }
+
+sealed interface CirqaDeviceClockEvidence
+
+/** Typed evidence for an actually parsed protocol timestamp field. */
+data class CirqaConfirmedProtocolTimestamp(
+    val protocol: CirqaDeviceClockProtocol,
+    val field: CirqaDeviceClockField,
+) : CirqaDeviceClockEvidence
+
+/**
  * Explicit separation of reception, processing and device measurement time. Reception/processing timestamps are
- * never returned as a device-measured canonical timestamp; an unproven device basis leaves the canonical time null.
+ * never returned as a device-measured canonical timestamp; a device timestamp without typed [deviceClockEvidence]
+ * remains [CirqaTimeBasisKind.UNKNOWN] and never yields a canonical measured value.
  */
 data class CirqaObservationTimeEvidence(
     val receivedAtEpochMillis: Long,
     val processedAtEpochMillis: Long? = null,
     val deviceMeasuredEpochMillis: Long? = null,
-    val deviceClockBasis: String? = null,
+    val deviceClockEvidence: CirqaDeviceClockEvidence? = null,
 ) {
     init {
         require(receivedAtEpochMillis >= 0L) { "receivedAtEpochMillis must be non-negative" }
@@ -25,15 +43,21 @@ data class CirqaObservationTimeEvidence(
 
     val timeBasisKind: CirqaTimeBasisKind
         get() = when {
-            deviceMeasuredEpochMillis != null && !deviceClockBasis.isNullOrBlank() ->
+            deviceMeasuredEpochMillis != null && deviceClockEvidence != null ->
                 CirqaTimeBasisKind.DEVICE_CLOCK_CONFIRMED
             deviceMeasuredEpochMillis != null -> CirqaTimeBasisKind.UNKNOWN
             else -> CirqaTimeBasisKind.RECEPTION_CLOCK_ONLY
         }
 
-    /** Only an explicitly evidenced device measurement may become a canonical measured timestamp. */
+    /** Only an explicitly typed device measurement may become a canonical measured timestamp. */
     fun canonicalMeasuredAtEpochMillisOrNull(): Long? =
         deviceMeasuredEpochMillis.takeIf { timeBasisKind == CirqaTimeBasisKind.DEVICE_CLOCK_CONFIRMED }
+
+    /** Reception time is exposed as such and is never silently converted into device time. */
+    val receptionTimeEpochMillis: Long get() = receivedAtEpochMillis
+
+    /** Processing time stays distinct from reception and device measurement time. */
+    val processingTimeEpochMillis: Long? get() = processedAtEpochMillis
 
     companion object {
         fun receptionAndProcessing(receivedAtEpochMillis: Long, processedAtEpochMillis: Long? = null) =
@@ -52,14 +76,20 @@ enum class CirqaSampleIdAlternative {
 /**
  * Pure prototype key candidates for the sample-identity decision. They document collisions/limits without
  * claiming stability or uniqueness beyond their explicit inputs.
+ *
+ * Without a real device-provided event ID, retransmission dedupe and process-restart identity are not technically
+ * enforceable across sessions; session nonce + monotonic ordinal only guarantees uniqueness within one session/device.
  */
 object CirqaSampleIdentityPrototypes {
+    /** Highest issued ordinal; one above is the exhaustion sentinel and never produces a sample ID. */
+    const val MAX_SESSION_ORDINAL: Long = Long.MAX_VALUE - 1L
+
     fun deviceProvidedEventId(deviceId: String, deviceEventId: String): String? =
         if (deviceId.isBlank() || deviceEventId.isBlank()) null
         else "cirqa-rt:event:${deviceId.length}:$deviceId:$deviceEventId"
 
     fun sessionSequence(deviceId: String, sessionNonce: String, ordinal: Long): String? =
-        if (deviceId.isBlank() || sessionNonce.isBlank() || ordinal < 0L) null
+        if (deviceId.isBlank() || sessionNonce.isBlank() || ordinal < 0L || ordinal > MAX_SESSION_ORDINAL) null
         else "cirqa-rt:session:${deviceId.length}:$deviceId:$sessionNonce:$ordinal"
 
     fun receptionMillisServiceMetric(
@@ -81,4 +111,41 @@ object CirqaSampleIdentityPrototypes {
 
     /** Canonical generic sample_id shares the namespace with FIT provenance; any overlap must be rejected. */
     fun overlapsFitSampleId(sampleId: String, fitSampleIds: Set<String>): Boolean = sampleId in fitSampleIds
+}
+
+/**
+ * Isolated monotonic session-ordinal prototype. It has no clock dependency, so a backward system-clock jump cannot
+ * cause collisions; it intentionally resets on a new process/session nonce and therefore cannot deduplicate
+ * retransmissions across restarts without a real device event ID.
+ */
+class CirqaSessionSequencePrototype(
+    private val deviceId: String,
+    private val sessionNonce: String,
+) {
+    init {
+        require(deviceId.isNotBlank()) { "deviceId must not be blank" }
+        require(sessionNonce.isNotBlank()) { "sessionNonce must not be blank" }
+    }
+
+    private var nextOrdinal: Long = 0L
+
+    val exhausted: Boolean get() = nextOrdinal > CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL
+
+    /** Returns the next unique-within-session sample ID, or null once the ordinal range is exhausted. */
+    fun issueSampleId(): String? {
+        if (exhausted) return null
+        val current = nextOrdinal
+        nextOrdinal = if (current == CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL) {
+            CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL + 1L
+        } else {
+            current + 1L
+        }
+        return CirqaSampleIdentityPrototypes.sessionSequence(deviceId, sessionNonce, current)
+    }
+
+    /** Test/fixture seam to exercise the exact overflow boundary without allocating MAX values. */
+    internal fun setNextOrdinalForTest(ordinal: Long) {
+        require(ordinal >= 0L) { "ordinal must be non-negative" }
+        nextOrdinal = ordinal
+    }
 }
