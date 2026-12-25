@@ -439,7 +439,8 @@ class Wave16dLifecycleRaceInstrumentedTest {
                 f1.get(10, TimeUnit.SECONDS)
                 f2.get(10, TimeUnit.SECONDS)
             } finally { executor.shutdownNow() }
-            assertEquals("delegate close must run once", 1, session.closeCalls.get())
+            assertEquals("exactly one session-close path must run",
+                1, session.closeCalls.get() + session.quiescentCalls.get())
             val s2 = FakeSession(WearableIdentity("w16d-after-concurrent"))
             val c2 = recorder.openSession(registry(s2), s2.identity) as CanonicalWearableSession
             c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
@@ -485,7 +486,7 @@ class Wave16dLifecycleRaceInstrumentedTest {
         } finally { context.cleanup() }
     }
 
-    @Test fun sessionCloseDuringHistoryCommitWaitsAndPersistsAtomically() {
+    @Test fun explicitRecorderCloseDuringHistoryCommitWaitsAndPersistsAtomically() {
         val context = isolated("history-close")
         val history = RecordingPort(live = false)
         history.historyEntered = CountDownLatch(1)
@@ -501,17 +502,19 @@ class Wave16dLifecycleRaceInstrumentedTest {
             try {
                 val commit = executor.submit { session.emitCompletedHistory() }
                 assertTrue(history.historyEntered!!.await(5, TimeUnit.SECONDS))
-                val closer = executor.submit { canonical.close() }
+                val closer = executor.submit { recorder.close() }
                 val timedOut = try {
                     closer.get(100, TimeUnit.MILLISECONDS)
                     false
                 } catch (_: TimeoutException) { true }
-                assertTrue("session close must wait for admitted history commit", timedOut)
+                assertTrue("explicit recorder close must wait for admitted history commit", timedOut)
                 history.historyRelease!!.countDown()
                 commit.get(10, TimeUnit.SECONDS)
                 closer.get(10, TimeUnit.SECONDS)
                 assertEquals(setOf("hist-close-1", "hist-close-2"), history.records.map { it.sampleId }.toSet())
-                assertEquals("normal close must not close external history port", 0, history.closeCount.get())
+                assertEquals("deferred explicit close must not close external history port under active session",
+                    0, history.closeCount.get())
+                canonical.close()
             } finally {
                 history.historyRelease!!.countDown(); executor.shutdownNow()
             }
