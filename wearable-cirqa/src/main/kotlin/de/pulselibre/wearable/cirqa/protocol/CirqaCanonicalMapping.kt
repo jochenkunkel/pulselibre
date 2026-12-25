@@ -1,5 +1,6 @@
 package de.pulselibre.wearable.cirqa.protocol
 
+import de.pulselibre.ActiveCaloriesSourceContract
 import de.pulselibre.GenericObservationSourceKind
 import de.pulselibre.MeasurementAnalysisContract
 import de.pulselibre.datenaggregation.MetricCatalog
@@ -9,7 +10,7 @@ import de.pulselibre.datenaggregation.MetricKind
 enum class CirqaCanonicalTimeBasis { UNKNOWN_DEVICE_MEASUREMENT_TIME }
 
 /** Value semantics that must stay distinct (gauge vs cumulative day counter vs daily target). */
-enum class CirqaValueSemantics { REALTIME_GAUGE, CUMULATIVE_DAY_COUNTER, DAILY_TARGET }
+enum class CirqaValueSemantics { REALTIME_GAUGE, REPEATED_DAILY_VALUE, CUMULATIVE_DAY_COUNTER, DAILY_TARGET }
 
 /** Decisions explicitly left to the Owner before any productive CIRQA canonical write can be enabled. */
 enum class CirqaMappingDecision {
@@ -113,12 +114,13 @@ object CirqaCanonicalMapping {
                 omissions += CirqaMappingOmission(field, "UNKNOWN_CATALOG_METRIC")
                 return
             }
+            // Technical storage admission is explicitly RAW_VALIDATION; no implicit SCIENCE_ANALYSIS fallback.
             val assessment = MeasurementAnalysisContract.assess(
                 rawMetric = metric,
                 rawUnit = definition.unit,
                 rawValue = value,
                 qualityCode = null,
-                use = MetricCatalog.Use.SCIENCE_ANALYSIS,
+                use = MetricCatalog.Use.RAW_VALIDATION,
             )
             if (!assessment.admitted) {
                 omissions += CirqaMappingOmission(field, assessment.rejection?.name ?: "REJECTED")
@@ -145,7 +147,7 @@ object CirqaCanonicalMapping {
                     omissions += CirqaMappingOmission("resting_bpm", "ABSENT_VALUE_NOT_ZERO")
                 } else {
                     emit("resting_bpm", MetricCatalog.RESTING_HEART_RATE_DAY.key, resting.toDouble(),
-                        CirqaValueSemantics.REALTIME_GAUGE, "INTEGER_BPM")
+                        CirqaValueSemantics.REPEATED_DAILY_VALUE, "INTEGER_BPM")
                 }
             }
             is GarminRealtime.Reading.Steps -> {
@@ -161,7 +163,7 @@ object CirqaCanonicalMapping {
             is GarminRealtime.Reading.Calories -> {
                 emit("total", MetricCatalog.CALORIES_TOTAL.key, reading.total.toDouble(),
                     CirqaValueSemantics.CUMULATIVE_DAY_COUNTER, "UINT32_COUNTER")
-                emit("active", MetricCatalog.CALORIES_ACTIVE_LIVE.key, reading.active.toDouble(),
+                emit("active", ActiveCaloriesSourceContract.LIVE_METRIC_KEY, reading.active.toDouble(),
                     CirqaValueSemantics.CUMULATIVE_DAY_COUNTER, "UINT32_COUNTER")
             }
             is GarminRealtime.Reading.Intensity -> {
