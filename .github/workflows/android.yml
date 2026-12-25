@@ -97,6 +97,7 @@ on:
           - de.pulselibre.DashboardOverviewViewTest
           - de.pulselibre.WearableCanonicalIntegrationInstrumentedTest
           - de.pulselibre.WearableProductiveEndToEndInstrumentedTest
+          - de.pulselibre.Wave16aDiagnosticsInstrumentedTest
           - de.pulselibre.Wave16aHistoryPerformanceInstrumentedTest
 
 concurrency:
