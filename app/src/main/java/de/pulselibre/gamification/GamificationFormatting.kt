@@ -1,0 +1,261 @@
+package de.pulselibre.gamification
+
+import android.content.Context
+import de.pulselibre.R
+import de.pulselibre.activities.SportCatalog
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** Localized presentation helpers; all health/achievement wording derives from validated engine results only. */
+internal object GamificationFormatting {
+    private val dateFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
+    fun formatDate(day: LocalDate): String = day.format(dateFormatter)
+
+    fun number(value: Double, maxFraction: Int = 1): String =
+        NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+            maximumFractionDigits = maxFraction
+            minimumFractionDigits = 0
+        }.format(value)
+
+    fun integer(value: Long): String = NumberFormat.getIntegerInstance(Locale.getDefault()).format(value)
+
+    fun tierLabel(context: Context, tier: MedalTier): String? = when (tier) {
+        MedalTier.GOLD -> context.getString(R.string.gm_medal_gold)
+        MedalTier.SILVER -> context.getString(R.string.gm_medal_silver)
+        MedalTier.BRONZE -> context.getString(R.string.gm_medal_bronze)
+        MedalTier.NONE -> null
+    }
+
+    fun difficultyLabel(context: Context, difficulty: Difficulty): String = context.getString(when (difficulty) {
+        Difficulty.EASY -> R.string.gm_difficulty_easy
+        Difficulty.NORMAL -> R.string.gm_difficulty_normal
+        Difficulty.CHALLENGING -> R.string.gm_difficulty_challenging
+    })
+
+    fun metricLabel(context: Context, metric: StreakMetric): String = context.getString(when (metric) {
+        StreakMetric.STEPS -> R.string.gm_metric_steps
+        StreakMetric.ACTIVE_CALORIES_KCAL -> R.string.gm_metric_active_calories
+        StreakMetric.ACTIVE_MINUTES -> R.string.gm_metric_active_minutes
+        StreakMetric.ENERGY_LEVEL -> R.string.gm_metric_energy
+    })
+
+    fun sportLabel(context: Context, snapshot: ChallengeSnapshot): String {
+        val ids = snapshot.rule.goals.flatMap { it.sports }.distinct().sorted()
+        if (ids.isEmpty()) return context.getString(R.string.gm_sport_any)
+        val labels = ids.take(3).map { SportCatalog.label(context, it) }
+        val suffix = if (ids.size > 3) " +${ids.size - 3}" else ""
+        return labels.joinToString(" · ") + suffix
+    }
+
+    fun sportIcon(snapshot: ChallengeSnapshot): Int? {
+        val id = snapshot.rule.goals.flatMap { it.sports }.firstOrNull() ?: return null
+        return SportCatalog.of(id)?.icon
+    }
+
+    private fun goalCriterion(context: Context, goal: GoalSpec, index: Int): String {
+        val sports = goal.sports.takeIf { it.isNotEmpty() }?.sorted()?.joinToString(" · ") { SportCatalog.label(context, it) }
+            ?: context.getString(R.string.gm_sport_any)
+        val base = when (goal.kind) {
+            GoalKind.ACTIVITY_COUNT -> context.getString(R.string.gm_goal_activity_count)
+            GoalKind.TOTAL_DISTANCE_METERS -> context.getString(R.string.gm_goal_distance)
+            GoalKind.TOTAL_DURATION_SECONDS -> context.getString(R.string.gm_goal_duration)
+            GoalKind.ACTIVE_CALORIES_KCAL -> context.getString(R.string.gm_goal_calories)
+            GoalKind.STEPS -> context.getString(R.string.gm_goal_steps)
+            GoalKind.DISTINCT_SPORTS -> context.getString(R.string.gm_goal_distinct_sports)
+            GoalKind.DISTINCT_ACTIVE_DAYS -> context.getString(R.string.gm_goal_active_days)
+            GoalKind.SPORTS_WITH_MIN_ACTIVITIES -> context.getString(R.string.gm_goal_sports_each) +
+                " (${goal.perSportMinActivities ?: 1})"
+            GoalKind.SINGLE_ACTIVITY_THRESHOLD -> context.getString(R.string.gm_goal_single_activity)
+        }
+        return "$base #${index + 1} · $sports"
+    }
+
+    fun progressLine(context: Context, goal: GoalSpec, progress: GoalProgress, index: Int): String {
+        val label = goalCriterion(context, goal, index)
+        val unknown = if (progress.hasUnknownData) context.getString(R.string.gm_goal_unknown_data) else ""
+        return when (goal.kind) {
+            GoalKind.ACTIVITY_COUNT -> context.getString(R.string.gm_goal_line_count, label,
+                progress.current.roundToInt(), goal.target.roundToInt())
+            GoalKind.TOTAL_DISTANCE_METERS -> context.getString(R.string.gm_goal_line_distance, label,
+                number(progress.current / 1000.0), number(progress.target / 1000.0))
+            GoalKind.TOTAL_DURATION_SECONDS -> context.getString(R.string.gm_goal_line_duration, label,
+                number(progress.current / 60.0), number(progress.target / 60.0))
+            GoalKind.ACTIVE_CALORIES_KCAL -> context.getString(R.string.gm_goal_line_calories, label,
+                number(progress.current), number(progress.target))
+            GoalKind.STEPS -> context.getString(R.string.gm_goal_line_steps, label,
+                integer(progress.current.toLong()), integer(progress.target.toLong()))
+            GoalKind.DISTINCT_SPORTS -> context.getString(R.string.gm_goal_line_sports, label,
+                progress.current.roundToInt(), goal.target.roundToInt())
+            GoalKind.DISTINCT_ACTIVE_DAYS -> context.getString(R.string.gm_goal_line_days, label,
+                progress.current.roundToInt(), goal.target.roundToInt())
+            GoalKind.SPORTS_WITH_MIN_ACTIVITIES -> context.getString(R.string.gm_goal_line_sports, label,
+                progress.current.roundToInt(), goal.target.roundToInt())
+            GoalKind.SINGLE_ACTIVITY_THRESHOLD -> when (goal.singleActivityMetric) {
+                SingleActivityMetric.DURATION_SECONDS -> context.getString(R.string.gm_goal_line_duration, label,
+                    number(progress.current / 60.0), number(progress.target / 60.0))
+                else -> context.getString(R.string.gm_goal_line_distance, label,
+                    number(progress.current / 1000.0), number(progress.target / 1000.0))
+            }
+        } + unknown
+    }
+
+    fun goalLines(context: Context, evaluation: ChallengeEvaluation): List<Pair<GoalSpec, String>> {
+        val goals = evaluation.snapshot.rule.goals
+        return evaluation.goals.mapIndexed { index, progress ->
+            val goal = goals.firstOrNull { it.id == progress.goalId } ?: goals.getOrElse(index) { goals.first() }
+            goal to progressLine(context, goal, progress, index)
+        }
+    }
+
+    fun statusLabel(context: Context, evaluation: ChallengeEvaluation): String = context.getString(when (evaluation.status) {
+        ChallengeStatus.NOT_STARTED -> R.string.gm_status_not_started
+        ChallengeStatus.IN_PROGRESS -> R.string.gm_status_in_progress
+        ChallengeStatus.REACHED -> R.string.gm_status_reached
+        ChallengeStatus.EXPIRED -> R.string.gm_status_expired
+    })
+
+    fun periodText(context: Context, evaluation: ChallengeEvaluation): String {
+        val window = evaluation.snapshot.window
+        return context.getString(R.string.gm_period, formatDate(window.start), formatDate(window.endExclusive.minusDays(1)))
+    }
+
+    fun remainingText(context: Context, evaluation: ChallengeEvaluation): String? {
+        if (evaluation.status == ChallengeStatus.IN_PROGRESS && evaluation.remainingMs > 0) {
+            val hours = evaluation.remainingMs / 3_600_000L
+            return if (hours >= 48) context.getString(R.string.gm_remaining_days, (hours / 24).toInt())
+            else context.getString(R.string.gm_remaining_hours, hours.coerceAtLeast(1).toInt())
+        }
+        return null
+    }
+
+    fun goalsSummary(context: Context, snapshot: ChallengeSnapshot): String =
+        snapshot.rule.goals.mapIndexed { index, goal -> goalCriterion(context, goal, index) }.joinToString(" ; ")
+
+    fun targetText(context: Context, snapshot: ChallengeSnapshot): String = context.getString(
+        R.string.gm_share_target_summary,
+        snapshot.rule.goals.size,
+        number(snapshot.rule.medals.silverRatio, 2),
+        number(snapshot.rule.medals.goldRatio, 2),
+    )
+
+    fun challengeShareContent(context: Context, evaluation: ChallengeEvaluation): GamificationShareImage.ChallengeContent {
+        val satisfied = evaluation.goals.count { it.satisfied }
+        val resultText = if (evaluation.goals.isNotEmpty() && satisfied == evaluation.goals.size) {
+            context.getString(R.string.gm_share_result_all)
+        } else context.getString(R.string.gm_share_result_progress, satisfied, evaluation.goals.size)
+        return GamificationShareImage.ChallengeContent(
+            eyebrow = context.getString(R.string.gm_challenge_eyebrow),
+            title = evaluation.snapshot.rule.title,
+            sportLabel = sportLabel(context, evaluation.snapshot),
+            sportIconRes = sportIcon(evaluation.snapshot),
+            resultText = resultText,
+            targetText = targetText(context, evaluation.snapshot),
+            periodText = periodText(context, evaluation),
+            tier = evaluation.medal,
+            tierLabel = tierLabel(context, evaluation.medal),
+            goalLines = goalLines(context, evaluation).map { (goal, text) ->
+                GamificationShareImage.GoalLine(text, evaluation.goals.firstOrNull { it.goalId == goal.id }?.satisfied)
+            },
+            dateText = formatDate(java.time.LocalDate.now()),
+            footerNote = context.getString(R.string.gm_medal_no_placement),
+        )
+    }
+
+    fun fixedGoalText(context: Context, metric: StreakMetric, value: Double?): String {
+        val formatted = value?.let { if (metric == StreakMetric.STEPS) integer(it.toLong()) else number(it) }
+        return when (metric) {
+            StreakMetric.STEPS -> if (formatted != null) context.getString(R.string.gm_streak_value_steps, formatted) else context.getString(R.string.gm_streak_value_energy)
+            StreakMetric.ACTIVE_CALORIES_KCAL -> if (formatted != null) context.getString(R.string.gm_streak_value_calories, formatted) else context.getString(R.string.gm_streak_value_energy)
+            StreakMetric.ACTIVE_MINUTES -> if (formatted != null) context.getString(R.string.gm_streak_value_minutes, formatted) else context.getString(R.string.gm_streak_value_energy)
+            StreakMetric.ENERGY_LEVEL -> context.getString(R.string.gm_streak_value_energy)
+        }
+    }
+
+    fun goalDisplay(context: Context, metric: StreakMetric, goal: Double?): String {
+        if (goal == null) return "–"
+        return when (metric) {
+            StreakMetric.STEPS -> integer(goal.toLong())
+            else -> number(goal)
+        }
+    }
+
+    fun streakShareContent(
+        context: Context,
+        evaluation: StreakEvaluation,
+        history: StreakGoalHistory,
+    ): GamificationShareImage.StreakContent {
+        val plan = GamificationSharePlanner.planStreak(evaluation, history)
+        val metricName = metricLabel(context, evaluation.metric)
+        val goalText = fixedGoalText(context, evaluation.metric, plan.fixedGoalValue)
+        val goalShort = plan.fixedGoalValue?.let { amount ->
+            if (evaluation.metric == StreakMetric.STEPS) integer(amount.toLong()) else number(amount)
+        }
+        val days = plan.days
+        val headline = "$metricName · " + when {
+            plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_share_unbroken, goalShort ?: goalText)
+            plan.containsPause -> context.getString(R.string.gm_streak_share_paused)
+            plan.retroactive -> context.getString(R.string.gm_streak_share_retroactive, goalShort ?: goalText)
+            plan.variableGoal -> context.getString(R.string.gm_streak_share_variable)
+            else -> context.getString(R.string.gm_streak_headline_success)
+        }
+        val metricText = if (days <= 0) {
+            context.getString(R.string.gm_streak_share_none)
+        } else when {
+            plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_share_unbroken, goalShort ?: goalText)
+            plan.containsPause -> "$days " + context.getString(R.string.gm_streak_share_paused)
+            plan.retroactive -> "$days " + context.getString(R.string.gm_streak_share_retroactive, goalShort ?: goalText)
+            plan.variableGoal -> "$days " + context.getString(R.string.gm_streak_share_variable)
+            else -> "$days " + context.getString(R.string.gm_streak_headline_success)
+        }
+        val qualifier = when {
+            days <= 0 && plan.needsSync -> context.getString(R.string.gm_streak_share_unknown_note)
+            days <= 0 && evaluation.provisional -> context.getString(R.string.gm_streak_provisional)
+            plan.containsPause -> context.getString(R.string.gm_streak_share_paused_note)
+            plan.retroactive -> context.getString(R.string.gm_streak_share_retroactive_note)
+            plan.variableGoal -> context.getString(R.string.gm_streak_share_variable_note)
+            days <= 0 -> context.getString(R.string.gm_streak_share_none)
+            else -> null
+        }
+        val heroUnit = when {
+            days <= 0 -> context.getString(R.string.gm_streak_days)
+            plan.usesLongestRecord -> context.getString(R.string.gm_streak_headline_record)
+            plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_headline_in_follow)
+            else -> context.getString(R.string.gm_streak_headline_success)
+        }
+        val runStart = plan.runStart
+        val runEnd = plan.runEnd
+        val period = if (runStart != null && runEnd != null) {
+            context.getString(R.string.gm_period, formatDate(runStart), formatDate(runEnd))
+        } else context.getString(R.string.gm_remaining_unknown)
+        val badge = plan.highestBadge?.let {
+            it.firstAchievedOn?.let { day -> context.getString(R.string.gm_streak_badge_earned, it.days, formatDate(day)) }
+                ?: context.getString(R.string.gm_streak_badge_open, it.days)
+        }
+        val next = plan.nextBadge?.let { context.getString(R.string.gm_streak_next_badge, it) }
+        return GamificationShareImage.StreakContent(
+            eyebrow = context.getString(R.string.gm_streak_eyebrow),
+            heroNumber = days.toString(),
+            heroUnit = heroUnit,
+            headline = headline,
+            metricText = metricText,
+            periodText = period,
+            recordText = if (plan.record > 0) context.getString(R.string.gm_streak_record, plan.record) else null,
+            badgeText = badge,
+            qualifierText = qualifier,
+            nextMilestoneText = next,
+            dateText = formatDate(LocalDate.now()),
+        )
+    }
+
+    fun progressToday(context: Context, metric: StreakMetric, value: Double?, goal: Double?): String {
+        if (value == null || goal == null) return "–"
+        return context.getString(R.string.gm_streak_progress_today, goalDisplay(context, metric, value), goalDisplay(context, metric, goal))
+    }
+
+    fun goalLine(context: Context, metric: StreakMetric, goal: Double?): String? =
+        goal?.let { context.getString(R.string.gm_streak_goal, goalDisplay(context, metric, it)) }
+}

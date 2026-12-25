@@ -61,3 +61,32 @@ leere Daten), UND-Teilziele, Einzelaktivitätsschwellen, Vielfalt/aktive Tage/je
 Snapshots/Wiederholung, DST/Zeitzone/Schaltjahr, Deduplizierung, Generator-Determinismus/Capability-Filter sowie
 alle Akzeptanzfälle der Streak-Domäne einschließlich 370 Tagen, 12.000/11.999-Grenze, unbekannten Tagen, Pausen,
 Zielhistorie, rückwirkender Auswertung, Meilensteinen und Gerätewechsel ab.
+
+## App-Integration (Wellen G5–G7)
+
+- **Persistenz:** `GamificationStore` speichert den versionierten Zustand (`GamificationStateCodec`) als
+  surrogate-sichere Blöcke `state_v1_000…` im SharedPreferences-Store `gamification`. Der Store ist in
+  `AppSettingsBackup.NEW_STORES` klassifiziert und wird über Backup/Restore mitgesichert; ein Backup ohne den Store
+  setzt ihn auf Standardwerte zurück. Gespeichert werden nur Nutzerentscheidungen/Konfiguration (instanzlierte
+  Snapshots, eigene Vorlagen, Zielhistorie, Pausen); Fortschritt, Medaillen und Serien werden immer neu aus
+  Quellendaten berechnet. Beschädigte Zustände werden als Fehler gemeldet, nie still auf Null zurückgesetzt.
+- **Datenanbindung:** `DatabaseGamificationReadPort` nutzt `ActivitiesReadPort` (ohne Profilabfragen) für
+  Band-Aktivitäten inkl. manueller Sportklassifikation, ausgeblendeter/kurzer Filterung sowie `TrendCardReadPort`
+  (inkl. Geräteauswahl und bestehender Tagesaggregationen) für Schritte, aktive kcal, Bewegungsminuten und
+  Geräte-Schrittzielhistorie. Keine SQL-Abfrage aus UI/ViewModel; keine zweite Sporterkennung/Energieformel.
+- **Produktive UI:** eigenständige `ChallengesActivity` (Übersicht, Vorschläge, 120er-Katalog mit Capability-
+  Gating, Konfigurator mit UND-Teilzielen, Vorlagen, Medaillenübersicht) und `StreakDetailActivity` (Serien,
+  Tageszustände, Abzeichen, Pause, Teilen). Auf der Startseite erscheint unter Stress/Energielevel die kompakte
+  `StreakSummaryView` (abschaltbar über Gamification-Einstellungen) sowie eine Challenges-Verknüpfung. Light/Dark,
+  48-dp-Ziele, TalkBack-Beschreibungen, vier Sprachressourcen und kleine Displays werden berücksichtigt.
+- **Einstellungen:** `GamificationSettingsDialog` trennt Gamification, Challenges, Erfolgsserien und
+  Startseitenanzeige sowie einzelne Serien (Schritte fest/dynamisch mit Obergrenze, aktive kcal, Bewegungsminuten).
+  Zieländerungen gelten ab morgen und schreiben keine früheren Tage um. Das Energielevelziel ist transparent
+  deaktiviert, weil keine belastbare historische Auswertung im Produktpfad existiert (keine neue Formel).
+- **Teilen:** `GamificationFormatting` + `GamificationSharePlanner` erzeugen nur wahrheitsgemäße Karten; „Tage in
+  Folge“ erscheint ausschließlich bei nachweislich ununterbrochener Serie mit festem Ziel ohne Pause/rückwirkende
+  Auswertung. Pausen, wechselnde Tagesziele, rückwirkende Auswertung und fehlende Daten erhalten explizite
+  Alternativtexte. `GamificationShareImage` nutzt das bestehende FileProvider-Sharing mit eigenem Cache-Ordner.
+- **Grenzen:** Lokale Emulator-Instrumentierung ist auf dem Server ohne KVM nicht ausführbar; die Tests werden
+  kompiliert und über die CI (FULL) ausgeführt. Nicht validierte Heil- oder Sportmetriken außerhalb des validierten Produktpfads bleiben
+  deaktiviert. Keine Cloud, kein Konto, keine externe KI zur Laufzeit.

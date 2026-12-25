@@ -212,6 +212,23 @@ object PersonalSettings {
         val energyIntake = field(context.getString(R.string.energy_setting_intake), EnergyLevelPreferences.INTAKE, true)
             .apply { hint = context.getString(R.string.energy_setting_intake_hint) }
 
+        heading(PlIcon.ACTIVITY_CALENDAR, context.getString(R.string.gm_title))
+        layout.addView(Button(context).apply {
+            text = context.getString(R.string.gm_settings_entry)
+            isAllCaps = false
+            textSize = 14f
+            minHeight = dp(48)
+            setTextColor(palette.accent)
+            contentDescription = context.getString(R.string.gm_settings_entry_cd)
+            tag = "settings_gamification"
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(palette.tinted); cornerRadius = dp(12).toFloat()
+            }
+            setOnClickListener {
+                de.pulselibre.gamification.GamificationSettingsDialog.show(context) { onSaved() }
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(4) })
+
         heading(PlIcon.CIRQA_BAND, context.getString(R.string.other_heading))
         val wristOptions = listOf("Nicht angegeben" to context.getString(R.string.wear_none),
             "Links" to context.getString(R.string.wear_left), "Rechts" to context.getString(R.string.wear_right))

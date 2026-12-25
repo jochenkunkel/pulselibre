@@ -46,6 +46,8 @@ internal object GamificationShareImage {
         val title: String,
         /** Optional localized sport label, e.g. "Laufen". */
         val sportLabel: String?,
+        /** Optional drawable resource of the sport icon from the existing sport catalogue. */
+        val sportIconRes: Int? = null,
         /** Actual progress/result summary from the engine, never invented. */
         val resultText: String,
         val targetText: String,
@@ -232,7 +234,23 @@ internal object GamificationShareImage {
         val sportLabel = content.sportLabel?.takeIf { it.isNotBlank() }
         if (sportLabel != null) {
             val sportPaint = paint(MINT, 27f, true).apply { textAlign = Paint.Align.CENTER }
-            canvas.drawText(fitText(sportLabel, sportPaint, W - 2 * M), W / 2f, y + 42f, sportPaint)
+            val text = fitText(sportLabel, sportPaint, W - 2 * M - 54f)
+            val icon = content.sportIconRes?.let { id ->
+                androidx.core.content.ContextCompat.getDrawable(context, id)?.mutate()?.apply {
+                    setTint(MINT)
+                    setBounds(0, 0, 34, 34)
+                }
+            }
+            val textWidth = sportPaint.measureText(text)
+            val groupWidth = if (icon != null) 44f + textWidth else textWidth
+            val left = (W - groupWidth) / 2f
+            if (icon != null) {
+                canvas.save()
+                canvas.translate(left, y + 42f - 31f)
+                icon.draw(canvas)
+                canvas.restore()
+            }
+            canvas.drawText(text, left + (if (icon != null) 44f else 0f) + textWidth / 2f, y + 42f, sportPaint)
             y += 50f
         }
         val accentY = y + 22f

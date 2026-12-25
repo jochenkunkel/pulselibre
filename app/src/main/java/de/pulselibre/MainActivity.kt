@@ -34,6 +34,9 @@ import de.pulselibre.ui.device.CirqaConnectionCardTextBuilder
 import de.pulselibre.ui.device.DeviceGroupBuilder
 import de.pulselibre.ui.device.DeviceScanRowBuilder
 import de.pulselibre.ui.main.BodyProfileCardBuilder
+import de.pulselibre.gamification.StreakSummaryView
+import de.pulselibre.gamification.ChallengesActivity
+import de.pulselibre.gamification.buildGamificationEntryCard
 import de.pulselibre.ui.main.BandActivityControlsView
 import de.pulselibre.ui.main.DailyHistoryFreshnessViewController
 import de.pulselibre.ui.main.UnknownFieldsRefreshController
@@ -158,6 +161,7 @@ class MainActivity : AppCompatActivity() {
     private var bodyBatteryAvatar: BodyProfileBatteryView? = null
     private var bodyStressLevelBar: StressLevelBarView? = null
     private var bodyEnergyLevelBar: EnergyLevelBarView? = null
+    private var streakSummaryView: StreakSummaryView? = null
     private var deviceStatsLoadedAt = 0L
     /** One bounded, read-only metadata operation at a time (#142/#159/#1184). */
     private var deviceMetadataHandle: WearableOperationHandle? = null
@@ -431,6 +435,7 @@ class MainActivity : AppCompatActivity() {
         if (RestoreGeneration.changedSince(builtForRestoreGeneration)) { recreate(); return }
         // A newly saved local avatar must appear immediately when returning from the editor.
         bodyBatteryAvatar?.avatar?.reloadAvatar()
+        streakSummaryView?.refresh()
         activityInForeground = true
         if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.foreground()
         if (maintenanceRetryAtMs in 1..System.currentTimeMillis()) {
@@ -882,6 +887,8 @@ class MainActivity : AppCompatActivity() {
         val tabContent = MainTabContentBuilder(root, ::dp)
         val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
         val deviceGroups = DeviceGroupBuilder(this, root, tabContent.deviceViews, tabContent.deviceGroupBodies, groupPrefs)
+        val streakCard = StreakSummaryView(this)
+        streakSummaryView = streakCard
         val profileCard = BodyProfileCardBuilder(
             context = this,
             palette = palette,
@@ -915,6 +922,7 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton(R.string.action_close, null)
                     .show()
             },
+            streakSummaryView = streakCard,
         ).build()
         val bodyCard = profileCard.view
         bodyBatteryAvatar = profileCard.avatar
@@ -925,6 +933,9 @@ class MainActivity : AppCompatActivity() {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
         }, DesignTokens.GROUP_GAP_DP)
         tabContent.addOverview(bodyCard, DesignTokens.GROUP_GAP_DP)
+        tabContent.addOverview(buildGamificationEntryCard(this, palette, ::dp) {
+            startActivity(android.content.Intent(this@MainActivity, ChallengesActivity::class.java))
+        }, DesignTokens.GROUP_GAP_DP)
         // One compact dashboard heading; privacy details remain accessible via the info button.
         tabContent.addOverview(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

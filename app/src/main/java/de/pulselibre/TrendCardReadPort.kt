@@ -22,6 +22,8 @@ internal data class TrendCardReadResult(
     val vigorousMinutes: List<Pair<Long, Double>>,
     /** Transparent device/origin note for explicitly selected canonical device reads; null on CIRQA default. */
     val dataOriginNote: String? = null,
+    /** Daily step-goal counter history (FIT/live goal values) used by the independent streak path. */
+    val stepGoals: List<Pair<Instant, Double>> = emptyList(),
 )
 
 /** Typed, batched read boundary for one dashboard trend refresh. */
@@ -54,6 +56,7 @@ internal class DatabaseTrendCardReadPort(
             val stepsWithToday = stepTodayReadings.map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
             val stressReadings = rows("stress", request.bandWeekStartMs, request.bandWeekEndMs)
             val stress = stressReadings.map { it.measuredAtMs to it.normalizedValue }
+            val goalReadings = rows("step_goal", request.historyStart.toEpochMilli(), request.stepsWithTodayEnd.toEpochMilli())
             val activeReadings = rows("active_calories", request.bandWeekStartMs, request.bandWeekEndMs)
             val activeCalories = activeReadings
                 .map { MonitoringDailyTotals.Sample(it.measuredAtMs, GENERIC_CANONICAL_ACTIVITY_TYPE, it.normalizedValue) }
@@ -70,6 +73,7 @@ internal class DatabaseTrendCardReadPort(
             return@use TrendCardReadResult(
                 rest, steps, stepsWithToday, stress, activeCalories, moderate, vigorous,
                 dataOriginNote = "Gerät: ${selection.deviceId} · Quelle: $origins · Qualität über MeasurementAnalysisContract geprüft",
+                stepGoals = goalReadings.map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue },
             )
         }
         val db = helper.readableDatabase
@@ -98,7 +102,13 @@ internal class DatabaseTrendCardReadPort(
             read("moderate_activity_minutes") to read("vigorous_activity_minutes")
         } catch (_: Exception) { emptyList<Pair<Long, Double>>() to emptyList() }
 
-        TrendCardReadResult(rest, steps, stepsWithToday, stress, activeCalories, moderate, vigorous)
+        val stepGoals = try {
+            DatabaseDailyValueReadPort.readEvents(
+                db, DashboardMeasurement.GOAL, request.historyStart, request.stepsWithTodayEnd
+            )
+        } catch (_: Exception) { emptyList() }
+        TrendCardReadResult(rest, steps, stepsWithToday, stress, activeCalories, moderate, vigorous,
+            stepGoals = stepGoals)
     }
 
     private companion object {

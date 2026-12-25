@@ -89,7 +89,19 @@ internal object WeekSummary {
      * that day is missing, never guessed.
      */
     fun intensityDaily(moderate: List<Pair<Long, Double>>, vigorous: List<Pair<Long, Double>>,
-                       zone: java.time.ZoneId): Map<LocalDate, Double> {
+                       zone: java.time.ZoneId): Map<LocalDate, Double> =
+        perDayMinutes(moderate, vigorous, zone) { m, v -> m + 2.0 * v }
+
+    /**
+     * Daily active minutes from the same validated moderate/vigorous FIT records without the intensity weighting
+     * (moderate + vigorous). Ambiguous or invalid days remain missing, never estimated.
+     */
+    fun activeMinutesDaily(moderate: List<Pair<Long, Double>>, vigorous: List<Pair<Long, Double>>,
+                           zone: java.time.ZoneId): Map<LocalDate, Double> =
+        perDayMinutes(moderate, vigorous, zone) { m, v -> m + v }
+
+    private fun perDayMinutes(moderate: List<Pair<Long, Double>>, vigorous: List<Pair<Long, Double>>,
+                              zone: java.time.ZoneId, combine: (Double, Double) -> Double): Map<LocalDate, Double> {
         fun perDay(points: List<Pair<Long, Double>>): Map<LocalDate, Double?> = points
             .filter { it.second.isFinite() && it.second >= 0.0 }
             .groupBy { java.time.Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate() }
@@ -101,7 +113,7 @@ internal object WeekSummary {
         return (mod.keys + vig.keys).mapNotNull { day ->
             val m = if (day in mod) mod[day] ?: return@mapNotNull null else 0.0
             val v = if (day in vig) vig[day] ?: return@mapNotNull null else 0.0
-            day to m + 2.0 * v
+            day to combine(m, v)
         }.toMap()
     }
 

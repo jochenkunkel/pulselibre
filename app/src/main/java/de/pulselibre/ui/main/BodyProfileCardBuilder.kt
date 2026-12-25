@@ -35,6 +35,8 @@ internal class BodyProfileCardBuilder(
     private val showQuickWeight: (onSaved: () -> Unit) -> Unit,
     private val showBmiInfo: (Bmi.Assessment) -> Unit,
     private val showEnergyInfo: (String) -> Unit,
+    /** Optional compact streak summary inserted directly below stress and energy level. */
+    private val streakSummaryView: View? = null,
 ) {
     data class Result(
         val view: LinearLayout,
@@ -121,6 +123,7 @@ internal class BodyProfileCardBuilder(
         val bodyEnergy = EnergyLevelBarView(context, heroText, heroSecondary, heroAccent)
         bodyEnergy.onInfoClick { showEnergyInfo(bodyEnergy.explanation()) }
         bodyCard.addView(bodyEnergy, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        streakSummaryView?.let { bodyCard.addView(it, LinearLayout.LayoutParams(-1, -2)) }
 
         fun refreshBodyCard() {
             val preferences = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
