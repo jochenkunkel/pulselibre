@@ -2086,4 +2086,9 @@
     <string name="gm_action_back">Zurück</string>
     <string name="gm_share_target_summary">%1$d Teilziele · Bronze 100 %%, Silber %2$s×, Gold %3$s×</string>
     <string name="gm_challenge_no_goal_data">Noch keine Fortschrittsdaten vorhanden – fehlende Werte werden nicht als Null oder Erfolg gewertet.</string>
+    <string name="gm_restart">Erneut starten</string>
+    <string name="gm_challenges_disabled">Challenges sind deaktiviert. Aktiviere sie in den Gamification-Einstellungen.</string>
+    <string name="gm_custom_repeat">Wiederkehrend (3 Perioden)</string>
+    <string name="gm_custom_repeat_note">Wiederholung erzeugt getrennte Instanzen mit eigenen Zeitfenstern; alte Ergebnisse bleiben unverändert.</string>
+    <string name="gm_custom_repeat_error">Ein eigener Zeitraum kann nicht automatisch wiederholt werden.</string>
 </resources>

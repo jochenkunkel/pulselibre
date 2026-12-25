@@ -2102,4 +2102,9 @@
     <string name="gm_action_back">Retour</string>
     <string name="gm_share_target_summary">%1$d sous-objectifs · bronze 100 %%, argent %2$s×, or %3$s×</string>
     <string name="gm_challenge_no_goal_data">Aucune donnée de progression pour l’instant – les valeurs manquantes ne sont jamais traitées comme zéro ou réussite.</string>
+    <string name="gm_restart">Redémarrer</string>
+    <string name="gm_challenges_disabled">Les défis sont désactivés. Activez-les dans les paramètres de gamification.</string>
+    <string name="gm_custom_repeat">Récurrent (3 périodes)</string>
+    <string name="gm_custom_repeat_note">La répétition crée des instances séparées avec leurs propres périodes ; les résultats antérieurs ne changent pas.</string>
+    <string name="gm_custom_repeat_error">Une période personnalisée ne peut pas se répéter automatiquement.</string>
 </resources>
