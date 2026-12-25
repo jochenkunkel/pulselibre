@@ -443,7 +443,7 @@ class L3Wave16cLifecycleAcceptanceInstrumentedTest {
             assertEquals("second active session must keep default stores open",
                 1L, rowCount(context, "par-2-after-s1-close"))
             c2.close()
-            assertEquals(2L, rowCount(context, "par-1-a") + rowCount(context, "par-2-a") +
+            assertEquals(3L, rowCount(context, "par-1-a") + rowCount(context, "par-2-a") +
                 rowCount(context, "par-2-after-s1-close"))
         } finally { context.cleanup() }
     }
@@ -554,6 +554,49 @@ class L3Wave16cLifecycleAcceptanceInstrumentedTest {
             assertEquals("next write opens a fresh helper", 2, store.helperOpenCount)
         } finally {
             DatabaseCanonicalObservationStore.endTransactionForTest = null
+            context.cleanup()
+        }
+    }
+
+    // --- Recorder-close during in-flight history commit waits, then closes ---------
+    @Test fun recorderCloseWaitsForInFlightHistoryCommit() {
+        val context = isolated("close-during-history-commit")
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val recorder = WearableCanonicalRecorder(context)
+            val session = FakeSession(WearableIdentity("l3w16c-close-during-history"))
+            val canonical = recorder.openSession(registry(session), session.identity) as CanonicalWearableSession
+            val forward = ArrayList<WearableEvent>()
+            canonical.syncHistory(WearableSyncReason.MANUAL, WearableEventListener { forward += it })
+            session.emit(live = false, sampleId = "hist-close-1", sourceKind = GenericObservationSourceKind.HISTORY)
+            session.emit(live = false, sampleId = "hist-close-2", sourceKind = GenericObservationSourceKind.HISTORY)
+            DatabaseCanonicalObservationStore.beforeCommitForTest = {
+                entered.countDown()
+                check(release.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "test did not release commit" }
+            }
+            val commitFuture = executor.submit {
+                session.historyListener!!.onEvent(WearableEvent.Completed(WearableOperation.HISTORICAL_SYNC))
+            }
+            assertTrue("history commit must reach commit boundary", entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val closeFuture = executor.submit { recorder.close() }
+            Thread.sleep(150L)
+            val closeFinishedWhileCommitHeld = closeFuture.isDone
+            println("L3_16C_CLOSE_DURING_HISTORY_COMMIT closeFinishedWhileHeld=$closeFinishedWhileCommitHeld")
+            assertFalse("recorder.close() must wait for in-flight history commit", closeFinishedWhileCommitHeld)
+            release.countDown()
+            commitFuture.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            closeFuture.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(2L, rowCount(context, "hist-close-1") + rowCount(context, "hist-close-2"))
+            assertTrue("commit outcome was forwarded as Completed", forward.any {
+                it is WearableEvent.Completed && it.operation == WearableOperation.HISTORICAL_SYNC
+            })
+            canonical.close()
+        } finally {
+            DatabaseCanonicalObservationStore.beforeCommitForTest = null
+            release.countDown()
+            executor.shutdownNow()
             context.cleanup()
         }
     }
