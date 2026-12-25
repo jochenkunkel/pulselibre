@@ -97,6 +97,38 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
   keine CIRQA-Migration. WriteGate-/Queue-/Retry-/Timeout-/Recorder-TX-/Recovery-Sicherheitsverträge sind unverändert
   und werden mit realistischer Last und 10.000-Angeboten erneut gemessen (keine Verhaltensänderung).
 
+## Welle-16B-Ergänzung (Lifecycle-Helper, reine Mapping-/Zeitkonzepte, Shadow-Parität, Welle-17-Vorbereitung)
+- **Q1/P1-15C-1-Folge – Helper-Lifecycle:** `DatabaseCanonicalObservationStore` besitzt je Store-Instanz einen
+  lazy, lifecycle-eigenen `CirqaDatabase`-Helper (kein Singleton, getrennte Live-/History-Owner):
+  `OPEN/CLOSING/CLOSED/FAILED`, physischer Close genau einmal, Close wartet auf laufende Writes, keine Writes nach
+  Close/FAILED, Commit-/Rollback-Fehler retiret den Helper und der nächste Write öffnet lazy einen frischen Helper;
+  Live-Autocommit/atomare History/typisierte Outcomes/`PersistenceUncertain`/WriteGate-Lockordnung unverändert;
+  `WearableCanonicalRecorder`/`CanonicalWearableSession` schließen die Store-Owner. Tests
+  `Wave16bCanonicalStoreLifecycleInstrumentedTest` (Lifecycle/Races/Deferred-FK-Commit/Retention-Backup-Restore-Reset)
+  und Benchmark `Wave16bCanonicalStoreBenchmarkInstrumentedTest` (1k/10k/50k atomarer Chunk-Vergleich alt/neu,
+  1k Live-Einzelwrites, Helper-Opens/-Closes, Durchsatz, P50/P95/P99/max, Heap/GC/CPU/PSS/AvailMem, DB/WAL,
+  10k-Diagnosekosten). Keine CIRQA-R1-/Lease-/Recovery-/Schema-/Backup-Änderung.
+- **Q2/Q3 – reines Mapping/Zeitbasis/Sample-ID:** Android-freie Prototypen `CirqaCanonicalMapping` und
+  `CirqaObservationTimeEvidence`/`CirqaSampleIdentityPrototypes` in `wearable-cirqa` decken alle neun
+  GarminRealtime-Reading-Typen mit `MetricCatalog`-Metriken/-Einheiten ab; fehlende optionale Werte werden weggelassen
+  (nie 0), Pair-Werte nur nach belegter Feldsemantik getrennt, Empfangs-/Verarbeitungszeit nie als Geräte-
+  messzeit ausgegeben, unbekannte Zeitbasis/Sample-ID/Produktivaktivierung ausdrücklich offen. Matrix/Entscheidungen:
+  `WAVE16B_CIRQA_MAPPING_TIME_IDENTITY.md`; **nicht** an den produktiven CIRQA-Schreibpfad angeschlossen.
+- **Q4 – schreibfreie Shadow-Parität:** Synthetische getrennte A/B-Fixtures und Test
+  `Wave16bShadowParityInstrumentedTest` vergleichen R1-Event-Projektion (A) vs. reine Mapping-Projektion (B, testweise
+  empfangszeit-/sample-ID-alligned, keine Doppelschreibung) für Dashboard, History, Trend, Sport, Tageswerte, Export-
+  Feldprojektion und Sleep (keine erfundenen Schlafstufen). Belegte Differenzen: Legacy-Dashboard verliert `resting_bpm`
+  im neuesten Service-6-Event; `calories_active_live` vs. bestehender `active_calories`-Lookup; Trend-Live-Stress/
+  Intensitätsminuten nur kanonisch; Export-Metriknamen und SpO₂-Unit-Alias (`%` vs. `percent`) unterscheiden sich;
+  konkrete Berichte in `WAVE16B_SHADOW_PARITY.md`.
+- **Q5 – Welle 17 nur vorbereitet:** `WAVE17_R1_CANONICAL_MIGRATION_PLAN.md` inventarisiert alle R1-Event-Reader/
+  Konsumenten, Exklusiv-Writer/Epoche (Feature-Flag allein unzureichend), Cutover-/Rollback-Konzept, Alt-Event- und
+  Backup-/Restore-/Retention-/Export-/Performance-Gates, Ack/Queue/WriteGate/Recovery/Lease-Erhalt und
+  Owner-Entscheidungen. **Keine Welle-17-Implementierung, keine Produktivumschaltung.**
+- **Fünf Stufen unverändert:** Architektur ja; produktiver Einstieg ja; virtuelle Adapter ja (nur Test-Fixtures);
+  reale Geräte erzeugen kanonische Beobachtungen nein (CIRQA); reale kanonische Persistenz nein/0 Zeilen (CIRQA).
+  #1199/#1200/#496 bleiben offen; #1341 fachlicher Release-Blocker; AP06.07/S8 Hardware+Lease und #1204 gesperrt.
+
 ## Welle-16A-Ergänzung (technische Stabilisierung, 25.12.2026)
 - **Q1/P1-15C-1:** Vor jeder migrationsbedingten DDL prüft `CirqaDatabase` alle unbekannten abhängigen
   Schemaobjekte (Extra-Indizes, Trigger, Views, eingehende FKs) unter fairer `CirqaSqliteWriteGate` und erneut in

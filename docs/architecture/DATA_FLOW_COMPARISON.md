@@ -103,3 +103,21 @@ Testinfrastruktur bleibt in `wearable-core/src/testFixtures` und gelangt nicht i
 - Geräteauswahl-UI (`PersonalSettings`) ist produktiv und lädt DB/Discovery asynchron; sie trennt gespeichert/
   registriert/gefunden, Verfügbarkeit und Capability-Wissensstand und zeigt Quellfehler/stale Auswahl statt falscher
   Abwesenheit. Die Auswahl ist non-portable; portable Konfiguration/Modelle bleiben im Backup.
+
+## Welle 16B Nachweis (25.12.2026, Synthetik/Emulator; keine Produktivumschaltung)
+- **Fünf Stufen bleiben unverändert:** A Architektur ja; B produktiver Einstieg ja; C virtuelle Adapter ja/nur
+  Test-Fixtures; D reale Geräte erzeugen kanonische Beobachtungen nein (CIRQA); E reale kanonische Persistenz nein/0
+  Zeilen (CIRQA). Neue reine Mapping-/Zeit-/Sample-ID-Konzepte (`CirqaCanonicalMapping`, `CirqaObservationTimeEvidence`,
+  `CirqaSampleIdentityPrototypes`) sind **nicht** an den produktiven CIRQA-Schreibpfad angeschlossen; endgültige
+  Zeitbasis-/ID-/Mapping-Entscheidungen bleiben beim Owner.
+- **Shadow-Parität (synthetisch, getrennte A/B-DBs):** A=R1-Event-Projektion, B=kanonische Mapping-Projektion;
+  Test `Wave16bShadowParityInstrumentedTest` (Details `WAVE16B_SHADOW_PARITY.md`). Belegte Differenzen sind konkret
+  dokumentiert: Dashboard-Ruhepuls-Latestverlust im R1-JSON, `calories_active_live` vs. `active_calories`, Trend-Live-
+  Stress/Intensitätsminuten nur kanonisch, Export-Metriknamen/SpO₂-Unit-Alias; kompatible Dashboard-/History-/Daily-/
+  Sport-Werte sowie fehlende Schlafdaten (keine Erfindung) stimmen überein. Keine Doppelschreibung.
+- **Q1 Lifecycle-Helper:** `DatabaseCanonicalObservationStore` besitzt einen lazy, per Store-Owner getrennten
+  SQLite-Helper (OPEN/CLOSING/CLOSED/FAILED, Close genau einmal, Close wartet auf Write, keine Writes nach Close,
+  Commit-Fehler-Retire); Atomarität/Outcomes/Lockordnung bleiben erhalten. Messwerte/Benchmarkdetails in
+  `WAVE16B_CANONICAL_HELPER_LIFECYCLE.md` und Abschlussbericht.
+- **Welle 17 nur Plan:** `WAVE17_R1_CANONICAL_MIGRATION_PLAN.md` (Inventar, Exklusiv-Writer, Rollback, Historie,
+  Backup/Retention/Export, Gates, Owner-Freigaben); keine Implementierung.
