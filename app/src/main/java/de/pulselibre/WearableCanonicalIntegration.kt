@@ -36,7 +36,12 @@ private enum class HistoryState { COLLECTING, COMMITTING, TERMINATED }
 /** Pure admission result for one adapter measurement before any storage call. */
 private sealed interface CanonicalDecision {
     data class Admitted(val record: CanonicalObservationRecord) : CanonicalDecision
-    data class Skipped(val metricId: String, val reason: String) : CanonicalDecision
+    data class Skipped(
+        val metricId: String,
+        val reason: String,
+        /** Expected legacy CIRQA live marker: skipped without being counted as an invalid generic observation. */
+        val expectedCirqaMarker: Boolean = false,
+    ) : CanonicalDecision
 }
 
 /**
@@ -114,7 +119,11 @@ internal class WearableCanonicalRecorder(
     ) {
         when (val decision = canonicalDecision(observation)) {
             is CanonicalDecision.Skipped -> {
-                // Expected legacy CIRQA markers are not storage errors; diagnostics counts only non-admitted values.
+                // Expected legacy CIRQA markers are not storage/invalid errors; real rejected generic
+                // observations are diagnosed without requiring an optional observer.
+                if (!decision.expectedCirqaMarker) {
+                    WearableCanonicalDiagnostics.recordLiveSkipped(contextRef, decision.reason)
+                }
                 notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(decision.metricId, decision.reason))
             }
             is CanonicalDecision.Admitted -> {
@@ -126,13 +135,33 @@ internal class WearableCanonicalRecorder(
         }
     }
 
+    /** Fixed, text-free reason for conversion failures before any canonical record exists. */
+    private fun conversionRejection(observation: de.pulselibre.wearable.core.WearableObservation): String? {
+        val provenance = observation.provenance
+        if (provenance.deviceId.isBlank()) return "INVALID_DEVICE"
+        if (observation.metricId.isBlank()) return "INVALID_METRIC"
+        if (observation.unit.isBlank()) return "INVALID_UNIT"
+        if (observation.receivedAtEpochMillis < 0L) return "INVALID_RECEIVED_TIME"
+        val measured = observation.measuredAtEpochMillis
+        if (measured == null) return "MISSING_TIME_BASIS"
+        if (measured < 0L) return "INVALID_TIME"
+        return when (val value = observation.value) {
+            is de.pulselibre.wearable.core.WearableValue.Pair -> "UNSUPPORTED_VALUE"
+            is de.pulselibre.wearable.core.WearableValue.Scalar -> if (!value.value.isFinite()) "NON_FINITE" else null
+            is de.pulselibre.wearable.core.WearableValue.Integer -> null
+        }
+    }
+
     /** Only explicit, contract-admitted canonical metrics with honest generic provenance enter canonical storage. */
     private fun canonicalDecision(observation: de.pulselibre.wearable.core.WearableObservation): CanonicalDecision {
         if (observation.metricId.startsWith("cirqa.service.")) {
-            return CanonicalDecision.Skipped(observation.metricId, "UNKNOWN_METRIC")
+            return CanonicalDecision.Skipped(observation.metricId, "UNKNOWN_METRIC", expectedCirqaMarker = true)
+        }
+        conversionRejection(observation)?.let { reason ->
+            return CanonicalDecision.Skipped(observation.metricId, reason)
         }
         val record = observation.toCanonicalObservationRecord()
-            ?: return CanonicalDecision.Skipped(observation.metricId, "unsupported_value")
+            ?: return CanonicalDecision.Skipped(observation.metricId, "UNSUPPORTED_VALUE")
         val assessment = MeasurementAnalysisContract.assessObservation(
             rawMetric = record.metric,
             rawUnit = record.unit,
@@ -143,7 +172,7 @@ internal class WearableCanonicalRecorder(
             use = MetricCatalog.Use.SCIENCE_ANALYSIS,
         )
         if (!assessment.admitted) {
-            return CanonicalDecision.Skipped(record.metric, assessment.rejection?.name ?: "rejected")
+            return CanonicalDecision.Skipped(record.metric, assessment.rejection?.name ?: "OTHER")
         }
         return CanonicalDecision.Admitted(record)
     }
@@ -181,8 +210,10 @@ internal class WearableCanonicalRecorder(
             val opened = try {
                 session.syncHistory(reason, listener)
             } catch (failure: Exception) {
+                var discarded = 0
                 val shouldReport = synchronized(lock) {
                     if (state == HistoryState.COLLECTING) {
+                        discarded = records.size
                         state = HistoryState.TERMINATED
                         records.clear()
                         claimTerminalForwardLocked()
@@ -191,6 +222,7 @@ internal class WearableCanonicalRecorder(
                 if (shouldReport) {
                     WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_start_exception",
                         failure.javaClass.simpleName)
+                    if (discarded > 0) WearableCanonicalDiagnostics.recordHistoryPendingDiscarded(contextRef, discarded)
                     notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
                         WearableFailure(WearableFailureKind.PROTOCOL, false, "canonical_history_start_failed_${failure.javaClass.simpleName}")))
                 }
@@ -223,17 +255,22 @@ internal class WearableCanonicalRecorder(
         private fun onMeasurement(event: WearableEvent.Measurement) {
             val decision = canonicalDecision(event.observation)
             if (decision is CanonicalDecision.Skipped) {
+                if (!decision.expectedCirqaMarker) {
+                    WearableCanonicalDiagnostics.recordHistorySkipped(contextRef, decision.reason)
+                }
                 notifyObserver(observer, CanonicalWearableWriteEvent.Skipped(decision.metricId, decision.reason))
                 return
             }
             val record = (decision as CanonicalDecision.Admitted).record
             var overflowed = false
+            var discardedOnOverflow = 0
             var handleToCancel: WearableOperationHandle? = null
             var terminalToSend: WearableEvent.Failed? = null
             synchronized(lock) {
                 when (state) {
                     HistoryState.COLLECTING -> {
                         if (records.size >= maxHistoryRecords) {
+                            discardedOnOverflow = records.size
                             state = HistoryState.TERMINATED
                             records.clear()
                             cancelRequested = true
@@ -254,6 +291,7 @@ internal class WearableCanonicalRecorder(
             }
             if (overflowed) {
                 WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_buffer_limit", null)
+                WearableCanonicalDiagnostics.recordHistoryPendingDiscarded(contextRef, discardedOnOverflow)
                 try { handleToCancel?.cancel("canonical_history_buffer_limit_exceeded") } catch (_: Exception) { }
                 if (terminalToSend != null) notifyForward(forward, terminalToSend)
             }
@@ -284,6 +322,7 @@ internal class WearableCanonicalRecorder(
                 }
                 WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_storage_failure",
                     failure.javaClass.simpleName)
+                WearableCanonicalDiagnostics.recordHistoryPendingDiscarded(contextRef, pending.size)
                 if (send) notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
                     WearableFailure(WearableFailureKind.STORAGE, false,
                         "canonical_history_import_failed_${failure.javaClass.simpleName}")))
@@ -311,20 +350,29 @@ internal class WearableCanonicalRecorder(
         }
 
         private fun onFailed(event: WearableEvent.Failed) {
+            var discarded = 0
             val send = synchronized(lock) {
                 if (state == HistoryState.COLLECTING) {
+                    discarded = records.size
                     state = HistoryState.TERMINATED
                     records.clear()
                     claimTerminalForwardLocked()
                 } else false
             }
-            if (send) notifyForward(forward, event)
+            if (send) {
+                WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_adapter_failed",
+                    event.failure.kind.name)
+                if (discarded > 0) WearableCanonicalDiagnostics.recordHistoryPendingDiscarded(contextRef, discarded)
+                notifyForward(forward, event)
+            }
         }
 
         private fun onSessionEnded(event: WearableEvent.SessionEnded) {
+            var discarded = 0
             val send: Boolean
             synchronized(lock) {
                 if (state == HistoryState.COLLECTING) {
+                    discarded = records.size
                     state = HistoryState.TERMINATED
                     records.clear()
                     send = claimTerminalForwardLocked()
@@ -334,15 +382,23 @@ internal class WearableCanonicalRecorder(
                     send = false
                 }
             }
-            if (send) notifyForward(forward, event)
+            if (send) {
+                if (discarded > 0) {
+                    WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_session_ended", null)
+                    WearableCanonicalDiagnostics.recordHistoryPendingDiscarded(contextRef, discarded)
+                }
+                notifyForward(forward, event)
+            }
         }
 
         override fun cancel(reason: String?) {
             var cancelHandle: WearableOperationHandle? = null
             var sendCancelled = false
+            var discarded = 0
             synchronized(lock) {
                 when (state) {
                     HistoryState.COLLECTING -> {
+                        discarded = records.size
                         state = HistoryState.TERMINATED
                         records.clear()
                         cancelRequested = true
@@ -365,6 +421,7 @@ internal class WearableCanonicalRecorder(
             }
             if (sendCancelled) {
                 WearableCanonicalDiagnostics.recordHistoryFailure(contextRef, "history_cancelled", null)
+                if (discarded > 0) WearableCanonicalDiagnostics.recordHistoryPendingDiscarded(contextRef, discarded)
                 notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
                     WearableFailure(WearableFailureKind.CANCELLED, false, "canonical_history_import_cancelled")))
             }
