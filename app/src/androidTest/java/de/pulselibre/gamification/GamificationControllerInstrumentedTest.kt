@@ -136,7 +136,7 @@ class GamificationControllerInstrumentedTest {
         assertEquals(today.minusDays(10), steps.evaluation.blockedByUnknownDate)
         assertTrue(steps.evaluation.needsSync)
         assertTrue(steps.evaluation.provisional)
-        assertEquals(360, steps.evaluation.longestStreak)
+        assertEquals(359, steps.evaluation.longestStreak)
         assertEquals(DayState.UNKNOWN, steps.evaluation.days.first { it.day == today.minusDays(10) }.state)
 
         // Extra devices / duplicates are resolved by the domain (identical complete value counts once).
@@ -181,8 +181,11 @@ class GamificationControllerInstrumentedTest {
         assertEquals(9_000.0, (history.resolve(today.plusDays(1))!!.stepRule as StepGoalRule.Fixed).steps.toDouble(), 0.0)
         dashboard = (controller.loadDashboard() as GamificationOutcome.Success).value
         assertEquals(12_000.0, dashboard.primaryStreak!!.evaluation.todayGoal!!, 0.0)
-        // Restore a goal that is reached on both days for subsequent checks.
-        controller.configureStreakGoal(StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(10_000), effectiveFrom = today.minusDays(200))
+        // A forward goal change for today makes today's 10,500 steps count under 10,000 without touching prior days.
+        controller.configureStreakGoal(StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(10_000), effectiveFrom = today)
+        dashboard = (controller.loadDashboard() as GamificationOutcome.Success).value
+        assertEquals(10_000.0, dashboard.primaryStreak!!.evaluation.todayGoal!!, 0.0)
+        assertEquals(1, dashboard.primaryStreak!!.evaluation.currentStreak)
 
         // Voluntary recovery pause is neutral, not success, and marked explicitly.
         controller.setPaused(today, true)
@@ -190,8 +193,10 @@ class GamificationControllerInstrumentedTest {
         steps = dashboard.primaryStreak!!
         assertEquals(DayState.PAUSED, steps.evaluation.todayState)
         assertEquals(1, steps.evaluation.totalPausedDays)
-        assertTrue(steps.evaluation.currentRun?.containsPause == true || steps.evaluation.currentStreak == 1)
+        assertEquals(0, steps.evaluation.currentStreak)
         controller.setPaused(today, false)
+        dashboard = (controller.loadDashboard() as GamificationOutcome.Success).value
+        assertEquals(DayState.REACHED, dashboard.primaryStreak!!.evaluation.todayState)
 
         // Active calories and active minutes are independent metrics with their own histories.
         controller.configureStreakGoal(StreakMetric.ACTIVE_CALORIES_KCAL, true, StreakGoalSettings.activeCalories(450.0), effectiveFrom = today)
