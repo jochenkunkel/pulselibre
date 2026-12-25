@@ -1,7 +1,14 @@
-# Endliche Liste verbleibender Implementierungsslices nach Welle 11 (23.12.2026)
+# Endliche Liste verbleibender Implementierungsslices nach Welle 11 (historische Planungsliste, 23.12.2026)
 
-Jeder Slice ist abschließend; es werden keine neuen Architekturwünsche angehängt. Status/Freigaben siehe
-`AP_ACCEPTANCE_MATRIX.md`.
+> **Historisch: Status in der Tabelle = Stand nach Welle 11.** Die dort genannten offenen Freigaben/Entscheidungen
+> sind überholt. Aktueller Stand (Welle 15B.1/16A): **S1** (Option C+B, getrennte Verträge/Commit-Härtung, produktiv
+> erreichbar über Welle 15B; reale CIRQA-Persistenz weiter 0), **S2** (Provenienz/Backup v22/A2-Migration),
+> **S4** (Produktiv-UI/Geräteauswahl/Schlaf-Herkunft), **S5** (TrendCache Option B), **S6** (FitHistory-Typisierung)
+> und **S7** (Close-/Recovery-Gate) sind umgesetzt; **S3** ist bewusst als `FINAL_UNPINNED` entschieden; **S8/AP06.07**
+> bleibt Hardware-/Lease-blockiert. Maßgeblich: `AP_ACCEPTANCE_MATRIX.md`; fünf getrennte Stufen in
+> `DATA_FLOW_COMPARISON.md` (Q6-Audit).
+
+Jeder Slice ist abschließend; es werden keine neuen Architekturwünsche angehängt.
 
 | ID | Ziel | Betroffene Dateien | Akzeptanzkriterien | Testnachweise | Abhängigkeiten / Freigabe |
 |---|---|---|---|---|---|
@@ -16,3 +23,15 @@ Jeder Slice ist abschließend; es werden keine neuen Architekturwünsche angehä
 
 Nicht in der Liste: weitere kosmetische Zerlegung von `CirqaDatabase`, zweite DB, neue UI-Ideen, pauschale globale
 Cache-Invalidierung, Schemaänderung ohne Owner-Freigabe, Batch-Transaktionen im Recorder.
+
+## Aktueller Status der historischen Slices (Welle 15B.1/16A)
+- **S1:** umgesetzt (getrennte Live-/History-Verträge, atomarer Rollback, ehrliche COMMIT-Fehler, produktiv erreichbar;
+  tatsächliche CIRQA-konische Persistenz **0**, Q6).
+- **S2:** umgesetzt (additive generische Provenienz, Backup v22, genehmigte A2-Migration nur des exakten
+  Welle-13C-Fingerprints, P1-15C-1-Dependency-Guard, Unicode-/Restore-Grenzen, ehrliche Migrationsdiagnose).
+- **S3:** entschieden `FINAL_UNPINNED`/`snapshotVersion=null`; keine Transaktions-/Snapshot-/Schemaänderung.
+- **S4:** umgesetzt (produktive Geräteauswahl-UI/Read-Pfade, Herkunft/Qualität; Auswahl-Commit asynchron/offscreen).
+- **S5:** umgesetzt (TrendCache-Generation/Sequenz, gezielte Invalidierung nach erfolgreichen Commits).
+- **S6:** umgesetzt (FitHistory-Typisierung/Paging-Grenzen).
+- **S7:** umgesetzt (Recovery-Gate/Session-Marker/Close fail-closed; AP06.07 Hardware bleibt gesperrt).
+- **S8:** blockiert (Hardware-/Energieabnahme, Owner-Freigabe + exklusive Lease).

@@ -1,16 +1,20 @@
-# S1: Typisierte Schreibergebnisse und Transaktionsoptionen (Welle 12, 23.12.2026)
+# S1: Typisierte Schreibergebnisse und Transaktionsoptionen (Welle 12, 23.12.2026; Umsetzung bis Welle 16A)
 
-Status: **Owner-Entscheidung 23.12.2026: Option C+B freigegeben und in Welle 13C umgesetzt.**
-`DatabaseCanonicalObservationStore` implementiert getrennte `CanonicalObservationLiveWritePort`- und
-`CanonicalObservationHistoryWritePort`-Verträge mit echten SQLite-Ergebnissen, atomarem History-Rollback und
-unverändertem R1-Live-Recorder. Der frühere test-only-Zustand (`INSERT OR IGNORE` + Batch-Tx; siehe
-`CANONICAL_OBSERVATION_STORE_REVIEW.md`) ist überholt; die Store-Implementierung (weiterhin Test-/Auditadapter,
-nicht produktiv verdrahtet – L3 P1-2) klassifiziert vor normalem
-`INSERT` und rollt History-Importe bei Konflikt/Invalid/Cancel/SQLite-/Commitfehler vollständig zurück.
+Status: **Owner-Entscheidung 23.12.2026: Option C+B freigegeben und in Welle 13C umgesetzt; Welle 15B hat den Store
+über `WearableAdapters.openCanonicalSession` produktiv erreichbar gemacht (Live/History), Welle 16A hat Diagnose/
+History-Pfad stabilisiert.** `DatabaseCanonicalObservationStore` implementiert getrennte
+`CanonicalObservationLiveWritePort`- und `CanonicalObservationHistoryWritePort`-Verträge mit echten
+SQLite-Ergebnissen, atomarem History-Rollback und unverändertem R1-Live-Recorder. Der frühere test-only-Zustand
+(`INSERT OR IGNORE` + Batch-Tx; siehe `CANONICAL_OBSERVATION_STORE_REVIEW.md`) ist überholt; die Store-Implementierung
+klassifiziert vor normalem `INSERT` und rollt History-Importe bei Konflikt/Invalid/Cancel/SQLite-/Commitfehler
+vollständig zurück. **Ehrliche Grenze (Q6):** Der produktive CIRQA-Adapter erzeugt derzeit keine akzeptierten
+kanonischen Beobachtungen; reale CIRQA-konische Persistenz ist **0 Zeilen** (nur virtuelle/Testadapter belegen
+kanonische Zeilen; R1-Event-/FIT-Pfad bleibt produktiv).
 
-## Vorbereiteter reiner Vertrag
-`CanonicalObservationWriteContract` (in `wearable-core`, Android-/SQLite-frei, nicht verdrahtet) und
-`DatabaseCanonicalObservationStore` (nur `androidTest`/Auditadapter, kein produktiver Aufrufer):
+## Vertrag (Welle-12-Entwurf; in Welle 13C/15B umgesetzt, historische Optionsdiskussion unten)
+`CanonicalObservationWriteContract` (in `wearable-core`, Android-/SQLite-frei) und
+`DatabaseCanonicalObservationStore` (App-Adapter, seit Welle 15B über `WearableAdapters.openCanonicalSession` in
+Live/History erreichbar; ohne realen CIRQA-konischen Datenpfad):
 - Ergebnis **je Beobachtung**: `Inserted`, `IdenticalDuplicate`, `IdentityConflict(record, existing, differingFields)`,
   `Invalid(index, record, reason)`, `StorageFailure(index, operation)`;
 - `CanonicalObservationWriteReport` gruppiert die Liste und liefert Zähler + `wouldRequireRollback` (für Option B).
@@ -21,9 +25,10 @@ nicht produktiv verdrahtet – L3 P1-2) klassifiziert vor normalem
   `requireSampleId=true` wird sie explizit `Invalid("missing sample ID")`. Welche Regel produktiv gilt, ist Owner-Sache.
 - Fehlende Zeit/NaN/Inf/leere Einheit/negative Zeit sind `Invalid`; technische DB-Fehler sind separat `StorageFailure`.
 - Tests: `CanonicalObservationWriteContractTest` (JVM, bestehende/neue Konflikte, Intra-Import-Widersprüche,
-  leere Sample-ID, StorageFailure).
+  leere Sample-ID, StorageFailure); Welle 16A ergänzt History-/Diagnose-/WriteGate-Regressionen (siehe
+  `DATA_FLOW_COMPARISON.md`/Abschlussbericht).
 
-## Geprüfte Optionen am tatsächlichen Code
+## Geprüfte Optionen am tatsächlichen Code (historische Entscheidungsgrundlage Welle 12)
 ### A) Einzel-Autocommit mit typisiertem Ergebnis je Beobachtung
 - Vorteil: größtmögliche Nähe zu bestehenden Einzel-Inserts; Teilfortschritt ist sichtbar; kein Batch-Rollback nötig;
   einfach mit `INSERT OR IGNORE` + anschließendem SELECT/Ergebnis pro Record kombinierbar.
@@ -44,7 +49,7 @@ nicht produktiv verdrahtet – L3 P1-2) klassifiziert vor normalem
 - Nachteil: zwei Verträge/Adapter und klare Zuordnung je Quelle nötig; gemeinsame `observations`-Tabelle bleibt, aber
   Konflikt-/Durability-Regeln müssen pro Pfad dokumentiert und getestet werden.
 
-## Empfehlung zur Owner-Entscheidung
+## Empfehlung zur Owner-Entscheidung (historisch; Option C+B wurde am 23.12.2026 freigegeben)
 Option **C** als Zielarchitektur (getrennte Live-/History-Semantik) mit typisierten Ergebnissen nach Vertrag; für
 History-Import Option B (atomarer Rollback bei Konflikt) und für Live weiterhin R1-Einzelbestätigung. Keine
 Store-/Transaktionsänderung vor ausdrücklicher Freigabe; der reine Vertrag kann danach ohne API-Bruch verdrahtet werden.
@@ -65,3 +70,12 @@ Store-/Transaktionsänderung vor ausdrücklicher Freigabe; der reine Vertrag kan
 - **Tests:** `CanonicalObservationStoreInstrumentedTest` (Duplikate/Konflikte/Reimport/ungültige Zeilen/mehrere Geräte/
   SQLite-Trigger-Rollback/Commitfehler/Cancel/paralleler Leser/Live-Vertrag), `CanonicalObservationWriteContractTest`,
   Backup-Parität/Conflicting-Reimport in `BackupRestoreParityInstrumentedTest`.
+
+## Produktivstand & fünf Stufen (Welle 15B/15B.1/16A)
+- **A Architektur:** vorhanden (getrennte Ports/Store/Contract, Android-freier Contract).
+- **B Produktiver Einstieg:** vorhanden (`WearableAdapters.openCanonicalSession` in Recorder/MainActivity).
+- **C Virtuelle Adapter:** nutzen produktive Komponenten/Store, ausschließlich Test-Fixtures.
+- **D Reale Geräte erzeugen kanonische Beobachtungen:** **nein (CIRQA)**; `cirqa.service.*`-Marker/Pair/fehlende
+  Messzeit werden übersprungen.
+- **E Reale kanonische Persistenz:** **nein/0 Zeilen (CIRQA)**; R1-Events und FIT bleiben die produktiven Speicher.
+  Details/Belege in `DATA_FLOW_COMPARISON.md` (Q6-Audit) und `AP_ACCEPTANCE_MATRIX.md`.
