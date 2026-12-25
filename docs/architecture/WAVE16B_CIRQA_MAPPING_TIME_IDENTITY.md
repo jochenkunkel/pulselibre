@@ -45,8 +45,11 @@ und Aktivierungsentscheidung bleibt beim Owner.
 **Allgemeine Regeln:** Pair-/Mehrfeld-Readings werden nur nach explizit dekodierten Feldern getrennt; fehlende
 optionale Felder werden mit typisierter `CirqaMappingOmission` weggelassen (nie `0`). Jedes Proposal trägt
 `measuredAtEpochMillis=null`, `timeBasis=UNKNOWN_DEVICE_MEASUREMENT_TIME` und die Empfangszeit getrennt. Alle Werte
-laufen durch `MeasurementAnalysisContract.assess(..., qualityCode=null, use=SCIENCE_ANALYSIS)` und damit die
-bestehende Katalog-Validierung (keine neuen Grenzwerte). Unbekannte/unpassende Service-Reading-Paare und negative
+laufen durch `MeasurementAnalysisContract.assess(..., qualityCode=null, use=RAW_VALIDATION)` (Welle 16D: explizite
+technische Speicherzulassung, kein impliziter SCIENCE_ANALYSIS-Fallback) und damit die bestehende Katalog-
+Validierung (keine neuen Grenzwerte). Ruhepuls ist `REPEATED_DAILY_VALUE`; aktive Kalorien bleiben gemäß
+`ActiveCaloriesSourceContract` getrennt (`calories_active_live` vs. `active_calories`, Details
+`WAVE16D_MAPPING_READER_CONTRACTS.md`). Unbekannte/unpassende Service-Reading-Paare und negative
 Empfangszeiten werden ohne Proposal abgelehnt.
 
 ## Quest 3: Zeitbasis-Entscheidungsmatrix
@@ -59,8 +62,9 @@ Empfangszeiten werden ohne Proposal abgelehnt.
 | D | Verarbeitungszeit als Messzeit | technisch verfügbar | Noch schlechter als B (Latenz/Jitter/Queue) | **verworfen**; `processedAtEpochMillis` bleibt separates Diagnosefeld |
 
 `CirqaObservationTimeEvidence` trennt `receivedAtEpochMillis`, `processedAtEpochMillis` und
-`deviceMeasuredEpochMillis`/`deviceClockBasis`; `canonicalMeasuredAtEpochMillisOrNull()` liefert nur bei
-`DEVICE_CLOCK_CONFIRMED` einen Wert, sonst `null`. Tests belegen: Empfangs-/Verarbeitungszeit werden nie als
+`deviceMeasuredEpochMillis`/typisierte `deviceClockEvidence` (Welle 16D: freier String ersetzt durch
+`CirqaConfirmedProtocolTimestamp` mit Enum-Protokoll/Feld); `canonicalMeasuredAtEpochMillisOrNull()` liefert nur bei
+`DEVICE_CLOCK_CONFIRMED` einen Wert, sonst `null` (Details `WAVE16D_TIME_AND_SAMPLE_IDENTITY.md`). Tests belegen: Empfangs-/Verarbeitungszeit werden nie als
 gemessene Zeit zurückgegeben; Gerätezeit ohne nichtleere Basis bleibt `UNKNOWN`.
 
 ## Quest 3: Sample-ID-Entscheidungsmatrix

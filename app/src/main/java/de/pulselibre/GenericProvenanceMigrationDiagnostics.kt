@@ -10,8 +10,10 @@ import java.util.WeakHashMap
  *
  * Persistence is best effort and separate from the committed database transaction. A failed diagnostic commit/exception
  * is kept in memory as an explicit diagnostic-persistence uncertainty without turning a successfully committed
- * migration into a failed one; [retryPendingPersistence] can persist the held snapshot later. If the process dies
- * before a retry, that diagnostic-only persistence failure is not durable (the migration itself already committed).
+ * migration into a failed one; [retryPendingPersistence] persists the held snapshot later and is invoked at the
+ * production worker-thread flush point [DiagnosticsCollector.collect]. Retries are explicit/flush-point controlled
+ * (no unbounded background loop). If the process dies before a retry, that diagnostic-only persistence failure is not
+ * durable (the migration transaction itself already committed); the successful retry records the diagnostic snapshot.
  */
 internal object GenericProvenanceMigrationDiagnostics {
     private const val STORE = "generic_provenance_migration_diagnostics"

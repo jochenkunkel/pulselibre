@@ -105,4 +105,39 @@ class CirqaCanonicalMappingTest {
         assertEquals("device_scale", map(GarminRealtime.BODY_BATTERY_SERVICE,
             GarminRealtime.Reading.BodyBattery(65)).proposals.single().unit)
     }
+
+    @Test fun restingPulseIsRepeatedDailyValueAndRawValidationIsExplicit() {
+        val hr = map(GarminRealtime.HEART_RATE_SERVICE, GarminRealtime.Reading.HeartRate(72, 54))
+        val resting = hr.proposals.single { it.metricId == "resting_heart_rate" }
+        assertEquals(CirqaValueSemantics.REPEATED_DAILY_VALUE, resting.valueSemantics)
+        assertTrue(map(GarminRealtime.HEART_RATE_SERVICE, GarminRealtime.Reading.HeartRate(72, null))
+            .proposals.none { it.metricId == "resting_heart_rate" })
+
+        // All 13 target metrics use an explicit raw-validation context (no implicit SCIENCE_ANALYSIS fallback).
+        val mapped = listOf(
+            GarminRealtime.HEART_RATE_SERVICE to GarminRealtime.Reading.HeartRate(72, 54),
+            GarminRealtime.STEPS_SERVICE to GarminRealtime.Reading.Steps(1234, 8000),
+            GarminRealtime.CALORIES_SERVICE to GarminRealtime.Reading.Calories(900, 100),
+            GarminRealtime.INTENSITY_SERVICE to GarminRealtime.Reading.Intensity(12, 4),
+            GarminRealtime.HRV_SERVICE to GarminRealtime.Reading.Hrv(850),
+            GarminRealtime.STRESS_SERVICE to GarminRealtime.Reading.Stress(24),
+            GarminRealtime.SPO2_SERVICE to GarminRealtime.Reading.SpO2(97),
+            GarminRealtime.BODY_BATTERY_SERVICE to GarminRealtime.Reading.BodyBattery(65),
+            GarminRealtime.RESPIRATION_SERVICE to GarminRealtime.Reading.Respiration(16),
+        ).flatMap { (service, reading) -> map(service, reading).proposals }
+        assertEquals(13, mapped.map { it.metricId }.toSet().size)
+        for (p in mapped) {
+            val assessment = de.pulselibre.MeasurementAnalysisContract.assess(
+                rawMetric = p.metricId, rawUnit = p.unit, rawValue = p.value,
+                qualityCode = null, use = MetricCatalog.Use.RAW_VALIDATION,
+            )
+            assertTrue("raw validation must admit ${p.metricId}", assessment.admitted)
+            assertEquals(MetricCatalog.Use.RAW_VALIDATION, assessment.use)
+            assertTrue(MetricCatalog.contextRule(p.metricId, MetricCatalog.Use.RAW_VALIDATION)?.range != null)
+        }
+        val liveCalories = mapped.single { it.metricId == "calories_active_live" }
+        val fitKey = de.pulselibre.ActiveCaloriesSourceContract.FIT_METRIC_KEY
+        assertFalse(liveCalories.metricId == fitKey)
+        assertTrue(MetricCatalog.byKey.containsKey(fitKey))
+    }
 }
