@@ -756,8 +756,9 @@ class PersonalSettingsDialogTest {
                     assertTrue("persisted selection must be restored after reopen", betaReopened.isChecked)
                 }
                 awaitSelectionStatus(reopened, beta)
-                assertEquals(beta, MeasurementDeviceSelectionStore.selectedDeviceId(reopenedContext!!))
-                println("W16A_UI_STATE saved=${savedCount.get()} commits=${firstContext.commitAttempts.get()} reopenedCommits=${reopenedContext!!.commitAttempts.get()} selected=${MeasurementDeviceSelectionStore.selectedDeviceId(reopenedContext!!)}")
+                val reopenedCtx = checkNotNull(reopenedContext)
+                assertEquals(beta, MeasurementDeviceSelectionStore.selectedDeviceId(reopenedCtx))
+                println("W16A_UI_STATE saved=${savedCount.get()} commits=${firstContext.commitAttempts.get()} reopenedCommits=${reopenedCtx.commitAttempts.get()} selected=${MeasurementDeviceSelectionStore.selectedDeviceId(reopenedCtx)}")
                 assertEquals(2, savedCount.get())
                 instrumentation.runOnMainSync { reopened.dismiss() }
             }
