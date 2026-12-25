@@ -505,13 +505,6 @@ class PersonalSettingsDialogTest {
         private val delegate: SharedPreferences,
         private val owner: ControlledSelectionContext,
     ) : SharedPreferences by delegate {
-        override fun getString(key: String?, defValue: String?): String? {
-            val value = delegate.getString(key, defValue)
-            if (key == MeasurementDeviceSelectionStore.KEY_DEVICE_ID) {
-                println("W16A_PREFS_READ ${owner.debugLabel} -> $value")
-            }
-            return value
-        }
         override fun edit(): SharedPreferences.Editor = ControlledEditor(delegate.edit(), owner)
 
         private class ControlledEditor(
@@ -519,7 +512,6 @@ class PersonalSettingsDialogTest {
             private val owner: ControlledSelectionContext,
         ) : SharedPreferences.Editor by delegate {
             override fun putString(key: String?, value: String?): SharedPreferences.Editor {
-                println("W16A_PREFS_PUT ${owner.debugLabel} $key=$value")
                 delegate.putString(key, value); return this
             }
             override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor {
@@ -569,7 +561,6 @@ class PersonalSettingsDialogTest {
     private class ControlledSelectionContext(
         base: Context,
         val backingName: String = "w16a-${System.nanoTime()}",
-        val debugLabel: String = "ctx",
     ) : ContextWrapper(base) {
         @Volatile var mode: ControlledCommitMode = ControlledCommitMode.COMMIT
         @Volatile var blockEntered: CountDownLatch? = null
@@ -692,7 +683,7 @@ class PersonalSettingsDialogTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
-                    val context = ControlledSelectionContext(activity, backingName, "first")
+                    val context = ControlledSelectionContext(activity, backingName)
                     cleanupContext = context
                     contextRef.set(context)
                     context.mode = ControlledCommitMode.BLOCK_THEN_COMMIT
@@ -700,10 +691,7 @@ class PersonalSettingsDialogTest {
                     val release = CountDownLatch(1)
                     context.blockEntered = entered
                     context.blockRelease = release
-                    PersonalSettings.show(context, onSaved = {
-                        val c = savedCount.incrementAndGet()
-                        println("W16A_UI_SAVED_FIRST count=$c selected=${MeasurementDeviceSelectionStore.selectedDeviceId(context)}")
-                    }, deviceRegistry = registry)
+                    PersonalSettings.show(context, onSaved = { savedCount.incrementAndGet() }, deviceRegistry = registry)
                 }
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
                 val alphaRadio = awaitDeviceView(dialog, "settings_device_option_$alpha") as android.widget.RadioButton
@@ -752,12 +740,9 @@ class PersonalSettingsDialogTest {
                 // Reopen with a fresh context wrapper over the same persisted prefs (simulated process restart).
                 var reopenedContext: ControlledSelectionContext? = null
                 scenario.onActivity { activity ->
-                    val context = ControlledSelectionContext(activity, backingName, "reopen")
+                    val context = ControlledSelectionContext(activity, backingName)
                     reopenedContext = context
-                    PersonalSettings.show(context, onSaved = {
-                        val c = savedCount.incrementAndGet()
-                        println("W16A_UI_SAVED_REOPEN count=$c selected=${MeasurementDeviceSelectionStore.selectedDeviceId(context)}")
-                    }, deviceRegistry = registry)
+                    PersonalSettings.show(context, onSaved = { savedCount.incrementAndGet() }, deviceRegistry = registry)
                 }
                 val reopened = DialogTestSupport.awaitDialog("Messgerät")
                 val betaReopened = awaitDeviceView(reopened, "settings_device_option_$beta") as android.widget.RadioButton
@@ -767,7 +752,6 @@ class PersonalSettingsDialogTest {
                 awaitSelectionStatus(reopened, beta)
                 val reopenedCtx = checkNotNull(reopenedContext)
                 assertEquals(beta, MeasurementDeviceSelectionStore.selectedDeviceId(reopenedCtx))
-                println("W16A_UI_STATE saved=${savedCount.get()} commits=${firstContext.commitAttempts.get()} reopenedCommits=${reopenedCtx.commitAttempts.get()} selected=${MeasurementDeviceSelectionStore.selectedDeviceId(reopenedCtx)}")
                 assertEquals(2, savedCount.get())
                 instrumentation.runOnMainSync { reopened.dismiss() }
             }

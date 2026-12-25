@@ -272,9 +272,20 @@ object PersonalSettings {
             } ?: context.getString(R.string.device_selection_status_default)
         }
         updateDeviceSelectionStatus()
+        var suppressSelectionCallback = false
+        fun checkProgrammatically(radioId: Int) {
+            if (deviceGroup.checkedRadioButtonId == radioId) return
+            suppressSelectionCallback = true
+            try {
+                deviceGroup.check(radioId)
+            } finally {
+                suppressSelectionCallback = false
+            }
+        }
         var pendingSelectionToken: Long? = null
         var pendingSelectionId: String? = null
         deviceGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (suppressSelectionCallback) return@setOnCheckedChangeListener
             if (!deviceByRadioId.containsKey(checkedId)) return@setOnCheckedChangeListener
             val chosen = deviceByRadioId[checkedId]
             val current = MeasurementDeviceSelectionStore.selectedDeviceId(context)
@@ -297,7 +308,7 @@ object PersonalSettings {
                     deviceSelectionStatus.text = context.getString(R.string.device_selection_save_failed)
                     val persisted = MeasurementDeviceSelectionStore.selectedDeviceId(context)
                     val revertId = deviceByRadioId.entries.firstOrNull { it.value == persisted }?.key ?: defaultRadio.id
-                    if (deviceGroup.checkedRadioButtonId != revertId) deviceGroup.check(revertId)
+                    checkProgrammatically(revertId)
                 }
             }
             pendingSelectionToken = token
@@ -342,8 +353,7 @@ object PersonalSettings {
                 // Preserve a selection changed while discovery was running; only check the matching radio explicitly.
                 val currentSelection = MeasurementDeviceSelectionStore.selectedDeviceId(context)
                 val selectedRadio = deviceByRadioId.entries.firstOrNull { it.value == currentSelection }?.key
-                if (selectedRadio != null) deviceGroup.check(selectedRadio)
-                else deviceGroup.check(defaultRadio.id)
+                checkProgrammatically(selectedRadio ?: defaultRadio.id)
                 val notices = ArrayList<String>()
                 if (snapshot.storedState != DeviceDirectoryLoadState.LOADED) {
                     notices += context.getString(R.string.device_selection_storage_failed)
