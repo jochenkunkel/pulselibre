@@ -290,6 +290,10 @@ class ChallengeGenerator(
         /** Stable content-derived identifier of a generated rule. */
         fun stableId(rule: ChallengeRule): String = "generated-" + fingerprint(rule).take(16)
 
+        /** Stable content-derived identifier of a custom rule, including its user-facing title. */
+        fun customRuleId(title: String, rule: ChallengeRule): String =
+            "custom-" + sha256(title.trim() + "|" + fingerprint(rule)).take(12)
+
         private fun sha256(text: String): String =
             MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }

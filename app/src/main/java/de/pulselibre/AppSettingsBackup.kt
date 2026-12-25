@@ -13,7 +13,7 @@ internal object AppSettingsBackup {
     const val ENTRY = "app_settings.jsonl"
     val LEGACY_STORES = listOf("local_personal_profile", "app_appearance", "activity_detection", "recording_settings", "dashboard_display",
         "activity_types", "activity_hidden", "activity_saved", "history_charts", "activity_places_v2")
-    val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition", "daily_backup")
+    val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition", "daily_backup", "gamification")
     val STORES = LEGACY_STORES + NEW_STORES
     /** Persistent stores explicitly classified as runtime, diagnostics, test-lab, cache, or device/session state. */
     val NON_PORTABLE_STORES = setOf(
@@ -84,7 +84,8 @@ internal object AppSettingsBackup {
         // These stores contain only persisted fold/open state for user-facing groups.
         "activity_groups" to KEY,
         "analysis_groups" to KEY,
-        "device_groups" to KEY
+        "device_groups" to KEY,
+        "gamification" to Regex("state_v1_[0-9]{3}")
     )
     private val EXCLUDED_KEYS = mapOf(
         "local_personal_profile" to setOf("spo2_device_validation_recorded"),
@@ -310,6 +311,7 @@ internal object AppSettingsBackup {
             "activity_hidden", "activity_groups", "analysis_groups", "device_groups" -> "boolean"
             "history_charts" -> if (key == "history_layout_v1") "string" else "boolean"
             "activity_multi_profile" -> "string_set"
+            "gamification" -> "string"
             else -> null
         }
     }

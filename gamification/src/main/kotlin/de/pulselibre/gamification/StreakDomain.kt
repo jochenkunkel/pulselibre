@@ -86,6 +86,10 @@ class StreakGoalHistory(entries: List<GoalHistoryEntry>) {
     fun resolve(day: LocalDate): StreakGoalSettings? =
         entries.lastOrNull { !it.effectiveFrom.isAfter(day) }?.settings
 
+    override fun equals(other: Any?): Boolean = other is StreakGoalHistory && entries == other.entries
+    override fun hashCode(): Int = entries.hashCode()
+    override fun toString(): String = "StreakGoalHistory(entries=$entries)"
+
     fun change(effectiveFrom: LocalDate, settings: StreakGoalSettings): StreakGoalHistory {
         val existing = entries.indexOfFirst { it.effectiveFrom == effectiveFrom }
         if (existing >= 0) {
@@ -206,10 +210,9 @@ object StreakEngine {
         val metric = settings.resolve(today)?.metric
             ?: settings.entries.last().settings.metric
         val observationsByDay = normaliseDaily(data.observations)
-        val earliest = listOfNotNull(
-            observationsByDay.keys.minOrNull(),
-            pauseDates.minOrNull(),
-        ).minOrNull() ?: today
+        val earliest = observationsByDay.keys.minOrNull()
+            ?: pauseDates.minOrNull()
+            ?: today
         val startScan = minOf(earliest, today)
         val days = ArrayList<EvaluatedDay>()
         var day = startScan

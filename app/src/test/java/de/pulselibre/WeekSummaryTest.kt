@@ -112,3 +112,23 @@ class WeekSummaryTest {
         assertTrue(WeekSummary.intensityDaily(listOf(t to 5.0, t to 6.0), emptyList(), zone).isEmpty())
     }
 }
+
+class WeekSummaryActiveMinutesTest {
+    private val zone = java.time.ZoneId.of("Europe/Berlin")
+    @org.junit.Test fun activeMinutesUseModeratePlusVigorousWithoutIntensityWeighting() {
+        val t = java.time.Instant.parse("2026-12-25T10:00:00Z").toEpochMilli()
+        val moderate = listOf(t to 20.0, t to 20.0, t + 60_000 to 15.0)
+        val vigorous = listOf(t + 120_000 to 10.0)
+        val active = WeekSummary.activeMinutesDaily(moderate, vigorous, zone)
+        val intensity = WeekSummary.intensityDaily(moderate, vigorous, zone)
+        val day = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
+        org.junit.Assert.assertEquals(45.0, active[day]!!, 0.0)
+        org.junit.Assert.assertEquals(55.0, intensity[day]!!, 0.0)
+    }
+
+    @org.junit.Test fun ambiguousTimeRemainsMissingForActiveMinutes() {
+        val t = java.time.Instant.parse("2026-12-25T10:00:00Z").toEpochMilli()
+        val active = WeekSummary.activeMinutesDaily(listOf(t to 10.0, t to 12.0), emptyList(), zone)
+        org.junit.Assert.assertTrue(active.isEmpty())
+    }
+}
