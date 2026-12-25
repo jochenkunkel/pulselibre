@@ -16,6 +16,7 @@ import de.pulselibre.wearable.core.WearableProfile
 import de.pulselibre.wearable.core.WearableSession
 import de.pulselibre.wearable.core.WearableSyncReason
 import java.io.Closeable
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Typed outcome emitted by the productive canonical wearable integration (never a fabricated persistence claim). */
 internal sealed interface CanonicalWearableWriteEvent {
@@ -66,13 +67,22 @@ private sealed interface CanonicalDecision {
  * No extra lock is held across store calls: canonical writes keep the existing WriteGate/store lock order.
  */
 internal class WearableCanonicalRecorder(
-    context: Context,
-    private val livePort: CanonicalObservationLiveWritePort = DatabaseCanonicalObservationStore(context),
-    private val historyPort: CanonicalObservationHistoryWritePort = DatabaseCanonicalObservationStore(context),
+    private val context: Context,
+    livePort: CanonicalObservationLiveWritePort? = null,
+    historyPort: CanonicalObservationHistoryWritePort? = null,
     private val maxHistoryRecords: Int = MAX_HISTORY_RECORDS,
 ) : Closeable {
     private val contextRef: Context = context.applicationContext
     private val closeLock = Any()
+    private val ownsDefaultLive = livePort == null
+    private val ownsDefaultHistory = historyPort == null
+    @Volatile private var livePort: CanonicalObservationLiveWritePort =
+        livePort ?: DatabaseCanonicalObservationStore(context)
+    @Volatile private var historyPort: CanonicalObservationHistoryWritePort =
+        historyPort ?: DatabaseCanonicalObservationStore(context)
+    private var activeSessions = 0
+    private var closed = false
+    private var closeFailure: Throwable? = null
 
     init {
         require(maxHistoryRecords > 0) { "maxHistoryRecords must be positive" }
@@ -80,21 +90,55 @@ internal class WearableCanonicalRecorder(
 
     /** Closes the lifecycle-owned canonical stores; live and history owners are independent and closed once each. */
     override fun close() {
+        synchronized(closeLock) { closeOwnedPortsLocked() }
+    }
+
+    private fun ensureReusableLocked() {
+        closeFailure?.let { throw IllegalStateException("canonical recorder close failed", it) }
+        if (!closed) return
+        if (ownsDefaultLive) livePort = DatabaseCanonicalObservationStore(context)
+        if (ownsDefaultHistory) historyPort = DatabaseCanonicalObservationStore(context)
+        closed = false
+    }
+
+    /** Closes lifecycle-owned ports once; a failed close is retained fail-closed and never silently reset. */
+    private fun closeOwnedPortsLocked() {
+        if (closed) {
+            closeFailure?.let { throw it }
+            return
+        }
+        var failure: Throwable? = null
+        val live = livePort as? Closeable
+        val history = historyPort as? Closeable
+        if (live != null && live !== history) {
+            try { live.close() } catch (t: Throwable) { failure = t }
+        }
+        if (history != null) {
+            try {
+                history.close()
+            } catch (t: Throwable) {
+                if (failure == null) failure = t else failure.addSuppressed(t)
+            }
+        }
+        closed = true
+        if (failure != null) {
+            closeFailure = failure
+            throw failure
+        }
+    }
+
+    private fun acquireSession() {
         synchronized(closeLock) {
-            var failure: Throwable? = null
-            val live = livePort as? Closeable
-            val history = historyPort as? Closeable
-            if (live != null && live !== history) {
-                try { live.close() } catch (t: Throwable) { failure = t }
-            }
-            if (history != null) {
-                try {
-                    history.close()
-                } catch (t: Throwable) {
-                    if (failure == null) failure = t else failure.addSuppressed(t)
-                }
-            }
-            if (failure != null) throw failure
+            ensureReusableLocked()
+            activeSessions++
+        }
+    }
+
+    /** Called once per closed session; closes shared default stores only after the last active session ends. */
+    internal fun releaseSession() {
+        synchronized(closeLock) {
+            if (activeSessions > 0) activeSessions--
+            if (activeSessions == 0) closeOwnedPortsLocked()
         }
     }
 
@@ -108,6 +152,12 @@ internal class WearableCanonicalRecorder(
             adapter.openSession(identity)
         } catch (_: Exception) {
             return null
+        }
+        try {
+            acquireSession()
+        } catch (t: Throwable) {
+            try { session.close() } catch (_: Throwable) {}
+            throw t
         }
         return CanonicalWearableSession(session, this, observer)
     }
@@ -535,22 +585,31 @@ internal class CanonicalWearableSession(
         current
     }
 
+    private val releaseOnce = AtomicBoolean(false)
+
+    private fun releaseRecorderOnce() {
+        if (releaseOnce.compareAndSet(false, true)) recorder.releaseSession()
+    }
+
     override fun close() {
-        // Cancel callbacks/listeners always run outside historyLock; close the session's owned store helpers
-        // even when the adapter close fails, so no lazy helper remains open after the session is gone.
+        // Cancel callbacks/listeners always run outside historyLock; release the recorder owner once even when
+        // the adapter close fails, so no lazy helper remains open after the last session is gone.
         takeActiveHistory()?.cancel("session_closed")
         try {
             delegate.close()
         } finally {
-            recorder.close()
+            releaseRecorderOnce()
         }
     }
 
     override fun closeWhenQuiescent(onQuiescent: () -> Unit) {
         takeActiveHistory()?.cancel("session_closed")
         delegate.closeWhenQuiescent {
-            recorder.close()
-            onQuiescent()
+            try {
+                releaseRecorderOnce()
+            } finally {
+                onQuiescent()
+            }
         }
     }
 
