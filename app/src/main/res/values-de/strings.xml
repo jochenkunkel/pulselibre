@@ -1348,6 +1348,7 @@
     <string name="device_selection_status_default">Ausgewählt: CIRQA-Band (Standard)</string>
     <string name="device_selection_status_device">Ausgewählt: Gerät %1$s</string>
     <string name="device_selection_save_failed">Auswahl konnte nicht gespeichert werden.</string>
+    <string name="device_selection_saving">Auswahl wird gespeichert…</string>
     <string name="device_selection_loading">Geräte werden geladen…</string>
     <string name="device_selection_directory_failed">Geräte konnten nicht geladen werden. Keine Aussage zur Verfügbarkeit möglich.</string>
     <string name="device_selection_storage_failed">Gespeicherte Geräte konnten nicht geladen werden; Verfügbarkeit unbekannt.</string>

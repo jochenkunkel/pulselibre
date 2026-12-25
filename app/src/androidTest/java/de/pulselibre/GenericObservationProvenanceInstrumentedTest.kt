@@ -2,6 +2,7 @@ package de.pulselibre
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
@@ -42,6 +43,53 @@ import org.junit.runner.RunWith
 /** S2 integration: additive generic provenance schema/migration, cascade/retention/reset and old/new backups. */
 @RunWith(AndroidJUnit4::class)
 class GenericObservationProvenanceInstrumentedTest {
+    private class FailingDiagnosticPreferences(
+        private val delegate: SharedPreferences,
+        private val mode: () -> String?,
+    ) : SharedPreferences by delegate {
+        override fun edit(): SharedPreferences.Editor = FailingEditor(delegate.edit(), mode)
+
+        private class FailingEditor(
+            private val delegate: SharedPreferences.Editor,
+            private val mode: () -> String?,
+        ) : SharedPreferences.Editor by delegate {
+            override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+                delegate.putString(key, value); return this
+            }
+            override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor {
+                delegate.putStringSet(key, values); return this
+            }
+            override fun putInt(key: String?, value: Int): SharedPreferences.Editor {
+                delegate.putInt(key, value); return this
+            }
+            override fun putLong(key: String?, value: Long): SharedPreferences.Editor {
+                delegate.putLong(key, value); return this
+            }
+            override fun putFloat(key: String?, value: Float): SharedPreferences.Editor {
+                delegate.putFloat(key, value); return this
+            }
+            override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor {
+                delegate.putBoolean(key, value); return this
+            }
+            override fun remove(key: String?): SharedPreferences.Editor {
+                delegate.remove(key); return this
+            }
+            override fun clear(): SharedPreferences.Editor {
+                delegate.clear(); return this
+            }
+            override fun commit(): Boolean = when (mode()) {
+                "false" -> false
+                "throw" -> throw IllegalStateException("synthetic diagnostic commit exception")
+                else -> delegate.commit()
+            }
+            override fun apply() = when (mode()) {
+                "false" -> Unit
+                "throw" -> throw IllegalStateException("synthetic diagnostic apply exception")
+                else -> delegate.apply()
+            }
+        }
+    }
+
     private class IsolatedContext(
         private val base: Context,
         private val root: File,
@@ -51,15 +99,19 @@ class GenericObservationProvenanceInstrumentedTest {
         private val noBackup = File(root, "no_backup").apply { mkdirs() }
         private val cache = File(root, "cache").apply { mkdirs() }
         private val names = LinkedHashSet<String>()
+        @Volatile var diagnosticCommitMode: String? = null
         override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = files
         override fun getNoBackupFilesDir(): File = noBackup
         override fun getCacheDir(): File = cache
         override fun getDatabasePath(name: String): File = File(root, name).also { it.parentFile?.mkdirs() }
-        override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
             val diskName = "${prefix}_$name"
             names += diskName
-            return base.getSharedPreferences(diskName, mode)
+            val backing = base.getSharedPreferences(diskName, mode)
+            return if (name == "generic_provenance_migration_diagnostics") {
+                FailingDiagnosticPreferences(backing) { diagnosticCommitMode }
+            } else backing
         }
         override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
             openOrCreateDatabase(name, mode, factory, null)
@@ -1285,4 +1337,223 @@ class GenericObservationProvenanceInstrumentedTest {
             target.clearPrefs(); root.deleteRecursively()
         }
     }
+    @Test fun diagnosticPersistenceFailureIsHonestNeverMasksOutcomeAndRetryClearsUncertainty() {
+        withContext { _, context ->
+            context.diagnosticCommitMode = "throw"
+            val counts = mapOf("vendor" to 2, "protocol" to 1, "decoder_version" to 0, "quality_code" to 0, "time_basis" to 0)
+            assertFalse(GenericProvenanceMigrationDiagnostics.recordSuccess(context, 1_234L, 7, counts))
+            val afterException = GenericProvenanceMigrationDiagnostics.read(context)!!
+            assertEquals("migrated", afterException.status)
+            assertEquals(7, afterException.rowCount)
+            assertEquals(counts, afterException.normalized)
+            assertTrue(afterException.diagnosticPersistenceUncertain)
+            assertEquals("IllegalStateException", afterException.diagnosticPersistenceFailureType)
+            val uncertainSummary = afterException.summary()
+            assertTrue(uncertainSummary.contains("migriert"))
+            assertTrue(uncertainSummary.contains("Persistenz unsicher"))
+            assertFalse(uncertainSummary.contains("fehlgeschlagen"))
+
+            context.diagnosticCommitMode = "false"
+            assertFalse(GenericProvenanceMigrationDiagnostics.retryPendingPersistence(context))
+            val retryFalse = GenericProvenanceMigrationDiagnostics.read(context)!!
+            assertEquals("migrated", retryFalse.status)
+            assertTrue(retryFalse.diagnosticPersistenceUncertain)
+            assertEquals("CommitReturnedFalse", retryFalse.diagnosticPersistenceFailureType)
+
+            context.diagnosticCommitMode = null
+            assertTrue(GenericProvenanceMigrationDiagnostics.retryPendingPersistence(context))
+            val persisted = GenericProvenanceMigrationDiagnostics.read(context)!!
+            assertEquals("migrated", persisted.status)
+            assertEquals(7, persisted.rowCount)
+            assertEquals(counts, persisted.normalized)
+            assertFalse(persisted.diagnosticPersistenceUncertain)
+            assertNull(persisted.diagnosticPersistenceFailureType)
+            assertFalse(persisted.summary().contains("unsicher"))
+
+            context.diagnosticCommitMode = "false"
+            assertFalse(GenericProvenanceMigrationDiagnostics.recordFailure(context, "copy", "SQLiteException", 9_999L))
+            val failedUncertain = GenericProvenanceMigrationDiagnostics.read(context)!!
+            assertEquals("failed", failedUncertain.status)
+            assertEquals("copy", failedUncertain.failureStage)
+            assertEquals("SQLiteException", failedUncertain.failureType)
+            assertTrue(failedUncertain.diagnosticPersistenceUncertain)
+            assertEquals("CommitReturnedFalse", failedUncertain.diagnosticPersistenceFailureType)
+            assertTrue(failedUncertain.summary().contains("fehlgeschlagen"))
+            assertTrue(failedUncertain.summary().contains("Persistenz unsicher"))
+            context.diagnosticCommitMode = null
+            assertTrue(GenericProvenanceMigrationDiagnostics.retryPendingPersistence(context))
+            val failedPersisted = GenericProvenanceMigrationDiagnostics.read(context)!!
+            assertEquals("failed", failedPersisted.status)
+            assertEquals("copy", failedPersisted.failureStage)
+            assertFalse(failedPersisted.diagnosticPersistenceUncertain)
+            assertNull(failedPersisted.diagnosticPersistenceFailureType)
+        }
+    }
+
+    @Test fun successfulMigrationIsNeverReportedFailedWhenDiagnosticCommitFailsAndRetryPersists() = withContext { _, context ->
+        installWave13cRows(context, listOf(
+            normalizedRow("welle13c-diagfail", "heart_rate", 10_000L, "diagfail-1", 70.0, "bpm", 10_100L,
+                vendor = "  ", protocol = "   ")
+        ))
+        context.diagnosticCommitMode = "false"
+        CirqaDatabase(context).use { db ->
+            assertEquals(1, db.readableDatabase.rawQuery(
+                "SELECT COUNT(*) FROM generic_observation_provenance WHERE sample_id='diagfail-1'", null
+            ).use { it.moveToFirst(); it.getInt(0) })
+        }
+        val row = rawProvenanceState(context).single()
+        assertNull(row[4])
+        assertNull(row[5])
+        assertEquals("dec-1", row[6])
+        val uncertain = GenericProvenanceMigrationDiagnostics.read(context)!!
+        assertEquals("migrated", uncertain.status)
+        assertEquals(1, uncertain.rowCount)
+        assertEquals(1, uncertain.normalized["vendor"])
+        assertEquals(1, uncertain.normalized["protocol"])
+        assertTrue(uncertain.diagnosticPersistenceUncertain)
+        assertEquals("CommitReturnedFalse", uncertain.diagnosticPersistenceFailureType)
+        assertTrue(uncertain.summary().contains("migriert"))
+        assertFalse(uncertain.summary().contains("fehlgeschlagen"))
+
+        // A successful re-open is read-only and must not convert the diagnostic state to failed or re-run DDL.
+        CirqaDatabase(context).use { it.readableDatabase }
+        val stillUncertain = GenericProvenanceMigrationDiagnostics.read(context)!!
+        assertEquals("migrated", stillUncertain.status)
+        assertTrue(stillUncertain.diagnosticPersistenceUncertain)
+
+        context.diagnosticCommitMode = null
+        assertTrue(GenericProvenanceMigrationDiagnostics.retryPendingPersistence(context))
+        val persisted = GenericProvenanceMigrationDiagnostics.read(context)!!
+        assertEquals("migrated", persisted.status)
+        assertFalse(persisted.diagnosticPersistenceUncertain)
+        assertNull(persisted.diagnosticPersistenceFailureType)
+        assertFalse(persisted.summary().contains("unsicher"))
+        CirqaDatabase.migrationBeforeCopyForTest = { throw AssertionError("diagnostic retry/open must not rerun migration") }
+        try {
+            CirqaDatabase(context).use { it.readableDatabase }
+        } finally {
+            resetMigrationHooks()
+        }
+    }
+
+    @Test fun welle13cUnicodeWhitespaceLegacyValuesNormalizeAndNonBlankValuesStayVerbatim() = withContext { _, context ->
+        val unicodeBlankRow = normalizedRow("welle13c-unicode-blank", "heart_rate", 10_000L, "unicode-blank-1",
+            70.0, "bpm", 10_100L,
+            vendor = "\u00A0", protocol = "\u3000", decoder = "\u2007", sourceKind = "LIVE",
+            quality = "\u202F", timeBasis = "\t")
+        val unicodeVerbatimRow = normalizedRow("welle13c-unicode-verbatim", "heart_rate", 20_000L, "unicode-verbatim-1",
+            71.0, "bpm", 20_100L,
+            vendor = "\u00A0acme\u00A0", protocol = "\u2007proto\u2007", decoder = "\u202Fdec\u202F",
+            sourceKind = "HISTORY", quality = "\u3000q\u3000", timeBasis = "\r\ntime\r\n")
+        installWave13cRows(context, listOf(unicodeBlankRow, unicodeVerbatimRow))
+        CirqaDatabase(context).use { it.readableDatabase }
+        val rows = rawProvenanceState(context).associateBy { it[3] }
+        assertEquals(listOf("welle13c-unicode-blank", "heart_rate", "10000", "unicode-blank-1",
+            null, null, null, "LIVE", null, null, "1"), rows.getValue("unicode-blank-1"))
+        assertEquals(listOf("welle13c-unicode-verbatim", "heart_rate", "20000", "unicode-verbatim-1",
+            "\u00A0acme\u00A0", "\u2007proto\u2007", "\u202Fdec\u202F", "HISTORY",
+            "\u3000q\u3000", "\r\ntime\r\n", "1"), rows.getValue("unicode-verbatim-1"))
+        val diag = GenericProvenanceMigrationDiagnostics.read(context)!!
+        assertEquals("migrated", diag.status)
+        assertEquals(2, diag.rowCount)
+        assertEquals(mapOf("vendor" to 1, "protocol" to 1, "decoder_version" to 1, "quality_code" to 1, "time_basis" to 1),
+            diag.normalized)
+    }
+
+    @Test fun backupRestoreNormalizesUnicodeWhitespaceOnlyProvenanceFieldsToNull() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val sourceRoot = Files.createTempDirectory(base.cacheDir.toPath(), "q4-unicode-src-").toFile()
+        val targetRoot = Files.createTempDirectory(base.cacheDir.toPath(), "q4-unicode-tgt-").toFile()
+        val source = IsolatedContext(base, sourceRoot, "q4s-${System.nanoTime()}")
+        val target = IsolatedContext(base, targetRoot, "q4t-${System.nanoTime()}")
+        try {
+            assertTrue(DatabaseCanonicalObservationStore(source).appendAtomic(
+                listOf(record("unicode-backup-1", 10_000L))
+            ).committed)
+            val archive = ByteArrayOutputStream().also { DatabaseBackup.write(source, it) }.toByteArray()
+            val entryName = "canonical_generic_observation_provenance.jsonl"
+            val mutated = rewriteZip(archive) { entries ->
+                val line = entries.getValue(entryName).toString(Charsets.UTF_8).trim().lines().single()
+                val bad = JSONObject(line)
+                    .put("vendor", "\u00A0").put("protocol", "\u3000").put("decoder_version", "\u2007")
+                    .put("quality_code", "\u202F").put("time_basis", "\t\n").toString()
+                val bytes = (bad + "\n").toByteArray(Charsets.UTF_8)
+                entries[entryName] = bytes
+                val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                manifest.getJSONObject("entries").put(entryName, JSONObject()
+                    .put("records", 1).put("bytes", bytes.size).put("sha256", digest))
+                entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
+            }
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(mutated)).use { plan ->
+                assertEquals(1L, plan.genericProvenance)
+                DatabaseBackup.restore(target, plan)
+            }
+            assertEquals(1, rawProvenanceState(target).size)
+            val row = rawProvenanceState(target).single()
+            assertEquals(listOf("s2-device", "heart_rate", "10000", "unicode-backup-1", null, null, null,
+                "HISTORY", null, null, "1"), row)
+            val restored = HistoricalObservationRepository(target).read(
+                HistoricalObservationQuery(Instant.ofEpochMilli(0), Instant.ofEpochMilli(20_000L), limit = 100)
+            ).observations.single()
+            val provenance = restored.genericProvenance!!
+            assertNull(provenance.vendor)
+            assertNull(provenance.protocol)
+            assertNull(provenance.decoderVersion)
+            assertNull(provenance.qualityCode)
+            assertNull(provenance.timeBasis)
+            assertEquals(GenericObservationSourceKind.HISTORY, provenance.sourceKind)
+        } finally {
+            source.clearPrefs(); target.clearPrefs()
+            sourceRoot.deleteRecursively(); targetRoot.deleteRecursively()
+        }
+    }
+
+    @Test fun sqliteAsciiCheckLimitationIsContainedByReadExportAndWriteBoundariesWithoutSchemaChange() = withContext { _, context ->
+        // The unchanged schema CHECK uses trim(), so raw SQLite accepts Unicode whitespace-only values. No app
+        // writer can pass one (GenericObservationProvenance constructor rejects it), and read/export normalize it.
+        CirqaDatabase(context).use { helper ->
+            helper.ensureHistoricalStoreCopied()
+            val db = helper.writableDatabase
+            db.execSQL("""INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                VALUES('raw-sqlite-device', 'heart_rate', 5000, 70.0, 'bpm', 'raw-unicode-1', 5100)""")
+            db.execSQL("""INSERT INTO generic_observation_provenance
+                (device_id, metric, measured_at_ms, sample_id, vendor, protocol, decoder_version,
+                 source_kind, quality_code, time_basis, schema_version)
+                VALUES('raw-sqlite-device', 'heart_rate', 5000, 'raw-unicode-1', ?, ?, ?, 'HISTORY', ?, ?, 1)""",
+                arrayOf<Any?>("\u00A0", "\u3000", "\u2007", "\u202F", "\t"))
+        }
+        val raw = rawProvenanceState(context).single { it[3] == "raw-unicode-1" }
+        assertEquals("\u00A0", raw[4])
+        assertEquals("\u3000", raw[5])
+        val reading = HistoricalObservationRepository(context).read(
+            HistoricalObservationQuery(Instant.ofEpochMilli(0), Instant.ofEpochMilli(6_000L), limit = 10)
+        ).observations.single { it.sampleId == "raw-unicode-1" }
+        val normalized = reading.genericProvenance!!
+        assertNull(normalized.vendor)
+        assertNull(normalized.protocol)
+        assertNull(normalized.decoderVersion)
+        assertNull(normalized.qualityCode)
+        assertNull(normalized.timeBasis)
+        val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+        val entry = ZipInputStream(ByteArrayInputStream(archive)).use { zip ->
+            var text: String? = null
+            while (true) {
+                val item = zip.nextEntry ?: break
+                if (item.name == "canonical_generic_observation_provenance.jsonl") {
+                    text = zip.readBytes().toString(Charsets.UTF_8)
+                }
+                zip.closeEntry()
+            }
+            text!!
+        }
+        val exported = JSONObject(entry.trim().lines().single())
+        assertTrue(exported.isNull("vendor"))
+        assertTrue(exported.isNull("protocol"))
+        assertTrue(exported.isNull("decoder_version"))
+        assertTrue(exported.isNull("quality_code"))
+        assertTrue(exported.isNull("time_basis"))
+    }
+
 }

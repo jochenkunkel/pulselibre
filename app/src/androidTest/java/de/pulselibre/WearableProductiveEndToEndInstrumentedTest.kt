@@ -180,6 +180,15 @@ class WearableProductiveEndToEndInstrumentedTest {
         } catch (_: Exception) { }
     }
 
+    private fun awaitSelectedDevice(context: Context, expected: String?, timeoutMs: Long = 8_000L) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (MeasurementDeviceSelectionStore.selectedDeviceId(context) == expected) return
+            Thread.sleep(25)
+        }
+        assertEquals(expected, MeasurementDeviceSelectionStore.selectedDeviceId(context))
+    }
+
     private fun awaitDeviceOption(dialog: androidx.appcompat.app.AlertDialog, tag: String, timeoutMs: Long = 8_000L): View {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
@@ -350,7 +359,7 @@ class WearableProductiveEndToEndInstrumentedTest {
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
                 val alphaOption = awaitDeviceOption(dialog, "settings_device_option_$alphaId")
                 instrumentation.runOnMainSync { alphaOption.performClick() }
-                assertEquals(alphaId, MeasurementDeviceSelectionStore.selectedDeviceId(isolated))
+                awaitSelectedDevice(isolated, alphaId)
                 instrumentation.runOnMainSync { dialog.dismiss() }
             }
 
@@ -449,7 +458,7 @@ class WearableProductiveEndToEndInstrumentedTest {
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
                 val betaOption = awaitDeviceOption(dialog, "settings_device_option_$betaId")
                 instrumentation.runOnMainSync { betaOption.performClick() }
-                assertEquals(betaId, MeasurementDeviceSelectionStore.selectedDeviceId(isolated))
+                awaitSelectedDevice(isolated, betaId)
                 instrumentation.runOnMainSync { dialog.dismiss() }
             }
             val dashBeta = CirqaDashboardReader(isolated).read(now)

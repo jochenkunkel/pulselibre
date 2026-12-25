@@ -1356,6 +1356,7 @@
     <string name="device_selection_status_default">Seleccionado: pulsera CIRQA (predeterminada)</string>
     <string name="device_selection_status_device">Seleccionado: dispositivo %1$s</string>
     <string name="device_selection_save_failed">No se pudo guardar la selección.</string>
+    <string name="device_selection_saving">Guardando la selección…</string>
     <string name="device_selection_loading">Cargando dispositivos…</string>
     <string name="device_selection_directory_failed">No se pudieron cargar los dispositivos. No es posible afirmar nada sobre la disponibilidad.</string>
     <string name="device_selection_storage_failed">No se pudieron cargar los dispositivos almacenados; disponibilidad desconocida.</string>

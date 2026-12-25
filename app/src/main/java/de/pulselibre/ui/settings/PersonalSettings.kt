@@ -265,26 +265,43 @@ object PersonalSettings {
             textSize = 12f
             setTextColor(palette.muted)
             tag = "settings_device_selection_status"
-            fun update() {
-                text = MeasurementDeviceSelectionStore.selectedDeviceId(context)?.let {
-                    context.getString(R.string.device_selection_status_device, it)
-                } ?: context.getString(R.string.device_selection_status_default)
-            }
-            update()
-            deviceGroup.setOnCheckedChangeListener { _, checkedId ->
-                if (!deviceByRadioId.containsKey(checkedId)) return@setOnCheckedChangeListener
-                val chosen = deviceByRadioId[checkedId]
-                val current = MeasurementDeviceSelectionStore.selectedDeviceId(context)
-                if (chosen == current) return@setOnCheckedChangeListener
-                val changed = if (chosen == null) MeasurementDeviceSelectionStore.clear(context)
-                    else MeasurementDeviceSelectionStore.select(context, chosen)
-                if (changed) {
-                    update()
+        }
+        fun updateDeviceSelectionStatus() {
+            deviceSelectionStatus.text = MeasurementDeviceSelectionStore.selectedDeviceId(context)?.let {
+                context.getString(R.string.device_selection_status_device, it)
+            } ?: context.getString(R.string.device_selection_status_default)
+        }
+        updateDeviceSelectionStatus()
+        var pendingSelectionToken: Long? = null
+        var pendingSelectionId: String? = null
+        deviceGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (!deviceByRadioId.containsKey(checkedId)) return@setOnCheckedChangeListener
+            val chosen = deviceByRadioId[checkedId]
+            val current = MeasurementDeviceSelectionStore.selectedDeviceId(context)
+            val hasPending = pendingSelectionToken != null
+            if (chosen == current && !hasPending) return@setOnCheckedChangeListener
+            if (hasPending && chosen == pendingSelectionId) return@setOnCheckedChangeListener
+            deviceSelectionStatus.text = context.getString(R.string.device_selection_saving)
+            val token = MeasurementDeviceSelectionStore.submitAsync(context, chosen) { result ->
+                if (pendingSelectionToken != result.token) return@submitAsync
+                pendingSelectionToken = null
+                pendingSelectionId = null
+                if (result.stale) {
+                    updateDeviceSelectionStatus()
+                    return@submitAsync
+                }
+                if (result.success == true) {
+                    updateDeviceSelectionStatus()
                     onSaved()
                 } else {
-                    text = context.getString(R.string.device_selection_save_failed)
+                    deviceSelectionStatus.text = context.getString(R.string.device_selection_save_failed)
+                    val persisted = MeasurementDeviceSelectionStore.selectedDeviceId(context)
+                    val revertId = deviceByRadioId.entries.firstOrNull { it.value == persisted }?.key ?: defaultRadio.id
+                    if (deviceGroup.checkedRadioButtonId != revertId) deviceGroup.check(revertId)
                 }
             }
+            pendingSelectionToken = token
+            pendingSelectionId = chosen
         }
         val deviceDirectoryStatus = TextView(context).apply {
             textSize = 12f

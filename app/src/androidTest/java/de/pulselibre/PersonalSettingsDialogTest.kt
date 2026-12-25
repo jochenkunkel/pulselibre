@@ -2,6 +2,7 @@ package de.pulselibre
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
@@ -19,6 +20,12 @@ import de.pulselibre.wearable.core.WearableIdentity
 import de.pulselibre.wearable.core.WearableProfile
 import de.pulselibre.wearable.core.WearableSession
 import de.pulselibre.wearable.core.WearableTransport
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -181,10 +188,10 @@ class PersonalSettingsDialogTest {
                 assertTrue(discoveredText, discoveredText.contains("Historienabgleich"))
                 // Actual user click on the discovered device radio.
                 instrumentation.runOnMainSync { discovered.performClick() }
-                assertEquals(discoveredId, MeasurementDeviceSelectionStore.selectedDeviceId(context))
+                awaitSelection(context, discoveredId)
                 // Actual user click on the stored-only device radio.
                 instrumentation.runOnMainSync { stored.performClick() }
-                assertEquals(storedOnlyId, MeasurementDeviceSelectionStore.selectedDeviceId(context))
+                awaitSelection(context, storedOnlyId)
                 // Reopen the dialog (fresh UI after restart): selection stays checked.
                 instrumentation.runOnMainSync { dialog.dismiss() }
                 scenario.onActivity { activity ->
@@ -200,7 +207,7 @@ class PersonalSettingsDialogTest {
                     // Back to explicit CIRQA default through the radio control.
                     reopened.window!!.decorView.findViewWithTag<android.view.View>("settings_device_cirqa_default")!!.performClick()
                 }
-                assertNull(MeasurementDeviceSelectionStore.selectedDeviceId(context))
+                awaitSelection(context, null)
                 instrumentation.runOnMainSync { reopened.dismiss() }
             }
         } finally {
@@ -211,6 +218,15 @@ class PersonalSettingsDialogTest {
                 }
             } catch (_: Exception) {}
         }
+    }
+
+    private fun awaitSelection(context: android.content.Context, expected: String?, timeoutMs: Long = 8_000L) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (MeasurementDeviceSelectionStore.selectedDeviceId(context) == expected) return
+            Thread.sleep(25)
+        }
+        assertEquals(expected, MeasurementDeviceSelectionStore.selectedDeviceId(context))
     }
 
     private fun awaitDeviceView(dialog: AlertDialog, tag: String, timeoutMs: Long = 8_000L): android.view.View {
@@ -483,4 +499,284 @@ class PersonalSettingsDialogTest {
             MeasurementDeviceSelectionStore.clear(context)
         }
     }
+    private enum class ControlledCommitMode { COMMIT, RETURN_FALSE, THROW, BLOCK_THEN_COMMIT }
+
+    private class ControlledSelectionPreferences(
+        private val delegate: SharedPreferences,
+        private val owner: ControlledSelectionContext,
+    ) : SharedPreferences by delegate {
+        override fun edit(): SharedPreferences.Editor = ControlledEditor(delegate.edit(), owner)
+
+        private class ControlledEditor(
+            private val delegate: SharedPreferences.Editor,
+            private val owner: ControlledSelectionContext,
+        ) : SharedPreferences.Editor by delegate {
+            override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+                delegate.putString(key, value); return this
+            }
+            override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor {
+                delegate.putStringSet(key, values); return this
+            }
+            override fun putInt(key: String?, value: Int): SharedPreferences.Editor {
+                delegate.putInt(key, value); return this
+            }
+            override fun putLong(key: String?, value: Long): SharedPreferences.Editor {
+                delegate.putLong(key, value); return this
+            }
+            override fun putFloat(key: String?, value: Float): SharedPreferences.Editor {
+                delegate.putFloat(key, value); return this
+            }
+            override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor {
+                delegate.putBoolean(key, value); return this
+            }
+            override fun remove(key: String?): SharedPreferences.Editor {
+                delegate.remove(key); return this
+            }
+            override fun clear(): SharedPreferences.Editor {
+                delegate.clear(); return this
+            }
+            override fun commit(): Boolean {
+                owner.commitAttempts.incrementAndGet()
+                owner.commitThreadName.set(Thread.currentThread().name)
+                return when (owner.mode) {
+                    ControlledCommitMode.RETURN_FALSE -> false
+                    ControlledCommitMode.THROW -> throw IllegalStateException("synthetic selection commit failure")
+                    ControlledCommitMode.BLOCK_THEN_COMMIT -> {
+                        owner.blockEntered?.countDown()
+                        assertTrue("test did not release blocked selection commit",
+                            owner.blockRelease!!.await(5, TimeUnit.SECONDS))
+                        delegate.commit()
+                    }
+                    ControlledCommitMode.COMMIT -> delegate.commit()
+                }
+            }
+            override fun apply() {
+                if (owner.mode == ControlledCommitMode.THROW) throw IllegalStateException("synthetic selection apply failure")
+                if (owner.mode == ControlledCommitMode.RETURN_FALSE) return
+                delegate.apply()
+            }
+        }
+    }
+
+    private class ControlledSelectionContext(
+        base: Context,
+        val backingName: String = "w16a-${System.nanoTime()}",
+    ) : ContextWrapper(base) {
+        @Volatile var mode: ControlledCommitMode = ControlledCommitMode.COMMIT
+        @Volatile var blockEntered: CountDownLatch? = null
+        @Volatile var blockRelease: CountDownLatch? = null
+        val commitAttempts = AtomicInteger(0)
+        val commitThreadName = AtomicReference<String?>(null)
+        private val backing = base.getSharedPreferences("w16a_sel_$backingName", Context.MODE_PRIVATE)
+        override fun getApplicationContext(): Context = this
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+            if (name == MeasurementDeviceSelectionStore.PREFS) {
+                return ControlledSelectionPreferences(backing, this)
+            }
+            return super.getSharedPreferences(name, mode)
+        }
+        fun cleanup() {
+            backing.edit().clear().commit()
+        }
+    }
+
+    @Test fun selectionStoreWritesOffMainThreadAndRapidSelectionsKeepNewestToken() {
+        val context = ControlledSelectionContext(instrumentation.targetContext)
+        try {
+            assertTrue(MeasurementDeviceSelectionStore.select(context, "w16a-initial"))
+            val trendBefore = TrendCache.currentGenerationForTest()
+            val sleepBefore = SleepCardCache.snapshot().version
+            context.mode = ControlledCommitMode.BLOCK_THEN_COMMIT
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            context.blockEntered = entered
+            context.blockRelease = release
+            val results = CopyOnWriteArrayList<MeasurementDeviceSelectionStore.SelectionWriteResult>()
+            val allCallbacksOnMain = AtomicBoolean(true)
+            val callbackLatch = CountDownLatch(5)
+            fun callback(result: MeasurementDeviceSelectionStore.SelectionWriteResult) {
+                if (android.os.Looper.myLooper() !== android.os.Looper.getMainLooper()) allCallbacksOnMain.set(false)
+                results += result
+                callbackLatch.countDown()
+            }
+            val firstTokenRef = AtomicReference<Long>()
+            instrumentation.runOnMainSync {
+                firstTokenRef.set(MeasurementDeviceSelectionStore.submitAsync(context, "w16a-rapid-1", ::callback))
+            }
+            assertTrue("first commit must reach worker", entered.await(2, TimeUnit.SECONDS))
+            val laterTokens = ArrayList<Long>()
+            val submitStart = android.os.SystemClock.elapsedRealtime()
+            for (i in 2..5) {
+                val tokenRef = AtomicReference<Long>()
+                instrumentation.runOnMainSync {
+                    tokenRef.set(MeasurementDeviceSelectionStore.submitAsync(context, "w16a-rapid-$i", ::callback))
+                }
+                laterTokens += tokenRef.get()
+            }
+            val submitMs = android.os.SystemClock.elapsedRealtime() - submitStart
+            assertTrue("selection submit must not block UI thread while commit is held (took ${submitMs}ms)", submitMs < 500L)
+            assertEquals("no success callback may precede the persisted commit", 0, results.count { !it.stale && it.success == true })
+            release.countDown()
+            assertTrue("all callbacks must arrive", callbackLatch.await(8, TimeUnit.SECONDS))
+            assertTrue("callbacks must be delivered on main looper", allCallbacksOnMain.get())
+            assertEquals("w16a-rapid-5", MeasurementDeviceSelectionStore.selectedDeviceId(context))
+            assertEquals("queued obsolete tokens must be skipped before commit", 2, context.commitAttempts.get())
+            assertEquals("measurement-device-selection", context.commitThreadName.get())
+            val byToken = results.associateBy { it.token }
+            assertEquals(5, byToken.size)
+            val first = byToken.getValue(firstTokenRef.get())
+            assertEquals("w16a-rapid-1", first.deviceId)
+            assertTrue("first result is late after newer submission", first.stale)
+            assertTrue(first.success == true)
+            for (token in laterTokens.dropLast(1)) {
+                val skipped = byToken.getValue(token)
+                assertTrue(skipped.stale)
+                assertNull("skipped token must not claim success/failure", skipped.success)
+            }
+            val newest = byToken.getValue(laterTokens.last())
+            assertFalse(newest.stale)
+            assertEquals(true, newest.success)
+            assertEquals("w16a-rapid-5", newest.deviceId)
+            assertTrue("successful device switch invalidates trend cache", TrendCache.currentGenerationForTest() > trendBefore)
+            assertTrue("successful device switch invalidates sleep cache", SleepCardCache.snapshot().version > sleepBefore)
+            // A failed/stale write must not fabricate a success callback or overwrite the newer persisted choice.
+            context.mode = ControlledCommitMode.RETURN_FALSE
+            val failed = CountDownLatch(1)
+            val failedResult = AtomicReference<MeasurementDeviceSelectionStore.SelectionWriteResult>()
+            instrumentation.runOnMainSync {
+                MeasurementDeviceSelectionStore.submitAsync(context, "w16a-rapid-6") { result ->
+                    failedResult.set(result); failed.countDown()
+                }
+            }
+            assertTrue(failed.await(4, TimeUnit.SECONDS))
+            assertEquals(false, failedResult.get().success)
+            assertEquals("w16a-rapid-5", MeasurementDeviceSelectionStore.selectedDeviceId(context))
+        } finally {
+            context.blockRelease?.countDown()
+            context.cleanup()
+            TrendCache.invalidate()
+        }
+    }
+
+    @Test fun selectionUiFailureNeverReportsSuccessAndRetrySurvivesReopen() {
+        val backingName = "w16a-ui-${System.nanoTime()}"
+        val alpha = "w16a-ui-alpha-$backingName"
+        val beta = "w16a-ui-beta-$backingName"
+        val profile = WearableProfile("w16a-ui-adapter", setOf(WearableTransport.SYNTHETIC),
+            setOf(WearableCapability.LIVE_METRICS, WearableCapability.HISTORICAL_SYNC))
+        val adapter = object : WearableAdapter, WearableDiscovery {
+            override val id = "w16a-ui-adapter"
+            override fun supports(identity: WearableIdentity) = identity.id == alpha || identity.id == beta
+            override fun profile(identity: WearableIdentity) = profile
+            override fun openSession(identity: WearableIdentity): WearableSession = error("settings UI must not open a session")
+            override fun discover() = listOf(
+                WearableDiscoveredDevice(WearableIdentity(alpha), profile, available = true),
+                WearableDiscoveredDevice(WearableIdentity(beta), profile, available = true),
+            )
+        }
+        val registry = WearableAdapterRegistry(listOf(adapter))
+        val savedCount = AtomicInteger(0)
+        val contextRef = AtomicReference<ControlledSelectionContext>()
+        var cleanupContext: ControlledSelectionContext? = null
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val context = ControlledSelectionContext(activity, backingName)
+                    cleanupContext = context
+                    contextRef.set(context)
+                    context.mode = ControlledCommitMode.BLOCK_THEN_COMMIT
+                    val entered = CountDownLatch(1)
+                    val release = CountDownLatch(1)
+                    context.blockEntered = entered
+                    context.blockRelease = release
+                    PersonalSettings.show(context, onSaved = { savedCount.incrementAndGet() }, deviceRegistry = registry)
+                }
+                val dialog = DialogTestSupport.awaitDialog("Messgerät")
+                val alphaRadio = awaitDeviceView(dialog, "settings_device_option_$alpha") as android.widget.RadioButton
+                val betaRadio = awaitDeviceView(dialog, "settings_device_option_$beta") as android.widget.RadioButton
+                val firstContext = contextRef.get()!!
+                val clickStart = android.os.SystemClock.elapsedRealtime()
+                instrumentation.runOnMainSync { alphaRadio.performClick() }
+                val clickMs = android.os.SystemClock.elapsedRealtime() - clickStart
+                assertTrue("radio click must enqueue commit off UI thread (took ${clickMs}ms)", clickMs < 500L)
+                assertTrue("selection commit must reach worker", firstContext.blockEntered!!.await(2, TimeUnit.SECONDS))
+                instrumentation.runOnMainSync {
+                    val status = dialog.window!!.decorView
+                        .findViewWithTag<android.widget.TextView>("settings_device_selection_status")
+                    assertEquals(dialog.context.getString(R.string.device_selection_saving), status!!.text.toString())
+                }
+                assertEquals(0, savedCount.get())
+                firstContext.blockRelease!!.countDown()
+                awaitSelection(firstContext, alpha)
+                awaitSelectionStatus(dialog, alpha)
+                assertEquals(1, savedCount.get())
+
+                // commit() == false must show failure, keep persisted Alpha, and never call onSaved.
+                firstContext.mode = ControlledCommitMode.RETURN_FALSE
+                instrumentation.runOnMainSync { betaRadio.performClick() }
+                awaitSelectionStatusText(dialog, dialog.context.getString(R.string.device_selection_save_failed))
+                assertEquals(alpha, MeasurementDeviceSelectionStore.selectedDeviceId(firstContext))
+                assertEquals(1, savedCount.get())
+                instrumentation.runOnMainSync {
+                    assertTrue("failed choice must revert to persisted Alpha", alphaRadio.isChecked)
+                    assertFalse(betaRadio.isChecked)
+                }
+                // Exception during commit is also a failure, never a success message.
+                firstContext.mode = ControlledCommitMode.THROW
+                instrumentation.runOnMainSync { betaRadio.performClick() }
+                awaitSelectionStatusText(dialog, dialog.context.getString(R.string.device_selection_save_failed))
+                assertEquals(alpha, MeasurementDeviceSelectionStore.selectedDeviceId(firstContext))
+                assertEquals(1, savedCount.get())
+
+                firstContext.mode = ControlledCommitMode.COMMIT
+                instrumentation.runOnMainSync { betaRadio.performClick() }
+                awaitSelection(firstContext, beta)
+                awaitSelectionStatus(dialog, beta)
+                assertEquals(2, savedCount.get())
+                instrumentation.runOnMainSync { dialog.dismiss() }
+
+                // Reopen with a fresh context wrapper over the same persisted prefs (simulated process restart).
+                var reopenedContext: ControlledSelectionContext? = null
+                scenario.onActivity { activity ->
+                    val context = ControlledSelectionContext(activity, backingName)
+                    reopenedContext = context
+                    PersonalSettings.show(context, onSaved = { savedCount.incrementAndGet() }, deviceRegistry = registry)
+                }
+                val reopened = DialogTestSupport.awaitDialog("Messgerät")
+                val betaReopened = awaitDeviceView(reopened, "settings_device_option_$beta") as android.widget.RadioButton
+                instrumentation.runOnMainSync {
+                    assertTrue("persisted selection must be restored after reopen", betaReopened.isChecked)
+                }
+                awaitSelectionStatus(reopened, beta)
+                assertEquals(beta, MeasurementDeviceSelectionStore.selectedDeviceId(reopenedContext!!))
+                assertEquals(2, savedCount.get())
+                instrumentation.runOnMainSync { reopened.dismiss() }
+            }
+        } finally {
+            cleanupContext?.blockRelease?.countDown()
+            cleanupContext?.cleanup()
+            instrumentation.targetContext.getSharedPreferences("w16a_sel_$backingName", Context.MODE_PRIVATE)
+                .edit().clear().commit()
+        }
+    }
+
+    private fun awaitSelectionStatus(dialog: AlertDialog, deviceId: String, timeoutMs: Long = 8_000L) {
+        awaitSelectionStatusText(dialog, dialog.context.getString(R.string.device_selection_status_device, deviceId), timeoutMs)
+    }
+
+    private fun awaitSelectionStatusText(dialog: AlertDialog, expected: String, timeoutMs: Long = 8_000L) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        var last = ""
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            instrumentation.runOnMainSync {
+                val status = dialog.window!!.decorView
+                    .findViewWithTag<android.widget.TextView>("settings_device_selection_status")
+                last = status?.text?.toString().orEmpty()
+            }
+            if (last == expected || last.contains(expected)) return
+            Thread.sleep(25)
+        }
+        assertEquals(expected, last)
+    }
+
 }
