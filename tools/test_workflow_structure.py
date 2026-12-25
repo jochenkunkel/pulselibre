@@ -119,6 +119,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.DashboardOverviewViewTest",
                 "de.pulselibre.WearableCanonicalIntegrationInstrumentedTest",
                 "de.pulselibre.WearableProductiveEndToEndInstrumentedTest",
+                "de.pulselibre.Wave16aLockMatrixInstrumentedTest",
             ],
         )
 
