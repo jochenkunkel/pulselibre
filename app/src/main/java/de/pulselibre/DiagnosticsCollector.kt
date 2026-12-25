@@ -10,7 +10,8 @@ import java.io.File
 /** Gathers [DiagnosticsSnapshot] without any BLE access or side effects. Call on a worker thread. */
 internal object DiagnosticsCollector {
     fun collect(context: Context, nowMs: Long = System.currentTimeMillis()): DiagnosticsSnapshot {
-        // Explicit coalesced flush on this worker thread before exporting counters; failures stay visible in summary.
+        // Explicit worker-thread flush points before exporting counters; failures stay visible in summary.
+        GenericProvenanceMigrationDiagnostics.retryPendingPersistence(context)
         WearableCanonicalDiagnostics.flush(context)
         val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
         val flagFresh = RecorderStatus.isRunning(prefs, nowMs)

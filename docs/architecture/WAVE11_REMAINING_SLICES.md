@@ -6,7 +6,9 @@
 > **S4** (Produktiv-UI/Geräteauswahl/Schlaf-Herkunft), **S5** (TrendCache Option B), **S6** (FitHistory-Typisierung)
 > und **S7** (Close-/Recovery-Gate) sind umgesetzt; **S3** ist bewusst als `FINAL_UNPINNED` entschieden; **S8/AP06.07**
 > bleibt Hardware-/Lease-blockiert. Maßgeblich: `AP_ACCEPTANCE_MATRIX.md`; fünf getrennte Stufen in
-> `DATA_FLOW_COMPARISON.md` (Q6-Audit).
+> `DATA_FLOW_COMPARISON.md` (Q6-Audit). **Welle 16D (25.12.2026):** S1/S2 bleiben gemäß Owner-Freigaben umgesetzt;
+> Session-/Recorder-Lifecycle, Diagnose, Tagesgrenzen und Verträge wurden nach der unabhängigen 16C-Prüfung gehärtet;
+> reale CIRQA-konische Persistenz bleibt **0 Zeilen**; S8/AP06.07 Hardware und #1204 bleiben gesperrt.
 
 Jeder Slice ist abschließend; es werden keine neuen Architekturwünsche angehängt.
 

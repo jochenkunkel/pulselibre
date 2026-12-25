@@ -121,3 +121,23 @@ Testinfrastruktur bleibt in `wearable-core/src/testFixtures` und gelangt nicht i
   `WAVE16B_CANONICAL_HELPER_LIFECYCLE.md` und Abschlussbericht.
 - **Welle 17 nur Plan:** `WAVE17_R1_CANONICAL_MIGRATION_PLAN.md` (Inventar, Exklusiv-Writer, Rollback, Historie,
   Backup/Retention/Export, Gates, Owner-Freigaben); keine Implementierung.
+
+## Welle 16D Nachweis (25.12.2026, unabhängige 16C-Nachprüfung adressiert; keine Produktivumschaltung)
+- **Historische Abschnitte:** Die Welle-11/15A/15B-Tabellen bleiben historisch gekennzeichnet; aktuelle
+  Evidenz/Abgrenzung steht in den Welle-16A/16B/16D-Abschnitten und `AP_ACCEPTANCE_MATRIX.md`. Die dortigen früheren
+  Aussagen „nur Test-/Auditadapter" bzw. „keine produktive Auswahl" sind keine aktuelle Aussage.
+- **Fünf Stufen A–E:** unverändert A Verträge ja; B produktiver Einstieg ja; C virtuelle Adapter ja/nur
+  Test-Fixtures; D reale CIRQA-Messwerte kanonisch erzeugt nein; E reale kanonische Persistenz nein/0 Zeilen.
+  Der produktive CIRQA-Adapter erzeugt weiterhin keine akzeptierten kanonischen Measurement-Events; R1-`events`/
+  FIT bleiben produktiv.
+- **Q1 Lifecycle:** `WearableCanonicalRecorder`/`CanonicalWearableSession` besitzen getrennte Session-Tokens,
+  atomare Callback-Admission, In-Flight-Write-Abschluss und Port-Ownership (default vs. extern; explizit vs.
+  automatisch). Kein Produktionsschreibpfad konvertiert CIRQA; nur Test-/Virtuelladapter nutzen die gehärtete
+  Komponente.
+- **Q4/Q5 Verträge:** `CirqaCanonicalMapping` nutzt explizit `RAW_VALIDATION` und repetierten Tages-Ruhepuls;
+  `ActiveCaloriesSourceContract` trennt `calories_active_live`/`active_calories`; typisierte Zeitbasis-Evidenz und
+  Session-Sequenz-Prototyp sind nicht angeschlossen; tatsächliche Export-Parität über
+  `DatabaseUnifiedExportReadPort` dokumentiert in `WAVE16D_MAPPING_READER_CONTRACTS.md`.
+- **Q6/Q7:** Writer-Zustandsmaschine/Crash-Matrix und vollständige Consumer-Matrix inkl. `TileWeekTimeReadPort`,
+  `TileActiveCaloriesReadPort`, `TileInsights` in `WAVE17_R1_CANONICAL_MIGRATION_PLAN.md`; keine Welle-17-
+  Implementierung.
