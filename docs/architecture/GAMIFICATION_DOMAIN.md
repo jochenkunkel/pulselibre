@@ -1,0 +1,63 @@
+# Gamification-Domäne (Challenges und Streaks)
+
+Das Modul `:gamification` ist ein reines Kotlin/JVM-Modul (JDK 21, Bytecode 17, keine Android-, SQLite-, Netzwerk-
+oder KI-Abhängigkeit). Es enthält die fachlichen Kerne für **PulseLibre Challenges** (#1381) und **PulseLibre
+Streaks** (#1379). Beide Kerne sind unabhängig voneinander nutzbar; die App bindet Persistenz, Read-Ports und UI
+getrennt an.
+
+## Challenges
+
+- **Deklaratives, versioniertes Regelmodell** (`ChallengeRule`, `schemaVersion = 1`): stabile `ruleId`, Zeitraum
+  (`PeriodSpec`/`CalendarWindow` in lokalen Kalendertagen), beliebig viele UND-kombinierte `GoalSpec`s, explizite
+  Medaillenschwellen (`MedalSpec`), Schwierigkeit und optionale Wiederholung.
+- **Generischer Evaluator** (`ChallengeEngine`): kein Prüfcode pro Vorlage. Unterstützte Teilziele: Anzahl
+  Aktivitäten, Summe Distanz/Dauer/aktive kcal/Schritte, unterschiedliche Sportarten, unterschiedliche aktive Tage,
+  je-Sportart-Mindestanzahl, Einzelaktivitätsschwelle. Neue gültige Kombinationen sind reine Daten.
+- **Unbekannte Daten** werden weder Null noch Erfolg: fehlende Messwerte erzeugen `hasUnknownData`, erfüllen kein
+  Ziel und werden nicht als Nullsumme behauptet. Doppelte Geräte-/Sessionmeldungen (gleiche Sportart und Startzeit)
+  zählen einmal; ergänzende Metriken werden deterministisch zusammengeführt.
+- **Eingefrorene Snapshots** (`ChallengeSnapshot`): Annahme speichert Regel, Schwellen, Fenster, Zeitzone und
+  Annahmezeit. Spätere Änderungen an Vorlagen oder Einstellungen ändern laufende/abgeschlossene Challenges nicht.
+  Wiederholungen erzeugen getrennte Instanzen mit eigenen Fenstern und IDs.
+- **Katalog** (`ChallengeCatalog`): alle 120 Beispiele aus #1381 als strukturierte, versionierte Vorlagen mit
+  stabilen IDs `catalog-001` … `catalog-120` und Kategorien. Sportarten mit vorhandenen FIT-Codes (Laufen, Rad,
+  Schwimmen, Wandern, Gehen, Rudern, E-Bike, Mobilität u. a.) und Messgrößen mit validiertem Produktpfad sind
+  freigeschaltet. Für Kraft, Gymnastik und Yoga existiert im Produktkatalog keine eindeutige FIT-Sportzuordnung
+  (`TRAINING` 10 wird u. a. für Band-Spaziergänge verwendet); diese Vorlagen bleiben sichtbar, sind aber über
+  `CapabilityStatus` explizit deaktiviert und begründet. Es werden keine Sportarten oder Messwerte erfunden.
+- **Generator** (`ChallengeGenerator`): deterministisch aus Seed, nur aus freigeschalteten Sportarten/Metriken,
+  realistische Zielkorridore, vermeidet vorhandene Inhaltsfingerabdrücke, vergibt stabile inhaltsbasierte IDs
+  (`generated-…`), keine externe KI, vollständig offline.
+- **Medaillen** (`MedalTier`): Bronze = alle Ziele erfüllt (explizite Schwelle 1,0), Silber/Gold = explizit
+  definierte Übererfüllung aller Ziele (Standard 1,25/1,5, in der Regel eingefroren). Das sind
+  Leistungsstufen einer persönlichen Challenge, keine Platzierung gegen andere Personen.
+
+## Streaks
+
+- `StreakEngine` wertet lokale Kalendertage deterministisch aus: aktuelle Serie, längste Serie, alle historischen
+  Serien, Tageszustände (`REACHED`, `NOT_REACHED`, `OPEN`, `UNKNOWN`, `PAUSED`), Erfolgsanzahl, Meilensteine
+  (7, 14, 30, 50, 100, 200, 365, 500, 730, 1000, 1500, 2000) und nächsten Meilenstein.
+- Der laufende Tag unter Ziel unterbricht die Serie nicht; heute erreicht zählt genau einmal. Unbekannte oder
+  unvollständige Tage gelten weder als Erfolg noch als Null und unterbrechen die nachweislich lückenlose Serie;
+  die Auswertung ist dann `provisional`/`needsSync`. Nachträgliche Importe, Korrekturen und Löschungen ändern das
+  Ergebnis durch vollständige Neuauswertung.
+- **Zielhistorie** (`StreakGoalHistory`): Ziele gelten ab einem Gültigkeitsdatum vorwärts; frühere Tage behalten
+  ihr Ziel. Eine rückwirkende Auswertung mit explizit gewähltem festen Ziel ist ein eigener Modus und wird als
+  `retroactive` gekennzeichnet; historische dynamische Ziele werden nicht erfunden.
+- **Dynamisches Schrittziel**: `StepGoalPolicy` begrenzt das vorhandene dynamische Tagesziel auf die konfigurierte
+  Obergrenze; ein festes Streak-Schrittziel ist unabhängig davon. Null/ungültig bleibt unbekannt, nicht Null.
+- **Energielevel**: keine neue Energieformel. Das Ziel kommt ausschließlich aus der vorhandenen Auswertung
+  (`EnergyLevelForecast`) und nur für Tage mit belastbarem Ergebnis (`energyGoalSupported` + Tagesziel).
+- **Erholungspausen** sind neutrale Tage: sie zählen nicht als Erfolg, unterbrechen die Serie nicht und sind in
+  Serien `containsPause`/`pausedDays` explizit von einer lückenlosen Serie unterscheidbar.
+- **Gerätewechsel/Duplikate**: identische Geräte-/Satzschlüssel zählen einmal; gleiche vollständige Tageswerte
+  verschiedener Geräte werden einmal gewertet; widersprüchliche vollständige Werte werden als unbekannt markiert,
+  weder summiert noch geraten. Aktive kcal sind explizit Aktivitätskalorien, kein Gesamtverbrauch/Defizit.
+
+## Testabdeckung (lokal ausgeführt)
+
+`gradle :gamification:test` deckt alle 120 Vorlagen (Struktur, Capability-Gating, synthetische Erreichbarkeit,
+leere Daten), UND-Teilziele, Einzelaktivitätsschwellen, Vielfalt/aktive Tage/je-Sportart-Anzahl, Medaillenstufen,
+Snapshots/Wiederholung, DST/Zeitzone/Schaltjahr, Deduplizierung, Generator-Determinismus/Capability-Filter sowie
+alle Akzeptanzfälle der Streak-Domäne einschließlich 370 Tagen, 12.000/11.999-Grenze, unbekannten Tagen, Pausen,
+Zielhistorie, rückwirkender Auswertung, Meilensteinen und Gerätewechsel ab.
