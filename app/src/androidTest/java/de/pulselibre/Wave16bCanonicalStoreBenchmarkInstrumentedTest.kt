@@ -86,6 +86,8 @@ class Wave16bCanonicalStoreBenchmarkInstrumentedTest {
 
     private data class ScenarioResult(
         val samples: List<Double>,
+        val gateHoldSamples: List<Double>,
+        val gateHoldTotalMs: Double,
         val totalMs: Double,
         val obsPerSecond: Double,
         val opens: Int,
@@ -114,6 +116,7 @@ class Wave16bCanonicalStoreBenchmarkInstrumentedTest {
         val factory: (Context) -> CirqaDatabase = { ctx -> opens.incrementAndGet(); CirqaDatabase(ctx) }
         val records = List(size) { rec(it) }
         val durations = ArrayList<Double>(size / chunk)
+        val gateHolds = ArrayList<Double>(size / chunk)
         forceGc()
         val baseline = usedHeap()
         val peak = AtomicLong(baseline)
@@ -142,13 +145,27 @@ class Wave16bCanonicalStoreBenchmarkInstrumentedTest {
                 val batch = records.subList(index, end)
                 val callStart = System.nanoTime()
                 if (newLifecycle) {
-                    val report = persisted.appendAtomic(batch)
+                    val report = CirqaSqliteWriteGate.withWrite {
+                        val holdStart = System.nanoTime()
+                        try {
+                            persisted.appendAtomic(batch)
+                        } finally {
+                            gateHolds += (System.nanoTime() - holdStart) / 1_000_000.0
+                        }
+                    }
                     assertTrue("new lifecycle chunk must commit", report.committed)
                     assertEquals(batch.size, report.persistedCount)
                 } else {
                     val store = DatabaseCanonicalObservationStore(context, helperCloser = closer, helperFactory = factory)
                     try {
-                        val report = store.appendAtomic(batch)
+                        val report = CirqaSqliteWriteGate.withWrite {
+                            val holdStart = System.nanoTime()
+                            try {
+                                store.appendAtomic(batch)
+                            } finally {
+                                gateHolds += (System.nanoTime() - holdStart) / 1_000_000.0
+                            }
+                        }
                         assertTrue("old per-call helper chunk must commit", report.committed)
                         assertEquals(batch.size, report.persistedCount)
                     } finally {
@@ -182,6 +199,8 @@ class Wave16bCanonicalStoreBenchmarkInstrumentedTest {
             val closeCount = if (newLifecycle) persisted.helperCloseCount else closes.get()
             result = ScenarioResult(
                 samples = durations,
+                gateHoldSamples = gateHolds,
+                gateHoldTotalMs = gateHolds.sum(),
                 totalMs = elapsedMs,
                 obsPerSecond = size * 1000.0 / elapsedMs.coerceAtLeast(0.001),
                 opens = openCount,
@@ -203,12 +222,17 @@ class Wave16bCanonicalStoreBenchmarkInstrumentedTest {
 
     private fun logAtomic(size: Int, mode: String, r: ScenarioResult) {
         val sorted = r.samples.sorted()
+        val gateSorted = r.gateHoldSamples.sorted()
         val fmt = { v: Double -> "%.2f".format(Locale.ROOT, v) }
         println(
             "W16B_HELPER_BENCH kind=atomic mode=$mode size=$size chunk=100 samples=${r.samples.size} " +
                 "opens=${r.opens} closes=${r.closes} totalMs=${fmt(r.totalMs)} obsPerSec=${fmt(r.obsPerSecond)} " +
                 "p50Ms=${fmt(percentile(sorted, 0.50))} p95Ms=${fmt(percentile(sorted, 0.95))} " +
                 "p99Ms=${fmt(percentile(sorted, 0.99))} maxMs=${fmt(sorted.lastOrNull() ?: 0.0)} " +
+                "writeGateHoldTotalMs=${fmt(r.gateHoldTotalMs)} " +
+                "writeGateHoldMs[p50,p95,p99,max]=[" +
+                "${fmt(percentile(gateSorted, 0.50))},${fmt(percentile(gateSorted, 0.95))}," +
+                "${fmt(percentile(gateSorted, 0.99))},${fmt(gateSorted.lastOrNull() ?: 0.0)}] " +
                 "dbBytes=${r.dbBytes} walBytes=${r.walBytes} peakWalBytes=${r.peakWalBytes} " +
                 "retainedBytes=${r.retainedBytes} peakDeltaBytes=${r.peakDeltaBytes} " +
                 "gcCount=${r.gcCountDelta} gcMs=${r.gcTimeMsDelta} cpuMs=${r.cpuMsDelta} " +
@@ -225,6 +249,7 @@ class Wave16bCanonicalStoreBenchmarkInstrumentedTest {
         val size = 1_000
         val records = List(size) { rec(it) }
         val durations = ArrayList<Double>(size)
+        val gateHolds = ArrayList<Double>(size)
         forceGc()
         val baseline = usedHeap()
         val peak = AtomicLong(baseline)
@@ -250,13 +275,27 @@ class Wave16bCanonicalStoreBenchmarkInstrumentedTest {
             for (record in records) {
                 val callStart = System.nanoTime()
                 if (newLifecycle) {
-                    val outcome = persisted.appendOne(record)
+                    val outcome = CirqaSqliteWriteGate.withWrite {
+                        val holdStart = System.nanoTime()
+                        try {
+                            persisted.appendOne(record)
+                        } finally {
+                            gateHolds += (System.nanoTime() - holdStart) / 1_000_000.0
+                        }
+                    }
                     assertTrue("live insert must be typed inserted: $outcome",
                         outcome is CanonicalObservationWriteOutcome.Inserted)
                 } else {
                     val store = DatabaseCanonicalObservationStore(context, helperCloser = closer, helperFactory = factory)
                     try {
-                        val outcome = store.appendOne(record)
+                        val outcome = CirqaSqliteWriteGate.withWrite {
+                            val holdStart = System.nanoTime()
+                            try {
+                                store.appendOne(record)
+                            } finally {
+                                gateHolds += (System.nanoTime() - holdStart) / 1_000_000.0
+                            }
+                        }
                         assertTrue("old live insert must be inserted: $outcome",
                             outcome is CanonicalObservationWriteOutcome.Inserted)
                     } finally {
@@ -289,6 +328,8 @@ class Wave16bCanonicalStoreBenchmarkInstrumentedTest {
             val closeCount = if (newLifecycle) persisted.helperCloseCount else closes.get()
             result = ScenarioResult(
                 samples = durations,
+                gateHoldSamples = gateHolds,
+                gateHoldTotalMs = gateHolds.sum(),
                 totalMs = elapsedMs,
                 obsPerSecond = size * 1000.0 / elapsedMs.coerceAtLeast(0.001),
                 opens = openCount,
