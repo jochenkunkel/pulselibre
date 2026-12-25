@@ -15,6 +15,7 @@ import de.pulselibre.wearable.core.WearableOperationHandle
 import de.pulselibre.wearable.core.WearableProfile
 import de.pulselibre.wearable.core.WearableSession
 import de.pulselibre.wearable.core.WearableSyncReason
+import java.io.Closeable
 
 /** Typed outcome emitted by the productive canonical wearable integration (never a fabricated persistence claim). */
 internal sealed interface CanonicalWearableWriteEvent {
@@ -69,11 +70,32 @@ internal class WearableCanonicalRecorder(
     private val livePort: CanonicalObservationLiveWritePort = DatabaseCanonicalObservationStore(context),
     private val historyPort: CanonicalObservationHistoryWritePort = DatabaseCanonicalObservationStore(context),
     private val maxHistoryRecords: Int = MAX_HISTORY_RECORDS,
-) {
+) : Closeable {
     private val contextRef: Context = context.applicationContext
+    private val closeLock = Any()
 
     init {
         require(maxHistoryRecords > 0) { "maxHistoryRecords must be positive" }
+    }
+
+    /** Closes the lifecycle-owned canonical stores; live and history owners are independent and closed once each. */
+    override fun close() {
+        synchronized(closeLock) {
+            var failure: Throwable? = null
+            val live = livePort as? Closeable
+            val history = historyPort as? Closeable
+            if (live != null && live !== history) {
+                try { live.close() } catch (t: Throwable) { failure = t }
+            }
+            if (history != null) {
+                try {
+                    history.close()
+                } catch (t: Throwable) {
+                    if (failure == null) failure = t else failure.addSuppressed(t)
+                }
+            }
+            if (failure != null) throw failure
+        }
     }
 
     fun openSession(
@@ -514,14 +536,22 @@ internal class CanonicalWearableSession(
     }
 
     override fun close() {
-        // Cancel callbacks/listeners always run outside historyLock.
+        // Cancel callbacks/listeners always run outside historyLock; close the session's owned store helpers
+        // even when the adapter close fails, so no lazy helper remains open after the session is gone.
         takeActiveHistory()?.cancel("session_closed")
-        delegate.close()
+        try {
+            delegate.close()
+        } finally {
+            recorder.close()
+        }
     }
 
     override fun closeWhenQuiescent(onQuiescent: () -> Unit) {
         takeActiveHistory()?.cancel("session_closed")
-        delegate.closeWhenQuiescent(onQuiescent)
+        delegate.closeWhenQuiescent {
+            recorder.close()
+            onQuiescent()
+        }
     }
 
     internal val underlying: WearableSession get() = delegate
