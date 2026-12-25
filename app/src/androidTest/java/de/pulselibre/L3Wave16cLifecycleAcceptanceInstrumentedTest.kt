@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.pulselibre.wearable.core.WearableAdapter
@@ -151,6 +152,10 @@ class L3Wave16cLifecycleAcceptanceInstrumentedTest {
                 "SELECT COUNT(*) FROM observations WHERE sample_id = ?", arrayOf(sampleId)
             ).use { it.moveToFirst(); it.getLong(0) }
         }
+
+    private fun diagRecord(id: String) = CanonicalObservationRecord(
+        "l3w16c-diag-device", "heart_rate", 1_000L, 72.0, "bpm", id, 1_100L,
+    )
 
     // --- A: ownership of externally injected Closeable ports ------------------------------------------------
     @Test fun externalCloseablePortsAreNotOwnedByRecorder() {
@@ -392,4 +397,165 @@ class L3Wave16cLifecycleAcceptanceInstrumentedTest {
             } })
         } finally { context.cleanup() }
     }
+    // --- Explicit close on default recorder while a session is active -----------------------------------------
+    @Test fun explicitRecorderCloseWhileDefaultSessionActiveMustNotBreakIt() {
+        val context = isolated("default-close-active")
+        try {
+            WearableCanonicalDiagnostics.clear(context)
+            val recorder = WearableCanonicalRecorder(context)
+            val session = FakeSession(WearableIdentity("l3w16c-active-default"))
+            val canonical = recorder.openSession(registry(session), session.identity) as CanonicalWearableSession
+            canonical.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            session.emit(live = true, sampleId = "before-recorder-close")
+            assertEquals(1L, rowCount(context, "before-recorder-close"))
+            val thrown = try { recorder.close(); null } catch (t: Throwable) { t }
+            if (thrown == null) {
+                session.emit(live = true, sampleId = "after-recorder-close")
+                println("L3_16C_DEFAULT_CLOSE_ACTIVE thrown=null afterRows=${rowCount(context, "after-recorder-close")} " +
+                    "diag=${WearableCanonicalDiagnostics.read(context).counts.filterValues { it > 0 }}")
+                assertEquals("recorder.close() must not close default stores under an active session",
+                    1L, rowCount(context, "after-recorder-close"))
+            } else {
+                println("L3_16C_DEFAULT_CLOSE_ACTIVE thrown=$thrown")
+                assertTrue("recorder.close() may reject while active, but must not silently mutate stores",
+                    thrown is IllegalStateException)
+            }
+            canonical.close()
+        } finally { WearableCanonicalDiagnostics.clear(context); context.cleanup() }
+    }
+
+    // --- Two parallel sessions keep default stores open until the last session closes ------------------------
+    @Test fun twoParallelSessionsKeepDefaultStoreOpenUntilLastCloses() {
+        val context = isolated("two-sessions")
+        try {
+            val recorder = WearableCanonicalRecorder(context)
+            val s1 = FakeSession(WearableIdentity("l3w16c-par-1"))
+            val s2 = FakeSession(WearableIdentity("l3w16c-par-2"))
+            val c1 = recorder.openSession(registry(s1), s1.identity) as CanonicalWearableSession
+            val c2 = recorder.openSession(registry(s2), s2.identity) as CanonicalWearableSession
+            c1.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            s1.emit(live = true, sampleId = "par-1-a")
+            s2.emit(live = true, sampleId = "par-2-a")
+            c1.close()
+            s2.emit(live = true, sampleId = "par-2-after-s1-close")
+            println("L3_16C_TWO_SESSIONS s2AfterS1=${rowCount(context, "par-2-after-s1-close")}")
+            assertEquals("second active session must keep default stores open",
+                1L, rowCount(context, "par-2-after-s1-close"))
+            c2.close()
+            assertEquals(2L, rowCount(context, "par-1-a") + rowCount(context, "par-2-a") +
+                rowCount(context, "par-2-after-s1-close"))
+        } finally { context.cleanup() }
+    }
+
+    // --- Diagnostics atomic counters and persisted reload ----------------------------------------------------
+    @Test fun diagnosticCountersStayAtomicAndPersistAfterFlush() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = java.nio.file.Files.createTempDirectory(base.cacheDir.toPath(), "l3w16c-diag-atomic-").toFile()
+        val context = IsolatedContext(base, root)
+        try {
+            WearableCanonicalDiagnostics.clear(context)
+            val threads = 8
+            val perThread = 500
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(threads)
+            val start = java.util.concurrent.CountDownLatch(1)
+            val tasks = (0 until threads).map { thread ->
+                pool.submit {
+                    start.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    repeat(perThread) { index ->
+                        WearableCanonicalDiagnostics.recordLiveOutcome(context,
+                            CanonicalObservationWriteOutcome.Inserted(diagRecord("atomic-$thread-$index")))
+                    }
+                }
+            }
+            start.countDown()
+            tasks.forEach { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+            pool.shutdownNow()
+            val snapshot = WearableCanonicalDiagnostics.read(context)
+            println("L3_16C_DIAG_ATOMIC counts=${snapshot.counts.filterValues { it > 0 }} pendingFlush=${snapshot.pendingFlush}")
+            assertEquals(threads * perThread, snapshot.counts["live_inserted"])
+            assertTrue("explicit flush must persist", WearableCanonicalDiagnostics.flush(context))
+            // Fresh context wrapper with the same disk-backed prefs reloads the persisted snapshot.
+            val fresh = IsolatedContext(base, root)
+            val reloaded = WearableCanonicalDiagnostics.read(fresh)
+            println("L3_16C_DIAG_RELOADED counts=${reloaded.counts.filterValues { it > 0 }}")
+            assertEquals(threads * perThread, reloaded.counts["live_inserted"])
+        } finally { WearableCanonicalDiagnostics.clear(context); context.cleanup() }
+    }
+
+    // --- appendAtomic retire failure after COMMIT error vs appendOne asymmetry --------------------------------
+    @Test fun appendAtomicRetireFailureAfterCommitErrorIsNotSilentlyTreatedAsSuccess() {
+        val context = isolated("atomic-retire-failure")
+        try {
+            CirqaDatabase(context).use { db ->
+                db.writableDatabase.execSQL("CREATE TABLE l3_parent(id INTEGER PRIMARY KEY)")
+                db.writableDatabase.execSQL(
+                    """CREATE TABLE l3_child(pid INTEGER NOT NULL,
+                       FOREIGN KEY(pid) REFERENCES l3_parent(id) DEFERRABLE INITIALLY DEFERRED)"""
+                )
+                db.writableDatabase.execSQL(
+                    """CREATE TRIGGER l3_deferred_commit_failure AFTER INSERT ON observations
+                       BEGIN INSERT INTO l3_child(pid) VALUES (NEW.measured_at_ms); END"""
+                )
+            }
+            val closeFailure = IllegalStateException("synthetic retire close failure")
+            val store = DatabaseCanonicalObservationStore(context, helperCloser = { throw closeFailure })
+            val report = store.appendAtomic(listOf(
+                CanonicalObservationRecord("l3w16c-retire", "heart_rate", 1_000L, 72.0, "bpm", "retire-1", 1_100L),
+                CanonicalObservationRecord("l3w16c-retire", "heart_rate", 2_000L, 73.0, "bpm", "retire-2", 2_100L),
+            ))
+            println("L3_16C_ATOMIC_RETIRE_FAILURE report=$report state=${store.helperState} closeFailureCount=${store.helperCloseFailureCount}")
+            assertFalse(report.committed)
+            assertEquals(0, report.persistedCount)
+            assertTrue("no Inserted outcome on failed commit", report.outcomes.none {
+                it is CanonicalObservationWriteOutcome.Inserted
+            })
+            assertEquals(CanonicalObservationStoreLifecycle.State.FAILED, store.helperState)
+            assertEquals(1, store.helperCloseFailureCount)
+            assertEquals("no row may be visible after failed commit", 0L, rowCount(context, "retire-1"))
+            // Any later write is fail-closed without touching SQLite.
+            val after = store.appendAtomic(listOf(
+                CanonicalObservationRecord("l3w16c-retire", "heart_rate", 3_000L, 74.0, "bpm", "retire-3", 3_100L),
+            ))
+            assertFalse(after.committed)
+            assertTrue(after.outcomes.any {
+                it is CanonicalObservationWriteOutcome.StorageFailure && it.operation == "closed"
+            })
+        } finally { context.cleanup() }
+    }
+
+    @Test fun ambiguousCommitRetiresHelperAndNextWriteUsesFreshHelper() {
+        val context = isolated("ambiguous-retire")
+        val store = DatabaseCanonicalObservationStore(context)
+        try {
+            DatabaseCanonicalObservationStore.endTransactionForTest = { db ->
+                db.endTransaction()
+                throw SQLiteException("synthetic exception after successful commit")
+            }
+            val report = try {
+                store.appendAtomic(listOf(
+                    CanonicalObservationRecord("l3w16c-amb", "heart_rate", 1_000L, 72.0, "bpm", "amb-1", 1_100L),
+                    CanonicalObservationRecord("l3w16c-amb", "heart_rate", 2_000L, 73.0, "bpm", "amb-2", 2_100L),
+                ))
+            } finally { DatabaseCanonicalObservationStore.endTransactionForTest = null }
+            println("L3_16C_AMBIGUOUS_RETIRE committed=${report.committed} uncertain=${report.persistenceUncertainCount} " +
+                "opens=${store.helperOpenCount} closes=${store.helperCloseCount} open=${store.helperIsOpen} state=${store.helperState}")
+            assertFalse(report.committed)
+            assertEquals(2, report.persistenceUncertainCount)
+            assertEquals(1, store.helperOpenCount)
+            assertEquals(1, store.helperCloseCount)
+            assertFalse("helper must be retired after ambiguous commit", store.helperIsOpen)
+            assertEquals(CanonicalObservationStoreLifecycle.State.OPEN, store.helperState)
+            assertEquals("actual commit persisted rows are visible, not hidden", 2L, rowCount(context, "amb-1") + rowCount(context, "amb-2"))
+            val next = store.appendOne(
+                CanonicalObservationRecord("l3w16c-amb", "heart_rate", 3_000L, 74.0, "bpm", "amb-3", 3_100L)
+            )
+            assertTrue(next is CanonicalObservationWriteOutcome.Inserted)
+            assertEquals("next write opens a fresh helper", 2, store.helperOpenCount)
+        } finally {
+            DatabaseCanonicalObservationStore.endTransactionForTest = null
+            context.cleanup()
+        }
+    }
+
 }
