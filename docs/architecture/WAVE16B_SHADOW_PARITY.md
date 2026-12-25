@@ -15,7 +15,9 @@ Projektionsabbildung; das ist **nicht** die produktive Zeitbasis-/Identitätsent
   (moderate + vigorous), Hrv (`rr_ms`), Stress, SpO2, BodyBattery, Respiration; Vortage mit HeartRate+Resting und
   Steps; plus zwei HR-Events ohne resting und ein weiteres Steps-Event. Keine Schlaf-/FIT-Events.
 - A: bestehender R1-Event-Pfad (`CirqaDatabase.insertLine` mit `schema/type=reading/received_at_utc/service` und
-  JSON-Feldern wie `CirqaLocalLog.reading`); alle Reader laufen unverändert über `events`/`UnifiedMeasurements`.
+  JSON-Feldern wie `CirqaLocalLog.reading`); die abgeleitete LIVE-Projektion wird wie im Produktivpfad vor dem
+  Sport-Reader mit `UnifiedMeasurements.refreshForRead()` aktualisiert; alle Reader laufen unverändert über
+  `events`/`UnifiedMeasurements`.
 - B: `CirqaCanonicalMapping.map` → `CanonicalObservationRecord` → `DatabaseCanonicalObservationStore.appendAtomic`
   in getrennter isolierter DB; danach explizite Geräteauswahl über `MeasurementDeviceSelectionStore.select` und
   kanonische Reader (`CirqaDashboardReader`, `CirqaHistoryReader`, `DatabaseTrendCardReadPort`,
