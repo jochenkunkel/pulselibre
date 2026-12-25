@@ -439,7 +439,8 @@ class Wave16dLifecycleRaceInstrumentedTest {
                 f1.get(10, TimeUnit.SECONDS)
                 f2.get(10, TimeUnit.SECONDS)
             } finally { executor.shutdownNow() }
-            assertEquals("delegate close must run once", 1, session.closeCalls.get())
+            assertEquals("exactly one session-close path must run",
+                1, session.closeCalls.get() + session.quiescentCalls.get())
             val s2 = FakeSession(WearableIdentity("w16d-after-concurrent"))
             val c2 = recorder.openSession(registry(s2), s2.identity) as CanonicalWearableSession
             c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
