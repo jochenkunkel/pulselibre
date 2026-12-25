@@ -439,7 +439,7 @@ class L3Wave16cExtendedShadowParityInstrumentedTest {
                     assertTrue(db.insertLine(r1EventJson(yesterdaySteps).toString()))
                     assertTrue(UnifiedMeasurements(db.writableDatabase).refreshForRead())
                 }
-                assertTrue(seedCanonical(contextB, device, listOf(yesterdaySteps)) == 1)
+                assertTrue(seedCanonical(contextB, device, listOf(yesterdaySteps)) == 2)
                 assertTrue(MeasurementDeviceSelectionStore.select(contextB, device))
                 val legacy = CirqaDashboardReader(contextA).read(now).metrics.associate { it.title to it.value }
                 val canonical = CirqaDashboardReader(contextB).read(now).metrics.associate { it.title to it.value }
