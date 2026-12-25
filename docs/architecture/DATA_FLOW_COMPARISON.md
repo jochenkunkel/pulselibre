@@ -52,6 +52,22 @@ CIRQA-Consumer ohne Paritätsnachweis.
   (#1343), Unknown-Protocol/`NULL`-Modellierung + FIT-Sample-ID-Schutz + strikte Schema-Validierung (#1344),
   Recovery-Gate/Session-Sicherheitsmarker (#1345), WriteGate-Mixed-Load-Messung (#1346). Keine Hardware-/Release-Aktion.
 
+## Welle 15B.1 Q6-Audit: produktiv erreichbare Schicht vs. tatsächlich persistierte Ereignisse
+Die Welle-15B-Tabelle beschreibt die **verdrahteten Komponenten**, nicht eine tatsächliche kanonische Persistenz
+produktiver CIRQA-Ereignisse. Unabhängige Prüfung auf `5e986cb3` + Welle 15B.1:
+
+| Ebene | Befund | Evidenz/Wirkung |
+|---|---|---|
+| Produktiv erreichbare Schicht | `CirqaContinuousRecordingService.sample()` und `MainActivity` History öffnen `WearableAdapters.openCanonicalSession` (ohne Observer); `CanonicalWearableSession`/`WearableCanonicalRecorder` sind aktiv, Diagnostics und History-Limit greifen | Code-Pfad + Instrumentierungstests mit virtuellen/Testadaptern |
+| CIRQA Live (produktiv) | `CirqaWearableSession`/`toWearableObservation` liefert `metricId="cirqa.service.*"` mit `Pair` (HR/Steps/Calories/Intensity) oder Integer; `WearableCanonicalRecorder` überspringt alle als `UNKNOWN_METRIC`/`unsupported_value` **vor** jedem Store-Aufruf. Persistenz bleibt ausschließlich `CirqaLocalLog`→`CirqaDatabaseEventLineStore` (R1-Event-JSONL) | Keine `observations`/`generic_observation_provenance`-Zeilen aus CIRQA Live; R1 unverändert |
+| CIRQA History/FIT (produktiv) | `CirqaWearableSession.syncHistory` startet nur den historischen Download und emittiert Progress/Status/SessionEnded, keine `Measurement`-Events; FIT-Dateien werden über den bestehenden FIT-Decoder in `observations` + FIT-Provenienz/Generationen geschrieben | Keine kanonischen Generic-Provenienz-Zeilen aus CIRQA History; FIT-Golden unverändert |
+| Virtuelle/Testadapter | `VirtualWearableAdapter`/`VirtualWearableSession` und Controlled-Test-Sessions liefern `heart_rate`/`steps`/`sleep_level` etc. und sind die einzige Quelle tatsächlich kanonisch persistierter `observations`+`generic_observation_provenance`-Zeilen | `WearableCanonicalIntegrationInstrumentedTest`, `WearableProductiveEndToEndInstrumentedTest`, `GenericDeviceUiIntegrationInstrumentedTest`; Fixtures bleiben `testFixtures` |
+| Backup v22 / Migration | A2 migriert bekannte Welle-13C-Provenienztabellen; Backup v22 sichert kanonische Zeilen/Provenienz unabhängig von ihrer Herkunft; echte Altarchive v20/v21 werden lesbar/restauriert | Keine neue Herstellerquelle; bestehende Persistenzpfade bleiben getrennt |
+
+**Konsequenz:** Die Aussagen „produktiver kanonischer Schreibpfad“ sind als **verdrahtete, erreichbare Schicht** zu lesen;
+eine produktive kanonische Persistenz aus realen CIRQA-/Hardware-Ereignissen ist nicht belegt und derzeit nicht
+implementiert. Es wurden keine Herstelleradapter erfunden und keine CIRQA-Konvertierung ohne Owner-Freigabe ergänzt.
+
 ## Welle 15B Aktualisierung (produktive kanonische Integration, UI-Auswahl, Schlaf-Herkunft, Q0-Grenze)
 
 Die Tabellen oben beschreiben den historischen Stand bis Welle 15A. Für Welle 15B gilt ergänzend:
@@ -70,3 +86,14 @@ Die Tabellen oben beschreiben den historischen Stand bis Welle 15A. Für Welle 1
 **Nicht geändert:** medizinische/Schlaf-Algorithmen, R1-Recorder-Queue/WriteGate-/Retry-/Timeout-Parameter,
 Recovery-Gate-/Lease-Regeln, FIT-Decoder/Golden, CIRQA-Default-Anzeigen (ohne explizite Auswahl). Die virtuelle
 Testinfrastruktur bleibt in `wearable-core/src/testFixtures` und gelangt nicht ins Produktionsartefakt.
+
+## Welle 15B.1 Nachtrag zu den Tabellen
+- Die kanonische Generic-Persistenz in Spalten C/D bleibt Test-/Virtuelladapter-basiert; produktive CIRQA live/FIT
+  nutzt weiterhin `events`/FIT-Tabellen. `CirqaWearableSession` liefert keine akzeptierten kanonischen Messwerte
+  (`cirqa.service.*`/Pair), History keine `Measurement`-Events.
+- A2-Migration (nur exakter Welle-13C-Fingerprint, atomar, Paritäts-/FK-Prüfung, Originalerhalt, Diagnosezähler) und
+  Backup v22 (v20/v21/v22 lesbar, JSON-null vs Literal `"null"`, alte Builds lehnen v22 vor Datenmutation ab) ändern
+  nichts an den bestehenden CIRQA-R1-/FIT-Pfaden.
+- Geräteauswahl-UI (`PersonalSettings`) ist produktiv und lädt DB/Discovery asynchron; sie trennt gespeichert/
+  registriert/gefunden, Verfügbarkeit und Capability-Wissensstand und zeigt Quellfehler/stale Auswahl statt falscher
+  Abwesenheit. Die Auswahl ist non-portable; portable Konfiguration/Modelle bleiben im Backup.

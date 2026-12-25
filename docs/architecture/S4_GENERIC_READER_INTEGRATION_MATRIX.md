@@ -78,3 +78,20 @@ Die in Welle 15A als fehlend markierten Punkte sind in Welle 15B umgesetzt und g
   Trend und Analyse für Alpha/Beta über dieselbe produktive Schicht inkl. Gerätewechsel während Reads, Capability-Lücken,
   Backup/Restore in frischer isolierter Instanz und kontrolliertem Session-Ende. Keine Hardware-/Release-Behauptung;
   Q0-Kompatibilitätsmigration/Backup-v22 bleiben Owner-DECISION_REQUEST.
+
+## Welle 15B.1 Korrektur (Q6-Produktivprüfung, ehrliche Verfügbarkeit, A2/v22)
+- **Auswahl-UI produktiv, aber Datenquelle begrenzt:** Die Geräteauswahl im `PersonalSettings`-Dialog ist produktiv
+  erreichbar und in Welle 15B.1 asynchron/nicht-blockierend sowie ehrlich zu Verfügbarkeit/Capabilities/Fehlern
+  gehärtet (`MeasurementDeviceDirectory.snapshot`, `PersonalSettingsDialogTest`). **Tatsächlich kanonisch persistierte
+  generische Zeilen entstehen produktiv jedoch nicht:** Der einzige produktive Adapter (`CirqaAndroidWearableAdapter`/
+  `CirqaWearableSession`) liefert `cirqa.service.*`-Marker (Pair/Integer) und History nur Progress/Status/SessionEnded;
+  `WearableCanonicalRecorder` überspringt diese als `UNKNOWN_METRIC`/`unsupported_value`. Kanonische Zeilen sind nur
+  über virtuelle/Testadapter belegt (Testfixtures). Bestehende CIRQA-R1-/FIT-Pfade bleiben die produktive Persistenz.
+  Keine erfundenen Herstelleradapter, keine CIRQA-Migration ohne Freigabe.
+- **Reader-Pfade:** Wenn kanonische Zeilen vorhanden sind (Test-/Virtuelladapter oder künftige Adapter), lesen
+  Dashboard/History/Sleep/Trend/Analyse sie bei expliziter Geräteauswahl mit Herkunft/Qualität; der CIRQA-Default
+  bleibt unverändert. Die Reader-Integration ist damit korrekt, aber ohne produktive generische Datenquelle derzeit
+  im Alltag nicht mit generischen Daten befüllt.
+- **Kompatibilität/Backup:** A2-Migration des exakten Welle-13C-Fingerprints, Backup v22 (v20/v21/v22 lesbar; alte
+  Builds lehnen v22 ab) und echte Altarchive sind in `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md` nachgewiesen; die
+  Auswahl bleibt non-portable, portable Konfiguration/Modell bleiben erhalten.

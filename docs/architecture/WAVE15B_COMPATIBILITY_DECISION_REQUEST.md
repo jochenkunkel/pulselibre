@@ -1,9 +1,10 @@
 # Welle 15B – Kompatibilitätsbefund, Migrations- und Backup-Entwurf (DECISION_REQUEST)
 
-Status: **Entwurf/Entscheidung erforderlich** (Welle 15B, 24.12.2026). Keine Tabellenmigration und keine neue
-Backup-Formatversion sind implementiert. Bestehende Datenbanken mit Welle-13C-Provenienztabelle werden bis zur
-Owner-Entscheidung **fail-closed abgelehnt**; saubere/Alt-Schema-12-Datenbanken ohne diese Tabelle funktionieren
-weiterhin additiv.
+Status: **Owner-Freigaben umgesetzt in Welle 15B.1** (A2-Normalisierung, Backup-Format v22, counters-only Diagnose,
+kein Altprovenienz-Export). Der historische Entwurf unten bleibt als Entscheidungsgrundlage erhalten; Umsetzung und
+Altbuild-Evidenz stehen im Abschnitt „Umsetzung Welle 15B.1“. Bestehende Welle-13C-Datenbanken mit exakt bekanntem
+Fingerprint werden nun atomar migriert; unbekannte/inkompatible Schemata bleiben fail-closed. Die neue
+Backup-Version 22 wird von alten Builds vor dem Provenienzparser abgelehnt.
 
 ## 1. Reproduzierter Befund (echter Welle-13C-Build)
 
@@ -108,3 +109,41 @@ unbenutzbar. Keine Release-Eignung für Bestandsnutzer; nur als Zwischenzustand 
 
 Bis zur Entscheidung bleiben die neuen Regressionstests als Nachweis der Fail-closed-Grenze aktiv; keine
 Migrations-/v22-Implementierung.
+
+
+## Umsetzung Welle 15B.1 (Owner-Freigaben A2 + Backup v22 + Diagnose, kein Export)
+- **A2-Migration (Q1):** `CirqaDatabase.ensureGenericObservationProvenanceAvailable` validiert weiterhin read-only;
+  nur die exakte Welle-13C-Tabellen-DDL plus Index aus Build `79045c88` wird als bekannter Alt-Fingerprint akzeptiert.
+  Die Migration läuft unter fairem `CirqaSqliteWriteGate` mit Recheck innerhalb einer SQLite-Transaktion:
+  Rename der Alt-Tabelle→neue normalisierte DDL/Index→zeilenweise Übernahme aller Spalten (Typen/Werte erhalten;
+  nur `vendor`/`protocol`/`decoder_version`/`quality_code`/`time_basis` werden mit derselben Unicode-`isBlank`-Regel
+  wie der Writer normalisiert: leer/Whitespace-only→`NULL`, führende/nachfolgende Leerzeichen bleiben verbatim)→
+  vollständige Zeilen-/Wertparität→`PRAGMA foreign_key_check`→Schema-Recheck→Drop Alt-Tabelle→Commit. Jeder Fehler
+  rollt zurück und erhält Originaltabelle und -zeilen; `GenericProvenanceMigrationDiagnostics` speichert non-portable
+  nur Status, Zeilenzahl, fünf Feldzähler und Fehlerstufe/-typ, keine Werte/IDs/Texte. Wiederöffnen führt keine DDL
+  aus; paralleles Helper-Open migriert einmal; unbekannte Schemata bleiben fail-closed. Debug-only SIGKILL-Test bricht
+  nach Copy vor Commit ab und belegt Originalerhalt + erfolgreiche Wiederholung. Kein Export der Altprovenienz.
+- **Backup v22 (Q2):** `BACKUP_VERSION=22` mit unverändertem Eintragssatz wie v21. `prepareRestore` akzeptiert v20
+  (→`UNATTRIBUTED`), v21 (→`V21_ENTRIES`) und v22 (→`V22_ENTRIES`); Prüfsummen/Manifest/Größen/Records/FK-Referenzen
+  werden vor Restore validiert. JSON-`null` bleibt `null`, Literalstring `"null"` bleibt `"null"` (keine pauschale
+  Umschreibung; `nullableString` trennt beides). Portable Konfiguration und gelerntes Modell bleiben erhalten;
+  `measurement_device_selection` bleibt non-portable.
+- **Echte Altbuild-Artefakte (isolierte API-35-Emulatoren, keine Produktionsdaten):**
+  - Build `79045c88` (reale Welle-13C-App) erzeugte über die alten Produktionspfade eine alte SQLite-DB
+    (339.968 Byte; `protocol TEXT NOT NULL`, 2 Provenienzzeilen, `storage_migrations`-Marker, `user_version=12`)
+    und ein echtes v21-Archiv (6.337 Byte, 30 Entries, 2 Generic-Provenienzzeilen, Profil `Legacy V21 Fixture`,
+    gelerntes Modell 884 Byte). Beide wurden als Base64-Testassets in die neuen Tests übernommen; die neue App
+    migriert die reale Alt-DB paritätisch und restauriert das reale v21-Archiv in frische Instanzen. Ein aus dem
+    realen v21-Archiv abgeleitetes v22-Archiv (Manifestversion 22, identische Entries/Prüfsummen) lehnte derselbe
+    alte Build mit „Backup-Version wird nicht unterstützt“ ab; Zielzeilen und Zielprofil blieben unverändert.
+    Der alte Parser (`getString("protocol")`) koerzierte bei einem v21-Line mit JSON-`null` tatsächlich zu `"null"`
+    (Befund bestätigt); die neue App behandelt JSON-`null` und Literal `"null"` getrennt.
+  - Build `2d197cd1` (alte App vor v21) erzeugte ein echtes v20-Archiv (5.852 Byte, 28 Entries, 2 kanonische
+    Zeilen, Profil `Legacy V20 Fixture`, gelerntes Modell 531 Byte) als Testasset; die neue App liest/validiert/
+    restauriert es als `UNATTRIBUTED` und erhält Profil/Modell.
+  - Alte-Build-Läufe auf isolierten API-35-Emulatoren: `79045c88`-Fixture/Reject API-35 `51680245464` (5/0/0/0,
+    inkl. realem DB-/v21-Export, v22-Ablehnung vor Mutation, Literal-`null`-Befund); `2d197cd1`-Fixture API-35
+    `51682424374` (6/0/0/0, realer v20-Export). Keine Hardware-/Produktionsdaten.
+- **Grenzen:** Kein automatischer Downgrade-Pfad/Reparatur neuer Schemata durch neue oder alte Builds; alte Builds
+  können v22 nicht lesen und unterstützen nullable Protokollzeilen nicht als Downgrade-Semantik. Wiederherstellung
+  eines alten Stands nur über aktuellen Build/Backup. Keine Produktionsdatenbank-, Hardware- oder Release-Aktion.

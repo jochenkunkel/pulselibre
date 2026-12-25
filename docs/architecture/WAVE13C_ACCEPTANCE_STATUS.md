@@ -96,3 +96,31 @@ Geräteauswahl-UI oder die Schlaf-UI-Herkunftskorrektur (Welle 15B bzw. Owner-DE
   Recovery-Gate (PR #1351) ohne Queue-/Retry-/Timeout-Erhöhung.
 - **Offen:** #1199/#1200/#496 bleiben OPEN; #1341 formal CLOSED, fachlich weiter Release-Blocker; S8/AP06.07 Hardware/
   Lease gesperrt; #1204 kein Release. Keine Hardware-/Produktions-DB-Aktion.
+
+## Welle-15B.1-Nachtrag (A2-Migration, Backup v22, Q3–Q7 auf Basis `5e986cb3`)
+- **Q1/A2-Migration:** Owner-Freigabe umgesetzt; nur exakter Welle-13C-Fingerprint (`79045c88`) wird unter fairem
+  WriteGate/Recheck in einer Transaktion migriert (Zeilen-/Wertparität, `foreign_key_check`, Schema-Recheck,
+  Originalerhalt bei Fehlern; Whitespace-only in 5 Feldern via `isBlank`→NULL; führende/nachfolgende Leerzeichen
+  verbatim; Diagnosezähler ohne personenbezogene Daten). Unbekannte Schemata bleiben fail-closed; Wiederöffnen ohne DDL;
+  realer alter DB-Fixture aus `79045c88` (im alten Build erzeugt) migriert erfolgreich; SIGKILL nach Copy vor Commit
+  rollt zurück und Wiederholung migriert. Kein Altprovenienz-Export, keine unkontrollierte Downgrade-Reparatur.
+  Targeted API-35 `51687051254` (Head `0c45f78b`) und `51688502464` (finaler Head `72c7936e`): jeweils 18/0/0/0;
+  PR-Checks `51687058145`/`51687058130`/`51687058133` grün; Merge `8d9cc20c7acdd993c67a602f949ffdf12d101803`.
+- **Q2/Backup v22:** Manifest 22 (gleiche Einträge wie v21); v20→UNATTRIBUTED, v21/v22 lesbar/restaurierbar; JSON-null
+  vs Literal `"null"` erhalten; echte v20- und v21-Altarchive aus alten Builds (`2d197cd1`, `79045c88`) als Assets;
+  alter Build lehnt v22 vor Parser/Datenmutation ab (API-35-Nachweis).
+- **Q3/Q4:** Live-Outcomes/Exceptions observer-unabhängig counters-only diagnostiziert (keine Werte/IDs/Texte),
+  `cirqa.service.*` nicht als Speicherfehler; History-Puffer 100.000, typisierter Overflow, Pending-Clear, Cancel vor
+  Commit atomar, laufender Commit echtes Ergebnis, Observer/Listener außerhalb Locks, Großmengen-/Race-Tests.
+  Targeted API-35 `51683367827` (Head `77e8625c`): 11/0/0/0; `CANONICAL_HISTORY_LOAD records=5000 elapsedMs=934
+  heapDeltaBytes=14196768 maxLimit=100000`; PR-Checks `51683373829`/`51683373770`/`51683373842` grün; Merge
+  `dc0585d36e0a4097587a5d9c52ee7521cce2a8ea`.
+- **Q5:** Gerätedirectory trennt gespeichert/registriert/gefunden, Verbindung/Capabilities/Quellzustände/stale;
+  Discovery-/DB-Fehler nicht als Abwesenheit; UI asynchron, 4 Sprachen; CIRQA-Default/Cache/Persistenz erhalten.
+  Targeted API-35 `51684781783` (Head `e9f63f1a`): 10/0/0/0; PR-Checks `51684787339`/`51684787381`/`51684791818`
+  grün; Merge `9d2a8bc44ccd699a2fe183d1b4727c9ee0732d9c`.
+- **Q6/Q7:** Ehrlicher Produktiv-Audit: kanonische Schicht erreichbar, aber reale CIRQA-Events (`cirqa.service.*`,
+  Pair, History ohne Measurement) werden übersprungen → produktiv derzeit 0 kanonische Generic-Zeilen; nur Test-/
+  Virtuelladapter persistieren. R1/FIT/Recovery/WriteGate/Queue/Retry/Timeout unverändert; Last-/Regressionstests und
+  finale Run-IDs im Abschlussbericht. #1199/#1200/#496 bleiben OPEN; #1341 formal CLOSED/fachlich Release-Blocker;
+  S8/AP06.07 und Release #1204 bleiben gesperrt.
