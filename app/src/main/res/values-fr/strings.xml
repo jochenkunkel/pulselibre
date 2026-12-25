@@ -1356,6 +1356,7 @@
     <string name="device_selection_status_default">Sélectionné : bracelet CIRQA (par défaut)</string>
     <string name="device_selection_status_device">Sélectionné : appareil %1$s</string>
     <string name="device_selection_save_failed">La sélection n’a pas pu être enregistrée.</string>
+    <string name="device_selection_saving">Enregistrement de la sélection…</string>
     <string name="device_selection_loading">Chargement des appareils…</string>
     <string name="device_selection_directory_failed">Les appareils n’ont pas pu être chargés. Aucune affirmation de disponibilité n’est possible.</string>
     <string name="device_selection_storage_failed">Les appareils stockés n’ont pas pu être chargés ; disponibilité inconnue.</string>
