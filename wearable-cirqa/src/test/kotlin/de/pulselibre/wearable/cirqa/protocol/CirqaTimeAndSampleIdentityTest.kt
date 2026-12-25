@@ -101,7 +101,7 @@ class CirqaTimeAndSampleIdentityTest {
         boundary.setNextOrdinalForTest(CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL)
         assertFalse(boundary.exhausted)
         val last = boundary.issueSampleId()
-        assertTrue(last != null && last!!.endsWith(":${CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL}"))
+        assertTrue(last != null && last.endsWith(":${CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL}"))
         assertTrue(boundary.exhausted)
         assertNull(boundary.issueSampleId())
         assertNull(CirqaSampleIdentityPrototypes.sessionSequence("dev", "nonce", -1L))
