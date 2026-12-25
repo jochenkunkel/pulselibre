@@ -82,7 +82,7 @@ class GamificationReadPortMappingInstrumentedTest {
         val data = port.read(today.minusDays(1), today, zone)
         assertTrue("profile queries must be skipped via excluded=true", excludedAll)
         val request = capturedRequest!!
-        assertEquals(today.atStartOfDay(zone).toInstant().toEpochMilli(), request.historyStart.toEpochMilli())
+        assertEquals(today.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), request.historyStart.toEpochMilli())
         assertEquals(today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), request.stepsWithTodayEnd.toEpochMilli())
 
         val ids = data.activities.associate { it.sourceRecordId to it.sportId }

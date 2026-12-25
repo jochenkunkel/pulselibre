@@ -111,7 +111,7 @@ class StreakDetailActivity : AppCompatActivity() {
         val titleRow = ui.horizontal()
         titleRow.addView(ui.text(GamificationFormatting.metricLabel(this, metric), 18f, ui.palette.ink, true), LinearLayout.LayoutParams(0, -2, 1f))
         val share = ui.button(getString(R.string.gm_share), primary = true, tagName = "streak_share_${metric.name.lowercase()}") { share(value, view) }
-        titleRow.addView(share, LinearLayout.LayoutParams(-2, ui.dp(44)))
+        titleRow.addView(share, LinearLayout.LayoutParams(-2, ui.dp(48)))
         card.addView(titleRow)
 
         val numbers = ui.horizontal()
