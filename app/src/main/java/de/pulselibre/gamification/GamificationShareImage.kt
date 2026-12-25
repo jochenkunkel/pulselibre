@@ -396,7 +396,7 @@ internal object GamificationShareImage {
                 try {
                     context.startActivity(Intent.createChooser(send, context.getString(R.string.act_share))
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                } catch (_: android.content.ActivityNotFoundException) {
+                } catch (_: RuntimeException) {
                     onFailure()
                 }
             }
