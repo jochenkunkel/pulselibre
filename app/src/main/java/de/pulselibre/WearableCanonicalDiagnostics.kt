@@ -2,6 +2,7 @@ package de.pulselibre
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.Locale
 import java.util.WeakHashMap
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -19,7 +20,9 @@ import java.util.concurrent.TimeUnit
  * ([FLUSH_DELAY_MS]) and [DiagnosticsCollector] flushes on its worker thread before export. Events recorded after the
  * last successful flush (including while a failed commit is being retried) are lost if the process is killed or
  * crashes. A failed persistence attempt cannot be reported by a snapshot reloaded from disk alone; the successful
- * snapshot after recovery records the accumulated failure counter.
+ * snapshot after recovery records the accumulated failure counter. Automatic retries after a failed flush are bounded
+ * ([MAX_AUTO_RETRIES]); an explicit [flush] or a later new event starts a fresh bounded retry chain. The explicit
+ * worker-thread flush points are [DiagnosticsCollector.collect] and tests/exports.
  */
 internal object WearableCanonicalDiagnostics {
     private const val STORE = "wearable_canonical_diagnostics"
@@ -39,6 +42,7 @@ internal object WearableCanonicalDiagnostics {
     private const val LEGACY_LAST_AT = "last_at_ms"
     internal const val FLUSH_DELAY_MS = 150L
     private const val FAILED_RETRY_MS = 1_000L
+    internal const val MAX_AUTO_RETRIES = 3
 
     private val COUNTERS = listOf(
         "live_inserted", "live_identical_duplicate", "live_identity_conflict", "live_invalid",
@@ -81,6 +85,7 @@ internal object WearableCanonicalDiagnostics {
         var persistenceUncertain = false
         var dirty = false
         var closed = false
+        var autoRetryAttempts = 0
         var scheduled: ScheduledFuture<*>? = null
     }
 
@@ -144,8 +149,23 @@ internal object WearableCanonicalDiagnostics {
     }
 
     private fun scheduleFlushLocked(state: State, delayMs: Long = FLUSH_DELAY_MS) {
-        if (state.closed || state.scheduled != null) return
+        if (state.closed) return
         state.dirty = true
+        if (state.scheduled != null) return
+        state.autoRetryAttempts = 0
+        try {
+            state.scheduled = scheduler.schedule({ runScheduledFlush(state) }, delayMs, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            state.scheduled = null
+        }
+    }
+
+    /** Bounded automatic retry chain for a failed persistence attempt; explicit flush/new events can reset it. */
+    private fun scheduleRetryLocked(state: State) {
+        if (state.closed || state.scheduled != null) return
+        if (state.autoRetryAttempts >= MAX_AUTO_RETRIES) return
+        state.autoRetryAttempts++
+        val delayMs = FAILED_RETRY_MS * state.autoRetryAttempts
         try {
             state.scheduled = scheduler.schedule({ runScheduledFlush(state) }, delayMs, TimeUnit.MILLISECONDS)
         } catch (_: Exception) {
@@ -211,6 +231,7 @@ internal object WearableCanonicalDiagnostics {
                     state.persistedAtMs = snapshot.flushedAtMs
                     state.lastPersistSuccessAtMs = now
                     state.persistenceUncertain = false
+                    state.autoRetryAttempts = 0
                     if (state.dirty && !state.closed) {
                         scheduleFlushLocked(state)
                     }
@@ -219,7 +240,7 @@ internal object WearableCanonicalDiagnostics {
                     state.persistenceUncertain = true
                     state.persistFailures = saturatingInc(state.persistFailures)
                     state.lastPersistFailureType = failureType ?: "CommitReturnedFalse"
-                    if (!state.closed) scheduleFlushLocked(state, FAILED_RETRY_MS)
+                    if (!state.closed) scheduleRetryLocked(state)
                 }
             }
             return committed
@@ -236,26 +257,38 @@ internal object WearableCanonicalDiagnostics {
 
     private fun safeType(failure: Throwable): String = failure.javaClass.simpleName.take(80).ifBlank { "Exception" }
 
+    private val exactReasonCodes = mapOf(
+        "UNKNOWN_METRIC" to "UNKNOWN_METRIC",
+        "UNKNOWN_UNIT" to "UNKNOWN_UNIT",
+        "INCOMPATIBLE_UNIT" to "INCOMPATIBLE_UNIT",
+        "NON_FINITE" to "NON_FINITE",
+        "OUT_OF_RANGE" to "OUT_OF_RANGE",
+        "STATUS_CODE" to "STATUS_CODE",
+        "INVALID_TIME" to "INVALID_TIME",
+        "MISSING_TIME_BASIS" to "MISSING_TIME_BASIS",
+        "UNSUPPORTED_VALUE" to "UNSUPPORTED_VALUE",
+        "INVALID_UNIT" to "INVALID_UNIT",
+        "INVALID_DEVICE" to "INVALID_DEVICE",
+        "INVALID_METRIC" to "INVALID_METRIC",
+        "INVALID_RECEIVED_TIME" to "INVALID_RECEIVED_TIME",
+        // Exact legacy WriteContract.invalidReason texts (normalized uppercase underscores) — no substring matching.
+        "BLANK_DEVICEID" to "INVALID_DEVICE",
+        "BLANK_METRIC" to "INVALID_METRIC",
+        "BLANK_UNIT" to "INVALID_UNIT",
+        "NEGATIVE_MEASURED_TIME" to "INVALID_TIME",
+        "NON_FINITE_VALUE" to "NON_FINITE",
+        "NEGATIVE_RECEIVED_TIME" to "INVALID_RECEIVED_TIME",
+    )
+
+    /** Exact token/legacy-text classification; unknown or overlapping free text falls back rather than guessing. */
     private fun invalidReasonCode(reason: String?, fallback: String = "OTHER"): String {
-        val normalized = reason?.lowercase().orEmpty()
-        return when {
-            normalized.contains("unknown unit") || normalized.contains("unknown_unit") -> "UNKNOWN_UNIT"
-            normalized.contains("incompatible") -> "INCOMPATIBLE_UNIT"
-            normalized.contains("nonfinite") || normalized.contains("non_finite") || normalized.contains("non-finite") -> "NON_FINITE"
-            normalized.contains("range") -> "OUT_OF_RANGE"
-            normalized.contains("status") -> "STATUS_CODE"
-            normalized.contains("negative measured") || normalized.contains("invalid time") ||
-                normalized.contains("invalid_time") -> "INVALID_TIME"
-            normalized.contains("measured time") || normalized.contains("missing time") ||
-                normalized.contains("time_basis") -> "MISSING_TIME_BASIS"
-            normalized.contains("unit") -> "INVALID_UNIT"
-            normalized.contains("device") -> "INVALID_DEVICE"
-            normalized.contains("unknown metric") || normalized.contains("unknown_metric") -> "UNKNOWN_METRIC"
-            normalized.contains("metric") -> "INVALID_METRIC"
-            normalized.contains("received") -> "INVALID_RECEIVED_TIME"
-            normalized.contains("pair") || normalized.contains("unsupported") -> "UNSUPPORTED_VALUE"
-            else -> fallback
-        }
+        val normalized = reason
+            ?.trim()
+            ?.uppercase(Locale.ROOT)
+            ?.replace('-', '_')
+            ?.replace(' ', '_')
+            .orEmpty()
+        return exactReasonCodes[normalized] ?: fallback
     }
 
     private fun skipCounterCode(reasonCode: String): String = when (reasonCode) {
