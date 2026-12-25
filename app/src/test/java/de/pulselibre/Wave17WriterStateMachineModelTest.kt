@@ -91,8 +91,13 @@ class Wave17WriterStateMachineModelTest {
                 checksumValid = !corrupt,
                 readable = !corrupt,
             )
+            if (readBackMismatch) {
+                // A failed read-back verification leaves an unverified persisted state; never report Ready.
+                val unverified = next.copy(checksumValid = false)
+                record = unverified
+                return unverified
+            }
             record = next
-            if (readBackMismatch) return next.copy(checksumValid = false)
             return next
         }
 
