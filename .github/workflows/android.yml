@@ -103,6 +103,8 @@ on:
           - de.pulselibre.Wave16bCanonicalStoreLifecycleInstrumentedTest
           - de.pulselibre.Wave16bCanonicalStoreBenchmarkInstrumentedTest
           - de.pulselibre.Wave16bShadowParityInstrumentedTest
+          - de.pulselibre.L3Wave16cLifecycleAcceptanceInstrumentedTest
+          - de.pulselibre.Wave16dLifecycleRaceInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.

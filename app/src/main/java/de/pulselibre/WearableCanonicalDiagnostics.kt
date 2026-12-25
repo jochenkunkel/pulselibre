@@ -250,6 +250,7 @@ internal object WearableCanonicalDiagnostics {
                 normalized.contains("time_basis") -> "MISSING_TIME_BASIS"
             normalized.contains("unit") -> "INVALID_UNIT"
             normalized.contains("device") -> "INVALID_DEVICE"
+            normalized.contains("unknown metric") || normalized.contains("unknown_metric") -> "UNKNOWN_METRIC"
             normalized.contains("metric") -> "INVALID_METRIC"
             normalized.contains("received") -> "INVALID_RECEIVED_TIME"
             normalized.contains("pair") || normalized.contains("unsupported") -> "UNSUPPORTED_VALUE"
