@@ -109,7 +109,7 @@ class ChallengesActivity : AppCompatActivity() {
                 rebuildTabs()
                 render()
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(ui.dp(112), ui.dp(44)).apply { marginEnd = ui.dp(6) }
+                layoutParams = LinearLayout.LayoutParams(ui.dp(112), ui.dp(48)).apply { marginEnd = ui.dp(6) }
             })
         }
     }
@@ -243,24 +243,24 @@ class ChallengesActivity : AppCompatActivity() {
             if (evaluation.status == ChallengeStatus.REACHED) {
                 actions.addView(ui.button(getString(R.string.gm_share), primary = true, tagName = "challenge_share_${snapshot.instanceId}") {
                     shareChallenge(evaluation)
-                }, LinearLayout.LayoutParams(0, ui.dp(44), 1f).apply { marginEnd = ui.dp(8) })
+                }, LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { marginEnd = ui.dp(8) })
             }
             if (evaluation.status == ChallengeStatus.IN_PROGRESS || evaluation.status == ChallengeStatus.NOT_STARTED) {
                 actions.addView(ui.button(getString(R.string.gm_cancel_challenge), tagName = "challenge_cancel_${snapshot.instanceId}") {
                     confirmCancel(snapshot.instanceId, snapshot.rule.title)
-                }, LinearLayout.LayoutParams(0, ui.dp(44), 1f))
+                }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
             }
             if (evaluation.status == ChallengeStatus.REACHED || evaluation.status == ChallengeStatus.EXPIRED) {
                 actions.addView(ui.button(getString(R.string.gm_restart), tagName = "challenge_restart_${snapshot.instanceId}") {
                     confirmAccept(snapshot.rule)
-                }, LinearLayout.LayoutParams(0, ui.dp(44), 1f).apply { if (actions.childCount > 0) leftMargin = ui.dp(8) })
+                }, LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { if (actions.childCount > 0) leftMargin = ui.dp(8) })
             }
             if (actions.childCount > 0) card.addView(actions)
         } else {
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
             actions.addView(ui.button(getString(R.string.gm_restart), tagName = "challenge_restart_${snapshot.instanceId}") {
                 confirmAccept(snapshot.rule)
-            }, LinearLayout.LayoutParams(0, ui.dp(44), 1f))
+            }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
             card.addView(actions)
         }
         return card
@@ -304,7 +304,7 @@ class ChallengesActivity : AppCompatActivity() {
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
             actions.addView(ui.button(getString(R.string.gm_accept), primary = true, tagName = "suggestion_accept_${suggestion.rule.ruleId}") {
                 confirmAccept(suggestion.rule)
-            }, LinearLayout.LayoutParams(0, ui.dp(44), 1f).apply { marginEnd = ui.dp(8) })
+            }, LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { marginEnd = ui.dp(8) })
             actions.addView(ui.button(getString(R.string.gm_accept_template), tagName = "suggestion_save_${suggestion.rule.ruleId}") {
                 if (executor.isShutdown || loading) return@button
                 loading = true
@@ -322,7 +322,7 @@ class ChallengesActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }, LinearLayout.LayoutParams(0, ui.dp(44), 1f))
+            }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
             card.addView(actions)
             content.addView(card, ui.fullWidth(bottom = 10))
         }
@@ -436,10 +436,10 @@ class ChallengesActivity : AppCompatActivity() {
             val dates = ui.horizontal()
             dates.addView(ui.button("${getString(R.string.gm_custom_start)}: ${GamificationFormatting.formatDate(customStart)}", tagName = "custom_start_date") {
                 pickDate(customStart) { chosen -> customStart = chosen; if (!customEnd.isAfter(customStart)) customEnd = customStart.plusDays(1); renderCustom(value) }
-            }, LinearLayout.LayoutParams(0, ui.dp(44), 1f).apply { marginEnd = ui.dp(6) })
+            }, LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { marginEnd = ui.dp(6) })
             dates.addView(ui.button("${getString(R.string.gm_custom_end)}: ${GamificationFormatting.formatDate(customEnd)}", tagName = "custom_end_date") {
                 pickDate(customEnd) { chosen -> customEnd = chosen; renderCustom(value) }
-            }, LinearLayout.LayoutParams(0, ui.dp(44), 1f))
+            }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
             card.addView(dates, ui.fullWidth(top = 6))
         }
         card.addView(ui.text(getString(R.string.gm_custom_goals), 13f, ui.palette.ink, true), ui.fullWidth(top = 8))
@@ -454,7 +454,7 @@ class ChallengesActivity : AppCompatActivity() {
             row.addView(ui.button(getString(R.string.gm_custom_remove), tagName = "custom_goal_remove_$index") {
                 customGoals.removeAt(index)
                 renderCustom(value)
-            }, LinearLayout.LayoutParams(-2, ui.dp(40)))
+            }, LinearLayout.LayoutParams(-2, ui.dp(48)))
             card.addView(row, ui.fullWidth(top = 4))
         }
         card.addView(ui.button(getString(R.string.gm_custom_add_goal), tagName = "custom_add_goal") {
@@ -486,10 +486,10 @@ class ChallengesActivity : AppCompatActivity() {
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
             actions.addView(ui.button(getString(R.string.gm_custom_start_action), primary = true, tagName = "custom_start") {
                 confirmAccept(rule)
-            }, LinearLayout.LayoutParams(0, ui.dp(44), 1f).apply { marginEnd = ui.dp(8) })
+            }, LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { marginEnd = ui.dp(8) })
             actions.addView(ui.button(getString(R.string.gm_custom_save_template), tagName = "custom_save_template") {
                 saveCustomRule(rule)
-            }, LinearLayout.LayoutParams(0, ui.dp(44), 1f))
+            }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
             previewCard.addView(actions)
         }
         card.addView(previewCard, ui.fullWidth(top = 8))
@@ -505,7 +505,7 @@ class ChallengesActivity : AppCompatActivity() {
             saved.addView(ui.text(GamificationFormatting.goalsSummary(this, snapshotForPreview(rule)), 12f, ui.palette.muted), ui.fullWidth(top = 2))
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
             actions.addView(ui.button(getString(R.string.gm_accept), primary = true) { confirmAccept(rule) },
-                LinearLayout.LayoutParams(0, ui.dp(44), 1f).apply { marginEnd = ui.dp(8) })
+                LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { marginEnd = ui.dp(8) })
             actions.addView(ui.button(getString(R.string.gm_custom_delete)) {
                 if (executor.isShutdown || loading) return@button
                 loading = true
@@ -520,7 +520,7 @@ class ChallengesActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }, LinearLayout.LayoutParams(0, ui.dp(44), 1f))
+            }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
             saved.addView(actions)
             content.addView(saved, ui.fullWidth(bottom = 8))
         }

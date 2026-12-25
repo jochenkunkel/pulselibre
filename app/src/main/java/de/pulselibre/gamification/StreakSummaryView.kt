@@ -63,7 +63,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
             text = context.getString(R.string.gm_settings)
             isAllCaps = false
             textSize = 12f
-            minHeight = dp(40)
+            minHeight = dp(48)
             contentDescription = context.getString(R.string.gm_settings_entry_cd)
             setTextColor(heroAccent)
             background = GradientDrawable().apply {
@@ -71,7 +71,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
                 cornerRadius = dp(10).toFloat()
             }
             setOnClickListener { openSettings() }
-        }, LayoutParams(-2, dp(42)))
+        }, LayoutParams(-2, dp(48)))
         addView(titleRow)
 
         content = LinearLayout(context).apply { orientation = VERTICAL }
@@ -92,7 +92,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
             text = context.getString(R.string.gm_details)
             isAllCaps = false
             textSize = 12f
-            minHeight = dp(40)
+            minHeight = dp(48)
             setTextColor(heroAccent)
             background = GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
@@ -104,7 +104,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
                 if (dashboard != null) context.startActivity(Intent(context, StreakDetailActivity::class.java))
             }
         }
-        topRow.addView(detailsButton, LayoutParams(-2, dp(42)))
+        topRow.addView(detailsButton, LayoutParams(-2, dp(48)))
         content.addView(topRow)
 
         goalText = text("", 13f, heroText, true).apply { tag = "streak_summary_goal" }
