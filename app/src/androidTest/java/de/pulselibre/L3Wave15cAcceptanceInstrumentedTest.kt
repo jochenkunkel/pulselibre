@@ -137,8 +137,8 @@ class L3Wave15cAcceptanceInstrumentedTest {
         val context = isolated(root)
         try {
             installWave13cLegacyTable(context)
-            CirqaDatabase(context).use { db ->
-                val sql = db.writableDatabase
+            val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).absolutePath
+            SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
                 sql.execSQL("CREATE INDEX l3_extra_index ON generic_observation_provenance(sample_id)")
                 sql.execSQL("CREATE TRIGGER l3_extra_trigger AFTER INSERT ON generic_observation_provenance BEGIN SELECT 1; END")
                 sql.execSQL("CREATE VIEW l3_extra_view AS SELECT sample_id, protocol FROM generic_observation_provenance")
@@ -293,15 +293,29 @@ class L3Wave15cAcceptanceInstrumentedTest {
 
     private data class Quad(val label: String, val archive: ByteArray, val version: Int, val generic: Long)
 
+    private class ChainedEditor(
+        private val delegate: SharedPreferences.Editor,
+        private val onCommit: () -> Boolean,
+    ) : SharedPreferences.Editor {
+        override fun putString(key: String, value: String?): SharedPreferences.Editor { delegate.putString(key, value); return this }
+        override fun putStringSet(key: String, values: MutableSet<String>?): SharedPreferences.Editor { delegate.putStringSet(key, values); return this }
+        override fun putInt(key: String, value: Int): SharedPreferences.Editor { delegate.putInt(key, value); return this }
+        override fun putLong(key: String, value: Long): SharedPreferences.Editor { delegate.putLong(key, value); return this }
+        override fun putFloat(key: String, value: Float): SharedPreferences.Editor { delegate.putFloat(key, value); return this }
+        override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor { delegate.putBoolean(key, value); return this }
+        override fun remove(key: String): SharedPreferences.Editor { delegate.remove(key); return this }
+        override fun clear(): SharedPreferences.Editor { delegate.clear(); return this }
+        override fun commit(): Boolean = onCommit()
+        override fun apply() { delegate.apply() }
+    }
+
     private class CountingPrefs(private val delegate: SharedPreferences) : SharedPreferences by delegate {
         val commits = AtomicInteger(0)
         override fun edit(): SharedPreferences.Editor {
             val editor = delegate.edit()
-            return object : SharedPreferences.Editor by editor {
-                override fun commit(): Boolean {
-                    commits.incrementAndGet()
-                    return editor.commit()
-                }
+            return ChainedEditor(editor) {
+                commits.incrementAndGet()
+                editor.commit()
             }
         }
     }
@@ -317,9 +331,7 @@ class L3Wave15cAcceptanceInstrumentedTest {
     private class FailingCommitPrefs(private val delegate: SharedPreferences) : SharedPreferences by delegate {
         override fun edit(): SharedPreferences.Editor {
             val editor = delegate.edit()
-            return object : SharedPreferences.Editor by editor {
-                override fun commit(): Boolean = false
-            }
+            return ChainedEditor(editor) { false }
         }
     }
 
