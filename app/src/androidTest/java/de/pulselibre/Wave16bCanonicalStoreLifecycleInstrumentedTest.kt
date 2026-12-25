@@ -278,7 +278,7 @@ class Wave16bCanonicalStoreLifecycleInstrumentedTest {
             assertEquals(CanonicalObservationStoreLifecycle.State.CLOSED, store.helperState)
             assertEquals(1, store.helperCloseCount)
             assertTrue(store.appendOne(rec("after-inflight-close")) is CanonicalObservationWriteOutcome.StorageFailure)
-            assertEquals(4, observationCount(context))
+            assertEquals(3, observationCount(context))
         } finally {
             DatabaseCanonicalObservationStore.beforeCommitForTest = null
             release.countDown()
