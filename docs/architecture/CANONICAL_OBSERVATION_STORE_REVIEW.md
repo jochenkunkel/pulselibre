@@ -1,11 +1,24 @@
 # Kanonischer Observations-Store: Identitätskonflikte und Transaktionsgrenze (Welle 11, 23.12.2026)
 
-**Korrekturhinweis (Welle 15A): Historischer Welle-11-Befund, inzwischen durch Welle 13C/15A überholt.** Die
-Abschnitte unten beschreiben den damaligen Teststand (`INSERT OR IGNORE`, stille Konflikte) und den damaligen
-DECISION_REQUEST. Umgesetzt sind heute getrennte Live-/History-Verträge mit typisierten Outcomes, atomarem
-History-Rollback und ehrlicher COMMIT-Fehlerklassifikation (`S1_CANONICAL_STORE_WRITE_CONTRACT.md`; Welle 15A #1343).
-**Weiterhin gültig:** Der Store wird nur von Tests genutzt und ist nicht produktiv verdrahtet (L3 P1-2; Welle 15B/
-Owner-DECISION_REQUEST); die bestehende Identitäts-PK wurde nicht verändert.
+> **Dokumenttyp: Historischer Review-Snapshot (Welle 11) mit späteren Korrekturhinweisen; keine aktuelle Abnahme.**
+> Historische Befunde und Entscheidungsoptionen unten bleiben als damaliger Nachweis erhalten und werden nicht
+> umgeschrieben. Aktueller Nachfolgestand: `WAVE16F_HANDOFF_16G.md`, `AP_ACCEPTANCE_MATRIX.md` und
+> `WAVE16F_READER_CONTRACT_MATRIX.md`.
+
+**Korrekturhinweis (Welle 13C/15A/15B, Stand 16F.4):** Die Abschnitte unten beschreiben den damaligen Welle-11-
+Teststand (`INSERT OR IGNORE`, stille Konflikte), den historischen DECISION_REQUEST und Zwischenstände. Umgesetzt sind
+inzwischen getrennte Live-/History-Verträge mit typisierten Outcomes, atomarem History-Rollback und ehrlicher
+COMMIT-Fehlerklassifikation (`S1_CANONICAL_STORE_WRITE_CONTRACT.md`; Welle 13C/15A #1343). **Status heute:**
+- **Implementiert + produktiv erreichbar:** `DatabaseCanonicalObservationStore` ist seit Welle 15B über
+  `WearableAdapters.openCanonicalSession` in `CirqaContinuousRecordingService` (Live) und `MainActivity` (History)
+  verdrahtet (Pfad/Verträge; keine Aussage über reale CIRQA-kanonische Daten).
+- **Nicht erreicht (Stufe D/E):** Der produktive CIRQA-Adapter erzeugt weiterhin keine akzeptierten kanonischen
+  Beobachtungen; reale CIRQA-Messwerte werden **nicht** kanonisch erzeugt (D nein) und **nicht** kanonisch persistiert
+  (E nein/0 Zeilen). Kanonische Zeilen sind derzeit nur über virtuelle/Testadapter belegt.
+- **Isoliert getestet / nicht freigegeben:** Reale FIT-/CIRQA-Migration, produktiver Cutover und neue Schema-/Backup-
+  Versionen bleiben offen (**D1–D8**; #1204/AP06.07/S8 gesperrt).
+- **Unverändert gültig:** Die bestehende Identitäts-PK `(device_id, metric, measured_at_ms, sample_id)` wurde nicht
+  verändert.
 
 ## Tatsächliche SQLite-Identität
 `CirqaDatabase` definiert `observations` mit

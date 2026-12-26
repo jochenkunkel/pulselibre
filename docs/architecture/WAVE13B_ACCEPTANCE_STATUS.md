@@ -1,5 +1,15 @@
 # Welle-13B-Abschlussstatus (23.12.2026)
 
+> **Dokumenttyp: Historischer Abnahme-Snapshot (Welle 13B, 23.12.2026); keine aktuelle Abnahme.** Die damaligen
+> Ergebnisse/Testzahlen unten bleiben unverändert erhalten und werden nicht nachträglich verfälscht. Spätere Wellen
+> (insbesondere 13C, 15A/15B/15B.1, 16A–16F.4) haben Status, Produktivverdrahtung und Testumfang fortgeschrieben;
+> maßgeblich sind `WAVE16F_HANDOFF_16G.md` und `AP_ACCEPTANCE_MATRIX.md`. **Architekturstufen A–C erreicht**; **D–E für
+> reale CIRQA-Messwerte weiterhin nicht erreicht** (keine reale kanonische CIRQA-Erzeugung/Persistenz, 0 Zeilen; nur
+> Test-/Virtuelladapter). Statusbegriffe dieser Welle: implementiert, produktiv verwendet, isoliert getestet, nur
+> spezifiziert, nicht freigegeben; historische „erfüllt“-Aussagen gelten nur für den damaligen Prüfumfang. S3 bleibt
+> bewusste Architekturgrenze, S8/AP06.07 Hardware/Lease und #1204/Release bleiben gesperrt; #496/#1199/#1200 bleiben
+> offen; #1341 bleibt fachlicher Release-Blocker.
+
 Basis: Live-Main `f1c9aa519e28579bf1ca9f44d7615b5b000d1d95` (Welle 12, FULL `51406070434`, 540/0/0/6).
 **Hinweis Welle 13A:** In Git, GitHub und Research #31 lagen keine Welle-13A-Commits oder kein Abschlussbericht vor. Die
 Arbeit wurde daher auf dem verifizierten Live-Main der Welle 12 begonnen; Welle 13A wird nicht als vorhanden beansprucht.
