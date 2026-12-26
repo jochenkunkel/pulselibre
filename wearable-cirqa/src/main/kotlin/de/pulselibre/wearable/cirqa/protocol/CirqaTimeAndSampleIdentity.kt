@@ -231,6 +231,13 @@ object CirqaSampleIdentityPrototypes {
  * Isolated monotonic session-ordinal prototype. It has no clock dependency, so a backward system-clock jump cannot
  * cause collisions; it intentionally resets on a new process/session nonce and therefore cannot deduplicate
  * retransmissions across restarts without a real device event ID.
+ *
+ * Concurrency contract (Welle 16F.3 Q6): the complete boundary check + ordinal read + ordinal advance + ID creation is
+ * performed under one internal lock (never an unlocked exhaustion check plus a separate counter update). Each valid
+ * ordinal is issued at most once; at [CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL] the sentinel
+ * `MAX_SESSION_ORDINAL + 1` (= [Long.MAX_VALUE]) is stored without overflow and all further calls return `null`.
+ * This still proves only unique-within-(deviceId, sessionNonce) identifiers, not device-side event identity or
+ * retransmission deduplication across reconnect/process restarts.
  */
 class CirqaSessionSequencePrototype(
     private val deviceId: String,
@@ -241,18 +248,24 @@ class CirqaSessionSequencePrototype(
         require(sessionNonce.isNotBlank()) { "sessionNonce must not be blank" }
     }
 
+    private val lock = Any()
     private var nextOrdinal: Long = 0L
 
-    val exhausted: Boolean get() = nextOrdinal > CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL
+    val exhausted: Boolean get() = synchronized(lock) {
+        nextOrdinal > CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL
+    }
 
     /** Returns the next unique-within-session sample ID, or null once the ordinal range is exhausted. */
     fun issueSampleId(): String? {
-        if (exhausted) return null
-        val current = nextOrdinal
-        nextOrdinal = if (current == CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL) {
-            CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL + 1L
-        } else {
-            current + 1L
+        val current: Long
+        synchronized(lock) {
+            if (nextOrdinal > CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL) return null
+            current = nextOrdinal
+            nextOrdinal = if (current == CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL) {
+                CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL + 1L
+            } else {
+                current + 1L
+            }
         }
         return CirqaSampleIdentityPrototypes.sessionSequence(deviceId, sessionNonce, current)
     }
@@ -260,6 +273,6 @@ class CirqaSessionSequencePrototype(
     /** Test/fixture seam to exercise the exact overflow boundary without allocating MAX values. */
     internal fun setNextOrdinalForTest(ordinal: Long) {
         require(ordinal >= 0L) { "ordinal must be non-negative" }
-        nextOrdinal = ordinal
+        synchronized(lock) { nextOrdinal = ordinal }
     }
 }

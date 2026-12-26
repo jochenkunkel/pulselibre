@@ -4,8 +4,32 @@ package de.pulselibre
 enum class CanonicalConflictField { VALUE, UNIT, RECEIVED_AT, PROVENANCE }
 
 /**
+ * Typed classification of [CanonicalObservationWriteOutcome.StorageFailure]: record-bound operation failure versus
+ * transaction or helper/lifecycle technical failure. Technical failures never count as input records.
+ */
+enum class CanonicalWriteFailureCategory { RECORD_OPERATION, TRANSACTION, HELPER_LIFECYCLE, OTHER_TECHNICAL }
+
+private val transactionFailureOperations = setOf(
+    "commit", "commit_failure", "rollback", "rollback_failure", "open_or_migrate", "storage_failure",
+)
+private val helperLifecycleFailureOperations = setOf("helper_close_failure", "closed")
+
+/** Fixed, documented operation-to-category classification (no substring guessing; unknown operations stay OTHER). */
+internal fun defaultStorageFailureCategory(index: Int?, operation: String): CanonicalWriteFailureCategory = when {
+    index != null -> CanonicalWriteFailureCategory.RECORD_OPERATION
+    operation in transactionFailureOperations -> CanonicalWriteFailureCategory.TRANSACTION
+    operation in helperLifecycleFailureOperations -> CanonicalWriteFailureCategory.HELPER_LIFECYCLE
+    else -> CanonicalWriteFailureCategory.OTHER_TECHNICAL
+}
+
+/**
  * Per-observation write outcome for the canonical store. A row is only [Inserted] when the history commit actually
  * succeeded; an atomic history import converts planned inserts to [RolledBack] whenever it commits nothing.
+ *
+ * Extended outcome contract (Welle 16F.3 Q5): outcomes with a non-null [record] represent submitted records one-to-one
+ * (all per-record outcomes carry their input record, including record-bound [StorageFailure] entries). Outcomes with
+ * [StorageFailure.index] == null are technical transaction/helper/lifecycle failures, typed by [StorageFailure.category],
+ * and are never counted as input records.
  */
 sealed interface CanonicalObservationWriteOutcome {
     val record: CanonicalObservationRecord?
@@ -25,12 +49,20 @@ sealed interface CanonicalObservationWriteOutcome {
         override val record: CanonicalObservationRecord?,
         val reason: String,
     ) : CanonicalObservationWriteOutcome
+
+    /**
+     * A storage failure. With [index] != null and [record] set it is a confirmed non-persisted submitted record
+     * ([CanonicalWriteFailureCategory.RECORD_OPERATION]); with `index == null` it is a technical transaction or
+     * helper/lifecycle failure and carries no record. Technical failures remain fully visible in [outcomes] and in the
+     * typed report views.
+     */
     data class StorageFailure(
         val index: Int?,
         val operation: String,
-    ) : CanonicalObservationWriteOutcome {
-        override val record: CanonicalObservationRecord? = null
-    }
+        override val record: CanonicalObservationRecord? = null,
+        val category: CanonicalWriteFailureCategory = defaultStorageFailureCategory(index, operation),
+    ) : CanonicalObservationWriteOutcome
+
     /** A planned insert that was not persisted because the atomic history import rolled back. */
     data class RolledBack(
         val index: Int,
@@ -49,22 +81,62 @@ sealed interface CanonicalObservationWriteOutcome {
     ) : CanonicalObservationWriteOutcome
 }
 
+private fun defaultSubmittedRecordCount(outcomes: List<CanonicalObservationWriteOutcome>): Int =
+    outcomes.count {
+        it.record != null ||
+            (it is CanonicalObservationWriteOutcome.StorageFailure &&
+                it.category == CanonicalWriteFailureCategory.RECORD_OPERATION)
+    }
+
 /**
- * Batch summary of per-record outcomes. [committed] distinguishes an actually committed SQLite transaction from a
- * rolled-back planning result; [persistedCount] is zero whenever nothing was committed.
+ * Batch summary with an explicit input-record contract and typed technical failures.
+ *
+ * - [submittedRecordCount] is the explicit number of input records submitted for this report. Contract producers pass
+ *   the original input size (also across rolled-back/uncertain transformations); technical failures never increase it.
+ * - Per-record partition: submitted records = [persistedCount] + [identicalDuplicateCount] +
+ *   [confirmedNotPersistedCount] + [persistenceUncertainCount]. [unaccountedRecordCount] must be zero.
+ * - [uncommittedRecordCount] is the count used by diagnostics for non-confirmed submitted records (confirmed
+ *   not-persisted plus persistence-uncertain records; identical duplicates are already-confirmed existing data).
+ * - [transactionFailures] / [helperLifecycleFailures] / [otherTechnicalFailures] are typed technical failure views.
+ * - [committed] distinguishes an actual SQLite commit; [persistedCount] is zero whenever nothing was committed, and
+ *   [PersistenceUncertain][CanonicalObservationWriteOutcome.PersistenceUncertain] is never presented as rollback,
+ *   confirmed data loss or a successful commit.
  */
 data class CanonicalObservationWriteReport(
     val outcomes: List<CanonicalObservationWriteOutcome>,
     val committed: Boolean = true,
     val cancelled: Boolean = false,
+    val submittedRecordCount: Int = defaultSubmittedRecordCount(outcomes),
 ) {
+    init {
+        require(submittedRecordCount >= 0) { "submittedRecordCount must be non-negative" }
+    }
+
+    val recordOutcomes: List<CanonicalObservationWriteOutcome> get() = outcomes.filter { it.record != null }
+    val recordOutcomeCount: Int get() = recordOutcomes.size
     val insertedCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.Inserted }
     val identicalDuplicateCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.IdenticalDuplicate }
     val conflictCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.IdentityConflict }
     val invalidCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.Invalid }
     val storageFailureCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.StorageFailure }
+    val recordStorageFailureCount: Int get() = outcomes.count {
+        it is CanonicalObservationWriteOutcome.StorageFailure &&
+            it.category == CanonicalWriteFailureCategory.RECORD_OPERATION
+    }
     val rolledBackCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.RolledBack }
     val persistenceUncertainCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.PersistenceUncertain }
+    val technicalFailures: List<CanonicalObservationWriteOutcome.StorageFailure>
+        get() = outcomes.filterIsInstance<CanonicalObservationWriteOutcome.StorageFailure>().filter {
+            it.category != CanonicalWriteFailureCategory.RECORD_OPERATION
+        }
+    val transactionFailures: List<CanonicalObservationWriteOutcome.StorageFailure>
+        get() = technicalFailures.filter { it.category == CanonicalWriteFailureCategory.TRANSACTION }
+    val helperLifecycleFailures: List<CanonicalObservationWriteOutcome.StorageFailure>
+        get() = technicalFailures.filter { it.category == CanonicalWriteFailureCategory.HELPER_LIFECYCLE }
+    val otherTechnicalFailures: List<CanonicalObservationWriteOutcome.StorageFailure>
+        get() = technicalFailures.filter { it.category == CanonicalWriteFailureCategory.OTHER_TECHNICAL }
+    val transactionFailureCount: Int get() = transactionFailures.size
+    val helperLifecycleFailureCount: Int get() = helperLifecycleFailures.size
     val wouldRequireRollback: Boolean get() = !committed || cancelled || outcomes.any {
         it is CanonicalObservationWriteOutcome.IdentityConflict ||
             it is CanonicalObservationWriteOutcome.Invalid ||
@@ -74,6 +146,21 @@ data class CanonicalObservationWriteReport(
     }
     /** Count actually committed as new rows; never counts rolled-back or merely planned inserts. */
     val persistedCount: Int get() = if (committed && !wouldRequireRollback) insertedCount else 0
+    /** Submitted records confirmed not persisted by this transaction (conflict/invalid/rollback/record failure). */
+    val confirmedNotPersistedCount: Int
+        get() = conflictCount + invalidCount + rolledBackCount + recordStorageFailureCount
+    /** Diagnostics amount for `history_uncommitted_records` (excludes already-confirmed identical duplicates). */
+    val uncommittedRecordCount: Int get() = confirmedNotPersistedCount + persistenceUncertainCount
+    /**
+     * Per-record outcomes partition (each submitted record maps to exactly one): inserted/planned inserts,
+     * identical duplicates, identity conflicts, invalid, rolled back, record-bound storage failures and uncertain.
+     */
+    val accountedOutcomeRecordCount: Int
+        get() = insertedCount + identicalDuplicateCount + conflictCount + invalidCount +
+            rolledBackCount + recordStorageFailureCount + persistenceUncertainCount
+
+    /** Submitted records not accounted for by any per-record outcome category (must be zero for contract reports). */
+    val unaccountedRecordCount: Int get() = submittedRecordCount - accountedOutcomeRecordCount
 }
 
 /** Compact allocation-light identity key used by batch planning; exact same four PK columns as the canonical table. */
@@ -158,7 +245,7 @@ object CanonicalObservationWriteContract {
                 }
             }
         }
-        return CanonicalObservationWriteReport(outcomes)
+        return CanonicalObservationWriteReport(outcomes, submittedRecordCount = records.size)
     }
 
     /** Converts a failed atomic import plan to a non-committed report that never exposes rolled-back rows as Inserted. */
@@ -173,7 +260,10 @@ object CanonicalObservationWriteContract {
             when {
                 outcome is CanonicalObservationWriteOutcome.Inserted &&
                     failedIndex == index && failedOperation != null ->
-                    CanonicalObservationWriteOutcome.StorageFailure(index, failedOperation)
+                    CanonicalObservationWriteOutcome.StorageFailure(
+                        index, failedOperation, record = outcome.record,
+                        category = CanonicalWriteFailureCategory.RECORD_OPERATION,
+                    )
                 outcome is CanonicalObservationWriteOutcome.Inserted ->
                     CanonicalObservationWriteOutcome.RolledBack(index, outcome.record, reason)
                 else -> outcome
@@ -182,7 +272,10 @@ object CanonicalObservationWriteContract {
         if (failedOperation != null && failedIndex == null) {
             outcomes += CanonicalObservationWriteOutcome.StorageFailure(null, failedOperation)
         }
-        return CanonicalObservationWriteReport(outcomes, committed = false, cancelled = cancelled)
+        return CanonicalObservationWriteReport(
+            outcomes, committed = false, cancelled = cancelled,
+            submittedRecordCount = plan.submittedRecordCount,
+        )
     }
 
     /**
@@ -199,7 +292,10 @@ object CanonicalObservationWriteContract {
             when {
                 outcome is CanonicalObservationWriteOutcome.Inserted &&
                     failedIndex == index && failedOperation != null ->
-                    CanonicalObservationWriteOutcome.StorageFailure(index, failedOperation)
+                    CanonicalObservationWriteOutcome.StorageFailure(
+                        index, failedOperation, record = outcome.record,
+                        category = CanonicalWriteFailureCategory.RECORD_OPERATION,
+                    )
                 outcome is CanonicalObservationWriteOutcome.Inserted ->
                     CanonicalObservationWriteOutcome.PersistenceUncertain(index, outcome.record, reason)
                 else -> outcome
@@ -208,6 +304,9 @@ object CanonicalObservationWriteContract {
         if (failedOperation != null && failedIndex == null) {
             outcomes += CanonicalObservationWriteOutcome.StorageFailure(null, failedOperation)
         }
-        return CanonicalObservationWriteReport(outcomes, committed = false, cancelled = false)
+        return CanonicalObservationWriteReport(
+            outcomes, committed = false, cancelled = false,
+            submittedRecordCount = plan.submittedRecordCount,
+        )
     }
 }
