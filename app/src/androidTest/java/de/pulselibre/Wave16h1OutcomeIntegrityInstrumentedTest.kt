@@ -708,6 +708,7 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
             assertEquals(1L, observationCount(context))
 
             installProvenanceInsertFailure(context, "live-prov-boom")
+            installProvenanceInsertFailure(context, "live-prov-roll-boom")
             val recordFailure = store.appendOne(
                 record("live-prov-boom", 2_000L).copy(provenance = provenance(GenericObservationSourceKind.LIVE)),
             ) as CanonicalObservationWriteOutcome.StorageFailure
@@ -718,22 +719,8 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
             assertEquals("failed provenance insert must roll back its observation row", 1L, observationCount(context))
             assertEquals(0L, provenanceCount(context))
 
-            DatabaseCanonicalObservationStore.endTransactionForTest = { throw SQLiteException("synthetic live commit failure") }
-            try {
-                val technical = store.appendOne(
-                    record("live-commit-boom", 3_000L).copy(provenance = provenance(GenericObservationSourceKind.LIVE)),
-                ) as CanonicalObservationWriteOutcome.StorageFailure
-                assertEquals("commit", technical.operation)
-                assertEquals(CanonicalWriteFailureCategory.TRANSACTION, technical.category)
-                assertNull(technical.record)
-                assertNull(technical.index)
-                assertEquals("failed COMMIT must not persist the live record", 1L, observationCount(context))
-                assertEquals(1, closes.get())
-            } finally {
-                DatabaseCanonicalObservationStore.endTransactionForTest = null
-            }
-
-            installProvenanceInsertFailure(context, "live-prov-roll-boom")
+            // Inject the uncertain rollback before the simulated commit exception (whose leaked uncommitted handle
+            // must not be followed by further schema/write helpers in this fixture).
             DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = { db ->
                 db.endTransaction()
                 throw SQLiteException("synthetic live rollback failure")
@@ -747,9 +734,24 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
                 assertEquals("insert_provenance", uncertain.causeOperation)
                 assertEquals("live-prov-roll-boom", uncertain.record?.sampleId)
                 assertEquals("failed rollback must not become confirmed loss", 1L, observationCount(context))
-                assertEquals(2, closes.get())
+                assertEquals(1, closes.get())
             } finally {
                 DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = null
+            }
+
+            DatabaseCanonicalObservationStore.endTransactionForTest = { throw SQLiteException("synthetic live commit failure") }
+            try {
+                val technical = store.appendOne(
+                    record("live-commit-boom", 3_000L).copy(provenance = provenance(GenericObservationSourceKind.LIVE)),
+                ) as CanonicalObservationWriteOutcome.StorageFailure
+                assertEquals("commit", technical.operation)
+                assertEquals(CanonicalWriteFailureCategory.TRANSACTION, technical.category)
+                assertNull(technical.record)
+                assertNull(technical.index)
+                assertEquals("failed COMMIT must not persist the live record", 1L, observationCount(context))
+                assertEquals(2, closes.get())
+            } finally {
+                DatabaseCanonicalObservationStore.endTransactionForTest = null
             }
             store.close()
         } finally {
