@@ -10,15 +10,20 @@ enum class CanonicalConflictField { VALUE, UNIT, RECEIVED_AT, PROVENANCE }
 enum class CanonicalWriteFailureCategory { RECORD_OPERATION, TRANSACTION, HELPER_LIFECYCLE, OTHER_TECHNICAL }
 
 private val transactionFailureOperations = setOf(
-    "commit", "commit_failure", "rollback", "rollback_failure", "open_or_migrate", "storage_failure",
+    "commit", "commit_failure", "rollback", "rollback_failure", "begin_transaction",
+    "open_or_migrate", "storage_failure",
 )
 private val helperLifecycleFailureOperations = setOf("helper_close_failure", "closed")
 
-/** Fixed, documented operation-to-category classification (no substring guessing; unknown operations stay OTHER). */
+/**
+ * Fixed, documented operation-to-category classification (no substring guessing; unknown operations stay OTHER).
+ * Known transaction/helper operations win over the index-only fallback even when an index was carried along, so a
+ * technical failure can never be mislabeled as a record-bound failure.
+ */
 internal fun defaultStorageFailureCategory(index: Int?, operation: String): CanonicalWriteFailureCategory = when {
-    index != null -> CanonicalWriteFailureCategory.RECORD_OPERATION
     operation in transactionFailureOperations -> CanonicalWriteFailureCategory.TRANSACTION
     operation in helperLifecycleFailureOperations -> CanonicalWriteFailureCategory.HELPER_LIFECYCLE
+    index != null -> CanonicalWriteFailureCategory.RECORD_OPERATION
     else -> CanonicalWriteFailureCategory.OTHER_TECHNICAL
 }
 
@@ -72,12 +77,16 @@ sealed interface CanonicalObservationWriteOutcome {
 
     /**
      * A planned insert whose persistence could not be verified after a failed COMMIT/rollback cleanup. This outcome
-     * deliberately claims neither persistence nor rollback; callers must not treat it as persisted or duplicate.
+     * deliberately claims neither persistence nor rollback; callers must not treat it as persisted, duplicate or
+     * confirmed non-persisted data loss. [causeOperation] retains the primary failed operation whose handling led to
+     * the uncertain transaction state when there is one (for example `insert_provenance` or `commit`); it is
+     * informational only and never turns this record into a record-bound [StorageFailure].
      */
     data class PersistenceUncertain(
         val index: Int,
         override val record: CanonicalObservationRecord?,
         val reason: String,
+        val causeOperation: String? = null,
     ) : CanonicalObservationWriteOutcome
 }
 
@@ -280,24 +289,37 @@ object CanonicalObservationWriteContract {
 
     /**
      * Converts a failed commit/rollback whose final SQLite state could not be verified into an honest report:
-     * planned inserts become [CanonicalObservationWriteOutcome.PersistenceUncertain] (never RolledBack/Inserted).
+     * every attempted planned insert becomes [CanonicalObservationWriteOutcome.PersistenceUncertain] and is never
+     * classified as confirmed non-persisted ([RolledBack] or record-bound [StorageFailure]) because a failed rollback
+     * may have left the observation row (for example after a successful observation insert followed by a failed
+     * provenance insert) in an unknown state. Planned inserts after [firstUnattemptedIndex] were never started and
+     * stay confirmed [RolledBack]; already-confirmed identical duplicates/conflicts/invalid outcomes are unchanged.
+     *
+     * [failedIndex]/[failedOperation] retain the primary record-operation failure on the affected
+     * [PersistenceUncertain.causeOperation] or, for a transaction-level failure without a record index, as a separate
+     * technical [StorageFailure] (never counted as a record).
      */
     fun uncertainReport(
         plan: CanonicalObservationWriteReport,
         reason: String,
         failedIndex: Int? = null,
         failedOperation: String? = null,
+        firstUnattemptedIndex: Int? = failedIndex?.plus(1),
     ): CanonicalObservationWriteReport {
         val outcomes = plan.outcomes.mapIndexedNotNull { index, outcome ->
             when {
                 outcome is CanonicalObservationWriteOutcome.Inserted &&
-                    failedIndex == index && failedOperation != null ->
-                    CanonicalObservationWriteOutcome.StorageFailure(
-                        index, failedOperation, record = outcome.record,
-                        category = CanonicalWriteFailureCategory.RECORD_OPERATION,
-                    )
+                    firstUnattemptedIndex != null && index >= firstUnattemptedIndex ->
+                    CanonicalObservationWriteOutcome.RolledBack(index, outcome.record, reason)
                 outcome is CanonicalObservationWriteOutcome.Inserted ->
-                    CanonicalObservationWriteOutcome.PersistenceUncertain(index, outcome.record, reason)
+                    CanonicalObservationWriteOutcome.PersistenceUncertain(
+                        index, outcome.record, reason,
+                        causeOperation = when {
+                            failedIndex == null -> failedOperation
+                            index == failedIndex -> failedOperation
+                            else -> null
+                        },
+                    )
                 else -> outcome
             }
         }.toMutableList()
