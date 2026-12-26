@@ -93,3 +93,43 @@ class DashboardOverviewTest {
         assertNull(GoalRegularity.build(emptyMap(), today, 28, 8100).text())
     }
 }
+
+class DashboardOverviewStepGoalCapTest {
+    @Test fun deviceDynamicGoalIsCappedButOwnProfileGoalPriorityIsPreserved() {
+        val device = DashboardMetric("Schrittziel", "20000", "Gerät")
+        val own = DashboardMetric("Schrittziel", "15000", LOCAL_STEP_GOAL_NOTE)
+        assertEquals("12000", applyLocalStepGoal(listOf(device), null, 12_000).single().value)
+        assertEquals("12000", applyLocalStepGoal(listOf(device), "abc", 12_000).single().value)
+        assertEquals("9000", applyLocalStepGoal(listOf(DashboardMetric("Schrittziel", "9000", "")), null, 12_000).single().value)
+        // Own profile goal wins and is not altered by the dynamic device cap.
+        assertEquals("15000", applyLocalStepGoal(listOf(device), "15000", 12_000).single().value)
+        assertEquals(own.value, applyLocalStepGoal(listOf(device), "15000", 12_000).single().value)
+        // Invalid cap never invents a value.
+        assertEquals("20000", applyLocalStepGoal(listOf(device), null, 50).single().value)
+        assertEquals(12_000L, effectiveStepGoal(null, 20_000L, 12_000))
+        assertEquals(9_000L, effectiveStepGoal(null, 9_000L, 12_000))
+        assertEquals(15_000L, effectiveStepGoal("15000", 20_000L, 12_000))
+        assertEquals(20_000L, effectiveStepGoal(null, 20_000L, 50))
+    }
+
+    @Test fun goalRegularityUsesHistoricalPerDayGoalsAndNeverProjectsTodayRetroactively() {
+        val today = java.time.LocalDate.of(2026, 12, 25)
+        val daily = mapOf(
+            today.minusDays(1) to 12_000.0, // own goal 12k active
+            today.minusDays(2) to 11_500.0, // own goal 12k active -> missed
+            today.minusDays(3) to 15_000.0, // own goal 15k active -> reached
+            today.minusDays(4) to 20_000.0, // before any own goal recorded -> not evaluated
+        )
+        val history = de.pulselibre.gamification.ProfileStepGoalHistory.EMPTY
+            .withChange(today.minusDays(3), 15_000)
+            .withChange(today.minusDays(2), 12_000)
+        val result = GoalRegularity.build(daily, today, 28) { day -> history.resolve(day) }
+        assertEquals(2, result.reached)
+        assertEquals(3, result.validDays)
+        assertTrue(result.varyingGoals)
+        assertNull(result.goal)
+        assertEquals("Eigenes Tagesziel erreicht an 2 von 3 Tagen mit Daten (28-Tage-Fenster)", result.text())
+        // Empty history hides the statement instead of treating past days with today's profile goal.
+        assertNull(GoalRegularity.build(daily, today, 28) { _ -> null }.text())
+    }
+}

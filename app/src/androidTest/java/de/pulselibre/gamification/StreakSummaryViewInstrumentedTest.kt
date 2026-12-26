@@ -38,8 +38,18 @@ class StreakSummaryViewInstrumentedTest {
     private fun steps(days: Int = 370) = (0 until days).associate { offset ->
         today.minusDays(offset.toLong()) to 12_000.0 as Double?
     }
-    private fun data(steps: Map<LocalDate, Double?>) = GamificationSourceData(
-        activities = emptyList(), dailySteps = steps, dailyActiveCalories = emptyMap(), dailyActiveMinutes = emptyMap(), effectiveDailyStepGoals = emptyMap()
+    private fun data(steps: Map<LocalDate, Double?>): GamificationSourceData = GamificationSourceData(
+        activities = emptyList(),
+        dailySteps = steps.mapValues { (day, value) ->
+            GamificationDailyValue(
+                value,
+                when {
+                    value == null -> DayCompleteness.UNKNOWN
+                    day == today -> DayCompleteness.PARTIAL
+                    else -> DayCompleteness.COMPLETE
+                },
+            )
+        },
     )
 
     private fun waitFor(timeoutMs: Long = 8_000, condition: () -> Boolean) {

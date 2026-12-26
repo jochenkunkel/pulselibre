@@ -1,0 +1,101 @@
+package de.pulselibre
+
+import android.content.Context
+import de.pulselibre.gamification.EffectiveDailyStepGoal
+import de.pulselibre.gamification.GamificationStore
+import de.pulselibre.gamification.ProfileStepGoalEntry
+import de.pulselibre.gamification.ProfileStepGoalHistory
+import de.pulselibre.gamification.StepGoalPolicy
+import java.time.LocalDate
+
+/**
+ * Durable app-side step goal policy shared by the normal dashboard/chart path and gamification:
+ * - [history]: own profile step-goal changes with effective dates. Migration records the currently stored profile
+ *   value only from the migration day forward; it is never projected onto earlier days.
+ * - [dynamicCap]: upper bound for the device-provided dynamic daily goal (never alters hardware or device goal data).
+ *
+ * The store is portable (AppSettingsBackup) and contains no device/session state.
+ */
+internal object StepGoalSettings {
+    const val STORE = "step_goals"
+    const val KEY_HISTORY = "history_v1"
+    const val KEY_CAP = "dynamic_cap"
+    const val DEFAULT_DYNAMIC_CAP = 10_000
+    const val MIN_STEPS = 100
+    const val MAX_STEPS = 100_000
+
+    private fun prefs(context: Context) = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+
+    private fun profileRaw(context: Context): String? =
+        context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).getString("step_goal", null)
+
+    fun history(context: Context, today: LocalDate): ProfileStepGoalHistory {
+        val preferences = prefs(context)
+        if (preferences.contains(KEY_HISTORY)) {
+            val stored = preferences.getString(KEY_HISTORY, "").orEmpty()
+            return try {
+                ProfileStepGoalHistory.decode(stored)
+            } catch (_: IllegalArgumentException) {
+                // A corrupt history never triggers a retroactive migration of the current profile value.
+                ProfileStepGoalHistory.EMPTY
+            }
+        }
+        val current = localStepGoal(profileRaw(context))
+        val migrated = if (current != null) {
+            ProfileStepGoalHistory(listOf(ProfileStepGoalEntry(today, current)))
+        } else ProfileStepGoalHistory.EMPTY
+        preferences.edit().putString(KEY_HISTORY, migrated.encode()).commit()
+        return migrated
+    }
+
+    /** Records a forward-only profile step-goal change (null/blank/invalid clears the own goal from that date). */
+    fun recordProfileGoal(
+        context: Context,
+        raw: String?,
+        effectiveFrom: LocalDate,
+        today: LocalDate = LocalDate.now(),
+    ): ProfileStepGoalHistory {
+        val base = history(context, today)
+        val updated = base.withChange(effectiveFrom, localStepGoal(raw))
+        prefs(context).edit().putString(KEY_HISTORY, updated.encode()).commit()
+        return updated
+    }
+
+    fun ownGoal(context: Context, day: LocalDate, today: LocalDate): Int? = history(context, today).resolve(day)
+
+    /** Upper bound for the dynamic device goal. Migrates a previously saved gamification cap once. */
+    fun dynamicCap(context: Context): Int {
+        val preferences = prefs(context)
+        if (preferences.contains(KEY_CAP)) {
+            return preferences.getInt(KEY_CAP, DEFAULT_DYNAMIC_CAP)
+                .takeIf { it in MIN_STEPS..MAX_STEPS } ?: DEFAULT_DYNAMIC_CAP
+        }
+        val fromGamification = ((GamificationStore(context).load() as? GamificationStore.Load.Loaded)
+            ?.state?.preferences?.stepDynamicCap)?.takeIf { it in MIN_STEPS..MAX_STEPS }
+        val cap = fromGamification ?: DEFAULT_DYNAMIC_CAP
+        preferences.edit().putInt(KEY_CAP, cap).commit()
+        return cap
+    }
+
+    fun saveDynamicCap(context: Context, cap: Int): Boolean {
+        if (cap !in MIN_STEPS..MAX_STEPS) return false
+        return prefs(context).edit().putInt(KEY_CAP, cap).commit()
+    }
+
+    fun clear(context: Context): Boolean = prefs(context).edit().clear().commit()
+
+    /**
+     * Effective daily goal for a local [day]: historical own profile goal if one applied that day, else the historical
+     * device dynamic goal bounded by [dynamicCap]. A fixed streak goal does not use this function.
+     */
+    fun effectiveStepGoal(
+        context: Context,
+        day: LocalDate,
+        deviceGoal: Long?,
+        today: LocalDate = LocalDate.now(),
+    ): EffectiveDailyStepGoal? = StepGoalPolicy.effectiveDailyStepGoal(
+        profileOwnSteps = ownGoal(context, day, today),
+        deviceDynamicSteps = deviceGoal?.takeIf { it > 0 }?.let { if (it > Int.MAX_VALUE) Int.MAX_VALUE else it.toInt() },
+        capSteps = dynamicCap(context),
+    )
+}

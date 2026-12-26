@@ -861,7 +861,8 @@ object PersonalSettings {
                                 val edit = p.edit()
                                 p.all.keys.filter { it !in SpO2DisplaySettings.PRESERVED_KEYS }.forEach { edit.remove(it) }
                                 edit.apply()
-                                // Custom image is private profile data and must be removed with the profile.
+                                // Custom image and step-goal history are private profile data and must be removed with the profile.
+                                StepGoalSettings.clear(context)
                                 if (!AvatarStore.remove(context)) {
                                     Toast.makeText(context, R.string.avatar_error_saving, Toast.LENGTH_LONG).show()
                                 }
@@ -913,6 +914,7 @@ object PersonalSettings {
                 save("height_cm", height.text.toString().trim())
                 save("weight_kg", weight.text.toString().trim().replace(',', '.'))
                 save("step_goal", stepGoal.text.toString().trim())
+                StepGoalSettings.recordProfileGoal(context, stepGoal.text.toString().trim(), java.time.LocalDate.now())
                 save("wrist", wristOptions[handedness.selectedItemPosition].first)
                 save("units", unitOptions[units.selectedItemPosition].first)
                 save("sleep_goal_hours", sleepGoal.text.toString().trim().replace(',', '.'))

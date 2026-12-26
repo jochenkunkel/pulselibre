@@ -13,7 +13,7 @@ internal object AppSettingsBackup {
     const val ENTRY = "app_settings.jsonl"
     val LEGACY_STORES = listOf("local_personal_profile", "app_appearance", "activity_detection", "recording_settings", "dashboard_display",
         "activity_types", "activity_hidden", "activity_saved", "history_charts", "activity_places_v2")
-    val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition", "daily_backup", "gamification")
+    val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition", "daily_backup", "gamification", "step_goals")
     val STORES = LEGACY_STORES + NEW_STORES
     /** Persistent stores explicitly classified as runtime, diagnostics, test-lab, cache, or device/session state. */
     val NON_PORTABLE_STORES = setOf(
@@ -46,7 +46,8 @@ internal object AppSettingsBackup {
         "position_tracking" to setOf("enabled"),
         "sport_recognition" to setOf("learning_enabled"),
         // SAF grants and managed document IDs are device-local and never portable.
-        "daily_backup" to setOf("enabled", "tree_uri", "hour", "minute", "mode", "keep_count")
+        "daily_backup" to setOf("enabled", "tree_uri", "hour", "minute", "mode", "keep_count"),
+        "step_goals" to setOf("history_v1", "dynamic_cap")
     )
     private val EXACT_TYPES = mapOf(
         "local_personal_profile" to buildMap {
@@ -69,7 +70,8 @@ internal object AppSettingsBackup {
         "position_tracking" to mapOf("enabled" to "boolean"),
         "sport_recognition" to mapOf("learning_enabled" to "boolean"),
         "daily_backup" to mapOf("enabled" to "boolean", "tree_uri" to "string", "hour" to "int",
-            "minute" to "int", "mode" to "string", "keep_count" to "int")
+            "minute" to "int", "mode" to "string", "keep_count" to "int"),
+        "step_goals" to mapOf("history_v1" to "string", "dynamic_cap" to "int")
     )
     private val STORE_NAME = Regex("[a-z0-9_]{1,64}")
     private val KEY = Regex("[A-Za-z0-9_.:-]{1,64}")

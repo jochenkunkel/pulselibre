@@ -105,15 +105,36 @@ class StreakGoalHistory(entries: List<GoalHistoryEntry>) {
     }
 }
 
+enum class StepGoalSource { PROFILE_OWN, DEVICE_DYNAMIC }
+
+data class EffectiveDailyStepGoal(val steps: Int, val source: StepGoalSource)
+
 object StepGoalPolicy {
     /**
-     * Caps the existing dynamic step goal at the configured upper bound. Null/invalid input stays null (unknown),
-     * never zero; an explicit fixed streak goal is independent and handled by the engine.
+     * Caps the existing dynamic device step goal at the configured upper bound. Null/invalid input stays null
+     * (unknown), never zero; an explicit fixed streak goal is independent and handled by the engine.
      */
     fun cappedDynamicGoal(rawDynamicGoal: Int?, capSteps: Int?): Int? {
         val raw = rawDynamicGoal?.takeIf { it > 0 } ?: return null
         val cap = capSteps?.takeIf { it in StepGoalRule.MIN_STEPS..StepGoalRule.MAX_STEPS } ?: return raw
         return minOf(raw, cap)
+    }
+
+    /**
+     * Resolves the effective daily step goal with the existing product priority: a valid own profile goal wins
+     * over the device-provided dynamic goal (and is not altered by the dynamic cap). Without an own goal the device
+     * dynamic goal is bounded by [capSteps]. Missing/invalid information stays null, never zero.
+     */
+    fun effectiveDailyStepGoal(
+        profileOwnSteps: Int?,
+        deviceDynamicSteps: Int?,
+        capSteps: Int?,
+    ): EffectiveDailyStepGoal? {
+        val own = profileOwnSteps?.takeIf { it in StepGoalRule.MIN_STEPS..StepGoalRule.MAX_STEPS }
+        if (own != null) return EffectiveDailyStepGoal(own, StepGoalSource.PROFILE_OWN)
+        val device = deviceDynamicSteps?.takeIf { it > 0 } ?: return null
+        val cap = capSteps?.takeIf { it in StepGoalRule.MIN_STEPS..StepGoalRule.MAX_STEPS }
+        return EffectiveDailyStepGoal(if (cap != null) minOf(device, cap) else device, StepGoalSource.DEVICE_DYNAMIC)
     }
 }
 
@@ -137,6 +158,8 @@ data class StreakData(
     val energyLevelTargets: Map<LocalDate, Double> = emptyMap(),
     /** True only when a reliable historical energy-level evaluation path exists. */
     val energyGoalSupported: Boolean = false,
+    /** Historical own profile step goals effective on each day (never filled with today's value retroactively). */
+    val profileStepGoals: Map<LocalDate, Int> = emptyMap(),
 )
 
 enum class DayState { REACHED, NOT_REACHED, OPEN, UNKNOWN, PAUSED }
@@ -148,6 +171,7 @@ data class EvaluatedDay(
     val goal: Double?,
     val hasData: Boolean,
     val detail: String? = null,
+    val completeness: DayCompleteness = DayCompleteness.UNKNOWN,
 )
 
 /** Consecutive successful days; paused days are neutral and explicitly distinguished from an unbroken run. */
@@ -270,45 +294,49 @@ object StreakEngine {
         retroactiveFixedGoal: Double?,
     ): EvaluatedDay {
         val daily = observations[day]
-        val hasData = daily?.value != null && daily.completeness != DayCompleteness.UNKNOWN &&
-            daily.completeness != DayCompleteness.MISSING
+        val completeness = daily?.completeness ?: DayCompleteness.MISSING
+        val hasData = daily?.value != null && completeness != DayCompleteness.UNKNOWN &&
+            completeness != DayCompleteness.MISSING
         if (day in pauseDates) {
             return EvaluatedDay(day, DayState.PAUSED, daily?.value, resolveGoal(metric, history.resolve(day), day, data, retroactiveFixedGoal), hasData,
-                "freiwillige Erholungspause")
+                "freiwillige Erholungspause", completeness)
         }
         val goal = resolveGoal(metric, history.resolve(day), day, data, retroactiveFixedGoal)
         if (goal == null || !goal.isFinite() || goal <= 0.0) {
-            return EvaluatedDay(day, DayState.UNKNOWN, daily?.value, null, hasData, "kein belastbares Tagesziel")
+            return EvaluatedDay(day, DayState.UNKNOWN, daily?.value, null, hasData, "kein belastbares Tagesziel", completeness)
         }
         val value = daily?.value?.takeIf { it.isFinite() && it >= 0.0 }
         if (value == null) {
             val state = when {
                 day != today -> DayState.UNKNOWN
-                daily != null && daily.completeness == DayCompleteness.UNKNOWN -> DayState.UNKNOWN
+                daily != null && completeness == DayCompleteness.UNKNOWN -> DayState.UNKNOWN
                 else -> DayState.OPEN
             }
             val detail = when {
                 daily?.conflict == true -> "widersprüchliche Gerätewerte"
+                completeness == DayCompleteness.MISSING -> if (day == today) "laufender Tag ohne Messwerte" else "fehlende Tagesdaten"
+                completeness == DayCompleteness.PARTIAL -> "unvollständige Tagesdaten"
+                completeness == DayCompleteness.UNKNOWN -> "unbekannte Tagesdaten"
                 day == today && state == DayState.OPEN -> "laufender Tag ohne Messwerte"
                 else -> "keine belastbaren Tageswerte"
             }
-            return EvaluatedDay(day, state, null, goal, false, detail)
+            return EvaluatedDay(day, state, null, goal, false, detail, completeness)
         }
         val reached = value + EPSILON >= goal
-        val completeness = daily.completeness
         val state = when {
             reached -> DayState.REACHED
             day == today -> if (completeness == DayCompleteness.UNKNOWN) DayState.UNKNOWN else DayState.OPEN
             completeness == DayCompleteness.COMPLETE -> DayState.NOT_REACHED
-            else -> DayState.UNKNOWN // partial/unknown past day below goal: not a proven failure and not success
+            else -> DayState.UNKNOWN // partial/unknown/missing past day below goal: not a proven failure and not success
         }
         val detail = when {
-            completeness == DayCompleteness.COMPLETE -> null
             daily.conflict -> "widersprüchliche Gerätewerte"
             completeness == DayCompleteness.PARTIAL -> "unvollständige Tagesdaten"
-            else -> "unbekannte Tagesdaten"
+            completeness == DayCompleteness.MISSING -> "fehlende Tagesdaten"
+            completeness == DayCompleteness.UNKNOWN -> "unbekannte Tagesdaten"
+            else -> null
         }
-        return EvaluatedDay(day, state, value, goal, true, detail)
+        return EvaluatedDay(day, state, value, goal, true, detail, completeness)
     }
 
     private fun resolveGoal(
@@ -323,7 +351,11 @@ object StreakEngine {
         return when (metric) {
             StreakMetric.STEPS -> when (val rule = settings.stepRule) {
                 is StepGoalRule.Fixed -> rule.steps.toDouble()
-                is StepGoalRule.DynamicEffective -> StepGoalPolicy.cappedDynamicGoal(data.dynamicStepGoals[day], rule.capSteps)?.toDouble()
+                is StepGoalRule.DynamicEffective -> StepGoalPolicy.effectiveDailyStepGoal(
+                    profileOwnSteps = data.profileStepGoals[day],
+                    deviceDynamicSteps = data.dynamicStepGoals[day],
+                    capSteps = rule.capSteps,
+                )?.steps?.toDouble()
                 null -> null
             }
             StreakMetric.ACTIVE_CALORIES_KCAL, StreakMetric.ACTIVE_MINUTES -> settings.fixedTarget
@@ -351,17 +383,21 @@ object StreakEngine {
             deduped.putIfAbsent(key, o)
         }
         return deduped.values.groupBy { it.day }.mapValues { (_, rows) ->
-            val completeValues = rows.filter { it.completeness == DayCompleteness.COMPLETE }
-                .mapNotNull { it.value?.takeIf { v -> v.isFinite() && v >= 0.0 } }
-                .distinct()
+            val completeRows = rows.filter { it.completeness == DayCompleteness.COMPLETE }
+            val completeValues = completeRows.mapNotNull { it.value?.takeIf { v -> v.isFinite() && v >= 0.0 } }.distinct()
             when {
                 completeValues.size == 1 -> DailyValue(completeValues.single(), DayCompleteness.COMPLETE)
                 completeValues.size > 1 -> DailyValue(null, DayCompleteness.UNKNOWN, conflict = true)
+                completeRows.isNotEmpty() -> DailyValue(null, DayCompleteness.UNKNOWN)
                 else -> {
                     val partial = rows.filter { it.completeness == DayCompleteness.PARTIAL }
                         .mapNotNull { it.value?.takeIf { v -> v.isFinite() && v >= 0.0 } }
-                    if (partial.isNotEmpty()) DailyValue(partial.max(), DayCompleteness.PARTIAL)
-                    else DailyValue(null, DayCompleteness.UNKNOWN)
+                    when {
+                        partial.isNotEmpty() -> DailyValue(partial.max(), DayCompleteness.PARTIAL)
+                        rows.any { it.completeness == DayCompleteness.UNKNOWN } -> DailyValue(null, DayCompleteness.UNKNOWN)
+                        rows.all { it.completeness == DayCompleteness.MISSING } -> DailyValue(null, DayCompleteness.MISSING)
+                        else -> DailyValue(null, DayCompleteness.UNKNOWN)
+                    }
                 }
             }
         }

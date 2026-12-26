@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.pulselibre.MonitoringDailyTotals
 import de.pulselibre.SpO2DisplaySettings
+import de.pulselibre.StepGoalSettings
 import de.pulselibre.TrendCardReadPort
 import de.pulselibre.TrendCardReadRequest
 import de.pulselibre.TrendCardReadResult
@@ -16,6 +17,7 @@ import de.pulselibre.activities.BandSession
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -36,7 +38,21 @@ class GamificationReadPortMappingInstrumentedTest {
 
     private fun ms(day: LocalDate, hour: Int) = day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
 
-    @Test fun mapsExistingActivityAndTrendPortsWithoutProfilesOrDirectUiSql() {
+    private fun activitiesPort(sessions: List<BandSession>): Pair<ActivitiesReadPort, () -> Boolean> {
+        var excludedAll = false
+        val port = ActivitiesReadPort { excluded ->
+            excludedAll = sessions.all(excluded)
+            ActivitiesReadSnapshot(sessions, emptyMap())
+        }
+        return port to { excludedAll }
+    }
+
+    private fun port(
+        activitiesPort: ActivitiesReadPort,
+        trendPort: TrendCardReadPort,
+    ) = DatabaseGamificationReadPort(context, activitiesPort = activitiesPort, trendPort = trendPort, todayProvider = { today })
+
+    @Test fun mapsActivitiesTrendCompletenessAndGoalSources() {
         val normalStart = ms(today, 10)
         val manualStart = ms(today, 11)
         val hiddenStart = ms(today, 12)
@@ -51,58 +67,145 @@ class GamificationReadPortMappingInstrumentedTest {
         )
         ActivityTypeStore.set(context, "band:$manualStart", SportIds.HIKING)
         ActivityHiddenStore.hide(context, "band:$hiddenStart")
-        var excludedAll = false
-        val activitiesPort = ActivitiesReadPort { excluded ->
-            excludedAll = sessions.all(excluded)
-            ActivitiesReadSnapshot(sessions, emptyMap())
-        }
+        val (activities, excludedAll) = activitiesPort(sessions)
         var capturedRequest: TrendCardReadRequest? = null
-        val dayStart = ms(today, 10)
         val trendPort = TrendCardReadPort { request ->
             capturedRequest = request
             TrendCardReadResult(
                 restingPulseRows = emptyList(),
-                stepsRows = emptyList(),
+                stepsRows = listOf(Instant.ofEpochMilli(ms(today.minusDays(1), 10)) to 11_000.0),
                 stepsWithTodayRows = listOf(
+                    Instant.ofEpochMilli(ms(today.minusDays(1), 10)) to 11_000.0,
                     Instant.ofEpochMilli(ms(today, 10)) to 8_000.0,
                     Instant.ofEpochMilli(ms(today, 11)) to 9_000.0,
                 ),
                 stressRows = emptyList(),
-                activeCalories = listOf(MonitoringDailyTotals.Sample(ms(today, 12), 0, 300.0)),
-                moderateMinutes = listOf(ms(today, 12) to 10.0),
-                vigorousMinutes = listOf(ms(today, 12) to 5.0),
+                activeCalories = listOf(
+                    MonitoringDailyTotals.Sample(ms(today.minusDays(1), 12), 0, 300.0),
+                    MonitoringDailyTotals.Sample(ms(today, 12), 0, 300.0),
+                ),
+                moderateMinutes = listOf(ms(today.minusDays(1), 12) to 10.0, ms(today, 12) to 10.0),
+                vigorousMinutes = listOf(ms(today.minusDays(1), 12) to 5.0, ms(today, 12) to 5.0),
                 stepGoals = listOf(
+                    Instant.ofEpochMilli(ms(today.minusDays(2), 9)) to 10_000.0,
+                    Instant.ofEpochMilli(ms(today.minusDays(1), 9)) to 12_000.0,
                     Instant.ofEpochMilli(ms(today, 8)) to 8_000.0,
                     Instant.ofEpochMilli(ms(today, 9)) to 10_000.0,
-                    Instant.ofEpochMilli(ms(today.minusDays(1), 9)) to 12_000.0,
                 ),
             )
         }
-        val port = DatabaseGamificationReadPort(context, activitiesPort = activitiesPort, trendPort = trendPort)
-        val data = port.read(today.minusDays(1), today, zone)
-        assertTrue("profile queries must be skipped via excluded=true", excludedAll)
+        val data = port(activities, trendPort).read(today.minusDays(2), today, zone)
+        assertTrue("profile queries must be skipped via excluded=true", excludedAll())
         val request = capturedRequest!!
-        assertEquals(today.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), request.historyStart.toEpochMilli())
+        assertEquals(today.minusDays(2).atStartOfDay(zone).toInstant().toEpochMilli(), request.historyStart.toEpochMilli())
+        assertEquals(today.atStartOfDay(zone).toInstant().toEpochMilli(), request.completeDaysEnd.toEpochMilli())
         assertEquals(today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), request.stepsWithTodayEnd.toEpochMilli())
 
         val ids = data.activities.associate { it.sourceRecordId to it.sportId }
         assertEquals(setOf("band:$normalStart", "band:$manualStart"), ids.keys)
         assertEquals(SportIds.RUNNING, ids["band:$normalStart"])
         assertEquals(SportIds.HIKING, ids["band:$manualStart"])
-        assertEquals(9_000.0, data.dailySteps[today]!!, 0.0)
-        assertEquals(300.0, data.dailyActiveCalories[today]!!, 0.0)
-        assertEquals(15.0, data.dailyActiveMinutes[today]!!, 0.0)
-        assertEquals(10_000, data.effectiveDailyStepGoals[today])
-        assertEquals(12_000, data.effectiveDailyStepGoals[today.minusDays(1)])
-        assertFalse(GamificationStore.portableStoreIncluded().not())
-        // Effective own step goal takes precedence for every day in range.
-        context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).edit().putString("step_goal", "15.000").commit()
-        val invalid = DatabaseGamificationReadPort(context, activitiesPort = activitiesPort, trendPort = trendPort).read(today.minusDays(1), today, zone)
-        assertEquals(12_000, invalid.effectiveDailyStepGoals[today.minusDays(1)]) // invalid own goal ignored
-        context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).edit().putString("step_goal", "15000").commit()
-        val own = DatabaseGamificationReadPort(context, activitiesPort = activitiesPort, trendPort = trendPort).read(today.minusDays(1), today, zone)
-        assertEquals(15_000, own.effectiveDailyStepGoals[today])
-        assertEquals(15_000, own.effectiveDailyStepGoals[today.minusDays(1)])
-        assertTrue(dayStart > 0)
+
+        assertEquals(11_000.0, data.dailySteps[today.minusDays(1)]!!.value!!, 0.0)
+        assertEquals(DayCompleteness.COMPLETE, data.dailySteps[today.minusDays(1)]!!.completeness)
+        assertEquals(9_000.0, data.dailySteps[today]!!.value!!, 0.0)
+        assertEquals(DayCompleteness.PARTIAL, data.dailySteps[today]!!.completeness)
+        assertTrue("day without readings stays missing", today.minusDays(2) !in data.dailySteps)
+
+        assertEquals(300.0, data.dailyActiveCalories[today]!!.value!!, 0.0)
+        assertEquals(DayCompleteness.PARTIAL, data.dailyActiveCalories[today]!!.completeness)
+        assertEquals(DayCompleteness.COMPLETE, data.dailyActiveCalories[today.minusDays(1)]!!.completeness)
+        assertEquals(15.0, data.dailyActiveMinutes[today]!!.value!!, 0.0)
+        assertEquals(DayCompleteness.PARTIAL, data.dailyActiveMinutes[today]!!.completeness)
+        assertEquals(DayCompleteness.COMPLETE, data.dailyActiveMinutes[today.minusDays(1)]!!.completeness)
+
+        // Device goals are kept per day; the own profile goal is not retroactively applied.
+        assertEquals(10_000, data.dailyStepGoals[today.minusDays(2)]!!.deviceDynamicSteps)
+        assertEquals(12_000, data.dailyStepGoals[today.minusDays(1)]!!.deviceDynamicSteps)
+        assertEquals(10_000, data.dailyStepGoals[today]!!.deviceDynamicSteps)
+        assertNull(data.dailyStepGoals[today.minusDays(1)]!!.profileOwnSteps)
+    }
+
+    @Test fun classifiesCompletePartialMissingAndConflictingStepDays() {
+        val (activities, _) = activitiesPort(emptyList())
+        val trendPort = TrendCardReadPort {
+            TrendCardReadResult(
+                restingPulseRows = emptyList(),
+                // Complete-day window for past days; day -2 has conflicting readings at the same instant.
+                stepsRows = listOf(
+                    Instant.ofEpochMilli(ms(today.minusDays(3), 10)) to 11_000.0,
+                    Instant.ofEpochMilli(ms(today.minusDays(2), 10)) to 8_000.0,
+                    Instant.ofEpochMilli(ms(today.minusDays(2), 10)) to 9_000.0,
+                ),
+                stepsWithTodayRows = listOf(
+                    Instant.ofEpochMilli(ms(today.minusDays(3), 10)) to 11_000.0,
+                    Instant.ofEpochMilli(ms(today.minusDays(2), 10)) to 8_000.0,
+                    Instant.ofEpochMilli(ms(today.minusDays(2), 10)) to 9_000.0,
+                    // Past day only observed in the running window (no complete-window evidence) -> partial.
+                    Instant.ofEpochMilli(ms(today.minusDays(1), 12)) to 5_000.0,
+                    Instant.ofEpochMilli(ms(today, 10)) to 6_000.0,
+                ),
+                stressRows = emptyList(),
+                activeCalories = emptyList(),
+                moderateMinutes = emptyList(),
+                vigorousMinutes = emptyList(),
+            )
+        }
+        val data = port(activities, trendPort).read(today.minusDays(4), today, zone)
+        assertEquals(11_000.0, data.dailySteps[today.minusDays(3)]!!.value!!, 0.0)
+        assertEquals(DayCompleteness.COMPLETE, data.dailySteps[today.minusDays(3)]!!.completeness)
+        assertNull(data.dailySteps[today.minusDays(2)]!!.value)
+        assertEquals(DayCompleteness.UNKNOWN, data.dailySteps[today.minusDays(2)]!!.completeness)
+        assertEquals(5_000.0, data.dailySteps[today.minusDays(1)]!!.value!!, 0.0)
+        assertEquals(DayCompleteness.PARTIAL, data.dailySteps[today.minusDays(1)]!!.completeness)
+        assertEquals(6_000.0, data.dailySteps[today]!!.value!!, 0.0)
+        assertEquals(DayCompleteness.PARTIAL, data.dailySteps[today]!!.completeness)
+        assertTrue("day with no readings is missing", today.minusDays(4) !in data.dailySteps)
+    }
+
+    @Test fun historicalProfileGoalChangesAreForwardOnlyAndNeverRetroactive() {
+        val (activities, _) = activitiesPort(emptyList())
+        val trendPort = TrendCardReadPort {
+            TrendCardReadResult(
+                restingPulseRows = emptyList(),
+                stepsRows = emptyList(),
+                stepsWithTodayRows = emptyList(),
+                stressRows = emptyList(),
+                activeCalories = emptyList(),
+                moderateMinutes = emptyList(),
+                vigorousMinutes = emptyList(),
+                stepGoals = listOf(
+                    Instant.ofEpochMilli(ms(today.minusDays(2), 9)) to 14_000.0,
+                    Instant.ofEpochMilli(ms(today.minusDays(1), 9)) to 14_000.0,
+                    Instant.ofEpochMilli(ms(today, 9)) to 20_000.0,
+                ),
+            )
+        }
+        // Legacy profile value without history must migrate only from today, never onto yesterday.
+        context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).edit()
+            .putString("step_goal", "15000").commit()
+        var data = port(activities, trendPort).read(today.minusDays(2), today, zone)
+        assertNull("today's profile goal must not be applied retroactively", data.dailyStepGoals[today.minusDays(1)]!!.profileOwnSteps)
+        assertEquals(14_000, data.dailyStepGoals[today.minusDays(1)]!!.deviceDynamicSteps)
+        assertEquals(15_000, data.dailyStepGoals[today]!!.profileOwnSteps)
+        assertEquals(20_000, data.dailyStepGoals[today]!!.deviceDynamicSteps)
+
+        // Recorded historical change: 12,000 from day -2, then 15,000 today; earlier value stays preserved.
+        StepGoalSettings.recordProfileGoal(context, "12000", today.minusDays(2), today)
+        StepGoalSettings.recordProfileGoal(context, "12000", today.minusDays(1), today)
+        StepGoalSettings.recordProfileGoal(context, "15000", today, today)
+        data = port(activities, trendPort).read(today.minusDays(2), today, zone)
+        assertEquals(12_000, data.dailyStepGoals[today.minusDays(2)]!!.profileOwnSteps)
+        assertEquals(12_000, data.dailyStepGoals[today.minusDays(1)]!!.profileOwnSteps)
+        assertEquals(15_000, data.dailyStepGoals[today]!!.profileOwnSteps)
+
+        // Explicit clear applies from that date forward; earlier days keep their historical own goal.
+        StepGoalSettings.recordProfileGoal(context, "", today.minusDays(1), today)
+        data = port(activities, trendPort).read(today.minusDays(2), today, zone)
+        assertEquals(12_000, data.dailyStepGoals[today.minusDays(2)]!!.profileOwnSteps)
+        assertNull(data.dailyStepGoals[today.minusDays(1)]!!.profileOwnSteps)
+        assertEquals(14_000, data.dailyStepGoals[today.minusDays(1)]!!.deviceDynamicSteps)
+        assertEquals(15_000, data.dailyStepGoals[today]!!.profileOwnSteps)
+        assertEquals(StepGoalSettings.DEFAULT_DYNAMIC_CAP, StepGoalSettings.dynamicCap(context))
     }
 }

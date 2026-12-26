@@ -34,6 +34,7 @@ internal class GamificationTestContext(
     fun clear() {
         base.deleteSharedPreferences(prefix + GamificationStore.STORE)
         base.deleteSharedPreferences(prefix + de.pulselibre.SpO2DisplaySettings.STORE)
+        base.deleteSharedPreferences(prefix + de.pulselibre.StepGoalSettings.STORE)
         base.deleteSharedPreferences(prefix + "activity_hidden")
         base.deleteSharedPreferences(prefix + "activity_types")
         root.deleteRecursively()
@@ -41,13 +42,7 @@ internal class GamificationTestContext(
 }
 
 internal class FakeGamificationReadPort(
-    var data: GamificationSourceData = GamificationSourceData(
-        activities = emptyList(),
-        dailySteps = emptyMap(),
-        dailyActiveCalories = emptyMap(),
-        dailyActiveMinutes = emptyMap(),
-        effectiveDailyStepGoals = emptyMap(),
-    ),
+    var data: GamificationSourceData = GamificationSourceData(),
 ) : GamificationReadPort {
     val requests = ArrayList<Triple<java.time.LocalDate, java.time.LocalDate, java.time.ZoneId>>()
     var failure: RuntimeException? = null
