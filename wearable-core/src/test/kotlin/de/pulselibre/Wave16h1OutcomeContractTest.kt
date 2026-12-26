@@ -62,13 +62,13 @@ class Wave16h1OutcomeContractTest {
         val begin = CanonicalObservationWriteOutcome.StorageFailure(0, "begin_transaction")
         val helper = CanonicalObservationWriteOutcome.StorageFailure(0, "helper_close_failure")
         val closed = CanonicalObservationWriteOutcome.StorageFailure(0, "closed")
-        val unknown = CanonicalObservationWriteOutcome.StorageFailure(0, "mystery_operation")
+        val unknownTechnical = CanonicalObservationWriteOutcome.StorageFailure(null, "mystery_operation")
         assertEquals(CanonicalWriteFailureCategory.TRANSACTION, commit.category)
         assertEquals(CanonicalWriteFailureCategory.TRANSACTION, rollback.category)
         assertEquals(CanonicalWriteFailureCategory.TRANSACTION, begin.category)
         assertEquals(CanonicalWriteFailureCategory.HELPER_LIFECYCLE, helper.category)
         assertEquals(CanonicalWriteFailureCategory.HELPER_LIFECYCLE, closed.category)
-        assertEquals(CanonicalWriteFailureCategory.OTHER_TECHNICAL, unknown.category)
+        assertEquals(CanonicalWriteFailureCategory.OTHER_TECHNICAL, unknownTechnical.category)
         assertTrue("record-bound insert failure keeps RECORD_OPERATION",
             CanonicalObservationWriteOutcome.StorageFailure(0, "insert", record("a")).category ==
                 CanonicalWriteFailureCategory.RECORD_OPERATION)
@@ -86,7 +86,7 @@ class Wave16h1OutcomeContractTest {
         assertEquals(CanonicalWriteFailureCategory.RECORD_OPERATION, failed.category)
         assertEquals("b", failed.record?.sampleId)
         assertTrue(report.outcomes[2] is CanonicalObservationWriteOutcome.RolledBack)
-        assertEquals(2, report.confirmedNotPersistedCount)
+        assertEquals(3, report.confirmedNotPersistedCount)
         assertEquals(0, report.persistenceUncertainCount)
         assertEquals(0, report.unaccountedRecordCount)
     }
