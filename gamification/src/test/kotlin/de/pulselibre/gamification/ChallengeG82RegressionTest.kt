@@ -418,6 +418,7 @@ class ChallengeG82RegressionTest {
         )
         val encodedCurrent = GamificationStateCodec.encode(current)
         var legacyJson = encodedCurrent
+            .replaceFirst("\"schemaVersion\":3", "\"schemaVersion\":1")
             .replace("\"schemaVersion\":2", "\"schemaVersion\":1")
             .replace(
                 ",\"minActivityDurationSeconds\":null,\"minActivityDistanceMeters\":null",
@@ -428,7 +429,7 @@ class ChallengeG82RegressionTest {
 
         val decoded = GamificationStateCodec.decode(legacyJson)
         assertEquals(GamificationState.SCHEMA_VERSION, decoded.schemaVersion)
-        assertEquals(2, decoded.schemaVersion)
+        assertEquals(3, decoded.schemaVersion)
         assertEquals(2, decoded.customRules.single().schemaVersion)
         assertEquals(legacyMedals, decoded.customRules.single().medals)
         assertEquals(weekendActiveDays.goals, decoded.customRules.single().goals)
@@ -448,7 +449,7 @@ class ChallengeG82RegressionTest {
         })
 
         val reencoded = GamificationStateCodec.encode(decoded)
-        assertTrue(reencoded.contains("\"schemaVersion\":2"))
+        assertTrue(reencoded.contains("\"schemaVersion\":3"))
         assertEquals(decoded, GamificationStateCodec.decode(reencoded))
 
         val legacyRule = acceptedRule.copy(schemaVersion = 1)
@@ -471,7 +472,7 @@ class ChallengeG82RegressionTest {
 
         var badRootRejected = false
         try {
-            GamificationStateCodec.decode(encodedCurrent.replaceFirst("\"schemaVersion\":2", "\"schemaVersion\":99"))
+            GamificationStateCodec.decode(encodedCurrent.replaceFirst("\"schemaVersion\":3", "\"schemaVersion\":99"))
         } catch (_: IllegalArgumentException) { badRootRejected = true }
         assertTrue(badRootRejected)
     }

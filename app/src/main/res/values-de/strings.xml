@@ -2017,6 +2017,17 @@
     <string name="gm_streak_last_seven">Letzte 7 Tage</string>
     <string name="gm_streak_provisional">Vorläufig – unbekannte Tage oder ausstehende Synchronisation</string>
     <string name="gm_streak_retroactive">Rückwirkende Auswertung mit gewähltem festen Ziel</string>
+    <string name="gm_streak_retroactive_goal">Rückwirkendes festes Ziel: %1$s – nur Auswertung, Zielhistorie bleibt unverändert</string>
+    <string name="gm_streak_retroactive_action">Rückwirkend auswerten</string>
+    <string name="gm_streak_retroactive_edit">Rückwirkendes Ziel ändern</string>
+    <string name="gm_streak_retroactive_remove">Rückwirkendes Ziel entfernen</string>
+    <string name="gm_streak_retroactive_dialog_title">Rückwirkendes festes Ziel</string>
+    <string name="gm_streak_retroactive_input">Fester Tageszielwert</string>
+    <string name="gm_streak_retroactive_note">Auswertung nur auf ausdrücklichen Wunsch. Historische Tagesziele werden weder erfunden noch verändert; Abzeichen gelten nur für diese rückwirkende Berechnung.</string>
+    <string name="gm_streak_badge_retroactive_earned">Abzeichen %1$d Tage – rückwirkend erreicht am %2$s (kein historischer Nachweis)</string>
+    <string name="gm_streak_retroactive_saved">Rückwirkendes Ziel gespeichert.</string>
+    <string name="gm_streak_retroactive_cleared">Rückwirkendes Ziel entfernt.</string>
+    <string name="gm_streak_retroactive_invalid">Ungültiges rückwirkendes Ziel.</string>
     <string name="gm_streak_pause_today_on">Heute als Erholungspause markieren</string>
     <string name="gm_streak_pause_today_off">Erholungspause für heute aufheben</string>
     <string name="gm_streak_pause_done">Erholungspause aktualisiert.</string>

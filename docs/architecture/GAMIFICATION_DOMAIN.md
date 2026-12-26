@@ -67,12 +67,14 @@ Zielhistorie, rückwirkender Auswertung, Meilensteinen und Gerätewechsel ab.
 
 ## App-Integration (Wellen G5–G7)
 
-- **Persistenz:** `GamificationStore` speichert den versionierten Zustand (`GamificationStateCodec`) als
-  surrogate-sichere Blöcke `state_v1_000…` im SharedPreferences-Store `gamification`. Der Store ist in
+- **Persistenz:** `GamificationStore` speichert den versionierten Zustand (`GamificationStateCodec`, Schema v3) als
+  surrogate-sichere Blöcke `state_v3_000…` im SharedPreferences-Store `gamification`; ältere Blöcke
+  `state_v1_…`/`state_v2_…` werden beim Laden technisch migriert (siehe G8.4). Der Store ist in
   `AppSettingsBackup.NEW_STORES` klassifiziert und wird über Backup/Restore mitgesichert; ein Backup ohne den Store
   setzt ihn auf Standardwerte zurück. Gespeichert werden nur Nutzerentscheidungen/Konfiguration (instanzlierte
-  Snapshots, eigene Vorlagen, Zielhistorie, Pausen); Fortschritt, Medaillen und Serien werden immer neu aus
-  Quellendaten berechnet. Beschädigte Zustände werden als Fehler gemeldet, nie still auf Null zurückgesetzt.
+  Snapshots, eigene Vorlagen, Zielhistorie, Pausen, explizit gewähltes rückwirkendes festes Ziel); Fortschritt,
+  Medaillen und Serien werden immer neu aus vollständigen Quellendaten berechnet. Beschädigte Zustände werden als
+  Fehler gemeldet, nie still auf Null zurückgesetzt.
 - **Datenanbindung:** `DatabaseGamificationReadPort` nutzt `ActivitiesReadPort` (ohne Profilabfragen) für
   Band-Aktivitäten inkl. manueller Sportklassifikation, ausgeblendeter/kurzer Filterung sowie `TrendCardReadPort`
   (inkl. Geräteauswahl und bestehender Tagesaggregationen) für Schritte, aktive kcal, Bewegungsminuten und
@@ -195,3 +197,49 @@ Freigabe für die zentralen ReadPort-/Architekturänderungen wurde am 2026-12-26
   getrenntem Geräte-Tag für die Profilziel-Migration. Aktivitäten, Tagesschritte und aktive Tageskalorien werden
   je Zone aggregiert; `ChallengeEngine` wertet jeden Snapshot weiterhin ausschließlich in `snapshot.zoneId` aus.
   Tests decken Frühlings-/Herbst-DST, Reise Berlin ↔ New York, Zeitzonenwechsel und Gerätewechsel ab.
+
+
+## Nachbesserung G8.4 (Befunde G8-08, G8-09, G8-14)
+
+- **Vollständige Historie statt Abfragefenster (G8-08):** `GamificationController` verwendet für Serien keine
+  rollierende 6-Jahres-Grenze mehr, sondern fordert die vollständige verfügbare Historie ab (technische untere
+  Grenze `1970-01-01`, weiterhin asynchron außerhalb des UI-Threads über die bestehenden Read-Ports). Damit bleiben
+  mehrjährige Rekorde und bereits erworbene Abzeichen (bis 2000 Tage) auch erhalten, wenn die Serie längst regulär
+  beendet ist und der Meilenstein älter als jedes frühere Fenster ist. Erfolge bleiben bewusst abgeleitete Daten:
+  sie werden ausschließlich aus Snapshot-/Zielhistorie und vollständigen Quellendaten reproduziert, nicht als
+  veraltete Kopie gespeichert. Nachträgliche Korrekturen oder Löschungen wirken deshalb deterministisch (fachlich
+  notwendige Korrektur bei nachweislich falscher Datengrundlage), während technische Migrationen und Backup/Restore
+  Zielhistorie, Pausen und Snapshots verlustfrei erhalten und die Erfolge daraus erneut berechnen. Die frühere
+  stille 6-Jahres-Kürzung war eine technische Einschränkung, keine fachliche Zieländerung; bestehende Zielhistorien
+  und Erfolge werden nicht umgeschrieben.
+- **Explizit rückwirkendes festes Ziel (G8-09):** `StreakPreferences.retroactiveFixedGoals` (State-Schema v3,
+  strikt validiert je Metrik) speichert ein vom Nutzer ausdrücklich gewähltes festes Ziel ausschließlich für eine
+  rückwirkende Was-wäre-wenn-Auswertung. Es wird nie in `StreakGoalHistory` geschrieben, erfindet keine historischen
+  dynamischen Tagesziele und ist nur über `GamificationController.setRetroactiveFixedGoal`/die explizite Aktion in
+  `StreakDetailActivity` setz- oder löschbar. `StreakEngine` markiert Bewertung und Meilensteine als `retroactive`,
+  jeder bewertete Tag trägt seine Zielherkunft (`StreakGoalSource.HISTORICAL_ACTUAL` vs. `RETROACTIVE_FIXED`).
+  Detailansicht, Startseitenkarte und Share-Plan kennzeichnen die rückwirkende Auswertung und Abzeichen ausdrücklich
+  als rückwirkend berechnet (kein historischer Nachweis); das Löschen stellt die normale historische Auswertung
+  unverändert wieder her. Energielevel bleibt auch rückwirkend nicht unterstützt (keine neue Formel).
+- **Konkurrierende Schreibzugriffe (G8-14):** Alle Lese-/Schreibzugriffe und Read-Modify-Write-Transaktionen des
+  `GamificationStore` sind pro Prozess über einen gemeinsamen Lock serialisiert; sämtliche Controller-Mutationen
+  (Accept/Cancel, Vorlagen, Einstellungen/Pausen/Ziele, Vorschlagszähler, Reset) und `AppSettingsBackup.restore`
+  für den Gamification-Store laufen innerhalb dieses Locks. Konkurrierende Controller/Threads verlieren keine
+  Änderungen mehr (Lost Updates). Reset bleibt eine vollständige Leerung.
+- **Versionierung, Codec, Chunking, Migration/Backup:** Der Zustandscontainer ist Schema v3; v1/v2 werden streng
+  dekodiert und technisch migriert (Regeln/Snapshots weiterhin v1→v2-Vertrag; fehlendes rückwirkendes Ziel bleibt
+  leer). Die Chunk-Präfixversion ist `state_v3_`; `AppSettingsBackup` exportiert/restauriert weiterhin auch alte
+  `state_v1_`-Chunks (plus `state_v2_`/`state_v3_`), und `GamificationStore.load` migriert sie atomar beim Laden
+  unter Beibehaltung von Zielhistorie, Pausen, Vorlagen und Instanzen. Lückenhafte oder beschädigte Chunks sowie
+  unbekannte Schema-Versionen werden als Fehler gemeldet, nie als leerer/Standardzustand. Chunk-Grenzen sind
+  surrogate-sicher und begrenzt (`MAX_CHUNKS`). Die kleine Anpassung in der geteilten Datei
+  `AppSettingsBackup.kt` erweitert nur die Allowlist-Regex für die Gamification-Chunk-Präfixe und serialisiert den
+  Gamification-Restore unter demselben Store-Lock; Backup-Format/-Version und andere Stores bleiben unverändert.
+- **Tests:** `StreakG84RegressionTest` deckt 2000-Tage-Rekord über >11 Jahre mit Gerätewechsel/Duplikat und
+  Datenkorrektur, Zielherkunft historisch vs. rückwirkend, Validierung, v2→v3-Codec-Migration und ehrliche
+  Share-Klassifikation ab; `GamificationG84InstrumentedTest` prüft Prozessneustart, vollständige Historie,
+  rückwirkende Persistenz ohne Zielhistorie-Änderung, Legacy-Chunk-/Altbackup-Migration mit erhaltenem 365-Tage-
+  Abzeichen, lückenhafte Chunks als Fehler sowie parallele Controller-Mutationen ohne Lost Updates;
+  `GamificationPerformanceTest` prüft zusätzlich eine 20-jährige synthetische Serie, und
+  `StreakSummaryViewInstrumentedTest`/`GamificationScreensInstrumentedTest` prüfen die Startseiten- und
+  Detail-Kennzeichnung samt Einstieg.

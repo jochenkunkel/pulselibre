@@ -257,8 +257,11 @@ internal class StreakSummaryView @JvmOverloads constructor(
             context.getString(R.string.gm_streak_days)
         }
         val history = value.state.preferences.historyFor(metric)
-        val goalLine = when (metric) {
-            StreakMetric.STEPS -> when (val rule = history.resolve(value.today)?.stepRule) {
+        val goalLine = when {
+            evaluation.retroactive -> evaluation.todayGoal?.let {
+                context.getString(R.string.gm_streak_goal, GamificationFormatting.goalDisplay(context, metric, it))
+            } ?: context.getString(R.string.gm_streak_goal, "–")
+            metric == StreakMetric.STEPS -> when (val rule = history.resolve(value.today)?.stepRule) {
                 is StepGoalRule.Fixed -> context.getString(R.string.gm_streak_goal, GamificationFormatting.integer(rule.steps.toLong()))
                 is StepGoalRule.DynamicEffective -> evaluation.todayGoal?.let {
                     context.getString(R.string.gm_streak_goal, GamificationFormatting.goalDisplay(context, metric, it))
@@ -300,11 +303,17 @@ internal class StreakSummaryView @JvmOverloads constructor(
         }
         recordText.text = context.getString(R.string.gm_streak_record, evaluation.longestStreak)
         badgeText.text = evaluation.nextMilestone?.let { context.getString(R.string.gm_streak_next_badge, it) }
-            ?: evaluation.milestones.lastOrNull { it.achieved }?.let { context.getString(R.string.gm_streak_badge_earned, it.days, it.firstAchievedOn?.let(GamificationFormatting::formatDate) ?: "–") }
+            ?: evaluation.milestones.lastOrNull { it.achieved }?.let { milestone ->
+                val date = milestone.firstAchievedOn?.let(GamificationFormatting::formatDate) ?: "–"
+                if (milestone.retroactive) context.getString(R.string.gm_streak_badge_retroactive_earned, milestone.days, date)
+                else context.getString(R.string.gm_streak_badge_earned, milestone.days, date)
+            }
             ?: ""
         provisionalText.text = when {
-            evaluation.needsSync || evaluation.provisional -> context.getString(R.string.gm_streak_provisional)
+            evaluation.retroactive && (evaluation.needsSync || evaluation.provisional) ->
+                context.getString(R.string.gm_streak_retroactive) + " · " + context.getString(R.string.gm_streak_provisional)
             evaluation.retroactive -> context.getString(R.string.gm_streak_retroactive)
+            evaluation.needsSync || evaluation.provisional -> context.getString(R.string.gm_streak_provisional)
             else -> ""
         }
         provisionalText.visibility = if (provisionalText.text.isNullOrBlank()) GONE else VISIBLE

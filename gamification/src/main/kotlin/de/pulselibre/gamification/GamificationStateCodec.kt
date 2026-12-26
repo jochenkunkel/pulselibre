@@ -119,6 +119,8 @@ object GamificationStateCodec {
             }
         },
         "pauseDates" to preferences.pauseDates.map { it.toString() }.sorted(),
+        "retroactiveFixedGoals" to preferences.retroactiveFixedGoals.entries.sortedBy { it.key.name }
+            .associate { it.key.name to it.value },
     )
 
     private fun decodePeriod(obj: Obj): PeriodSpec = PeriodSpec(
@@ -234,6 +236,15 @@ object GamificationStateCodec {
             histories[metric] = StreakGoalHistory(entries)
         }
         val pauses = obj.arr("pauseDates").map { parseDate(it as? String ?: "", "pauseDates") }.toSet()
+        val retroactive: Map<StreakMetric, Double> = when (val raw = obj.map["retroactiveFixedGoals"]) {
+            null -> emptyMap() // schema v1/v2 had no retroactive selection; technical migration keeps it absent
+            else -> objAt(raw, "preferences.retroactiveFixedGoals").map.map { (key, value) ->
+                val metric = enumValue<StreakMetric>(key, "retroactiveFixedGoals key")
+                val number = (value as? Number)?.toDouble()?.takeIf { it.isFinite() }
+                    ?: throw IllegalArgumentException("preferences.retroactiveFixedGoals.$key must be a finite number")
+                metric to number
+            }.toMap()
+        }
         return StreakPreferences(
             gamificationEnabled = obj.bool("gamificationEnabled"),
             challengesEnabled = obj.bool("challengesEnabled"),
@@ -243,6 +254,7 @@ object GamificationStateCodec {
             stepDynamicCap = obj.int("stepDynamicCap"),
             histories = histories,
             pauseDates = pauses,
+            retroactiveFixedGoals = retroactive,
         )
     }
 
