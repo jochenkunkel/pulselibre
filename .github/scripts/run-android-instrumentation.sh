@@ -14,7 +14,23 @@ pull_gamification_screenshots() {
       | tar -xf - -C "$tmp" 2>/dev/null; then
     cp "$tmp/gamification_screenshots/"* "$out/" 2>/dev/null || true
   fi
+  if ! compgen -G "$out/*.png" >/dev/null 2>&1; then
+    local names
+    names="$(adb shell run-as de.pulselibre ls files/gamification_screenshots 2>/dev/null | tr -d '\r' || true)"
+    if [[ -n "$names" ]]; then
+      while IFS= read -r name; do
+        [[ "$name" == *.png || "$name" == manifest.txt ]] || continue
+        adb exec-out run-as de.pulselibre cat "files/gamification_screenshots/$name" > "$out/$name" 2>/dev/null || true
+      done <<< "$names"
+    fi
+  fi
   rm -rf "$tmp"
+  if command -v adb >/dev/null 2>&1 \
+      && [[ "$scope" == "FULL" || "$instrumentation_class" == *GamificationScreenshotsInstrumentedTest* ]] \
+      && ! compgen -G "$out/*.png" >/dev/null 2>&1; then
+    echo "::error::G8.6 screenshot export found no PNG files in app files/gamification_screenshots"
+    return 1
+  fi
 }
 
 if [[ "$instrumentation_class" != "ALL" ]]; then

@@ -131,6 +131,10 @@ class GamificationG86InstrumentedTest {
         val port = FakeGamificationReadPort(GamificationSourceData())
         val controller = GamificationController(store, port, { zone }, { nowMs })
         ChallengesActivity.controllerFactoryForTest = { controller }
+        val prefs = base.getSharedPreferences("app_appearance", Context.MODE_PRIVATE)
+        val hadLanguage = prefs.contains("language")
+        val oldLanguage = prefs.getString("language", null)
+        prefs.edit().putString("language", "de").commit()
         val scenario = ActivityScenario.launch(ChallengesActivity::class.java)
         try {
             assertTrue(waitForTag(scenario, "challenge_tab_catalog"))
@@ -146,16 +150,23 @@ class GamificationG86InstrumentedTest {
                 acceptButton = findTag(card, "catalog_accept_91")
             }
             val template = ChallengeCatalog.byNumber(91)!!
-            val title = GamificationFormatting.templateTitle(base, template)
-            val goals = GamificationFormatting.challengeGoalLines(base, template.rule)
-            val medals = GamificationFormatting.challengeMedalThresholdLines(base, template.rule)
-            assertTrue("localized title missing", texts.any { it.contains(title) })
+            val deConfig = android.content.res.Configuration(base.resources.configuration).apply {
+                setLocale(java.util.Locale.GERMAN)
+            }
+            val deContext = base.createConfigurationContext(deConfig)
+            val title = GamificationFormatting.templateTitle(deContext, template)
+            val goals = GamificationFormatting.challengeGoalLines(deContext, template.rule)
+            val medals = GamificationFormatting.challengeMedalThresholdLines(deContext, template.rule)
+            assertTrue("localized title missing, texts=$texts, expected=$title", texts.any { it.contains(title) })
             assertTrue("concrete goals missing", goals.all { goal -> texts.any { it.contains(goal) } })
             assertTrue("medal thresholds missing", medals.all { line -> texts.any { it.contains(line) } })
             assertTrue("window missing", texts.any { it.contains("–") && it.contains("202") })
             assertNotNull("catalog accept button missing", acceptButton)
         } finally {
             scenario.close()
+            prefs.edit().apply {
+                if (hadLanguage) putString("language", oldLanguage) else remove("language")
+            }.commit()
         }
     }
 

@@ -10,6 +10,7 @@ import android.widget.ScrollView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -92,7 +93,24 @@ class GamificationScreenshotsInstrumentedTest {
         return false
     }
 
+    private fun waitForLaidOut(scenario: ActivityScenario<*>, timeoutMs: Long = 5_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            var ready = false
+            try {
+                scenario.onActivity { activity ->
+                    val view = activity.window.decorView
+                    ready = view.width > 0 && view.height > 0
+                }
+            } catch (_: Exception) { }
+            if (ready) return
+            Thread.sleep(50)
+        }
+        throw AssertionError("activity window was not laid out within ${timeoutMs}ms")
+    }
+
     private fun capture(scenario: ActivityScenario<*>, name: String) {
+        waitForLaidOut(scenario)
         var bitmap: Bitmap? = null
         scenario.onActivity { activity ->
             val view = activity.window.decorView
@@ -103,6 +121,12 @@ class GamificationScreenshotsInstrumentedTest {
             bitmap = shot
         }
         savePng(name, requireNotNull(bitmap))
+    }
+
+    private fun renderOnMain(render: () -> Bitmap): Bitmap {
+        var bitmap: Bitmap? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { bitmap = render() }
+        return requireNotNull(bitmap)
     }
 
     private fun activity(dayOffset: Long, sport: Int, index: Int) = ActivityRecord(
@@ -139,7 +163,7 @@ class GamificationScreenshotsInstrumentedTest {
         for ((name, evaluation, expectedTier) in tiers) {
             assertTrue("synthetic evaluation must reach $expectedTier, got ${evaluation.medal}", evaluation.medal == expectedTier)
             val content = GamificationFormatting.challengeShareContent(deContext, evaluation)
-            savePng(name, GamificationShareImage.renderChallenge(deContext, content))
+            savePng(name, renderOnMain { GamificationShareImage.renderChallenge(deContext, content) })
         }
 
         val history = StreakGoalHistory.of(StreakGoalSettings.stepsFixed(12_000), today.minusDays(2000))
@@ -148,7 +172,7 @@ class GamificationScreenshotsInstrumentedTest {
         }
         val eval370 = StreakEngine.evaluate(history, StreakData(observations370), today)
         val content370 = GamificationFormatting.streakShareContent(deContext, eval370, history)
-        savePng("share_streak_370_days.png", GamificationShareImage.renderStreak(deContext, content370))
+        savePng("share_streak_370_days.png", renderOnMain { GamificationShareImage.renderStreak(deContext, content370) })
 
         val historicalEnd = LocalDate.of(2024, 12, 31)
         val observations730 = (0 until 730).map { offset ->
@@ -156,16 +180,16 @@ class GamificationScreenshotsInstrumentedTest {
         }
         val eval730 = StreakEngine.evaluate(history, StreakData(observations730), today)
         val recordContent = GamificationFormatting.streakShareContent(deContext, eval730, history, forceHistoricalRecord = true)
-        savePng("share_streak_historical_record_730_days.png", GamificationShareImage.renderStreak(deContext, recordContent))
+        savePng("share_streak_historical_record_730_days.png", renderOnMain { GamificationShareImage.renderStreak(deContext, recordContent) })
 
         val milestone365 = eval370.milestones.first { it.days == 365 }
         val milestoneContent = GamificationFormatting.milestoneShareContent(deContext, eval370, history, milestone365)
         assertTrue(milestoneContent != null)
-        savePng("share_streak_milestone_365_days.png", GamificationShareImage.renderStreak(deContext, milestoneContent!!))
+        savePng("share_streak_milestone_365_days.png", renderOnMain { GamificationShareImage.renderStreak(deContext, milestoneContent!!) })
         val milestone730 = eval730.milestones.first { it.days == 730 }
         val milestone730Content = GamificationFormatting.milestoneShareContent(deContext, eval730, history, milestone730)
         assertTrue(milestone730Content != null)
-        savePng("share_streak_milestone_730_days.png", GamificationShareImage.renderStreak(deContext, milestone730Content!!))
+        savePng("share_streak_milestone_730_days.png", renderOnMain { GamificationShareImage.renderStreak(deContext, milestone730Content!!) })
     }
 
     private fun saveChallengeOverviewScreenshot(tier: String, runs: Int, hikes: Int) {
