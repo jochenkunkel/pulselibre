@@ -762,7 +762,7 @@ internal class WearableCanonicalRecorder(
         }
 
         fun start(reason: WearableSyncReason) {
-            if (!recorder.isSessionUsable(token)) {
+            if (!isSessionUsable(token)) {
                 val send = synchronized(lock) {
                     if (state == HistoryState.COLLECTING) {
                         state = HistoryState.TERMINATED
@@ -770,7 +770,7 @@ internal class WearableCanonicalRecorder(
                     } else false
                 }
                 if (send) {
-                    val terminal = recorder.terminalFailureOrNull()
+                    val terminal = terminalFailureOrNull()
                     val code = if (terminal != null) {
                         "canonical_history_terminal_failure_${terminal.javaClass.simpleName}"
                     } else {
