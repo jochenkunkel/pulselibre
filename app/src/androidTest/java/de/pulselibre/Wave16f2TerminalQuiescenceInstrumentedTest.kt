@@ -674,6 +674,9 @@ class Wave16f2TerminalQuiescenceInstrumentedTest {
         val clock = currentTimeMs()
         val scheduler = ManualQuiescenceScheduler { clock.get() }
         try {
+            val threadsBeforeManual = Thread.getAllStackTraces().keys.count {
+                it.name == "wearable-canonical-quiescence" && it.isAlive
+            }
             val recorder = WearableCanonicalRecorder(context,
                 quiescenceScheduler = scheduler, monotonicTimeMs = { clock.get() })
             repeat(50) { index ->
