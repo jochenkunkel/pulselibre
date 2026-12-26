@@ -1,5 +1,14 @@
 # Welle-13C-Abschlussstatus (24.12.2026, korrigiert nach L3-Gesamtabnahme/Welle 15A)
 
+> **Dokumenttyp: Historischer Abnahme-Snapshot (Welle 13C, mit späteren Korrektur-/Nachtragshinweisen bis Welle 15B.1);
+> keine aktuelle Abnahme.** Historische Befunde/Nachweise unten bleiben erhalten; spätere Wellen 16A–16F.4 ergänzen den
+> Stand in `WAVE16F_HANDOFF_16G.md`/`AP_ACCEPTANCE_MATRIX.md`. **Architekturstufen A–C erreicht** (A Verträge, B
+> produktiver Einstieg, C virtuelle Adapter als Test-Fixtures); **D–E für reale CIRQA-Messwerte nicht erreicht**
+> (keine reale kanonische CIRQA-Erzeugung/Persistenz, 0 Zeilen). Statusbegriffe: implementiert, produktiv verwendet,
+> isoliert getestet, nur spezifiziert, nicht freigegeben; „erfüllt“ in diesem Dokument meint den damaligen Prüfumfang.
+> Offene Ticket-/Release-Gates unverändert: #496/#1199/#1200 offen, #1341 fachlicher Release-Blocker,
+> #1204/AP06.07/S8 gesperrt; keine Produktiv-/Hardware-/Release-Freigabe.
+
 **Korrekturhinweis:** Die ursprüngliche Fassung dieses Dokuments behauptete eine vollständige Produktiv-
 verdrahtung des kanonischen Stores und der generischen Geräteauswahl-UI sowie falsche Testzahlen/Messwerte. Die
 unabhängige L3-Gesamtabnahme (Research #31 `8027819033`) hat die Produktivlücke reproduziert; die Matrix und dieses
