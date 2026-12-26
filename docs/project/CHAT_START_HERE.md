@@ -2,8 +2,7 @@
 
 1. [Arbeitsregeln](../../AGENTS.md) und
    [Mitwirkungsleitfaden](CONTRIBUTING_GUIDE.md) lesen.
-2. Arbeitsbaum, Branch und Remote-Stand prüfen; vorhandene Änderungen nicht
-   überschreiben.
+2. Das dort verlinkte private Regelwerk und die aktuelle Zuständigkeit lesen. Arbeitsbaum, Branch und Remote-Stand prüfen; vorhandene Änderungen nicht überschreiben. Bei paralleler Arbeit einen getrennten Worktree/Branch benutzen und Überschneidungen vorab abstimmen.
 3. Für den betroffenen Bereich die passende
    [Produktdokumentation](../product/README.md),
    [Quellcodedokumentation](../protocol/README.md) und Tests heranziehen.
