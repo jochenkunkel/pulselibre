@@ -1,5 +1,17 @@
 # Welle 17 Vorbereitung: R1-Event-zu-kanonischer-Migrations- und Rollback-Plan (nur Planung)
 
+> **Dokumenttyp: Nur Spezifikation/Planung (Welle 16B–16F.4), nicht implementiert, nicht freigegeben.** Welle 17 ist
+> **nicht begonnen**; dieses Dokument beschreibt Zielverträge, offene Entscheidungen und spätere Arbeitspakete, keine
+> Produktivfunktion. **Architekturstufen A–C erreicht** (Verträge/produktiver Einstieg/virtuelle Testadapter);
+> **D–E für reale CIRQA-Messwerte nicht erreicht** (keine reale kanonische Erzeugung/Persistenz, 0 Zeilen).
+> **D1–D8 bleiben offen**, soweit nicht ausdrücklich entschieden: Die Owner-Entscheidung zur Rollback-Sichtbarkeit
+> (Welle 16F.4 Q8.3) legt fest, dass neue kanonische Daten nach einem späteren Rollback sichtbar/auffindbar bleiben
+> und eine `CanonicalEpochReadView` (oder funktional gleichwertige Lösung) verpflichtender Bestandteil des späteren
+> Cutover-Abnahmevertrags ist; Einzelheiten in `WAVE16F_ROLLBACK_EPOCH_CONTRACT.md`. Das ist eine Anforderung an die
+> spätere Umsetzung, **keine Implementierungs-/Produktivfreigabe**. Keine Produktivumschaltung, kein Cutover, kein
+> R1-/FIT-/Schema-/Backup-/Hardware-/Lease-/Recovery-/Release-Eingriff; #496/#1199/#1200 offen, #1341 Release-Blocker,
+> #1204/AP06.07/S8 gesperrt. Verwandte Reader-Verträge: `WAVE16F_READER_CONTRACT_MATRIX.md`.
+
 **Status:** reine Vorbereitung/Planungsdokument; **Welle 17 nicht ausgeführt**. Keine produktive CIRQA-Umschaltung,
 keine Änderung am R1-Recorder, keine Schema-/Backup-Versionsänderung, keine destruktive Migration, keine
 Produktionsdaten-/Hardware-/Release-Aktion. Alle Vorschläge mit `DECISION_REQUEST` benötigen ausdrückliche
@@ -101,6 +113,12 @@ Stand: finaler Welle-16A-Main `61d33891ea2c25acdf22bdb77fb61f277735c599`; alle P
 
 
 ### 4.1 Konkretes Rollback-Verfügbarkeitsdesign für neue kanonische Daten (Vorschlag, Owner-Gate D6)
+
+> **Nachtrag Welle 16F.4 Q8.3:** Die Owner-Entscheidung macht die Rollback-Sichtbarkeit kanonischer Daten und eine
+> `CanonicalEpochReadView` (oder funktional gleichwertige Lösung) zum verpflichtenden Bestandteil des späteren
+> Cutover-Abnahmevertrags. Verbindlicher Vertrag und isolierte Modelltests: `WAVE16F_ROLLBACK_EPOCH_CONTRACT.md`.
+> Die folgenden Absätze bleiben als ursprünglicher Planungsvorschlag erhalten; Produktivimplementierung ist nicht
+> freigegeben.
 
 Damit nach einem späteren Rollback auf den R1-Pfad **neu gespeicherte kanonische Daten weiterhin verfügbar bleiben**,
 wird folgendes Verhalten verbindlich vorgeschlagen:

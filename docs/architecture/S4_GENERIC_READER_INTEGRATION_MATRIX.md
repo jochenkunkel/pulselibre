@@ -1,5 +1,17 @@
 # S4: Generische kanonische Daten in produktiven Readern — Integrationsmatrix (Welle 12)
 
+> **Dokumenttyp: Historischer Integrations-Snapshot (Welle 12–15B.1) mit späteren Korrekturhinweisen; keine aktuelle
+> Abnahme.** Historische Aussagen unten bleiben als damaliger Nachweis erhalten; **Statusunterscheidung (Stand 16F.4):**
+> implementiert (Code/Verträge vorhanden), produktiv verwendet (über produktive Einstiegspunkte erreichbar), isoliert
+> getestet (Test-/Virtuelladapter, Emulator, synthetische DBs), nur spezifiziert (Plan/Vertrag/Modelltest) und nicht
+> freigegeben (Owner-/Hardware-/Release-Gate). **Aktueller Nachfolger für Reader-Verträge:** `WAVE16F_READER_CONTRACT_MATRIX.md`
+> (Welle 16F.4 Q8.2); aktueller Gesamtstand: `WAVE16F_HANDOFF_16G.md`, `AP_ACCEPTANCE_MATRIX.md`.
+> **Architekturstufen A–C erreicht** (A Verträge, B produktiver Einstieg, C virtuelle Adapter nur als Test-Fixtures);
+> **D–E für reale CIRQA-Messwerte nicht erreicht** (D reale CIRQA-Messwerte kanonisch erzeugt: nein; E reale kanonische
+> Persistenz: nein/0 Zeilen). Die Welle-15B-Ergänzung (Produktivverdrahtung/Store, Geräteauswahl-UI, Schlaf-Herkunft)
+> und die Welle-15B.1-Grenze (produktive CIRQA-konische Zeilen 0) bleiben gültig; der historische Welle-15A-Zwischenstand
+> war durch Welle 15B/15B.1 abgelöst. Keine neue Produktivumschaltung ohne Owner-Freigabe.
+
 Status: **Vorlage + isolierte Testnachweise; keine produktive Umschaltung ohne Owner-Freigabe**. Generische
 Alpha/Beta-Daten liegen als `observations` ohne Provenienz vor; `UnifiedMeasurements` projiziert sie als `import`.
 Eine Umdeklaration zu FIT/BAND/LIVE ist verboten. Bestehende CIRQA-Ergebnisse müssen bei identischen Eingangsdaten
