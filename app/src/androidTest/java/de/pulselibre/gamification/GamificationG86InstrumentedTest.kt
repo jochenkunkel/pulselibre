@@ -206,6 +206,9 @@ class GamificationG86InstrumentedTest {
     fun streakDetailShowsCompleteHistoryRangesAndShareActions() {
         val port = FakeGamificationReadPort(streakPort())
         val controller = GamificationController(store, port, { zone }, { nowMs })
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(2000),
+        ) is GamificationOutcome.Success)
         StreakDetailActivity.controllerFactoryForTest = { controller }
         val scenario = ActivityScenario.launch(StreakDetailActivity::class.java)
         try {
@@ -327,6 +330,9 @@ class GamificationG86InstrumentedTest {
     fun finishedAccessibilityTargetsAre48dpAndRecordBadgeActionsHaveTalkBackLabels() {
         val port = FakeGamificationReadPort(streakPort())
         val controller = GamificationController(store, port, { zone }, { nowMs })
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(2000),
+        ) is GamificationOutcome.Success)
         StreakDetailActivity.controllerFactoryForTest = { controller }
         val scenario = ActivityScenario.launch(StreakDetailActivity::class.java)
         try {

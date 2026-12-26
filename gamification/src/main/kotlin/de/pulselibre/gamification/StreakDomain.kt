@@ -69,7 +69,20 @@ data class StreakGoalSettings(
     }
 }
 
-data class GoalHistoryEntry(val effectiveFrom: LocalDate, val settings: StreakGoalSettings)
+enum class GoalHistoryOrigin {
+    /** Explicitly configured/recorded user goal change (or an explicit API choice). */
+    RECORDED,
+    /** Built-in default created when a new installation first initializes, valid from that install day. */
+    INSTALLATION_DEFAULT,
+    /** Synthetic pre-G8.8 default entry (effective 1970-01-01) preserved losslessly but never evaluated as history. */
+    LEGACY_DEFAULT_1970,
+}
+
+data class GoalHistoryEntry(
+    val effectiveFrom: LocalDate,
+    val settings: StreakGoalSettings,
+    val origin: GoalHistoryOrigin = GoalHistoryOrigin.RECORDED,
+)
 
 /**
  * Local goal history: a change is valid from its effective date forward only. Earlier days keep the goal that was
@@ -83,7 +96,10 @@ class StreakGoalHistory(entries: List<GoalHistoryEntry>) {
         }
     }
 
-    fun resolve(day: LocalDate): StreakGoalSettings? {
+    /** Raw lookup (all retained entries, including a preserved legacy marker); use [resolveForEvaluation] for history. */
+    fun resolve(day: LocalDate): StreakGoalSettings? = entryFor(day)?.settings
+
+    private fun entryFor(day: LocalDate): GoalHistoryEntry? {
         var low = 0
         var high = entries.size - 1
         var found = -1
@@ -96,7 +112,51 @@ class StreakGoalHistory(entries: List<GoalHistoryEntry>) {
                 high = mid - 1
             }
         }
-        return if (found >= 0) entries[found].settings else null
+        return if (found >= 0) entries[found] else null
+    }
+
+    /**
+     * Evaluation lookup: legacy synthetic 1970 defaults are preserved in the history for migration transparency
+     * but never claim a historical goal. A recorded user goal always takes precedence over an installation default
+     * (even when the recorded change is backdated before the default anchor); an anchored installation default only
+     * applies while no recorded change is effective yet.
+     */
+    fun resolveForEvaluation(day: LocalDate): StreakGoalSettings? =
+        entryForEvaluation(day)?.settings
+
+    /** Actual documented timeline, excluding legacy markers and installation defaults superseded by a recorded goal. */
+    fun effectiveTimeline(): List<GoalHistoryEntry> {
+        val recorded = entries.filter { it.origin == GoalHistoryOrigin.RECORDED }
+        return entries.filter { entry ->
+            when (entry.origin) {
+                GoalHistoryOrigin.LEGACY_DEFAULT_1970 -> false
+                GoalHistoryOrigin.RECORDED -> true
+                GoalHistoryOrigin.INSTALLATION_DEFAULT ->
+                    recorded.none { !it.effectiveFrom.isAfter(entry.effectiveFrom) }
+            }
+        }
+    }
+
+    private fun entryForEvaluation(day: LocalDate): GoalHistoryEntry? {
+        val recorded = latestOnOrBefore(day) { it.origin == GoalHistoryOrigin.RECORDED }
+        if (recorded != null) return recorded
+        return latestOnOrBefore(day) { it.origin == GoalHistoryOrigin.INSTALLATION_DEFAULT }
+    }
+
+    private fun latestOnOrBefore(day: LocalDate, predicate: (GoalHistoryEntry) -> Boolean): GoalHistoryEntry? {
+        var low = 0
+        var high = entries.size - 1
+        var found = -1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (!entries[mid].effectiveFrom.isAfter(day)) {
+                if (predicate(entries[mid])) found = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return if (found >= 0) entries[found] else null
     }
 
     override fun equals(other: Any?): Boolean = other is StreakGoalHistory && entries == other.entries
@@ -107,14 +167,22 @@ class StreakGoalHistory(entries: List<GoalHistoryEntry>) {
         val existing = entries.indexOfFirst { it.effectiveFrom == effectiveFrom }
         if (existing >= 0) {
             require(entries[existing].settings == settings) { "goal for $effectiveFrom already exists" }
+            if (entries[existing].origin == GoalHistoryOrigin.LEGACY_DEFAULT_1970) {
+                val updated = entries.toMutableList()
+                updated[existing] = entries[existing].copy(origin = GoalHistoryOrigin.RECORDED)
+                return StreakGoalHistory(updated)
+            }
             return this
         }
-        return StreakGoalHistory(entries + GoalHistoryEntry(effectiveFrom, settings))
+        return StreakGoalHistory(entries + GoalHistoryEntry(effectiveFrom, settings, GoalHistoryOrigin.RECORDED))
     }
 
     companion object {
-        fun of(settings: StreakGoalSettings, effectiveFrom: LocalDate = LocalDate.of(1970, 1, 1)) =
-            StreakGoalHistory(listOf(GoalHistoryEntry(effectiveFrom, settings)))
+        fun of(
+            settings: StreakGoalSettings,
+            effectiveFrom: LocalDate = LocalDate.of(1970, 1, 1),
+            origin: GoalHistoryOrigin = GoalHistoryOrigin.RECORDED,
+        ) = StreakGoalHistory(listOf(GoalHistoryEntry(effectiveFrom, settings, origin)))
     }
 }
 
@@ -278,7 +346,8 @@ object StreakEngine {
         require(retroactiveFixedGoal == null || (retroactiveFixedGoal.isFinite() && retroactiveFixedGoal > 0.0)) {
             "retroactive fixed goal must be positive"
         }
-        val metric = settings.resolve(today)?.metric
+        val metric = settings.resolveForEvaluation(today)?.metric
+            ?: settings.entries.lastOrNull { it.origin != GoalHistoryOrigin.LEGACY_DEFAULT_1970 }?.settings?.metric
             ?: settings.entries.last().settings.metric
         if (retroactiveFixedGoal != null) RetroactiveGoalPolicy.requireValid(metric, retroactiveFixedGoal)
         val observationsByDay = normaliseDaily(data.observations)
@@ -286,16 +355,10 @@ object StreakEngine {
             ?: pauseDates.minOrNull()
             ?: today
         val startScan = minOf(earliest, today)
-        val historyEntries = settings.entries
         val days = ArrayList<EvaluatedDay>((kotlin.math.max(0, today.toEpochDay() - startScan.toEpochDay()) + 1).toInt())
         var day = startScan
-        var historyIndex = -1
         while (!day.isAfter(today)) {
-            while (historyIndex + 1 < historyEntries.size &&
-                !historyEntries[historyIndex + 1].effectiveFrom.isAfter(day)) {
-                historyIndex++
-            }
-            val daySettings = if (historyIndex >= 0) historyEntries[historyIndex].settings else null
+            val daySettings = settings.resolveForEvaluation(day)
             days += evaluateDay(day, today, metric, daySettings, data, observationsByDay, pauseDates, retroactiveFixedGoal)
             day = day.plusDays(1)
         }

@@ -118,6 +118,11 @@ data class GoalSpec(
     /** Per-activity minimums: only activities meeting every declared minimum count for this goal. */
     val minActivityDurationSeconds: Double? = null,
     val minActivityDistanceMeters: Double? = null,
+    /**
+     * G8.2 legacy field: per-activity minimum calories. Preserved losslessly for old stored rules only; newer
+     * validated activity sources do not expose per-activity active calories, so such rules are non-evaluable.
+     */
+    val legacyMinActivityCaloriesKcal: Double? = null,
 ) {
     init {
         require(id.isNotBlank()) { "goal id must not be blank" }
@@ -130,10 +135,15 @@ data class GoalSpec(
             (minActivityDistanceMeters.isFinite() && minActivityDistanceMeters > 0.0)) {
             "minimum activity distance must be positive and finite"
         }
+        require(legacyMinActivityCaloriesKcal == null ||
+            (legacyMinActivityCaloriesKcal.isFinite() && legacyMinActivityCaloriesKcal > 0.0)) {
+            "legacy minimum activity calories must be positive and finite"
+        }
     }
 
     val hasMinimumRequirements: Boolean
-        get() = minActivityDurationSeconds != null || minActivityDistanceMeters != null
+        get() = minActivityDurationSeconds != null || minActivityDistanceMeters != null ||
+            legacyMinActivityCaloriesKcal != null
 
     /** True when a sport passes the sport filter of this goal. */
     fun matchesSport(sportId: Int): Boolean {
@@ -246,14 +256,28 @@ data class MedalSpec(
     /** Null when no higher measurable achievement exists for the challenge window (e.g. both weekend days). */
     val silverRatio: Double? = 1.25,
     val goldRatio: Double? = 1.5,
+    /**
+     * Legacy v1 rules allowed silver == bronze (1.0) and gold == silver. Those exact thresholds are preserved
+     * losslessly for old stored rules only; current validation and feasibility use strict increasing tiers.
+     */
+    val legacyNonStrict: Boolean = false,
 ) {
     init {
         require(bronzeRatio == 1.0) { "bronze must mean completed challenge (ratio 1.0)" }
-        require(silverRatio == null || (silverRatio.isFinite() && silverRatio > bronzeRatio)) {
-            "silver medal ratio must be finite and strictly above bronze"
-        }
-        require(goldRatio == null || (goldRatio.isFinite() && silverRatio != null && goldRatio > silverRatio)) {
-            "gold medal ratio must be finite and strictly above silver"
+        if (legacyNonStrict) {
+            require(silverRatio != null && silverRatio.isFinite() && silverRatio >= bronzeRatio) {
+                "legacy silver medal ratio must be finite and at least bronze"
+            }
+            require(goldRatio != null && goldRatio.isFinite() && goldRatio >= silverRatio) {
+                "legacy gold medal ratio must be finite and at least silver"
+            }
+        } else {
+            require(silverRatio == null || (silverRatio.isFinite() && silverRatio > bronzeRatio)) {
+                "silver medal ratio must be finite and strictly above bronze"
+            }
+            require(goldRatio == null || (goldRatio.isFinite() && silverRatio != null && goldRatio > silverRatio)) {
+                "gold medal ratio must be finite and strictly above silver"
+            }
         }
     }
 
@@ -283,7 +307,15 @@ data class ChallengeRule(
     val medals: MedalSpec = MedalSpec(),
     val difficulty: Difficulty = Difficulty.NORMAL,
     val repetition: RepetitionSpec = RepetitionSpec(),
+    /**
+     * Non-empty only for stored legacy rules that were valid in an older schema but cannot be evaluated reliably
+     * with the current validated data semantics (e.g. sport-filtered active calories or legacy minimum calories).
+     * Such rules are preserved verbatim and never treated as success or failure.
+     */
+    val unavailableReasons: List<String> = emptyList(),
 ) {
+    val isEvaluable: Boolean get() = unavailableReasons.isEmpty()
+
     companion object {
         const val SCHEMA_VERSION = 2
         private val ID_PATTERN = Regex("[a-z0-9][a-z0-9._@-]{0,95}")
@@ -304,6 +336,7 @@ class ChallengeRuleValidator(private val capabilities: CapabilityCatalog = Capab
     /** Structural validation, independent of current data capabilities. Returns human-readable technical errors. */
     fun validate(rule: ChallengeRule): List<String> = buildList {
         if (rule.schemaVersion != ChallengeRule.SCHEMA_VERSION) add("unsupported schemaVersion ${rule.schemaVersion}")
+        if (rule.medals.legacyNonStrict) add("legacy non-strict medal ratios require legacy evaluation and are not supported")
         if (!ChallengeRule.isValidId(rule.ruleId)) add("invalid ruleId '${rule.ruleId}'")
         if (rule.title.isBlank()) add("title must not be blank")
         if (rule.category.isBlank()) add("category must not be blank")
@@ -405,6 +438,9 @@ class ChallengeRuleValidator(private val capabilities: CapabilityCatalog = Capab
         val prefix = "goal[$index]"
         if (!ChallengeRule.isValidId(goal.id)) return "$prefix invalid id '${goal.id}'"
         if (goal.sports.any { it < 0 }) return "$prefix negative sport code"
+        if (goal.legacyMinActivityCaloriesKcal != null) {
+            return "$prefix legacy per-activity minimum calories cannot be evaluated from the validated activity source"
+        }
         return when (goal.kind) {
             GoalKind.ACTIVITY_COUNT, GoalKind.DISTINCT_SPORTS, GoalKind.DISTINCT_ACTIVE_DAYS -> when {
                 !isWhole(goal.target) || goal.target < 1.0 -> "$prefix target must be a positive integer"

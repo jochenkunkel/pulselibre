@@ -150,6 +150,9 @@ class GamificationControllerInstrumentedTest {
     @Test fun streak370DaysAcceptanceAndUnknownDayHandling() {
         port.data = source(steps = stepSeries(370, 12_000.0))
         val controller = controller()
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
         var dashboard = (controller.loadDashboard() as GamificationOutcome.Success).value
         var steps = dashboard.primaryStreak!!
         assertEquals(StreakMetric.STEPS, steps.metric)
@@ -328,6 +331,10 @@ class GamificationControllerInstrumentedTest {
     // G8.1 regression: 12.000/11.999 boundary, completeness and missing goal info.
     @Test fun g81BoundaryCompletenessAndMissingGoalInformation() {
         val controller = controller()
+        // G8.8-D: a fresh installation default applies only from its anchor; record this test goal explicitly.
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(2),
+        ) is GamificationOutcome.Success)
         // Today is partial by construction; yesterday is explicitly complete.
         port.data = source(stepGoals = mapOf(
             today.minusDays(1) to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
@@ -435,6 +442,9 @@ class GamificationControllerInstrumentedTest {
 
     @Test fun g81SyncGapLateDataAndDeviceSwitchCorrection() {
         val controller = controller()
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(2),
+        ) is GamificationOutcome.Success)
         val base = source(stepGoals = mapOf(
             today.minusDays(2) to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
             today.minusDays(1) to DailyStepGoalInfo(deviceDynamicSteps = 12_000),

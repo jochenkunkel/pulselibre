@@ -298,6 +298,14 @@ class GamificationScreenshotsInstrumentedTest {
                 },
                 dailyStepGoals = values.mapValues { DailyStepGoalInfo(deviceDynamicSteps = 12_000) },
             ))
+            assertTrue(store.save(GamificationState(
+                preferences = StreakPreferences(
+                    enabledMetrics = setOf(StreakMetric.STEPS),
+                    histories = mapOf(StreakMetric.STEPS to StreakGoalHistory.of(
+                        StreakGoalSettings.stepsFixed(12_000), today.minusDays(2000),
+                    )),
+                ),
+            )))
             StreakDetailActivity.controllerFactoryForTest = {
                 GamificationController(store, port, { zone }, { nowMs })
             }

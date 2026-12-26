@@ -77,10 +77,15 @@ class SuggestionPlannerTest {
             today.minusDays(1) to null,
             today to 11_000.0,
         )
-        val data = StreakDataMapper.fromDailyValues(StreakMetric.STEPS, values, today, dynamicStepGoals = mapOf(today to 10_000))
-        assertEquals(2, data.observations.size)
+        val withoutEvidence = StreakDataMapper.fromDailyValues(StreakMetric.STEPS, values, today, dynamicStepGoals = mapOf(today to 10_000))
+        assertEquals(2, withoutEvidence.observations.size)
+        assertEquals(DayCompleteness.UNKNOWN, withoutEvidence.observations.first { it.day == today.minusDays(2) }.completeness)
+        assertEquals(DayCompleteness.PARTIAL, withoutEvidence.observations.first { it.day == today }.completeness)
+        val data = StreakDataMapper.fromDailyValues(
+            StreakMetric.STEPS, values, today, dynamicStepGoals = mapOf(today to 10_000),
+            completeness = mapOf(today.minusDays(2) to DayCompleteness.COMPLETE, today to DayCompleteness.PARTIAL),
+        )
         assertEquals(DayCompleteness.COMPLETE, data.observations.first { it.day == today.minusDays(2) }.completeness)
-        assertEquals(DayCompleteness.PARTIAL, data.observations.first { it.day == today }.completeness)
         assertTrue(data.observations.none { it.day == today.minusDays(1) })
 
         val result = StreakEngine.evaluate(StreakGoalHistory.of(StreakGoalSettings.stepsFixed(12_000)), data, today)

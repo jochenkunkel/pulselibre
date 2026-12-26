@@ -63,6 +63,9 @@ class StreakSummaryViewInstrumentedTest {
 
     @Test fun rendersVerified370DayStreakAndUnknownDayProvisionalState() {
         port.data = data(steps())
+        assertTrue(controller().configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
         val view = AtomicReference<StreakSummaryView>()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             view.set(StreakSummaryView(base, controller()))

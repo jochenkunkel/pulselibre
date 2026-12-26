@@ -155,7 +155,7 @@ internal class DatabaseGamificationReadPort(
             )
         ) else EMPTY_TREND
         val dailySteps = if (spec.includeSteps) {
-            stepsByDay(trend.stepsRows, trend.stepsWithTodayRows, from, to, today, zone)
+            stepsByDay(trend.stepsRows, trend.stepsWithTodayRows, from, to, today, zone, trend.stepDayClosures)
         } else emptyMap()
         val dailyActiveCalories = if (spec.includeActiveCalories) {
             activeCaloriesByDay(trend.activeCalories, from, to, today, zone)
@@ -218,35 +218,23 @@ internal class DatabaseGamificationReadPort(
             to: LocalDate,
             today: LocalDate,
             zone: ZoneId,
+            stepDayClosures: List<Instant> = emptyList(),
         ): Map<LocalDate, GamificationDailyValue> {
-            val complete = readings(completeRows, from, to, zone)
-            val extended = readings(withTodayRows, from, to, zone)
+            // A measurement inside the "past" query window is not evidence of a complete day: the cumulative live
+            // step counter may have advanced after the last sync without an observation. Only an explicit source
+            // closure (or an observed cumulative value already at/above the goal in StreakEngine) can prove more
+            // than a lower bound. Rows from both nested windows are combined for all observed days.
+            val combined = readings(completeRows + withTodayRows, from, to, zone)
+            val certified = stepDayClosures.map { it.atZone(zone).toLocalDate() }.toSet()
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
-            // Iterate only days that actually have readings; a full 1970..today calendar walk wasted ~20k steps.
-            val days = LinkedHashSet<LocalDate>(complete.size + extended.size).apply {
-                addAll(complete.keys)
-                addAll(extended.keys)
-            }
-            for (day in days) {
-                val completeDayRows = complete[day].orEmpty()
-                val extendedDayRows = extended[day].orEmpty()
-                if (day == today) {
-                    if (extendedDayRows.isNotEmpty()) {
-                        val value = valueOf(extendedDayRows)
-                        result[day] = if (value == null) GamificationDailyValue(null, DayCompleteness.UNKNOWN)
-                        else GamificationDailyValue(value, DayCompleteness.PARTIAL)
-                    }
-                } else if (day.isBefore(today)) {
-                    if (completeDayRows.isNotEmpty()) {
-                        val value = valueOf(completeDayRows)
-                        result[day] = if (value == null) GamificationDailyValue(null, DayCompleteness.UNKNOWN)
-                        else GamificationDailyValue(value, DayCompleteness.COMPLETE)
-                    } else if (extendedDayRows.isNotEmpty()) {
-                        // Observed past day without complete-window evidence: partially observed, never complete.
-                        val value = valueOf(extendedDayRows)
-                        result[day] = if (value == null) GamificationDailyValue(null, DayCompleteness.UNKNOWN)
-                        else GamificationDailyValue(value, DayCompleteness.PARTIAL)
-                    }
+            for ((day, rows) in combined) {
+                if (day.isAfter(today)) continue
+                val value = valueOf(rows)
+                result[day] = when {
+                    value == null -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
+                    day == today -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
+                    day in certified -> GamificationDailyValue(value, DayCompleteness.COMPLETE)
+                    else -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
                 }
             }
             return result
@@ -267,7 +255,10 @@ internal class DatabaseGamificationReadPort(
                 result[day] = when {
                     !total.monotonic -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
                     day == today -> GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
-                    else -> GamificationDailyValue(total.total, DayCompleteness.COMPLETE)
+                    total.closed -> GamificationDailyValue(total.total, DayCompleteness.COMPLETE)
+                    // No local-midnight closing record yet: the last observed counter is a lower bound, never a
+                    // completed day and never a proven failure.
+                    else -> GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
                 }
             }
             return result
@@ -281,18 +272,40 @@ internal class DatabaseGamificationReadPort(
             today: LocalDate,
             zone: ZoneId,
         ): Map<LocalDate, GamificationDailyValue> {
+            fun validRows(rows: List<Pair<Long, Double>>) = rows.filter { it.second.isFinite() && it.second >= 0.0 }
+            fun byDay(rows: List<Pair<Long, Double>>): Map<LocalDate, List<Pair<Long, Double>>> =
+                validRows(rows).groupBy { Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate() }
+            fun closedDays(rows: List<Pair<Long, Double>>): Set<LocalDate> = validRows(rows)
+                .mapNotNull { (ms, _) ->
+                    val local = Instant.ofEpochMilli(ms).atZone(zone)
+                    if (local.toLocalTime() == java.time.LocalTime.MIDNIGHT) local.toLocalDate().minusDays(1) else null
+                }.toSet()
+            fun conflicting(rows: List<Pair<Long, Double>>): Boolean =
+                rows.groupBy { it.first }.values.any { same -> same.map { it.second }.distinct().size > 1 }
+
             val values = WeekSummary.activeMinutesDaily(moderate, vigorous, zone)
-            val presentDays = (moderate.asSequence() + vigorous.asSequence())
-                .map { Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate() }
+            val modByDay = byDay(moderate)
+            val vigByDay = byDay(vigorous)
+            val modClosed = closedDays(moderate)
+            val vigClosed = closedDays(vigorous)
+            val presentDays = (modByDay.keys + vigByDay.keys)
                 .filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }
                 .toSet()
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
             for (day in presentDays) {
+                val mod = modByDay[day].orEmpty()
+                val vig = vigByDay[day].orEmpty()
                 val value = values[day]
                 result[day] = when {
-                    value == null -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
+                    value == null || conflicting(mod) || conflicting(vig) ->
+                        GamificationDailyValue(null, DayCompleteness.UNKNOWN)
                     day == today -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
-                    else -> GamificationDailyValue(value, DayCompleteness.COMPLETE)
+                    // Both moderate and vigorous counters must be available and both must have the band's local
+                    // midnight closing record. A day with only one counter is partial (a lower bound), never a
+                    // completed day and never a proven failure.
+                    mod.isNotEmpty() && vig.isNotEmpty() && day in modClosed && day in vigClosed ->
+                        GamificationDailyValue(value, DayCompleteness.COMPLETE)
+                    else -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
                 }
             }
             return result

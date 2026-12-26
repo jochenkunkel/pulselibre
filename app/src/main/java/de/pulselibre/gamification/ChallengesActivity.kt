@@ -184,6 +184,7 @@ class ChallengesActivity : AppCompatActivity() {
         val completed = value.completedChallenges().sortedByDescending { it.instance.snapshot.acceptedAtEpochMs }
         val expired = value.expiredChallenges().sortedByDescending { it.instance.snapshot.window.start }
         val cancelled = value.cancelledChallenges().sortedByDescending { it.instance.cancelledAtEpochMs ?: 0L }
+        val unavailable = value.unavailableChallenges().sortedByDescending { it.instance.snapshot.window.start }
         content.addView(ui.sectionTitle(getString(R.string.gm_section_running), "challenge_section_running"))
         if (running.isEmpty()) content.addView(ui.text(getString(R.string.gm_empty_running), 14f, ui.palette.muted), ui.fullWidth(bottom = 6))
         running.forEach { content.addView(challengeCard(value, it), ui.fullWidth(bottom = 10)) }
@@ -199,12 +200,18 @@ class ChallengesActivity : AppCompatActivity() {
         content.addView(ui.sectionTitle(getString(R.string.gm_section_cancelled), "challenge_section_cancelled"))
         if (cancelled.isEmpty()) content.addView(ui.text(getString(R.string.gm_empty_cancelled), 14f, ui.palette.muted), ui.fullWidth(bottom = 6))
         cancelled.forEach { content.addView(challengeCard(value, it), ui.fullWidth(bottom = 10)) }
+
+        if (unavailable.isNotEmpty()) {
+            content.addView(ui.sectionTitle(getString(R.string.gm_section_unavailable), "challenge_section_unavailable"))
+            unavailable.forEach { content.addView(challengeCard(value, it), ui.fullWidth(bottom = 10)) }
+        }
     }
 
     private fun challengeCard(value: GamificationDashboard, view: ChallengeView): View {
         val card = ui.card()
         val snapshot = view.instance.snapshot
         val evaluation = view.evaluation
+        val unavailable = view.unavailableReasons
         card.tag = "challenge_card_${snapshot.instanceId}"
         val row = ui.horizontal()
         if (evaluation != null) {
@@ -225,6 +232,7 @@ class ChallengesActivity : AppCompatActivity() {
                 val tier = evaluation.medal.takeIf { it != MedalTier.NONE }?.let { GamificationFormatting.tierLabel(this, it) }
                 if (tier != null) "$base · $tier" else base
             }
+            unavailable.isNotEmpty() -> getString(R.string.gm_status_unavailable)
             else -> getString(R.string.gm_status_cancelled)
         }
         titleColumn.addView(ui.text("${GamificationFormatting.sportLabel(this, snapshot)} · $status", 12f,
@@ -266,6 +274,18 @@ class ChallengesActivity : AppCompatActivity() {
                 }, LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { if (actions.childCount > 0) leftMargin = ui.dp(8) })
             }
             if (actions.childCount > 0) card.addView(actions)
+        } else if (unavailable.isNotEmpty()) {
+            card.addView(ui.text(getString(R.string.gm_unavailable_note), 12f, ui.palette.muted), ui.fullWidth(top = 6))
+            unavailable.forEach { reason ->
+                card.addView(ui.text(getString(R.string.gm_unavailable_reason, reason), 11f, ui.palette.muted), ui.fullWidth(top = 4))
+            }
+            if (view.instance.state == ChallengeInstanceState.ACTIVE) {
+                val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
+                actions.addView(ui.button(getString(R.string.gm_cancel_challenge), tagName = "challenge_cancel_${snapshot.instanceId}") {
+                    confirmCancel(snapshot.instanceId, localizedTitle)
+                }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
+                card.addView(actions)
+            }
         } else {
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
             actions.addView(ui.button(getString(R.string.gm_restart), tagName = "challenge_restart_${snapshot.instanceId}") {
@@ -521,11 +541,22 @@ class ChallengesActivity : AppCompatActivity() {
         }
         value.state.customRules.forEach { rule ->
             val saved = ui.card()
+            val unavailable = rule.unavailableReasons
+            if (unavailable.isNotEmpty()) saved.tag = "custom_rule_unavailable_${rule.ruleId}"
             saved.addView(ui.text(rule.title, 15f, ui.palette.ink, true))
             saved.addView(ui.text(GamificationFormatting.goalsSummary(this, snapshotForPreview(rule)), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+            if (unavailable.isNotEmpty()) {
+                saved.addView(ui.text(getString(R.string.gm_status_unavailable), 12f, ui.palette.muted, true), ui.fullWidth(top = 4))
+                saved.addView(ui.text(getString(R.string.gm_unavailable_note), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+                unavailable.forEach { reason ->
+                    saved.addView(ui.text(getString(R.string.gm_unavailable_reason, reason), 11f, ui.palette.muted), ui.fullWidth(top = 2))
+                }
+            }
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
-            actions.addView(ui.button(getString(R.string.gm_accept), primary = true) { confirmAccept(rule) },
-                LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { marginEnd = ui.dp(8) })
+            if (unavailable.isEmpty()) {
+                actions.addView(ui.button(getString(R.string.gm_accept), primary = true) { confirmAccept(rule) },
+                    LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { marginEnd = ui.dp(8) })
+            }
             actions.addView(ui.button(getString(R.string.gm_custom_delete)) {
                 if (executor.isShutdown || loading) return@button
                 loading = true
@@ -595,6 +626,10 @@ class ChallengesActivity : AppCompatActivity() {
     }
 
     private fun confirmAccept(rule: ChallengeRule) {
+        if (rule.unavailableReasons.isNotEmpty()) {
+            ui.toast(getString(R.string.gm_unavailable_note))
+            return
+        }
         val errors = validator.validate(rule)
         if (errors.isNotEmpty()) {
             ui.toast(getString(R.string.gm_custom_validation_failed, errors.joinToString("; ")))

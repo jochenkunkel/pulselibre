@@ -120,6 +120,7 @@ class GamificationStateCodecTest {
                 mapOf(today.minusDays(1) to 12_000.0, today to 12_000.0),
                 today,
                 dynamicStepGoals = mapOf(today.minusDays(1) to 11_000, today to 11_000),
+                completeness = mapOf(today.minusDays(1) to DayCompleteness.COMPLETE, today to DayCompleteness.PARTIAL),
             ),
             today,
             pauseDates = prefs.pauseDates,
@@ -136,11 +137,14 @@ class GamificationStateCodecTest {
         assertEquals(state, decoded)
         assertTrue(decoded.instances.isEmpty())
         assertTrue(decoded.customRules.isEmpty())
-        assertEquals(setOf(StreakMetric.STEPS), decoded.preferences.enabledMetrics)
+        // A bare domain default does not invent any enabled metric or dated goal history; the app controller
+        // initializes a fresh installation with an explicit install-day default (G8.8-D).
+        assertTrue(decoded.preferences.enabledMetrics.isEmpty())
+        assertTrue(decoded.preferences.histories.isEmpty())
         assertTrue(decoded.preferences.streaksEnabled)
         assertTrue(decoded.preferences.challengesEnabled)
         assertFalse(decoded.preferences.pauseDates.isNotEmpty())
-        assertEquals(12_000, (decoded.preferences.historyFor(StreakMetric.STEPS).entries.last().settings.stepRule as StepGoalRule.Fixed).steps)
+        assertEquals(12_000, (StreakPreferences.defaultHistory(StreakMetric.STEPS).entries.last().settings.stepRule as StepGoalRule.Fixed).steps)
     }
 }
 

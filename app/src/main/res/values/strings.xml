@@ -1899,6 +1899,10 @@
     <string name="gm_status_reached">Reached</string>
     <string name="gm_status_expired">Expired</string>
     <string name="gm_status_cancelled">Cancelled</string>
+    <string name="gm_status_unavailable">Not evaluable</string>
+    <string name="gm_section_unavailable">Not evaluable legacy challenges</string>
+    <string name="gm_unavailable_note">This older challenge cannot be reliably evaluated with the current validated data. It is preserved unchanged and claims no success or medal.</string>
+    <string name="gm_unavailable_reason">Reason: %1$s</string>
     <string name="gm_period">Period: %1$s – %2$s</string>
     <string name="gm_remaining_days">%1$d days remaining</string>
     <string name="gm_remaining_hours">%1$d hours remaining</string>
@@ -2063,6 +2067,7 @@
     <string name="gm_settings_mode_dynamic">Effective daily goal (with cap)</string>
     <string name="gm_settings_fixed_steps">Fixed step goal</string>
     <string name="gm_settings_dynamic_cap">Dynamic goal cap</string>
+    <string name="gm_settings_dynamic_cap_note">Applies to the normal dynamic daily goal and changes neither the device-provided goal nor a fixed streak goal.</string>
     <string name="gm_settings_calories_goal">Daily goal active kcal</string>
     <string name="gm_settings_minutes_goal">Daily goal active minutes</string>
     <string name="gm_settings_effective_from">Changes apply from tomorrow; earlier days keep their goal.</string>

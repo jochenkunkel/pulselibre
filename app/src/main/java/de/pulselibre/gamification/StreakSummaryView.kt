@@ -286,7 +286,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
             evaluation.retroactive -> evaluation.todayGoal?.let {
                 context.getString(R.string.gm_streak_goal, GamificationFormatting.goalDisplay(context, metric, it))
             } ?: context.getString(R.string.gm_streak_goal, "–")
-            metric == StreakMetric.STEPS -> when (val rule = history.resolve(value.today)?.stepRule) {
+            metric == StreakMetric.STEPS -> when (val rule = history.resolveForEvaluation(value.today)?.stepRule) {
                 is StepGoalRule.Fixed -> context.getString(R.string.gm_streak_goal, GamificationFormatting.integer(rule.steps.toLong()))
                 is StepGoalRule.DynamicEffective -> evaluation.todayGoal?.let {
                     context.getString(R.string.gm_streak_goal, GamificationFormatting.goalDisplay(context, metric, it))

@@ -163,8 +163,9 @@ object StreakDataMapper {
                     sourceRecordId = "${metric.name.lowercase()}-$day",
                 )
             }
-            // Today is still running unless the source explicitly declares complete/partial/unknown.
-            val dayCompleteness = declared ?: if (day == today) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE
+            // Absent explicit source completeness evidence a day is never treated as complete: today is running and
+            // a past day without evidence is unknown, never an invented completed measurement.
+            val dayCompleteness = declared ?: if (day == today) DayCompleteness.PARTIAL else DayCompleteness.UNKNOWN
             StreakObservation(
                 day = day,
                 value = value,

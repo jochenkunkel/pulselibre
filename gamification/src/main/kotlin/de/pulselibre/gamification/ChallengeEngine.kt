@@ -192,6 +192,9 @@ object ChallengeEngine {
         require(snapshot.schemaVersion == ChallengeRule.SCHEMA_VERSION) {
             "unsupported challenge snapshot schemaVersion ${snapshot.schemaVersion}"
         }
+        require(snapshot.rule.unavailableReasons.isEmpty()) {
+            "stored challenge is not evaluable: ${snapshot.rule.unavailableReasons.joinToString("; ")}"
+        }
         val validationErrors = validator.validate(snapshot.rule)
         require(validationErrors.isEmpty()) { "snapshot rule is invalid: ${validationErrors.joinToString("; ")}" }
         val capability = validator.capability(snapshot.rule)

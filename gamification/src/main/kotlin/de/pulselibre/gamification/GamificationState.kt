@@ -30,14 +30,20 @@ data class GamificationState(
         require(customRules.map { it.ruleId }.toSet().size == customRules.size) { "duplicate custom rule id" }
         require(instances.map { it.snapshot.instanceId }.toSet().size == instances.size) { "duplicate challenge instance id" }
         val validator = ChallengeRuleValidator()
-        customRules.forEach { rule ->
-            require(validator.validate(rule).isEmpty()) { "stored custom rule '${rule.ruleId}' is invalid" }
-        }
-        instances.forEach { instance ->
-            require(validator.validate(instance.snapshot.rule).isEmpty()) {
-                "stored snapshot '${instance.snapshot.instanceId}' is invalid"
+        fun checkStored(rule: ChallengeRule, label: String) {
+            val errors = validator.validate(rule)
+            if (rule.unavailableReasons.isEmpty()) {
+                require(errors.isEmpty()) { "stored $label is invalid" }
+            } else {
+                val legacy = errors.filter(ChallengeMigrations::isLegacyCompatibilityError)
+                require(errors.isNotEmpty() && legacy.size == errors.size &&
+                    rule.unavailableReasons.all { it in legacy }) {
+                    "stored $label has invalid unavailable markers"
+                }
             }
         }
+        customRules.forEach { rule -> checkStored(rule, "custom rule '${rule.ruleId}'") }
+        instances.forEach { instance -> checkStored(instance.snapshot.rule, "snapshot '${instance.snapshot.instanceId}'") }
     }
 
     fun activeInstances(): List<ChallengeInstance> = instances.filter { it.state == ChallengeInstanceState.ACTIVE }
@@ -45,6 +51,12 @@ data class GamificationState(
     companion object {
         const val SCHEMA_VERSION = 3
         const val LEGACY_SCHEMA_VERSION = 1
+
+        /** New-installation state anchored at [anchor]; default streak goal applies only from that day forward. */
+        fun newInstall(anchor: LocalDate, stepDynamicCap: Int = StreakPreferences.DEFAULT_STEP_CAP): GamificationState =
+            GamificationState(
+                preferences = StreakPreferences.newInstall(anchor, stepDynamicCap),
+            )
     }
 }
 
@@ -59,15 +71,14 @@ data class StreakPreferences(
     val challengesEnabled: Boolean = true,
     val streaksEnabled: Boolean = true,
     val showOnHome: Boolean = true,
-    val enabledMetrics: Set<StreakMetric> = setOf(StreakMetric.STEPS),
+    val enabledMetrics: Set<StreakMetric> = emptySet(),
     val stepDynamicCap: Int = DEFAULT_STEP_CAP,
-    val histories: Map<StreakMetric, StreakGoalHistory> = defaultHistories(),
+    val histories: Map<StreakMetric, StreakGoalHistory> = emptyMap(),
     val pauseDates: Set<LocalDate> = emptySet(),
     val retroactiveFixedGoals: Map<StreakMetric, Double> = emptyMap(),
 ) {
     init {
         require(stepDynamicCap in StepGoalRule.MIN_STEPS..StepGoalRule.MAX_STEPS) { "dynamic step cap out of range" }
-        require(histories.isNotEmpty()) { "at least one goal history is required" }
         histories.forEach { (metric, history) ->
             require(history.entries.all { it.settings.metric == metric }) {
                 "goal history for $metric contains settings for another metric"
@@ -114,16 +125,32 @@ data class StreakPreferences(
 
     companion object {
         const val DEFAULT_STEP_CAP = 10_000
-        private val DEFAULT_EFFECTIVE = LocalDate.of(1970, 1, 1)
+        /** Legacy pre-G8.8 default marker; preserved on decode but never evaluated as a documented historical goal. */
+        val LEGACY_DEFAULT_EFFECTIVE: LocalDate = LocalDate.of(1970, 1, 1)
 
-        fun defaultHistory(metric: StreakMetric): StreakGoalHistory = when (metric) {
-            StreakMetric.STEPS -> StreakGoalHistory.of(StreakGoalSettings.stepsFixed(12_000), DEFAULT_EFFECTIVE)
-            StreakMetric.ACTIVE_CALORIES_KCAL -> StreakGoalHistory.of(StreakGoalSettings.activeCalories(500.0), DEFAULT_EFFECTIVE)
-            StreakMetric.ACTIVE_MINUTES -> StreakGoalHistory.of(StreakGoalSettings.activeMinutes(30.0), DEFAULT_EFFECTIVE)
-            StreakMetric.ENERGY_LEVEL -> StreakGoalHistory.of(StreakGoalSettings.energyLevel(), DEFAULT_EFFECTIVE)
+        fun defaultSettings(metric: StreakMetric): StreakGoalSettings = when (metric) {
+            StreakMetric.STEPS -> StreakGoalSettings.stepsFixed(12_000)
+            StreakMetric.ACTIVE_CALORIES_KCAL -> StreakGoalSettings.activeCalories(500.0)
+            StreakMetric.ACTIVE_MINUTES -> StreakGoalSettings.activeMinutes(30.0)
+            StreakMetric.ENERGY_LEVEL -> StreakGoalSettings.energyLevel()
         }
 
+        /** Pre-G8.8 synthetic default history kept only as a fallback/migration marker, never as documented history. */
+        fun defaultHistory(metric: StreakMetric): StreakGoalHistory =
+            StreakGoalHistory.of(defaultSettings(metric), LEGACY_DEFAULT_EFFECTIVE, GoalHistoryOrigin.LEGACY_DEFAULT_1970)
+
         fun defaultHistories(): Map<StreakMetric, StreakGoalHistory> = mapOf(StreakMetric.STEPS to defaultHistory(StreakMetric.STEPS))
+
+        /** Fresh installation defaults anchored at the installation day; no historical goal is invented before it. */
+        fun newInstall(anchor: LocalDate, stepDynamicCap: Int = DEFAULT_STEP_CAP): StreakPreferences = StreakPreferences(
+            enabledMetrics = setOf(StreakMetric.STEPS),
+            stepDynamicCap = stepDynamicCap,
+            histories = mapOf(
+                StreakMetric.STEPS to StreakGoalHistory.of(
+                    defaultSettings(StreakMetric.STEPS), anchor, GoalHistoryOrigin.INSTALLATION_DEFAULT,
+                ),
+            ),
+        )
     }
 }
 

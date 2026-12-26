@@ -31,6 +31,11 @@ internal data class TrendCardReadResult(
     val dataOriginNote: String? = null,
     /** Daily step-goal counter history (FIT/live goal values) used by the independent streak path. */
     val stepGoals: List<Pair<Instant, Double>> = emptyList(),
+    /**
+     * Instants whose local calendar day is explicitly certified complete by the source (e.g. a device day-closing
+     * record). Empty for the legacy live service-7 step stream, whose snapshots alone never prove a final day count.
+     */
+    val stepDayClosures: List<Instant> = emptyList(),
 )
 
 /** Typed, batched read boundary for one dashboard trend refresh. */

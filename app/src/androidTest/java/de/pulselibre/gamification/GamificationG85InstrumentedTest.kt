@@ -79,6 +79,9 @@ class GamificationG85InstrumentedTest {
     @Test
     fun homeWidgetUpdatesAfterDetachReattachAndLateDataChange() {
         val port = FakeGamificationReadPort(data = stepsData(5))
+        assertTrue(controller(port).configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
         val viewRef = AtomicReference<StreakSummaryView>()
         val containerRef = AtomicReference<FrameLayout>()
         val scenario = ActivityScenario.launch(StreakDetailActivity::class.java)
@@ -128,6 +131,9 @@ class GamificationG85InstrumentedTest {
             }
             private fun readForSimple(): GamificationSourceData = stepsData(5)
         }
+        assertTrue(controller(port).configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
         val viewRef = AtomicReference<StreakSummaryView>()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val view = StreakSummaryView(base, controller(port))
@@ -144,7 +150,9 @@ class GamificationG85InstrumentedTest {
 
     @Test
     fun scopedLoadsUseBoundedSpecsAndSkipUnneededSources() {
-        val allHistories = StreakMetric.entries.associateWith { StreakPreferences.defaultHistory(it) }
+        val allHistories = StreakMetric.entries.associateWith {
+            StreakGoalHistory.of(StreakPreferences.defaultSettings(it), LocalDate.of(2026, 1, 1))
+        }
         val prefs = StreakPreferences(
             enabledMetrics = setOf(StreakMetric.STEPS, StreakMetric.ACTIVE_CALORIES_KCAL, StreakMetric.ACTIVE_MINUTES),
             histories = allHistories,

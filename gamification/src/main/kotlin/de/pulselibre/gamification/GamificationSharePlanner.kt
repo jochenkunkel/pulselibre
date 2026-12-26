@@ -110,14 +110,15 @@ object GamificationSharePlanner {
         start: LocalDate?,
         end: LocalDate?,
     ): Pair<Boolean, Double?> {
+        val evaluatedEntries = history.effectiveTimeline()
         val entriesInRange = if (start != null && end != null) {
-            val entries = history.entries
+            val entries = evaluatedEntries
             entries.filterIndexed { index, entry ->
                 !entry.effectiveFrom.isAfter(end) &&
                     (index == entries.size - 1 || entries[index + 1].effectiveFrom.isAfter(start))
             }
         } else emptyList()
-        val settingsAtStart = start?.let { history.resolve(it) }
+        val settingsAtStart = start?.let { history.resolveForEvaluation(it) }
         val variableGoal = if (evaluation.retroactive) false else when (val rule = settingsAtStart?.stepRule) {
             is StepGoalRule.DynamicEffective -> true
             else -> entriesInRange.map { it.settings }.distinct().size > 1

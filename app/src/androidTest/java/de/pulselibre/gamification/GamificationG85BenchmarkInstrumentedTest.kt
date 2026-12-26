@@ -41,7 +41,15 @@ class GamificationG85BenchmarkInstrumentedTest {
             (result as AcceptanceResult.Accepted).snapshot
         }
         val instances = accepted.map { ChallengeInstance(it, ChallengeInstanceState.ACTIVE, nowMs) }
-        assertTrue(GamificationStore(context).save(GamificationState(instances = instances)))
+        assertTrue(GamificationStore(context).save(GamificationState(
+            preferences = StreakPreferences(
+                enabledMetrics = setOf(StreakMetric.STEPS),
+                histories = mapOf(StreakMetric.STEPS to StreakGoalHistory.of(
+                    StreakGoalSettings.stepsFixed(12_000), today.minusDays((days - 1).toLong()),
+                )),
+            ),
+            instances = instances,
+        )))
     }
 
     @After fun tearDown() { context.clear() }

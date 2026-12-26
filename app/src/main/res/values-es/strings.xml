@@ -1911,6 +1911,10 @@
     <string name="gm_status_reached">Conseguido</string>
     <string name="gm_status_expired">Vencido</string>
     <string name="gm_status_cancelled">Cancelado</string>
+    <string name="gm_status_unavailable">No evaluable</string>
+    <string name="gm_section_unavailable">Retos antiguos no evaluables</string>
+    <string name="gm_unavailable_note">Este reto antiguo no puede evaluarse de forma fiable con los datos validados actuales. Se conserva sin cambios y no reclama éxito ni medalla.</string>
+    <string name="gm_unavailable_reason">Motivo: %1$s</string>
     <string name="gm_period">Periodo: %1$s – %2$s</string>
     <string name="gm_remaining_days">Quedan %1$d días</string>
     <string name="gm_remaining_hours">Quedan %1$d horas</string>
@@ -2075,6 +2079,7 @@
     <string name="gm_settings_mode_dynamic">Objetivo diario efectivo (con límite)</string>
     <string name="gm_settings_fixed_steps">Objetivo fijo de pasos</string>
     <string name="gm_settings_dynamic_cap">Límite del objetivo dinámico</string>
+    <string name="gm_settings_dynamic_cap_note">Se aplica al objetivo diario dinámico normal y no modifica ni el objetivo del dispositivo ni un objetivo fijo de racha.</string>
     <string name="gm_settings_calories_goal">Objetivo diario kcal activas</string>
     <string name="gm_settings_minutes_goal">Objetivo diario minutos activos</string>
     <string name="gm_settings_effective_from">Los cambios se aplican desde mañana; los días anteriores conservan su objetivo.</string>

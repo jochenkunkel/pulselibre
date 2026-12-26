@@ -47,7 +47,15 @@ class GamificationAdapterTest {
             today = LocalDate.of(2026, 3, 3), zone = ZoneId.of("Europe/Berlin"),
         )
         assertEquals(8_000.0, berlin.getValue(LocalDate.of(2026, 3, 2)).value!!, 0.0)
-        assertEquals(DayCompleteness.COMPLETE, berlin.getValue(LocalDate.of(2026, 3, 2)).completeness)
+        // A row inside the historical query window alone is not a certified complete day.
+        assertEquals(DayCompleteness.PARTIAL, berlin.getValue(LocalDate.of(2026, 3, 2)).completeness)
+        val certified = DatabaseGamificationReadPort.stepsByDay(
+            completeRows = rows, withTodayRows = rows,
+            from = LocalDate.of(2026, 3, 2), to = LocalDate.of(2026, 3, 2),
+            today = LocalDate.of(2026, 3, 3), zone = ZoneId.of("Europe/Berlin"),
+            stepDayClosures = listOf(instant),
+        )
+        assertEquals(DayCompleteness.COMPLETE, certified.getValue(LocalDate.of(2026, 3, 2)).completeness)
         val newYork = DatabaseGamificationReadPort.stepsByDay(
             completeRows = rows, withTodayRows = rows,
             from = LocalDate.of(2026, 3, 2), to = LocalDate.of(2026, 3, 2),
@@ -63,6 +71,7 @@ class GamificationAdapterTest {
             today = LocalDate.of(2026, 3, 30), zone = zone,
         )
         assertEquals(12_000.0, spring.getValue(LocalDate.of(2026, 3, 29)).value!!, 0.0)
+        assertEquals(DayCompleteness.PARTIAL, spring.getValue(LocalDate.of(2026, 3, 29)).completeness)
         val fallInstant = Instant.parse("2026-10-24T22:30:00Z") // 00:30 CEST on 25 October
         val fall = DatabaseGamificationReadPort.stepsByDay(
             completeRows = emptyList(), withTodayRows = listOf(fallInstant to 9_000.0),
@@ -92,6 +101,9 @@ class GamificationAdapterTest {
         )
         assertEquals(500.0, ny.getValue(LocalDate.of(2026, 3, 29)).value!!, 0.0)
         assertEquals(200.0, ny.getValue(LocalDate.of(2026, 3, 28)).value!!, 0.0)
+        // Without the midnight closing record in the requested zone these are only partial lower bounds.
+        assertEquals(DayCompleteness.PARTIAL, ny.getValue(LocalDate.of(2026, 3, 29)).completeness)
+        assertEquals(DayCompleteness.PARTIAL, ny.getValue(LocalDate.of(2026, 3, 28)).completeness)
     }
 
     @Test fun sharePaletteMatchesActivityShareImage() {

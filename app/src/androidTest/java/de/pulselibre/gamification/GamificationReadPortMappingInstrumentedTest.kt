@@ -107,17 +107,17 @@ class GamificationReadPortMappingInstrumentedTest {
         assertEquals(SportIds.HIKING, ids["band:$manualStart"])
 
         assertEquals(11_000.0, data.dailySteps[today.minusDays(1)]!!.value!!, 0.0)
-        assertEquals(DayCompleteness.COMPLETE, data.dailySteps[today.minusDays(1)]!!.completeness)
+        assertEquals(DayCompleteness.PARTIAL, data.dailySteps[today.minusDays(1)]!!.completeness)
         assertEquals(9_000.0, data.dailySteps[today]!!.value!!, 0.0)
         assertEquals(DayCompleteness.PARTIAL, data.dailySteps[today]!!.completeness)
         assertTrue("day without readings stays missing", today.minusDays(2) !in data.dailySteps)
 
         assertEquals(300.0, data.dailyActiveCalories[today]!!.value!!, 0.0)
         assertEquals(DayCompleteness.PARTIAL, data.dailyActiveCalories[today]!!.completeness)
-        assertEquals(DayCompleteness.COMPLETE, data.dailyActiveCalories[today.minusDays(1)]!!.completeness)
+        assertEquals(DayCompleteness.PARTIAL, data.dailyActiveCalories[today.minusDays(1)]!!.completeness)
         assertEquals(15.0, data.dailyActiveMinutes[today]!!.value!!, 0.0)
         assertEquals(DayCompleteness.PARTIAL, data.dailyActiveMinutes[today]!!.completeness)
-        assertEquals(DayCompleteness.COMPLETE, data.dailyActiveMinutes[today.minusDays(1)]!!.completeness)
+        assertEquals(DayCompleteness.PARTIAL, data.dailyActiveMinutes[today.minusDays(1)]!!.completeness)
 
         // Device goals are kept per day; the own profile goal is not retroactively applied.
         assertEquals(10_000, data.dailyStepGoals[today.minusDays(2)]!!.deviceDynamicSteps)
@@ -149,6 +149,7 @@ class GamificationReadPortMappingInstrumentedTest {
                 activeCalories = emptyList(),
                 moderateMinutes = emptyList(),
                 vigorousMinutes = emptyList(),
+                stepDayClosures = listOf(Instant.ofEpochMilli(ms(today.minusDays(3), 23))),
             )
         }
         val data = port(activities, trendPort).read(today.minusDays(4), today, zone, today, today)

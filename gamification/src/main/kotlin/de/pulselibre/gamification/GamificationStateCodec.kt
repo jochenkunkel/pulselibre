@@ -55,7 +55,9 @@ object GamificationStateCodec {
         "perSportMinActivities" to goal.perSportMinActivities,
         "minActivityDurationSeconds" to goal.minActivityDurationSeconds,
         "minActivityDistanceMeters" to goal.minActivityDistanceMeters,
-    )
+    ) + (if (goal.legacyMinActivityCaloriesKcal != null) {
+        mapOf("minActivityCaloriesKcal" to goal.legacyMinActivityCaloriesKcal)
+    } else emptyMap())
 
     private fun encodeRule(rule: ChallengeRule): Map<String, Any?> = linkedMapOf(
         "schemaVersion" to rule.schemaVersion,
@@ -67,18 +69,21 @@ object GamificationStateCodec {
         "description" to rule.description,
         "period" to encodePeriod(rule.period),
         "goals" to rule.goals.map(::encodeGoal),
-        "medals" to linkedMapOf(
-            "bronzeRatio" to rule.medals.bronzeRatio,
-            "silverRatio" to rule.medals.silverRatio,
-            "goldRatio" to rule.medals.goldRatio,
-        ),
+        "medals" to buildMap {
+            put("bronzeRatio", rule.medals.bronzeRatio)
+            put("silverRatio", rule.medals.silverRatio)
+            put("goldRatio", rule.medals.goldRatio)
+            if (rule.medals.legacyNonStrict) put("legacyNonStrict", true)
+        },
         "difficulty" to rule.difficulty.name,
         "repetition" to linkedMapOf(
             "enabled" to rule.repetition.enabled,
             "interval" to rule.repetition.interval?.name,
             "maxInstances" to rule.repetition.maxInstances,
         ),
-    )
+    ) + (if (rule.unavailableReasons.isNotEmpty()) {
+        mapOf("unavailableReasons" to rule.unavailableReasons)
+    } else emptyMap())
 
     private fun encodeSnapshot(snapshot: ChallengeSnapshot): Map<String, Any?> = linkedMapOf(
         "instanceId" to snapshot.instanceId,
@@ -115,7 +120,10 @@ object GamificationStateCodec {
                         null -> null
                     },
                     "fixedTarget" to entry.settings.fixedTarget,
-                )
+                ).let { map ->
+                    if (entry.origin == GoalHistoryOrigin.RECORDED) map
+                    else map + ("origin" to entry.origin.name)
+                }
             }
         },
         "pauseDates" to preferences.pauseDates.map { it.toString() }.sorted(),
@@ -143,6 +151,7 @@ object GamificationStateCodec {
             perSportMinActivities = obj.optInt("perSportMinActivities"),
             minActivityDurationSeconds = obj.optDouble("minActivityDurationSeconds"),
             minActivityDistanceMeters = obj.optDouble("minActivityDistanceMeters"),
+            legacyMinActivityCaloriesKcal = obj.optDouble("minActivityCaloriesKcal"),
         )
     }
 
@@ -154,6 +163,15 @@ object GamificationStateCodec {
         val legacy = version < ChallengeRule.SCHEMA_VERSION
         val medals = obj.obj("medals")
         val repetition = obj.obj("repetition")
+        val bronze = medals.double("bronzeRatio")
+        // Legacy v1 always stored numeric silver/gold ratios; v2 allows omitting tiers that are impossible.
+        val silver = if (legacy) medals.double("silverRatio") else medals.optDouble("silverRatio")
+        val gold = if (legacy) medals.double("goldRatio") else medals.optDouble("goldRatio")
+        val strictMedals = bronze == 1.0 &&
+            (silver == null || (silver.isFinite() && silver > bronze)) &&
+            (gold == null || (gold.isFinite() && silver != null && gold > silver))
+        val legacyNonStrict = (medals.optBool("legacyNonStrict") ?: false) || !strictMedals
+        val unavailable = obj.optStrings("unavailableReasons")
         val decoded = ChallengeRule(
             schemaVersion = ChallengeRule.SCHEMA_VERSION,
             ruleId = obj.str("ruleId"),
@@ -165,10 +183,10 @@ object GamificationStateCodec {
             period = decodePeriod(obj.obj("period")),
             goals = obj.arr("goals").mapIndexed { index, item -> decodeGoal(objAt(item, "goals[$index]")) },
             medals = MedalSpec(
-                bronzeRatio = medals.double("bronzeRatio"),
-                // Legacy v1 always stored numeric silver/gold ratios; v2 allows omitting tiers that are impossible.
-                silverRatio = if (legacy) medals.double("silverRatio") else medals.optDouble("silverRatio"),
-                goldRatio = if (legacy) medals.double("goldRatio") else medals.optDouble("goldRatio"),
+                bronzeRatio = bronze,
+                silverRatio = silver,
+                goldRatio = gold,
+                legacyNonStrict = legacyNonStrict,
             ),
             difficulty = enumValue(obj.str("difficulty"), "difficulty"),
             repetition = RepetitionSpec(
@@ -176,8 +194,9 @@ object GamificationStateCodec {
                 interval = repetition.optStr("interval")?.let { enumValue<PeriodKind>(it, "repetition.interval") },
                 maxInstances = repetition.int("maxInstances"),
             ),
+            unavailableReasons = unavailable,
         )
-        return if (legacy) ChallengeMigrations.migrateRule(decoded) else decoded
+        return ChallengeMigrations.migrateRule(decoded)
     }
 
     private fun decodeSnapshot(obj: Obj): ChallengeSnapshot {
@@ -193,15 +212,14 @@ object GamificationStateCodec {
         }
         require(snapshotVersion == ruleVersion) { "snapshot and rule schema versions must match" }
         val rule = decodeRule(rawRule)
-        val snapshot = ChallengeSnapshot(
+        return ChallengeSnapshot(
             instanceId = obj.str("instanceId"),
-            schemaVersion = snapshotVersion,
-            rule = rule.copy(schemaVersion = snapshotVersion),
+            schemaVersion = ChallengeRule.SCHEMA_VERSION,
+            rule = rule,
             window = CalendarWindow(start, end),
             zoneId = zoneId,
             acceptedAtEpochMs = obj.long("acceptedAtEpochMs"),
         )
-        return if (snapshotVersion < ChallengeRule.SCHEMA_VERSION) ChallengeMigrations.migrateSnapshot(snapshot) else snapshot
     }
 
     private fun decodeInstance(obj: Obj): ChallengeInstance = ChallengeInstance(
@@ -228,9 +246,19 @@ object GamificationStateCodec {
                         else -> throw IllegalArgumentException("unknown stepRule type '$type'")
                     }
                 }
+                val effectiveFrom = parseDate(entry.str("effectiveFrom"), "effectiveFrom")
+                val settings = StreakGoalSettings(entryMetric, stepRule, entry.optDouble("fixedTarget"))
+                val origin = entry.optStr("origin")?.let { name ->
+                    GoalHistoryOrigin.entries.firstOrNull { it.name == name }
+                        ?: throw IllegalArgumentException("histories.$key.origin has unknown value '$name'")
+                } ?: if (metric == StreakMetric.STEPS &&
+                    effectiveFrom == StreakPreferences.LEGACY_DEFAULT_EFFECTIVE &&
+                    settings == StreakPreferences.defaultSettings(metric)
+                ) GoalHistoryOrigin.LEGACY_DEFAULT_1970 else GoalHistoryOrigin.RECORDED
                 GoalHistoryEntry(
-                    effectiveFrom = parseDate(entry.str("effectiveFrom"), "effectiveFrom"),
-                    settings = StreakGoalSettings(entryMetric, stepRule, entry.optDouble("fixedTarget")),
+                    effectiveFrom = effectiveFrom,
+                    settings = settings,
+                    origin = origin,
                 )
             } ?: throw IllegalArgumentException("histories.$key must be an array")
             histories[metric] = StreakGoalHistory(entries)
@@ -303,6 +331,18 @@ object GamificationStateCodec {
             else -> throw IllegalArgumentException("$path.$key must be a number")
         }
         fun bool(key: String): Boolean = map[key] as? Boolean ?: missing(key)
+        fun optBool(key: String): Boolean? = when (val value = map[key]) {
+            null -> null
+            is Boolean -> value
+            else -> throw IllegalArgumentException("$path.$key must be a boolean")
+        }
+        fun optStrings(key: String): List<String> = when (val value = map[key]) {
+            null -> emptyList()
+            is List<*> -> value.map {
+                it as? String ?: throw IllegalArgumentException("$path.$key must contain strings")
+            }
+            else -> throw IllegalArgumentException("$path.$key must be an array")
+        }
         fun obj(key: String): Obj = objAt(map[key] ?: missing(key), "$path.$key")
         fun arr(key: String): List<Any?> = (map[key] as? List<Any?>) ?: missing(key)
         fun optArr(key: String): List<Any?>? = when (val value = map[key]) {

@@ -13,7 +13,10 @@ internal sealed interface GamificationOutcome<out T> {
 internal data class ChallengeView(
     val instance: ChallengeInstance,
     val evaluation: ChallengeEvaluation?,
-)
+) {
+    /** Non-empty for preserved legacy rules that the current validated data path cannot evaluate reliably. */
+    val unavailableReasons: List<String> get() = instance.snapshot.rule.unavailableReasons
+}
 
 internal data class StreakView(
     val metric: StreakMetric,
@@ -32,11 +35,17 @@ internal data class GamificationDashboard(
 
     fun activeChallenges(): List<ChallengeView> = challenges.filter { it.instance.state == ChallengeInstanceState.ACTIVE }
     fun cancelledChallenges(): List<ChallengeView> = challenges.filter { it.instance.state == ChallengeInstanceState.CANCELLED }
-    fun completedChallenges(): List<ChallengeView> = activeChallenges().filter { it.evaluation?.status == ChallengeStatus.REACHED }
-    fun runningChallenges(): List<ChallengeView> = activeChallenges().filter {
-        it.evaluation?.status == ChallengeStatus.IN_PROGRESS || it.evaluation?.status == ChallengeStatus.NOT_STARTED
+    fun completedChallenges(): List<ChallengeView> = activeChallenges().filter {
+        it.unavailableReasons.isEmpty() && it.evaluation?.status == ChallengeStatus.REACHED
     }
-    fun expiredChallenges(): List<ChallengeView> = activeChallenges().filter { it.evaluation?.status == ChallengeStatus.EXPIRED }
+    fun runningChallenges(): List<ChallengeView> = activeChallenges().filter {
+        it.unavailableReasons.isEmpty() &&
+            (it.evaluation?.status == ChallengeStatus.IN_PROGRESS || it.evaluation?.status == ChallengeStatus.NOT_STARTED)
+    }
+    fun expiredChallenges(): List<ChallengeView> = activeChallenges().filter {
+        it.unavailableReasons.isEmpty() && it.evaluation?.status == ChallengeStatus.EXPIRED
+    }
+    fun unavailableChallenges(): List<ChallengeView> = activeChallenges().filter { it.unavailableReasons.isNotEmpty() }
 }
 
 /**
@@ -49,10 +58,13 @@ internal class GamificationController(
     private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
     private val validator: ChallengeRuleValidator = ChallengeRuleValidator(),
+    /** Canonical normal dynamic-goal cap shared with [StepGoalSettings]; null in pure unit fixtures. */
+    private val dynamicCapProvider: (() -> Int)? = null,
 ) {
     constructor(context: Context) : this(
         store = GamificationStore(context),
         readPort = DatabaseGamificationReadPort(context),
+        dynamicCapProvider = { de.pulselibre.StepGoalSettings.dynamicCap(context) },
     )
 
     private fun now(): Long = nowProvider()
@@ -60,10 +72,33 @@ internal class GamificationController(
     private fun today(zone: ZoneId = zone(), nowMs: Long = now()): LocalDate =
         Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
 
-    fun loadState(): GamificationOutcome<GamificationState> = when (val loaded = store.load()) {
-        is GamificationStore.Load.Empty -> GamificationOutcome.Success(GamificationState())
-        is GamificationStore.Load.Loaded -> GamificationOutcome.Success(loaded.state)
-        is GamificationStore.Load.Corrupt -> GamificationOutcome.Error("Gamification-Zustand ist beschädigt: ${loaded.reason}")
+    fun loadState(): GamificationOutcome<GamificationState> {
+        val state = when (val loaded = store.load()) {
+            is GamificationStore.Load.Empty -> freshState()
+            is GamificationStore.Load.Loaded -> loaded.state
+            is GamificationStore.Load.Corrupt ->
+                return GamificationOutcome.Error("Gamification-Zustand ist beschädigt: ${loaded.reason}")
+        }
+        // The normal dynamic-goal cap lives in the shared step_goals store. Reconcile a stale/mismatched mirror
+        // from legacy backups or interrupted older saves deterministically towards that canonical value.
+        val cap = dynamicCapProvider?.invoke()
+        if (cap != null && state.preferences.stepDynamicCap != cap) {
+            val reconciled = state.copy(preferences = state.preferences.copy(stepDynamicCap = cap))
+            store.save(reconciled)
+            return GamificationOutcome.Success(reconciled)
+        }
+        return GamificationOutcome.Success(state)
+    }
+
+    private fun freshState(): GamificationState =
+        GamificationState.newInstall(today(), dynamicCapProvider?.invoke() ?: StreakPreferences.DEFAULT_STEP_CAP)
+
+    private fun saveState(state: GamificationState): Boolean {
+        val cap = dynamicCapProvider?.invoke()
+        val synchronized = if (cap != null && state.preferences.stepDynamicCap != cap) {
+            state.copy(preferences = state.preferences.copy(stepDynamicCap = cap))
+        } else state
+        return store.save(synchronized)
     }
 
     fun loadDashboard(): GamificationOutcome<GamificationDashboard> {
@@ -172,6 +207,7 @@ internal class GamificationController(
             devicePlan.activityTo = maxOf(devicePlan.activityTo ?: today, today)
         }
         for (instance in activeChallenges) {
+            if (instance.snapshot.rule.unavailableReasons.isNotEmpty()) continue
             val snapshot = instance.snapshot
             val snapshotZone = ZoneId.of(snapshot.zoneId)
             val plan = planFor(snapshotZone)
@@ -247,7 +283,8 @@ internal class GamificationController(
                 )
             }
             state.instances.map { instance ->
-                val evaluation = if (instance.state == ChallengeInstanceState.CANCELLED) null
+                val evaluation = if (instance.state == ChallengeInstanceState.CANCELLED ||
+                    instance.snapshot.rule.unavailableReasons.isNotEmpty()) null
                 else {
                     val snapshotZone = ZoneId.of(instance.snapshot.zoneId)
                     val prepared = preparedByZone.getOrPut(snapshotZone) {
@@ -310,6 +347,9 @@ internal class GamificationController(
                 is GamificationOutcome.Error -> return@withLock outcome
                 is GamificationOutcome.Success -> outcome.value
             }
+            if (rule.unavailableReasons.isNotEmpty()) {
+                return@withLock GamificationOutcome.Error("Challenge ist nicht mehr auswertbar: ${rule.unavailableReasons.joinToString("; ")}")
+            }
             if (saveAsTemplate && rule.ruleId !in state.customRules.map { it.ruleId }) {
                 val errors = validator.validate(rule)
                 if (errors.isNotEmpty()) return@withLock GamificationOutcome.Error(errors.joinToString("; "))
@@ -338,7 +378,7 @@ internal class GamificationController(
                 state.customRules + rule
             } else state.customRules
             val updated = state.copy(instances = state.instances + instances, customRules = customRules)
-            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Challenge konnte nicht gespeichert werden")
+            if (!saveState(updated)) return@withLock GamificationOutcome.Error("Challenge konnte nicht gespeichert werden")
             GamificationOutcome.Success(instances)
         }
 
@@ -358,7 +398,7 @@ internal class GamificationController(
                     } else instance
                 }
             )
-            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Änderung konnte nicht gespeichert werden")
+            if (!saveState(updated)) return@withLock GamificationOutcome.Error("Änderung konnte nicht gespeichert werden")
             GamificationOutcome.Success(updated)
         }
 
@@ -376,7 +416,7 @@ internal class GamificationController(
             if (existing == rule) return@withLock GamificationOutcome.Success(state)
             if (existing != null) return@withLock GamificationOutcome.Error("Vorlagen-ID ist bereits vergeben")
             val updated = state.copy(customRules = state.customRules + rule)
-            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Vorlage konnte nicht gespeichert werden")
+            if (!saveState(updated)) return@withLock GamificationOutcome.Error("Vorlage konnte nicht gespeichert werden")
             GamificationOutcome.Success(updated)
         }
 
@@ -387,7 +427,7 @@ internal class GamificationController(
                 is GamificationOutcome.Success -> outcome.value
             }
             val updated = state.copy(customRules = state.customRules.filterNot { it.ruleId == ruleId })
-            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Vorlage konnte nicht entfernt werden")
+            if (!saveState(updated)) return@withLock GamificationOutcome.Error("Vorlage konnte nicht entfernt werden")
             GamificationOutcome.Success(updated)
         }
 
@@ -402,7 +442,7 @@ internal class GamificationController(
             } catch (e: IllegalArgumentException) {
                 return@withLock GamificationOutcome.Error(e.message ?: "Ungültige Einstellungen")
             }
-            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Einstellungen konnten nicht gespeichert werden")
+            if (!saveState(updated)) return@withLock GamificationOutcome.Error("Einstellungen konnten nicht gespeichert werden")
             GamificationOutcome.Success(updated)
         }
 
@@ -467,7 +507,7 @@ internal class GamificationController(
                 ).toSet()
             val nonce = state.suggestionNonce + 1
             val updated = state.copy(suggestionNonce = nonce)
-            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Vorschlagszähler konnte nicht gespeichert werden")
+            if (!saveState(updated)) return@withLock GamificationOutcome.Error("Vorschlagszähler konnte nicht gespeichert werden")
             val request = SuggestRequest(
                 seed = nonce,
                 today = today,
@@ -482,7 +522,7 @@ internal class GamificationController(
 
     fun resetAll(): GamificationOutcome<GamificationState> = store.withLock {
         if (!store.clear()) GamificationOutcome.Error("Zurücksetzen fehlgeschlagen")
-        else GamificationOutcome.Success(GamificationState())
+        else GamificationOutcome.Success(freshState())
     }
 
     private fun uniqueInstanceId(base: String, used: MutableSet<String>): String {

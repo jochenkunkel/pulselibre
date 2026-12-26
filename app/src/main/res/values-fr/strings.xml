@@ -1911,6 +1911,10 @@
     <string name="gm_status_reached">Atteint</string>
     <string name="gm_status_expired">Expiré</string>
     <string name="gm_status_cancelled">Annulé</string>
+    <string name="gm_status_unavailable">Non évaluable</string>
+    <string name="gm_section_unavailable">Anciens défis non évaluables</string>
+    <string name="gm_unavailable_note">Cet ancien défi ne peut pas être évalué de manière fiable avec les données validées actuelles. Il est conservé tel quel et ne revendique ni réussite ni médaille.</string>
+    <string name="gm_unavailable_reason">Raison : %1$s</string>
     <string name="gm_period">Période : %1$s – %2$s</string>
     <string name="gm_remaining_days">Encore %1$d jours</string>
     <string name="gm_remaining_hours">Encore %1$d heures</string>
@@ -2079,6 +2083,7 @@
     <string name="gm_settings_mode_dynamic">Objectif quotidien effectif (avec plafond)</string>
     <string name="gm_settings_fixed_steps">Objectif fixe de pas</string>
     <string name="gm_settings_dynamic_cap">Plafond de l’objectif dynamique</string>
+    <string name="gm_settings_dynamic_cap_note">S’applique à l’objectif quotidien dynamique normal et ne modifie ni l’objectif fourni par l’appareil ni un objectif fixe de série.</string>
     <string name="gm_settings_calories_goal">Objectif quotidien kcal actives</string>
     <string name="gm_settings_minutes_goal">Objectif quotidien minutes actives</string>
     <string name="gm_settings_effective_from">Les modifications s’appliquent dès demain ; les jours précédents gardent leur objectif.</string>

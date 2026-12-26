@@ -1899,6 +1899,10 @@
     <string name="gm_status_reached">Erreicht</string>
     <string name="gm_status_expired">Abgelaufen</string>
     <string name="gm_status_cancelled">Abgebrochen</string>
+    <string name="gm_status_unavailable">Nicht auswertbar</string>
+    <string name="gm_section_unavailable">Nicht auswertbare Alt-Challenges</string>
+    <string name="gm_unavailable_note">Diese ältere Challenge kann mit den aktuell validierten Daten nicht zuverlässig ausgewertet werden. Sie bleibt unverändert erhalten und beansprucht weder Erfolg noch Medaille.</string>
+    <string name="gm_unavailable_reason">Grund: %1$s</string>
     <string name="gm_period">Zeitraum: %1$s – %2$s</string>
     <string name="gm_remaining_days">Noch %1$d Tage</string>
     <string name="gm_remaining_hours">Noch %1$d Stunden</string>
@@ -2063,6 +2067,7 @@
     <string name="gm_settings_mode_dynamic">Wirksames Tagesziel (mit Obergrenze)</string>
     <string name="gm_settings_fixed_steps">Festes Schrittziel</string>
     <string name="gm_settings_dynamic_cap">Obergrenze dynamisches Ziel</string>
+    <string name="gm_settings_dynamic_cap_note">Gilt für das normale dynamische Tagesziel und ändert weder das Geräteziel noch ein festes Streak-Ziel.</string>
     <string name="gm_settings_calories_goal">Tagesziel aktive kcal</string>
     <string name="gm_settings_minutes_goal">Tagesziel Bewegungsminuten</string>
     <string name="gm_settings_effective_from">Änderungen gelten ab morgen; frühere Tage behalten ihr Ziel.</string>

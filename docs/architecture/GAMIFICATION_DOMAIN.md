@@ -326,3 +326,40 @@ Freigabe für die zentralen ReadPort-/Architekturänderungen wurde am 2026-12-26
   die v2-Chunk-Migration samt kombiniertem Backup/Restore und alle 120 Vorlagen in vier Sprachen.
 - **Abschlussbericht/Befundmatrix:** `docs/architecture/GAMIFICATION_G8_7_ACCEPTANCE.md` dokumentiert Prüfumfang,
   exakte Commits/PRs/CI-Läufe, die Matrix G8-01 bis G8-20, zusätzliche G8.7-Fixes und ausdrückliche Restgrenzen.
+
+
+## Nachbesserung G8.8 (A–D)
+
+- **Backup-Schlüsselvertrag (G8.8-A):** Aktivitätsgebundene Einstellungen (`activity_types`, `activity_hidden`,
+  `activity_saved`, `activity_places_v2`, `activity_multi_profile` sowie `activity_groups`-Fold-Schlüssel) nutzen
+  den versionierten Vertrag `band:<startMs>`/`gps:<startMs>` (Legacy) und `band:v2:<startMs>:<20 Zeichen base64url>`
+  (erste 120 Bit SHA-256 über Version, Start, Gerät und Record-ID; max. 45 Zeichen, Fold-Prefixe bleiben ≤ 64).
+  Der alte Rohschlüssel `band:<startMs>:<sourceDeviceId>:<sourceRecordId>` ist kein portabler Backup-Schlüssel,
+  wird vor Export/beim Aktivitäten-Öffnen verlustfrei auf v2 migriert und von Backup-Validierung/Ungültigtests
+  weiterhin abgelehnt; Legacy-Schlüssel bleiben les-/sicherbar und als Lese-Fallback erhalten.
+- **Challenge-Migration (G8.8-B):** Alte v1/v2-Regeln (u. a. sportgefilterte aktive kcal, v2-Mindestkalorien,
+  nicht-strikte Alt-Medaillenschwellen, ignorierte Single-Metric-Felder) bleiben feldgenau erhalten und werden mit
+  `unavailableReasons` als nicht auswertbar markiert; korrupte Regeln werden weiterhin abgelehnt. `ChallengeEngine`
+  verweigert die Auswertung markierter Regeln, der Controller zeigt sie getrennt als nicht auswertbar ohne
+  Erfolgs-/Medaillenbehauptung; gültige alte Regeln und eingefrorene Schwellen (z. B. Wochenend-Medaillen) bleiben
+  unverändert auswertbar. Bestehende v1/v2-Backups/Chunks werden vor/nach Migration und wiederholt verlustfrei
+  geladen; eine unterbrochene Chunk-Migration lässt die Altchunks gültig und versucht sie beim nächsten Laden erneut.
+- **Tatsächliche Tagesvollständigkeit (G8.8-C):** Ein Messwert im „Vergangenheitsfenster“ ist kein
+  Vollständigkeitsbeweis. `MonitoringDailyTotals.DayTotal.closed` ist nur true, wenn für jeden beobachteten
+  Aktivitätstyp der lokale Mitternachts-Schlussrecord vorhanden ist; `GamificationReadPort` stuft aktive Kalorien
+  ohne diesen Abschluss als PARTIAL (bei nicht-monotonem Verlauf UNKNOWN), Bewegungsminuten nur mit beiden
+  verfügbaren Zählern (moderat + intensiv) und beider Mitternachts-Schlussrecords als COMPLETE, sonst PARTIAL/UNKNOWN,
+  und Schritte nur mit explizit vom ReadPort zertifiziertem Tagesabschluss als COMPLETE. Der alte Live-Service-7-
+  Schrittstrom liefert keinen solchen Nachweis und bleibt daher PARTIAL; ein belastbar gemessener kumulativer
+  Partialwert ≥ Ziel darf dennoch REACHED beweisen, ein Partialwert < Ziel bleibt UNKNOWN (nie NOT_REACHED).
+  `SuggestionPlanner` erfindet ohne explizite Vollständigkeit ebenfalls kein COMPLETE für vergangene Tage.
+- **Historische Zielintegrität (G8.8-D):** `GoalHistoryEntry.origin` unterscheidet `RECORDED`,
+  `INSTALLATION_DEFAULT` und den verlustarm erhaltenen `LEGACY_DEFAULT_1970`. Neue Installationen verankern das
+  Standardziel am Installationstag (nie 1970, keine rückwirkenden Erfolge); alte synthetische 1970-Einträge bleiben
+  im Zustand/Backup nachvollziehbar erhalten, werden aber nie als dokumentiertes historisches Ziel ausgewertet.
+  Tatsächlich aufgezeichnete Zieländerungen bleiben erhalten und haben Vorrang vor Installationsdefaults; die
+  ausdrückliche rückwirkende Auswertung gegen ein festes Ziel bleibt getrennt und in UI/Share markiert.
+  Die normale dynamische Schrittziel-Obergrenze (`step_goals.dynamic_cap`, `StepGoalSettings.dynamicCap`) ist
+  unabhängig vom Streak-Zielmodus (fest/dynamisch) konfigurierbar und wird im Einstellungsdialog immer angezeigt;
+  der Controller spiegelt/abgleicht den Legacy-Mirror `stepDynamicCap` deterministisch mit der kanonischen
+  `step_goals`-Obergrenze bei Laden/Speichern/Restore. Das Geräteziel selbst wird nie verändert.

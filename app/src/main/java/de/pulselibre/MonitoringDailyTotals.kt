@@ -68,7 +68,14 @@ internal object MonitoringDailyTotals {
 
     data class Sample(val timeMs: Long, val activityType: Int, val value: Double)
 
-    data class DayTotal(val day: LocalDate, val total: Double, val activityTypes: Int, val monotonic: Boolean)
+    data class DayTotal(
+        val day: LocalDate,
+        val total: Double,
+        val activityTypes: Int,
+        val monotonic: Boolean,
+        /** True only when the band's local-midnight closing record is present for every observed activity type. */
+        val closed: Boolean = false,
+    )
 
     /**
      * Per local day: for each activity type the LAST (= highest, if monotonic) counter value of that day; summed over
@@ -86,7 +93,13 @@ internal object MonitoringDailyTotals {
                     if (ordered.zipWithNext().any { (a, b) -> b.value < a.value }) monotonic = false
                     ordered.last().value
                 }
-                DayTotal(day, lastPerType.values.sum(), lastPerType.size, monotonic)
+                // #779: the band closes the file at local midnight with a record stamped exactly 00:00 carrying the
+                // finished previous day's counters. A day is complete only when every activity type seen that day
+                // has that closing record; otherwise its last observed counter is only a lower bound.
+                val closingMs = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val closedTypes = daySamples.filter { it.timeMs == closingMs }.map { it.activityType }.toSet()
+                val closed = lastPerType.keys.isNotEmpty() && lastPerType.keys.all { it in closedTypes }
+                DayTotal(day, lastPerType.values.sum(), lastPerType.size, monotonic, closed)
             }
     }
 }
