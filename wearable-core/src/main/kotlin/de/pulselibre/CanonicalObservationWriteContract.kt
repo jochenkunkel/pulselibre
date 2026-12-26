@@ -151,9 +151,16 @@ data class CanonicalObservationWriteReport(
         get() = conflictCount + invalidCount + rolledBackCount + recordStorageFailureCount
     /** Diagnostics amount for `history_uncommitted_records` (excludes already-confirmed identical duplicates). */
     val uncommittedRecordCount: Int get() = confirmedNotPersistedCount + persistenceUncertainCount
-    /** Submitted records not accounted for by any outcome category (must be zero for contract reports). */
-    val unaccountedRecordCount: Int get() = submittedRecordCount -
-        (persistedCount + identicalDuplicateCount + confirmedNotPersistedCount + persistenceUncertainCount)
+    /**
+     * Per-record outcomes partition (each submitted record maps to exactly one): inserted/planned inserts,
+     * identical duplicates, identity conflicts, invalid, rolled back, record-bound storage failures and uncertain.
+     */
+    val accountedOutcomeRecordCount: Int
+        get() = insertedCount + identicalDuplicateCount + conflictCount + invalidCount +
+            rolledBackCount + recordStorageFailureCount + persistenceUncertainCount
+
+    /** Submitted records not accounted for by any per-record outcome category (must be zero for contract reports). */
+    val unaccountedRecordCount: Int get() = submittedRecordCount - accountedOutcomeRecordCount
 }
 
 /** Compact allocation-light identity key used by batch planning; exact same four PK columns as the canonical table. */
