@@ -17,6 +17,8 @@ import de.pulselibre.wearable.core.WearableSession
 import de.pulselibre.wearable.core.WearableSyncReason
 import java.io.Closeable
 import java.util.IdentityHashMap
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -38,6 +40,42 @@ internal sealed interface CanonicalWearableWriteEvent {
 
 private enum class HistoryState { COLLECTING, COMMITTING, TERMINATED }
 private enum class RecorderState { OPEN, CLOSE_REQUESTED, CLOSED, FAILED }
+
+/** Observable quiescence state of one session wrapper (fixed technical states, no personal data). */
+internal enum class QuiescenceCloseState { NONE, AWAITING_QUIESCENCE, TIMED_OUT, COMPLETED, FAILED }
+
+/** One-shot scheduler abstraction for bounded quiescence timeout diagnostics (testable, no per-session thread). */
+internal fun interface QuiescenceScheduler {
+    fun schedule(delayMs: Long, onTimeout: () -> Unit): QuiescenceScheduledTask
+}
+
+internal fun interface QuiescenceScheduledTask {
+    fun cancel()
+}
+
+/** Single shared daemon scheduler; bounded one-shot tasks, canceled tasks are removed immediately. */
+internal object SharedQuiescenceScheduler : QuiescenceScheduler {
+    private val executor = ScheduledThreadPoolExecutor(1) { runnable ->
+        Thread(runnable, "wearable-canonical-quiescence").apply { isDaemon = true }
+    }.apply { removeOnCancelPolicy = true }
+
+    override fun schedule(delayMs: Long, onTimeout: () -> Unit): QuiescenceScheduledTask {
+        val future = executor.schedule({
+            try { onTimeout() } catch (_: Throwable) { }
+        }, delayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+        return QuiescenceScheduledTask { future.cancel(false) }
+    }
+}
+
+/** Fixed technical diagnostics snapshot for a recorder; no measurements, IDs or personal values. */
+internal data class CanonicalRecorderDiagnostics(
+    val state: String,
+    val activeSessions: Int,
+    val inFlightOperations: Int,
+    val pendingQuiescenceCloses: Int,
+    val timedOutQuiescenceCloses: Int,
+    val terminalFailureType: String?,
+)
 
 /** Session-generation token; mutable fields are guarded by the owning recorder's state lock. */
 internal class CanonicalSessionToken internal constructor(internal val id: Long) {
@@ -82,6 +120,9 @@ internal class WearableCanonicalRecorder(
     livePort: CanonicalObservationLiveWritePort? = null,
     historyPort: CanonicalObservationHistoryWritePort? = null,
     private val maxHistoryRecords: Int = MAX_HISTORY_RECORDS,
+    private val quiescenceScheduler: QuiescenceScheduler = SharedQuiescenceScheduler,
+    private val monotonicTimeMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val quiescenceTimeoutMs: Long = QUIESCENCE_TIMEOUT_MS,
 ) : Closeable {
     private val contextRef: Context = context.applicationContext
     private val lock = ReentrantLock()
@@ -106,9 +147,20 @@ internal class WearableCanonicalRecorder(
     private var closeFailure: Throwable? = null
     private var nextSessionId = 0L
     private var generationOrdinal = 1L
+    private var pendingQuiescenceCloses = 0
+    private var timedOutQuiescenceCloses = 0
+    private var terminalCleanupDone = false
+
+    internal class QuiescenceTicket internal constructor(internal val startedAtMs: Long) {
+        internal var timedOut = false
+        internal var completed = false
+        internal var failed = false
+        internal var task: QuiescenceScheduledTask? = null
+    }
 
     init {
         require(maxHistoryRecords > 0) { "maxHistoryRecords must be positive" }
+        require(quiescenceTimeoutMs > 0L) { "quiescenceTimeoutMs must be positive" }
     }
 
     private fun failureLocked(): Throwable =
@@ -125,13 +177,14 @@ internal class WearableCanonicalRecorder(
     override fun close() {
         lock.withLock {
             when (state) {
-                RecorderState.FAILED -> throw failureLocked()
+                // Terminal failure is sticky: a later close is an idempotent no-op and never resets state or reopens.
+                RecorderState.FAILED -> return
                 RecorderState.CLOSED -> return
                 RecorderState.OPEN, RecorderState.CLOSE_REQUESTED -> {
                     explicitCloseRequested = true
                     while (inFlightOperations > 0) changed.awaitUninterruptibly()
                     when (state) {
-                        RecorderState.FAILED -> throw failureLocked()
+                        RecorderState.FAILED -> return
                         RecorderState.CLOSED -> return
                         else -> {
                             if (activeSessions > 0) {
@@ -205,6 +258,7 @@ internal class WearableCanonicalRecorder(
         if (failure != null) {
             if (closeFailure == null) closeFailure = failure
             state = RecorderState.FAILED
+            terminalCleanupDone = true
             throw failure
         }
         state = RecorderState.CLOSED
@@ -217,12 +271,36 @@ internal class WearableCanonicalRecorder(
         if (failure != null) {
             if (closeFailure == null) closeFailure = failure
             state = RecorderState.FAILED
+            terminalCleanupDone = true
             throw failure
         }
         rotateOwnedDefaultsLocked()
     }
 
+    /** Closes owned defaults exactly once after terminal failure and proven quiescence; external ports stay untouched. */
+    private fun finalizeFailedCleanupLocked() {
+        if (state != RecorderState.FAILED || terminalCleanupDone) return
+        while (inFlightOperations > 0) changed.awaitUninterruptibly()
+        terminalCleanupDone = true
+        val terminal = closeFailure
+        val cleanupFailure = closeOwnedPortsLocked()
+        if (cleanupFailure != null && terminal != null && cleanupFailure !== terminal) {
+            try { terminal.addSuppressed(cleanupFailure) } catch (_: Throwable) { }
+        }
+    }
+
+    /**
+     * Terminal FAILED never admits a real session: openSession still returns a quarantined fail-closed wrapper (for
+     * API callers/adapters that always open then close) with an inactive, released token that is not counted in
+     * activeSessions and cannot write, read history, register a quiescence timeout or reopen resources.
+     */
     private fun acquireSession(): CanonicalSessionToken = lock.withLock {
+        if (state == RecorderState.FAILED) {
+            return@withLock CanonicalSessionToken(++nextSessionId).also {
+                it.active = false
+                it.released = true
+            }
+        }
         val token = ensureReusableLocked()
         activeSessions++
         token
@@ -273,6 +351,8 @@ internal class WearableCanonicalRecorder(
             if (activeSessions > 0) activeSessions--
             if (activeSessions == 0) {
                 when {
+                    state == RecorderState.FAILED -> finalizeFailedCleanupLocked()
+                    state == RecorderState.CLOSED -> Unit
                     explicitCloseRequested || closeAllWhenIdle -> {
                         closeAllWhenIdle = false
                         performExplicitCloseLocked()
@@ -284,10 +364,11 @@ internal class WearableCanonicalRecorder(
     }
 
     /**
-     * Delegate close failure is fail-closed for recorder-owned resources: owned default ports are closed once only
-     * when no other session remains active, [primary] is preserved as the primary exception and only an owned-port
-     * close failure is attached as suppressed (transition to permanent FAILED). Caller-injected ports are never
-     * closed here and remain usable by the caller.
+     * Delegate close failure transitions this recorder permanently to FAILED (sticky terminal error). [primary] is
+     * preserved as the primary exception returned to the failing caller; cleanup of recorder-owned default ports is
+     * deferred until all remaining active sessions have released (proven quiescence) and any owned-port failure is
+     * attached as suppressed. Caller-owned external ports are never closed. A later close() never resets FAILED or
+     * reopens default stores; already admitted writes finish under the existing in-flight guard.
      */
     internal fun releaseSessionAfterDelegateFailure(token: CanonicalSessionToken, primary: Throwable): Throwable {
         lock.withLock {
@@ -295,21 +376,96 @@ internal class WearableCanonicalRecorder(
             if (token.released) return primary
             token.released = true
             if (activeSessions > 0) activeSessions--
-            if (activeSessions == 0) {
-                val portFailure = closeOwnedPortsLocked()
-                if (portFailure != null) {
-                    if (closeFailure == null) closeFailure = portFailure
-                    state = RecorderState.FAILED
-                    primary.addSuppressed(portFailure)
-                }
-                // Successful owned-port cleanup keeps defaults non-reopenable; caller-owned ports stay open.
+            if (state != RecorderState.FAILED) {
+                state = RecorderState.FAILED
+                closeFailure = primary
             } else {
-                closeAllWhenIdle = true
+                val existing = closeFailure
+                if (existing == null) {
+                    closeFailure = primary
+                } else if (existing !== primary) {
+                    try { existing.addSuppressed(primary) } catch (_: Throwable) { }
+                }
             }
+            explicitCloseRequested = false
+            closeAllWhenIdle = false
+            if (activeSessions == 0) finalizeFailedCleanupLocked()
             changed.signalAll()
             return primary
         }
     }
+
+    internal fun technicalDiagnostics(): CanonicalRecorderDiagnostics = lock.withLock {
+        CanonicalRecorderDiagnostics(
+            state = state.name,
+            activeSessions = activeSessions,
+            inFlightOperations = inFlightOperations,
+            pendingQuiescenceCloses = pendingQuiescenceCloses,
+            timedOutQuiescenceCloses = timedOutQuiescenceCloses,
+            terminalFailureType = closeFailure?.javaClass?.simpleName,
+        )
+    }
+
+    internal fun terminalFailureOrNull(): Throwable? = lock.withLock { closeFailure }
+
+    internal fun beginQuiescenceWait(token: CanonicalSessionToken): QuiescenceTicket? = lock.withLock {
+        if (token.released) return@withLock null
+        pendingQuiescenceCloses++
+        QuiescenceTicket(monotonicTimeMs())
+    }
+
+    internal fun scheduleQuiescenceTimeout(ticket: QuiescenceTicket, onTimedOut: () -> Unit) {
+        // Scheduled one millisecond after the documented timeout so the monotonic elapsed check is unambiguous.
+        val task = quiescenceScheduler.schedule(quiescenceTimeoutMs + 1L) {
+            var marked = false
+            lock.withLock {
+                ticket.task = null
+                if (!ticket.completed && !ticket.failed && !ticket.timedOut) {
+                    if (monotonicTimeMs() - ticket.startedAtMs >= quiescenceTimeoutMs) {
+                        ticket.timedOut = true
+                        timedOutQuiescenceCloses++
+                        marked = true
+                    }
+                }
+            }
+            if (marked) {
+                try { onTimedOut() } catch (_: Throwable) { }
+                WearableCanonicalDiagnostics.recordQuiescenceTimeout(contextRef)
+            }
+        }
+        lock.withLock {
+            if (ticket.completed || ticket.failed || ticket.timedOut) task.cancel()
+            else ticket.task = task
+        }
+    }
+
+    /** Returns whether the quiescence callback arrived after the timeout diagnostic was recorded. */
+    internal fun completeQuiescenceWait(ticket: QuiescenceTicket): Boolean = lock.withLock {
+        if (ticket.completed || ticket.failed) return@withLock false
+        ticket.completed = true
+        if (pendingQuiescenceCloses > 0) pendingQuiescenceCloses--
+        val wasTimedOut = ticket.timedOut
+        if (wasTimedOut && timedOutQuiescenceCloses > 0) timedOutQuiescenceCloses--
+        ticket.task?.cancel()
+        ticket.task = null
+        wasTimedOut
+    }
+
+    internal fun failQuiescenceWait(ticket: QuiescenceTicket) {
+        lock.withLock {
+            if (!ticket.completed && !ticket.failed) {
+                ticket.failed = true
+                if (pendingQuiescenceCloses > 0) pendingQuiescenceCloses--
+                if (ticket.timedOut && timedOutQuiescenceCloses > 0) timedOutQuiescenceCloses--
+            }
+            ticket.task?.cancel()
+            ticket.task = null
+        }
+    }
+
+    internal fun recordQuiescenceLateCallback() = WearableCanonicalDiagnostics.recordQuiescenceLateCallback(contextRef)
+    internal fun recordQuiescenceDuplicateCallback() =
+        WearableCanonicalDiagnostics.recordQuiescenceDuplicateCallback(contextRef)
 
     fun openSession(
         registry: WearableAdapterRegistry,
@@ -727,6 +883,8 @@ internal class WearableCanonicalRecorder(
     companion object {
         /** Aligned with CanonicalDeviceObservationReader.maxRows default and below FitHistoryTypedPager's 150k cap. */
         const val MAX_HISTORY_RECORDS = 100_000
+        /** Bounded diagnostic timeout for a missing delegate quiescence callback; never releases resources itself. */
+        const val QUIESCENCE_TIMEOUT_MS = 5_000L
     }
 }
 
@@ -810,6 +968,7 @@ internal class CanonicalWearableSession(
     }
 
     private val closeStarted = AtomicBoolean(false)
+    @Volatile internal var quiescenceState: QuiescenceCloseState = QuiescenceCloseState.NONE
 
     override fun close() {
         if (!closeStarted.compareAndSet(false, true)) return
@@ -832,10 +991,28 @@ internal class CanonicalWearableSession(
         if (!closeStarted.compareAndSet(false, true)) return
         takeActiveHistory()?.cancel("session_closed")
         recorder.deactivateSession(token)
+        val ticket = recorder.beginQuiescenceWait(token)
+        if (ticket != null) {
+            quiescenceState = QuiescenceCloseState.AWAITING_QUIESCENCE
+            recorder.scheduleQuiescenceTimeout(ticket) {
+                if (quiescenceState == QuiescenceCloseState.AWAITING_QUIESCENCE) {
+                    quiescenceState = QuiescenceCloseState.TIMED_OUT
+                }
+            }
+        }
         val callbackEntered = AtomicBoolean(false)
+        val delegateFailed = AtomicBoolean(false)
         try {
             delegate.closeWhenQuiescent {
+                if (delegateFailed.get()) {
+                    // A callback arriving after the delegate already threw is ignored: no release, no notice, no reopen.
+                    recorder.recordQuiescenceDuplicateCallback()
+                    return@closeWhenQuiescent
+                }
                 if (callbackEntered.compareAndSet(false, true)) {
+                    val wasTimedOut = ticket?.let { recorder.completeQuiescenceWait(it) } ?: false
+                    quiescenceState = QuiescenceCloseState.COMPLETED
+                    if (wasTimedOut) recorder.recordQuiescenceLateCallback()
                     val releaseFailure = try {
                         recorder.releaseSession(token)
                         null
@@ -843,6 +1020,7 @@ internal class CanonicalWearableSession(
                         t
                     }
                     if (releaseFailure != null) {
+                        quiescenceState = QuiescenceCloseState.FAILED
                         try {
                             onQuiescent()
                         } catch (t: Throwable) {
@@ -851,10 +1029,15 @@ internal class CanonicalWearableSession(
                         throw releaseFailure
                     }
                     onQuiescent()
+                } else {
+                    recorder.recordQuiescenceDuplicateCallback()
                 }
             }
         } catch (t: Throwable) {
             if (!callbackEntered.get()) {
+                ticket?.let { recorder.failQuiescenceWait(it) }
+                delegateFailed.set(true)
+                quiescenceState = QuiescenceCloseState.FAILED
                 throw recorder.releaseSessionAfterDelegateFailure(token, t)
             }
             throw t

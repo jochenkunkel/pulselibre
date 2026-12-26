@@ -57,6 +57,7 @@ internal object WearableCanonicalDiagnostics {
         "skip_status_code", "skip_invalid_time", "skip_missing_time_basis", "skip_unsupported_value",
         "skip_unknown_metric", "skip_invalid_unit", "skip_invalid_device", "skip_invalid_metric",
         "skip_invalid_received_time", "skip_other",
+        "quiescence_timeout", "quiescence_late_callback", "quiescence_duplicate_callback",
     )
     private val counterIndex = COUNTERS.withIndex().associate { it.value to it.index }
     private val successCodes = setOf("live_inserted", "live_identical_duplicate", "history_committed", "history_identical_duplicate")
@@ -65,6 +66,7 @@ internal object WearableCanonicalDiagnostics {
         "history_invalid", "history_storage_failure", "history_persistence_uncertain", "history_identity_conflict",
         "history_cancelled", "history_buffer_limit", "history_start_exception", "history_not_committed",
         "history_adapter_failed", "history_session_ended",
+        "quiescence_timeout",
     )
 
     private class State(prefs: SharedPreferences) {
@@ -427,6 +429,31 @@ internal object WearableCanonicalDiagnostics {
         } catch (_: Throwable) {}
     }
 
+    /** Fixed technical counter only (no measurement/device/personal data, no lastCode overwrite). */
+    private fun recordTechnicalCounter(context: Context, code: String) {
+        try {
+            val state = stateFor(context)
+            synchronized(state.lock) {
+                val index = counterIndex.getValue(code)
+                state.counts[index] = saturatingInc(state.counts[index])
+                scheduleFlushLocked(state)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /** A bounded quiescence timeout is a visible failure diagnostic; it never confirms quiescence or releases resources. */
+    fun recordQuiescenceTimeout(context: Context) {
+        recordEvent(context, "quiescence_timeout", "QuiescenceTimeout", isFailure = true)
+    }
+
+    fun recordQuiescenceLateCallback(context: Context) {
+        recordTechnicalCounter(context, "quiescence_late_callback")
+    }
+
+    fun recordQuiescenceDuplicateCallback(context: Context) {
+        recordTechnicalCounter(context, "quiescence_duplicate_callback")
+    }
+
     data class Snapshot(
         val counts: Map<String, Int>,
         val lastCode: String?,
@@ -492,6 +519,9 @@ internal object WearableCanonicalDiagnostics {
         "history_pending_discarded_batches" to "History-Pending-Batches verworfen",
         "history_pending_discarded_records" to "History-Pending-Datensätze verworfen",
         "history_uncommitted_records" to "History-nicht-bestätigte Datensätze",
+        "quiescence_timeout" to "Quiescence-Timeout",
+        "quiescence_late_callback" to "Quiescence verspäteter Callback",
+        "quiescence_duplicate_callback" to "Quiescence doppelter Callback",
     )
     private val successLabels = listOf(
         "live_inserted" to "Live gespeichert",

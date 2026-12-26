@@ -379,11 +379,18 @@ class Wave16f1OwnerContractInstrumentedTest {
             assertEquals(0, history.closeCount.get())
             assertFalse(live.closed)
             assertFalse(history.closed)
+            // Welle 16F.2 Q4 contract correction: delegate failure makes the recorder permanently FAILED, so even
+            // another still-active session cannot admit a new write; external ports stay caller-owned/open.
+            assertEquals("FAILED", recorder.technicalDiagnostics().state)
+            assertTrue(recorder.terminalFailureOrNull() === delegateFailure)
             c1.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
             s1.emit(live = true, sampleId = "external-fail-reuse")
-            assertEquals(listOf("external-fail-reuse"), live.liveRecords.map { it.sampleId })
+            assertEquals("terminal FAILED must reject new writes from another active session",
+                emptyList<String>(), live.liveRecords.map { it.sampleId })
             c1.close()
-            recorder.close()
+            recorder.close() // terminal close is an idempotent no-op, never reopens or clears the failure
+            assertEquals("FAILED", recorder.technicalDiagnostics().state)
+            assertTrue(recorder.terminalFailureOrNull() === delegateFailure)
             assertEquals(0, live.closeCount.get())
             assertEquals(0, history.closeCount.get())
         } finally { context.cleanup() }
