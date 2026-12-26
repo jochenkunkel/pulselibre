@@ -326,19 +326,23 @@ class GamificationG87InstrumentedTest {
                     if (!goalBefore.contains("12")) Thread.sleep(80)
                 }
                 assertTrue("home streak card goal not rendered: '$goalBefore'", goalBefore.contains("12"))
+                var personalTitle = ""
+                var gmTitle = ""
                 scenario.onActivity { activity ->
+                    personalTitle = activity.getString(R.string.settings_title)
+                    gmTitle = activity.getString(R.string.gm_settings_title)
                     val settings = findTag(activity.window.decorView, WearableStatusControl.TAG_SETTINGS)
                     assertNotNull("status header settings zone missing", settings)
                     settings!!.performClick()
                 }
-                val personal = DialogTestSupport.awaitDialog(base.getString(R.string.settings_title))
+                val personal = DialogTestSupport.awaitDialog(personalTitle)
                 // Open gamification settings from the personal settings dialog.
                 instrumentation.runOnMainSync {
                     val gmButton = personal.window!!.decorView.findViewWithTag<View>("settings_gamification")
                     assertNotNull("gamification settings entry missing", gmButton)
                     gmButton!!.performClick()
                 }
-                val gm = DialogTestSupport.awaitDialog(base.getString(R.string.gm_settings_title))
+                val gm = DialogTestSupport.awaitDialog(gmTitle)
                 instrumentation.runOnMainSync {
                     val streaks = gm.window!!.decorView.findViewWithTag<View>("settings_gm_streaks")
                     assertNotNull("streak switch missing", streaks)
