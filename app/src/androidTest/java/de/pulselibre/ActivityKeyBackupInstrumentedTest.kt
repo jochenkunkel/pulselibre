@@ -34,7 +34,7 @@ class ActivityKeyBackupInstrumentedTest {
     private val base = ApplicationProvider.getApplicationContext<Context>()
     private val prefix = "activity-key-test-${UUID.randomUUID()}-"
 
-    private inner class TestContext(root: File, private val namespace: String) : ContextWrapper(base) {
+    private inner class TestContext(private val root: File, private val namespace: String) : ContextWrapper(base) {
         private val tag = UUID.randomUUID().toString()
         override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = File(root, "files-$namespace-$tag").apply { mkdirs() }
@@ -290,11 +290,12 @@ class ActivityKeyBackupInstrumentedTest {
                 assertEquals(key, AppSettingsBackup.parse(line(store, key, type)).key)
             }
         }
+        val raw = rawKey(start, "CIRQA-A", shaA, 18)
         val rejected = listOf(
-            rawKey(start, "CIRQA-A", shaA, 18),
-            "$rawKey(start, \"CIRQA-A\", shaA, 18):extra",
-            "band:v2:$start:${"A".repeat(21)}",
-            "band:v2:$start:${"A".repeat(19)}",
+            raw,
+            raw + ":extra",
+            "band:v2:$start:" + "A".repeat(21),
+            "band:v2:$start:" + "A".repeat(19),
             "band:v2:$start:short",
             "band:v2:$start:AAAAAAAAAAAAAAAAAAAA!",
             "band:v3:$start:AAAAAAAAAAAAAAAAAAAA",
@@ -304,7 +305,7 @@ class ActivityKeyBackupInstrumentedTest {
             "band:",
             "band:12345678901234567",
             "gps:abc",
-            "$rawKey(start, "CIRQA-A", shaA, 18)${"x".repeat(80)}"
+            raw + "x".repeat(80)
         )
         stores.forEach { (store, type) ->
             rejected.forEach { key ->
