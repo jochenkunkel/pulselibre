@@ -275,7 +275,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
         val metric = primary.metric
         val current = evaluation.currentStreak
         val displayDays = if (current > 0) current else evaluation.longestStreak
-        bigNumber.text = displayDays.toString()
+        bigNumber.text = GamificationFormatting.integer(context, displayDays.toLong())
         bigUnit.text = if (current == 0 && evaluation.longestStreak > 0) {
             context.getString(R.string.gm_streak_headline_record)
         } else {
@@ -287,7 +287,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
                 context.getString(R.string.gm_streak_goal, GamificationFormatting.goalDisplay(context, metric, it))
             } ?: context.getString(R.string.gm_streak_goal, "–")
             metric == StreakMetric.STEPS -> when (val rule = history.resolveForEvaluation(value.today)?.stepRule) {
-                is StepGoalRule.Fixed -> context.getString(R.string.gm_streak_goal, GamificationFormatting.integer(rule.steps.toLong()))
+                is StepGoalRule.Fixed -> context.getString(R.string.gm_streak_goal, GamificationFormatting.integer(context, rule.steps.toLong()))
                 is StepGoalRule.DynamicEffective -> evaluation.todayGoal?.let {
                     context.getString(R.string.gm_streak_goal, GamificationFormatting.goalDisplay(context, metric, it))
                 } ?: context.getString(R.string.gm_streak_goal, "–")
@@ -321,7 +321,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
                     DayState.NOT_REACHED -> palette.pulse
                     else -> heroSecondary
                 })
-                contentDescription = "${GamificationFormatting.formatDate(day)}: ${dayStateLabel(state)}"
+                contentDescription = "${GamificationFormatting.formatDate(context, day)}: ${dayStateLabel(state)}"
                 layoutParams = LayoutParams(0, -2, 1f)
             }
             daysRow.addView(dot)
@@ -329,7 +329,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
         recordText.text = context.getString(R.string.gm_streak_record, evaluation.longestStreak)
         badgeText.text = evaluation.nextMilestone?.let { context.getString(R.string.gm_streak_next_badge, it) }
             ?: evaluation.milestones.lastOrNull { it.achieved }?.let { milestone ->
-                val date = milestone.firstAchievedOn?.let(GamificationFormatting::formatDate) ?: "–"
+                val date = milestone.firstAchievedOn?.let({ day -> GamificationFormatting.formatDate(context, day) }) ?: "–"
                 if (milestone.retroactive) context.getString(R.string.gm_streak_badge_retroactive_earned, milestone.days, date)
                 else context.getString(R.string.gm_streak_badge_earned, milestone.days, date)
             }

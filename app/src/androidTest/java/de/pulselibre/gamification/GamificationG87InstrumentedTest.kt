@@ -9,7 +9,13 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.pulselibre.AppSettingsBackup
+import de.pulselibre.DialogTestSupport
+import de.pulselibre.MainActivity
+import de.pulselibre.R
 import de.pulselibre.StepGoalSettings
+import de.pulselibre.WearableStatusControl
+import androidx.appcompat.app.AlertDialog
+import android.widget.EditText
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +26,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.text.NumberFormat
 import java.util.Locale
 
 /** G8.7 final QA: v2 migration + combined backup, 120x4 localized previews and screen accessibility audit. */
@@ -228,5 +236,130 @@ class GamificationG87InstrumentedTest {
             }
         }
         assertTrue("accessibility problems:\n" + problems.distinct().joinToString("\n"), problems.isEmpty())
+    }
+
+    @Test
+    fun numbersDatesAndGeneratedTitlesUseSelectedAppLanguageNotSystemLocale() {
+        val sampleDay = LocalDate.of(2026, 12, 31)
+        val generated = ChallengeGenerator().generate(GeneratorRequest(seed = 42L, count = 1)).single()
+        val oldDefault = Locale.getDefault()
+        try {
+            val languages = mapOf(
+                "de" to Locale.GERMAN,
+                "en" to Locale.ENGLISH,
+                "es" to Locale.forLanguageTag("es"),
+                "fr" to Locale.FRENCH,
+            )
+            for ((tag, locale) in languages) {
+                // Deliberately set a system locale different from the app language for every iteration.
+                Locale.setDefault(if (tag == "en") Locale.GERMANY else Locale.US)
+                val config = Configuration(base.resources.configuration).apply { setLocale(locale) }
+                val ctx = base.createConfigurationContext(config)
+                assertEquals("$tag number", NumberFormat.getNumberInstance(locale).format(12_000.0), GamificationFormatting.number(ctx, 12_000.0))
+                assertEquals("$tag integer", NumberFormat.getIntegerInstance(locale).format(12_000L), GamificationFormatting.integer(ctx, 12_000L))
+                val datePattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "yMMdd")
+                assertEquals("$tag date", sampleDay.format(DateTimeFormatter.ofPattern(datePattern, locale)), GamificationFormatting.formatDate(ctx, sampleDay))
+
+                val expectedTitle = GeneratedChallengeLocalization.title(generated, CatalogLanguage.from(tag))!!
+                assertEquals("$tag generated title", expectedTitle, GamificationFormatting.challengeTitle(ctx, generated))
+                assertTrue("$tag generated description", GamificationFormatting.challengeDescription(ctx, generated).contains(expectedTitle))
+                if (tag != "de") assertTrue("$tag must differ from canonical German title", expectedTitle != generated.title)
+                assertTrue("$tag category", GamificationFormatting.challengeCategory(ctx, "Vorschlag").isNotBlank())
+                val custom = generated.copy(ruleId = "custom-free-text", templateId = null, catalogNumber = null, title = "Mein eigener Titel")
+                assertEquals("$tag custom title must stay unchanged", "Mein eigener Titel", GamificationFormatting.challengeTitle(ctx, custom))
+
+                val history = StreakGoalHistory.of(StreakGoalSettings.stepsFixed(12_000), today.minusDays(2_000))
+                val observations = (0 until 1_000).map { offset ->
+                    StreakObservation(today.minusDays(offset.toLong()), 12_000.0, DayCompleteness.COMPLETE, "d", "r$offset")
+                }
+                val evaluation = StreakEngine.evaluate(history, StreakData(observations), today)
+                val record = GamificationFormatting.streakShareContent(ctx, evaluation, history, forceHistoricalRecord = true)
+                assertEquals("$tag four-digit streak", GamificationFormatting.integer(ctx, 1_000L), record.heroNumber)
+                assertEquals("$tag record unit must stay short", ctx.getString(R.string.gm_streak_days), record.heroUnit)
+                assertTrue("$tag hero unit must fit ring width", record.heroUnit.length <= 12)
+                val bitmap = android.graphics.Bitmap.createBitmap(1080, 1350, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                val rendered = GamificationShareImage.renderStreak(ctx, record)
+                assertTrue(rendered.width == 1080 && rendered.height == 1350)
+                // Renderer must not throw for long localized titles either.
+                val longTemplate = ChallengeCatalog.byNumber(100)!!.rule
+                val snapshot = (ChallengeSnapshots.accept(longTemplate, today, zone, nowMs, "locale-100-$tag") as AcceptanceResult.Accepted).snapshot
+                val content = GamificationFormatting.challengeShareContent(ctx, ChallengeEngine.evaluate(snapshot, ChallengeData.EMPTY, nowMs))
+                assertTrue(GamificationShareImage.renderChallenge(ctx, content).width == 1080)
+                canvas.drawColor(0)
+            }
+        } finally {
+            Locale.setDefault(oldDefault)
+        }
+    }
+
+    @Test
+    fun savingPersonalSettingsRefreshesHomeStreakCardThroughStatusHeaderPath() {
+        val today = LocalDate.of(2026, 12, 26)
+        val zone = ZoneId.of("UTC")
+        val nowMs = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val isolated = GamificationTestContext(base)
+        try {
+            val store = GamificationStore(isolated)
+            val port = FakeGamificationReadPort(GamificationSourceData(
+                dailySteps = mapOf(
+                    today to GamificationDailyValue(10_000.0, DayCompleteness.PARTIAL),
+                    today.minusDays(1) to GamificationDailyValue(10_000.0, DayCompleteness.COMPLETE),
+                ),
+            ))
+            val controller = GamificationController(store, port, { zone }, { nowMs })
+            assertTrue(controller.configureStreakGoal(
+                StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(30),
+            ) is GamificationOutcome.Success)
+            MainActivity.streakControllerFactoryForTest = { controller }
+            GamificationSettingsDialog.controllerFactoryForTest = { controller }
+            val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            var goalBefore = ""
+            var goalAfter = ""
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                // Wait until the status-header path's real home streak card rendered its goal.
+                val deadline = System.currentTimeMillis() + 20_000
+                while (System.currentTimeMillis() < deadline && !goalBefore.contains("12")) {
+                    scenario.onActivity { activity ->
+                        goalBefore = findTag(activity.window.decorView, "streak_summary_goal")?.let { (it as? android.widget.TextView)?.text?.toString() } ?: ""
+                    }
+                    if (!goalBefore.contains("12")) Thread.sleep(80)
+                }
+                assertTrue("home streak card goal not rendered: '$goalBefore'", goalBefore.contains("12"))
+                scenario.onActivity { activity ->
+                    val settings = findTag(activity.window.decorView, WearableStatusControl.TAG_SETTINGS)
+                    assertNotNull("status header settings zone missing", settings)
+                    settings!!.performClick()
+                }
+                val personal = DialogTestSupport.awaitDialog(base.getString(R.string.settings_title))
+                // Open gamification settings from the personal settings dialog.
+                instrumentation.runOnMainSync {
+                    val gmButton = personal.window!!.decorView.findViewWithTag<View>("settings_gamification")
+                    assertNotNull("gamification settings entry missing", gmButton)
+                    gmButton!!.performClick()
+                }
+                val gm = DialogTestSupport.awaitDialog(base.getString(R.string.gm_settings_title))
+                instrumentation.runOnMainSync {
+                    val fixed = gm.window!!.decorView.findViewWithTag<EditText>("settings_gm_fixed_steps")
+                    assertNotNull("fixed goal field missing", fixed)
+                    fixed!!.setText("15000")
+                    gm.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                }
+                // The G8.7 header settings path must refresh the visible streak card without reopening the screen.
+                val updateDeadline = System.currentTimeMillis() + 20_000
+                while (System.currentTimeMillis() < updateDeadline && !goalAfter.contains("15")) {
+                    scenario.onActivity { activity ->
+                        goalAfter = findTag(activity.window.decorView, "streak_summary_goal")?.let { (it as? android.widget.TextView)?.text?.toString() } ?: ""
+                    }
+                    if (!goalAfter.contains("15")) Thread.sleep(80)
+                }
+                assertTrue("streak card did not refresh after personal settings save: before='$goalBefore' after='$goalAfter'", goalAfter.contains("15"))
+                assertTrue("goal change must be persisted", (controller.loadState() as GamificationOutcome.Success).value.preferences.histories[StreakMetric.STEPS]!!.resolveForEvaluation(today.plusDays(1))!!.stepRule.let { it is StepGoalRule.Fixed && it.steps == 15_000 })
+            }
+        } finally {
+            MainActivity.streakControllerFactoryForTest = null
+            GamificationSettingsDialog.controllerFactoryForTest = null
+            isolated.clear()
+        }
     }
 }

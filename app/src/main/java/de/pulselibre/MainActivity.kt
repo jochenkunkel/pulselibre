@@ -65,7 +65,10 @@ class MainActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(AppLanguageSettings.wrap(newBase))
     private val handler = Handler(Looper.getMainLooper())
     private val headerWearStateController = MainHeaderWearStateController()
-    private companion object {
+    internal companion object {
+        /** Test seam: lets UI tests inject an isolated gamification controller; production leaves it null. */
+        @Volatile internal var streakControllerFactoryForTest: ((android.content.Context) -> de.pulselibre.gamification.GamificationController)? = null
+
         /** #875: pause before a failed app-entry maintenance is started again on the next resume. */
         const val MAINTENANCE_RETRY_MS = 5 * 60_000L
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
@@ -904,7 +907,8 @@ class MainActivity : AppCompatActivity() {
         val tabContent = MainTabContentBuilder(root, ::dp)
         val groupPrefs = getSharedPreferences("device_groups", MODE_PRIVATE)
         val deviceGroups = DeviceGroupBuilder(this, root, tabContent.deviceViews, tabContent.deviceGroupBodies, groupPrefs)
-        val streakCard = StreakSummaryView(this)
+        val streakController = streakControllerFactoryForTest?.invoke(applicationContext)
+        val streakCard = if (streakController != null) StreakSummaryView(this, streakController) else StreakSummaryView(this)
         streakSummaryView = streakCard
         val profileCard = BodyProfileCardBuilder(
             context = this,

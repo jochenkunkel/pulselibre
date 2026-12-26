@@ -130,7 +130,7 @@ class StreakDetailActivity : AppCompatActivity() {
         val numbers = ui.horizontal()
         fun stat(label: String, number: Int): View {
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            col.addView(ui.text(number.toString(), 30f, ui.palette.accent, true))
+            col.addView(ui.text(GamificationFormatting.integer(this, number.toLong()), 30f, ui.palette.accent, true))
             col.addView(ui.text(label, 12f, ui.palette.muted))
             return col
         }
@@ -139,10 +139,10 @@ class StreakDetailActivity : AppCompatActivity() {
         numbers.addView(stat(getString(R.string.gm_streak_total), evaluation.totalSuccessfulDays), LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(numbers, ui.fullWidth(top = 8, bottom = 6))
         val currentRange = evaluation.currentRun?.let {
-            GamificationFormatting.formatDate(it.start) + " – " + GamificationFormatting.formatDate(it.endInclusive)
+            GamificationFormatting.formatDate(this@StreakDetailActivity, it.start) + " – " + GamificationFormatting.formatDate(this@StreakDetailActivity, it.endInclusive)
         } ?: getString(R.string.gm_streak_no_range)
         val longestRange = evaluation.longestRun?.let {
-            GamificationFormatting.formatDate(it.start) + " – " + GamificationFormatting.formatDate(it.endInclusive)
+            GamificationFormatting.formatDate(this@StreakDetailActivity, it.start) + " – " + GamificationFormatting.formatDate(this@StreakDetailActivity, it.endInclusive)
         } ?: getString(R.string.gm_streak_no_range)
         card.addView(ui.text(getString(R.string.gm_streak_current_range, currentRange), 12f, ui.palette.muted), ui.fullWidth(top = 2))
         card.addView(ui.text(getString(R.string.gm_streak_longest_range, longestRange), 12f, ui.palette.muted), ui.fullWidth(top = 2))
@@ -195,7 +195,7 @@ class StreakDetailActivity : AppCompatActivity() {
                     textSize = 11f
                     setTextColor(ui.colorForState(state))
                     setPadding(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(4))
-                    contentDescription = "${GamificationFormatting.formatDate(day.day)}: ${ui.dayStateLabel(state)}"
+                    contentDescription = "${GamificationFormatting.formatDate(this@StreakDetailActivity, day.day)}: ${ui.dayStateLabel(state)}"
                     tag = "streak_day_${day.day}"
                 }, LinearLayout.LayoutParams(0, -2, 1f))
             }
@@ -212,7 +212,7 @@ class StreakDetailActivity : AppCompatActivity() {
         evaluation.milestones.forEach { milestone ->
             val achievedOn = milestone.firstAchievedOn
             val text = if (milestone.achieved && achievedOn != null) {
-                val date = GamificationFormatting.formatDate(achievedOn)
+                val date = GamificationFormatting.formatDate(this@StreakDetailActivity, achievedOn)
                 if (milestone.retroactive) getString(R.string.gm_streak_badge_retroactive_earned, milestone.days, date)
                 else getString(R.string.gm_streak_badge_earned, milestone.days, date)
             } else getString(R.string.gm_streak_badge_open, milestone.days)
@@ -258,8 +258,8 @@ class StreakDetailActivity : AppCompatActivity() {
                 }
                 val base = getString(
                     R.string.gm_streak_history_row,
-                    GamificationFormatting.formatDate(run.start),
-                    GamificationFormatting.formatDate(run.endInclusive),
+                    GamificationFormatting.formatDate(this@StreakDetailActivity, run.start),
+                    GamificationFormatting.formatDate(this@StreakDetailActivity, run.endInclusive),
                     run.length,
                 )
                 val line = if (tags.isEmpty()) base else "$base · " + tags.joinToString(" · ")
@@ -303,7 +303,7 @@ class StreakDetailActivity : AppCompatActivity() {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                contentDescription = "${GamificationFormatting.formatDate(day)}: ${ui.dayStateLabel(state)}"
+                contentDescription = "${GamificationFormatting.formatDate(this@StreakDetailActivity, day)}: ${ui.dayStateLabel(state)}"
             }
             cell.addView(TextView(this).apply {
                 text = symbol(state)

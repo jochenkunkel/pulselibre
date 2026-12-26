@@ -198,11 +198,12 @@ class GamificationG85BenchmarkInstrumentedTest {
             view.refresh()
         }
         var rendered = false
+        val expectedNumber = GamificationFormatting.integer(context, days.toLong())
         val deadline = System.currentTimeMillis() + 60_000L
         while (System.currentTimeMillis() < deadline && !rendered) {
             instrumentation.runOnMainSync {
                 val text = viewRef.get().findViewWithTag<android.widget.TextView>("streak_summary_number")?.text?.toString()
-                rendered = text == days.toString()
+                rendered = text == expectedNumber
             }
             if (!rendered) Thread.sleep(10)
         }

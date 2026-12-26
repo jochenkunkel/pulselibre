@@ -352,4 +352,82 @@ class GamificationG85InstrumentedTest {
         assertEquals(today.minusDays(1).atTime(18, 0).atZone(zone).toInstant().toEpochMilli(), ranged.sessions.single().startMs)
         assertEquals(2, activities.read { false }.sessions.size)
     }
+
+    @Test
+    fun suggestionsLoadOnlyActivitiesOutsideStoreLockAndKeepOlderInstancesBounded() {
+        val specs = java.util.Collections.synchronizedList(ArrayList<GamificationReadSpec>())
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val source = GamificationSourceData(
+            activities = (0 until 28).map { offset ->
+                val day = today.minusDays(offset.toLong())
+                ActivityRecord("band", "s$offset", SportIds.RUNNING,
+                    day.atTime(8, 0).atZone(zone).toInstant().toEpochMilli(), 1_800.0, 5_000.0, 2_000.0)
+            },
+            dailySteps = mapOf(today to GamificationDailyValue(12_000.0, DayCompleteness.PARTIAL)),
+        )
+        val port = object : GamificationReadPort {
+            override fun read(
+                from: LocalDate, to: LocalDate, zone: ZoneId, today: LocalDate, deviceToday: LocalDate,
+            ): GamificationSourceData = error("suggestions must use readFor with scoped spec")
+            override fun readFor(spec: GamificationReadSpec): GamificationSourceData {
+                specs += spec
+                entered.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                return source
+            }
+        }
+        val controller = controller(port)
+        val outcome = AtomicReference<GamificationOutcome<List<SuggestedChallenge>>>()
+        val worker = Thread { outcome.set(controller.requestSuggestions()) }
+        worker.start()
+        assertTrue("suggestion read must start", entered.await(5, TimeUnit.SECONDS))
+        // The database read is blocked; unrelated state writes must complete without waiting for the long query.
+        val writeStarted = System.nanoTime()
+        val updateOutcome = controller.updatePreferences { it.copy(showOnHome = false) }
+        val writeMs = (System.nanoTime() - writeStarted) / 1_000_000.0
+        assertTrue("state write blocked on suggestion read: $writeMs ms", updateOutcome is GamificationOutcome.Success && writeMs < 1_500.0)
+        release.countDown()
+        worker.join(10_000)
+        assertTrue(outcome.get() is GamificationOutcome.Success)
+        val spec = specs.single()
+        assertEquals(today.minusDays(27), spec.from)
+        assertEquals(today, spec.to)
+        assertTrue(spec.includeActivities)
+        assertFalse(spec.includeSteps || spec.includeStepGoals || spec.includeActiveCalories || spec.includeActiveMinutes)
+        assertEquals(nowMs, spec.nowEpochMs)
+        assertEquals(zone, spec.deviceZone)
+
+        // Many older challenge instances across historical windows still evaluate deterministically and bounded.
+        val oldInstances = (0 until 240).map { index ->
+            val template = ChallengeCatalog.byNumber(listOf(91, 92, 94, 95, 96, 98, 99, 100)[index % 8])!!.rule
+            val anchor = today.minusDays(30L + index * 5L)
+            val accepted = ChallengeSnapshots.accept(template, anchor, zone, nowMs, "${template.ruleId}-old-$index")
+            val snapshot = (accepted as AcceptanceResult.Accepted).snapshot
+            ChallengeInstance(
+                snapshot.copy(rule = snapshot.rule.copy(ruleId = "${snapshot.rule.ruleId}-$index")),
+                ChallengeInstanceState.ACTIVE,
+                createdAtEpochMs = nowMs,
+            )
+        }
+        val state = (controller.loadState() as GamificationOutcome.Success).value
+        assertTrue(store.save(state.copy(
+            instances = oldInstances,
+            preferences = state.preferences.copy(showOnHome = true, histories = state.preferences.histories),
+        )))
+        val manyPort = object : GamificationReadPort {
+            override fun read(
+                from: LocalDate, to: LocalDate, zone: ZoneId, today: LocalDate, deviceToday: LocalDate,
+            ): GamificationSourceData = source
+            override fun readFor(spec: GamificationReadSpec): GamificationSourceData = source
+        }
+        val measuring = controller(manyPort)
+        repeat(1) { measuring.loadChallenges() }
+        val started = System.nanoTime()
+        val many = measuring.loadChallenges()
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000.0
+        val dashboard = (many as GamificationOutcome.Success).value
+        assertEquals(240, dashboard.challenges.size)
+        assertTrue("240 older instances must stay bounded, was $elapsedMs ms", elapsedMs < 10_000.0)
+    }
 }

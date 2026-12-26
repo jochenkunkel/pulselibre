@@ -476,10 +476,10 @@ class ChallengesActivity : AppCompatActivity() {
         card.addView(periodSpinner, ui.fullWidth(top = 2))
         if (customPeriod == PeriodKind.CUSTOM) {
             val dates = ui.horizontal()
-            dates.addView(ui.button("${getString(R.string.gm_custom_start)}: ${GamificationFormatting.formatDate(customStart)}", tagName = "custom_start_date") {
+            dates.addView(ui.button("${getString(R.string.gm_custom_start)}: ${GamificationFormatting.formatDate(this, customStart)}", tagName = "custom_start_date") {
                 pickDate(customStart) { chosen -> customStart = chosen; if (!customEnd.isAfter(customStart)) customEnd = customStart.plusDays(1); renderCustom(value) }
             }, LinearLayout.LayoutParams(0, ui.dp(48), 1f).apply { marginEnd = ui.dp(6) })
-            dates.addView(ui.button("${getString(R.string.gm_custom_end)}: ${GamificationFormatting.formatDate(customEnd)}", tagName = "custom_end_date") {
+            dates.addView(ui.button("${getString(R.string.gm_custom_end)}: ${GamificationFormatting.formatDate(this, customEnd)}", tagName = "custom_end_date") {
                 pickDate(customEnd) { chosen -> customEnd = chosen; renderCustom(value) }
             }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
             card.addView(dates, ui.fullWidth(top = 6))

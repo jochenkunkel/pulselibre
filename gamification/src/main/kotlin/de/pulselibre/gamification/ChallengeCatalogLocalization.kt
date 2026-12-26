@@ -399,6 +399,7 @@ object ChallengeCatalogLocalization {
         "Kombinationen" to Triple("Combinations", "Combinaciones", "Combinaisons"),
         "Aktive Tage" to Triple("Active days", "Días activos", "Jours actifs"),
         "Langfristig" to Triple("Long-term", "Largo plazo", "Long terme"),
+        "Vorschlag" to Triple("Suggestion", "Sugerencia", "Suggestion"),
     )
     private val PERIODS = mapOf(
         PeriodKind.DAY to listOf("ein Tag", "one day", "un día", "un jour"),

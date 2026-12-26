@@ -10,17 +10,22 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import de.pulselibre.AppPalette
+import de.pulselibre.StepGoalSettings
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -221,6 +226,24 @@ class GamificationScreenshotsInstrumentedTest {
         val recordContent = GamificationFormatting.streakShareContent(deContext, eval730, history, forceHistoricalRecord = true)
         savePng("share_streak_historical_record_730_days.png", renderOnMain { GamificationShareImage.renderStreak(deContext, recordContent) })
 
+        // Four-digit streak with app-language grouping (e.g. 1.000 in German while the system locale differs).
+        val observations1000 = (0 until 1000).map { offset ->
+            StreakObservation(today.minusDays(offset.toLong()), 12_000.0, DayCompleteness.COMPLETE, "shot", "k$offset")
+        }
+        val eval1000 = StreakEngine.evaluate(history, StreakData(observations1000), today)
+        val content1000 = GamificationFormatting.streakShareContent(deContext, eval1000, history)
+        assertTrue("four-digit streak must be formatted in the app language", content1000.heroNumber == NumberFormat.getIntegerInstance(Locale.GERMAN).format(1000))
+        savePng("share_streak_1000_days.png", renderOnMain { GamificationShareImage.renderStreak(deContext, content1000) })
+
+        // Long localized challenge title in the selected app language (French), independent of system locale.
+        val frenchConfig = Configuration(base.resources.configuration).apply { setLocale(Locale.FRENCH) }
+        val frContext = base.createConfigurationContext(frenchConfig)
+        val longRule = ChallengeCatalog.byNumber(100)!!.rule
+        val longSnapshot = (ChallengeSnapshots.accept(longRule, today, zone, nowMs, "shot-long-fr") as AcceptanceResult.Accepted).snapshot
+        val longContent = GamificationFormatting.challengeShareContent(frContext, ChallengeEngine.evaluate(longSnapshot, ChallengeData.EMPTY, nowMs))
+        assertTrue("long localized title missing", longContent.title.contains("randonnée"))
+        savePng("share_challenge_long_title_fr.png", renderOnMain { GamificationShareImage.renderChallenge(frContext, longContent) })
+
         val milestone365 = eval370.milestones.first { it.days == 365 }
         val milestoneContent = GamificationFormatting.milestoneShareContent(deContext, eval370, history, milestone365)
         assertTrue(milestoneContent != null)
@@ -328,24 +351,225 @@ class GamificationScreenshotsInstrumentedTest {
         }
     }
 
+    private fun configuredContext(language: String, uiMode: Int? = null, fontScale: Float = 1f): Context {
+        val config = Configuration(base.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag(language))
+            if (uiMode != null) {
+                this.uiMode = (this.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or uiMode
+            }
+            this.fontScale = fontScale
+        }
+        return base.createConfigurationContext(config)
+    }
+
+    private fun waitForText(scenario: ActivityScenario<*>, tag: String, expected: String, timeoutMs: Long = 15_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            var found = ""
+            try {
+                scenario.onActivity { activity ->
+                    found = findTag(activity.window.decorView, tag)?.let { (it as? TextView)?.text?.toString() } ?: ""
+                }
+            } catch (_: Exception) { }
+            if (found == expected) return true
+            Thread.sleep(50)
+        }
+        return false
+    }
+
+    private fun saveHomeStreakScreenshot(
+        name: String,
+        language: String = "de",
+        uiMode: Int? = null,
+        fontScale: Float = 1f,
+        days: Int = 370,
+    ) {
+        val ctx = GamificationTestContext(base)
+        try {
+            val viewContext = configuredContext(language, uiMode, fontScale)
+            val store = GamificationStore(ctx)
+            val values = (0 until days).associate { offset ->
+                val day = today.minusDays(offset.toLong())
+                day to GamificationDailyValue(12_000.0, if (day == today) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE)
+            }
+            val port = FakeGamificationReadPort(GamificationSourceData(dailySteps = values))
+            val controller = GamificationController(store, port, { zone }, { nowMs })
+            assertTrue(controller.configureStreakGoal(
+                StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+            ) is GamificationOutcome.Success)
+            StreakDetailActivity.controllerFactoryForTest = { controller }
+            val scenario = ActivityScenario.launch(StreakDetailActivity::class.java)
+            try {
+                scenario.onActivity { activity ->
+                    val container = FrameLayout(activity).apply {
+                        setBackgroundColor(AppPalette.of(viewContext).background)
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
+                    val card = StreakSummaryView(viewContext, controller)
+                    container.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        leftMargin = (16 * viewContext.resources.displayMetrics.density).toInt()
+                        rightMargin = (16 * viewContext.resources.displayMetrics.density).toInt()
+                        topMargin = (16 * viewContext.resources.displayMetrics.density).toInt()
+                    })
+                    activity.setContentView(container)
+                    card.refresh()
+                }
+                assertTrue("home streak card did not render $days days", waitForText(scenario, "streak_summary_number", GamificationFormatting.integer(viewContext, days.toLong())))
+                Thread.sleep(250)
+                capture(scenario, name)
+            } finally {
+                scenario.close()
+                StreakDetailActivity.controllerFactoryForTest = null
+            }
+        } finally {
+            StreakDetailActivity.controllerFactoryForTest = null
+            ctx.clear()
+        }
+    }
+
+    private fun saveSettingsScreenshot(name: String) {
+        val ctx = GamificationTestContext(base)
+        val oldCap = StepGoalSettings.dynamicCap(base)
+        try {
+            val store = GamificationStore(ctx)
+            val port = FakeGamificationReadPort(GamificationSourceData())
+            val controller = GamificationController(store, port, { zone }, { nowMs })
+            assertTrue(controller.configureStreakGoal(
+                StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(30),
+            ) is GamificationOutcome.Success)
+            assertTrue(StepGoalSettings.saveDynamicCap(base, 10_000))
+            GamificationSettingsDialog.controllerFactoryForTest = { controller }
+            ChallengesActivity.controllerFactoryForTest = { controller }
+            val scenario = ActivityScenario.launch(ChallengesActivity::class.java)
+            try {
+                assertTrue(waitForTag(scenario, "challenge_tab_overview"))
+                var dialog: android.app.Dialog? = null
+                scenario.onActivity { activity ->
+                    dialog = GamificationSettingsDialog.show(activity)
+                }
+                val shown = requireNotNull(dialog)
+                val deadline = System.currentTimeMillis() + 10_000
+                while (System.currentTimeMillis() < deadline) {
+                    if (shown.isShowing && shown.window?.decorView?.width ?: 0 > 0 && shown.window?.decorView?.height ?: 0 > 0) break
+                    Thread.sleep(50)
+                }
+                val decor = shown.window!!.decorView
+                assertTrue("settings dialog must be laid out", decor.width > 0 && decor.height > 0)
+                // Both independent controls must be visible in fixed-streak mode.
+                val fixed = decor.findViewWithTag<View>("settings_gm_fixed_steps")
+                val cap = decor.findViewWithTag<View>("settings_gm_dynamic_cap")
+                assertTrue("fixed streak goal field must be visible", fixed != null && fixed.visibility == View.VISIBLE)
+                assertTrue("dynamic cap field must stay visible independently", cap != null && cap.visibility == View.VISIBLE)
+                val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(AppPalette.of(decor.context).background)
+                decor.draw(canvas)
+                savePng(name, bitmap)
+                scenario.onActivity { shown.dismiss() }
+            } finally {
+                scenario.close()
+                ChallengesActivity.controllerFactoryForTest = null
+                GamificationSettingsDialog.controllerFactoryForTest = null
+            }
+        } finally {
+            StepGoalSettings.saveDynamicCap(base, oldCap)
+            GamificationSettingsDialog.controllerFactoryForTest = null
+            ChallengesActivity.controllerFactoryForTest = null
+            ctx.clear()
+        }
+    }
+
+    private fun saveCombinedAndLongTitleScreenshots() {
+        // Real overview screen with three AND-combined goals (template 100).
+        val ctx = GamificationTestContext(base)
+        try {
+            val store = GamificationStore(ctx)
+            val template = ChallengeCatalog.byNumber(100)!!.rule
+            val rule = template.copy(ruleId = "shot-combined-multi", period = PeriodSpec.custom(today.minusDays(20), today.plusDays(1)), medals = MedalSpec(1.0, 1.25, 1.5))
+            val snapshot = (ChallengeSnapshots.accept(rule, today, zone, nowMs, rule.ruleId) as AcceptanceResult.Accepted).snapshot
+            assertTrue(store.save(GamificationState(instances = listOf(ChallengeInstance(snapshot, ChallengeInstanceState.ACTIVE, nowMs)))))
+            val activities = ArrayList<ActivityRecord>()
+            var index = 0
+            for (sport in listOf(SportIds.RUNNING, SportIds.HIKING, SportIds.CYCLING)) repeat(2) {
+                activities += activity(12L - index, sport, index++)
+            }
+            val controller = GamificationController(store, FakeGamificationReadPort(GamificationSourceData(activities = activities)), { zone }, { nowMs })
+            ChallengesActivity.controllerFactoryForTest = { controller }
+            val scenario = ActivityScenario.launch(ChallengesActivity::class.java)
+            try {
+                assertTrue(waitForTag(scenario, "challenge_card_${snapshot.instanceId}"))
+                Thread.sleep(250)
+                capture(scenario, "screen_challenge_combined_multi_goal.png")
+            } finally {
+                scenario.close()
+            }
+        } finally {
+            ChallengesActivity.controllerFactoryForTest = null
+            ctx.clear()
+        }
+
+        // Long localized title in French (selected app language, system locale remains different).
+        val prefs = base.getSharedPreferences("app_appearance", Context.MODE_PRIVATE)
+        val oldLanguage = prefs.getString("language", null)
+        prefs.edit().putString("language", "fr").commit()
+        val longCtx = GamificationTestContext(base)
+        try {
+            val store = GamificationStore(longCtx)
+            val template = ChallengeCatalog.byNumber(100)!!.rule
+            val snapshot = (ChallengeSnapshots.accept(template, today, zone, nowMs, "shot-fr-long") as AcceptanceResult.Accepted).snapshot
+            assertTrue(store.save(GamificationState(instances = listOf(ChallengeInstance(snapshot, ChallengeInstanceState.ACTIVE, nowMs)))))
+            val controller = GamificationController(store, FakeGamificationReadPort(GamificationSourceData()), { zone }, { nowMs })
+            ChallengesActivity.controllerFactoryForTest = { controller }
+            val scenario = ActivityScenario.launch(ChallengesActivity::class.java)
+            try {
+                assertTrue(waitForTag(scenario, "challenge_card_${snapshot.instanceId}"))
+                Thread.sleep(250)
+                capture(scenario, "screen_challenge_long_title_fr.png")
+            } finally {
+                scenario.close()
+            }
+        } finally {
+            ChallengesActivity.controllerFactoryForTest = null
+            prefs.edit().apply { if (oldLanguage != null) putString("language", oldLanguage) else remove("language") }.commit()
+            longCtx.clear()
+        }
+    }
+
     @Test fun exportRealPngScreenshotsForAcceptance() {
         saveSharePosters()
         saveChallengeOverviewScreenshot("bronze", 2, 3)
         saveChallengeOverviewScreenshot("silver", 3, 4)
         saveChallengeOverviewScreenshot("gold", 4, 6)
         saveCatalogAndStreakScreenshots()
+        saveCombinedAndLongTitleScreenshots()
+        saveHomeStreakScreenshot("screen_home_streak_card.png", language = "de", days = 370)
+        saveHomeStreakScreenshot("screen_home_streak_card_light.png", language = "de", uiMode = Configuration.UI_MODE_NIGHT_NO, days = 370)
+        saveHomeStreakScreenshot("screen_home_streak_card_dark.png", language = "de", uiMode = Configuration.UI_MODE_NIGHT_YES, days = 370)
+        saveHomeStreakScreenshot("screen_home_streak_card_large_font.png", language = "de", fontScale = 1.35f, days = 370)
+        saveHomeStreakScreenshot("screen_home_streak_card_four_digits.png", language = "de", days = 1000)
+        saveSettingsScreenshot("screen_settings_dynamic_cap_fixed_goal.png")
         val files = screenshotDir().listFiles { file -> file.name.endsWith(".png") }.orEmpty().map { it.name }.sorted()
         val expected = listOf(
             "screen_challenges_catalog_preview.png",
             "screen_challenge_bronze_overview.png",
             "screen_challenge_silver_overview.png",
             "screen_challenge_gold_overview.png",
+            "screen_challenge_combined_multi_goal.png",
+            "screen_challenge_long_title_fr.png",
             "screen_streak_detail.png",
             "screen_streak_detail_history.png",
+            "screen_home_streak_card.png",
+            "screen_home_streak_card_light.png",
+            "screen_home_streak_card_dark.png",
+            "screen_home_streak_card_large_font.png",
+            "screen_home_streak_card_four_digits.png",
+            "screen_settings_dynamic_cap_fixed_goal.png",
             "share_challenge_bronze_combined.png",
             "share_challenge_silver_combined.png",
             "share_challenge_gold_combined.png",
+            "share_challenge_long_title_fr.png",
             "share_streak_370_days.png",
+            "share_streak_1000_days.png",
             "share_streak_historical_record_730_days.png",
             "share_streak_milestone_365_days.png",
             "share_streak_milestone_730_days.png",
@@ -353,7 +577,8 @@ class GamificationScreenshotsInstrumentedTest {
         assertTrue("missing screenshots: ${expected - files.toSet()}", files.containsAll(expected))
         File(screenshotDir(), "manifest.txt").writeText(
             buildString {
-                appendLine("G8.6 synthetic acceptance screenshots (API-35 emulator)")
+                appendLine("G8.8 synthetic acceptance screenshots (API-35 emulator)")
+                appendLine("light/dark/font-scale/languages are synthetic app-language checks; no health or hardware claim")
                 expected.forEach { appendLine("$it") }
             }
         )

@@ -123,7 +123,18 @@ internal object GamificationShareImage {
         canvas.drawText(fitText(dateText, datePaint, W - 2 * M), W / 2f, 186f, datePaint)
     }
 
-    private fun fitText(text: String, paint: Paint, maxWidth: Float): String {
+    /**
+     * Keeps relevant text fully visible: shrink the paint within [minSize] first and reuse that same paint for the
+     * draw call; only ellipsize as a last resort when even the minimum size cannot fit.
+     */
+    private fun fitText(text: String, paint: Paint, maxWidth: Float, minSize: Float = 14f): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        var size = paint.textSize
+        while (size > minSize) {
+            size = (size - 1f).coerceAtLeast(minSize)
+            paint.textSize = size
+            if (paint.measureText(text) <= maxWidth) return text
+        }
         if (paint.measureText(text) <= maxWidth) return text
         var end = text.length
         while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) end--
@@ -155,7 +166,7 @@ internal object GamificationShareImage {
         }
         val paint = paint(color, minSize, true).apply { textAlign = Paint.Align.CENTER }
         val lines = wrap(text, paint, W - 2 * M).take(maxLines).toMutableList()
-        if (lines.size == maxLines && lines.isNotEmpty()) lines[lines.lastIndex] = fitText(lines.last(), paint, W - 2 * M)
+        if (lines.size == maxLines && lines.isNotEmpty()) lines[lines.lastIndex] = fitText(lines.last(), paint, W - 2 * M, minSize)
         val lineHeight = minSize * 1.18f
         lines.forEachIndexed { index, line -> canvas.drawText(line, W / 2f, top + minSize + index * lineHeight, paint) }
         return top + lines.size * lineHeight
@@ -199,7 +210,8 @@ internal object GamificationShareImage {
         val privacy = context.getString(R.string.share_privacy)
         canvas.drawText(privacy, W - M, top + 80f, paint(SUB, 21f).apply { textAlign = Paint.Align.RIGHT })
         if (note != null) {
-            canvas.drawText(fitText(note, paint(SUB, 22f), W - 2 * M), W / 2f, top - 38f, paint(SUB, 22f).apply { textAlign = Paint.Align.CENTER })
+            val notePaint = paint(SUB, 22f).apply { textAlign = Paint.Align.CENTER }
+            canvas.drawText(fitText(note, notePaint, W - 2 * M), W / 2f, top - 38f, notePaint)
         }
     }
 
@@ -288,8 +300,11 @@ internal object GamificationShareImage {
         content.goalLines.take(maxRows).forEach { line ->
             val markerPaint = paint(MINT, 26f, true)
             canvas.drawText(if (line.satisfied == true) "●" else "○", box.left + 28f, rowY, markerPaint)
+            rowPaint.textSize = 26f
             rowPaint.color = if (line.satisfied == false) SUB else INK
-            canvas.drawText(fitText(line.text, rowPaint, box.width() - 92f), box.left + 62f, rowY, rowPaint)
+            val lineText = fitText(line.text, rowPaint, box.width() - 92f, minSize = 16f)
+            val baseline = rowY + (26f - rowPaint.textSize) * 0.35f
+            canvas.drawText(lineText, box.left + 62f, baseline, rowPaint)
             rowY += rowHeight
         }
         if (content.goalLines.size > maxRows && maxRows > 0) {
@@ -323,10 +338,12 @@ internal object GamificationShareImage {
             color = 0x66C0B5D5
         })
         val numberPaint = paint(INK, 124f, true).apply { textAlign = Paint.Align.CENTER }
-        val numberText = fitText(content.heroNumber, numberPaint, 300f)
+        // Four-digit values (and locale grouping separators) shrink to stay completely inside the ring instead of
+        // being ellipsized; the unit label also shrinks before any truncation.
+        val numberText = fitText(content.heroNumber, numberPaint, 300f, minSize = 58f)
         canvas.drawText(numberText, ringCx, ringCy + 24f, numberPaint)
         val unitPaint = paint(MINT, 26f, true).apply { textAlign = Paint.Align.CENTER }
-        canvas.drawText(fitText(content.heroUnit, unitPaint, 280f), ringCx, ringCy + 68f, unitPaint)
+        canvas.drawText(fitText(content.heroUnit, unitPaint, 280f, minSize = 16f), ringCx, ringCy + 68f, unitPaint)
         var lineY = ringCy + 236f
         val metricPaint = paint(INK, 34f, true).apply { textAlign = Paint.Align.CENTER }
         canvas.drawText(fitText(content.metricText, metricPaint, W - 2 * M), W / 2f, lineY, metricPaint)
@@ -352,10 +369,13 @@ internal object GamificationShareImage {
         var rowY = detailsTop + 52f
         val rowPaint = paint(INK, 27f)
         details.take(6).forEachIndexed { index, text ->
+            rowPaint.textSize = 27f
             if (index == 0 && content.qualifierText != null) rowPaint.color = ORANGE else rowPaint.color = INK
             val marker = paint(if (content.qualifierText != null && index == 0) ORANGE else MINT, 26f, true)
             canvas.drawText("●", card.left + 28f, rowY, marker)
-            canvas.drawText(fitText(text, rowPaint, card.width() - 92f), card.left + 62f, rowY, rowPaint)
+            val lineText = fitText(text, rowPaint, card.width() - 92f, minSize = 16f)
+            val baseline = rowY + (27f - rowPaint.textSize) * 0.35f
+            canvas.drawText(lineText, card.left + 62f, baseline, rowPaint)
             rowY += 38f
         }
         drawFooter(context, canvas, null)
