@@ -25,7 +25,7 @@ data class CirqaConfirmedProtocolTimestamp(
 ) : CirqaDeviceClockEvidence
 
 /** File creation time is metadata, never a measurement timestamp. */
-data class CirqaFileCreationTimeEvidence internal constructor(
+class CirqaFileCreationTimeEvidence internal constructor(
     val protocol: CirqaDeviceClockProtocol,
     val field: CirqaDeviceClockField,
     val fileCreationEpochMillis: Long,
