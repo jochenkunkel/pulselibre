@@ -313,3 +313,16 @@ Freigabe für die zentralen ReadPort-/Architekturänderungen wurde am 2026-12-26
   zieht sie aus dem App-Verzeichnis nach `app/build/reports/gamification-screenshots/` und das Workflow-Artefakt
   `pulselibre-instrumentation-coverage` enthält die PNGs. Benutzerdokumentation: `docs/product/user/GAMIFICATION.md`
   plus Einstiege in den vier Handbüchern.
+
+## Qualitätssicherung G8.7
+
+- **Streak-Integrität:** Freiwillige Pausen am Serienende verlängern nicht mehr das `endInclusive` eines
+  `StreakRun` (Übereinstimmung mit `currentRun`/History-/Share-Zeitraum); der tägliche Dedup-Schlüssel enthält den
+  lokalen Tag, damit eine wiederverwendete Tages-Record-ID nicht tagesübergreifend verworfen wird.
+- **Aktualisierung:** Der Status-Header-Einstellungspfad in `MainActivity` stößt nach `PersonalSettings`-Speichern
+  nun ebenfalls `dashboardRefresh` und einen erzwungenen Streak-Karten-Refresh an.
+- **Barrierefreiheit:** Spinner in `ChallengesActivity` haben eine explizite 48-dp-Mindesthöhe; die
+  `GamificationG87InstrumentedTest` prüft sichtbare klickbare Elemente auf 48-dp-Touchziele/TalkBack-Labels,
+  die v2-Chunk-Migration samt kombiniertem Backup/Restore und alle 120 Vorlagen in vier Sprachen.
+- **Abschlussbericht/Befundmatrix:** `docs/architecture/GAMIFICATION_G8_7_ACCEPTANCE.md` dokumentiert Prüfumfang,
+  exakte Commits/PRs/CI-Läufe, die Matrix G8-01 bis G8-20, zusätzliche G8.7-Fixes und ausdrückliche Restgrenzen.
