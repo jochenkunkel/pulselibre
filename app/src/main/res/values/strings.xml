@@ -2091,4 +2091,19 @@
     <string name="gm_custom_repeat">Recurring (3 periods)</string>
     <string name="gm_custom_repeat_note">Recurrence creates separate instances with their own windows; old results stay unchanged.</string>
     <string name="gm_custom_repeat_error">A custom period cannot recur automatically.</string>
+    <string name="gm_goal_min_distance">≥ %1$s km per activity</string>
+    <string name="gm_goal_min_duration">≥ %1$s min per activity</string>
+    <string name="gm_goal_min_calories">≥ %1$s kcal per activity</string>
+    <string name="gm_goal_single_distance">Single activity distance (km)</string>
+    <string name="gm_goal_single_duration">Single activity duration (minutes)</string>
+    <string name="gm_medal_tier_rule_bronze_only">Tiers: bronze all goals · no higher tier possible in this window</string>
+    <string name="gm_medal_tier_rule_silver_only">Tiers: bronze all goals, silver %1$s× · no gold tier possible in this window</string>
+    <string name="gm_share_target_summary_bronze_only">%1$d sub-goals · bronze 100 %%</string>
+    <string name="gm_share_target_summary_silver_only">%1$d sub-goals · bronze 100 %%, silver %2$s×</string>
+    <string name="gm_custom_goal_target_km">Target value (km)</string>
+    <string name="gm_custom_goal_target_min">Target value (minutes)</string>
+    <string name="gm_custom_goal_target_count">Target value (count)</string>
+    <string name="gm_custom_goal_min_duration">Min. duration per activity (minutes, optional)</string>
+    <string name="gm_custom_goal_min_distance">Min. distance per activity (km, optional)</string>
+    <string name="gm_custom_goal_min_calories">Min. active kcal per activity (optional)</string>
 </resources>

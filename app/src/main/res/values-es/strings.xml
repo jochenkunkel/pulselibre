@@ -2103,4 +2103,19 @@
     <string name="gm_custom_repeat">Recurrente (3 periodos)</string>
     <string name="gm_custom_repeat_note">La repetición crea instancias separadas con sus propios periodos; los resultados anteriores no cambian.</string>
     <string name="gm_custom_repeat_error">Un periodo propio no puede repetirse automáticamente.</string>
+    <string name="gm_goal_min_distance">≥ %1$s km por actividad</string>
+    <string name="gm_goal_min_duration">≥ %1$s min por actividad</string>
+    <string name="gm_goal_min_calories">≥ %1$s kcal por actividad</string>
+    <string name="gm_goal_single_distance">Distancia de actividad individual (km)</string>
+    <string name="gm_goal_single_duration">Duración de actividad individual (minutos)</string>
+    <string name="gm_medal_tier_rule_bronze_only">Niveles: bronce todos los objetivos · no es posible un nivel superior en este periodo</string>
+    <string name="gm_medal_tier_rule_silver_only">Niveles: bronce todos los objetivos, plata %1$s× · no es posible el nivel oro en este periodo</string>
+    <string name="gm_share_target_summary_bronze_only">%1$d objetivos · bronce 100 %%</string>
+    <string name="gm_share_target_summary_silver_only">%1$d objetivos · bronce 100 %%, plata %2$s×</string>
+    <string name="gm_custom_goal_target_km">Valor objetivo (km)</string>
+    <string name="gm_custom_goal_target_min">Valor objetivo (minutos)</string>
+    <string name="gm_custom_goal_target_count">Valor objetivo (recuento)</string>
+    <string name="gm_custom_goal_min_duration">Duración mínima por actividad (minutos, opcional)</string>
+    <string name="gm_custom_goal_min_distance">Distancia mínima por actividad (km, opcional)</string>
+    <string name="gm_custom_goal_min_calories">Calorías activas mínimas por actividad (opcional)</string>
 </resources>

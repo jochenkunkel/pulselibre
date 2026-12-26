@@ -114,11 +114,30 @@ data class GoalSpec(
     val singleActivityMetric: SingleActivityMetric? = null,
     /** For [GoalKind.SPORTS_WITH_MIN_ACTIVITIES]: required activities per counted sport. */
     val perSportMinActivities: Int? = null,
+    /** Per-activity minimums: only activities meeting every declared minimum count for this goal. */
+    val minActivityDurationSeconds: Double? = null,
+    val minActivityDistanceMeters: Double? = null,
+    val minActivityCaloriesKcal: Double? = null,
 ) {
     init {
         require(id.isNotBlank()) { "goal id must not be blank" }
         require(target.isFinite() && target > 0.0) { "goal target must be positive and finite" }
+        require(minActivityDurationSeconds == null ||
+            (minActivityDurationSeconds.isFinite() && minActivityDurationSeconds > 0.0)) {
+            "minimum activity duration must be positive and finite"
+        }
+        require(minActivityDistanceMeters == null ||
+            (minActivityDistanceMeters.isFinite() && minActivityDistanceMeters > 0.0)) {
+            "minimum activity distance must be positive and finite"
+        }
+        require(minActivityCaloriesKcal == null ||
+            (minActivityCaloriesKcal.isFinite() && minActivityCaloriesKcal > 0.0)) {
+            "minimum activity calories must be positive and finite"
+        }
     }
+
+    val hasMinimumRequirements: Boolean
+        get() = minActivityDurationSeconds != null || minActivityDistanceMeters != null || minActivityCaloriesKcal != null
 
     /** True when a sport passes the sport filter of this goal. */
     fun matchesSport(sportId: Int): Boolean {
@@ -228,25 +247,35 @@ enum class MedalTier { NONE, BRONZE, SILVER, GOLD }
  */
 data class MedalSpec(
     val bronzeRatio: Double = 1.0,
-    val silverRatio: Double = 1.25,
-    val goldRatio: Double = 1.5,
+    /** Null when no higher measurable achievement exists for the challenge window (e.g. both weekend days). */
+    val silverRatio: Double? = 1.25,
+    val goldRatio: Double? = 1.5,
 ) {
     init {
         require(bronzeRatio == 1.0) { "bronze must mean completed challenge (ratio 1.0)" }
-        require(silverRatio >= bronzeRatio && goldRatio >= silverRatio && goldRatio.isFinite()) { "medal ratios must be ordered" }
+        require(silverRatio == null || (silverRatio.isFinite() && silverRatio > bronzeRatio)) {
+            "silver medal ratio must be finite and strictly above bronze"
+        }
+        require(goldRatio == null || (goldRatio.isFinite() && silverRatio != null && goldRatio > silverRatio)) {
+            "gold medal ratio must be finite and strictly above silver"
+        }
     }
 
     fun tierFor(achievementRatio: Double): MedalTier = when {
         !achievementRatio.isFinite() || achievementRatio < bronzeRatio -> MedalTier.NONE
-        achievementRatio >= goldRatio -> MedalTier.GOLD
-        achievementRatio >= silverRatio -> MedalTier.SILVER
+        goldRatio != null && achievementRatio >= goldRatio - EPSILON -> MedalTier.GOLD
+        silverRatio != null && achievementRatio >= silverRatio - EPSILON -> MedalTier.SILVER
         else -> MedalTier.BRONZE
+    }
+
+    companion object {
+        private const val EPSILON = 1e-9
     }
 }
 
 /** Versioned, declarative challenge definition. */
 data class ChallengeRule(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = SCHEMA_VERSION,
     val ruleId: String,
     val templateId: String? = null,
     val catalogNumber: Int? = null,
@@ -260,7 +289,7 @@ data class ChallengeRule(
     val repetition: RepetitionSpec = RepetitionSpec(),
 ) {
     companion object {
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
         private val ID_PATTERN = Regex("[a-z0-9][a-z0-9._@-]{0,95}")
         fun isValidId(id: String): Boolean = ID_PATTERN.matches(id)
     }
@@ -295,6 +324,9 @@ class ChallengeRuleValidator(private val capabilities: CapabilityCatalog = Capab
     fun capability(rule: ChallengeRule): CapabilityStatus {
         val reasons = LinkedHashSet<String>()
         rule.goals.forEach { goal ->
+            if (goal.minActivityDistanceMeters != null) requireCapability(MetricCapability.ACTIVITY_DISTANCE, reasons)
+            if (goal.minActivityDurationSeconds != null) requireCapability(MetricCapability.ACTIVITY_DURATION, reasons)
+            if (goal.minActivityCaloriesKcal != null) requireCapability(MetricCapability.ACTIVITY_CALORIES, reasons)
             when (goal.kind) {
                 GoalKind.ACTIVITY_COUNT -> {
                     requireCapability(MetricCapability.ACTIVITY_SESSION, reasons)
@@ -382,15 +414,24 @@ class ChallengeRuleValidator(private val capabilities: CapabilityCatalog = Capab
         if (!ChallengeRule.isValidId(goal.id)) return "$prefix invalid id '${goal.id}'"
         if (goal.sports.any { it < 0 }) return "$prefix negative sport code"
         return when (goal.kind) {
-            GoalKind.ACTIVITY_COUNT, GoalKind.DISTINCT_SPORTS, GoalKind.DISTINCT_ACTIVE_DAYS ->
-                if (!isWhole(goal.target) || goal.target < 1.0) "$prefix target must be a positive integer" else null
+            GoalKind.ACTIVITY_COUNT, GoalKind.DISTINCT_SPORTS, GoalKind.DISTINCT_ACTIVE_DAYS -> when {
+                !isWhole(goal.target) || goal.target < 1.0 -> "$prefix target must be a positive integer"
+                goal.singleActivityMetric != null -> "$prefix singleActivityMetric is only valid for SINGLE_ACTIVITY_THRESHOLD"
+                else -> null
+            }
             GoalKind.SPORTS_WITH_MIN_ACTIVITIES -> when {
                 !isWhole(goal.target) || goal.target < 1.0 -> "$prefix target must be a positive integer"
                 (goal.perSportMinActivities ?: 0) < 1 -> "$prefix perSportMinActivities must be positive"
+                goal.singleActivityMetric != null -> "$prefix singleActivityMetric is only valid for SINGLE_ACTIVITY_THRESHOLD"
                 else -> null
             }
-            GoalKind.TOTAL_DISTANCE_METERS, GoalKind.TOTAL_DURATION_SECONDS, GoalKind.ACTIVE_CALORIES_KCAL, GoalKind.STEPS ->
-                if (goal.perSportMinActivities != null) "$prefix perSportMinActivities is only valid for SPORTS_WITH_MIN_ACTIVITIES" else null
+            GoalKind.TOTAL_DISTANCE_METERS, GoalKind.TOTAL_DURATION_SECONDS, GoalKind.ACTIVE_CALORIES_KCAL, GoalKind.STEPS -> when {
+                goal.perSportMinActivities != null -> "$prefix perSportMinActivities is only valid for SPORTS_WITH_MIN_ACTIVITIES"
+                goal.singleActivityMetric != null -> "$prefix singleActivityMetric is only valid for SINGLE_ACTIVITY_THRESHOLD"
+                goal.kind == GoalKind.STEPS && goal.hasMinimumRequirements ->
+                    "$prefix per-activity minimum requirements are not valid for STEPS"
+                else -> null
+            }
             GoalKind.SINGLE_ACTIVITY_THRESHOLD -> when {
                 goal.singleActivityMetric == null -> "$prefix singleActivityMetric is required"
                 goal.perSportMinActivities != null -> "$prefix perSportMinActivities not allowed"

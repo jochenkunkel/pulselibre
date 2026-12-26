@@ -43,7 +43,8 @@ data class GamificationState(
     fun activeInstances(): List<ChallengeInstance> = instances.filter { it.state == ChallengeInstanceState.ACTIVE }
 
     companion object {
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
+        const val LEGACY_SCHEMA_VERSION = 1
     }
 }
 

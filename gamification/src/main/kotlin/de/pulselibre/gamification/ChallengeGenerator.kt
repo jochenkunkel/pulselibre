@@ -64,6 +64,8 @@ class ChallengeGenerator(
             val candidate = buildCandidate(random, request)
             if (validator.validate(candidate).isNotEmpty()) continue
             if (!validator.capability(candidate).supported) continue
+            val windowDays = ChallengeFeasibility.minimumWindowDays(candidate.period.kind) ?: daysFor(candidate.period.kind)
+            if (ChallengeFeasibility.check(candidate, windowDays, capabilities).thresholdIssues.isNotEmpty()) continue
             val fingerprint = fingerprint(candidate)
             if (!known.add(fingerprint)) continue
             if (!knownIds.add(candidate.ruleId)) continue
@@ -107,8 +109,12 @@ class ChallengeGenerator(
                 PeriodKind.CUSTOM -> PeriodSpec.custom(java.time.LocalDate.of(2026, 1, 1), java.time.LocalDate.of(2026, 2, 1))
             },
             goals = goals,
-            // Explicit default achievement tiers: bronze = all goals, silver/gold require documented overachievement.
-            medals = MedalSpec(bronzeRatio = 1.0, silverRatio = 1.25, goldRatio = 1.5),
+            // Explicit, window-feasible achievement tiers: bronze = all goals; higher tiers only when achievable.
+            medals = ChallengeMedalPolicy.feasibleMedals(
+                goals = goals,
+                windowDays = ChallengeFeasibility.minimumWindowDays(period) ?: daysFor(period),
+                capabilities = capabilities,
+            ),
             difficulty = difficulty,
         )
         val id = stableId(base)
@@ -120,33 +126,70 @@ class ChallengeGenerator(
     ): List<GoalSpec> {
         val profile = profiles.random(random)
         return when {
+            MetricCapability.ACTIVITY_DISTANCE in capabilities.supportedMetrics && random.nextInt(3) == 0 -> {
+                val rawKm = profile.minPerDay + (profile.maxPerDay - profile.minPerDay) * random.nextDouble()
+                val km = roundTarget(rawKm, 0.5).coerceAtLeast(0.5)
+                val minDuration = if (MetricCapability.ACTIVITY_DURATION in capabilities.supportedMetrics && random.nextBoolean()) {
+                    roundTarget(15.0 + 45.0 * random.nextDouble(), 5.0) * 60.0
+                } else null
+                listOf(
+                    GoalSpec("single_activity", GoalKind.SINGLE_ACTIVITY_THRESHOLD, km * 1000.0,
+                        sports = setOf(profile.sportId), singleActivityMetric = SingleActivityMetric.DISTANCE_METERS,
+                        minActivityDurationSeconds = minDuration),
+                )
+            }
             MetricCapability.ACTIVITY_DISTANCE in capabilities.supportedMetrics && random.nextBoolean() -> {
                 val raw = profile.minPerDay + (profile.maxPerDay - profile.minPerDay) * random.nextDouble()
                 val km = roundTarget(raw * days * factor, 0.5)
+                val minKm = if (random.nextBoolean()) {
+                    roundTarget(minOf(km, max(profile.minPerDay, km * (0.15 + 0.15 * random.nextDouble()))), 0.5)
+                } else null
                 listOf(
-                    GoalSpec("distance", GoalKind.TOTAL_DISTANCE_METERS, km * 1000.0, sports = setOf(profile.sportId)),
+                    GoalSpec("distance", GoalKind.TOTAL_DISTANCE_METERS, km * 1000.0, sports = setOf(profile.sportId),
+                        minActivityDistanceMeters = minKm?.times(1000.0)),
                 )
             }
             MetricCapability.ACTIVITY_DURATION in capabilities.supportedMetrics -> {
                 val raw = (300.0 + 2400.0 * random.nextDouble()) * (days / 7.0) * factor
                 val minutes = roundTarget(raw / 60.0, 5.0).coerceAtLeast(15.0)
+                val minMinutes = if (random.nextBoolean()) {
+                    roundTarget(minOf(minutes, max(10.0, minutes * (0.2 + 0.2 * random.nextDouble()))), 5.0)
+                } else null
                 listOf(
-                    GoalSpec("duration", GoalKind.TOTAL_DURATION_SECONDS, minutes * 60.0, sports = setOf(profile.sportId)),
+                    GoalSpec("duration", GoalKind.TOTAL_DURATION_SECONDS, minutes * 60.0, sports = setOf(profile.sportId),
+                        minActivityDurationSeconds = minMinutes?.times(60.0)),
                 )
             }
-            else -> listOf(
-                GoalSpec("sessions", GoalKind.ACTIVITY_COUNT, countTarget(period, days, factor, random).toDouble(),
-                    sports = setOf(profile.sportId)),
-            )
+            else -> singleSportCount(random, period, days, factor, profile)
         }
     }
 
-    private fun singleSportCount(random: Random, period: PeriodKind, days: Int, factor: Double): List<GoalSpec> {
-        val profile = profiles.random(random)
+    private fun singleSportCount(
+        random: Random,
+        period: PeriodKind,
+        days: Int,
+        factor: Double,
+        chosenProfile: SportProfile? = null,
+    ): List<GoalSpec> {
+        val profile = chosenProfile ?: profiles.random(random)
+        val target = countTarget(period, days, factor, random).toDouble()
+        val min = activityMinimum(profile, random)
         return listOf(
-            GoalSpec("sessions", GoalKind.ACTIVITY_COUNT, countTarget(period, days, factor, random).toDouble(),
-                sports = setOf(profile.sportId)),
+            GoalSpec("sessions", GoalKind.ACTIVITY_COUNT, target, sports = setOf(profile.sportId),
+                minActivityDistanceMeters = min.first, minActivityDurationSeconds = min.second),
         )
+    }
+
+    /** Realistic optional minimum per counted activity from the same validated sport profile. */
+    private fun activityMinimum(profile: SportProfile, random: Random): Pair<Double?, Double?> = when {
+        MetricCapability.ACTIVITY_DISTANCE in capabilities.supportedMetrics && random.nextBoolean() -> {
+            val km = profile.minPerDay + (profile.maxPerDay - profile.minPerDay) * 0.5 * random.nextDouble()
+            roundTarget(km, 0.5) * 1000.0 to null
+        }
+        MetricCapability.ACTIVITY_DURATION in capabilities.supportedMetrics && random.nextBoolean() -> {
+            null to roundTarget(15.0 + 60.0 * random.nextDouble(), 5.0) * 60.0
+        }
+        else -> null to null
     }
 
     private fun stepsGoal(random: Random, period: PeriodKind, days: Int, factor: Double): List<GoalSpec> =
@@ -176,19 +219,30 @@ class ChallengeGenerator(
         val useDuration = MetricCapability.ACTIVITY_DURATION in capabilities.supportedMetrics
         if (useDistance && random.nextBoolean()) {
             val km = roundTarget((first.minPerDay + (first.maxPerDay - first.minPerDay) * random.nextDouble()) * days * factor, 0.5)
-            goals += GoalSpec("first_distance", GoalKind.TOTAL_DISTANCE_METERS, km * 1000.0, sports = setOf(first.sportId))
+            val minKm = if (random.nextBoolean()) {
+                roundTarget(minOf(km, max(first.minPerDay, km * (0.15 + 0.15 * random.nextDouble()))), 0.5)
+            } else null
+            goals += GoalSpec("first_distance", GoalKind.TOTAL_DISTANCE_METERS, km * 1000.0, sports = setOf(first.sportId),
+                minActivityDistanceMeters = minKm?.times(1000.0))
         } else {
+            val min = activityMinimum(first, random)
             goals += GoalSpec("first_sessions", GoalKind.ACTIVITY_COUNT,
-                countTarget(period, days, factor, random).toDouble(), sports = setOf(first.sportId))
+                countTarget(period, days, factor, random).toDouble(), sports = setOf(first.sportId),
+                minActivityDistanceMeters = min.first, minActivityDurationSeconds = min.second)
         }
         if (useDuration && random.nextBoolean()) {
             val minutes = roundTarget((300.0 + 1500.0 * random.nextDouble()) * (days / 7.0) * factor / 60.0, 5.0)
                 .coerceAtLeast(15.0)
+            val minMinutes = if (random.nextBoolean()) {
+                roundTarget(minOf(minutes, max(10.0, minutes * (0.2 + 0.2 * random.nextDouble()))), 5.0)
+            } else null
             goals += GoalSpec("second_duration", GoalKind.TOTAL_DURATION_SECONDS, minutes * 60.0,
-                sports = setOf(second.sportId))
+                sports = setOf(second.sportId), minActivityDurationSeconds = minMinutes?.times(60.0))
         } else {
+            val min = activityMinimum(second, random)
             goals += GoalSpec("second_sessions", GoalKind.ACTIVITY_COUNT,
-                countTarget(period, days, factor, random).toDouble(), sports = setOf(second.sportId))
+                countTarget(period, days, factor, random).toDouble(), sports = setOf(second.sportId),
+                minActivityDistanceMeters = min.first, minActivityDurationSeconds = min.second)
         }
         return goals.ifEmpty { listOf(GoalSpec("sessions", GoalKind.ACTIVITY_COUNT, 1.0)) }
     }
@@ -233,10 +287,24 @@ class ChallengeGenerator(
                 GoalKind.DISTINCT_SPORTS -> "${goal.target.toInt()} Sportarten"
                 GoalKind.DISTINCT_ACTIVE_DAYS -> "${goal.target.toInt()} aktive Tage"
                 GoalKind.SPORTS_WITH_MIN_ACTIVITIES -> "${goal.target.toInt()} Sportarten mit je ${goal.perSportMinActivities} Einheiten"
-                GoalKind.SINGLE_ACTIVITY_THRESHOLD -> "Einzelaktivität ${formatNumber(goal.target)}"
-            }
+                GoalKind.SINGLE_ACTIVITY_THRESHOLD -> {
+                    val value = when (goal.singleActivityMetric) {
+                        SingleActivityMetric.DURATION_SECONDS -> "${formatNumber(goal.target / 60.0)} Minuten"
+                        else -> "${formatNumber(goal.target / 1000.0)} km"
+                    }
+                    "Einzelaktivität $value ${name ?: ""}".trim()
+                }
+            } + minimumText(goal)
         }
         return "$parts $periodText"
+    }
+
+    private fun minimumText(goal: GoalSpec): String {
+        val parts = ArrayList<String>()
+        goal.minActivityDistanceMeters?.let { parts += "≥ ${formatNumber(it / 1000.0)} km" }
+        goal.minActivityDurationSeconds?.let { parts += "≥ ${formatNumber(it / 60.0)} Minuten" }
+        goal.minActivityCaloriesKcal?.let { parts += "≥ ${formatNumber(it)} kcal" }
+        return if (parts.isEmpty()) "" else " (je Aktivität: ${parts.joinToString(", ")})"
     }
 
     private fun groupName(group: SportGroup): String = when (group) {
@@ -279,7 +347,9 @@ class ChallengeGenerator(
                 rule.goals.forEach { g ->
                     append(g.id).append(':').append(g.kind).append(':').append(sortedDouble(g.target)).append(':')
                     append(g.sports.sorted().joinToString(",")).append(':').append(g.sportGroup ?: "").append(':')
-                    append(g.singleActivityMetric ?: "").append(':').append(g.perSportMinActivities ?: "").append(';')
+                    append(g.singleActivityMetric ?: "").append(':').append(g.perSportMinActivities ?: "").append(':')
+                    append(g.minActivityDurationSeconds ?: "").append(':').append(g.minActivityDistanceMeters ?: "").append(':')
+                    append(g.minActivityCaloriesKcal ?: "").append(';')
                 }
                 append('|').append(rule.repetition.enabled).append(',').append(rule.repetition.interval ?: "")
                     .append(',').append(rule.repetition.maxInstances)

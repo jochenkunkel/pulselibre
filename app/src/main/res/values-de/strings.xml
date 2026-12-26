@@ -2091,4 +2091,19 @@
     <string name="gm_custom_repeat">Wiederkehrend (3 Perioden)</string>
     <string name="gm_custom_repeat_note">Wiederholung erzeugt getrennte Instanzen mit eigenen Zeitfenstern; alte Ergebnisse bleiben unverändert.</string>
     <string name="gm_custom_repeat_error">Ein eigener Zeitraum kann nicht automatisch wiederholt werden.</string>
+    <string name="gm_goal_min_distance">≥ %1$s km je Aktivität</string>
+    <string name="gm_goal_min_duration">≥ %1$s Min. je Aktivität</string>
+    <string name="gm_goal_min_calories">≥ %1$s kcal je Aktivität</string>
+    <string name="gm_goal_single_distance">Einzelaktivität Distanz (km)</string>
+    <string name="gm_goal_single_duration">Einzelaktivität Dauer (Minuten)</string>
+    <string name="gm_medal_tier_rule_bronze_only">Stufen: Bronze alle Ziele · in diesem Zeitraum ist keine höhere Stufe möglich</string>
+    <string name="gm_medal_tier_rule_silver_only">Stufen: Bronze alle Ziele, Silber %1$s× · keine Goldstufe in diesem Zeitraum möglich</string>
+    <string name="gm_share_target_summary_bronze_only">%1$d Teilziele · Bronze 100 %%</string>
+    <string name="gm_share_target_summary_silver_only">%1$d Teilziele · Bronze 100 %%, Silber %2$s×</string>
+    <string name="gm_custom_goal_target_km">Zielwert (km)</string>
+    <string name="gm_custom_goal_target_min">Zielwert (Minuten)</string>
+    <string name="gm_custom_goal_target_count">Zielwert (Anzahl)</string>
+    <string name="gm_custom_goal_min_duration">Mindestdauer je Aktivität (Minuten, optional)</string>
+    <string name="gm_custom_goal_min_distance">Mindestdistanz je Aktivität (km, optional)</string>
+    <string name="gm_custom_goal_min_calories">Mindest-Aktivitätskalorien je Aktivität (optional)</string>
 </resources>
