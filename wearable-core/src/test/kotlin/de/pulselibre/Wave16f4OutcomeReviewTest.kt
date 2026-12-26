@@ -60,7 +60,12 @@ class Wave16f4OutcomeReviewTest {
         assertEquals(0, uncertain.unaccountedRecordCount)
         assertEquals(2, uncertain.persistenceUncertainCount)
         assertEquals(2, uncertain.recordOutcomeCount)
-        assertTrue(uncertain.outcomes.all { it is CanonicalObservationWriteOutcome.PersistenceUncertain })
+        assertEquals(2, uncertain.outcomes.count { it is CanonicalObservationWriteOutcome.PersistenceUncertain })
+        assertEquals(1, uncertain.technicalFailures.size)
+        assertEquals("commit", uncertain.technicalFailures.single().operation)
+        assertEquals(CanonicalWriteFailureCategory.TRANSACTION, uncertain.technicalFailures.single().category)
+        assertNull(uncertain.technicalFailures.single().record)
+        assertEquals(1, uncertain.transactionFailureCount)
         assertFalse(uncertain.committed)
         assertEquals(0, uncertain.persistedCount)
     }
