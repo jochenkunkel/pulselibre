@@ -44,7 +44,40 @@ class GamificationControllerInstrumentedTest {
         kcal: Map<LocalDate, Double?> = emptyMap(),
         minutes: Map<LocalDate, Double?> = emptyMap(),
         effectiveGoals: Map<LocalDate, Int> = emptyMap(),
-    ) = GamificationSourceData(activities, steps, kcal, minutes, effectiveGoals)
+        dailySteps: Map<LocalDate, GamificationDailyValue>? = null,
+        dailyKcal: Map<LocalDate, GamificationDailyValue>? = null,
+        dailyMinutes: Map<LocalDate, GamificationDailyValue>? = null,
+        stepGoals: Map<LocalDate, DailyStepGoalInfo>? = null,
+    ): GamificationSourceData {
+        fun convert(values: Map<LocalDate, Double?>): Map<LocalDate, GamificationDailyValue> =
+            values.mapValues { (day, value) ->
+                val completeness = when {
+                    value == null -> DayCompleteness.UNKNOWN
+                    day == today -> DayCompleteness.PARTIAL
+                    else -> DayCompleteness.COMPLETE
+                }
+                GamificationDailyValue(value, completeness)
+            }
+        return GamificationSourceData(
+            activities = activities,
+            dailySteps = dailySteps ?: convert(steps),
+            dailyActiveCalories = dailyKcal ?: convert(kcal),
+            dailyActiveMinutes = dailyMinutes ?: convert(minutes),
+            dailyStepGoals = stepGoals ?: effectiveGoals.mapValues { DailyStepGoalInfo(deviceDynamicSteps = it.value) },
+        )
+    }
+
+    private fun completeValues(days: Int, value: Double): Map<LocalDate, Double?> =
+        (0 until days).associate { offset -> today.minusDays(offset.toLong()) to value }
+
+    private fun partialMap(values: Map<LocalDate, Double?>, partialDays: Set<LocalDate>): Map<LocalDate, GamificationDailyValue> =
+        values.mapValues { (day, raw) ->
+            when {
+                raw == null -> GamificationDailyValue(null, DayCompleteness.MISSING)
+                day in partialDays || day == today -> GamificationDailyValue(raw, DayCompleteness.PARTIAL)
+                else -> GamificationDailyValue(raw, DayCompleteness.COMPLETE)
+            }
+        }
 
     private fun activity(day: LocalDate, sport: Int, hour: Int, record: String) = ActivityRecord(
         "band", record, sport,
@@ -290,4 +323,139 @@ class GamificationControllerInstrumentedTest {
         assertTrue((outcome as GamificationOutcome.Error).message.contains("synthetic", ignoreCase = true) ||
             outcome.message.contains("gelesen"))
     }
+
+
+    // G8.1 regression: 12.000/11.999 boundary, completeness and missing goal info.
+    @Test fun g81BoundaryCompletenessAndMissingGoalInformation() {
+        val controller = controller()
+        // Today is partial by construction; yesterday is explicitly complete.
+        port.data = source(stepGoals = mapOf(
+            today.minusDays(1) to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
+            today to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
+        ), dailySteps = mapOf(
+            today.minusDays(1) to GamificationDailyValue(11_999.0, DayCompleteness.COMPLETE),
+            today to GamificationDailyValue(12_000.0, DayCompleteness.PARTIAL),
+        ))
+        var eval = (controller.loadDashboard() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        assertEquals(DayState.NOT_REACHED, eval.days.first { it.day == today.minusDays(1) }.state)
+        assertEquals(DayCompleteness.COMPLETE, eval.days.first { it.day == today.minusDays(1) }.completeness)
+        assertEquals(DayState.REACHED, eval.todayState)
+        assertEquals(DayCompleteness.PARTIAL, eval.days.last { d -> d.day == today }.completeness)
+        assertEquals(1, eval.currentStreak)
+
+        // Past partial day below goal and missing day are unknown, never failure and never success.
+        port.data = source(stepGoals = mapOf(
+            today.minusDays(2) to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
+            today.minusDays(1) to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
+            today to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
+        ), dailySteps = mapOf(
+            today.minusDays(2) to GamificationDailyValue(11_999.0, DayCompleteness.PARTIAL),
+            today to GamificationDailyValue(12_000.0, DayCompleteness.PARTIAL),
+        ))
+        eval = (controller.loadDashboard() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        val partialDay = eval.days.first { it.day == today.minusDays(2) }
+        assertEquals(DayState.UNKNOWN, partialDay.state)
+        assertEquals(DayCompleteness.PARTIAL, partialDay.completeness)
+        assertEquals("unvollständige Tagesdaten", partialDay.detail)
+        val missingDay = eval.days.first { it.day == today.minusDays(1) }
+        assertEquals(DayState.UNKNOWN, missingDay.state)
+        assertEquals(DayCompleteness.MISSING, missingDay.completeness)
+        assertEquals("fehlende Tagesdaten", missingDay.detail)
+        assertEquals(1, eval.currentStreak)
+        assertEquals(today.minusDays(1), eval.blockedByUnknownDate)
+        assertTrue(eval.needsSync)
+
+        // Missing goal information is unknown even with a numeric step value (dynamic rule without device/profile goal).
+        controller.configureStreakGoal(StreakMetric.STEPS, true, StreakGoalSettings.stepsDynamic(12_000), effectiveFrom = today.minusDays(2))
+        port.data = source(dailySteps = mapOf(
+            today.minusDays(1) to GamificationDailyValue(12_000.0, DayCompleteness.COMPLETE),
+            today to GamificationDailyValue(12_000.0, DayCompleteness.PARTIAL),
+        ))
+        eval = (controller.loadDashboard() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        assertEquals(DayState.UNKNOWN, eval.days.first { it.day == today.minusDays(1) }.state)
+        assertEquals("kein belastbares Tagesziel", eval.days.first { it.day == today.minusDays(1) }.detail)
+        assertEquals(0, eval.currentStreak)
+    }
+
+    @Test fun g81HistoricalStepGoalsCapAndFixedStreakGoalAreDistinct() {
+        val controller = controller()
+        port.data = source(
+            stepGoals = mapOf(
+                today.minusDays(2) to DailyStepGoalInfo(deviceDynamicSteps = 20_000),
+                today.minusDays(1) to DailyStepGoalInfo(deviceDynamicSteps = 20_000),
+                today to DailyStepGoalInfo(deviceDynamicSteps = 20_000),
+            ),
+            dailySteps = mapOf(
+                today.minusDays(2) to GamificationDailyValue(12_000.0, DayCompleteness.COMPLETE),
+                today.minusDays(1) to GamificationDailyValue(12_000.0, DayCompleteness.COMPLETE),
+                today to GamificationDailyValue(12_000.0, DayCompleteness.PARTIAL),
+            ),
+        )
+        // Dynamic effective mode with cap 12,000 caps the device's 20,000 goal.
+        controller.configureStreakGoal(StreakMetric.STEPS, true, StreakGoalSettings.stepsDynamic(12_000), effectiveFrom = today.minusDays(2))
+        var eval = (controller.loadDashboard() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        assertEquals(12_000.0, eval.todayGoal!!, 0.0)
+        assertEquals(3, eval.currentStreak)
+
+        // Lower cap makes 12,000 steps insufficient (11,999/12,000 boundary).
+        controller.configureStreakGoal(StreakMetric.STEPS, true, StreakGoalSettings.stepsDynamic(10_000), effectiveFrom = today.minusDays(2))
+        eval = (controller.loadDashboard() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        assertEquals(10_000.0, eval.todayGoal!!, 0.0)
+
+        // Fixed streak goal is independent of the dynamic cap and profile/device goals.
+        controller.configureStreakGoal(StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(2))
+        eval = (controller.loadDashboard() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        assertEquals(12_000.0, eval.todayGoal!!, 0.0)
+        assertEquals(3, eval.currentStreak)
+
+        // Historical own profile goal wins over device goal for the days where it applied, not retroactively.
+        port.data = source(
+            stepGoals = mapOf(
+                today.minusDays(2) to DailyStepGoalInfo(deviceDynamicSteps = 15_000),
+                today.minusDays(1) to DailyStepGoalInfo(deviceDynamicSteps = 15_000, profileOwnSteps = 12_000),
+                today to DailyStepGoalInfo(deviceDynamicSteps = 15_000, profileOwnSteps = 13_000),
+            ),
+            dailySteps = mapOf(
+                today.minusDays(2) to GamificationDailyValue(15_000.0, DayCompleteness.COMPLETE),
+                today.minusDays(1) to GamificationDailyValue(12_000.0, DayCompleteness.COMPLETE),
+                today to GamificationDailyValue(12_500.0, DayCompleteness.PARTIAL),
+            ),
+        )
+        controller.configureStreakGoal(StreakMetric.STEPS, true, StreakGoalSettings.stepsDynamic(10_000), effectiveFrom = today.minusDays(2))
+        eval = (controller.loadDashboard() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        val day2 = eval.days.first { it.day == today.minusDays(2) }
+        val day1 = eval.days.first { it.day == today.minusDays(1) }
+        assertEquals(10_000.0, day2.goal!!, 0.0) // device 15k capped to 10k, no retroactive profile goal
+        assertEquals(DayState.REACHED, day2.state)
+        assertEquals(12_000.0, day1.goal!!, 0.0) // own profile goal wins, not capped
+        assertEquals(DayState.REACHED, day1.state)
+        assertEquals(13_000.0, eval.todayGoal!!, 0.0)
+        assertEquals(DayState.OPEN, eval.todayState)
+    }
+
+    @Test fun g81SyncGapLateDataAndDeviceSwitchCorrection() {
+        val controller = controller()
+        val base = source(stepGoals = mapOf(
+            today.minusDays(2) to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
+            today.minusDays(1) to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
+            today to DailyStepGoalInfo(deviceDynamicSteps = 12_000),
+        ), dailySteps = mapOf(
+            today.minusDays(2) to GamificationDailyValue(12_000.0, DayCompleteness.COMPLETE),
+            today to GamificationDailyValue(12_000.0, DayCompleteness.PARTIAL),
+        ))
+        port.data = base
+        var eval = (controller.loadDashboard() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        assertEquals(1, eval.currentStreak)
+        assertEquals(today.minusDays(1), eval.blockedByUnknownDate)
+        assertTrue(eval.needsSync)
+
+        // Late arriving complete data for the gap corrects streak exactly once.
+        port.data = base.copy(dailySteps = base.dailySteps + (today.minusDays(1) to GamificationDailyValue(12_000.0, DayCompleteness.COMPLETE)))
+        eval = (controller.loadDashboard() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        assertEquals(3, eval.currentStreak)
+        assertEquals(3, eval.longestStreak)
+        assertNull(eval.blockedByUnknownDate)
+        assertFalse(eval.needsSync)
+    }
+
 }

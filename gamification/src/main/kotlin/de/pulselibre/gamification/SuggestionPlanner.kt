@@ -146,14 +146,29 @@ object StreakDataMapper {
         energyLevelTargets: Map<LocalDate, Double> = emptyMap(),
         energyGoalSupported: Boolean = false,
         sourceDeviceId: String = "source",
+        completeness: Map<LocalDate, DayCompleteness> = emptyMap(),
+        profileStepGoals: Map<LocalDate, Int> = emptyMap(),
     ): StreakData {
-        val observations = values.entries.mapNotNull { (day, raw) ->
-            val value = raw?.takeIf { it.isFinite() && it >= 0.0 } ?: return@mapNotNull null
+        val days = (values.keys + completeness.keys).toSortedSet()
+        val observations = days.mapNotNull { day ->
+            val declared = completeness[day]
+            val value = values[day]?.takeIf { it.isFinite() && it >= 0.0 }
+            if (value == null) {
+                if (declared == null) return@mapNotNull null
+                return@mapNotNull StreakObservation(
+                    day = day,
+                    value = null,
+                    completeness = declared,
+                    sourceDeviceId = sourceDeviceId,
+                    sourceRecordId = "${metric.name.lowercase()}-$day",
+                )
+            }
+            // Today is still running unless the source explicitly declares complete/partial/unknown.
+            val dayCompleteness = declared ?: if (day == today) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE
             StreakObservation(
                 day = day,
                 value = value,
-                // Today is still running; past days are complete daily aggregates of the validated source.
-                completeness = if (day == today) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE,
+                completeness = dayCompleteness,
                 sourceDeviceId = sourceDeviceId,
                 sourceRecordId = "${metric.name.lowercase()}-$day",
             )
@@ -163,6 +178,7 @@ object StreakDataMapper {
             dynamicStepGoals = dynamicStepGoals,
             energyLevelTargets = energyLevelTargets,
             energyGoalSupported = energyGoalSupported,
+            profileStepGoals = profileStepGoals,
         )
     }
 }

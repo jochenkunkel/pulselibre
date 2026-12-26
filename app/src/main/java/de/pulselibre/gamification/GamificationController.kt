@@ -85,29 +85,39 @@ internal class GamificationController(
         } catch (e: Exception) {
             return GamificationOutcome.Error("Daten konnten nicht gelesen werden: ${e.javaClass.simpleName}")
         }
-        val dailySteps = source.dailySteps.mapValues { (day, value) ->
-            DailyStepRecord(day, value?.let { kotlin.math.round(it).toLong() })
-        }
+        val dailySteps = source.dailySteps.map { (day, daily) ->
+            day to DailyStepRecord(day, daily.value?.let { kotlin.math.round(it).toLong() })
+        }.toMap()
         val challengeData = ChallengeData(source.activities, dailySteps)
         val challenges = state.instances.map { instance ->
             val evaluation = if (instance.state == ChallengeInstanceState.CANCELLED) null
             else ChallengeEngine.evaluate(instance.snapshot, challengeData, nowMs, validator)
             ChallengeView(instance, evaluation)
         }
+        val deviceDynamicGoals = source.dailyStepGoals.mapNotNull { (day, goal) ->
+            goal.deviceDynamicSteps?.let { day to it }
+        }.toMap()
+        val profileStepGoals = source.dailyStepGoals.mapNotNull { (day, goal) ->
+            goal.profileOwnSteps?.let { day to it }
+        }.toMap()
         val streaks = STREAK_ORDER.filter { it in state.preferences.enabledMetrics }.map { metric ->
-            val values: Map<LocalDate, Double?> = when (metric) {
+            val daily: Map<LocalDate, GamificationDailyValue> = when (metric) {
                 StreakMetric.STEPS -> source.dailySteps
                 StreakMetric.ACTIVE_CALORIES_KCAL -> source.dailyActiveCalories
                 StreakMetric.ACTIVE_MINUTES -> source.dailyActiveMinutes
                 StreakMetric.ENERGY_LEVEL -> emptyMap()
             }
+            val values: Map<LocalDate, Double?> = daily.mapValues { it.value.value }
+            val completeness = daily.mapValues { it.value.completeness }
             val data = StreakDataMapper.fromDailyValues(
                 metric = metric,
                 values = values,
                 today = today,
-                dynamicStepGoals = if (metric == StreakMetric.STEPS) source.effectiveDailyStepGoals else emptyMap(),
+                dynamicStepGoals = if (metric == StreakMetric.STEPS) deviceDynamicGoals else emptyMap(),
                 energyLevelTargets = source.energyLevelTargets,
                 energyGoalSupported = source.energyGoalSupported,
+                completeness = completeness,
+                profileStepGoals = if (metric == StreakMetric.STEPS) profileStepGoals else emptyMap(),
             )
             StreakView(
                 metric,

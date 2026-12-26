@@ -861,7 +861,8 @@ object PersonalSettings {
                                 val edit = p.edit()
                                 p.all.keys.filter { it !in SpO2DisplaySettings.PRESERVED_KEYS }.forEach { edit.remove(it) }
                                 edit.apply()
-                                // Custom image is private profile data and must be removed with the profile.
+                                // Custom image and step-goal history are private profile data and must be removed with the profile.
+                                StepGoalSettings.clear(context)
                                 if (!AvatarStore.remove(context)) {
                                     Toast.makeText(context, R.string.avatar_error_saving, Toast.LENGTH_LONG).show()
                                 }
@@ -873,10 +874,12 @@ object PersonalSettings {
             saveButton.setOnClickListener {
                 fun intValue(v: EditText, min: Int, max: Int): Boolean =
                     v.text.isBlank() || v.text.toString().toIntOrNull()?.let { it in min..max } == true
+                fun stepGoalValue(v: EditText): Boolean =
+                    v.text.isBlank() || de.pulselibre.localStepGoal(v.text.toString()) != null
                 fun decimalValue(v: EditText, min: Double, max: Double): Boolean =
                     v.text.isBlank() || v.text.toString().replace(',', '.').toDoubleOrNull()?.let { it in min..max } == true
                 if (!intValue(height, 50, 250) || !decimalValue(weight, 15.0, 400.0) ||
-                    !intValue(stepGoal, 100, 100000) || !decimalValue(sleepGoal, 1.0, 16.0) ||
+                    !stepGoalValue(stepGoal) || !decimalValue(sleepGoal, 1.0, 16.0) ||
                     !intValue(resting, 25, 220) ||
                     !intValue(energyDeficit, EnergyLevelForecast.MIN_DEFICIT_KCAL, EnergyLevelForecast.MAX_DEFICIT_KCAL) ||
                     !intValue(energyIntake, 800, 8_000) ||
@@ -913,6 +916,7 @@ object PersonalSettings {
                 save("height_cm", height.text.toString().trim())
                 save("weight_kg", weight.text.toString().trim().replace(',', '.'))
                 save("step_goal", stepGoal.text.toString().trim())
+                StepGoalSettings.recordProfileGoal(context, stepGoal.text.toString().trim(), java.time.LocalDate.now())
                 save("wrist", wristOptions[handedness.selectedItemPosition].first)
                 save("units", unitOptions[units.selectedItemPosition].first)
                 save("sleep_goal_hours", sleepGoal.text.toString().trim().replace(',', '.'))

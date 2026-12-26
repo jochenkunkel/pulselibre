@@ -90,3 +90,25 @@ Zielhistorie, rückwirkender Auswertung, Meilensteinen und Gerätewechsel ab.
 - **Grenzen:** Lokale Emulator-Instrumentierung ist auf dem Server ohne KVM nicht ausführbar; die Tests werden
   kompiliert und über die CI (FULL) ausgeführt. Nicht validierte Heil- oder Sportmetriken außerhalb des validierten Produktpfads bleiben
   deaktiviert. Keine Cloud, kein Konto, keine externe KI zur Laufzeit.
+
+## Nachbesserung G8.1 (Befunde G8-01 bis G8-03)
+
+- **Historische Schrittziele (G8-01):** Das aktuelle Profilziel (`step_goal`) wird nicht mehr rückwirkend auf alle
+  historischen Tage angewandt. `ProfileStepGoalHistory` speichert eigene Profilziele mit Gültigkeitsdatum
+  (`step_goals`-Store, portabel via `AppSettingsBackup`); eine Migration übernimmt einen bestehenden Profilwert
+  ausschließlich ab dem Migrationstag. Änderungen und Löschungen gelten vorwärts; frühere Tage behalten ihr
+  historisches Ziel bzw. fallen ohne eigenes Ziel auf das historische Geräteziel zurück. Auch die
+  Regelmäßigkeits-/Wochenauswertung und die Tages-Timeline verwenden die historische Zuordnung statt des heutigen
+  Werts.
+- **Tagesvollständigkeit (G8-02):** `GamificationSourceData` transportiert explizite Tageswerte mit
+  `DayCompleteness` (COMPLETE/PARTIAL/UNKNOWN/MISSING). Der Read-Port trennt das abgeschlossene Tagesfenster
+  (`completeDaysEnd` = Beginn des heutigen Tages) von den laufenden heutigen Daten, erkennt widersprüchliche
+  Zeitstempel als UNKNOWN und fehlende Tage als MISSING statt als Null. Die Streak-Domäne bewahrt Vollständigkeit und
+  Detailgrund pro Tag; unvollständige oder fehlende Tage unter Ziel sind weder Erfolg noch Misserfolg, lösen
+  `needsSync`/`provisional` aus und werden durch spätere vollständige Daten deterministisch korrigiert.
+- **Dynamische Obergrenze (G8-03):** `StepGoalPolicy.effectiveDailyStepGoal` trennt Quellen: ein gültiges eigenes
+  Profilziel behält Vorrang (unverändert), das dynamische Geräteziel wird auf die konfigurierte Obergrenze begrenzt;
+  ein festes Streak-Ziel bleibt davon unabhängig. Dieselbe Grenze wird im normalen Schrittzielpfad der App
+  (`DashboardOverviewView`, Tages-Timeline, `StepGoalSettings.dynamicCap`) verwendet und über die
+  Gamification-Einstellungen synchronisiert. Geräte- oder Hardwareziele werden nie verändert; die Grenze wirkt nur
+  auf die lokale Anzeige/Auswertung.

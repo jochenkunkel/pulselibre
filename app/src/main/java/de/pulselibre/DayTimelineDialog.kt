@@ -95,8 +95,9 @@ internal fun showDayTimeline(activity: MainActivity, worker: Executor) {
                     (if (band.isNotEmpty()) activity.getString(R.string.tl_note_band, bandLaneTitle) + " " else "") +
                     activity.getString(R.string.tl_note_gaps, zone.id)
                 if (lanes.isEmpty() && strips.isEmpty()) return@runOnUiThread
+                val ownGoalForDay = StepGoalSettings.ownGoal(activity, date, LocalDate.now(zone))
                 val chart = DayTimelineView(activity, day, lanes, zone,
-                    effectiveStepGoal(activity.getSharedPreferences(SpO2DisplaySettings.STORE, android.content.Context.MODE_PRIVATE).getString("step_goal", null), steps.goal), palette.ink, palette.track,
+                    effectiveStepGoal(ownGoalForDay?.toString(), steps.goal, StepGoalSettings.dynamicCap(activity)), palette.ink, palette.track,
                     listOf(palette.indicator, palette.accent, palette.muted), strips)
                 chart.contentDescription = description
                 chart.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES

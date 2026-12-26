@@ -67,10 +67,11 @@ object GamificationSettingsDialog {
             context.getString(R.string.gm_settings_fixed_steps),
             ((stepsCurrent.stepRule as? StepGoalRule.Fixed)?.steps ?: 12_000).toString(),
         )
+        val sharedCap = de.pulselibre.StepGoalSettings.dynamicCap(context)
         val dynamicCapField = ui.inputField(
             context.getString(R.string.gm_settings_dynamic_cap),
             (stepsCurrent.stepRule as? StepGoalRule.DynamicEffective)?.capSteps?.toString()
-                ?: prefs.stepDynamicCap.toString(),
+                ?: sharedCap.toString(),
         )
         layout.addView(fixedStepsField.first, ui.fullWidth(top = 4))
         layout.addView(dynamicCapField.first, ui.fullWidth(top = 4))
@@ -151,13 +152,14 @@ object GamificationSettingsDialog {
                 if (minutesSwitch.isChecked && minutes?.let { it in 5.0..1_440.0 } != true) {
                     ui.toast(context.getString(R.string.gm_settings_invalid, context.getString(R.string.gm_metric_active_minutes))); return@setOnClickListener
                 }
+                val resolvedCap = dynamicCap?.takeIf { it in 100..100_000 } ?: sharedCap
                 val outcome = controller.updatePreferences { old ->
                     var updated = old.copy(
                         gamificationEnabled = gamificationSwitch.isChecked,
                         challengesEnabled = challengesSwitch.isChecked,
                         streaksEnabled = streaksSwitch.isChecked,
                         showOnHome = homeSwitch.isChecked,
-                        stepDynamicCap = dynamicCap?.takeIf { it in 100..100_000 } ?: old.stepDynamicCap,
+                        stepDynamicCap = resolvedCap,
                     )
                     fun applyGoal(metric: StreakMetric, enabled: Boolean, chosen: StreakGoalSettings) {
                         if (!enabled) {
@@ -179,7 +181,7 @@ object GamificationSettingsDialog {
                     }
                     applyGoal(
                         StreakMetric.STEPS, stepsSwitch.isChecked,
-                        if (dynamicMode) StreakGoalSettings.stepsDynamic(dynamicCap) else StreakGoalSettings.stepsFixed(fixedSteps ?: 12_000),
+                        if (dynamicMode) StreakGoalSettings.stepsDynamic(resolvedCap) else StreakGoalSettings.stepsFixed(fixedSteps ?: 12_000),
                     )
                     applyGoal(
                         StreakMetric.ACTIVE_CALORIES_KCAL, kcalSwitch.isChecked,
@@ -195,6 +197,10 @@ object GamificationSettingsDialog {
                 }
                 when (outcome) {
                     is GamificationOutcome.Success -> {
+                        if (!de.pulselibre.StepGoalSettings.saveDynamicCap(context, resolvedCap)) {
+                            ui.toast(context.getString(R.string.gm_settings_invalid, "dynamic_cap"))
+                            return@setOnClickListener
+                        }
                         ui.toast(context.getString(R.string.gm_settings_saved))
                         onSaved()
                         dialog.dismiss()
