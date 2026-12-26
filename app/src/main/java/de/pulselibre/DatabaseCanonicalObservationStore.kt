@@ -220,7 +220,9 @@ internal class DatabaseCanonicalObservationStore(
                             if (provenance == null) {
                                 bindObservation(insertObservation, observation)
                                 if (insertObservation.executeInsert() == -1L) {
-                                    racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
+                                    racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(
+                                        0, "insert", record = observation,
+                                    )
                                 } else {
                                     inserted = true
                                 }
@@ -230,12 +232,16 @@ internal class DatabaseCanonicalObservationStore(
                                 inTransaction = true
                                 bindObservation(insertObservation, observation)
                                 if (insertObservation.executeInsert() == -1L) {
-                                    racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(0, "insert")
+                                    racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(
+                                        0, "insert", record = observation,
+                                    )
                                 } else {
                                     operation = "insert_provenance"
                                     bindProvenance(insertProvenance!!, observation, provenance)
                                     if (insertProvenance.executeInsert() == -1L) {
-                                        racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(0, "insert_provenance")
+                                        racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(
+                                            0, "insert_provenance", record = observation,
+                                        )
                                     } else {
                                         operation = "commit"
                                         db.setTransactionSuccessful()
@@ -274,10 +280,11 @@ internal class DatabaseCanonicalObservationStore(
                         } finally {
                             if (inTransaction) {
                                 try {
-                                    db.endTransaction()
+                                    rollbackEndTransactionForTest?.invoke(db) ?: db.endTransaction()
                                 } catch (failure: SQLiteException) {
                                     rollbackFailure = failure
                                 }
+                                inTransaction = false
                             }
                             insertProvenance?.close()
                             insertObservation.close()
@@ -288,30 +295,37 @@ internal class DatabaseCanonicalObservationStore(
                         if (!lifecycle.retireOpenHelper()) {
                             return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.PersistenceUncertain(
                                 0, observation, "helper_close_failure",
+                                causeOperation = when {
+                                    commitFailure != null -> "commit"
+                                    failedOperation != null -> failedOperation
+                                    rollbackFailure != null -> "rollback_failure"
+                                    else -> null
+                                },
                             )
                         }
                     }
                     commitFailure?.let {
-                        return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.StorageFailure(0, "commit")
+                        return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.StorageFailure(null, "commit")
                     }
                     rollbackFailure?.let {
                         return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.PersistenceUncertain(
-                            0, observation, "rollback_failure"
+                            0, observation, "rollback_failure",
+                            causeOperation = failedOperation,
                         )
                     }
                     bodyFailure?.let {
                         return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.StorageFailure(
-                            0, failedOperation ?: "write"
+                            0, failedOperation ?: "write", record = observation,
                         )
                     }
                     racedOutcome?.let { return@withCoordinatedSqliteWrite it }
                     if (inserted) CanonicalObservationWriteOutcome.Inserted(observation)
-                    else CanonicalObservationWriteOutcome.StorageFailure(0, "write")
+                    else CanonicalObservationWriteOutcome.StorageFailure(0, "write", record = observation)
                 }
             }
-            outcome ?: CanonicalObservationWriteOutcome.StorageFailure(0, "closed")
+            outcome ?: CanonicalObservationWriteOutcome.StorageFailure(null, "closed")
         } catch (_: SQLiteException) {
-            CanonicalObservationWriteOutcome.StorageFailure(0, "open_or_write")
+            CanonicalObservationWriteOutcome.StorageFailure(null, "open_or_write")
         }
     }
 
@@ -344,6 +358,7 @@ internal class DatabaseCanonicalObservationStore(
                         var rollbackFailure: SQLiteException? = null
                         var failedIndex: Int? = null
                         var failedOperation: String? = null
+                        var lastAttemptedIndex = -1
                         var earlyReport: CanonicalObservationWriteReport? = null
                         lifecycle.use { database ->
                             database.ensureHistoricalStoreCopied()
@@ -394,8 +409,11 @@ internal class DatabaseCanonicalObservationStore(
                                         }
                                         if (outcome is CanonicalObservationWriteOutcome.Inserted) {
                                             activeIndex = index
+                                            lastAttemptedIndex = index
                                             bindObservation(insert, outcome.record)
                                             if (insert.executeInsert() == -1L) {
+                                                failedIndex = index
+                                                failedOperation = "insert"
                                                 earlyReport = CanonicalObservationWriteContract.rolledBackReport(
                                                     plan, "storage_failure",
                                                     failedIndex = index, failedOperation = "insert",
@@ -406,6 +424,8 @@ internal class DatabaseCanonicalObservationStore(
                                                 operation = "insert_provenance"
                                                 bindProvenance(insertProvenance, outcome.record, provenance)
                                                 if (insertProvenance.executeInsert() == -1L) {
+                                                    failedIndex = index
+                                                    failedOperation = "insert_provenance"
                                                     earlyReport = CanonicalObservationWriteContract.rolledBackReport(
                                                         plan, "storage_failure",
                                                         failedIndex = index, failedOperation = "insert_provenance",
@@ -457,7 +477,7 @@ internal class DatabaseCanonicalObservationStore(
                                 if (inTransaction) {
                                     if (db.inTransaction()) {
                                         try {
-                                            db.endTransaction()
+                                            rollbackEndTransactionForTest?.invoke(db) ?: db.endTransaction()
                                         } catch (failure: SQLiteException) {
                                             rollbackFailure = failure
                                         }
@@ -470,36 +490,49 @@ internal class DatabaseCanonicalObservationStore(
                         val helperRetireFailed = if (commitFailure != null || rollbackFailure != null) {
                             !lifecycle.retireOpenHelper()
                         } else false
+                        fun withTechnicalFailure(
+                            report: CanonicalObservationWriteReport,
+                            operation: String,
+                            category: CanonicalWriteFailureCategory,
+                        ): CanonicalObservationWriteReport = report.copy(
+                            outcomes = report.outcomes + CanonicalObservationWriteOutcome.StorageFailure(
+                                null, operation, category = category,
+                            ),
+                        )
                         fun withHelperFailure(report: CanonicalObservationWriteReport): CanonicalObservationWriteReport =
-                            if (!helperRetireFailed) report else report.copy(
-                                outcomes = report.outcomes + CanonicalObservationWriteOutcome.StorageFailure(
-                                    null, "helper_close_failure",
-                                    category = CanonicalWriteFailureCategory.HELPER_LIFECYCLE,
-                                ),
+                            if (!helperRetireFailed) report else withTechnicalFailure(
+                                report, "helper_close_failure", CanonicalWriteFailureCategory.HELPER_LIFECYCLE,
                             )
                         // Transaction/helper retired. Commit error attribution must not become open_or_migrate or insert.
                         commitFailure?.let {
                             val rollbackProven = verifyPlannedInsertsAbsent(plan)
-                            return@withCoordinatedSqliteWrite if (rollbackProven) {
-                                withHelperFailure(CanonicalObservationWriteContract.rolledBackReport(
+                            val base = if (rollbackProven) {
+                                CanonicalObservationWriteContract.rolledBackReport(
                                     plan, "commit_failure",
                                     failedIndex = null, failedOperation = "commit",
-                                ))
+                                )
                             } else {
-                                withHelperFailure(CanonicalObservationWriteContract.uncertainReport(
+                                CanonicalObservationWriteContract.uncertainReport(
                                     plan, "commit_failure",
                                     failedIndex = null, failedOperation = "commit",
-                                ))
+                                )
                             }
+                            val withSecondary = if (rollbackFailure != null) {
+                                withTechnicalFailure(base, "rollback_failure", CanonicalWriteFailureCategory.TRANSACTION)
+                            } else base
+                            return@withCoordinatedSqliteWrite withHelperFailure(withSecondary)
                         }
                         rollbackFailure?.let {
-                            return@withCoordinatedSqliteWrite withHelperFailure(
-                                CanonicalObservationWriteContract.uncertainReport(
-                                    plan, "rollback_failure",
-                                    failedIndex = failedIndex,
-                                    failedOperation = if (failedIndex == null) "rollback" else failedOperation,
-                                )
+                            val base = CanonicalObservationWriteContract.uncertainReport(
+                                plan, "rollback_failure",
+                                failedIndex = failedIndex,
+                                failedOperation = failedOperation,
+                                firstUnattemptedIndex = lastAttemptedIndex + 1,
                             )
+                            val withRollback = withTechnicalFailure(
+                                base, "rollback_failure", CanonicalWriteFailureCategory.TRANSACTION,
+                            )
+                            return@withCoordinatedSqliteWrite withHelperFailure(withRollback)
                         }
                         bodyFailure?.let {
                             return@withCoordinatedSqliteWrite CanonicalObservationWriteContract.rolledBackReport(
@@ -697,7 +730,9 @@ internal class DatabaseCanonicalObservationStore(
         @Volatile internal var atomicWritePhaseForTest: ((AtomicWritePhase) -> Unit)? = null
         /** Deterministic test seam for the commit boundary; production leaves this null. */
         @Volatile internal var beforeCommitForTest: (() -> Unit)? = null
-        /** Deterministic test seam for the actual endTransaction boundary; production leaves this null. */
+        /** Deterministic test seam for the actual commit endTransaction boundary; production leaves this null. */
         @Volatile internal var endTransactionForTest: ((SQLiteDatabase) -> Unit)? = null
+        /** Deterministic test seam for the cleanup rollback endTransaction boundary; production leaves this null. */
+        @Volatile internal var rollbackEndTransactionForTest: ((SQLiteDatabase) -> Unit)? = null
     }
 }
