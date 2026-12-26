@@ -310,7 +310,10 @@ class GamificationControllerInstrumentedTest {
         assertTrue(controller.resetAll() is GamificationOutcome.Success)
         assertTrue(store.load() is GamificationStore.Load.Empty)
 
-        // Disabled gamification still loads state without inventing progress.
+        // Disabled gamification still loads state without inventing progress (goal explicitly recorded for both days).
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(1),
+        ) is GamificationOutcome.Success)
         controller.updatePreferences { it.copy(gamificationEnabled = false, showOnHome = false) }
         port.data = source(steps = stepSeries(2, 12_000.0))
         val hidden = (controller.loadDashboard() as GamificationOutcome.Success).value

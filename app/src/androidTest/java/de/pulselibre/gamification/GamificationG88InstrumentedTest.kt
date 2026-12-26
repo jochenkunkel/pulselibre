@@ -3,7 +3,12 @@ package de.pulselibre.gamification
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import de.pulselibre.R
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.pulselibre.AppSettingsBackup
 import de.pulselibre.CirqaDatabase
@@ -47,7 +52,10 @@ class GamificationG88InstrumentedTest {
         port = FakeGamificationReadPort()
     }
 
-    @After fun tearDown() { context.clear() }
+    @After fun tearDown() {
+        ChallengesActivity.controllerFactoryForTest = null
+        context.clear()
+    }
 
     private fun controller(dynamicCap: Boolean = false, providerStore: GamificationStore = store, providerPort: GamificationReadPort = port): GamificationController =
         GamificationController(
@@ -560,5 +568,62 @@ class GamificationG88InstrumentedTest {
         assertFalse(rawPrefs.all.keys.any { it.startsWith("state_v1_") })
         val third = flakyStore.load() as GamificationStore.Load.Loaded
         assertEquals(first.state, third.state)
+    }
+
+    private fun findTag(root: View, tag: String): View? {
+        if (root.tag == tag) return root
+        if (root is ViewGroup) for (index in 0 until root.childCount) findTag(root.getChildAt(index), tag)?.let { return it }
+        return null
+    }
+
+    private fun collectTexts(root: View): List<String> = buildList {
+        fun visit(view: View) {
+            if (view is TextView) add(view.text?.toString().orEmpty())
+            if (view is ViewGroup) for (index in 0 until view.childCount) visit(view.getChildAt(index))
+        }
+        visit(root)
+    }
+
+    private fun waitForTag(scenario: ActivityScenario<*>, tag: String, timeoutMs: Long = 12_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            var found = false
+            try {
+                scenario.onActivity { activity -> found = findTag(activity.window.decorView, tag) != null }
+            } catch (_: Exception) { }
+            if (found) return true
+            Thread.sleep(40)
+        }
+        return false
+    }
+
+    @Test
+    fun unsupportedLegacyChallengeAndCustomRuleAreShownAsNotEvaluable() {
+        putLegacyChunks(legacyStateJson(1), "state_v1_")
+        val c = controller()
+        ChallengesActivity.controllerFactoryForTest = { c }
+        ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
+            assertTrue(waitForTag(scenario, "challenge_card_g88-kcal-instance"))
+            Thread.sleep(150)
+            scenario.onActivity { activity ->
+                val card = findTag(activity.window.decorView, "challenge_card_g88-kcal-instance")!!
+                val texts = collectTexts(card)
+                val unavailable = activity.getString(R.string.gm_status_unavailable)
+                assertTrue("status missing: $texts", texts.any { it.contains(unavailable) })
+                assertTrue("note missing: $texts", texts.any { it.contains(activity.getString(R.string.gm_unavailable_note)) })
+                assertTrue("legacy reason missing: $texts", texts.any { it.contains("active calories") })
+                assertFalse("unsupported must not claim success: $texts",
+                    texts.any { it == activity.getString(R.string.gm_status_reached) })
+            }
+            scenario.onActivity { activity -> findTag(activity.window.decorView, "challenge_tab_custom")!!.performClick() }
+            assertTrue(waitForTag(scenario, "custom_rule_unavailable_custom-kcal-run-g88"))
+            Thread.sleep(150)
+            scenario.onActivity { activity ->
+                val card = findTag(activity.window.decorView, "custom_rule_unavailable_custom-kcal-run-g88")!!
+                val texts = collectTexts(card)
+                assertTrue(texts.any { it.contains(activity.getString(R.string.gm_status_unavailable)) })
+                assertTrue(texts.any { it.contains(activity.getString(R.string.gm_unavailable_note)) })
+            }
+        }
     }
 }

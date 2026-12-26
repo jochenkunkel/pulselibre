@@ -151,6 +151,7 @@ class GamificationG84InstrumentedTest {
         ))
         val legacyState = GamificationState(
             preferences = StreakPreferences(
+                enabledMetrics = setOf(StreakMetric.STEPS),
                 histories = mapOf(StreakMetric.STEPS to legacyHistory),
                 pauseDates = setOf(today.minusDays(2)),
             ),
