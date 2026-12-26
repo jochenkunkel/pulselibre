@@ -270,7 +270,7 @@ class Wave16h2TerminalAdmissionInstrumentedTest {
                 recorder.technicalDiagnostics().activeSessions)
             val secondAdapter = CountingAdapter(CountingSession(WearableIdentity("w16h2-quarantine-2")))
             val second = recorder.openSession(registry(secondAdapter), WearableIdentity("w16h2-quarantine-2"))!!
-            assertTrue((second as CanonicalWearableSession).isRejected)
+            assertTrue(second.isRejected)
             assertEquals(0, secondAdapter.openCalls.get())
             assertEquals(0L, rowCount(context, "w16h2-fail-initial"))
             assertEquals("FAILED", recorder.technicalDiagnostics().state)
