@@ -1,9 +1,13 @@
 package de.pulselibre.gamification
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
@@ -47,6 +51,7 @@ class GamificationScreenshotsInstrumentedTest {
         ChallengesActivity.controllerFactoryForTest = null
         StreakDetailActivity.controllerFactoryForTest = null
         screenshotDir().apply { mkdirs(); listFiles { file -> file.name.endsWith(".png") }?.forEach { it.delete() } }
+        clearPublicScreenshots()
     }
 
     @After fun tearDown() {
@@ -61,11 +66,45 @@ class GamificationScreenshotsInstrumentedTest {
     private fun screenshotDir(): File =
         File(base.filesDir, "gamification_screenshots").apply { mkdirs() }
 
+    private fun publicRelativePath(): String =
+        Environment.DIRECTORY_DOWNLOADS + "/PulseLibreGamificationScreenshots"
+
+    private fun clearPublicScreenshots() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        try {
+            base.contentResolver.delete(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                arrayOf(publicRelativePath() + "/%"),
+            )
+        } catch (_: Exception) {
+            // Cleanup of stale public copies is best effort; the test itself asserts every new PNG.
+        }
+    }
+
+    private fun publishPublicCopy(name: String, file: File) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val mime = if (name.endsWith(".png")) "image/png" else "text/plain"
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, publicRelativePath())
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = base.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw AssertionError("could not create public screenshot entry $name")
+        base.contentResolver.openOutputStream(uri)?.use { out ->
+            file.inputStream().use { input -> input.copyTo(out) }
+        } ?: throw AssertionError("could not open public screenshot stream $name")
+        base.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+    }
+
     private fun savePng(name: String, bitmap: Bitmap) {
         val file = File(screenshotDir(), name)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("PNG screenshot was not written: ${file.absolutePath}", file.length() > 1_000)
         assertTrue("PNG signature missing for $name", file.readBytes().take(4).toByteArray().contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)))
+        publishPublicCopy(name, file)
     }
 
     private fun findTag(root: View, tag: String): View? {
@@ -310,5 +349,6 @@ class GamificationScreenshotsInstrumentedTest {
                 expected.forEach { appendLine("$it") }
             }
         )
+        publishPublicCopy("manifest.txt", File(screenshotDir(), "manifest.txt"))
     }
 }

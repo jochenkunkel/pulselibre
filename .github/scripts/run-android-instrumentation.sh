@@ -5,11 +5,18 @@ scope="${CI_SCOPE:-}"
 instrumentation_class="${INSTRUMENTATION_CLASS:-ALL}"
 history_benchmark="${RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK:-false}"
 
+GAMIFICATION_SCREENSHOT_PUBLIC_DIR="/sdcard/Download/PulseLibreGamificationScreenshots"
+
 pull_gamification_screenshots() {
   local out="app/build/reports/gamification-screenshots"
   local tmp
   mkdir -p "$out"
   tmp="$(mktemp -d)"
+  if adb pull "$GAMIFICATION_SCREENSHOT_PUBLIC_DIR/." "$out/" >/dev/null 2>&1 \
+      && compgen -G "$out/*.png" >/dev/null 2>&1; then
+    rm -rf "$tmp"
+    return 0
+  fi
   if adb exec-out run-as de.pulselibre sh -c 'cd files && tar -cf - gamification_screenshots' 2>/dev/null \
       | tar -xf - -C "$tmp" 2>/dev/null; then
     cp "$tmp/gamification_screenshots/"* "$out/" 2>/dev/null || true
@@ -28,7 +35,7 @@ pull_gamification_screenshots() {
   if command -v adb >/dev/null 2>&1 \
       && [[ "$scope" == "FULL" || "$instrumentation_class" == *GamificationScreenshotsInstrumentedTest* ]] \
       && ! compgen -G "$out/*.png" >/dev/null 2>&1; then
-    echo "::error::G8.6 screenshot export found no PNG files in app files/gamification_screenshots"
+    echo "::error::G8.6 screenshot export found no PNG files in app files/gamification_screenshots or public Downloads"
     return 1
   fi
 }
@@ -60,6 +67,9 @@ if [[ "$instrumentation_class" != "ALL" ]]; then
     } >>"$GITHUB_STEP_SUMMARY"
   fi
   bash .github/scripts/require-emulator-serial.sh
+  if command -v adb >/dev/null 2>&1; then
+    adb shell rm -rf "$GAMIFICATION_SCREENSHOT_PUBLIC_DIR" >/dev/null 2>&1 || true
+  fi
   gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
   gradle :app:connectedDebugAndroidTest --stacktrace \
     "-Pandroid.testInstrumentationRunnerArguments.class=$instrumentation_class"
@@ -72,6 +82,9 @@ if [[ "$scope" != "FULL" ]]; then
   exit 1
 fi
 
+if command -v adb >/dev/null 2>&1; then
+  adb shell rm -rf "$GAMIFICATION_SCREENSHOT_PUBLIC_DIR" >/dev/null 2>&1 || true
+fi
 bash tools/ci/run-ci.sh emulator --scope FULL
 pull_gamification_screenshots
 
