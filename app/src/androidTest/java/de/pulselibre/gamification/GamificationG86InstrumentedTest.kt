@@ -99,31 +99,32 @@ class GamificationG86InstrumentedTest {
             medals = MedalSpec(1.0, 1.25, 1.5),
         )
         val window = CalendarWindow(LocalDate.of(2026, 12, 1), LocalDate.of(2027, 1, 1))
-        val text = GamificationFormatting.challengePreviewText(base, rule, window, zone)
+        val app = de.pulselibre.AppLanguageSettings.wrap(base)
+        val text = GamificationFormatting.challengePreviewText(app, rule, window, zone)
         assertTrue(text.contains("Kombi Vorschau"))
         assertTrue(text.contains("Zwei Ziele mit Mindestanforderungen"))
         assertTrue(text.contains("01.12.2026"))
         assertTrue(text.contains("31.12.2026"))
         assertTrue(text.contains("UTC"))
-        val sport = de.pulselibre.activities.SportCatalog.label(base, SportIds.RUNNING)
+        val sport = de.pulselibre.activities.SportCatalog.label(app, SportIds.RUNNING)
         assertTrue("sport label missing: $text", text.contains(sport))
         assertTrue("count target missing: $text", text.contains("2"))
-        assertTrue("minimum distance missing: $text", text.contains(base.getString(R.string.gm_goal_min_distance, "5")))
-        assertTrue("minimum duration missing: $text", text.contains(base.getString(R.string.gm_goal_min_duration, "10")))
-        assertTrue("bronze line missing: $text", text.contains(base.getString(R.string.gm_medal_bronze)))
-        assertTrue("silver line missing: $text", text.contains(base.getString(R.string.gm_medal_silver)))
-        assertTrue("gold line missing: $text", text.contains(base.getString(R.string.gm_medal_gold)))
+        assertTrue("minimum distance missing: $text", text.contains(app.getString(R.string.gm_goal_min_distance, "5")))
+        assertTrue("minimum duration missing: $text", text.contains(app.getString(R.string.gm_goal_min_duration, "10")))
+        assertTrue("bronze line missing: $text", text.contains(app.getString(R.string.gm_medal_bronze)))
+        assertTrue("silver line missing: $text", text.contains(app.getString(R.string.gm_medal_silver)))
+        assertTrue("gold line missing: $text", text.contains(app.getString(R.string.gm_medal_gold)))
         // Scaled concrete silver/gold thresholds: duration 3600s * 1.25 = 75min, * 1.5 = 90min; count 2 -> ceil(3), 3.
         assertTrue("silver duration threshold missing: $text", text.contains("75"))
         assertTrue("gold duration threshold missing: $text", text.contains("90"))
-        assertTrue("minimum requirements must stay per activity: $text", text.contains(base.getString(R.string.gm_goal_min_distance, "5")))
-        assertTrue("minimum duration missing: $text", text.contains(base.getString(R.string.gm_goal_min_duration, "10")))
+        assertTrue("minimum requirements must stay per activity: $text", text.contains(app.getString(R.string.gm_goal_min_distance, "5")))
+        assertTrue("minimum duration missing: $text", text.contains(app.getString(R.string.gm_goal_min_duration, "10")))
 
         // Unavailable higher tiers are explicitly reported instead of invented.
         val bronzeOnly = rule.copy(medals = MedalSpec(1.0, null, null))
-        val bronzeText = GamificationFormatting.challengePreviewText(base, bronzeOnly, window, zone)
-        assertTrue(bronzeText.contains(base.getString(R.string.gm_medal_threshold_unavailable, base.getString(R.string.gm_medal_silver))))
-        assertTrue(bronzeText.contains(base.getString(R.string.gm_medal_threshold_unavailable, base.getString(R.string.gm_medal_gold))))
+        val bronzeText = GamificationFormatting.challengePreviewText(app, bronzeOnly, window, zone)
+        assertTrue(bronzeText.contains(app.getString(R.string.gm_medal_threshold_unavailable, app.getString(R.string.gm_medal_silver))))
+        assertTrue(bronzeText.contains(app.getString(R.string.gm_medal_threshold_unavailable, app.getString(R.string.gm_medal_gold))))
     }
 
     @Test
@@ -249,17 +250,18 @@ class GamificationG86InstrumentedTest {
             today,
         )
         val history = StreakGoalHistory.of(StreakGoalSettings.stepsFixed(12_000), today.minusDays(2000))
-        val recordShare = GamificationFormatting.streakShareContent(base, evaluation, history, forceHistoricalRecord = true)
+        val app = de.pulselibre.AppLanguageSettings.wrap(base)
+        val recordShare = GamificationFormatting.streakShareContent(app, evaluation, history, forceHistoricalRecord = true)
         assertEquals("730", recordShare.heroNumber)
-        assertEquals(base.getString(R.string.gm_streak_record_eyebrow), recordShare.eyebrow)
+        assertEquals(app.getString(R.string.gm_streak_record_eyebrow), recordShare.eyebrow)
         assertTrue(recordShare.periodText.contains("02.07.2023"))
         assertTrue(recordShare.periodText.contains("30.06.2025"))
         assertTrue(recordShare.recordText!!.contains("730"))
 
         val badge = evaluation.milestones.first { it.days == 365 }
-        val milestoneShare = GamificationFormatting.milestoneShareContent(base, evaluation, history, badge)!!
+        val milestoneShare = GamificationFormatting.milestoneShareContent(app, evaluation, history, badge)!!
         assertEquals("365", milestoneShare.heroNumber)
-        assertEquals(base.getString(R.string.gm_streak_milestone_eyebrow), milestoneShare.eyebrow)
+        assertEquals(app.getString(R.string.gm_streak_milestone_eyebrow), milestoneShare.eyebrow)
         assertTrue(milestoneShare.badgeText!!.contains("365"))
         assertTrue(milestoneShare.periodText.contains("2023"))
     }
