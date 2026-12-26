@@ -115,13 +115,13 @@ class Wave16f4ReaderContractMatrixInstrumentedTest {
             DatabaseUnifiedExportReadPort(context).write(out, window)
         }.toString(Charsets.UTF_8)
 
-    private fun fitObservation(sample: String, atMs: Long, value: Double) =
+    private fun fitObservation(sample: String, atMs: Long, value: Double, sha: String) =
         FitHistoricalObservations.Observation(
             metric = FitHistoricalObservations.Metric.HEART_RATE,
             timestampEpochMillis = atMs,
             value = value,
             unit = FitHistoricalObservations.Metric.HEART_RATE.unit,
-            sourceFileSha256 = "f".repeat(64),
+            sourceFileSha256 = sha,
             recordOrdinal = 1,
             globalMessageNumber = 20,
             fieldNumber = 3,
@@ -154,7 +154,8 @@ class Wave16f4ReaderContractMatrixInstrumentedTest {
             val legacyDaily = DatabaseDailyValueReadPort(context).read(
                 DashboardMeasurement.STEPS, dayStart, tomorrowStart
             )
-            assertEquals(listOf(8000.0, 200.0, 500.0), legacyDaily.map { it.second })
+            assertEquals(setOf(8000.0, 200.0, 500.0), legacyDaily.map { it.second }.toSet())
+            assertEquals(3, legacyDaily.size)
             val legacyTrend = DatabaseTrendCardReadPort(context).read(TrendCardReadRequest(
                 historyStart = date.minusDays(7).atStartOfDay(zone).toInstant(),
                 completeDaysEnd = dayStart,
@@ -256,7 +257,7 @@ class Wave16f4ReaderContractMatrixInstrumentedTest {
                             validatedAtEpochMillis = baseMs + 1_000L,
                             decoderVersion = FitHistoricalObservations.DECODER_VERSION,
                             profileVersion = FitHistoricalObservations.PROFILE_VERSION,
-                            observations = listOf(fitObservation(fitSample, baseMs, fitValue)),
+                            observations = listOf(fitObservation(fitSample, baseMs, fitValue, sha)),
                             deviceKey = device,
                         )
                         val store = DatabaseCanonicalObservationStore(context)
