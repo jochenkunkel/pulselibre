@@ -81,7 +81,9 @@ class GamificationReadPortMappingInstrumentedTest {
                 ),
                 stressRows = emptyList(),
                 activeCalories = listOf(
+                    MonitoringDailyTotals.Sample(ms(today.minusDays(1), 0), 0, 0.0),
                     MonitoringDailyTotals.Sample(ms(today.minusDays(1), 12), 0, 300.0),
+                    MonitoringDailyTotals.Sample(ms(today, 0), 0, 300.0),
                     MonitoringDailyTotals.Sample(ms(today, 12), 0, 300.0),
                 ),
                 moderateMinutes = listOf(ms(today.minusDays(1), 12) to 10.0, ms(today, 12) to 10.0),
@@ -114,7 +116,9 @@ class GamificationReadPortMappingInstrumentedTest {
 
         assertEquals(300.0, data.dailyActiveCalories[today]!!.value!!, 0.0)
         assertEquals(DayCompleteness.PARTIAL, data.dailyActiveCalories[today]!!.completeness)
-        assertEquals(DayCompleteness.PARTIAL, data.dailyActiveCalories[today.minusDays(1)]!!.completeness)
+        // Yesterday's own start record plus today's 00:00 closing record certify yesterday as COMPLETE.
+        assertEquals(300.0, data.dailyActiveCalories[today.minusDays(1)]!!.value!!, 0.0)
+        assertEquals(DayCompleteness.COMPLETE, data.dailyActiveCalories[today.minusDays(1)]!!.completeness)
         assertEquals(15.0, data.dailyActiveMinutes[today]!!.value!!, 0.0)
         assertEquals(DayCompleteness.PARTIAL, data.dailyActiveMinutes[today]!!.completeness)
         assertEquals(DayCompleteness.PARTIAL, data.dailyActiveMinutes[today.minusDays(1)]!!.completeness)

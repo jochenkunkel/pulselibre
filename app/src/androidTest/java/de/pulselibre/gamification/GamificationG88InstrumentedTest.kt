@@ -257,10 +257,13 @@ class GamificationG88InstrumentedTest {
 
     @Test
     fun realSqliteActiveCaloriesNeedMidnightClosureAndLateFitImportCorrection() {
+        val boundary = yesterday.atStartOfDay(zone).toInstant().toEpochMilli()
         val start = yesterday.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
         val close = today.atStartOfDay(zone).toInstant().toEpochMilli()
         CirqaDatabase(context).use { db ->
-            insertCalories(db.writableDatabase, start, 6.0, 400.0, 100, 0)
+            // Previous-day closing record exactly at yesterday 00:00 proves the counter started on this day.
+            insertCalories(db.writableDatabase, boundary, 6.0, 10.0, 90, 0)
+            insertCalories(db.writableDatabase, start, 6.0, 400.0, 100, 1)
         }
         var day = readPort().readFor(spec(kcal = true)).dailyActiveCalories.getValue(yesterday)
         assertEquals(400.0, day.value!!, 0.0)
@@ -276,7 +279,7 @@ class GamificationG88InstrumentedTest {
 
         // Late FIT import brings the local-midnight closing record carrying the finished value: now complete.
         CirqaDatabase(context).use { db ->
-            insertCalories(db.writableDatabase, close, 6.0, 500.0, 110, 1)
+            insertCalories(db.writableDatabase, close, 6.0, 500.0, 110, 2)
         }
         day = readPort().readFor(spec(kcal = true)).dailyActiveCalories.getValue(yesterday)
         assertEquals(500.0, day.value!!, 0.0)
