@@ -725,9 +725,6 @@ class ChallengesActivity : AppCompatActivity() {
         val minDistanceField = ui.inputField(getString(R.string.gm_custom_goal_min_distance), "")
         minDistanceField.second.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         layout.addView(minDistanceField.first, ui.fullWidth(top = 6))
-        val minCaloriesField = ui.inputField(getString(R.string.gm_custom_goal_min_calories), "")
-        minCaloriesField.second.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        layout.addView(minCaloriesField.first, ui.fullWidth(top = 6))
 
         fun refreshTargetLabel() {
             val kind = kinds[kindSpinner.selectedItemPosition]
@@ -781,7 +778,6 @@ class ChallengesActivity : AppCompatActivity() {
                 }
                 val minDurationMinutes = optionalPositive(minDurationField.second)
                 val minDistanceKm = optionalPositive(minDistanceField.second)
-                val minCaloriesKcal = optionalPositive(minCaloriesField.second)
                 if (optionalInvalid) {
                     ui.toast(getString(R.string.gm_custom_goal_invalid)); return@setOnClickListener
                 }
@@ -806,7 +802,6 @@ class ChallengesActivity : AppCompatActivity() {
                     perSportMinActivities = if (kind == GoalKind.SPORTS_WITH_MIN_ACTIVITIES) perSport else null,
                     minActivityDurationSeconds = ChallengeInputUnits.minimumDurationSeconds(minDurationMinutes),
                     minActivityDistanceMeters = ChallengeInputUnits.minimumDistanceMeters(minDistanceKm),
-                    minActivityCaloriesKcal = minCaloriesKcal,
                 )
                 val probe = ChallengeRule(
                     ruleId = "custom-pending",

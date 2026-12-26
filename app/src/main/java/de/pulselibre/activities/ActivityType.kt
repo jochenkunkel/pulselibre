@@ -32,6 +32,8 @@ object FitSportType {
 object ActivityTypeStore {
     private const val PREFS = "activity_types"
     fun get(c: Context, key: String): Int? = parse(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null))
+    /** Reads the source-qualified key first and falls back to the pre-G8.3 start-time key. */
+    fun get(c: Context, key: String, legacyKey: String?): Int? = get(c, key) ?: legacyKey?.let { get(c, it) }
     internal fun parse(v: String?): Int? = when {
         v == null -> null
         v.startsWith("sport:") -> v.removePrefix("sport:").toIntOrNull()
@@ -52,8 +54,8 @@ object ActivityTypeStore {
 object ActivityHiddenStore {
     const val PREFS = "activity_hidden"
     fun isHidden(c: Context, key: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(key, false)
-    /** Same key as [ActivityEntry.key] for a band session: hidden sessions keep their row but skip profile reads. */
-    fun isHidden(c: Context, session: BandSession) = isHidden(c, "band:${session.startMs}")
+    /** Source-qualified key or historical start-time key: hidden sessions keep their row but skip profile reads. */
+    fun isHidden(c: Context, session: BandSession) = isHidden(c, session.sessionKey) || isHidden(c, session.legacyKey)
     fun hide(c: Context, key: String) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(key, true).apply() }
 }
 

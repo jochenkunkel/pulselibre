@@ -76,9 +76,11 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         PositionTrackStore(context).use { store ->
             val tracks = store.sessions()
             return ActivityCatalog.merge(snapshot.sessions, tracks, System.currentTimeMillis())
-                .filterNot { ActivityHiddenStore.isHidden(context, it.key) }.map { e ->
+                .filterNot { ActivityHiddenStore.isHidden(context, it.key) || (it.band != null && ActivityHiddenStore.isHidden(context, it.band)) }.map { e ->
                 val pts = e.track?.let { store.points(it.id) }.orEmpty()
-                val profiles = e.band?.let { snapshot.profilesBySessionStart[it.startMs] } ?: ActivityProfileSamples()
+                val profiles = e.band?.let {
+                    snapshot.profilesBySessionKey[it.sessionKey] ?: snapshot.profilesBySessionStart[it.startMs]
+                } ?: ActivityProfileSamples()
                 Loaded(e, pts, ActivityTypeSuggestion.suggest(pts), ActivityProfiles.pace(pts), ActivityProfiles.elevation(pts),
                     profiles.heart, profiles.oxygen)
             }
@@ -202,7 +204,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
             TrackThumbView(context, item.points, routePreviewColor).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
             actions.addView(View(context), LayoutParams(0, 1, 1f))
-            val saved = ActivitySavedStore.isSaved(context, e.key)
+            val saved = savedKey(e) != null
             actions.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
                 context.getString(if (saved) R.string.act_unsave else R.string.act_save), palette.indicator) { toggleSaved(item, summary, durationS) }
                 .apply { tag = "activity_save_${e.key}" })
@@ -238,7 +240,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             b.calories?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_kcal, it.toInt())) }
             // #875 K6: the band's own session summary; shown as written, never merged with the phone track's values
             b.distanceMeters?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_band_distance, it / 1000.0)) }
-            b.timerSeconds?.takeIf { it > 0 }?.let { s ->
+            b.movingSeconds?.takeIf { it > 0 }?.let { s ->
                 val m = Math.round(s / 60.0)
                 line(context.getString(R.string.act_band_moving, m / 60, m % 60))
             }
@@ -520,8 +522,9 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     /** #792 (owner 29.11.): keep a stable snapshot for analyses and training progress, or remove the mark. */
     private fun toggleSaved(item: Loaded, summary: PositionTrackSummary?, durationS: Long?) {
         val e = item.entry
-        if (ActivitySavedStore.isSaved(context, e.key)) {
-            ActivitySavedStore.unsave(context, e.key)
+        val existingSavedKey = savedKey(e)
+        if (existingSavedKey != null) {
+            ActivitySavedStore.unsave(context, existingSavedKey)
             android.widget.Toast.makeText(context, R.string.act_unsaved_toast, android.widget.Toast.LENGTH_SHORT).show()
         } else {
             val json = org.json.JSONObject().put("startMs", e.startMs).put("endMs", e.endMs ?: org.json.JSONObject.NULL)
@@ -546,7 +549,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         if (e.key in deleting) {
             android.widget.Toast.makeText(context, R.string.act_deleting, android.widget.Toast.LENGTH_LONG).show(); return
         }
-        if (ActivitySavedStore.isSaved(context, e.key)) {
+        if (savedKey(e) != null) {
             android.widget.Toast.makeText(context, R.string.act_delete_saved, android.widget.Toast.LENGTH_LONG).show(); return
         }
         if (e.track != null && e.track.endMs == null) {
@@ -614,7 +617,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 main.post { deleting -= e.key; android.widget.Toast.makeText(context, R.string.act_delete_track_failed, android.widget.Toast.LENGTH_LONG).show(); refresh() }
                 return@Thread
             }
-            ActivityTypeStore.remove(context, e.key, *listOfNotNull(e.track?.let { "gps:${it.startMs}" }).toTypedArray())
+            ActivityTypeStore.remove(context, e.key, *listOfNotNull(e.band?.legacyKey, e.track?.let { "gps:${it.startMs}" }).toTypedArray())
             ActivityHiddenStore.hide(context, e.key)
             try { SportRecognizer.forget(context, e.key) } catch (_: Exception) {}
             main.post { deleting -= e.key; android.widget.Toast.makeText(context, R.string.act_deleted, android.widget.Toast.LENGTH_SHORT).show(); foldPrefs.edit().remove("entry_${e.key}").remove("activity_pace_${e.key}").remove("activity_elevation_${e.key}").apply(); maps.remove(e.key)?.release(); refresh() }
@@ -633,7 +636,15 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
      * imported and the entry becomes "band:<start>". A choice made on the merged entry wins; nothing is overwritten.
      */
     private fun manualType(e: ActivityEntry): Int? =
-        ActivityTypeStore.get(context, e.key) ?: e.track?.let { ActivityTypeStore.get(context, "gps:${it.startMs}") }
+        ActivityTypeStore.get(context, e.key, e.band?.legacyKey)
+            ?: e.track?.let { ActivityTypeStore.get(context, "gps:${it.startMs}") }
+
+    private fun savedKey(e: ActivityEntry): String? =
+        when {
+            ActivitySavedStore.isSaved(context, e.key) -> e.key
+            e.band != null && ActivitySavedStore.isSaved(context, e.band.legacyKey) -> e.band.legacyKey
+            else -> null
+        }
 
     private fun duration(seconds: Long): String =
         if (seconds >= 3600) "%d:%02d h".format(seconds / 3600, seconds % 3600 / 60) else "%d:%02d min".format(seconds / 60, seconds % 60)

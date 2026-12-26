@@ -1,9 +1,12 @@
 package de.pulselibre.gamification
 
+import de.pulselibre.MonitoringDailyTotals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 class GamificationAdapterTest {
@@ -32,6 +35,63 @@ class GamificationAdapterTest {
             Instant.parse("2026-12-25T10:00:00Z") to 10_000.0,
         )
         assertEquals(mapOf(java.time.LocalDate.parse("2026-12-25") to 10_000), DatabaseGamificationReadPort.latestGoalPerDay(rows, zone))
+    }
+
+    @Test fun stepsByDayUsesRequestedFrozenZoneAcrossTravelAndDstBoundaries() {
+        // 23:30 UTC on 1 March is already 2 March in Berlin but still 1 March in New York.
+        val instant = Instant.parse("2026-03-01T23:30:00Z")
+        val rows = listOf(instant to 8_000.0)
+        val berlin = DatabaseGamificationReadPort.stepsByDay(
+            completeRows = rows, withTodayRows = rows,
+            from = LocalDate.of(2026, 3, 2), to = LocalDate.of(2026, 3, 2),
+            today = LocalDate.of(2026, 3, 3), zone = ZoneId.of("Europe/Berlin"),
+        )
+        assertEquals(8_000.0, berlin.getValue(LocalDate.of(2026, 3, 2)).value!!, 0.0)
+        assertEquals(DayCompleteness.COMPLETE, berlin.getValue(LocalDate.of(2026, 3, 2)).completeness)
+        val newYork = DatabaseGamificationReadPort.stepsByDay(
+            completeRows = rows, withTodayRows = rows,
+            from = LocalDate.of(2026, 3, 2), to = LocalDate.of(2026, 3, 2),
+            today = LocalDate.of(2026, 3, 3), zone = ZoneId.of("America/New_York"),
+        )
+        assertEquals(0, newYork.size)
+
+        // DST spring day (29 March 2026 in Berlin) and autumn day (25 October 2026) remain local calendar days.
+        val springInstant = Instant.parse("2026-03-28T23:30:00Z") // 00:30 CET on 29 March
+        val spring = DatabaseGamificationReadPort.stepsByDay(
+            completeRows = listOf(springInstant to 12_000.0), withTodayRows = emptyList(),
+            from = LocalDate.of(2026, 3, 29), to = LocalDate.of(2026, 3, 29),
+            today = LocalDate.of(2026, 3, 30), zone = zone,
+        )
+        assertEquals(12_000.0, spring.getValue(LocalDate.of(2026, 3, 29)).value!!, 0.0)
+        val fallInstant = Instant.parse("2026-10-24T22:30:00Z") // 00:30 CEST on 25 October
+        val fall = DatabaseGamificationReadPort.stepsByDay(
+            completeRows = emptyList(), withTodayRows = listOf(fallInstant to 9_000.0),
+            from = LocalDate.of(2026, 10, 25), to = LocalDate.of(2026, 10, 25),
+            today = LocalDate.of(2026, 10, 25), zone = zone,
+        )
+        assertEquals(9_000.0, fall.getValue(LocalDate.of(2026, 10, 25)).value!!, 0.0)
+        assertEquals(DayCompleteness.PARTIAL, fall.getValue(LocalDate.of(2026, 10, 25)).completeness)
+    }
+
+    @Test fun activeCaloriesUseRequestedZoneAndMidnightClosingRecordAcrossDst() {
+        val samples = listOf(
+            MonitoringDailyTotals.Sample(Instant.parse("2026-03-29T02:30:00Z").toEpochMilli(), 0, 200.0),
+            // 30 March 00:00 Berlin (CEST, UTC+2) closes 29 March and belongs to 29 March.
+            MonitoringDailyTotals.Sample(Instant.parse("2026-03-29T22:00:00Z").toEpochMilli(), 0, 500.0),
+        )
+        val berlin = DatabaseGamificationReadPort.activeCaloriesByDay(
+            samples, LocalDate.of(2026, 3, 28), LocalDate.of(2026, 3, 30),
+            today = LocalDate.of(2026, 3, 30), zone = zone,
+        )
+        assertEquals(500.0, berlin.getValue(LocalDate.of(2026, 3, 29)).value!!, 0.0)
+        assertEquals(DayCompleteness.COMPLETE, berlin.getValue(LocalDate.of(2026, 3, 29)).completeness)
+        // Same instant in New York is 29 March 18:00 local and remains a different day total.
+        val ny = DatabaseGamificationReadPort.activeCaloriesByDay(
+            samples, LocalDate.of(2026, 3, 28), LocalDate.of(2026, 3, 30),
+            today = LocalDate.of(2026, 3, 30), zone = ZoneId.of("America/New_York"),
+        )
+        assertEquals(500.0, ny.getValue(LocalDate.of(2026, 3, 29)).value!!, 0.0)
+        assertEquals(200.0, ny.getValue(LocalDate.of(2026, 3, 28)).value!!, 0.0)
     }
 
     @Test fun sharePaletteMatchesActivityShareImage() {

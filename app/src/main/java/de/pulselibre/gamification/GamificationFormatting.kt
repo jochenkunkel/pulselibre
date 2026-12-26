@@ -81,9 +81,6 @@ internal object GamificationFormatting {
             goal.minActivityDurationSeconds?.let {
                 add(context.getString(R.string.gm_goal_min_duration, number(it / 60.0, 1)))
             }
-            goal.minActivityCaloriesKcal?.let {
-                add(context.getString(R.string.gm_goal_min_calories, number(it, 1)))
-            }
         }
         val requirements = if (minimums.isEmpty()) "" else " · " + minimums.joinToString(", ")
         return "$base #${index + 1} · $sports$requirements"

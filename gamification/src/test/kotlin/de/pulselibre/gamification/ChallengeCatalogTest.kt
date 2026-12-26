@@ -224,6 +224,7 @@ class ChallengeCatalogTest {
         val goals = snapshot.rule.goals
         val activities = ArrayList<ActivityRecord>()
         val dailySteps = HashMap<LocalDate, DailyStepRecord>()
+        val dailyActiveCalories = HashMap<LocalDate, Double?>()
         var unique = 0L
         val window = snapshot.window
         val zone = ZoneId.of(snapshot.zoneId)
@@ -239,7 +240,6 @@ class ChallengeCatalogTest {
             sport: Int,
             duration: Double = 1800.0,
             distance: Double? = null,
-            kcal: Double? = null,
         ) {
             val day = window.start.plusDays((dayIndex % windowDays).toLong())
             val millis = day.atStartOfDay(zone).toInstant().toEpochMilli() + 60_000L + (unique * 1_000L)
@@ -251,7 +251,6 @@ class ChallengeCatalogTest {
                 startedAtMs = millis,
                 durationSeconds = duration,
                 distanceMeters = distance,
-                activeCaloriesKcal = kcal,
             )
         }
 
@@ -261,7 +260,6 @@ class ChallengeCatalogTest {
             val neededAmount = goal.target * multiplier
             val minDuration = goal.minActivityDurationSeconds
             val minDistance = goal.minActivityDistanceMeters
-            val minKcal = goal.minActivityCaloriesKcal
             val baseDuration = maxOf(1800.0, minDuration ?: 0.0)
 
             fun addQualifying(
@@ -269,14 +267,12 @@ class ChallengeCatalogTest {
                 sport: Int,
                 metricDuration: Double? = null,
                 metricDistance: Double? = null,
-                metricKcal: Double? = null,
             ) {
                 add(
                     dayIndex = dayIndex,
                     sport = sport,
                     duration = maxOf(metricDuration ?: baseDuration, baseDuration),
                     distance = metricDistance?.let { maxOf(it, minDistance ?: 0.0) } ?: minDistance,
-                    kcal = metricKcal?.let { maxOf(it, minKcal ?: 0.0) } ?: minKcal,
                 )
             }
 
@@ -306,13 +302,11 @@ class ChallengeCatalogTest {
                     }
                 }
                 GoalKind.ACTIVE_CALORIES_KCAL -> {
-                    val chunks = if (minKcal != null) 1 else Math.ceil(
-                        neededAmount / ChallengeFeasibility.MAX_ACTIVE_CALORIES_PER_DAY
-                    ).toInt().coerceIn(1, windowDays)
-                    val per = neededAmount / chunks
-                    for (i in 0 until chunks) {
-                        val amount = if (i == chunks - 1) neededAmount - per * (chunks - 1) else per
-                        addQualifying(i, allowed[0], metricKcal = amount)
+                    val per = neededAmount / windowDays
+                    for (i in 0 until windowDays) {
+                        val day = window.start.plusDays(i.toLong())
+                        val amount = if (i == windowDays - 1) neededAmount - per * (windowDays - 1) else per
+                        dailyActiveCalories[day] = amount
                     }
                 }
                 GoalKind.STEPS -> {
@@ -356,6 +350,6 @@ class ChallengeCatalogTest {
                 }
             }
         }
-        return ChallengeData(activities, dailySteps)
+        return ChallengeData(activities, dailySteps, dailyActiveCalories)
     }
 }

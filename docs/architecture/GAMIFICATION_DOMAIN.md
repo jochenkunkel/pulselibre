@@ -9,9 +9,9 @@ getrennt an.
 
 - **Deklaratives, versioniertes Regelmodell** (`ChallengeRule`, `schemaVersion = 2`): stabile `ruleId`, Zeitraum
   (`PeriodSpec`/`CalendarWindow` in lokalen Kalendertagen), beliebig viele UND-kombinierte `GoalSpec`s inkl.
-  optionaler Mindestanforderungen je gezählter Aktivität (`minActivityDurationSeconds`, `minActivityDistanceMeters`,
-  `minActivityCaloriesKcal`), explizite Medaillenschwellen (`MedalSpec`, Silber/Gold optional und nur wenn im
-  Zeitraum tatsächlich erreichbar), Schwierigkeit und optionale Wiederholung.
+  optionaler Mindestanforderungen je gezählter Aktivität (`minActivityDurationSeconds`, `minActivityDistanceMeters`),
+  explizite Medaillenschwellen (`MedalSpec`, Silber/Gold optional und nur wenn im Zeitraum tatsächlich erreichbar),
+  Schwierigkeit und optionale Wiederholung.
 - **Generischer Evaluator** (`ChallengeEngine`): kein Prüfcode pro Vorlage. Unterstützte Teilziele: Anzahl
   Aktivitäten, Summe Distanz/Dauer/aktive kcal/Schritte, unterschiedliche Sportarten, unterschiedliche aktive Tage,
   je-Sportart-Mindestanzahl, Einzelaktivitätsschwelle. Neue gültige Kombinationen sind reine Daten.
@@ -119,8 +119,9 @@ Zielhistorie, rückwirkender Auswertung, Meilensteinen und Gerätewechsel ab.
 
 ## Nachbesserung G8.2 (Befunde G8-04, G8-05, G8-10, G8-11)
 
-- **Deklarative Mindestanforderungen (G8-04):** `GoalSpec` trägt optionale Mindestdauer, Mindestdistanz und
-  Mindest-Aktivitätskalorien pro gezählter Aktivität. Der Evaluator filtert jede Aktivität vor der Wertung:
+- **Deklarative Mindestanforderungen (G8-04):** `GoalSpec` trägt optionale Mindestdauer und Mindestdistanz pro
+  gezählter Aktivität (Mindestkalorien pro Aktivität wurden in G8.3 entfernt, weil keine belegte
+  Aktivitäts-Aktivkalorienquelle existiert). Der Evaluator filtert jede Aktivität vor der Wertung:
   eine Aktivität zählt nur, wenn alle deklarierten Mindestwerte erfüllt sind (Grenzwert inklusive). Fehlt ein
   geforderter Messwert, wird die Aktivität nicht als Erfolg gewertet und `hasUnknownData` gesetzt. „Dreimal
   mindestens 5 km laufen“ wird durch 1 km + 2 km + 12 km nicht erfüllt. Mindestwerte gelten für Zähl-, Summen-,
@@ -163,3 +164,34 @@ Für kontinuierliche Ziele (Schritte, Distanz, Dauer, kcal) sowie Wochenend-Vorl
 Steigerungen (z. B. 25.000 Schritte/Wochenende → 31.250/37.500) bleiben die Standardschwellen gültig, weil sie
 innerhalb der Zeitfenster- und Tageskapazitäten liegen. Individuelle und generierte Regeln verwenden dieselbe
 Prüfung und erhalten nur tatsächlich erreichbare Stufen.
+
+
+## Nachbesserung G8.3 (Befunde G8-06, G8-07, G8-12)
+
+Freigabe für die zentralen ReadPort-/Architekturänderungen wurde am 2026-12-26 ausdrücklich erteilt
+(`GAMIFICATION_G8_3_CONFLICT.md`).
+
+- **FIT-Kalorien (G8-06):** FIT-Session 18/11 `session_total_calories` (`activity_calories`) ist Gesamtenergie und
+  wird nie mehr als aktive Aktivitätskalorie gemappt. `ActivityRecord.activeCaloriesKcal` und
+  `GoalSpec.minActivityCaloriesKcal` wurden entfernt; `ACTIVE_CALORIES_KCAL`-Challenges (Vorlagen 71–80,
+  Generator, Custom-Regeln) werten ausschließlich den vorhandenen validierten Tageszähler `active_calories`
+  (FIT-Monitoring 55/19 über `TrendCardReadPort`/`MonitoringDailyTotals`) im eingefrorenen Challenge-Fenster aus.
+  Keine neue Energieformel, keine Vermischung mit `calories_active_live`; `BandSession.calories` bleibt als
+  Gesamtkalorien der Aktivitätsanzeige erhalten.
+- **Bewegungsdauer (G8-06):** `BandSession.durationSeconds` ist explizit die verstrichene Session-Spanne
+  (FIT 18/7), `movingSeconds` die FIT-Bewegungszeit (18/59 `activity_moving_time`), `timerSeconds` die Timerzeit
+  (18/8). Gamification verwendet nur `movingSeconds` als `ActivityRecord.durationSeconds`; fehlt sie, bleibt der
+  Dauerwert unbekannt und wird nie durch verstrichene Zeit ersetzt. Aktivitäten mit nur verstrichener Spanne
+  bleiben für Zähl-/Distanzziele gültig; Dauerziele/Mindestdauer melden dann `hasUnknownData` statt Erfolg.
+- **Aktivitätsidentität (G8-07):** `DatabaseActivitiesReadPort` gruppiert Sessionfelder nach kanonischer
+  Provenienz (Gerät + Quell-SHA256 + Record-Ordinal) statt nur nach Startzeit; `BandSession` trägt
+  `sourceDeviceId`/`sourceRecordId` und eine stabile `sessionKey`. `ActivityCatalog.merge` dedupliziert nach
+  Session-Identität statt `startMs`; gleichstartige unterschiedliche Aktivitäten bleiben erhalten. Die
+  Activity-Stores/Katalogschlüssel nutzen den neuen Schlüssel mit Fallback auf den bisherigen `band:<start>`-Key.
+  `ChallengeEngine.normaliseActivities` dedupliziert nur noch gleiche Quell-Identität und führt unterschiedliche
+  Geräte/Records mit gleichem Start/Sport nicht mehr zusammen.
+- **Eingefrorene Zeitzone (G8-12):** `GamificationController` liest Daten pro benötigter Zone (aktuelle
+  Gerätezone für Streaks plus jede eingefrorene Snapshot-Zone) mit explizitem Auswertungstag je Zone und
+  getrenntem Geräte-Tag für die Profilziel-Migration. Aktivitäten, Tagesschritte und aktive Tageskalorien werden
+  je Zone aggregiert; `ChallengeEngine` wertet jeden Snapshot weiterhin ausschließlich in `snapshot.zoneId` aus.
+  Tests decken Frühlings-/Herbst-DST, Reise Berlin ↔ New York, Zeitzonenwechsel und Gerätewechsel ab.
