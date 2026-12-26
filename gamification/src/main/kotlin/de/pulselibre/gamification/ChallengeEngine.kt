@@ -150,14 +150,42 @@ data class ChallengeEvaluation(
     val remainingMs: Long,
 )
 
+/** Normalised challenge inputs reusable across all instances of one zone/read pass (avoids repeated sorting). */
+class PreparedChallengeData internal constructor(
+    internal val activities: List<ActivityRecord>,
+    internal val dailySteps: Map<LocalDate, Long?>,
+    internal val dailyActiveCalories: DailyActiveCalories,
+)
+
 /**
  * Generic, declarative challenge engine. Every valid combination of [GoalSpec]s is evaluated by the same code; no
  * per-template evaluation classes exist. Output is deterministic for the same inputs and zone.
  */
 object ChallengeEngine {
+    /**
+     * Normalises source data once for a batch of challenge evaluations at one evaluation time. [PreparedChallengeData]
+     * is immutable and can be passed to [evaluatePrepared] for multiple snapshots in different windows/zones.
+     */
+    fun prepare(data: ChallengeData, nowEpochMs: Long): PreparedChallengeData {
+        // Future-dated records (clock skew or pre-filled data) never count before they happened.
+        val clean = normaliseActivities(data.activities).filter { it.startedAtMs <= nowEpochMs }
+        val steps = normaliseSteps(data.dailySteps)
+        val activeCalories = data.dailyActiveCalories.mapValues { (_, value) ->
+            value?.takeIf { it.isFinite() && it >= 0.0 }
+        }
+        return PreparedChallengeData(clean, steps, activeCalories)
+    }
+
     fun evaluate(
         snapshot: ChallengeSnapshot,
         data: ChallengeData,
+        nowEpochMs: Long,
+        validator: ChallengeRuleValidator = ChallengeRuleValidator(),
+    ): ChallengeEvaluation = evaluatePrepared(snapshot, prepare(data, nowEpochMs), nowEpochMs, validator)
+
+    fun evaluatePrepared(
+        snapshot: ChallengeSnapshot,
+        prepared: PreparedChallengeData,
         nowEpochMs: Long,
         validator: ChallengeRuleValidator = ChallengeRuleValidator(),
     ): ChallengeEvaluation {
@@ -171,21 +199,15 @@ object ChallengeEngine {
         val zone = ZoneId.of(snapshot.zoneId)
         val window = snapshot.window
         val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
-        val notStarted = nowEpochMs < snapshot.startEpochMs
+        val startEpochMs = snapshot.startEpochMs
+        val endExclusiveEpochMs = snapshot.endExclusiveEpochMs
+        val notStarted = nowEpochMs < startEpochMs
 
-        // Future-dated records (clock skew or pre-filled data) never count before they happened.
-        val clean = normaliseActivities(data.activities).filter { it.startedAtMs <= nowEpochMs }
-        val inWindow = clean.filter { activity ->
-            val day = Instant.ofEpochMilli(activity.startedAtMs).atZone(zone).toLocalDate()
-            day in window
-        }
-        val steps = normaliseSteps(data.dailySteps)
-        val activeCalories = data.dailyActiveCalories.mapValues { (_, value) ->
-            value?.takeIf { it.isFinite() && it >= 0.0 }
-        }
+        // Activities are sorted by startedAtMs in prepared data; the snapshot window is a half-open epoch range.
+        val inWindow = sliceByStart(prepared.activities, startEpochMs, endExclusiveEpochMs)
 
         val progress = snapshot.rule.goals.map { goal ->
-            evaluateGoal(goal, inWindow, steps, activeCalories, window, zone, today)
+            evaluateGoal(goal, inWindow, prepared.dailySteps, prepared.dailyActiveCalories, window, zone, today)
         }
         val allSatisfied = !notStarted && progress.isNotEmpty() && progress.all { it.satisfied }
         val minRatio = progress.minOfOrNull { it.ratio } ?: 0.0
@@ -193,7 +215,7 @@ object ChallengeEngine {
         val status = when {
             notStarted -> ChallengeStatus.NOT_STARTED
             allSatisfied -> ChallengeStatus.REACHED
-            nowEpochMs >= snapshot.endExclusiveEpochMs -> ChallengeStatus.EXPIRED
+            nowEpochMs >= endExclusiveEpochMs -> ChallengeStatus.EXPIRED
             else -> ChallengeStatus.IN_PROGRESS
         }
         return ChallengeEvaluation(
@@ -205,8 +227,25 @@ object ChallengeEngine {
             hasUnknownData = progress.any { it.hasUnknownData },
             countedActivities = inWindow.size,
             countedDays = inWindow.map { Instant.ofEpochMilli(it.startedAtMs).atZone(zone).toLocalDate() }.toSet().size,
-            remainingMs = (snapshot.endExclusiveEpochMs - nowEpochMs).coerceAtLeast(0L),
+            remainingMs = (endExclusiveEpochMs - nowEpochMs).coerceAtLeast(0L),
         )
+    }
+
+    private fun sliceByStart(activities: List<ActivityRecord>, startEpochMs: Long, endExclusiveEpochMs: Long): List<ActivityRecord> {
+        if (startEpochMs >= endExclusiveEpochMs) return emptyList()
+        val from = lowerBound(activities, startEpochMs)
+        val to = lowerBound(activities, endExclusiveEpochMs)
+        return if (from >= to) emptyList() else activities.subList(from, to)
+    }
+
+    private fun lowerBound(activities: List<ActivityRecord>, targetEpochMs: Long): Int {
+        var low = 0
+        var high = activities.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (activities[mid].startedAtMs < targetEpochMs) low = mid + 1 else high = mid
+        }
+        return low
     }
 
     /**

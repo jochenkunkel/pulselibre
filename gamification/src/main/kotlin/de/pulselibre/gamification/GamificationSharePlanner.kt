@@ -34,8 +34,11 @@ object GamificationSharePlanner {
         val end = run?.endInclusive
         val containsPause = run?.containsPause == true
         val entriesInRange = if (start != null && end != null) {
-            history.entries.filter { !it.effectiveFrom.isAfter(end) && (history.entries.indexOf(it) == history.entries.size - 1 ||
-                history.entries[history.entries.indexOf(it) + 1].effectiveFrom.isAfter(start)) }
+            val entries = history.entries
+            entries.filterIndexed { index, entry ->
+                !entry.effectiveFrom.isAfter(end) &&
+                    (index == entries.size - 1 || entries[index + 1].effectiveFrom.isAfter(start))
+            }
         } else emptyList()
         val settingsAtStart = start?.let { history.resolve(it) }
         val variableGoal = if (evaluation.retroactive) false else when (val rule = settingsAtStart?.stepRule) {

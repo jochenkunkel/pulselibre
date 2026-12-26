@@ -63,7 +63,7 @@ class StreakDetailActivity : AppCompatActivity() {
         if (executor.isShutdown || loading) return
         loading = true
         executor.execute {
-            val outcome = runCatching { controller.loadDashboard() }.getOrNull()
+            val outcome = runCatching { controller.loadStreaks() }.getOrNull()
             runOnUiThread {
                 loading = false
                 if (isFinishing || isDestroyed) return@runOnUiThread

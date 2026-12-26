@@ -75,6 +75,8 @@ class MainActivity : AppCompatActivity() {
         /** #791: one download this long after an activity ended; the band releases the file only then. */
         const val AFTER_ACTIVITY_DOWNLOAD_MS = 3 * 60_000L
         const val RECORDING_SETTLE_MS = 1_500L
+        /** Polling can signal new live data frequently; streak card full-history refreshes are coalesced. */
+        const val STREAK_SUMMARY_POLL_MIN_MS = 15_000L
     }
     /** One long-lived helper for the 1-second change poll instead of opening/closing the database every second (#114). */
     private val pollDatabase by lazy { CirqaDatabase(applicationContext) }
@@ -162,6 +164,7 @@ class MainActivity : AppCompatActivity() {
     private var bodyStressLevelBar: StressLevelBarView? = null
     private var bodyEnergyLevelBar: EnergyLevelBarView? = null
     private var streakSummaryView: StreakSummaryView? = null
+    private var lastStreakSummaryRefreshAtMs = 0L
     private var deviceStatsLoadedAt = 0L
     /** One bounded, read-only metadata operation at a time (#142/#159/#1184). */
     private var deviceMetadataHandle: WearableOperationHandle? = null
@@ -427,6 +430,15 @@ class MainActivity : AppCompatActivity() {
         if (failed == null) handler.postDelayed({ if (!isFinishing) recreate() }, 1_000L)
     }
 
+    private fun requestStreakSummaryRefresh(force: Boolean) {
+        val view = streakSummaryView ?: return
+        if (!view.isShown || view.windowVisibility != android.view.View.VISIBLE) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastStreakSummaryRefreshAtMs < STREAK_SUMMARY_POLL_MIN_MS) return
+        lastStreakSummaryRefreshAtMs = now
+        view.refresh()
+    }
+
     override fun onResume() {
         super.onResume()
         if (::adapter.isInitialized) refreshCirqaCard()
@@ -435,7 +447,7 @@ class MainActivity : AppCompatActivity() {
         if (RestoreGeneration.changedSince(builtForRestoreGeneration)) { recreate(); return }
         // A newly saved local avatar must appear immediately when returning from the editor.
         bodyBatteryAvatar?.avatar?.reloadAvatar()
-        streakSummaryView?.refresh()
+        requestStreakSummaryRefresh(force = true)
         activityInForeground = true
         if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.foreground()
         if (maintenanceRetryAtMs in 1..System.currentTimeMillis()) {
@@ -664,7 +676,10 @@ class MainActivity : AppCompatActivity() {
                 connectionIndicatorRefresh?.invoke()
                 recorderRefresh?.invoke()
             },
-            onDashboardRefresh = { dashboardRefresh?.invoke() },
+            onDashboardRefresh = {
+                dashboardRefresh?.invoke()
+                requestStreakSummaryRefresh(force = false)
+            },
             onHistoryRefresh = { historyLiveRefresh?.invoke() },
             onDailyFreshnessRefresh = { refreshDailyFreshness?.invoke() },
         )
@@ -908,12 +923,13 @@ class MainActivity : AppCompatActivity() {
                         applyConnectionMode(activityInForeground)
                         refresh()
                         dashboardRefresh?.invoke()
+                        requestStreakSummaryRefresh(force = true)
                         mainDashboardPollingController.resetDashboardRefreshWindow()
                     },
                     onRequestBackgroundLocation = { this@MainActivity.askBackgroundLocationAgain() },
                 )
             },
-            showQuickWeight = { onSaved -> showQuickWeight { onSaved(); dashboardRefresh?.invoke() } },
+            showQuickWeight = { onSaved -> showQuickWeight { onSaved(); dashboardRefresh?.invoke(); requestStreakSummaryRefresh(force = true) } },
             showBmiInfo = ::showBmiInfo,
             showEnergyInfo = { message ->
                 androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
@@ -976,7 +992,10 @@ class MainActivity : AppCompatActivity() {
             CirqaHistoryReader(this).read(range, offset = offset, sections = sections, cancellation = cancellation)
         }
         // After imports/restores every window may change: reload, but silently. Live polling only touches the newest window.
-        historyRefresh = { cirqaHistory.refresh(silent = true) }
+        historyRefresh = {
+            cirqaHistory.refresh(silent = true)
+            requestStreakSummaryRefresh(force = true)
+        }
         historyLiveRefresh = { cirqaHistory.refreshLive() }
         tabContent.addHistory(cirqaHistory)
         // #227: main tab "Analysen" with the five module groups; hosts the single trend block.
@@ -1321,6 +1340,10 @@ class MainActivity : AppCompatActivity() {
             callbacks = object : MainTabController.Callbacks {
                 override fun onTabSelected(index: Int) {
                     selectedMainTab = index
+                    if (index == 0) {
+                        // Visibility is updated by MainTabController after this callback; refresh after layout.
+                        streakSummaryView?.post { requestStreakSummaryRefresh(force = true) }
+                    }
                     if (index == 0 || index == 1) {
                         mainDashboardPollingController.resetDashboardRefreshWindow()
                     }
@@ -1781,7 +1804,7 @@ class MainActivity : AppCompatActivity() {
         syncLog("download start attempt=$attempt endActivity=$endActivity recordingPaused=$paused")
         val bandActivity = { code: Int ->
             BandActivityStore.recordCode(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), code, System.currentTimeMillis())
-            runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand(); connectionIndicatorRefresh?.invoke() } }
+            runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); requestStreakSummaryRefresh(force = true); syncPositionTrackWithBand(); connectionIndicatorRefresh?.invoke() } }
         }
         when (session) {
             is CirqaWearableSession -> session.onBandActivity = bandActivity
@@ -1796,7 +1819,7 @@ class MainActivity : AppCompatActivity() {
             // callback; treating those as the end restarted the recording 2 s into the download -> "Bluetooth belegt".
             syncLog("download result attempt=$attempt " + SyncLogLine.of(message))
             BandActivityStore.record(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), message, System.currentTimeMillis())
-            runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); syncPositionTrackWithBand() } }
+            runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); requestStreakSummaryRefresh(force = true); syncPositionTrackWithBand() } }
             val delay = HistorySyncRetryPolicy.delayFor(message, attempt)
             // A quick retry (8 s) keeps the recording paused; before a long wait or at the end it runs again.
             val keepPaused = delay != null && delay <= HistorySyncRetryPolicy.DELAY_MS

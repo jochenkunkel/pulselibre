@@ -71,85 +71,218 @@ internal class GamificationController(
             is GamificationOutcome.Error -> return loaded
             is GamificationOutcome.Success -> loaded.value
         }
+        return loadScoped(true, enabledStreakMetrics(state), true, state)
+    }
+
+    /** Home card: only the first enabled metric is displayed; no challenge/activity/history queries are needed. */
+    fun loadHomeStreak(): GamificationOutcome<GamificationDashboard> {
+        val state = when (val loaded = loadState()) {
+            is GamificationOutcome.Error -> return loaded
+            is GamificationOutcome.Success -> loaded.value
+        }
+        val prefs = state.preferences
+        if (!prefs.gamificationEnabled || !prefs.streaksEnabled) {
+            val zone = zone()
+            val nowMs = now()
+            return GamificationOutcome.Success(
+                GamificationDashboard(
+                    state, emptyList(), emptyList(),
+                    SuggestionPlanner.summarize(emptyList(), today(zone, nowMs), zone),
+                    today(zone, nowMs), zone,
+                )
+            )
+        }
+        val primary = STREAK_ORDER.firstOrNull { it in prefs.enabledMetrics }
+        return loadScoped(
+            includeChallenges = false,
+            streakMetrics = listOfNotNull(primary),
+            includeHistory = false,
+            stateOverride = state,
+        )
+    }
+
+    /** Streak detail: all enabled streaks, without challenge evaluation or activity history. */
+    fun loadStreaks(): GamificationOutcome<GamificationDashboard> {
+        val state = when (val loaded = loadState()) {
+            is GamificationOutcome.Error -> return loaded
+            is GamificationOutcome.Success -> loaded.value
+        }
+        return loadScoped(false, enabledStreakMetrics(state), false, state)
+    }
+
+    /** Challenges screen: bounded challenge windows, no streak history; history summary only covers the last 28 days. */
+    fun loadChallenges(): GamificationOutcome<GamificationDashboard> {
+        val state = when (val loaded = loadState()) {
+            is GamificationOutcome.Error -> return loaded
+            is GamificationOutcome.Success -> loaded.value
+        }
+        return loadScoped(true, emptyList(), true, state)
+    }
+
+    private fun enabledStreakMetrics(state: GamificationState): List<StreakMetric> =
+        STREAK_ORDER.filter { it in state.preferences.enabledMetrics }
+
+    private data class ZonePlan(
+        var from: LocalDate,
+        var to: LocalDate,
+        var includeActivities: Boolean = false,
+        var activityFrom: LocalDate? = null,
+        var activityTo: LocalDate? = null,
+        var includeSteps: Boolean = false,
+        var includeStepGoals: Boolean = false,
+        var includeActiveCalories: Boolean = false,
+        var includeActiveMinutes: Boolean = false,
+    )
+
+    private fun loadScoped(
+        includeChallenges: Boolean,
+        streakMetrics: List<StreakMetric>,
+        includeHistory: Boolean,
+        stateOverride: GamificationState? = null,
+    ): GamificationOutcome<GamificationDashboard> {
+        val state = stateOverride ?: when (val loaded = loadState()) {
+            is GamificationOutcome.Error -> return loaded
+            is GamificationOutcome.Success -> loaded.value
+        }
         val zone = zone()
         val nowMs = now()
         val today = today(zone, nowMs)
-        val active = state.instances.filter { it.state == ChallengeInstanceState.ACTIVE }
-        // Use the complete available history (Unix-epoch lower bound), not a rolling multi-year window:
-        // long-term records and already earned milestones must not disappear when they are older than any cutoff.
-        val streakFrom = minOf(STREAK_HISTORY_START, today.minusDays(27))
-        // Each frozen snapshot is evaluated in its own frozen zone. Read once per needed zone (current device
-        // zone for streaks + every active snapshot's frozen zone) using an instant-complete coverage range.
-        val snapshotZones = active.map { ZoneId.of(it.snapshot.zoneId) }.toSet()
-        val zonesToRead = linkedSetOf(zone).apply { addAll(snapshotZones) }
-        val minRequired = listOfNotNull(
-            streakFrom.atStartOfDay(zone).toInstant(),
-            active.minOfOrNull { it.snapshot.startEpochMs }?.let { Instant.ofEpochMilli(it) },
-        ).minOrNull() ?: today.atStartOfDay(zone).toInstant()
-        val maxRequiredInclusive = (
-            listOfNotNull(
-                today.plusDays(1).atStartOfDay(zone).toInstant(),
-                active.maxOfOrNull { it.snapshot.endExclusiveEpochMs }?.let { Instant.ofEpochMilli(it) },
-            ).maxOrNull() ?: today.plusDays(1).atStartOfDay(zone).toInstant()
-        ).minusNanos(1)
+        val activeChallenges = if (includeChallenges) {
+            state.instances.filter { it.state == ChallengeInstanceState.ACTIVE }
+        } else emptyList()
+        val metrics = streakMetrics.filter { it in state.preferences.enabledMetrics }
+        val plans = LinkedHashMap<ZoneId, ZonePlan>()
+        fun planFor(readZone: ZoneId): ZonePlan = plans.getOrPut(readZone) {
+            val readToday = Instant.ofEpochMilli(nowMs).atZone(readZone).toLocalDate()
+            ZonePlan(from = readToday, to = readToday)
+        }
+
+        if (metrics.isNotEmpty()) {
+            val devicePlan = planFor(zone)
+            devicePlan.from = minOf(devicePlan.from, STREAK_HISTORY_START, today.minusDays(27))
+            devicePlan.to = maxOf(devicePlan.to, today)
+            if (includeHistory) devicePlan.from = minOf(devicePlan.from, today.minusDays(27))
+        }
+        if (includeHistory) {
+            val devicePlan = planFor(zone)
+            devicePlan.from = minOf(devicePlan.from, today.minusDays(27))
+            devicePlan.to = maxOf(devicePlan.to, today)
+            devicePlan.includeActivities = true
+            devicePlan.activityFrom = minOf(devicePlan.activityFrom ?: today.minusDays(27), today.minusDays(27))
+            devicePlan.activityTo = maxOf(devicePlan.activityTo ?: today, today)
+        }
+        for (instance in activeChallenges) {
+            val snapshot = instance.snapshot
+            val snapshotZone = ZoneId.of(snapshot.zoneId)
+            val plan = planFor(snapshotZone)
+            val start = snapshot.window.start
+            val endInclusive = snapshot.window.endExclusive.minusDays(1)
+            plan.from = minOf(plan.from, start)
+            plan.to = maxOf(plan.to, endInclusive)
+            plan.includeActivities = true
+            plan.activityFrom = minOf(plan.activityFrom ?: start, start)
+            plan.activityTo = maxOf(plan.activityTo ?: endInclusive, endInclusive)
+            if (snapshot.rule.goals.any { it.kind == GoalKind.STEPS }) plan.includeSteps = true
+            if (snapshot.rule.goals.any { it.kind == GoalKind.ACTIVE_CALORIES_KCAL }) plan.includeActiveCalories = true
+        }
+        if (metrics.isNotEmpty()) {
+            val devicePlan = plans.getValue(zone)
+            if (StreakMetric.STEPS in metrics) {
+                devicePlan.includeSteps = true
+                // Fixed/retroactive step goals never consult device/profile goal readings; skip that historical query.
+                val hasDynamicStepGoal = state.preferences.retroactiveFixedGoals[StreakMetric.STEPS] == null &&
+                    state.preferences.historyFor(StreakMetric.STEPS).entries.any {
+                        it.settings.stepRule is StepGoalRule.DynamicEffective
+                    }
+                devicePlan.includeStepGoals = hasDynamicStepGoal
+            }
+            if (StreakMetric.ACTIVE_CALORIES_KCAL in metrics) devicePlan.includeActiveCalories = true
+            if (StreakMetric.ACTIVE_MINUTES in metrics) devicePlan.includeActiveMinutes = true
+        }
+        // History is summarized only from the device zone; no activity query for streak-only zones.
+        if (metrics.isNotEmpty() && !includeHistory && activeChallenges.isEmpty()) {
+            val devicePlan = plans.getValue(zone)
+            devicePlan.includeActivities = false
+            devicePlan.activityFrom = null
+            devicePlan.activityTo = null
+        }
+
         val sources: Map<ZoneId, GamificationSourceData> = try {
             val loaded = LinkedHashMap<ZoneId, GamificationSourceData>()
-            zonesToRead.forEach { readZone ->
-                val from = minRequired.atZone(readZone).toLocalDate()
-                val to = maxRequiredInclusive.atZone(readZone).toLocalDate()
-                val zoneToday = Instant.ofEpochMilli(nowMs).atZone(readZone).toLocalDate()
-                loaded[readZone] = readPort.read(from, to, readZone, zoneToday, today)
+            for ((readZone, plan) in plans) {
+                val zoneTodayForRead = Instant.ofEpochMilli(nowMs).atZone(readZone).toLocalDate()
+                loaded[readZone] = readPort.readFor(
+                    GamificationReadSpec(
+                        from = plan.from,
+                        to = plan.to,
+                        zone = readZone,
+                        today = zoneTodayForRead,
+                        deviceToday = today,
+                        includeActivities = plan.includeActivities,
+                        includeSteps = plan.includeSteps,
+                        includeStepGoals = plan.includeStepGoals,
+                        includeActiveCalories = plan.includeActiveCalories,
+                        includeActiveMinutes = plan.includeActiveMinutes,
+                        activitiesFrom = plan.activityFrom,
+                        activitiesTo = plan.activityTo,
+                    )
+                )
             }
             loaded
         } catch (e: Exception) {
             return GamificationOutcome.Error("Daten konnten nicht gelesen werden: ${e.javaClass.simpleName}")
         }
-        val source = sources.getValue(zone)
-        val challengeDataByZone = sources.mapValues { (_, zoneSource) ->
-            ChallengeData(
-                activities = zoneSource.activities,
-                dailySteps = zoneSource.dailySteps.map { (day, daily) ->
-                    day to DailyStepRecord(day, daily.value?.let { kotlin.math.round(it).toLong() })
-                }.toMap(),
-                dailyActiveCalories = zoneSource.dailyActiveCalories.mapValues { (_, daily) -> daily.value },
-            )
-        }
-        val challenges = state.instances.map { instance ->
-            val evaluation = if (instance.state == ChallengeInstanceState.CANCELLED) null
-            else {
-                val snapshotZone = ZoneId.of(instance.snapshot.zoneId)
-                ChallengeEngine.evaluate(
-                    instance.snapshot,
-                    challengeDataByZone.getValue(snapshotZone),
-                    nowMs,
-                    validator,
+
+        val source = sources[zone]
+        val preparedByZone = HashMap<ZoneId, PreparedChallengeData>()
+        val challenges = if (!includeChallenges) emptyList() else {
+            // Only active instances need source conversion; cancelled instances keep a null evaluation.
+            val challengeDataByZone = if (activeChallenges.isEmpty()) emptyMap() else sources.mapValues { (_, zoneSource) ->
+                ChallengeData(
+                    activities = zoneSource.activities,
+                    dailySteps = zoneSource.dailySteps.map { (day, daily) ->
+                        day to DailyStepRecord(day, daily.value?.let { kotlin.math.round(it).toLong() })
+                    }.toMap(),
+                    dailyActiveCalories = zoneSource.dailyActiveCalories.mapValues { (_, daily) -> daily.value },
                 )
             }
-            ChallengeView(instance, evaluation)
+            state.instances.map { instance ->
+                val evaluation = if (instance.state == ChallengeInstanceState.CANCELLED) null
+                else {
+                    val snapshotZone = ZoneId.of(instance.snapshot.zoneId)
+                    val prepared = preparedByZone.getOrPut(snapshotZone) {
+                        ChallengeEngine.prepare(
+                            challengeDataByZone[snapshotZone] ?: ChallengeData.EMPTY,
+                            nowMs,
+                        )
+                    }
+                    ChallengeEngine.evaluatePrepared(instance.snapshot, prepared, nowMs, validator)
+                }
+                ChallengeView(instance, evaluation)
+            }
         }
-        val deviceDynamicGoals = source.dailyStepGoals.mapNotNull { (day, goal) ->
-            goal.deviceDynamicSteps?.let { day to it }
-        }.toMap()
-        val profileStepGoals = source.dailyStepGoals.mapNotNull { (day, goal) ->
-            goal.profileOwnSteps?.let { day to it }
-        }.toMap()
-        val streaks = STREAK_ORDER.filter { it in state.preferences.enabledMetrics }.map { metric ->
+
+        val deviceDynamicGoals = if (source != null && StreakMetric.STEPS in metrics) {
+            source.dailyStepGoals.mapNotNull { (day, goal) -> goal.deviceDynamicSteps?.let { day to it } }.toMap()
+        } else emptyMap()
+        val profileStepGoals = if (source != null && StreakMetric.STEPS in metrics) {
+            source.dailyStepGoals.mapNotNull { (day, goal) -> goal.profileOwnSteps?.let { day to it } }.toMap()
+        } else emptyMap()
+        val streaks = if (source == null) emptyList() else metrics.map { metric ->
             val daily: Map<LocalDate, GamificationDailyValue> = when (metric) {
                 StreakMetric.STEPS -> source.dailySteps
                 StreakMetric.ACTIVE_CALORIES_KCAL -> source.dailyActiveCalories
                 StreakMetric.ACTIVE_MINUTES -> source.dailyActiveMinutes
                 StreakMetric.ENERGY_LEVEL -> emptyMap()
             }
-            val values: Map<LocalDate, Double?> = daily.mapValues { it.value.value }
-            val completeness = daily.mapValues { it.value.completeness }
             val data = StreakDataMapper.fromDailyValues(
                 metric = metric,
-                values = values,
+                values = daily.mapValues { it.value.value },
                 today = today,
                 dynamicStepGoals = if (metric == StreakMetric.STEPS) deviceDynamicGoals else emptyMap(),
                 energyLevelTargets = source.energyLevelTargets,
                 energyGoalSupported = source.energyGoalSupported,
-                completeness = completeness,
+                completeness = daily.mapValues { it.value.completeness },
                 profileStepGoals = if (metric == StreakMetric.STEPS) profileStepGoals else emptyMap(),
             )
             StreakView(
@@ -163,7 +296,9 @@ internal class GamificationController(
                 ),
             )
         }
-        val history = SuggestionPlanner.summarize(source.activities, today, zone)
+        val history = if (includeHistory && source != null) {
+            SuggestionPlanner.summarize(source.activities, today, zone)
+        } else SuggestionPlanner.summarize(emptyList(), today, zone)
         return GamificationOutcome.Success(
             GamificationDashboard(state, challenges, streaks, history, today, zone)
         )

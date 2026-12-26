@@ -28,6 +28,12 @@ internal fun interface ActivitiesReadPort {
      * queried for them. Hidden sessions therefore cost no profile reads.
      */
     fun read(excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot
+
+    /**
+     * Time-bounded read for consumers that only need sessions starting inside [startMs, endMs). The default keeps
+     * existing test/fake ports source-compatible and returns the same snapshot; database adapters narrow SQL by time.
+     */
+    fun readRange(startMs: Long, endMs: Long, excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot = read(excluded)
 }
 
 /** One observation row of a FIT session message; provenance ties fields of one session/source together. */
@@ -49,10 +55,18 @@ internal class DatabaseActivitiesReadPort(
 ) : ActivitiesReadPort {
     private val contextRef = context
 
-    override fun read(excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot = helperFactory(contextRef).use { db ->
+    override fun read(excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot = readInternal(null, null, excluded)
+
+    override fun readRange(startMs: Long, endMs: Long, excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot =
+        readInternal(startMs, endMs, excluded)
+
+    private fun readInternal(startMs: Long?, endMs: Long?, excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot =
+        helperFactory(contextRef).use { db ->
         // Preserve the best-effort projection refresh: a busy writer must not hide committed activities.
         refreshBestEffort { refreshProjection(db.writableDatabase) }
-        val sessions = readBandSessions(db.readableDatabase)
+        val sessions = if (startMs != null && endMs != null) {
+            readBandSessions(db.readableDatabase, startMs, endMs)
+        } else readBandSessions(db.readableDatabase)
         val profilesByKey = LinkedHashMap<String, ActivityProfileSamples>()
         sessions.filterNot(excluded).forEach { session ->
             val heart = readMetricOrEmpty(db.readableDatabase, session, "bpm", "heart_rate", 30.0, 240.0, oxygen = false)
@@ -172,9 +186,13 @@ internal class DatabaseActivitiesReadPort(
             return BandLaps.assign(sessions, laps)
         }
 
-        internal fun readBandSessions(db: SQLiteDatabase): List<BandSession> {
+        internal fun readBandSessions(db: SQLiteDatabase): List<BandSession> = readBandSessions(db, null, null)
+
+        private fun readBandSessions(db: SQLiteDatabase, startMs: Long?, endMs: Long?): List<BandSession> {
             val metrics = (SESSION_MAIN_METRICS + SESSION_EXTRAS + "activity_moving_time").toList()
             val placeholders = metrics.joinToString(",") { "?" }
+            val window = if (startMs != null && endMs != null) "AND o.measured_at_ms >= ? AND o.measured_at_ms < ?" else ""
+            val args = (metrics + listOfNotNull(startMs?.toString(), endMs?.toString())).toTypedArray()
             val rows = ArrayList<BandSessionObservation>()
             db.rawQuery(
                 """SELECT o.device_id, o.metric, o.measured_at_ms, o.value, o.sample_id,
@@ -183,9 +201,9 @@ internal class DatabaseActivitiesReadPort(
                    LEFT JOIN fit_observation_provenance p
                      ON p.device_id = o.device_id AND p.metric = o.metric
                     AND p.measured_at_ms = o.measured_at_ms AND p.sample_id = o.sample_id
-                   WHERE o.metric IN ($placeholders)
+                   WHERE o.metric IN ($placeholders) $window
                    ORDER BY o.measured_at_ms, o.device_id, p.source_sha256, p.record_ordinal, o.sample_id""",
-                metrics.toTypedArray()
+                args
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     rows += BandSessionObservation(
@@ -199,8 +217,10 @@ internal class DatabaseActivitiesReadPort(
                     )
                 }
             }
+            val lapWindow = if (startMs != null && endMs != null) "AND measured_at_ms >= ? AND measured_at_ms < ?" else ""
+            val lapArgs = listOfNotNull(startMs?.toString(), endMs?.toString()).takeIf { it.isNotEmpty() }?.toTypedArray()
             val lapsAt = LinkedHashMap<Long, MutableMap<String, Double>>()
-            db.rawQuery("SELECT measured_at_ms, metric, value FROM observations WHERE metric LIKE 'lap\\_%' ESCAPE '\\'", null)
+            db.rawQuery("SELECT measured_at_ms, metric, value FROM observations WHERE metric LIKE 'lap\\_%' ESCAPE '\\' $lapWindow", lapArgs)
                 .use { cursor -> while (cursor.moveToNext()) lapsAt.getOrPut(cursor.getLong(0)) { HashMap() }[cursor.getString(1)] = cursor.getDouble(2) }
             return groupBandSessions(rows, lapsAt.map { (at, values) -> BandLap(at, values) })
         }
