@@ -44,11 +44,26 @@ internal class GamificationTestContext(
 internal class FakeGamificationReadPort(
     var data: GamificationSourceData = GamificationSourceData(),
 ) : GamificationReadPort {
-    val requests = ArrayList<Triple<java.time.LocalDate, java.time.LocalDate, java.time.ZoneId>>()
+    data class Request(
+        val from: java.time.LocalDate,
+        val to: java.time.LocalDate,
+        val zone: java.time.ZoneId,
+        val today: java.time.LocalDate,
+        val deviceToday: java.time.LocalDate,
+    )
+
+    val requests = ArrayList<Request>()
+    var dataByZone: Map<java.time.ZoneId, GamificationSourceData> = emptyMap()
     var failure: RuntimeException? = null
-    override fun read(from: java.time.LocalDate, to: java.time.LocalDate, zone: java.time.ZoneId): GamificationSourceData {
-        requests += Triple(from, to, zone)
+    override fun read(
+        from: java.time.LocalDate,
+        to: java.time.LocalDate,
+        zone: java.time.ZoneId,
+        today: java.time.LocalDate,
+        deviceToday: java.time.LocalDate,
+    ): GamificationSourceData {
+        requests += Request(from, to, zone, today, deviceToday)
         failure?.let { throw it }
-        return data
+        return dataByZone[zone] ?: data
     }
 }

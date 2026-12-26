@@ -82,7 +82,7 @@ class GamificationControllerInstrumentedTest {
     private fun activity(day: LocalDate, sport: Int, hour: Int, record: String) = ActivityRecord(
         "band", record, sport,
         day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(),
-        1_800.0, distanceMeters = 5_000.0, activeCaloriesKcal = 300.0,
+        1_800.0, distanceMeters = 5_000.0,
     )
 
     private fun stepSeries(days: Int, value: Double, end: LocalDate = today): Map<LocalDate, Double?> =
@@ -112,8 +112,8 @@ class GamificationControllerInstrumentedTest {
         val emptyEvaluation = running.evaluation!!
         assertEquals(ChallengeStatus.IN_PROGRESS, emptyEvaluation.status)
         assertEquals(MedalTier.NONE, emptyEvaluation.medal)
-        assertTrue(port.requests.single().first <= today.minusYears(6))
-        assertTrue(port.requests.single().second >= today)
+        assertTrue(port.requests.single().from <= today.minusYears(6))
+        assertTrue(port.requests.single().to >= today)
 
         // Synthetic data satisfying the AND-combination reaches bronze.
         port.data = source(activities = listOf(
@@ -458,4 +458,50 @@ class GamificationControllerInstrumentedTest {
         assertFalse(eval.needsSync)
     }
 
+
+    @Test fun g83FrozenChallengeZoneSurvivesTravelWhileStreakUsesCurrentZone() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        val newYork = ZoneId.of("America/New_York")
+        val day = LocalDate.of(2026, 12, 25)
+        val fixedNow = day.atTime(12, 0).atZone(berlin).toInstant().toEpochMilli()
+        var currentZone = berlin
+        val frozenController = GamificationController(
+            store = store,
+            readPort = port,
+            zoneProvider = { currentZone },
+            nowProvider = { fixedNow },
+        )
+        val rule = ChallengeRule(
+            ruleId = "frozen-zone-day-steps",
+            category = "Test",
+            title = "10.000 Schritte am Tag",
+            description = "test",
+            period = PeriodSpec.day(),
+            goals = listOf(GoalSpec("steps", GoalKind.STEPS, 10_000.0)),
+        )
+        assertTrue(frozenController.acceptRule(rule) is GamificationOutcome.Success)
+        port.dataByZone = mapOf(
+            berlin to source(
+                dailySteps = mapOf(day to GamificationDailyValue(12_000.0, DayCompleteness.PARTIAL)),
+                stepGoals = mapOf(day to DailyStepGoalInfo(deviceDynamicSteps = 12_000)),
+            ),
+            newYork to source(
+                dailySteps = mapOf(day to GamificationDailyValue(5_000.0, DayCompleteness.PARTIAL)),
+                stepGoals = mapOf(day to DailyStepGoalInfo(deviceDynamicSteps = 12_000)),
+            ),
+        )
+        // Travel to New York: the accepted Berlin snapshot must stay on its frozen Berlin day and data.
+        currentZone = newYork
+        val dashboard = (frozenController.loadDashboard() as GamificationOutcome.Success).value
+        val challenge = dashboard.activeChallenges().single().evaluation!!
+        assertEquals(ChallengeStatus.REACHED, challenge.status)
+        assertEquals(12_000.0, challenge.goals.single().current, 0.0)
+        assertTrue(challenge.goals.single().satisfied)
+        // The streak is a current-zone feature and uses the New York request/day series (5.000 of 12.000).
+        val streak = dashboard.primaryStreak!!.evaluation
+        assertEquals(5_000.0, streak.days.first { it.day == day }.value!!, 0.0)
+        assertEquals(DayState.OPEN, streak.todayState)
+        assertTrue(port.requests.any { it.zone == berlin && it.today == day })
+        assertTrue(port.requests.any { it.zone == newYork && it.today == day })
+    }
 }

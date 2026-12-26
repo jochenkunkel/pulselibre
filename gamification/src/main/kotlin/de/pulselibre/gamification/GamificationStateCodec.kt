@@ -55,7 +55,6 @@ object GamificationStateCodec {
         "perSportMinActivities" to goal.perSportMinActivities,
         "minActivityDurationSeconds" to goal.minActivityDurationSeconds,
         "minActivityDistanceMeters" to goal.minActivityDistanceMeters,
-        "minActivityCaloriesKcal" to goal.minActivityCaloriesKcal,
     )
 
     private fun encodeRule(rule: ChallengeRule): Map<String, Any?> = linkedMapOf(
@@ -142,7 +141,6 @@ object GamificationStateCodec {
             perSportMinActivities = obj.optInt("perSportMinActivities"),
             minActivityDurationSeconds = obj.optDouble("minActivityDurationSeconds"),
             minActivityDistanceMeters = obj.optDouble("minActivityDistanceMeters"),
-            minActivityCaloriesKcal = obj.optDouble("minActivityCaloriesKcal"),
         )
     }
 

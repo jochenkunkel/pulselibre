@@ -22,8 +22,7 @@ class ChallengeG82RegressionTest {
         hour: Int = 10,
         durationSeconds: Double = 1800.0,
         distanceMeters: Double? = null,
-        calories: Double? = null,
-        record: String = "$day-$sport-$hour-$durationSeconds-$distanceMeters-$calories",
+        record: String = "$day-$sport-$hour-$durationSeconds-$distanceMeters",
     ) = ActivityRecord(
         sourceDeviceId = "band",
         sourceRecordId = record,
@@ -31,7 +30,6 @@ class ChallengeG82RegressionTest {
         startedAtMs = day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(),
         durationSeconds = durationSeconds,
         distanceMeters = distanceMeters,
-        activeCaloriesKcal = calories,
     )
 
     private fun nowIn(day: LocalDate, hour: Int = 12) =
@@ -88,7 +86,7 @@ class ChallengeG82RegressionTest {
     }
 
     @Test
-    fun minimumDurationDistanceAndCaloriesApplyTogetherAndToTotals() {
+    fun minimumDurationAndDistanceApplyTogetherAndToTotals() {
         val countRule = ChallengeRule(
             ruleId = "combined-min",
             category = "Test",
@@ -103,17 +101,16 @@ class ChallengeG82RegressionTest {
                     sports = setOf(SportIds.RUNNING),
                     minActivityDurationSeconds = 1_800.0,
                     minActivityDistanceMeters = 5_000.0,
-                    minActivityCaloriesKcal = 300.0,
                 )
             ),
         )
         assertTrue(validator.validate(countRule).isEmpty())
         val snap = snapshot(countRule)
         val partial = listOf(
-            activity(monday, SportIds.RUNNING, hour = 7, durationSeconds = 1_200.0, distanceMeters = 6_000.0, calories = 500.0),
-            activity(monday.plusDays(1), SportIds.RUNNING, hour = 7, durationSeconds = 2_000.0, distanceMeters = 4_000.0, calories = 500.0),
-            activity(monday.plusDays(2), SportIds.RUNNING, hour = 7, durationSeconds = 2_000.0, distanceMeters = 6_000.0, calories = 200.0),
-            activity(monday.plusDays(3), SportIds.RUNNING, hour = 7, durationSeconds = 1_800.0, distanceMeters = 5_000.0, calories = 300.0),
+            activity(monday, SportIds.RUNNING, hour = 7, durationSeconds = 1_200.0, distanceMeters = 6_000.0),
+            activity(monday.plusDays(1), SportIds.RUNNING, hour = 7, durationSeconds = 2_000.0, distanceMeters = 4_000.0),
+            activity(monday.plusDays(2), SportIds.RUNNING, hour = 7, durationSeconds = 1_700.0, distanceMeters = 6_000.0),
+            activity(monday.plusDays(3), SportIds.RUNNING, hour = 7, durationSeconds = 1_800.0, distanceMeters = 5_000.0),
         )
         val partialEval = ChallengeEngine.evaluate(snap, ChallengeData(partial), nowIn(monday.plusDays(5)))
         assertEquals(1.0, partialEval.goals.single().current, 0.0)
@@ -121,7 +118,7 @@ class ChallengeG82RegressionTest {
         assertTrue(partialEval.goals.single().hasUnknownData.not())
         val secondQualifying = partial + activity(
             monday.plusDays(4), SportIds.RUNNING, hour = 7,
-            durationSeconds = 2_700.0, distanceMeters = 7_000.0, calories = 450.0,
+            durationSeconds = 2_700.0, distanceMeters = 7_000.0,
         )
         val reached = ChallengeEngine.evaluate(snap, ChallengeData(secondQualifying), nowIn(monday.plusDays(6)))
         assertTrue(reached.goals.single().satisfied)
@@ -423,7 +420,7 @@ class ChallengeG82RegressionTest {
         var legacyJson = encodedCurrent
             .replace("\"schemaVersion\":2", "\"schemaVersion\":1")
             .replace(
-                ",\"minActivityDurationSeconds\":null,\"minActivityDistanceMeters\":null,\"minActivityCaloriesKcal\":null",
+                ",\"minActivityDurationSeconds\":null,\"minActivityDistanceMeters\":null",
                 "",
             )
         assertTrue(legacyJson.contains("\"schemaVersion\":1"))
@@ -447,7 +444,7 @@ class ChallengeG82RegressionTest {
         assertEquals(7_000L, instance.createdAtEpochMs)
         assertEquals(3L, decoded.suggestionNonce)
         assertTrue(decoded.instances.single().snapshot.rule.goals.all {
-            it.minActivityDistanceMeters == null && it.minActivityDurationSeconds == null && it.minActivityCaloriesKcal == null
+            it.minActivityDistanceMeters == null && it.minActivityDurationSeconds == null
         })
 
         val reencoded = GamificationStateCodec.encode(decoded)

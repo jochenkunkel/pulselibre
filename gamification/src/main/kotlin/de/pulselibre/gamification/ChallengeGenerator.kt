@@ -303,7 +303,6 @@ class ChallengeGenerator(
         val parts = ArrayList<String>()
         goal.minActivityDistanceMeters?.let { parts += "≥ ${formatNumber(it / 1000.0)} km" }
         goal.minActivityDurationSeconds?.let { parts += "≥ ${formatNumber(it / 60.0)} Minuten" }
-        goal.minActivityCaloriesKcal?.let { parts += "≥ ${formatNumber(it)} kcal" }
         return if (parts.isEmpty()) "" else " (je Aktivität: ${parts.joinToString(", ")})"
     }
 
@@ -348,8 +347,7 @@ class ChallengeGenerator(
                     append(g.id).append(':').append(g.kind).append(':').append(sortedDouble(g.target)).append(':')
                     append(g.sports.sorted().joinToString(",")).append(':').append(g.sportGroup ?: "").append(':')
                     append(g.singleActivityMetric ?: "").append(':').append(g.perSportMinActivities ?: "").append(':')
-                    append(g.minActivityDurationSeconds ?: "").append(':').append(g.minActivityDistanceMeters ?: "").append(':')
-                    append(g.minActivityCaloriesKcal ?: "").append(';')
+                    append(g.minActivityDurationSeconds ?: "").append(':').append(g.minActivityDistanceMeters ?: "").append(';')
                 }
                 append('|').append(rule.repetition.enabled).append(',').append(rule.repetition.interval ?: "")
                     .append(',').append(rule.repetition.maxInstances)

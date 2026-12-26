@@ -2109,7 +2109,6 @@
     <string name="gm_custom_repeat_error">Une période personnalisée ne peut pas se répéter automatiquement.</string>
     <string name="gm_goal_min_distance">≥ %1$s km par activité</string>
     <string name="gm_goal_min_duration">≥ %1$s min par activité</string>
-    <string name="gm_goal_min_calories">≥ %1$s kcal par activité</string>
     <string name="gm_goal_single_distance">Distance d’une activité unique (km)</string>
     <string name="gm_goal_single_duration">Durée d’une activité unique (minutes)</string>
     <string name="gm_medal_tier_rule_bronze_only">Niveaux : bronze tous les objectifs · aucun niveau supérieur possible sur cette période</string>
@@ -2121,5 +2120,4 @@
     <string name="gm_custom_goal_target_count">Valeur cible (nombre)</string>
     <string name="gm_custom_goal_min_duration">Durée minimale par activité (minutes, facultatif)</string>
     <string name="gm_custom_goal_min_distance">Distance minimale par activité (km, facultatif)</string>
-    <string name="gm_custom_goal_min_calories">Calories actives minimales par activité (facultatif)</string>
 </resources>

@@ -14,7 +14,7 @@ class SuggestionPlannerTest {
     private fun activity(day: LocalDate, sport: Int, hour: Int = 18) = ActivityRecord(
         "d", "$day-$sport-$hour", sport,
         day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(),
-        1_800.0, 5_000.0, 300.0,
+        1_800.0, 5_000.0,
     )
 
     @Test fun summarizesOnlyLast28DaysAndValidActivities() {

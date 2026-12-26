@@ -74,11 +74,6 @@ object ChallengeFeasibility {
                     issues += "$label minimum activity distance exceeds window capacity"
                 }
             }
-            goal.minActivityCaloriesKcal?.let {
-                if (!it.isFinite() || it <= 0.0 || it > windowDays.coerceAtLeast(0) * MAX_ACTIVE_CALORIES_PER_DAY + EPSILON) {
-                    issues += "$label minimum activity calories exceed window capacity"
-                }
-            }
             val cap = capacities[index]
             if (cap is Capacity.Unavailable) return@forEachIndexed
             if (!canReach(goal, cap, 1.0)) issues += "$label bronze target is not reachable in $windowDays days"

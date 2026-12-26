@@ -2105,7 +2105,6 @@
     <string name="gm_custom_repeat_error">Un periodo propio no puede repetirse automáticamente.</string>
     <string name="gm_goal_min_distance">≥ %1$s km por actividad</string>
     <string name="gm_goal_min_duration">≥ %1$s min por actividad</string>
-    <string name="gm_goal_min_calories">≥ %1$s kcal por actividad</string>
     <string name="gm_goal_single_distance">Distancia de actividad individual (km)</string>
     <string name="gm_goal_single_duration">Duración de actividad individual (minutos)</string>
     <string name="gm_medal_tier_rule_bronze_only">Niveles: bronce todos los objetivos · no es posible un nivel superior en este periodo</string>
@@ -2117,5 +2116,4 @@
     <string name="gm_custom_goal_target_count">Valor objetivo (recuento)</string>
     <string name="gm_custom_goal_min_duration">Duración mínima por actividad (minutos, opcional)</string>
     <string name="gm_custom_goal_min_distance">Distancia mínima por actividad (km, opcional)</string>
-    <string name="gm_custom_goal_min_calories">Calorías activas mínimas por actividad (opcional)</string>
 </resources>

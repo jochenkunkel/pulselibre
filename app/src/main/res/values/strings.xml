@@ -2093,7 +2093,6 @@
     <string name="gm_custom_repeat_error">A custom period cannot recur automatically.</string>
     <string name="gm_goal_min_distance">≥ %1$s km per activity</string>
     <string name="gm_goal_min_duration">≥ %1$s min per activity</string>
-    <string name="gm_goal_min_calories">≥ %1$s kcal per activity</string>
     <string name="gm_goal_single_distance">Single activity distance (km)</string>
     <string name="gm_goal_single_duration">Single activity duration (minutes)</string>
     <string name="gm_medal_tier_rule_bronze_only">Tiers: bronze all goals · no higher tier possible in this window</string>
@@ -2105,5 +2104,4 @@
     <string name="gm_custom_goal_target_count">Target value (count)</string>
     <string name="gm_custom_goal_min_duration">Min. duration per activity (minutes, optional)</string>
     <string name="gm_custom_goal_min_distance">Min. distance per activity (km, optional)</string>
-    <string name="gm_custom_goal_min_calories">Min. active kcal per activity (optional)</string>
 </resources>

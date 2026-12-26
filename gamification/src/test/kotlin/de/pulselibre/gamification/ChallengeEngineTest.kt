@@ -28,7 +28,6 @@ class ChallengeEngineTest {
         hour: Int = 18,
         duration: Double = 1800.0,
         distance: Double? = null,
-        kcal: Double? = null,
         device: String = "band",
         record: String = "$day-$sport-$hour",
     ) = ActivityRecord(
@@ -38,7 +37,6 @@ class ChallengeEngineTest {
         startedAtMs = day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(),
         durationSeconds = duration,
         distanceMeters = distance,
-        activeCaloriesKcal = kcal,
     )
 
     private fun nowIn(day: LocalDate, hour: Int = 12) =
@@ -129,12 +127,12 @@ class ChallengeEngineTest {
         assertEquals(emptyList<String>(), validator.validate(rule))
         val snap = snapshot(rule)
         val run = activity(monday, SportIds.RUNNING, hour = 7, device = "band-a", record = "rec-1")
-        val duplicateFromDeviceB = run.copy(sourceDeviceId = "band-b", sourceRecordId = "rec-9")
+        val duplicateSameIdentity = run.copy()
         val otherRun = activity(monday.plusDays(1), SportIds.RUNNING, hour = 7, device = "band-a", record = "rec-2")
         val invalidDuration = activity(monday.plusDays(2), SportIds.RUNNING, hour = 7, duration = 0.0)
         val negative = run.copy(distanceMeters = -1.0)
-        val result = ChallengeEngine.evaluate(snap, ChallengeData(listOf(run, duplicateFromDeviceB, otherRun, invalidDuration, negative)), nowIn(monday.plusDays(5)))
-        // duplicate (same sport/start) counts once, invalid entries are dropped
+        val result = ChallengeEngine.evaluate(snap, ChallengeData(listOf(run, duplicateSameIdentity, otherRun, invalidDuration, negative)), nowIn(monday.plusDays(5)))
+        // the same source identity counts once; invalid entries are dropped
         assertEquals(2.0, result.goals.single().current, 0.0)
         assertTrue(result.goals.single().satisfied)
         assertEquals(2, result.countedActivities)
@@ -144,10 +142,11 @@ class ChallengeEngineTest {
     fun multipleDevicesMergeMissingMetricsDeterministically() {
         val snap = snapshot(ChallengeCatalog.byNumber(16)!!.rule)
         val recordA = activity(monday, SportIds.RUNNING, hour = 7, distance = null, device = "a", record = "1")
-        val recordB = recordA.copy(sourceDeviceId = "b", sourceRecordId = "2", distanceMeters = 10_500.0)
+        val recordB = recordA.copy(distanceMeters = 10_500.0)
         val result = ChallengeEngine.evaluate(snap, ChallengeData(listOf(recordA, recordB)), nowIn(monday.plusDays(2)))
         assertTrue(result.goals.single().satisfied)
         assertEquals(10_500.0, result.goals.single().current, 0.0)
+        assertEquals(1, result.countedActivities)
     }
 
     @Test
@@ -352,17 +351,27 @@ class ChallengeEngineTest {
     }
 
     @Test
-    fun activeCaloriesUseExplicitActivityEnergyOnly() {
+    fun activeCaloriesUseValidatedDailyCounterNotActivityTotalCalories() {
         val snap = snapshot(ChallengeCatalog.byNumber(72)!!.rule) // 1000 active kcal/week
-        val data = listOf(
-            activity(monday, SportIds.RUNNING, hour = 7, kcal = 400.0),
-            activity(monday.plusDays(1), SportIds.CYCLING, hour = 7, kcal = 600.0),
-            activity(monday.plusDays(2), SportIds.WALKING, hour = 7, kcal = null), // unknown, not zero, not success
+        val data = mapOf(
+            monday to 400.0,
+            monday.plusDays(1) to 600.0,
+            monday.plusDays(2) to null, // unknown, not zero, not success
         )
-        val result = ChallengeEngine.evaluate(snap, ChallengeData(data), nowIn(monday.plusDays(3)))
+        val result = ChallengeEngine.evaluate(snap, ChallengeData(dailyActiveCalories = data), nowIn(monday.plusDays(3)))
         assertTrue(result.goals.single().satisfied)
         assertEquals(1000.0, result.goals.single().current, 0.0)
         assertTrue(result.goals.single().hasUnknownData)
+
+        // Activities alone must never supply session total calories as active calories.
+        val activitiesOnly = ChallengeEngine.evaluate(
+            snap,
+            ChallengeData(listOf(activity(monday, SportIds.RUNNING, hour = 7))),
+            nowIn(monday.plusDays(3)),
+        )
+        assertEquals(0.0, activitiesOnly.goals.single().current, 0.0)
+        assertFalse(activitiesOnly.goals.single().satisfied)
+        assertTrue(activitiesOnly.goals.single().hasUnknownData)
     }
 
     @Test

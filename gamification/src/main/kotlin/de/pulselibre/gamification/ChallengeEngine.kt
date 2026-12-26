@@ -11,20 +11,33 @@ data class ActivityRecord(
     val sportId: Int,
     /** Session start in Unix epoch milliseconds. */
     val startedAtMs: Long,
-    /** Session duration in seconds; a session without a valid positive duration is not a valid activity. */
+    /**
+     * Explicit moving/active duration in seconds when reliably reported; null means unknown, never elapsed time.
+     * An activity can still be valid for count/distance goals when only [elapsedSeconds] is known.
+     */
     val durationSeconds: Double?,
     val distanceMeters: Double? = null,
-    /** Explicitly active calories of the session (never total energy or a deficit). */
-    val activeCaloriesKcal: Double? = null,
+    /**
+     * Elapsed session span in seconds (e.g. FIT total_elapsed_time), used only to identify a valid session; never
+     * interpreted as moving duration.
+     */
+    val elapsedSeconds: Double? = null,
 )
 
 /** Daily step counter for one local calendar day. [steps] null means unknown, never zero. */
 data class DailyStepRecord(val day: LocalDate, val steps: Long?)
 
+/**
+ * Daily active calories from the validated monitoring counter (FIT 55/19), keyed by local day in the snapshot's
+ * frozen zone. Null/absent means unknown, never zero; session total calories are never used here.
+ */
+typealias DailyActiveCalories = Map<LocalDate, Double?>
+
 /** All source data available for challenge evaluation. Entries may be unsorted or duplicated; the engine normalises. */
 data class ChallengeData(
     val activities: List<ActivityRecord> = emptyList(),
     val dailySteps: Map<LocalDate, DailyStepRecord> = emptyMap(),
+    val dailyActiveCalories: DailyActiveCalories = emptyMap(),
 ) {
     companion object {
         val EMPTY = ChallengeData()
@@ -167,9 +180,12 @@ object ChallengeEngine {
             day in window
         }
         val steps = normaliseSteps(data.dailySteps)
+        val activeCalories = data.dailyActiveCalories.mapValues { (_, value) ->
+            value?.takeIf { it.isFinite() && it >= 0.0 }
+        }
 
         val progress = snapshot.rule.goals.map { goal ->
-            evaluateGoal(goal, inWindow, steps, window, zone, today)
+            evaluateGoal(goal, inWindow, steps, activeCalories, window, zone, today)
         }
         val allSatisfied = !notStarted && progress.isNotEmpty() && progress.all { it.satisfied }
         val minRatio = progress.minOfOrNull { it.ratio } ?: 0.0
@@ -194,27 +210,46 @@ object ChallengeEngine {
     }
 
     /**
-     * Removes invalid activities and deterministic duplicates. A session needs a valid start, a non-negative sport
-     * and a finite positive duration. Identical sessions reported by several devices (same sport and start) count
-     * once; metrics missing on the representative are taken from the duplicate deterministically.
+     * Removes invalid activities and deterministic duplicates. Duplicate detection uses the explicit source
+     * identity ([ActivityRecord.sourceDeviceId] + [ActivityRecord.sourceRecordId]), never sport/start time alone:
+     * distinct devices or session records with the same start remain distinct activities. A positive moving
+     * duration or positive elapsed session span is required; a null moving duration stays unknown and is never
+     * replaced by elapsed time. Metrics missing on the representative are merged from same-identity copies.
      */
     internal fun normaliseActivities(activities: List<ActivityRecord>): List<ActivityRecord> {
         val valid = activities.filter { a ->
-            a.startedAtMs >= 0L && a.sportId >= 0 &&
-                a.durationSeconds?.let { it.isFinite() && it > 0.0 } == true &&
-                (a.distanceMeters == null || (a.distanceMeters.isFinite() && a.distanceMeters >= 0.0)) &&
-                (a.activeCaloriesKcal == null || (a.activeCaloriesKcal.isFinite() && a.activeCaloriesKcal >= 0.0))
+            val durationOk = a.durationSeconds == null ||
+                (a.durationSeconds.isFinite() && a.durationSeconds > 0.0)
+            val elapsedOk = a.elapsedSeconds == null ||
+                (a.elapsedSeconds.isFinite() && a.elapsedSeconds > 0.0)
+            val hasPositiveSpan = (a.durationSeconds != null && a.durationSeconds > 0.0) ||
+                (a.elapsedSeconds != null && a.elapsedSeconds > 0.0)
+            a.startedAtMs >= 0L && a.sportId >= 0 && durationOk && elapsedOk && hasPositiveSpan &&
+                (a.distanceMeters == null || (a.distanceMeters.isFinite() && a.distanceMeters >= 0.0))
         }
-        val grouped = valid.groupBy { it.sportId to it.startedAtMs }
+        val grouped = valid.groupBy { a ->
+            if (a.sourceDeviceId.isNotBlank() || a.sourceRecordId.isNotBlank()) {
+                "source|${a.sourceDeviceId}|${a.sourceRecordId}"
+            } else {
+                "legacy|${a.startedAtMs}|${a.sportId}|${a.durationSeconds}|${a.elapsedSeconds}|${a.distanceMeters}"
+            }
+        }
         return grouped.values.map { group ->
-            val ordered = group.sortedWith(compareBy<ActivityRecord> { it.sourceDeviceId }.thenBy { it.sourceRecordId })
-                .distinctBy { "${it.sourceDeviceId}|${it.sourceRecordId}|${it.durationSeconds}" }
+            val ordered = group.sortedWith(
+                compareBy<ActivityRecord> { it.sourceDeviceId }
+                    .thenBy { it.sourceRecordId }
+                    .thenBy { it.startedAtMs }
+                    .thenBy { it.sportId }
+                    .thenBy { it.durationSeconds ?: Double.MAX_VALUE }
+            )
             val first = ordered.first()
             first.copy(
+                durationSeconds = ordered.firstNotNullOfOrNull { it.durationSeconds },
+                elapsedSeconds = ordered.firstNotNullOfOrNull { it.elapsedSeconds },
                 distanceMeters = ordered.firstNotNullOfOrNull { it.distanceMeters },
-                activeCaloriesKcal = ordered.firstNotNullOfOrNull { it.activeCaloriesKcal },
             )
-        }.sortedWith(compareBy<ActivityRecord> { it.startedAtMs }.thenBy { it.sportId }.thenBy { it.sourceDeviceId })
+        }.sortedWith(compareBy<ActivityRecord> { it.startedAtMs }
+            .thenBy { it.sportId }.thenBy { it.sourceDeviceId }.thenBy { it.sourceRecordId })
     }
 
     internal fun normaliseSteps(dailySteps: Map<LocalDate, DailyStepRecord>): Map<LocalDate, Long?> =
@@ -224,6 +259,7 @@ object ChallengeEngine {
         goal: GoalSpec,
         activities: List<ActivityRecord>,
         dailySteps: Map<LocalDate, Long?>,
+        dailyActiveCalories: DailyActiveCalories,
         window: CalendarWindow,
         zone: ZoneId,
         today: LocalDate,
@@ -245,14 +281,7 @@ object ChallengeEngine {
                     if (actual == null) { minimumUnknown = true; false } else actual + EPSILON >= min
                 }
             }
-            val caloriesOk = when (val min = goal.minActivityCaloriesKcal) {
-                null -> true
-                else -> {
-                    val actual = activity.activeCaloriesKcal
-                    if (actual == null) { minimumUnknown = true; false } else actual + EPSILON >= min
-                }
-            }
-            durationOk && distanceOk && caloriesOk
+            durationOk && distanceOk
         }
         fun result(current: Double, unknown: Boolean, qualifyingCount: Int = qualifying.size): GoalProgress {
             val effectiveUnknown = unknown || minimumUnknown
@@ -280,8 +309,18 @@ object ChallengeEngine {
                 result(qualifying.sumOf { it.durationSeconds ?: 0.0 }, missing)
             }
             GoalKind.ACTIVE_CALORIES_KCAL -> {
-                val missing = qualifying.any { it.activeCaloriesKcal == null }
-                result(qualifying.sumOf { it.activeCaloriesKcal ?: 0.0 }, missing)
+                var sum = 0.0
+                var unknown = false
+                val elapsedEndExclusive = if (window.endExclusive.isBefore(today.plusDays(1))) {
+                    window.endExclusive
+                } else today.plusDays(1)
+                var day = window.start
+                while (day.isBefore(elapsedEndExclusive)) {
+                    val value = dailyActiveCalories[day]
+                    if (value == null) unknown = true else sum += value
+                    day = day.plusDays(1)
+                }
+                result(sum, unknown, qualifyingCount = 0)
             }
             GoalKind.STEPS -> {
                 var sum = 0L

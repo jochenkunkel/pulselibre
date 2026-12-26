@@ -41,7 +41,12 @@ internal data class GamificationSourceData(
 )
 
 internal fun interface GamificationReadPort {
-    fun read(from: LocalDate, to: LocalDate, zone: ZoneId): GamificationSourceData
+    /**
+     * Reads product data for [from]..[to] in the requested [zone]. [today] is the evaluation day in that zone
+     * (so complete/partial classification matches the challenge's frozen timezone); [deviceToday] is the current
+     * device-local day used only for forward-only profile step-goal migration.
+     */
+    fun read(from: LocalDate, to: LocalDate, zone: ZoneId, today: LocalDate, deviceToday: LocalDate): GamificationSourceData
 }
 
 /**
@@ -54,11 +59,15 @@ internal class DatabaseGamificationReadPort(
     private val context: Context,
     private val activitiesPort: ActivitiesReadPort = DatabaseActivitiesReadPort(context),
     private val trendPort: TrendCardReadPort = DatabaseTrendCardReadPort(context),
-    private val todayProvider: () -> LocalDate = { LocalDate.now() },
 ) : GamificationReadPort {
-    override fun read(from: LocalDate, to: LocalDate, zone: ZoneId): GamificationSourceData {
+    override fun read(
+        from: LocalDate,
+        to: LocalDate,
+        zone: ZoneId,
+        today: LocalDate,
+        deviceToday: LocalDate,
+    ): GamificationSourceData {
         require(!to.isBefore(from)) { "read end must not be before start" }
-        val today = todayProvider()
         val start = from.atStartOfDay(zone).toInstant()
         val endExclusive = to.plusDays(1).atStartOfDay(zone).toInstant()
         val startMs = start.toEpochMilli()
@@ -73,19 +82,20 @@ internal class DatabaseGamificationReadPort(
                 session.startMs >= startMs && session.startMs < endMs &&
                     session.durationSeconds > 0.0 &&
                     session.endMs - session.startMs >= ActivityCatalog.SHORT_MS &&
-                    !ActivityHiddenStore.isHidden(context, "band:${session.startMs}")
+                    !ActivityHiddenStore.isHidden(context, session)
             }
             .map { session ->
-                val key = "band:${session.startMs}"
-                val sport = ActivityTypeStore.get(context, key) ?: FitSportType.of(session.sport) ?: SportIds.GENERIC
+                val sport = ActivityTypeStore.get(context, session.sessionKey, session.legacyKey)
+                    ?: FitSportType.of(session.sport) ?: SportIds.GENERIC
                 ActivityRecord(
-                    sourceDeviceId = "band",
-                    sourceRecordId = key,
+                    sourceDeviceId = session.sourceDeviceId.ifBlank { "band" },
+                    sourceRecordId = session.sourceRecordId.ifBlank { session.sessionKey },
                     sportId = sport,
                     startedAtMs = session.startMs,
-                    durationSeconds = session.durationSeconds,
+                    // Only FIT total_moving_time is a proven moving duration; elapsed time is never substituted.
+                    durationSeconds = session.movingSeconds,
                     distanceMeters = session.distanceMeters,
-                    activeCaloriesKcal = session.calories,
+                    elapsedSeconds = session.durationSeconds,
                 )
             }
             .toList()
@@ -103,7 +113,7 @@ internal class DatabaseGamificationReadPort(
         val dailyActiveCalories = activeCaloriesByDay(trend.activeCalories, from, to, today, zone)
         val dailyActiveMinutes = activeMinutesByDay(trend.moderateMinutes, trend.vigorousMinutes, from, to, today, zone)
 
-        val profileHistory = StepGoalSettings.history(context, today)
+        val profileHistory = StepGoalSettings.history(context, deviceToday)
         val deviceGoals = latestGoalPerDay(trend.stepGoals, zone).filterKeys { !it.isBefore(from) && !it.isAfter(to) }
         val dailyStepGoals = LinkedHashMap<LocalDate, DailyStepGoalInfo>()
         var day = from

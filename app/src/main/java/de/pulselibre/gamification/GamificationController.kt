@@ -75,23 +75,55 @@ internal class GamificationController(
         val nowMs = now()
         val today = today(zone, nowMs)
         val active = state.instances.filter { it.state == ChallengeInstanceState.ACTIVE }
-        val earliestChallenge = active.minOfOrNull { it.snapshot.window.start }
-        val latestChallengeEnd = active.maxOfOrNull { it.snapshot.window.endExclusive.minusDays(1) }
         val historyFloor = today.minusYears(STREAK_HISTORY_YEARS).coerceAtLeast(LocalDate.of(2000, 1, 1))
-        val from = listOfNotNull(historyFloor, today.minusDays(27), earliestChallenge).minOrNull() ?: today
-        val to = listOfNotNull(today, latestChallengeEnd).maxOrNull() ?: today
-        val source = try {
-            readPort.read(from, to, zone)
+        val streakFrom = minOf(historyFloor, today.minusDays(27))
+        // Each frozen snapshot is evaluated in its own frozen zone. Read once per needed zone (current device
+        // zone for streaks + every active snapshot's frozen zone) using an instant-complete coverage range.
+        val snapshotZones = active.map { ZoneId.of(it.snapshot.zoneId) }.toSet()
+        val zonesToRead = linkedSetOf(zone).apply { addAll(snapshotZones) }
+        val minRequired = listOfNotNull(
+            streakFrom.atStartOfDay(zone).toInstant(),
+            active.minOfOrNull { it.snapshot.startEpochMs }?.let { Instant.ofEpochMilli(it) },
+        ).minOrNull() ?: today.atStartOfDay(zone).toInstant()
+        val maxRequiredInclusive = (
+            listOfNotNull(
+                today.plusDays(1).atStartOfDay(zone).toInstant(),
+                active.maxOfOrNull { it.snapshot.endExclusiveEpochMs }?.let { Instant.ofEpochMilli(it) },
+            ).maxOrNull() ?: today.plusDays(1).atStartOfDay(zone).toInstant()
+        ).minusNanos(1)
+        val sources: Map<ZoneId, GamificationSourceData> = try {
+            val loaded = LinkedHashMap<ZoneId, GamificationSourceData>()
+            zonesToRead.forEach { readZone ->
+                val from = minRequired.atZone(readZone).toLocalDate()
+                val to = maxRequiredInclusive.atZone(readZone).toLocalDate()
+                val zoneToday = Instant.ofEpochMilli(nowMs).atZone(readZone).toLocalDate()
+                loaded[readZone] = readPort.read(from, to, readZone, zoneToday, today)
+            }
+            loaded
         } catch (e: Exception) {
             return GamificationOutcome.Error("Daten konnten nicht gelesen werden: ${e.javaClass.simpleName}")
         }
-        val dailySteps = source.dailySteps.map { (day, daily) ->
-            day to DailyStepRecord(day, daily.value?.let { kotlin.math.round(it).toLong() })
-        }.toMap()
-        val challengeData = ChallengeData(source.activities, dailySteps)
+        val source = sources.getValue(zone)
+        val challengeDataByZone = sources.mapValues { (_, zoneSource) ->
+            ChallengeData(
+                activities = zoneSource.activities,
+                dailySteps = zoneSource.dailySteps.map { (day, daily) ->
+                    day to DailyStepRecord(day, daily.value?.let { kotlin.math.round(it).toLong() })
+                }.toMap(),
+                dailyActiveCalories = zoneSource.dailyActiveCalories.mapValues { (_, daily) -> daily.value },
+            )
+        }
         val challenges = state.instances.map { instance ->
             val evaluation = if (instance.state == ChallengeInstanceState.CANCELLED) null
-            else ChallengeEngine.evaluate(instance.snapshot, challengeData, nowMs, validator)
+            else {
+                val snapshotZone = ZoneId.of(instance.snapshot.zoneId)
+                ChallengeEngine.evaluate(
+                    instance.snapshot,
+                    challengeDataByZone.getValue(snapshotZone),
+                    nowMs,
+                    validator,
+                )
+            }
             ChallengeView(instance, evaluation)
         }
         val deviceDynamicGoals = source.dailyStepGoals.mapNotNull { (day, goal) ->
@@ -273,7 +305,7 @@ internal class GamificationController(
         val nowMs = now()
         val today = today(zone, nowMs)
         val source = try {
-            readPort.read(today.minusDays(27), today, zone)
+            readPort.read(today.minusDays(27), today, zone, today, today)
         } catch (e: Exception) {
             return GamificationOutcome.Error("Historie konnte nicht gelesen werden: ${e.javaClass.simpleName}")
         }

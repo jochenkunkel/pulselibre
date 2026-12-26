@@ -50,7 +50,7 @@ class GamificationReadPortMappingInstrumentedTest {
     private fun port(
         activitiesPort: ActivitiesReadPort,
         trendPort: TrendCardReadPort,
-    ) = DatabaseGamificationReadPort(context, activitiesPort = activitiesPort, trendPort = trendPort, todayProvider = { today })
+    ) = DatabaseGamificationReadPort(context, activitiesPort = activitiesPort, trendPort = trendPort)
 
     @Test fun mapsActivitiesTrendCompletenessAndGoalSources() {
         val normalStart = ms(today, 10)
@@ -94,7 +94,7 @@ class GamificationReadPortMappingInstrumentedTest {
                 ),
             )
         }
-        val data = port(activities, trendPort).read(today.minusDays(2), today, zone)
+        val data = port(activities, trendPort).read(today.minusDays(2), today, zone, today, today)
         assertTrue("profile queries must be skipped via excluded=true", excludedAll())
         val request = capturedRequest!!
         assertEquals(today.minusDays(2).atStartOfDay(zone).toInstant().toEpochMilli(), request.historyStart.toEpochMilli())
@@ -151,7 +151,7 @@ class GamificationReadPortMappingInstrumentedTest {
                 vigorousMinutes = emptyList(),
             )
         }
-        val data = port(activities, trendPort).read(today.minusDays(4), today, zone)
+        val data = port(activities, trendPort).read(today.minusDays(4), today, zone, today, today)
         assertEquals(11_000.0, data.dailySteps[today.minusDays(3)]!!.value!!, 0.0)
         assertEquals(DayCompleteness.COMPLETE, data.dailySteps[today.minusDays(3)]!!.completeness)
         assertNull(data.dailySteps[today.minusDays(2)]!!.value)
@@ -184,7 +184,7 @@ class GamificationReadPortMappingInstrumentedTest {
         // Legacy profile value without history must migrate only from today, never onto yesterday.
         context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).edit()
             .putString("step_goal", "15000").commit()
-        var data = port(activities, trendPort).read(today.minusDays(2), today, zone)
+        var data = port(activities, trendPort).read(today.minusDays(2), today, zone, today, today)
         assertNull("today's profile goal must not be applied retroactively", data.dailyStepGoals[today.minusDays(1)]!!.profileOwnSteps)
         assertEquals(14_000, data.dailyStepGoals[today.minusDays(1)]!!.deviceDynamicSteps)
         assertEquals(15_000, data.dailyStepGoals[today]!!.profileOwnSteps)
@@ -194,18 +194,62 @@ class GamificationReadPortMappingInstrumentedTest {
         StepGoalSettings.recordProfileGoal(context, "12000", today.minusDays(2), today)
         StepGoalSettings.recordProfileGoal(context, "12000", today.minusDays(1), today)
         StepGoalSettings.recordProfileGoal(context, "15000", today, today)
-        data = port(activities, trendPort).read(today.minusDays(2), today, zone)
+        data = port(activities, trendPort).read(today.minusDays(2), today, zone, today, today)
         assertEquals(12_000, data.dailyStepGoals[today.minusDays(2)]!!.profileOwnSteps)
         assertEquals(12_000, data.dailyStepGoals[today.minusDays(1)]!!.profileOwnSteps)
         assertEquals(15_000, data.dailyStepGoals[today]!!.profileOwnSteps)
 
         // Explicit clear applies from that date forward; earlier days keep their historical own goal.
         StepGoalSettings.recordProfileGoal(context, "", today.minusDays(1), today)
-        data = port(activities, trendPort).read(today.minusDays(2), today, zone)
+        data = port(activities, trendPort).read(today.minusDays(2), today, zone, today, today)
         assertEquals(12_000, data.dailyStepGoals[today.minusDays(2)]!!.profileOwnSteps)
         assertNull(data.dailyStepGoals[today.minusDays(1)]!!.profileOwnSteps)
         assertEquals(14_000, data.dailyStepGoals[today.minusDays(1)]!!.deviceDynamicSteps)
         assertEquals(15_000, data.dailyStepGoals[today]!!.profileOwnSteps)
         assertEquals(StepGoalSettings.DEFAULT_DYNAMIC_CAP, StepGoalSettings.dynamicCap(context))
+    }
+
+    @Test fun mapsMovingDurationSourceIdentityAndNeverUsesSessionTotalCaloriesAsActive() {
+        val start = ms(today, 10)
+        val sessions = listOf(
+            BandSession(
+                start, 1_800.0, sport = 1, distanceMeters = 5_000.0, calories = 300.0,
+                timerSeconds = 1_500.0, movingSeconds = 1_200.0,
+                sourceDeviceId = "device-a", sourceRecordId = "sha-a:18",
+            ),
+            BandSession(
+                start, 2_400.0, sport = 1, distanceMeters = 6_000.0, calories = 450.0,
+                movingSeconds = 2_000.0,
+                sourceDeviceId = "device-b", sourceRecordId = "sha-b:18",
+            ),
+            BandSession(
+                start.plus(1_000L), 1_800.0, sport = 2, calories = 250.0,
+                sourceDeviceId = "device-c", sourceRecordId = "sha-c:18",
+            ),
+        )
+        val (activitiesPort, _) = activitiesPort(sessions)
+        val trendPort = TrendCardReadPort {
+            TrendCardReadResult(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        }
+        val data = port(activitiesPort, trendPort).read(today, today, zone, today, today)
+        assertEquals(3, data.activities.size)
+        val first = data.activities.first { it.sourceDeviceId == "device-a" }
+        val second = data.activities.first { it.sourceDeviceId == "device-b" }
+        val elapsedOnly = data.activities.first { it.sourceDeviceId == "device-c" }
+        assertEquals("sha-a:18", first.sourceRecordId)
+        assertEquals("sha-b:18", second.sourceRecordId)
+        // Two activities with identical start and sport stay separate.
+        assertEquals(start, first.startedAtMs)
+        assertEquals(start, second.startedAtMs)
+        assertEquals(1_200.0, first.durationSeconds!!, 0.0)
+        assertEquals(1_800.0, first.elapsedSeconds!!, 0.0)
+        assertEquals(2_000.0, second.durationSeconds!!, 0.0)
+        assertEquals(2_400.0, second.elapsedSeconds!!, 0.0)
+        // Missing FIT moving time stays null, never falls back to elapsed time.
+        assertNull(elapsedOnly.durationSeconds)
+        assertEquals(1_800.0, elapsedOnly.elapsedSeconds!!, 0.0)
+        // Session total calories are not exposed as active calories anywhere in ActivityRecord;
+        // active calorie challenges use the separate daily active_calories path.
+        assertTrue(data.dailyActiveCalories.isEmpty())
     }
 }
