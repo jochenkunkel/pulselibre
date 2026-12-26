@@ -65,6 +65,7 @@ class ChallengeGenerator(
             if (validator.validate(candidate).isNotEmpty()) continue
             if (!validator.capability(candidate).supported) continue
             val windowDays = ChallengeFeasibility.minimumWindowDays(candidate.period.kind) ?: daysFor(candidate.period.kind)
+            if (!plausibleTargets(candidate, windowDays)) continue
             if (ChallengeFeasibility.check(candidate, windowDays, capabilities).thresholdIssues.isNotEmpty()) continue
             val fingerprint = fingerprint(candidate)
             if (!known.add(fingerprint)) continue
@@ -72,6 +73,35 @@ class ChallengeGenerator(
             result += candidate
         }
         return result
+    }
+
+
+    /**
+     * Technical plausibility guard for generated suggestions (not a training recommendation): per-window caps keep
+     * random combinations within the declared sport/day profiles even if a future template branch widens ranges.
+     */
+    private fun plausibleTargets(rule: ChallengeRule, windowDays: Int): Boolean {
+        val maxDuration = windowDays.toDouble() * 8.0 * 3600.0 // at most 8 h of declared target activity per day
+        val maxDistance = windowDays.toDouble() * 100_000.0   // 100 km per day technical bound
+        val maxSteps = minOf(1_500_000.0, windowDays.toDouble() * 30_000.0)
+        val maxCalories = minOf(60_000.0, windowDays.toDouble() * 2_500.0)
+        return rule.goals.all { g ->
+            val targetOk = when (g.kind) {
+                GoalKind.STEPS -> g.target in 5_000.0..maxSteps
+                GoalKind.ACTIVE_CALORIES_KCAL -> g.target in 300.0..maxCalories
+                GoalKind.TOTAL_DURATION_SECONDS -> g.target in 300.0..maxDuration
+                GoalKind.TOTAL_DISTANCE_METERS -> g.target in 1_000.0..maxDistance
+                GoalKind.ACTIVITY_COUNT -> g.target in 1.0..(windowDays.toLong() * 10L).coerceAtMost(365L).toDouble()
+                GoalKind.SINGLE_ACTIVITY_THRESHOLD -> when (g.singleActivityMetric ?: SingleActivityMetric.DISTANCE_METERS) {
+                    SingleActivityMetric.DISTANCE_METERS -> g.target in 100.0..100_000.0
+                    SingleActivityMetric.DURATION_SECONDS -> g.target in 300.0..28_800.0
+                }
+                else -> true
+            }
+            val minDurationOk = g.minActivityDurationSeconds?.let { it <= maxOf(g.target, 28_800.0) && it <= maxDuration } ?: true
+            val minDistanceOk = g.minActivityDistanceMeters?.let { it <= maxOf(g.target, 100_000.0) && it <= maxDistance } ?: true
+            targetOk && minDurationOk && minDistanceOk
+        }
     }
 
     private fun buildCandidate(random: Random, request: GeneratorRequest): ChallengeRule {

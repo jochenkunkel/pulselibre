@@ -93,11 +93,26 @@ object ChallengeFeasibility {
                 if (goal.kind == GoalKind.SPORTS_WITH_MIN_ACTIVITIES && cap is Capacity.Discrete) {
                     val needed = ceil(ratio * goal.target - EPSILON).toLong()
                     val totalActivities = needed * (goal.perSportMinActivities ?: 1).toLong()
-                    val maxActivities = windowDays.coerceAtLeast(0) * MAX_ACTIVITIES_PER_DAY
+                    val maxActivities = maxActivities(goal, windowDays)
                     if (needed > cap.maxUnits || totalActivities > maxActivities) {
                         issues += "$label ${tier.name} requires $totalActivities activities in $windowDays days"
                     }
                 }
+            }
+        }
+
+        // A single goal's capacity is not enough: AND-combined goals with per-activity minimums share the same
+        // window. Without assuming which sports/activities can be shared, resources of goals with disjoint sport
+        // scopes must add up; requirements that exceed the technical window capacity are rejected.
+        val tierRatios = buildList {
+            add(MedalTier.BRONZE to rule.medals.bronzeRatio)
+            rule.medals.silverRatio?.let { add(MedalTier.SILVER to it) }
+            rule.medals.goldRatio?.let { add(MedalTier.GOLD to it) }
+        }
+        for ((tier, ratio) in tierRatios) {
+            if (!ratio.isFinite() || ratio <= 0.0) continue
+            combinedIssues(rule.goals, windowDays, capabilities, ratio).forEach { issue ->
+                issues += "${tier.name.lowercase()} tier: $issue"
             }
         }
 
@@ -107,7 +122,9 @@ object ChallengeFeasibility {
             val gold = medals.goldRatio
             if (silver != null && gold != null &&
                 rule.goals.indices.all { canReach(rule.goals[it], capacities[it], silver) } &&
-                rule.goals.indices.all { canReach(rule.goals[it], capacities[it], gold) }
+                rule.goals.indices.all { canReach(rule.goals[it], capacities[it], gold) } &&
+                combinedIssues(rule.goals, windowDays, capabilities, silver).isEmpty() &&
+                combinedIssues(rule.goals, windowDays, capabilities, gold).isEmpty()
             ) {
                 val minAtSilver = rule.goals.indices.minOf { index ->
                     minRatioAtOrAbove(rule.goals[index], capacities[index], silver)
@@ -118,6 +135,109 @@ object ChallengeFeasibility {
             }
         }
         return Report(issues, capability.reasons)
+    }
+
+    /**
+     * Pure technical capacity check for AND-combined goals at one medal ratio. Sport scopes that do not intersect
+     * cannot share an activity, so their required activity count / minimum time / minimum distance add up. Goals
+     * whose scopes overlap might be satisfied by the same activity and are not summed speculatively.
+     */
+    internal fun combinedIssues(
+        goals: List<GoalSpec>,
+        windowDays: Int,
+        capabilities: CapabilityCatalog,
+        ratio: Double,
+    ): List<String> {
+        if (windowDays < 1 || ratio <= 0.0 || !ratio.isFinite()) return emptyList()
+        data class Need(
+            val label: String,
+            val scope: Set<Int>,
+            val activities: Long,
+            val seconds: Double,
+            val meters: Double,
+        )
+        val needs = goals.mapIndexedNotNull { index, goal ->
+            if (capacity(goal, windowDays, capabilities) is Capacity.Unavailable) return@mapIndexedNotNull null
+            val scope = sportScope(goal, capabilities)
+            if (scope.isEmpty()) return@mapIndexedNotNull null
+            val label = "goal ${goal.id} (${goal.kind})"
+            val minSec = goal.minActivityDurationSeconds ?: 0.0
+            val minMeters = goal.minActivityDistanceMeters ?: 0.0
+            val target = ratio * goal.target
+            fun countActivities(): Long = when (goal.kind) {
+                GoalKind.ACTIVITY_COUNT, GoalKind.DISTINCT_ACTIVE_DAYS ->
+                    ceil(target - EPSILON).toLong().coerceAtLeast(0L)
+                GoalKind.SPORTS_WITH_MIN_ACTIVITIES ->
+                    (ceil(target - EPSILON).toLong().coerceAtLeast(0L)) * (goal.perSportMinActivities ?: 1).toLong()
+                GoalKind.SINGLE_ACTIVITY_THRESHOLD -> 1L
+                GoalKind.TOTAL_DISTANCE_METERS, GoalKind.TOTAL_DURATION_SECONDS ->
+                    if (minSec > 0.0 || minMeters > 0.0) 1L else 0L
+                GoalKind.ACTIVE_CALORIES_KCAL, GoalKind.STEPS, GoalKind.DISTINCT_SPORTS -> 0L
+            }
+            val activities = countActivities()
+            val seconds = when (goal.kind) {
+                GoalKind.ACTIVITY_COUNT, GoalKind.DISTINCT_ACTIVE_DAYS, GoalKind.SPORTS_WITH_MIN_ACTIVITIES ->
+                    activities.toDouble() * minSec
+                GoalKind.SINGLE_ACTIVITY_THRESHOLD -> when (goal.singleActivityMetric ?: SingleActivityMetric.DISTANCE_METERS) {
+                    SingleActivityMetric.DURATION_SECONDS -> maxOf(target, minSec)
+                    SingleActivityMetric.DISTANCE_METERS -> minSec
+                }
+                GoalKind.TOTAL_DURATION_SECONDS -> maxOf(target, minSec)
+                GoalKind.TOTAL_DISTANCE_METERS -> minSec
+                GoalKind.ACTIVE_CALORIES_KCAL, GoalKind.STEPS, GoalKind.DISTINCT_SPORTS -> 0.0
+            }
+            val meters = when (goal.kind) {
+                GoalKind.ACTIVITY_COUNT, GoalKind.DISTINCT_ACTIVE_DAYS, GoalKind.SPORTS_WITH_MIN_ACTIVITIES ->
+                    activities.toDouble() * minMeters
+                GoalKind.SINGLE_ACTIVITY_THRESHOLD -> when (goal.singleActivityMetric ?: SingleActivityMetric.DISTANCE_METERS) {
+                    SingleActivityMetric.DISTANCE_METERS -> maxOf(target, minMeters)
+                    SingleActivityMetric.DURATION_SECONDS -> minMeters
+                }
+                GoalKind.TOTAL_DISTANCE_METERS -> maxOf(target, minMeters)
+                GoalKind.TOTAL_DURATION_SECONDS -> minMeters
+                GoalKind.ACTIVE_CALORIES_KCAL, GoalKind.STEPS, GoalKind.DISTINCT_SPORTS -> 0.0
+            }
+            Need(label, scope, activities, seconds, meters)
+        }
+        val issues = ArrayList<String>()
+        val maxActivities = windowDays.toLong() * MAX_ACTIVITIES_PER_DAY
+        val maxSeconds = windowDays.toDouble() * MAX_SECONDS_PER_DAY + EPSILON
+        val maxMeters = windowDays.toDouble() * MAX_DISTANCE_METERS_PER_DAY + EPSILON
+        fun check(label: String, acts: Double, sec: Double, m: Double) {
+            if (acts > maxActivities.toDouble() + EPSILON) {
+                issues += "$label combined activity count ${acts.toLong()} exceeds $maxActivities in $windowDays days"
+            }
+            if (sec > maxSeconds) {
+                issues += "$label combined minimum duration ${"%.0f".format(java.util.Locale.ROOT, sec)}s exceeds window capacity"
+            }
+            if (m > maxMeters) {
+                issues += "$label combined minimum distance ${"%.0f".format(java.util.Locale.ROOT, m)}m exceeds window capacity"
+            }
+        }
+        for (n in needs) {
+            if (n.seconds > maxSeconds) issues += "${n.label} minimum requirements exceed window capacity"
+            if (n.meters > maxMeters) issues += "${n.label} minimum distance exceeds window capacity"
+            if (n.activities > maxActivities) issues += "${n.label} requires ${n.activities} activities exceeding $maxActivities"
+        }
+        val disjoint = { a: Need, b: Need -> (a.scope intersect b.scope).isEmpty() }
+        for (i in needs.indices) for (j in i + 1 until needs.size) {
+            val a = needs[i]; val b = needs[j]
+            if (!disjoint(a, b)) continue
+            check("goals ${a.label} + ${b.label}", (a.activities + b.activities).toDouble(),
+                a.seconds + b.seconds, a.meters + b.meters)
+        }
+        if (needs.size > 2 && needs.indices.all { i -> (i + 1 until needs.size).all { j -> disjoint(needs[i], needs[j]) } }) {
+            check("all goals", needs.sumOf { it.activities }.toDouble(), needs.sumOf { it.seconds }, needs.sumOf { it.meters })
+        }
+        return issues
+    }
+
+    private fun sportScope(goal: GoalSpec, capabilities: CapabilityCatalog): Set<Int> {
+        val groupSports = goal.sportGroup?.let { SportGroups.sportsOf(it) }
+        if (goal.sportGroup != null && groupSports?.isEmpty() == true) return emptySet()
+        val base = groupSports ?: capabilities.supportedSports
+        val supported = base intersect capabilities.supportedSports
+        return if (goal.sports.isEmpty()) supported else (supported intersect goal.sports).toSet()
     }
 
     internal fun capacity(
@@ -141,7 +261,7 @@ object ChallengeFeasibility {
                 Capacity.Discrete(windowDays.toLong())
             } else Capacity.Unavailable
             GoalKind.ACTIVITY_COUNT -> if (sportsReachable(goal, capabilities)) {
-                Capacity.Discrete(windowDays * MAX_ACTIVITIES_PER_DAY)
+                Capacity.Discrete(maxActivities(goal, windowDays))
             } else Capacity.Unavailable
             GoalKind.DISTINCT_SPORTS, GoalKind.SPORTS_WITH_MIN_ACTIVITIES ->
                 availableSports(goal, capabilities)?.let { Capacity.Discrete(it.toLong()) } ?: Capacity.Unavailable
@@ -154,6 +274,18 @@ object ChallengeFeasibility {
                 }
             } else Capacity.Unavailable
         }
+    }
+
+    private fun maxActivities(goal: GoalSpec, windowDays: Int): Long {
+        if (windowDays < 1) return 0L
+        var max = windowDays.toLong() * MAX_ACTIVITIES_PER_DAY
+        goal.minActivityDurationSeconds?.takeIf { it.isFinite() && it > 0.0 }?.let { min ->
+            max = minOf(max, floor(windowDays.toDouble() * MAX_SECONDS_PER_DAY / min + EPSILON).toLong().coerceAtLeast(0L))
+        }
+        goal.minActivityDistanceMeters?.takeIf { it.isFinite() && it > 0.0 }?.let { min ->
+            max = minOf(max, floor(windowDays.toDouble() * MAX_DISTANCE_METERS_PER_DAY / min + EPSILON).toLong().coerceAtLeast(0L))
+        }
+        return max
     }
 
     private fun sportsReachable(goal: GoalSpec, capabilities: CapabilityCatalog): Boolean {
@@ -236,7 +368,7 @@ object ChallengeMedalPolicy {
                     ratio * goals[index].target <= capacity.maxAmount + EPSILON
                 ChallengeFeasibility.Capacity.Unavailable -> false
             }
-        }
+        } && ChallengeFeasibility.combinedIssues(goals, windowDays, capabilities, ratio).isEmpty()
 
         if (!canReachAll(1.0)) return MedalSpec(1.0, null, null)
         val silver = DEFAULT_SILVER
