@@ -340,21 +340,25 @@ class GamificationG87InstrumentedTest {
                 }
                 val gm = DialogTestSupport.awaitDialog(base.getString(R.string.gm_settings_title))
                 instrumentation.runOnMainSync {
-                    val fixed = gm.window!!.decorView.findViewWithTag<EditText>("settings_gm_fixed_steps")
-                    assertNotNull("fixed goal field missing", fixed)
-                    fixed!!.setText("15000")
+                    val streaks = gm.window!!.decorView.findViewWithTag<View>("settings_gm_streaks")
+                    assertNotNull("streak switch missing", streaks)
+                    streaks!!.performClick()
                     gm.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
                 }
                 // The G8.7 header settings path must refresh the visible streak card without reopening the screen.
                 val updateDeadline = System.currentTimeMillis() + 20_000
-                while (System.currentTimeMillis() < updateDeadline && !goalAfter.contains("15")) {
+                var cardHidden = false
+                while (System.currentTimeMillis() < updateDeadline && !cardHidden) {
                     scenario.onActivity { activity ->
-                        goalAfter = findTag(activity.window.decorView, "streak_summary_goal")?.let { (it as? android.widget.TextView)?.text?.toString() } ?: ""
+                        val card = findTag(activity.window.decorView, "streak_summary_view")
+                        cardHidden = card != null && card.visibility == View.GONE
                     }
-                    if (!goalAfter.contains("15")) Thread.sleep(80)
+                    if (!cardHidden) Thread.sleep(80)
                 }
-                assertTrue("streak card did not refresh after personal settings save: before='$goalBefore' after='$goalAfter'", goalAfter.contains("15"))
-                assertTrue("goal change must be persisted", (controller.loadState() as GamificationOutcome.Success).value.preferences.histories[StreakMetric.STEPS]!!.resolveForEvaluation(today.plusDays(1))!!.stepRule.let { it is StepGoalRule.Fixed && it.steps == 15_000 })
+                assertTrue("streak card did not refresh after personal settings save (cardHidden=$cardHidden)", cardHidden)
+                val saved = (controller.loadState() as GamificationOutcome.Success).value
+                assertFalse("streak toggle must be persisted", saved.preferences.streaksEnabled)
+                assertTrue("streak setting change must be persisted", saved.preferences.gamificationEnabled)
             }
         } finally {
             MainActivity.streakControllerFactoryForTest = null
