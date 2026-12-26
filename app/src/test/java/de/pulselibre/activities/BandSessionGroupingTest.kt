@@ -79,4 +79,17 @@ class BandSessionGroupingTest {
         assertNull(session.movingSeconds)
         assertEquals(500.0, session.calories!!, 0.0)
     }
+
+    @Test
+    fun legacyRowsSameDeviceAndStartStayOneSessionButDifferentDevicesStaySeparate() {
+        val rows = listOf(
+            row("band-a", "activity_duration", 1_000.0),
+            row("band-a", "activity_duration", 1_000.0),
+            row("band-b", "activity_duration", 2_000.0),
+        )
+        val sessions = DatabaseActivitiesReadPort.groupBandSessions(rows, emptyList())
+        assertEquals(2, sessions.size)
+        assertEquals(setOf("band-a", "band-b"), sessions.map { it.sourceDeviceId }.toSet())
+        assertEquals("legacy:1000000", sessions.first { it.sourceDeviceId == "band-a" }.sourceRecordId)
+    }
 }

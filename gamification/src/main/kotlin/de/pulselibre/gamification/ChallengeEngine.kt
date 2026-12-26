@@ -167,8 +167,10 @@ object ChallengeEngine {
      * is immutable and can be passed to [evaluatePrepared] for multiple snapshots in different windows/zones.
      */
     fun prepare(data: ChallengeData, nowEpochMs: Long): PreparedChallengeData {
-        // Future-dated records (clock skew or pre-filled data) never count before they happened.
-        val clean = normaliseActivities(data.activities).filter { it.startedAtMs <= nowEpochMs }
+        // Future-dated records (clock skew or pre-filled data) never count before they happened. An activity that
+        // started in the past but whose reported end lies in the future is still running and is not a completed
+        // activity yet; an activity starting exactly at the evaluation instant remains valid for count goals.
+        val clean = normaliseActivities(data.activities).filter { completesAt(it, nowEpochMs) }
         val steps = normaliseSteps(data.dailySteps)
         val activeCalories = data.dailyActiveCalories.mapValues { (_, value) ->
             value?.takeIf { it.isFinite() && it >= 0.0 }
@@ -276,7 +278,7 @@ object ChallengeEngine {
                 "legacy|${a.startedAtMs}|${a.sportId}|${a.durationSeconds}|${a.elapsedSeconds}|${a.distanceMeters}"
             }
         }
-        return grouped.values.map { group ->
+        val onePerSource = grouped.values.map { group ->
             val ordered = group.sortedWith(
                 compareBy<ActivityRecord> { it.sourceDeviceId }
                     .thenBy { it.sourceRecordId }
@@ -290,8 +292,32 @@ object ChallengeEngine {
                 elapsedSeconds = ordered.firstNotNullOfOrNull { it.elapsedSeconds },
                 distanceMeters = ordered.firstNotNullOfOrNull { it.distanceMeters },
             )
-        }.sortedWith(compareBy<ActivityRecord> { it.startedAtMs }
+        }
+        // The same physical activity imported from an overlapping/re-encoded FIT file has a different source file
+        // hash/record id but the same device and exactly the same content. One device cannot record two distinct
+        // sessions starting at the same instant; different devices or differing values stay distinct (no guessing).
+        val onePerPhysicalActivity = onePerSource.groupBy { a ->
+            "content|${a.sourceDeviceId}|${a.startedAtMs}|${a.sportId}|${a.durationSeconds}|${a.elapsedSeconds}|${a.distanceMeters}"
+        }.values.map { group ->
+            group.sortedWith(
+                compareBy<ActivityRecord> { it.sourceDeviceId }
+                    .thenBy { it.sourceRecordId }
+                    .thenBy { it.startedAtMs }
+            ).first()
+        }
+        return onePerPhysicalActivity.sortedWith(compareBy<ActivityRecord> { it.startedAtMs }
             .thenBy { it.sportId }.thenBy { it.sourceDeviceId }.thenBy { it.sourceRecordId })
+    }
+
+    /** True when [activity] started and (if its span is known) ended no later than [nowEpochMs]. */
+    private fun completesAt(activity: ActivityRecord, nowEpochMs: Long): Boolean {
+        if (activity.startedAtMs > nowEpochMs) return false
+        if (activity.startedAtMs == nowEpochMs) return true
+        val spanMs = listOfNotNull(
+            activity.durationSeconds?.takeIf { it.isFinite() && it > 0.0 }?.times(1000.0),
+            activity.elapsedSeconds?.takeIf { it.isFinite() && it > 0.0 }?.times(1000.0),
+        ).maxOrNull() ?: return true
+        return activity.startedAtMs.toDouble() + spanMs <= nowEpochMs.toDouble()
     }
 
     internal fun normaliseSteps(dailySteps: Map<LocalDate, DailyStepRecord>): Map<LocalDate, Long?> =

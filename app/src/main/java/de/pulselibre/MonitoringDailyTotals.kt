@@ -75,6 +75,12 @@ internal object MonitoringDailyTotals {
         val monotonic: Boolean,
         /** True only when the band's local-midnight closing record is present for every observed activity type. */
         val closed: Boolean = false,
+        /**
+         * True only when the closing record of the previous day (stamped exactly at this day's local midnight in
+         * the requested zone) is present for every activity type observed on this day. Proves that the cumulative
+         * counter started at this requested calendar day's boundary instead of another device-local day.
+         */
+        val startClosed: Boolean = false,
     )
 
     /**
@@ -84,7 +90,14 @@ internal object MonitoringDailyTotals {
      */
     fun totals(samples: List<Sample>, zone: ZoneId, reset: Reset): Map<LocalDate, DayTotal> {
         check(reset == Reset.LOCAL_MIDNIGHT)
-        return samples.filter { it.value.isFinite() && it.value >= 0.0 }
+        val valid = samples.filter { it.value.isFinite() && it.value >= 0.0 }
+        // Closing records stamped exactly at local midnight belong to the previous day; collect their types by
+        // their own calendar date so each requested day can prove that its cumulative counter started there.
+        val midnightTypes = valid
+            .filter { Instant.ofEpochMilli(it.timeMs).atZone(zone).toLocalTime() == java.time.LocalTime.MIDNIGHT }
+            .groupBy { Instant.ofEpochMilli(it.timeMs).atZone(zone).toLocalDate() }
+            .mapValues { (_, rows) -> rows.map { it.activityType }.toSet() }
+        return valid
             .groupBy { dayOf(it.timeMs, zone) }
             .mapValues { (day, daySamples) ->
                 var monotonic = true
@@ -99,7 +112,9 @@ internal object MonitoringDailyTotals {
                 val closingMs = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                 val closedTypes = daySamples.filter { it.timeMs == closingMs }.map { it.activityType }.toSet()
                 val closed = lastPerType.keys.isNotEmpty() && lastPerType.keys.all { it in closedTypes }
-                DayTotal(day, lastPerType.values.sum(), lastPerType.size, monotonic, closed)
+                val startTypes = midnightTypes[day].orEmpty()
+                val startClosed = lastPerType.keys.isNotEmpty() && lastPerType.keys.all { it in startTypes }
+                DayTotal(day, lastPerType.values.sum(), lastPerType.size, monotonic, closed, startClosed)
             }
     }
 }

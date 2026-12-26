@@ -49,6 +49,10 @@ internal data class GamificationReadSpec(
     /** Optional narrower activity window (inclusive local dates) inside [from]..[to]. */
     val activitiesFrom: LocalDate? = null,
     val activitiesTo: LocalDate? = null,
+    /** Evaluation instant (epoch ms); readings after it are never used. */
+    val nowEpochMs: Long = Long.MAX_VALUE,
+    /** Device's local zone at evaluation time; only used to detect cross-zone cumulative counters. */
+    val deviceZone: ZoneId = zone,
 )
 
 /** Validated product data for gamification, read through existing product read ports (never direct SQL from UI). */
@@ -115,6 +119,7 @@ internal class DatabaseGamificationReadPort(
                 snapshot.sessions.asSequence()
                     .filter { session ->
                         session.startMs >= activityStartMs && session.startMs < activityEndMs &&
+                            session.startMs <= spec.nowEpochMs &&
                             session.durationSeconds > 0.0 &&
                             session.endMs - session.startMs >= ActivityCatalog.SHORT_MS &&
                             !ActivityHiddenStore.isHidden(context, session)
@@ -155,18 +160,21 @@ internal class DatabaseGamificationReadPort(
             )
         ) else EMPTY_TREND
         val dailySteps = if (spec.includeSteps) {
-            stepsByDay(trend.stepsRows, trend.stepsWithTodayRows, from, to, today, zone, trend.stepDayClosures)
+            stepsByDay(
+                trend.stepsRows, trend.stepsWithTodayRows, from, to, today, zone, trend.stepDayClosures,
+                nowEpochMs = spec.nowEpochMs, deviceZone = spec.deviceZone,
+            )
         } else emptyMap()
         val dailyActiveCalories = if (spec.includeActiveCalories) {
-            activeCaloriesByDay(trend.activeCalories, from, to, today, zone)
+            activeCaloriesByDay(trend.activeCalories, from, to, today, zone, spec.nowEpochMs)
         } else emptyMap()
         val dailyActiveMinutes = if (spec.includeActiveMinutes) {
-            activeMinutesByDay(trend.moderateMinutes, trend.vigorousMinutes, from, to, today, zone)
+            activeMinutesByDay(trend.moderateMinutes, trend.vigorousMinutes, from, to, today, zone, spec.nowEpochMs)
         } else emptyMap()
 
         val dailyStepGoals = if (spec.includeStepGoals) {
             val profileHistory = StepGoalSettings.history(context, spec.deviceToday)
-            stepGoalsForDays(trend.stepGoals, profileHistory, dailySteps, from, to, today, zone)
+            stepGoalsForDays(trend.stepGoals, profileHistory, dailySteps, from, to, today, zone, spec.nowEpochMs)
         } else emptyMap()
 
         return GamificationSourceData(
@@ -194,9 +202,15 @@ internal class DatabaseGamificationReadPort(
 
         private data class Reading(val at: Instant, val value: Double)
 
-        private fun readings(rows: List<Pair<Instant, Double>>, fromDate: LocalDate, toDate: LocalDate, zone: ZoneId): Map<LocalDate, List<Reading>> =
+        private fun readings(
+            rows: List<Pair<Instant, Double>>,
+            fromDate: LocalDate,
+            toDate: LocalDate,
+            zone: ZoneId,
+            nowEpochMs: Long = Long.MAX_VALUE,
+        ): Map<LocalDate, List<Reading>> =
             rows.mapNotNull { (at, value) ->
-                if (!value.isFinite() || value < 0.0) return@mapNotNull null
+                if (!value.isFinite() || value < 0.0 || at.toEpochMilli() > nowEpochMs) return@mapNotNull null
                 val day = at.atZone(zone).toLocalDate()
                 if (day.isBefore(fromDate) || day.isAfter(toDate)) return@mapNotNull null
                 day to Reading(at, value)
@@ -219,25 +233,43 @@ internal class DatabaseGamificationReadPort(
             today: LocalDate,
             zone: ZoneId,
             stepDayClosures: List<Instant> = emptyList(),
+            nowEpochMs: Long = Long.MAX_VALUE,
+            deviceZone: ZoneId = zone,
         ): Map<LocalDate, GamificationDailyValue> {
             // A measurement inside the "past" query window is not evidence of a complete day: the cumulative live
             // step counter may have advanced after the last sync without an observation. Only an explicit source
             // closure (or an observed cumulative value already at/above the goal in StreakEngine) can prove more
             // than a lower bound. Rows from both nested windows are combined for all observed days.
-            val combined = readings(completeRows + withTodayRows, from, to, zone)
-            val certified = stepDayClosures.map { it.atZone(zone).toLocalDate() }.toSet()
+            val combined = readings(completeRows + withTodayRows, from, to, zone, nowEpochMs)
+            val certified = stepDayClosures
+                .filter { it.toEpochMilli() <= nowEpochMs }
+                .map { it.atZone(zone).toLocalDate() }
+                .toSet()
+            val aligned = zone == deviceZone
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
             for ((day, rows) in combined) {
                 if (day.isAfter(today)) continue
-                val value = valueOf(rows)
+                val value = cumulativeValue(rows)
                 result[day] = when {
                     value == null -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
-                    day == today -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
                     day in certified -> GamificationDailyValue(value, DayCompleteness.COMPLETE)
-                    else -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
+                    // A cumulative counter reset at the device's local midnight cannot be assigned to another
+                    // frozen calendar day by timestamp conversion alone. Without same-zone alignment or an explicit
+                    // source closure the requested day stays unknown instead of borrowing a neighbouring day.
+                    aligned -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
+                    else -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
                 }
             }
             return result
+        }
+
+        /** Highest cumulative value only when the counter never fell (a reset inside the day is ambiguity). */
+        private fun cumulativeValue(readings: List<Reading>): Double? {
+            if (readings.isEmpty()) return null
+            if (readings.groupBy { it.at }.values.any { same -> same.map { it.value }.distinct().size > 1 }) return null
+            val ordered = readings.sortedBy { it.at }
+            if (ordered.zipWithNext().any { (a, b) -> b.value + 1e-9 < a.value }) return null
+            return ordered.maxOf { it.value }
         }
 
         internal fun activeCaloriesByDay(
@@ -246,19 +278,26 @@ internal class DatabaseGamificationReadPort(
             to: LocalDate,
             today: LocalDate,
             zone: ZoneId,
+            nowEpochMs: Long = Long.MAX_VALUE,
         ): Map<LocalDate, GamificationDailyValue> {
-            val totals = MonitoringDailyTotals.totals(samples, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
+            // Future-dated counter samples (clock skew/pre-filled data) never contribute to the current day.
+            val observed = samples.filter { it.timeMs <= nowEpochMs }
+            val totals = MonitoringDailyTotals.totals(observed, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
             // Missing days stay absent; only measured days inside the requested bounds are materialised.
             for (day in totals.keys.filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }) {
                 val total = totals.getValue(day)
                 result[day] = when {
                     !total.monotonic -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
-                    day == today -> GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
+                    // A cumulative counter reset at the device's local midnight proves the requested day's start
+                    // only when the closing record at this day's local midnight is present. Otherwise timestamp
+                    // conversion alone must not assign the whole counter to a frozen challenge calendar day.
+                    day == today ->
+                        if (total.startClosed) GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
+                        else GamificationDailyValue(null, DayCompleteness.UNKNOWN)
                     total.closed -> GamificationDailyValue(total.total, DayCompleteness.COMPLETE)
-                    // No local-midnight closing record yet: the last observed counter is a lower bound, never a
-                    // completed day and never a proven failure.
-                    else -> GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
+                    total.startClosed -> GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
+                    else -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
                 }
             }
             return result
@@ -271,11 +310,13 @@ internal class DatabaseGamificationReadPort(
             to: LocalDate,
             today: LocalDate,
             zone: ZoneId,
+            nowEpochMs: Long = Long.MAX_VALUE,
         ): Map<LocalDate, GamificationDailyValue> {
-            fun validRows(rows: List<Pair<Long, Double>>) = rows.filter { it.second.isFinite() && it.second >= 0.0 }
+            fun validRows(rows: List<Pair<Long, Double>>) =
+                rows.filter { it.first <= nowEpochMs && it.second.isFinite() && it.second >= 0.0 }
             fun byDay(rows: List<Pair<Long, Double>>): Map<LocalDate, List<Pair<Long, Double>>> =
-                validRows(rows).groupBy { Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate() }
-            fun closedDays(rows: List<Pair<Long, Double>>): Set<LocalDate> = validRows(rows)
+                rows.groupBy { Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate() }
+            fun closedDays(rows: List<Pair<Long, Double>>): Set<LocalDate> = rows
                 .mapNotNull { (ms, _) ->
                     val local = Instant.ofEpochMilli(ms).atZone(zone)
                     if (local.toLocalTime() == java.time.LocalTime.MIDNIGHT) local.toLocalDate().minusDays(1) else null
@@ -283,11 +324,13 @@ internal class DatabaseGamificationReadPort(
             fun conflicting(rows: List<Pair<Long, Double>>): Boolean =
                 rows.groupBy { it.first }.values.any { same -> same.map { it.second }.distinct().size > 1 }
 
-            val values = WeekSummary.activeMinutesDaily(moderate, vigorous, zone)
-            val modByDay = byDay(moderate)
-            val vigByDay = byDay(vigorous)
-            val modClosed = closedDays(moderate)
-            val vigClosed = closedDays(vigorous)
+            val moderateRows = validRows(moderate)
+            val vigorousRows = validRows(vigorous)
+            val values = WeekSummary.activeMinutesDaily(moderateRows, vigorousRows, zone)
+            val modByDay = byDay(moderateRows)
+            val vigByDay = byDay(vigorousRows)
+            val modClosed = closedDays(moderateRows)
+            val vigClosed = closedDays(vigorousRows)
             val presentDays = (modByDay.keys + vigByDay.keys)
                 .filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }
                 .toSet()
@@ -315,9 +358,13 @@ internal class DatabaseGamificationReadPort(
          * Latest valid step-goal reading per local day. Conflicting readings at the same latest instant stay
          * absent (unknown) rather than being guessed.
          */
-        internal fun latestGoalPerDay(rows: List<Pair<Instant, Double>>, zone: ZoneId): Map<LocalDate, Int> {
+        internal fun latestGoalPerDay(
+            rows: List<Pair<Instant, Double>>,
+            zone: ZoneId,
+            nowEpochMs: Long = Long.MAX_VALUE,
+        ): Map<LocalDate, Int> {
             val result = LinkedHashMap<LocalDate, Int>()
-            rows.filter { it.second.isFinite() && it.second > 0.0 }
+            rows.filter { it.first.toEpochMilli() <= nowEpochMs && it.second.isFinite() && it.second > 0.0 }
                 .groupBy { it.first.atZone(zone).toLocalDate() }
                 .forEach { (day, dayRows) ->
                     var latestTime = dayRows[0].first
@@ -344,8 +391,9 @@ internal class DatabaseGamificationReadPort(
             to: LocalDate,
             today: LocalDate,
             zone: ZoneId,
+            nowEpochMs: Long = Long.MAX_VALUE,
         ): Map<LocalDate, DailyStepGoalInfo> {
-            val deviceGoals = latestGoalPerDay(rows, zone).filterKeys { !it.isBefore(from) && !it.isAfter(to) }
+            val deviceGoals = latestGoalPerDay(rows, zone, nowEpochMs).filterKeys { !it.isBefore(from) && !it.isAfter(to) }
             val result = LinkedHashMap<LocalDate, DailyStepGoalInfo>()
             val entries = profileHistory.entries
             val firstOwn = entries.firstOrNull { it.steps != null }?.effectiveFrom

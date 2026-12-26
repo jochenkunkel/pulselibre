@@ -94,16 +94,17 @@ class GamificationAdapterTest {
         )
         assertEquals(500.0, berlin.getValue(LocalDate.of(2026, 3, 29)).value!!, 0.0)
         assertEquals(DayCompleteness.COMPLETE, berlin.getValue(LocalDate.of(2026, 3, 29)).completeness)
-        // Same instant in New York is 29 March 18:00 local and remains a different day total.
+        // The same counter samples in New York are not NY-local days: the 22:00 UTC closing record is 18:00 in
+        // New York and belongs to a Berlin-local midnight cycle. Timestamp conversion alone must not assign the
+        // whole cumulative day counter to a frozen NY calendar day, so those days stay UNKNOWN.
         val ny = DatabaseGamificationReadPort.activeCaloriesByDay(
             samples, LocalDate.of(2026, 3, 28), LocalDate.of(2026, 3, 30),
             today = LocalDate.of(2026, 3, 30), zone = ZoneId.of("America/New_York"),
         )
-        assertEquals(500.0, ny.getValue(LocalDate.of(2026, 3, 29)).value!!, 0.0)
-        assertEquals(200.0, ny.getValue(LocalDate.of(2026, 3, 28)).value!!, 0.0)
-        // Without the midnight closing record in the requested zone these are only partial lower bounds.
-        assertEquals(DayCompleteness.PARTIAL, ny.getValue(LocalDate.of(2026, 3, 29)).completeness)
-        assertEquals(DayCompleteness.PARTIAL, ny.getValue(LocalDate.of(2026, 3, 28)).completeness)
+        assertNull(ny.getValue(LocalDate.of(2026, 3, 29)).value)
+        assertNull(ny.getValue(LocalDate.of(2026, 3, 28)).value)
+        assertEquals(DayCompleteness.UNKNOWN, ny.getValue(LocalDate.of(2026, 3, 29)).completeness)
+        assertEquals(DayCompleteness.UNKNOWN, ny.getValue(LocalDate.of(2026, 3, 28)).completeness)
     }
 
     @Test fun sharePaletteMatchesActivityShareImage() {

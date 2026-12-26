@@ -103,7 +103,9 @@ class GamificationCompletenessG88Test {
 
     @Test
     fun activeCaloriesWithoutMidnightClosingRecordArePartialNeverCompleted() {
-        val noClose = listOf(MonitoringDailyTotals.Sample(ms(yesterday, 10), 0, 400.0))
+        // The band's previous-day closing record stamped at yesterday 00:00 proves the counter started on this day.
+        val startClose = MonitoringDailyTotals.Sample(ms(yesterday, 0), 0, 10.0)
+        val noClose = listOf(startClose, MonitoringDailyTotals.Sample(ms(yesterday, 10), 0, 400.0))
         val partial = DatabaseGamificationReadPort.activeCaloriesByDay(noClose, yesterday, yesterday, today, zone)
             .getValue(yesterday)
         assertEquals(400.0, partial.value!!, 0.0)
@@ -120,7 +122,7 @@ class GamificationCompletenessG88Test {
 
         // Partial cumulative counter already above goal proves success even without closing record.
         val abovePartial = DatabaseGamificationReadPort.activeCaloriesByDay(
-            listOf(MonitoringDailyTotals.Sample(ms(yesterday, 10), 0, 600.0)),
+            listOf(startClose, MonitoringDailyTotals.Sample(ms(yesterday, 10), 0, 600.0)),
             yesterday, yesterday, today, zone,
         ).getValue(yesterday)
         assertEquals(DayCompleteness.PARTIAL, abovePartial.completeness)
@@ -128,7 +130,7 @@ class GamificationCompletenessG88Test {
 
         // Non-monotonic counter is unknown, never a success/failure.
         val invalid = DatabaseGamificationReadPort.activeCaloriesByDay(
-            listOf(MonitoringDailyTotals.Sample(ms(yesterday, 9), 0, 300.0), MonitoringDailyTotals.Sample(ms(yesterday, 10), 0, 100.0)),
+            listOf(startClose, MonitoringDailyTotals.Sample(ms(yesterday, 9), 0, 300.0), MonitoringDailyTotals.Sample(ms(yesterday, 10), 0, 100.0)),
             yesterday, yesterday, today, zone,
         ).getValue(yesterday)
         assertNull(invalid.value)

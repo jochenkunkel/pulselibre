@@ -261,6 +261,8 @@ internal class GamificationController(
                         includeActiveMinutes = plan.includeActiveMinutes,
                         activitiesFrom = plan.activityFrom,
                         activitiesTo = plan.activityTo,
+                        nowEpochMs = nowMs,
+                        deviceZone = zone,
                     )
                 )
             }
@@ -482,21 +484,42 @@ internal class GamificationController(
             else preferences.copy(pauseDates = preferences.pauseDates - day)
         }
 
-    fun requestSuggestions(perDifficulty: Int = 1): GamificationOutcome<List<SuggestedChallenge>> =
-        store.withLock {
+    fun requestSuggestions(perDifficulty: Int = 1): GamificationOutcome<List<SuggestedChallenge>> {
+        val zone = zone()
+        val nowMs = now()
+        val today = today(zone, nowMs)
+        // Suggestions only need the bounded activity history; do not load steps, calories, minutes or goal series.
+        // The database read happens outside the persistent store lock so no long query blocks other state writes.
+        val source = try {
+            readPort.readFor(
+                GamificationReadSpec(
+                    from = today.minusDays(27),
+                    to = today,
+                    zone = zone,
+                    today = today,
+                    deviceToday = today,
+                    includeActivities = true,
+                    includeSteps = false,
+                    includeStepGoals = false,
+                    includeActiveCalories = false,
+                    includeActiveMinutes = false,
+                    nowEpochMs = nowMs,
+                    deviceZone = zone,
+                )
+            )
+        } catch (e: Exception) {
+            return GamificationOutcome.Error("Historie konnte nicht gelesen werden: ${e.javaClass.simpleName}")
+        }
+        val history = SuggestionPlanner.summarize(
+            source.activities.filter { it.startedAtMs <= nowMs },
+            today,
+            zone,
+        )
+        return store.withLock {
             val state = when (val outcome = loadState()) {
                 is GamificationOutcome.Error -> return@withLock outcome
                 is GamificationOutcome.Success -> outcome.value
             }
-            val zone = zone()
-            val nowMs = now()
-            val today = today(zone, nowMs)
-            val source = try {
-                readPort.read(today.minusDays(27), today, zone, today, today)
-            } catch (e: Exception) {
-                return@withLock GamificationOutcome.Error("Historie konnte nicht gelesen werden: ${e.javaClass.simpleName}")
-            }
-            val history = SuggestionPlanner.summarize(source.activities, today, zone)
             val existingFingerprints = (
                 state.instances.map { ChallengeGenerator.fingerprint(it.snapshot.rule) } +
                     state.customRules.map { ChallengeGenerator.fingerprint(it) }
@@ -519,6 +542,7 @@ internal class GamificationController(
             )
             GamificationOutcome.Success(SuggestionPlanner.suggest(request))
         }
+    }
 
     fun resetAll(): GamificationOutcome<GamificationState> = store.withLock {
         if (!store.clear()) GamificationOutcome.Error("Zurücksetzen fehlgeschlagen")

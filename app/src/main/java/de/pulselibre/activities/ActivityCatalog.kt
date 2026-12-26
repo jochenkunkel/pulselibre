@@ -37,6 +37,11 @@ data class BandSession(
     /** FIT 18/59 total moving time in seconds; null when not reliably reported (never fallback to elapsed time). */
     val movingSeconds: Double? = null
 ) {
+    /** Source FIT SHA-256 when [sourceRecordId] uses the canonical `sha:ordinal` form; null for legacy/unknown. */
+    val sourceSha256: String?
+        get() = sourceRecordId.substringBefore(':', "").takeIf { candidate ->
+            candidate.length == 64 && candidate.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+        }
     val endMs: Long get() = startMs + (durationSeconds * 1000).toLong()
     val elapsedSeconds: Double get() = durationSeconds
     /** Stable versioned identity key; legacy constructed sessions without source ids keep the historical start-time key. */
@@ -50,16 +55,32 @@ data class BandSession(
     val preferenceKeys: List<String> get() = ActivityKeys.preferenceKeys(this)
 }
 
-/** #875 K7: one lap as the band wrote it; [atMs] is the lap message's timestamp, values by stored metric key. */
-data class BandLap(val atMs: Long, val values: Map<String, Double>)
+/**
+ * #875 K7: one lap as the band wrote it; [atMs] is the lap message's timestamp, values by stored metric key.
+ * [deviceId]/[sourceSha256] carry the stored source provenance when present; legacy/synthetic laps leave them blank.
+ */
+data class BandLap(
+    val atMs: Long,
+    val values: Map<String, Double>,
+    val deviceId: String = "",
+    val sourceSha256: String? = null,
+)
 
 object BandLaps {
     /** Laps written up to this long after a session's end still belong to it (the band closes lap and session together). */
     const val END_SLACK_MS = 5_000L
 
-    /** Each lap goes to the session whose [start, end + slack] contains it; laps outside every session are dropped. */
+    /**
+     * Each lap goes to the session whose [start, end + slack] contains it and whose source device/file provenance
+     * matches; laps outside every session, from another device or from a different FIT file stay unattributed
+     * instead of being attached to the wrong same-start/overlapping session.
+     */
     fun assign(sessions: List<BandSession>, laps: List<BandLap>): List<BandSession> = sessions.map { s ->
-        val mine = laps.filter { it.atMs >= s.startMs && it.atMs <= s.endMs + END_SLACK_MS }.sortedBy { it.atMs }
+        val mine = laps.filter { lap ->
+            lap.atMs >= s.startMs && lap.atMs <= s.endMs + END_SLACK_MS &&
+                (lap.deviceId.isBlank() || s.sourceDeviceId.isBlank() || lap.deviceId == s.sourceDeviceId) &&
+                (lap.sourceSha256.isNullOrBlank() || s.sourceSha256.isNullOrBlank() || lap.sourceSha256 == s.sourceSha256)
+        }.sortedBy { it.atMs }
         if (mine.isEmpty()) s else s.copy(laps = mine)
     }
 }

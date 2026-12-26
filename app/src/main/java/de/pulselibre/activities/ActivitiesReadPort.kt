@@ -217,12 +217,28 @@ internal class DatabaseActivitiesReadPort(
                     )
                 }
             }
-            val lapWindow = if (startMs != null && endMs != null) "AND measured_at_ms >= ? AND measured_at_ms < ?" else ""
+            val lapWindow = if (startMs != null && endMs != null) "AND o.measured_at_ms >= ? AND o.measured_at_ms < ?" else ""
             val lapArgs = listOfNotNull(startMs?.toString(), endMs?.toString()).takeIf { it.isNotEmpty() }?.toTypedArray()
-            val lapsAt = LinkedHashMap<Long, MutableMap<String, Double>>()
-            db.rawQuery("SELECT measured_at_ms, metric, value FROM observations WHERE metric LIKE 'lap\\_%' ESCAPE '\\' $lapWindow", lapArgs)
-                .use { cursor -> while (cursor.moveToNext()) lapsAt.getOrPut(cursor.getLong(0)) { HashMap() }[cursor.getString(1)] = cursor.getDouble(2) }
-            return groupBandSessions(rows, lapsAt.map { (at, values) -> BandLap(at, values) })
+            data class LapKey(val deviceId: String, val atMs: Long, val sourceSha256: String?)
+            val lapsAt = LinkedHashMap<LapKey, MutableMap<String, Double>>()
+            db.rawQuery(
+                """SELECT o.device_id, o.measured_at_ms, o.metric, o.value, p.source_sha256
+                   FROM observations o
+                   LEFT JOIN fit_observation_provenance p
+                     ON p.device_id = o.device_id AND p.metric = o.metric
+                    AND p.measured_at_ms = o.measured_at_ms AND p.sample_id = o.sample_id
+                   WHERE o.metric LIKE 'lap\_%' ESCAPE '\' $lapWindow
+                   ORDER BY o.device_id, o.measured_at_ms, p.source_sha256, o.sample_id""",
+                lapArgs
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val key = LapKey(cursor.getString(0), cursor.getLong(1), if (cursor.isNull(4)) null else cursor.getString(4))
+                    lapsAt.getOrPut(key) { LinkedHashMap() }.putIfAbsent(cursor.getString(2), cursor.getDouble(3))
+                }
+            }
+            return groupBandSessions(rows, lapsAt.map { (key, values) ->
+                BandLap(key.atMs, values, key.deviceId, key.sourceSha256)
+            })
         }
 
         private val SESSION_MAIN_METRICS = listOf(
