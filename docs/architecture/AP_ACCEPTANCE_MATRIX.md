@@ -1,4 +1,45 @@
-# AP-Abnahmematrix (fortgeschrieben bis Welle 16D, 25.12.2026; Basis Welle 13C)
+# AP-Abnahmematrix (fortgeschrieben bis Welle 16F.4, 26.12.2026; Basis Welle 13C)
+
+> **Dokumenttyp: Aktuelle fortgeschriebene AP-Abnahmematrix (Software-/Emulator-Nachweise) mit historischen
+> Abschnitten.** Die Abschnitte zu Welle 12/13B/13C/15A/15B/15B.1/16A/16B/16D bleiben historische Zwischenstände und
+> werden nicht umgeschrieben; der aktuelle Stand steht in der Welle-16F.4-Ergänzung unten und im
+> `WAVE16F_HANDOFF_16G.md`.
+>
+> **Statusbegriffe:** *Implementiert* = Code/Vertrag vorhanden; *produktiv verwendet* = von einem produktiven
+> Einstiegspfad tatsächlich erreicht (inkl. dokumentierter Einschränkungen); *isoliert getestet* = nur
+> synthetische/Test-/Virtuelladapter oder Emulator, keine Produktionsdaten/Hardware; *nur spezifiziert* =
+> Plan/Vertrag/Modelltest ohne Implementierung; *nicht freigegeben* = Owner-/Hardware-/Release-Gate sperrt Aktivierung.
+>
+> **Architekturstufen (Stand 16F.4):** **A–C erreicht** (A herstellerneutrale Verträge, B produktive Einstiegspunkte,
+> C virtuelle Adapter ausschließlich als Test-Fixtures). **D–E für reale CIRQA-Messwerte nicht erreicht**: D reale
+> CIRQA-Messwerte kanonisch erzeugt = nein; E reale kanonische Persistenz realer CIRQA-Messwerte = nein/0 Zeilen.
+> Produktive Persistenz bleibt unverändert R1-`events`/FIT; #496/#1199/#1200 bleiben offen, #1204/AP06.07/S8 und
+> Release bleiben gesperrt, #1341 bleibt fachlicher Release-Blocker.
+
+## Welle-16F.4-Ergänzung (Q8–Q9, 26.12.2026)
+
+**Integrationsstand:** 16F.3-Main `a0b5ba788e71e748034b315f40cf30fca4e583b2`; 16F.4 ergänzt ausschließlich
+Dokumentations-, Spezifikations- und Testarbeiten (Doku-Bereinigung P3-16E-10, Reader-Vertragsmatrix, Rollback-Vertrag,
+16G-Prüfvormerkungen, Regressionen/Benchmarks/Handoff) – **keine produktive Semantikänderung**. Der finale Main-SHA,
+FULL-Lauf, Dependency-Submission und XML-Rohdaten stehen im Abschlussbericht Research #31 und im Handoff.
+
+| Bereich | Status (16F.4) | Nachweis / Grenze |
+|---|---|---|
+| R1-`events`-/FIT-/Recorder-/Recovery-Pfad | **produktiv verwendet (unverändert)** | keine Produktivänderung in 16F.3/16F.4; #1341 bleibt fachlicher Release-Blocker |
+| Kanonischer Store/Pfad (`DatabaseCanonicalObservationStore`, `WearableCanonicalSession`) | **implementiert + produktiv erreichbar**, aber für reale CIRQA-Messwerte **nicht wirksam** (0 kanonische Zeilen) | Welle 15B-Verdrahtung; Q5-Outcome-/Diagnosevertrag (16F.3) implementiert/isoliert+produktiv im Pfad getestet; **D/E nein**; kanonische Zeilen nur mit virtuellen/Testadaptern |
+| Q5 Outcome-/Diagnosevertrag (P2-16E-6, P3-16E-8/9) | **implementiert, lokal/produktiv im Pfad verwendet, isoliert API-35 getestet** | Explizite Record-Partition/`uncommittedRecordCount`, typisierte technische Fehler, Diagnosezählung; 16F.3 Post-Evidence 8/8; Durabilitätsfenster bleibt dokumentierte Grenze |
+| Q6 Sample-ID-Prototyp (`CirqaSessionSequencePrototype`) | **implementiert, nur spezifiziert/isoliert getestet; nicht freigegeben** | Keine produktive Aktivierung; D2/D4 offen; 100k-Parallel-/Exhaustion-Test |
+| Q7 Messzeit-Evidenz-Prototyp (`CirqaDeviceClockTimeDecoder`) | **implementiert als isolierter Prototyp, nur spezifiziert/isoliert getestet; nicht freigegeben** | Kein FIT-Parser, keine reale Gerätezeit-Herkunft; D1 offen |
+| Generische Geräteauswahl-/IMPORT-UI | **implementiert + produktiv verwendet (Software/Emulator)** | S4/S5/S6/S7 laut Historie; reale CIRQA-konische Zeilen 0 (Q6-Audit) |
+| P3-16E-10 Doku-Bereinigung (Q8.1) | **implementiert/spezifiziert** | historische Snapshots markiert und auf Nachfolgestand verwiesen; historische Ergebnisse unverändert; keine Produktivänderung |
+| Q8.2 Reader-Vertrags-/Parititätsmatrix | **spezifiziert + isoliert getestet, keine Semantikänderung; offene D1–D8** | `WAVE16F_READER_CONTRACT_MATRIX.md` + isolierte Produktionsreader-Tests |
+| Q8.3 Rollback-Vertrag (D6-Sichtbarkeit) | **nur spezifiziert + Modelltest; nicht implementiert/nicht freigegeben** | `WAVE16F_ROLLBACK_EPOCH_CONTRACT.md`; `CanonicalEpochReadView` verpflichtender Bestandteil des späteren Cutover-Abnahmevertrags; keine Produktivimplementierung |
+| Q8.4/16G-Prüfvormerkungen | **nur Prüfauftrag/Vormerkung** | acht Punkte (4 aus 16F.3 + 4 aus 16F.4) im `WAVE16F_HANDOFF_16G.md`/`WAVE16F_16G_REVIEW_NOTES.md`; keine eigenmächtige Lifecycle-/Architekturänderung |
+
+**Unveränderte Sicherheitsgrenzen:** keine produktive CIRQA-Umschaltung, keine R1-/FIT-/Recorder-Batch-/Teiltrans-
+aktions-Änderung, keine Schema-/Backup-v22-Änderung, keine Produktionsdatenbank, keine Hardware, keine Lease-/Recovery-
+Änderung, keine produktive Reader-Semantikänderung, kein Release, keine Welle 17; #496/#1199/#1200 offen,
+#1341 Release-Blocker, #1204/AP06.07/S8 gesperrt.
 
 Keine geschätzten Prozentsätze. Jedes Unterkriterium hat **genau einen** Abschlussstatus:
 `erfüllt` · `noch konkret zu implementieren` · `Owner-Entscheidung erforderlich` · `Hardwarevalidierung erforderlich` ·
@@ -258,6 +299,7 @@ Diagnose ohne Altprovenienz-Export) sind umgesetzt und mit isolierten API-35-Lä
 8. **Q1/S6:** Q1-Messzeitprüfung/Ablehnungsdiagnostik und S6-`readTyped`-Paginghärtung — **umgesetzt** (Owner-Freigabe 23.12.2026; FitHistory-Typisierung bereits Welle 12).
 
 9. **Q0-Kompatibilität (Welle 15B → 15B.1 umgesetzt):** Owner-Freigaben A2, Backup-Format v22 und Diagnose (ohne Altprovenienz-Export) liegen vor; umgesetzt in Welle 15B.1. Nur der exakte Welle-13C-Fingerprint wird atomar migriert (Originalerhalt bei Fehlern), unbekannte Schemata bleiben fail-closed; v22 wird von alten Builds vor Parser/Datenmutation abgelehnt; v20/v21/v22 werden gelesen/restauriert; JSON-`null` und Literal `"null"` bleiben getrennt; Details/Altbuild-Evidenz in `WAVE15B_COMPATIBILITY_DECISION_REQUEST.md`.
+10. **D6-Rollback-Sichtbarkeit (Welle 16F.4 Q8.3 entschieden; Umsetzung nicht freigegeben):** Der Owner hat entschieden, dass kanonische Daten nach einem späteren Rollback für den Nutzer sichtbar und verständlich auffindbar bleiben müssen; eine `CanonicalEpochReadView` oder funktional gleichwertige Lösung ist verpflichtender Bestandteil des späteren Cutover-Abnahmevertrags (Geräte-/Quellen-/Epochenkennzeichnung, keine stille Unsichtbarkeit, keine Löschung kanonischer/alter Events, keine unkontrollierte Zusammenführung/Doppelzählung, wiederholter Cutover, Crash-/Downgrade-/Backup-v22-Grenzen). **Nur Spezifikation und isolierte Modelltests** (`WAVE16F_ROLLBACK_EPOCH_CONTRACT.md`); keine Produktivimplementierung, keine Schema-/Backup-Änderung, keine Welle-17-Aktivierung.
 
 Endliche Umsetzungsliste: `WAVE11_REMAINING_SLICES.md` (S1–S8; **historische Planungsliste**, Status dort nur damaliger
 Stand). **Korrigierter Stand Welle 15B.1/16A:** A2-Migration mit Dependency-Guard (Q1), Backup v22, atomare/
