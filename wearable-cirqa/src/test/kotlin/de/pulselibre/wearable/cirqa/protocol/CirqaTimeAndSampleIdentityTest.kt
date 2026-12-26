@@ -26,12 +26,22 @@ class CirqaTimeAndSampleIdentityTest {
         assertEquals(5_000L, unprovenDeviceTime.receptionTimeEpochMillis)
         assertEquals(5_250L, unprovenDeviceTime.processingTimeEpochMillis)
 
-        val proven = CirqaObservationTimeEvidence(
+        // Welle 16F.3 Q7: a freely constructed legacy pair is not parser provenance and never confirms.
+        val legacyPair = CirqaObservationTimeEvidence(
             receivedAtEpochMillis = 5_000L, processedAtEpochMillis = 5_250L,
             deviceMeasuredEpochMillis = 4_900L,
             deviceClockEvidence = CirqaConfirmedProtocolTimestamp(
                 CirqaDeviceClockProtocol.FIT_DEVICE_TIME, CirqaDeviceClockField.FIT_RECORD_TIMESTAMP
             ),
+        )
+        assertEquals(CirqaTimeBasisKind.UNKNOWN, legacyPair.timeBasisKind)
+        assertNull(legacyPair.canonicalMeasuredAtEpochMillisOrNull())
+
+        val importedEvidence = CirqaDeviceClockTimeDecoder()
+            .parseMeasurementTimestamp(CirqaDeviceClockProtocol.FIT_DEVICE_TIME,
+                CirqaDeviceClockField.FIT_RECORD_TIMESTAMP, 4_900L)!!
+        val proven = CirqaObservationTimeEvidence.withParsedMeasurementTime(
+            receivedAtEpochMillis = 5_000L, processedAtEpochMillis = 5_250L, evidence = importedEvidence,
         )
         assertEquals(CirqaTimeBasisKind.DEVICE_CLOCK_CONFIRMED, proven.timeBasisKind)
         assertEquals(4_900L, proven.canonicalMeasuredAtEpochMillisOrNull())

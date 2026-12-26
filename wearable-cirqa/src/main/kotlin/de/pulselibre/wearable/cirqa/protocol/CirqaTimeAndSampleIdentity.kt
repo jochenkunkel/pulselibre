@@ -1,12 +1,13 @@
 package de.pulselibre.wearable.cirqa.protocol
 
-/** Welle 16B/16D Quest 3/5: pure concepts/test prototypes; final productive decision remains with the Owner. */
+/** Welle 16B/16D/16F.3 Quest 3/5/7: pure concepts/test prototypes; final productive decision remains with the Owner. */
 enum class CirqaTimeBasisKind { DEVICE_CLOCK_CONFIRMED, RECEPTION_CLOCK_ONLY, UNKNOWN }
 
 /**
- * Typed evidence for a device clock. A free-form string is intentionally not accepted: a device measurement time is
- * only confirmed when a typed, parser-backed protocol field is supplied. CIRQA realtime currently has no decoded
- * device timestamp field, so it cannot produce confirmed device-clock evidence until an approved decoder adds one.
+ * Typed evidence for a device clock. A free-form string is intentionally not accepted. A declarative enum/field pair
+ * alone is also not sufficient parser provenance: only evidence created by the controlled parser prototype below,
+ * carrying a timestamp bound to the parsed measurement field [CirqaDeviceClockField.FIT_RECORD_TIMESTAMP], can
+ * confirm a device measurement time. File-creation time is separate metadata and never measurement time.
  */
 enum class CirqaDeviceClockProtocol { FIT_DEVICE_TIME }
 
@@ -14,16 +15,92 @@ enum class CirqaDeviceClockField { FIT_FILE_CREATION_TIME, FIT_RECORD_TIMESTAMP 
 
 sealed interface CirqaDeviceClockEvidence
 
-/** Typed evidence for an actually parsed protocol timestamp field. */
+/**
+ * Legacy declarative pair retained for source compatibility with the independent 16E original test. It records a
+ * claim about a field but no parsed timestamp origin and therefore **never** confirms measurement time by itself.
+ */
 data class CirqaConfirmedProtocolTimestamp(
     val protocol: CirqaDeviceClockProtocol,
     val field: CirqaDeviceClockField,
 ) : CirqaDeviceClockEvidence
 
+/** File creation time is metadata, never a measurement timestamp. */
+class CirqaFileCreationTimeEvidence internal constructor(
+    val protocol: CirqaDeviceClockProtocol,
+    val field: CirqaDeviceClockField,
+    val fileCreationEpochMillis: Long,
+) : CirqaDeviceClockEvidence
+
+internal data class CirqaParsedTimestampOrigin(
+    val parserInstanceId: Long,
+    val protocol: CirqaDeviceClockProtocol,
+    val field: CirqaDeviceClockField,
+    val timestampEpochMillis: Long,
+)
+
 /**
- * Explicit separation of reception, processing and device measurement time. Reception/processing timestamps are
- * never returned as a device-measured canonical timestamp; a device timestamp without typed [deviceClockEvidence]
- * remains [CirqaTimeBasisKind.UNKNOWN] and never yields a canonical measured value.
+ * Parser-bound measurement timestamp evidence. The constructor is internal and only [CirqaDeviceClockTimeDecoder]
+ * creates instances with an allowed protocol/field combination (`FIT_DEVICE_TIME` + `FIT_RECORD_TIMESTAMP`), a
+ * non-negative timestamp and matching origin metadata. The timestamp is embedded, so it cannot be paired with a
+ * different timestamp in [CirqaObservationTimeEvidence] and still confirm.
+ */
+class CirqaParsedMeasurementTimeEvidence internal constructor(
+    val protocol: CirqaDeviceClockProtocol,
+    val field: CirqaDeviceClockField,
+    val timestampEpochMillis: Long,
+    internal val origin: CirqaParsedTimestampOrigin,
+) : CirqaDeviceClockEvidence
+
+/**
+ * Isolated prototype parser seam. It is `internal` to the Android-free `wearable-cirqa` module (test fixtures); no
+ * productive CIRQA/FIT decoder or write path uses it. File creation and record measurement timestamps are separated
+ * by distinct methods/types, and disallowed protocol/field combinations return `null`.
+ */
+class CirqaDeviceClockTimeDecoder internal constructor() {
+    private val instanceId: Long = nextParserId.incrementAndGet()
+
+    fun parseMeasurementTimestamp(
+        protocol: CirqaDeviceClockProtocol,
+        field: CirqaDeviceClockField,
+        timestampEpochMillis: Long,
+    ): CirqaParsedMeasurementTimeEvidence? {
+        if (protocol != CirqaDeviceClockProtocol.FIT_DEVICE_TIME) return null
+        if (field != CirqaDeviceClockField.FIT_RECORD_TIMESTAMP) return null
+        if (timestampEpochMillis < 0L) return null
+        return CirqaParsedMeasurementTimeEvidence(
+            protocol = protocol,
+            field = field,
+            timestampEpochMillis = timestampEpochMillis,
+            origin = CirqaParsedTimestampOrigin(instanceId, protocol, field, timestampEpochMillis),
+        )
+    }
+
+    fun parseFileCreationTimestamp(
+        protocol: CirqaDeviceClockProtocol,
+        field: CirqaDeviceClockField,
+        timestampEpochMillis: Long,
+    ): CirqaFileCreationTimeEvidence? {
+        if (protocol != CirqaDeviceClockProtocol.FIT_DEVICE_TIME) return null
+        if (field != CirqaDeviceClockField.FIT_FILE_CREATION_TIME) return null
+        if (timestampEpochMillis < 0L) return null
+        return CirqaFileCreationTimeEvidence(protocol, field, timestampEpochMillis)
+    }
+
+    private companion object {
+        val nextParserId = java.util.concurrent.atomic.AtomicLong(0L)
+    }
+}
+
+/** Controlled creation seam for isolated prototypes/tests; not exposed to the productive app module. */
+internal fun cirqaPrototypeTimeDecoder(): CirqaDeviceClockTimeDecoder = CirqaDeviceClockTimeDecoder()
+
+/**
+ * Explicit separation of file-creation metadata, reception, processing and device record measurement time.
+ * Reception/processing timestamps are never returned as a device-measured canonical timestamp; a device timestamp
+ * without valid parser-bound evidence remains [CirqaTimeBasisKind.UNKNOWN]; file-creation evidence is metadata and
+ * never confirms measurement time (it falls back to the reception-only classification). Only a parser-bound
+ * [CirqaParsedMeasurementTimeEvidence] for `FIT_RECORD_TIMESTAMP` whose embedded timestamp matches
+ * [deviceMeasuredEpochMillis] yields [CirqaTimeBasisKind.DEVICE_CLOCK_CONFIRMED].
  */
 data class CirqaObservationTimeEvidence(
     val receivedAtEpochMillis: Long,
@@ -42,14 +119,30 @@ data class CirqaObservationTimeEvidence(
     }
 
     val timeBasisKind: CirqaTimeBasisKind
-        get() = when {
-            deviceMeasuredEpochMillis != null && deviceClockEvidence != null ->
-                CirqaTimeBasisKind.DEVICE_CLOCK_CONFIRMED
-            deviceMeasuredEpochMillis != null -> CirqaTimeBasisKind.UNKNOWN
-            else -> CirqaTimeBasisKind.RECEPTION_CLOCK_ONLY
+        get() {
+            val measured = deviceMeasuredEpochMillis ?: return CirqaTimeBasisKind.RECEPTION_CLOCK_ONLY
+            val evidence = deviceClockEvidence
+            if (evidence is CirqaParsedMeasurementTimeEvidence) {
+                val origin = evidence.origin
+                val validBinding =
+                    evidence.protocol == CirqaDeviceClockProtocol.FIT_DEVICE_TIME &&
+                        evidence.field == CirqaDeviceClockField.FIT_RECORD_TIMESTAMP &&
+                        origin.protocol == evidence.protocol &&
+                        origin.field == evidence.field &&
+                        origin.timestampEpochMillis == evidence.timestampEpochMillis &&
+                        evidence.timestampEpochMillis == measured
+                return if (validBinding) CirqaTimeBasisKind.DEVICE_CLOCK_CONFIRMED else CirqaTimeBasisKind.UNKNOWN
+            }
+            if (evidence is CirqaFileCreationTimeEvidence) return CirqaTimeBasisKind.RECEPTION_CLOCK_ONLY
+            if (evidence is CirqaConfirmedProtocolTimestamp &&
+                evidence.field == CirqaDeviceClockField.FIT_FILE_CREATION_TIME) {
+                return CirqaTimeBasisKind.RECEPTION_CLOCK_ONLY
+            }
+            // Raw timestamp without evidence, legacy record-field claim without parser binding, or other claim.
+            return CirqaTimeBasisKind.UNKNOWN
         }
 
-    /** Only an explicitly typed device measurement may become a canonical measured timestamp. */
+    /** Only a parser-bound, matching device record timestamp may become a canonical measured timestamp. */
     fun canonicalMeasuredAtEpochMillisOrNull(): Long? =
         deviceMeasuredEpochMillis.takeIf { timeBasisKind == CirqaTimeBasisKind.DEVICE_CLOCK_CONFIRMED }
 
@@ -59,9 +152,30 @@ data class CirqaObservationTimeEvidence(
     /** Processing time stays distinct from reception and device measurement time. */
     val processingTimeEpochMillis: Long? get() = processedAtEpochMillis
 
+    /** File-creation metadata stays visible/typed separately and is never returned as measurement time. */
+    val fileCreationTimeEpochMillisOrNull: Long?
+        get() = (deviceClockEvidence as? CirqaFileCreationTimeEvidence)?.fileCreationEpochMillis
+
+    /** Validated parser-bound measurement evidence only for confirmed measurement time. */
+    val confirmedMeasurementEvidenceOrNull: CirqaParsedMeasurementTimeEvidence?
+        get() = (deviceClockEvidence as? CirqaParsedMeasurementTimeEvidence)
+            ?.takeIf { timeBasisKind == CirqaTimeBasisKind.DEVICE_CLOCK_CONFIRMED }
+
     companion object {
         fun receptionAndProcessing(receivedAtEpochMillis: Long, processedAtEpochMillis: Long? = null) =
             CirqaObservationTimeEvidence(receivedAtEpochMillis, processedAtEpochMillis)
+
+        /** Binds a parser-produced record timestamp without allowing a mismatching hand-written timestamp. */
+        fun withParsedMeasurementTime(
+            receivedAtEpochMillis: Long,
+            processedAtEpochMillis: Long? = null,
+            evidence: CirqaParsedMeasurementTimeEvidence,
+        ): CirqaObservationTimeEvidence = CirqaObservationTimeEvidence(
+            receivedAtEpochMillis = receivedAtEpochMillis,
+            processedAtEpochMillis = processedAtEpochMillis,
+            deviceMeasuredEpochMillis = evidence.timestampEpochMillis,
+            deviceClockEvidence = evidence,
+        )
     }
 }
 
