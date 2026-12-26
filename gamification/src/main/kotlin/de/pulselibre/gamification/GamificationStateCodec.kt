@@ -14,7 +14,10 @@ object GamificationStateCodec {
             throw IllegalArgumentException("invalid gamification state JSON: ${e.message}", e)
         }
         val root = objAt(parsed, "state")
-        require(root.int("schemaVersion") == GamificationState.SCHEMA_VERSION) { "unsupported gamification state schemaVersion" }
+        val stateVersion = root.int("schemaVersion")
+        require(stateVersion in GamificationState.LEGACY_SCHEMA_VERSION..GamificationState.SCHEMA_VERSION) {
+            "unsupported gamification state schemaVersion"
+        }
         val preferences = decodePreferences(root.obj("preferences"))
         val customRules = root.arr("customRules").mapIndexed { index, item -> decodeRule(objAt(item, "customRules[$index]")) }
         val instances = root.arr("instances").mapIndexed { index, item -> decodeInstance(objAt(item, "instances[$index]")) }
@@ -50,6 +53,9 @@ object GamificationStateCodec {
         "sportGroup" to goal.sportGroup?.name,
         "singleActivityMetric" to goal.singleActivityMetric?.name,
         "perSportMinActivities" to goal.perSportMinActivities,
+        "minActivityDurationSeconds" to goal.minActivityDurationSeconds,
+        "minActivityDistanceMeters" to goal.minActivityDistanceMeters,
+        "minActivityCaloriesKcal" to goal.minActivityCaloriesKcal,
     )
 
     private fun encodeRule(rule: ChallengeRule): Map<String, Any?> = linkedMapOf(
@@ -134,14 +140,22 @@ object GamificationStateCodec {
             sportGroup = obj.optStr("sportGroup")?.let { enumValue<SportGroup>(it, "goal.sportGroup") },
             singleActivityMetric = obj.optStr("singleActivityMetric")?.let { enumValue<SingleActivityMetric>(it, "goal.singleActivityMetric") },
             perSportMinActivities = obj.optInt("perSportMinActivities"),
+            minActivityDurationSeconds = obj.optDouble("minActivityDurationSeconds"),
+            minActivityDistanceMeters = obj.optDouble("minActivityDistanceMeters"),
+            minActivityCaloriesKcal = obj.optDouble("minActivityCaloriesKcal"),
         )
     }
 
     private fun decodeRule(obj: Obj): ChallengeRule {
+        val version = obj.int("schemaVersion")
+        require(version in ChallengeMigrations.LEGACY_RULE_VERSION..ChallengeRule.SCHEMA_VERSION) {
+            "unsupported challenge rule schemaVersion $version"
+        }
+        val legacy = version < ChallengeRule.SCHEMA_VERSION
         val medals = obj.obj("medals")
         val repetition = obj.obj("repetition")
-        return ChallengeRule(
-            schemaVersion = obj.int("schemaVersion"),
+        val decoded = ChallengeRule(
+            schemaVersion = ChallengeRule.SCHEMA_VERSION,
             ruleId = obj.str("ruleId"),
             templateId = obj.optStr("templateId"),
             catalogNumber = obj.optInt("catalogNumber"),
@@ -152,8 +166,9 @@ object GamificationStateCodec {
             goals = obj.arr("goals").mapIndexed { index, item -> decodeGoal(objAt(item, "goals[$index]")) },
             medals = MedalSpec(
                 bronzeRatio = medals.double("bronzeRatio"),
-                silverRatio = medals.double("silverRatio"),
-                goldRatio = medals.double("goldRatio"),
+                // Legacy v1 always stored numeric silver/gold ratios; v2 allows omitting tiers that are impossible.
+                silverRatio = if (legacy) medals.double("silverRatio") else medals.optDouble("silverRatio"),
+                goldRatio = if (legacy) medals.double("goldRatio") else medals.optDouble("goldRatio"),
             ),
             difficulty = enumValue(obj.str("difficulty"), "difficulty"),
             repetition = RepetitionSpec(
@@ -162,6 +177,7 @@ object GamificationStateCodec {
                 maxInstances = repetition.int("maxInstances"),
             ),
         )
+        return if (legacy) ChallengeMigrations.migrateRule(decoded) else decoded
     }
 
     private fun decodeSnapshot(obj: Obj): ChallengeSnapshot {
@@ -169,14 +185,23 @@ object GamificationStateCodec {
         val end = parseDate(obj.str("windowEndExclusive"), "windowEndExclusive")
         val zoneId = obj.str("zoneId")
         try { ZoneId.of(zoneId) } catch (_: Exception) { throw IllegalArgumentException("invalid zoneId '$zoneId'") }
-        return ChallengeSnapshot(
+        val rawRule = obj.obj("rule")
+        val snapshotVersion = obj.int("schemaVersion")
+        val ruleVersion = rawRule.int("schemaVersion")
+        require(snapshotVersion in ChallengeMigrations.LEGACY_RULE_VERSION..ChallengeRule.SCHEMA_VERSION) {
+            "unsupported challenge snapshot schemaVersion $snapshotVersion"
+        }
+        require(snapshotVersion == ruleVersion) { "snapshot and rule schema versions must match" }
+        val rule = decodeRule(rawRule)
+        val snapshot = ChallengeSnapshot(
             instanceId = obj.str("instanceId"),
-            schemaVersion = obj.int("schemaVersion"),
-            rule = decodeRule(obj.obj("rule")),
+            schemaVersion = snapshotVersion,
+            rule = rule.copy(schemaVersion = snapshotVersion),
             window = CalendarWindow(start, end),
             zoneId = zoneId,
             acceptedAtEpochMs = obj.long("acceptedAtEpochMs"),
         )
+        return if (snapshotVersion < ChallengeRule.SCHEMA_VERSION) ChallengeMigrations.migrateSnapshot(snapshot) else snapshot
     }
 
     private fun decodeInstance(obj: Obj): ChallengeInstance = ChallengeInstance(

@@ -110,7 +110,7 @@ class ChallengeEngineTest {
             val day = monday.plusDays(offset.toLong())
             day to DailyStepRecord(day, 11_000L)
         }
-        val reached = ChallengeEngine.evaluate(stepsSnap, ChallengeData(dailySteps = completeSteps), nowIn(monday.plusDays(3)))
+        val reached = ChallengeEngine.evaluate(stepsSnap, ChallengeData(dailySteps = completeSteps), stepsSnap.endExclusiveEpochMs)
         assertTrue(reached.goals.single().satisfied)
         assertEquals(ChallengeStatus.REACHED, reached.status)
         assertEquals(77_000.0, reached.goals.single().current, 0.0)

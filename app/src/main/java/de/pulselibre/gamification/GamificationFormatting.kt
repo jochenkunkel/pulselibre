@@ -69,9 +69,24 @@ internal object GamificationFormatting {
             GoalKind.DISTINCT_ACTIVE_DAYS -> context.getString(R.string.gm_goal_active_days)
             GoalKind.SPORTS_WITH_MIN_ACTIVITIES -> context.getString(R.string.gm_goal_sports_each) +
                 " (${goal.perSportMinActivities ?: 1})"
-            GoalKind.SINGLE_ACTIVITY_THRESHOLD -> context.getString(R.string.gm_goal_single_activity)
+            GoalKind.SINGLE_ACTIVITY_THRESHOLD -> when (goal.singleActivityMetric ?: SingleActivityMetric.DISTANCE_METERS) {
+                SingleActivityMetric.DISTANCE_METERS -> context.getString(R.string.gm_goal_single_distance)
+                SingleActivityMetric.DURATION_SECONDS -> context.getString(R.string.gm_goal_single_duration)
+            }
         }
-        return "$base #${index + 1} · $sports"
+        val minimums = buildList {
+            goal.minActivityDistanceMeters?.let {
+                add(context.getString(R.string.gm_goal_min_distance, number(it / 1000.0, 2)))
+            }
+            goal.minActivityDurationSeconds?.let {
+                add(context.getString(R.string.gm_goal_min_duration, number(it / 60.0, 1)))
+            }
+            goal.minActivityCaloriesKcal?.let {
+                add(context.getString(R.string.gm_goal_min_calories, number(it, 1)))
+            }
+        }
+        val requirements = if (minimums.isEmpty()) "" else " · " + minimums.joinToString(", ")
+        return "$base #${index + 1} · $sports$requirements"
     }
 
     fun progressLine(context: Context, goal: GoalSpec, progress: GoalProgress, index: Int): String {
@@ -135,12 +150,30 @@ internal object GamificationFormatting {
     fun goalsSummary(context: Context, snapshot: ChallengeSnapshot): String =
         snapshot.rule.goals.mapIndexed { index, goal -> goalCriterion(context, goal, index) }.joinToString(" ; ")
 
-    fun targetText(context: Context, snapshot: ChallengeSnapshot): String = context.getString(
-        R.string.gm_share_target_summary,
-        snapshot.rule.goals.size,
-        number(snapshot.rule.medals.silverRatio, 2),
-        number(snapshot.rule.medals.goldRatio, 2),
-    )
+    fun medalTierRuleText(context: Context, medals: MedalSpec): String {
+        val silver = medals.silverRatio
+        val gold = medals.goldRatio
+        return when {
+            silver != null && gold != null -> context.getString(
+                R.string.gm_medal_tier_rule, number(silver, 2), number(gold, 2)
+            )
+            silver != null -> context.getString(R.string.gm_medal_tier_rule_silver_only, number(silver, 2))
+            else -> context.getString(R.string.gm_medal_tier_rule_bronze_only)
+        }
+    }
+
+    fun targetText(context: Context, snapshot: ChallengeSnapshot): String {
+        val goals = snapshot.rule.goals.size
+        val silver = snapshot.rule.medals.silverRatio
+        val gold = snapshot.rule.medals.goldRatio
+        return when {
+            silver != null && gold != null -> context.getString(
+                R.string.gm_share_target_summary, goals, number(silver, 2), number(gold, 2)
+            )
+            silver != null -> context.getString(R.string.gm_share_target_summary_silver_only, goals, number(silver, 2))
+            else -> context.getString(R.string.gm_share_target_summary_bronze_only, goals)
+        }
+    }
 
     fun challengeShareContent(context: Context, evaluation: ChallengeEvaluation): GamificationShareImage.ChallengeContent {
         val satisfied = evaluation.goals.count { it.satisfied }

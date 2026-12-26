@@ -47,11 +47,15 @@ class ChallengeGeneratorTest {
             val accepted = ChallengeSnapshots.accept(rule, LocalDate.of(2026, 3, 2), zone, 1L)
             assertTrue(accepted is AcceptanceResult.Accepted)
         }
-        // Every generated rule carries explicit medal thresholds and a period.
+        // Every generated rule carries explicit ordered medal thresholds and a period.
         rules.forEach { rule ->
             assertEquals(1.0, rule.medals.bronzeRatio, 0.0)
-            assertTrue(rule.medals.silverRatio >= 1.0 && rule.medals.goldRatio >= rule.medals.silverRatio)
+            val silver = rule.medals.silverRatio
+            val gold = rule.medals.goldRatio
+            assertTrue(silver == null || silver > 1.0)
+            assertTrue(gold == null || (silver != null && gold > silver))
             assertTrue(rule.period.kind != PeriodKind.CUSTOM)
+            assertTrue(ChallengeFeasibility.check(rule, ChallengeFeasibility.minimumWindowDays(rule.period.kind) ?: 30).thresholdsFeasible)
         }
     }
 

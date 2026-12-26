@@ -235,10 +235,8 @@ class ChallengesActivity : AppCompatActivity() {
             if (evaluation.goals.isEmpty()) {
                 card.addView(ui.text(getString(R.string.gm_challenge_no_goal_data), 12f, ui.palette.muted), ui.fullWidth(top = 4))
             }
-            card.addView(ui.text(getString(R.string.gm_medal_tier_rule,
-                GamificationFormatting.number(snapshot.rule.medals.silverRatio, 2),
-                GamificationFormatting.number(snapshot.rule.medals.goldRatio, 2)
-            ), 11f, ui.palette.muted), ui.fullWidth(top = 4))
+            card.addView(ui.text(GamificationFormatting.medalTierRuleText(this, snapshot.rule.medals),
+                11f, ui.palette.muted), ui.fullWidth(top = 4))
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
             if (evaluation.status == ChallengeStatus.REACHED) {
                 actions.addView(ui.button(getString(R.string.gm_share), primary = true, tagName = "challenge_share_${snapshot.instanceId}") {
@@ -721,6 +719,40 @@ class ChallengesActivity : AppCompatActivity() {
             contentDescription = getString(R.string.gm_custom_goal_single_metric)
         }
         layout.addView(singleMetricSpinner, ui.fullWidth(top = 2))
+        val minDurationField = ui.inputField(getString(R.string.gm_custom_goal_min_duration), "")
+        minDurationField.second.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        layout.addView(minDurationField.first, ui.fullWidth(top = 6))
+        val minDistanceField = ui.inputField(getString(R.string.gm_custom_goal_min_distance), "")
+        minDistanceField.second.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        layout.addView(minDistanceField.first, ui.fullWidth(top = 6))
+        val minCaloriesField = ui.inputField(getString(R.string.gm_custom_goal_min_calories), "")
+        minCaloriesField.second.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        layout.addView(minCaloriesField.first, ui.fullWidth(top = 6))
+
+        fun refreshTargetLabel() {
+            val kind = kinds[kindSpinner.selectedItemPosition]
+            val metric = singleMetrics[singleMetricSpinner.selectedItemPosition]
+            val label = when (kind) {
+                GoalKind.TOTAL_DISTANCE_METERS -> getString(R.string.gm_custom_goal_target_km)
+                GoalKind.TOTAL_DURATION_SECONDS -> getString(R.string.gm_custom_goal_target_min)
+                GoalKind.SINGLE_ACTIVITY_THRESHOLD -> if (metric == SingleActivityMetric.DISTANCE_METERS) {
+                    getString(R.string.gm_custom_goal_target_km)
+                } else getString(R.string.gm_custom_goal_target_min)
+                GoalKind.ACTIVITY_COUNT, GoalKind.DISTINCT_SPORTS, GoalKind.DISTINCT_ACTIVE_DAYS,
+                GoalKind.SPORTS_WITH_MIN_ACTIVITIES -> getString(R.string.gm_custom_goal_target_count)
+                else -> getString(R.string.gm_custom_goal_target)
+            }
+            (targetField.first.getChildAt(0) as? TextView)?.text = label
+            targetField.second.contentDescription = label
+        }
+        val labelListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = refreshTargetLabel()
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        kindSpinner.onItemSelectedListener = labelListener
+        singleMetricSpinner.onItemSelectedListener = labelListener
+        refreshTargetLabel()
+
         val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.gm_custom_add_goal)
             .setView(ScrollView(this).apply { addView(layout) })
@@ -736,10 +768,22 @@ class ChallengesActivity : AppCompatActivity() {
                 if (rawTarget == null || rawTarget <= 0.0 || !rawTarget.isFinite()) {
                     ui.toast(getString(R.string.gm_custom_goal_invalid)); return@setOnClickListener
                 }
-                val transformedTarget = when (kind) {
-                    GoalKind.TOTAL_DISTANCE_METERS -> rawTarget * 1000.0
-                    GoalKind.TOTAL_DURATION_SECONDS -> rawTarget * 60.0
-                    else -> rawTarget
+                var optionalInvalid = false
+                fun optionalPositive(field: EditText): Double? {
+                    val raw = field.text.toString().trim().replace(',', '.')
+                    if (raw.isEmpty()) return null
+                    val parsed = raw.toDoubleOrNull()
+                    if (parsed == null || !parsed.isFinite() || parsed <= 0.0) {
+                        optionalInvalid = true
+                        return null
+                    }
+                    return parsed
+                }
+                val minDurationMinutes = optionalPositive(minDurationField.second)
+                val minDistanceKm = optionalPositive(minDistanceField.second)
+                val minCaloriesKcal = optionalPositive(minCaloriesField.second)
+                if (optionalInvalid) {
+                    ui.toast(getString(R.string.gm_custom_goal_invalid)); return@setOnClickListener
                 }
                 var singleMetric: SingleActivityMetric? = null
                 if (kind == GoalKind.SINGLE_ACTIVITY_THRESHOLD) {
@@ -749,6 +793,7 @@ class ChallengesActivity : AppCompatActivity() {
                 if (kind == GoalKind.SPORTS_WITH_MIN_ACTIVITIES && (perSport == null || perSport < 1)) {
                     ui.toast(getString(R.string.gm_custom_goal_invalid)); return@setOnClickListener
                 }
+                val transformedTarget = ChallengeInputUnits.targetValue(kind, rawTarget, singleMetric)
                 var nextCounter = customGoalCounter + 1
                 while (customGoals.any { it.id == "g$nextCounter" }) nextCounter++
                 customGoalCounter = nextCounter
@@ -759,6 +804,9 @@ class ChallengesActivity : AppCompatActivity() {
                     sports = sport?.let { setOf(it) } ?: emptySet(),
                     singleActivityMetric = singleMetric,
                     perSportMinActivities = if (kind == GoalKind.SPORTS_WITH_MIN_ACTIVITIES) perSport else null,
+                    minActivityDurationSeconds = ChallengeInputUnits.minimumDurationSeconds(minDurationMinutes),
+                    minActivityDistanceMeters = ChallengeInputUnits.minimumDistanceMeters(minDistanceKm),
+                    minActivityCaloriesKcal = minCaloriesKcal,
                 )
                 val probe = ChallengeRule(
                     ruleId = "custom-pending",
@@ -801,7 +849,11 @@ class ChallengesActivity : AppCompatActivity() {
             description = title,
             period = period,
             goals = customGoals.toList(),
-            medals = MedalSpec(),
+            medals = ChallengeMedalPolicy.feasibleMedals(
+                goals = customGoals.toList(),
+                windowDays = ChallengeFeasibility.windowDays(period),
+                capabilities = CapabilityCatalog.PRODUCTION,
+            ),
             difficulty = Difficulty.NORMAL,
             repetition = repetition,
         )

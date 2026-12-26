@@ -7,9 +7,11 @@ getrennt an.
 
 ## Challenges
 
-- **Deklaratives, versioniertes Regelmodell** (`ChallengeRule`, `schemaVersion = 1`): stabile `ruleId`, Zeitraum
-  (`PeriodSpec`/`CalendarWindow` in lokalen Kalendertagen), beliebig viele UND-kombinierte `GoalSpec`s, explizite
-  Medaillenschwellen (`MedalSpec`), Schwierigkeit und optionale Wiederholung.
+- **Deklaratives, versioniertes Regelmodell** (`ChallengeRule`, `schemaVersion = 2`): stabile `ruleId`, Zeitraum
+  (`PeriodSpec`/`CalendarWindow` in lokalen Kalendertagen), beliebig viele UND-kombinierte `GoalSpec`s inkl.
+  optionaler Mindestanforderungen je gezählter Aktivität (`minActivityDurationSeconds`, `minActivityDistanceMeters`,
+  `minActivityCaloriesKcal`), explizite Medaillenschwellen (`MedalSpec`, Silber/Gold optional und nur wenn im
+  Zeitraum tatsächlich erreichbar), Schwierigkeit und optionale Wiederholung.
 - **Generischer Evaluator** (`ChallengeEngine`): kein Prüfcode pro Vorlage. Unterstützte Teilziele: Anzahl
   Aktivitäten, Summe Distanz/Dauer/aktive kcal/Schritte, unterschiedliche Sportarten, unterschiedliche aktive Tage,
   je-Sportart-Mindestanzahl, Einzelaktivitätsschwelle. Neue gültige Kombinationen sind reine Daten.
@@ -29,8 +31,9 @@ getrennt an.
   realistische Zielkorridore, vermeidet vorhandene Inhaltsfingerabdrücke, vergibt stabile inhaltsbasierte IDs
   (`generated-…`), keine externe KI, vollständig offline.
 - **Medaillen** (`MedalTier`): Bronze = alle Ziele erfüllt (explizite Schwelle 1,0), Silber/Gold = explizit
-  definierte Übererfüllung aller Ziele (Standard 1,25/1,5, in der Regel eingefroren). Das sind
-  Leistungsstufen einer persönlichen Challenge, keine Platzierung gegen andere Personen.
+  definierte Übererfüllung aller Ziele (Standard 1,25/1,5, in der Regel eingefroren; nicht erreichbare höhere
+  Stufen werden bei neuen Regeln begründet weggelassen oder auf die nächste tatsächlich erreichbare Stufe gehoben).
+  Das sind Leistungsstufen einer persönlichen Challenge, keine Platzierung gegen andere Personen.
 
 ## Streaks
 
@@ -112,3 +115,51 @@ Zielhistorie, rückwirkender Auswertung, Meilensteinen und Gerätewechsel ab.
   (`DashboardOverviewView`, Tages-Timeline, `StepGoalSettings.dynamicCap`) verwendet und über die
   Gamification-Einstellungen synchronisiert. Geräte- oder Hardwareziele werden nie verändert; die Grenze wirkt nur
   auf die lokale Anzeige/Auswertung.
+
+
+## Nachbesserung G8.2 (Befunde G8-04, G8-05, G8-10, G8-11)
+
+- **Deklarative Mindestanforderungen (G8-04):** `GoalSpec` trägt optionale Mindestdauer, Mindestdistanz und
+  Mindest-Aktivitätskalorien pro gezählter Aktivität. Der Evaluator filtert jede Aktivität vor der Wertung:
+  eine Aktivität zählt nur, wenn alle deklarierten Mindestwerte erfüllt sind (Grenzwert inklusive). Fehlt ein
+  geforderter Messwert, wird die Aktivität nicht als Erfolg gewertet und `hasUnknownData` gesetzt. „Dreimal
+  mindestens 5 km laufen“ wird durch 1 km + 2 km + 12 km nicht erfüllt. Mindestwerte gelten für Zähl-, Summen-,
+  Vielfalt- und Einzelaktivitätsziele; für reine Tagesschrittziele lehnt der Validator sie ab. Konfigurator und
+  Generator unterstützen die Felder, der Generator erzeugt zusätzlich realistische Einzelaktivitätsschwellen.
+- **Einheiten (G8-05):** Die Eingabe im Konfigurator wird zentral über `ChallengeInputUnits` in Basiseinheiten
+  umgerechnet: Distanz-Ziele und Einzelaktivitäts-Distanz km → m, Dauer-Ziele und Einzelaktivitäts-Dauer
+  Minuten → s, Mindestdauer Minuten → s, Mindestdistanz km → m, Kalorien direkt kcal. Damit werden insbesondere
+  Einzelaktivitätsschwellen nicht mehr roh als Meter/Sekunden fehlinterpretiert; Titel und Anzeigen formatieren
+  Basiseinheiten wieder als km/Minuten.
+- **Zukünftige Daten und Zeiträume (G8-10):** Aktivitäten mit Startzeit nach `nowEpochMs` werden ignoriert;
+  Tagesschritte werden nur für das Fenster bis einschließlich des aktuellen lokalen Tages ausgewertet. Vor
+  `snapshot.startEpochMs` bleibt der Status `NOT_STARTED` und es wird weder `REACHED` noch eine Medaille gemeldet,
+  auch wenn vorbefüllte Daten im späteren Fenster liegen. Aktivitäten genau zum Auswertungszeitpunkt zählen.
+- **Erreichbarkeit der Medaillenschwellen (G8-11):** `ChallengeFeasibility` und `ChallengeMedalPolicy` prüfen
+  alle 120 Vorlagen sowie individuelle und generierte Regeln gegen Zeitfenstertage, verfügbare validierte
+  Sportarten und konservative Tageskapazitäten. Diskrete Ziele werden exakt auf ganzzahlige Schwellen geprüft;
+  unerreichbare Silber-/Goldstufen entfallen oder werden auf die nächste erreichbare Stufe gehoben, statt eine
+  leere Medaillenstufe anzubieten. Sichtbare Medaillentexte zeigen nur angebotene Stufen.
+- **Versionierung/Migration:** Regel- und Snapshot-Schema sind Version 2, der Zustands-Container ebenfalls
+  Version 2. Beim Dekodieren werden v1-Regeln und eingefrorene v1-Snapshots verlustfrei migriert: Ziele,
+  Schwellen, Fenster, IDs und Zeitstempel bleiben unverändert, die neuen Mindestfelder bleiben leer (v1-Semantik).
+  Unbekannte Versionen werden abgelehnt; unverschobene v1-Snapshots werden vom Evaluator nicht still akzeptiert.
+
+### Übersicht korrigierter Challenge-Regeln (alle 120 geprüft)
+
+Standard bleibt Bronze 1,0× / Silber 1,25× / Gold 1,5× (alle Ziele). Abweichungen ergeben sich nur aus
+mathematisch/zeitlich nicht erreichbaren Stufen (die 12 capability-deaktivierten Vorlagen 51–59, 89, 93, 97
+bleiben sichtbar und begründet deaktiviert; ihre Schwellen sind auf Bronze begrenzt, da kein validiertes
+Sport-Mapping existiert):
+
+| Vorlagen | Titel/Thema | Korrigierte Schwellen | Grund |
+| --- | --- | --- | --- |
+| 11, 21, 31, 41, 81, 92, 100, 101 | Zähl-/Vielfalt-Ziele mit Zielwert 2 (z. B. 2 Läufe/Woche, 2 Sportarten/Woche, 2 Sporttage/Woche) | Bronze 1,0× · Silber 1,25× · Gold 2,0× | 3 Einheiten ergeben bereits 1,5×; Goldschwelle 1,5× hätte Silber übersprungen. Gold verlangt nun 4 Einheiten. |
+| 88 | 8 Sportarten/Quartal | Bronze 1,0× · Silber 1,25× · kein Gold | Gold 1,5× verlangt 12 Sportarten; nur 11 validierte Sportarten sind verfügbar. |
+| 104 | Beide Wochenendtage aktiv | Bronze 1,0× · kein Silber/Gold | Ein Wochenende hat höchstens 2 aktive Tage; 2,5 oder 3 Tage sind unmöglich. |
+| 51–59, 89, 93, 97 | Kraft/Gymnastik/Yoga bzw. Kombinationen damit | Bronze 1,0× · kein Silber/Gold | Kein validiertes Sport-Mapping; Vorlage bleibt capability-deaktiviert und begründet. |
+
+Für kontinuierliche Ziele (Schritte, Distanz, Dauer, kcal) sowie Wochenend-Vorlagen mit erreichbaren
+Steigerungen (z. B. 25.000 Schritte/Wochenende → 31.250/37.500) bleiben die Standardschwellen gültig, weil sie
+innerhalb der Zeitfenster- und Tageskapazitäten liegen. Individuelle und generierte Regeln verwenden dieselbe
+Prüfung und erhalten nur tatsächlich erreichbare Stufen.

@@ -45,6 +45,12 @@ data class ChallengeSnapshot(
 
     init {
         require(ChallengeRule.isValidId(instanceId)) { "invalid instanceId '$instanceId'" }
+        require(schemaVersion in ChallengeMigrations.LEGACY_RULE_VERSION..ChallengeRule.SCHEMA_VERSION) {
+            "unsupported challenge snapshot schemaVersion $schemaVersion"
+        }
+        require(rule.schemaVersion == schemaVersion) {
+            "snapshot and rule schema versions must match"
+        }
     }
 }
 
@@ -142,14 +148,20 @@ object ChallengeEngine {
         nowEpochMs: Long,
         validator: ChallengeRuleValidator = ChallengeRuleValidator(),
     ): ChallengeEvaluation {
+        require(snapshot.schemaVersion == ChallengeRule.SCHEMA_VERSION) {
+            "unsupported challenge snapshot schemaVersion ${snapshot.schemaVersion}"
+        }
         val validationErrors = validator.validate(snapshot.rule)
         require(validationErrors.isEmpty()) { "snapshot rule is invalid: ${validationErrors.joinToString("; ")}" }
         val capability = validator.capability(snapshot.rule)
         require(capability.supported) { "snapshot rule is unsupported: ${capability.reasons.joinToString("; ")}" }
         val zone = ZoneId.of(snapshot.zoneId)
         val window = snapshot.window
+        val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
+        val notStarted = nowEpochMs < snapshot.startEpochMs
 
-        val clean = normaliseActivities(data.activities)
+        // Future-dated records (clock skew or pre-filled data) never count before they happened.
+        val clean = normaliseActivities(data.activities).filter { it.startedAtMs <= nowEpochMs }
         val inWindow = clean.filter { activity ->
             val day = Instant.ofEpochMilli(activity.startedAtMs).atZone(zone).toLocalDate()
             day in window
@@ -157,14 +169,14 @@ object ChallengeEngine {
         val steps = normaliseSteps(data.dailySteps)
 
         val progress = snapshot.rule.goals.map { goal ->
-            evaluateGoal(goal, inWindow, steps, window, zone)
+            evaluateGoal(goal, inWindow, steps, window, zone, today)
         }
-        val allSatisfied = progress.isNotEmpty() && progress.all { it.satisfied }
+        val allSatisfied = !notStarted && progress.isNotEmpty() && progress.all { it.satisfied }
         val minRatio = progress.minOfOrNull { it.ratio } ?: 0.0
         val medal = if (allSatisfied) snapshot.rule.medals.tierFor(minRatio) else MedalTier.NONE
         val status = when {
+            notStarted -> ChallengeStatus.NOT_STARTED
             allSatisfied -> ChallengeStatus.REACHED
-            nowEpochMs < snapshot.startEpochMs -> ChallengeStatus.NOT_STARTED
             nowEpochMs >= snapshot.endExclusiveEpochMs -> ChallengeStatus.EXPIRED
             else -> ChallengeStatus.IN_PROGRESS
         }
@@ -214,9 +226,36 @@ object ChallengeEngine {
         dailySteps: Map<LocalDate, Long?>,
         window: CalendarWindow,
         zone: ZoneId,
+        today: LocalDate,
     ): GoalProgress {
-        val qualifying = activities.filter { goal.matchesSport(it.sportId) }
+        val sportMatching = activities.filter { goal.matchesSport(it.sportId) }
+        var minimumUnknown = false
+        val qualifying = sportMatching.filter { activity ->
+            val durationOk = when (val min = goal.minActivityDurationSeconds) {
+                null -> true
+                else -> {
+                    val actual = activity.durationSeconds
+                    if (actual == null) { minimumUnknown = true; false } else actual + EPSILON >= min
+                }
+            }
+            val distanceOk = when (val min = goal.minActivityDistanceMeters) {
+                null -> true
+                else -> {
+                    val actual = activity.distanceMeters
+                    if (actual == null) { minimumUnknown = true; false } else actual + EPSILON >= min
+                }
+            }
+            val caloriesOk = when (val min = goal.minActivityCaloriesKcal) {
+                null -> true
+                else -> {
+                    val actual = activity.activeCaloriesKcal
+                    if (actual == null) { minimumUnknown = true; false } else actual + EPSILON >= min
+                }
+            }
+            durationOk && distanceOk && caloriesOk
+        }
         fun result(current: Double, unknown: Boolean, qualifyingCount: Int = qualifying.size): GoalProgress {
+            val effectiveUnknown = unknown || minimumUnknown
             val target = goal.target
             val ratio = if (target > 0.0) current / target else 0.0
             return GoalProgress(
@@ -226,7 +265,7 @@ object ChallengeEngine {
                 target = target,
                 satisfied = current + EPSILON >= target,
                 ratio = ratio,
-                hasUnknownData = unknown,
+                hasUnknownData = effectiveUnknown,
                 qualifyingActivities = qualifyingCount,
             )
         }
@@ -247,8 +286,10 @@ object ChallengeEngine {
             GoalKind.STEPS -> {
                 var sum = 0L
                 var unknown = false
+                // Only elapsed local days (including the running current day) may contribute; future days never count.
+                val elapsedEndExclusive = if (window.endExclusive.isBefore(today.plusDays(1))) window.endExclusive else today.plusDays(1)
                 var day = window.start
-                while (day.isBefore(window.endExclusive)) {
+                while (day.isBefore(elapsedEndExclusive)) {
                     val value = dailySteps[day]
                     if (value == null) unknown = true else sum += value
                     day = day.plusDays(1)

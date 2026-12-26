@@ -65,7 +65,7 @@ class GamificationStateCodecTest {
     }
 
     private fun snapshotOf(rule: ChallengeRule): ChallengeSnapshot =
-        ChallengeSnapshot("custom-instance", 1, rule, CalendarWindow(today, today.plusDays(10)), zone.id, 2_000L)
+        ChallengeSnapshot("custom-instance", rule.schemaVersion, rule, CalendarWindow(today, today.plusDays(10)), zone.id, 2_000L)
 
     @Test fun roundTripPreservesAllFields() {
         val state = sampleState()
@@ -87,7 +87,7 @@ class GamificationStateCodecTest {
         }
         assertTrue(failsWith("not json"))
         assertTrue(failsWith("{}", "schemaVersion"))
-        assertTrue(failsWith(encoded.replace("\"schemaVersion\":1", "\"schemaVersion\":2")))
+        assertTrue(failsWith(encoded.replaceFirst("\"schemaVersion\":2", "\"schemaVersion\":99")))
         assertTrue(failsWith(encoded.dropLast(1)))
         assertTrue(failsWith(encoded.replace("\"instances\":[", "\"instances\":[{},", ignoreCase = false)))
         assertTrue(failsWith(encoded.replace("\"kind\":\"MONTH\"", "\"kind\":\"FORTNIGHT\"")))
@@ -106,7 +106,8 @@ class GamificationStateCodecTest {
             val day = today.plusDays(offset.toLong())
             ActivityRecord("d", "h$offset", SportIds.HIKING, day.atStartOfDay(zone).toInstant().toEpochMilli() + 7_200_000L, 3600.0)
         }
-        val evaluation = ChallengeEngine.evaluate(instance.snapshot, ChallengeData(runs + hikes), instance.snapshot.startEpochMs + 1L)
+        val evaluationNow = today.plusDays(3).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val evaluation = ChallengeEngine.evaluate(instance.snapshot, ChallengeData(runs + hikes), evaluationNow)
         assertEquals(ChallengeStatus.REACHED, evaluation.status)
         assertTrue(evaluation.medal != MedalTier.NONE)
 
