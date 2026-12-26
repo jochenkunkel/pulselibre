@@ -17,9 +17,21 @@ durchgeführt.
   für neue Quellschlüssel, `IllegalArgumentException: Nicht portabler Einstellungswert im Backup` beim Parsen von
   `band:v2`).
 - G8.8-B/C/D Code-, Test- und Dokucommit: `d12ce5878b9a9e8d91de709a18d9202afb2a3062`
+- Test-Fixture-/Restore-Setup-Korrektur (kein Produktcode): `7f71b087a0881a3a1854e37b98648795aa9995de`
+- Test-/Dokucommit (UI-Test „Nicht auswertbar“, explizite Testziele, Zwischenbericht): `089565cf498924b182ae1941b2bb19fb03cb9b7a`
 - PR: **#1413** (`feature/gamification-g8-8-a` → Basis `feature/gamification-g8-7`); die G8-PRs #1393/#1394/#1396/
   #1399/#1401/#1405/#1410 bleiben offen/gestapelt. Ticketstand verifiziert: **#1379 OPEN**, **#1381 OPEN**.
-- Späterer reiner Berichts-/Doku-Commit ändert keinen Produktcode; exakter finaler PR-Head siehe PR #1413.
+- Der abschließende reine Berichts-/Doku-Commit ändert keinen Produkt- oder Testcode; exakter finaler PR-Head
+  siehe PR #1413.
+
+## 1a. Befundmatrix G8.8-A bis G8.8-D (Kurzfassung)
+
+| Befund | Priorität | Status | Quellcodebelege | Regressionstests | CI-Belege |
+| --- | --- | --- | --- | --- | --- |
+| G8.8-A Backup-/Schlüsselvertrag | P1 | **behoben/verifiziert** | `ActivityKeys.kt`, `ActivityCatalog.kt`, `ActivityType.kt`, `ActivitiesView.kt`, `PlaceNameLookup.kt`, `ActivityMultiProfile.kt`, `SportRecognizer.kt`, `GamificationReadPort.kt`, `AppSettingsBackup.kt` | `ActivityKeyBackupInstrumentedTest` (5), `ActivityKeysTest` (7) | vorher `51972223540` failure 4/5; finaler FULL `51985109972` (789/0/0/6) |
+| G8.8-B Legacy-Challenge-Migration | P1 | **behoben/verifiziert** | `ChallengeMigrations.kt`, `ChallengeModel.kt`, `ChallengeEngine.kt`, `GamificationState.kt`, `GamificationStateCodec.kt`, `GamificationController.kt`, `ChallengesActivity.kt` | `LegacyChallengeMigrationG88Test` (5, reale v1/v2-Fixtures), `GamificationG88InstrumentedTest.legacyChallenges…` | `51983749090` success; finaler FULL `51985109972` (789/0/0/6) |
+| G8.8-C Tagesvollständigkeit | P1 | **behoben/verifiziert** (Schritt-Livequelle ohne Zertifikat konservativ PARTIAL) | `GamificationReadPort.kt`, `MonitoringDailyTotals.kt`, `TrendCardReadPort.kt`, `SuggestionPlanner.kt`, `StreakDomain.kt` | `GamificationCompletenessG88Test` (5), `GamificationG88InstrumentedTest` (3 reale SQLite-Pfade), `GamificationAdapterTest`, `StepGoalRegressionTest` | `51983749090` success; finaler FULL `51985109972` (789/0/0/6) |
+| G8.8-D Zielintegrität/unabhängige Konfiguration | P1/P2 | **behoben/verifiziert** | `StreakDomain.kt`, `GamificationState.kt`, `GamificationStateCodec.kt`, `GamificationController.kt`, `GamificationSettingsDialog.kt`, `StepGoalSettings.kt` (bestehend), `GamificationSharePlanner.kt`, `StreakSummaryView.kt` | `GamificationD88Test` (4), `GamificationG88InstrumentedTest.newInstall…` + `.fixedGoalAndDynamicCap…`, `StepGoalRegressionTest`, `StreakG84RegressionTest`, `GamificationG84InstrumentedTest`, `StreakSummaryViewInstrumentedTest` | `51983749090` success; finaler FULL `51985109972` (789/0/0/6) |
 
 ## 2. G8.8-A – Backup-Kompatibilität neuer Aktivitätsidentitäten (P1)
 
@@ -60,7 +72,7 @@ Backup-Validierung. Vertrag in `activities/ActivityKeys.kt`:
 Sportart/Hide/Save, vollständiges Backup/Restore inkl. Prozessneustart-Simulation, Legacy-Fallback, Raw-Migration
 in allen Stores, ungültige/manipulierte Schlüssel) und `ActivityKeysTest` (JVM; Determinismus, Länge/Portabilität,
 Kollisionsfreiheit bei gleichem Start, Record-/Geräte-/Feldgrenzen, Session-/Track-Aliase). Post-Fix-Lauf:
-{{POSTFIX_A_RESULT}}. G8.8-A ist **behoben/verifiziert**; Restgrenze: ein bereits vorhandener absichtlich
+Targeted-Lauf `51986201134` auf `089565cf498924b182ae1941b2bb19fb03cb9b7a`: **success**, XML **5 / 0 / 0 / 0**; zusätzlich sind alle 5 A-Tests im finalen FULL `51985109972` grün. G8.8-A ist **behoben/verifiziert**; Restgrenze: ein bereits vorhandener absichtlich
 manipulierter lokaler Raw-Schlüssel wird von der Migration nicht als gültig erfunden (Backup lehnt weiter ab).
 
 ## 3. G8.8-B – Migration echter alter Gamification-Daten (P1)
@@ -95,7 +107,7 @@ gemischter Speicher, nicht-strikte Medaillen, korrupte/manipulierte Regeln, wied
 `GamificationG88InstrumentedTest` prüft zusätzlich echte v1/v2-Chunk-Migration, Backup **vor** und **nach**
 Migration, wiederholtes Laden, gültige Auswertung neben nicht auswertbaren Instanzen sowie eine unterbrochene
 Chunk-Migration (erster Commit schlägt fehl → Altchunks bleiben gültig, kein Partialzustand; nächster Ladevorgang
-migriert erneut und verliert nichts). Ergebnis: Targeted-Lauf `51983749090` auf `7f71b087a0881a3a1854e37b98648795aa9995de`: **success**, XML **7 / 0 / 0 / 0** (`GamificationG88InstrumentedTest`: Legacy-Challenges/Chunks, unterbrochene Migration, reale SQLite-Schritte/Kalorien/Minuten, neuer/alter 1970-Zielzustand, unabhängige feste/ dynamische Einstellungen); der danach ergänzte UI-Test für nicht auswertbare Karten ist im finalen FULL enthalten.. G8.8-B ist **behoben/verifiziert** für die
+migriert erneut und verliert nichts). Ergebnis: Targeted-Lauf `51983749090` auf `7f71b087a0881a3a1854e37b98648795aa9995de`: **success**, XML **7 / 0 / 0 / 0** (`GamificationG88InstrumentedTest`: Legacy-Challenges/Chunks, unterbrochene Migration, reale SQLite-Schritte/Kalorien/Minuten, neuer/alter 1970-Zielzustand, unabhängige feste/dynamische Einstellungen); der danach ergänzte UI-Test für nicht auswertbare Karten ist im finalen FULL enthalten. G8.8-B ist **behoben/verifiziert** für die
 dokumentierten v1/v2-Unterschiede; Restgrenze: unbekannte künftige/fremde Felder werden weiter strikt abgelehnt,
 nicht geraten.
 
@@ -127,7 +139,7 @@ Tagesabschluss; `activeMinutesByDay` setzte auch Tage mit nur einem der beiden Z
   11.999 vollständig → NOT_REACHED, 12.000 → REACHED, fehlender Tag UNKNOWN, verspäteter FIT-Schlussrecord,
   Korrektur/Löschung, Konfliktwerte, aktive kcal ohne Schluss, Bewegungsminuten mit teilweise verfügbaren Zählern,
   Geräte-/Quellwechsel über Domänen-Regressionen `StepGoalRegressionTest`/`StreakEngineTest`).
-- Ergebnis: Targeted-Lauf `51983749090` auf `7f71b087a0881a3a1854e37b98648795aa9995de`: **success**, XML **7 / 0 / 0 / 0** (`GamificationG88InstrumentedTest`: Legacy-Challenges/Chunks, unterbrochene Migration, reale SQLite-Schritte/Kalorien/Minuten, neuer/alter 1970-Zielzustand, unabhängige feste/ dynamische Einstellungen); der danach ergänzte UI-Test für nicht auswertbare Karten ist im finalen FULL enthalten.. G8.8-C ist **behoben/verifiziert**; Restgrenze: Schritte aus dem alten
+- Ergebnis: Targeted-Lauf `51983749090` auf `7f71b087a0881a3a1854e37b98648795aa9995de`: **success**, XML **7 / 0 / 0 / 0** (`GamificationG88InstrumentedTest`: Legacy-Challenges/Chunks, unterbrochene Migration, reale SQLite-Schritte/Kalorien/Minuten, neuer/alter 1970-Zielzustand, unabhängige feste/dynamische Einstellungen); der danach ergänzte UI-Test für nicht auswertbare Karten ist im finalen FULL enthalten. G8.8-C ist **behoben/verifiziert**; Restgrenze: Schritte aus dem alten
   Live-Strom werden konservativ als PARTIAL geführt, solange keine Quelle einen zertifizierten Tagesabschluss
   liefert.
 
@@ -158,8 +170,10 @@ Tagesabschluss; `activeMinutesByDay` setzte auch Tage mit nur einem der beiden Z
   Neustart (neue Store-/Controller-Objekte) erhalten beide; Geräteziel bleibt unverändert 15.000. Tests:
   `GamificationD88Test` (JVM) und `GamificationG88InstrumentedTest
   .fixedGoalAndDynamicCapPersistIndependentlyAcrossRestartBackupAndInconsistentRestore` inkl. absichtlich
-  inkonsistentem Restore und Backup ohne `step_goals`.
-- Ergebnis: Targeted-Lauf `51983749090` auf `7f71b087a0881a3a1854e37b98648795aa9995de`: **success**, XML **7 / 0 / 0 / 0** (`GamificationG88InstrumentedTest`: Legacy-Challenges/Chunks, unterbrochene Migration, reale SQLite-Schritte/Kalorien/Minuten, neuer/alter 1970-Zielzustand, unabhängige feste/ dynamische Einstellungen); der danach ergänzte UI-Test für nicht auswertbare Karten ist im finalen FULL enthalten.. G8.8-D ist **behoben/verifiziert**; Restgrenzen: `GamificationState()`
+  inkonsistentem Restore und Backup ohne `step_goals`. Bestehende Instrumentierungstests, die zuvor den
+  synthetischen 1970-Default als historisches Ziel voraussetzten, setzen ihr Testziel nun explizit ab einem
+  dokumentierten Tag, ohne eine Prüfung abzuschwächen.
+- Ergebnis: Targeted-Lauf `51983749090` auf `7f71b087a0881a3a1854e37b98648795aa9995de`: **success**, XML **7 / 0 / 0 / 0** (`GamificationG88InstrumentedTest`: Legacy-Challenges/Chunks, unterbrochene Migration, reale SQLite-Schritte/Kalorien/Minuten, neuer/alter 1970-Zielzustand, unabhängige feste/dynamische Einstellungen); der danach ergänzte UI-Test für nicht auswertbare Karten ist im finalen FULL enthalten. G8.8-D ist **behoben/verifiziert**; Restgrenzen: `GamificationState()`
   (nackter Domänen-Default) hat bewusst keine erfundene Zielhistorie; der Installationsdefault wird durch den
   Controller/App-Start verankert. Bestehende Alt-1970-Defaults werden nicht rückwirkend in echte Historie
   umgedeutet; ohne neue dokumentierte Änderung bleibt ihre Historie unbekannt.
@@ -179,11 +193,22 @@ Tagesabschluss; `activeMinutesByDay` setzte auch Tage mit nur einem der beiden Z
 
 - G8.8-A Regression vor Fix: `51967018807` (Testkompilierung) failure; `51972223540` (Testkompilierung korrigiert,
   Produktcode alt) **failure** mit 5 Tests/4 Fehlern (ExportException/Parse-Ablehnung, s. o.).
-- G8.8-A nach Fix: {{POSTFIX_A_RESULT}}.
-- G8.8 B/C/D Targeted `GamificationG88InstrumentedTest`: `51981818138` auf
-  `d12ce5878b9a9e8d91de709a18d9202afb2a3062`: Targeted-Lauf `51983749090` auf `7f71b087a0881a3a1854e37b98648795aa9995de`: **success**, XML **7 / 0 / 0 / 0** (`GamificationG88InstrumentedTest`: Legacy-Challenges/Chunks, unterbrochene Migration, reale SQLite-Schritte/Kalorien/Minuten, neuer/alter 1970-Zielzustand, unabhängige feste/ dynamische Einstellungen); der danach ergänzte UI-Test für nicht auswertbare Karten ist im finalen FULL enthalten..
-- Finaler CLOUD/FULL (alle Instrumentierungstests inkl. A/B/C/D, Screenshot-Export, Lint, APK, R8):
-  {{FULL_RESULT}}.
+- G8.8-A nach Fix (Targeted): `51986201134` auf `089565cf498924b182ae1941b2bb19fb03cb9b7a` **success**, XML
+  **5 / 0 / 0 / 0**.
+- G8.8 B/C/D Targeted `GamificationG88InstrumentedTest`: erster Lauf `51981818138` auf
+  `d12ce5878b9a9e8d91de709a18d9202afb2a3062` **failure** mit 3 von 7 Fehlern, ausschließlich durch einen
+  JSON-Syntaxfehler im neu erzeugten Test-Fixture (`preferences":{{` in der Testhilfe; `Load$Corrupt` in zwei
+  Tests, dadurch falscher Restore-Aufbau im dritten) und nicht durch Produktcode. Testkorrektur `7f71b087`
+  (Produktcode unverändert), Targeted-Lauf `51983749090` auf `7f71b087a0881a3a1854e37b98648795aa9995de`
+  **success**, XML **7 / 0 / 0 / 0**. Danach ergänzter UI-Test für nicht auswertbare Karten + explizite Testziele
+  in `089565cf`; im finalen FULL sind **8 / 0 / 0 / 0** `GamificationG88InstrumentedTest`-Tests grün.
+- Finaler CLOUD/FULL `51985109972` auf `089565cf498924b182ae1941b2bb19fb03cb9b7a`: **success**.
+  Build/Unit-Tests/Lint/APK/R8 (`Build, Unit-Tests, Lint, APK`) und API-35-Emulator
+  (`Emulator-Instrumentationstests (API 35)`) erfolgreich; Instrumentierungs-XML **789 Tests / 0 Failures /
+  0 Errors / 6 Skips** (unveränderte 6 bekannte Bestandsskips: 1 Bluetooth-Umgebungs-Skip, 1 opt-in History-Benchmark,
+  2 private S10-Recovery-Args, 2 opt-in LiveImportPipeline-Benchmarks). Artefakt `pulselibre-instrumentation-coverage`
+  `17927931483` mit 13 PNG-Screenshots + `manifest.txt`; kombiniertes JaCoCo `17927906649`, JVM-JaCoCo
+  `17926848155`, signiertes Update-APK `17926019674`.
 
 ## 7. Backup-/Restore- und Migrationsmatrix
 
