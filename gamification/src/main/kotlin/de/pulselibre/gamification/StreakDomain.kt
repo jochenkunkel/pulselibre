@@ -83,8 +83,21 @@ class StreakGoalHistory(entries: List<GoalHistoryEntry>) {
         }
     }
 
-    fun resolve(day: LocalDate): StreakGoalSettings? =
-        entries.lastOrNull { !it.effectiveFrom.isAfter(day) }?.settings
+    fun resolve(day: LocalDate): StreakGoalSettings? {
+        var low = 0
+        var high = entries.size - 1
+        var found = -1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (!entries[mid].effectiveFrom.isAfter(day)) {
+                found = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return if (found >= 0) entries[found].settings else null
+    }
 
     override fun equals(other: Any?): Boolean = other is StreakGoalHistory && entries == other.entries
     override fun hashCode(): Int = entries.hashCode()
@@ -273,15 +286,24 @@ object StreakEngine {
             ?: pauseDates.minOrNull()
             ?: today
         val startScan = minOf(earliest, today)
-        val days = ArrayList<EvaluatedDay>()
+        val historyEntries = settings.entries
+        val days = ArrayList<EvaluatedDay>((kotlin.math.max(0, today.toEpochDay() - startScan.toEpochDay()) + 1).toInt())
         var day = startScan
+        var historyIndex = -1
         while (!day.isAfter(today)) {
-            days += evaluateDay(day, today, metric, settings, data, observationsByDay, pauseDates, retroactiveFixedGoal)
+            while (historyIndex + 1 < historyEntries.size &&
+                !historyEntries[historyIndex + 1].effectiveFrom.isAfter(day)) {
+                historyIndex++
+            }
+            val daySettings = if (historyIndex >= 0) historyEntries[historyIndex].settings else null
+            days += evaluateDay(day, today, metric, daySettings, data, observationsByDay, pauseDates, retroactiveFixedGoal)
             day = day.plusDays(1)
         }
         val byDay = days.associateBy { it.day }
         val runs = buildRuns(days)
-        val longestRun = runs.sortedWith(compareByDescending<StreakRun> { it.length }.thenBy { it.start }).firstOrNull()
+        val longestRun = runs.maxWithOrNull(
+            compareBy<StreakRun> { it.length }.thenByDescending { it.start }
+        )
         val current = currentStreak(today, byDay, runs)
 
         val todayEval = byDay[today] ?: EvaluatedDay(today, DayState.OPEN, null, null, false)
@@ -290,9 +312,17 @@ object StreakEngine {
         val provisional = unknownToday || blocked != null || (todayEval.state == DayState.OPEN && todayEval.value == null)
         val longest = longestRun?.length ?: 0
         val next = MILESTONES.firstOrNull { it > maxOf(longest, current.length) }
-        val milestones = MILESTONES.map { threshold ->
-            val firstRun = runs.filter { it.length >= threshold }.minByOrNull { it.start }
-            val achievedOn = firstRun?.successfulDays?.getOrNull(threshold - 1)
+        val firstMilestoneDates = arrayOfNulls<LocalDate>(MILESTONES.size)
+        for (run in runs) {
+            for (index in MILESTONES.indices) {
+                val threshold = MILESTONES[index]
+                if (firstMilestoneDates[index] == null && run.length >= threshold) {
+                    firstMilestoneDates[index] = run.successfulDays.getOrNull(threshold - 1)
+                }
+            }
+        }
+        val milestones = MILESTONES.mapIndexed { index, threshold ->
+            val achievedOn = firstMilestoneDates[index]
             StreakMilestone(threshold, achievedOn != null, achievedOn, retroactive = retroactiveFixedGoal != null)
         }
         return StreakEvaluation(
@@ -323,7 +353,7 @@ object StreakEngine {
         day: LocalDate,
         today: LocalDate,
         metric: StreakMetric,
-        history: StreakGoalHistory,
+        settings: StreakGoalSettings?,
         data: StreakData,
         observations: Map<LocalDate, DailyValue>,
         pauseDates: Set<LocalDate>,
@@ -333,7 +363,7 @@ object StreakEngine {
         val completeness = daily?.completeness ?: DayCompleteness.MISSING
         val hasData = daily?.value != null && completeness != DayCompleteness.UNKNOWN &&
             completeness != DayCompleteness.MISSING
-        val goal = resolveGoal(metric, history.resolve(day), day, data, retroactiveFixedGoal)
+        val goal = resolveGoal(metric, settings, day, data, retroactiveFixedGoal)
         val goalSource = when {
             goal == null || !goal.isFinite() || goal <= 0.0 -> null
             retroactiveFixedGoal != null -> StreakGoalSource.RETROACTIVE_FIXED

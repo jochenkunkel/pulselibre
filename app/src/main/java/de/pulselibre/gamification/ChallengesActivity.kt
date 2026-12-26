@@ -119,7 +119,7 @@ class ChallengesActivity : AppCompatActivity() {
         loading = true
         if (dashboard == null) render()
         executor.execute {
-            val outcome = runCatching { controller.loadDashboard() }.getOrNull()
+            val outcome = runCatching { controller.loadChallenges() }.getOrNull()
             runOnUiThread {
                 loading = false
                 if (isFinishing || isDestroyed) return@runOnUiThread

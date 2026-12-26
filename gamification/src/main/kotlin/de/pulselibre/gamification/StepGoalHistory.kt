@@ -23,7 +23,21 @@ class ProfileStepGoalHistory(entries: List<ProfileStepGoalEntry>) {
     }
 
     /** Own profile goal active on [day], or null when no own goal was recorded/cleared for that day. */
-    fun resolve(day: LocalDate): Int? = entries.lastOrNull { !it.effectiveFrom.isAfter(day) }?.steps
+    fun resolve(day: LocalDate): Int? {
+        var low = 0
+        var high = entries.size - 1
+        var found = -1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (!entries[mid].effectiveFrom.isAfter(day)) {
+                found = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return if (found >= 0) entries[found].steps else null
+    }
 
     fun hasEntryFor(day: LocalDate): Boolean = entries.any { it.effectiveFrom == day }
 

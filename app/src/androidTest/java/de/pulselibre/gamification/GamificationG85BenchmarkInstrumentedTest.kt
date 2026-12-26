@@ -144,6 +144,39 @@ class GamificationG85BenchmarkInstrumentedTest {
         }
         Log.i(TAG, "metric=controller_loadDashboard_full days=$days activeChallenges=2 samples=3 medianMs=${"%.2f".format(Locale.ROOT, median(dash))}")
 
+        val scopedPort = DatabaseGamificationReadPort(context)
+        val homeSpec = GamificationReadSpec(
+            from = LocalDate.of(1970, 1, 1), to = today, zone = zone, today = today, deviceToday = today,
+            includeActivities = false, includeSteps = true, includeStepGoals = true,
+            includeActiveCalories = false, includeActiveMinutes = false,
+        )
+        repeat(1) { scopedPort.readFor(homeSpec) }
+        val scopedRead = ArrayList<Long>()
+        repeat(5) {
+            val started = System.nanoTime()
+            val data = scopedPort.readFor(homeSpec)
+            scopedRead += System.nanoTime() - started
+            assertEquals(days, data.dailySteps.size)
+            assertTrue(data.activities.isEmpty())
+        }
+        Log.i(TAG, "metric=readport_home_steps_only days=$days samples=5 medianMs=${"%.2f".format(Locale.ROOT, median(scopedRead))}")
+
+        for ((name, loader) in listOf<Pair<String, () -> GamificationOutcome<GamificationDashboard>>>(
+            "controller_loadHomeStreak_scoped" to { controller.loadHomeStreak() },
+            "controller_loadStreaks_scoped" to { controller.loadStreaks() },
+            "controller_loadChallenges_scoped" to { controller.loadChallenges() },
+        )) {
+            assertTrue(loader() is GamificationOutcome.Success)
+            val times = ArrayList<Long>()
+            repeat(5) {
+                val started = System.nanoTime()
+                val outcome = loader()
+                times += System.nanoTime() - started
+                assertTrue(outcome is GamificationOutcome.Success)
+            }
+            Log.i(TAG, "metric=$name days=$days activeChallenges=2 samples=5 medianMs=${"%.2f".format(Locale.ROOT, median(times))}")
+        }
+
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val viewRef = java.util.concurrent.atomic.AtomicReference<StreakSummaryView>()
         var buildNs = 0L

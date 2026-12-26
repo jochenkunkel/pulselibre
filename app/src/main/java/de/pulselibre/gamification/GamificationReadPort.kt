@@ -6,6 +6,7 @@ import de.pulselibre.MonitoringDailyTotals
 import de.pulselibre.StepGoalSettings
 import de.pulselibre.TrendCardReadPort
 import de.pulselibre.TrendCardReadRequest
+import de.pulselibre.TrendCardReadResult
 import de.pulselibre.WeekSummary
 import de.pulselibre.activities.ActivitiesReadPort
 import de.pulselibre.activities.ActivityCatalog
@@ -29,6 +30,27 @@ internal data class DailyStepGoalInfo(
     val deviceDynamicSteps: Int? = null,
 )
 
+/**
+ * Which source series a gamification read actually needs. Home/detail only read enabled streak metrics; challenges
+ * only need activities and their bounded windows; suggestions only need the recent activity window. This prevents
+ * full-history reads of unrelated trends/activities while keeping the complete history for real streak records.
+ */
+internal data class GamificationReadSpec(
+    val from: LocalDate,
+    val to: LocalDate,
+    val zone: ZoneId,
+    val today: LocalDate,
+    val deviceToday: LocalDate,
+    val includeActivities: Boolean = true,
+    val includeSteps: Boolean = true,
+    val includeStepGoals: Boolean = true,
+    val includeActiveCalories: Boolean = true,
+    val includeActiveMinutes: Boolean = true,
+    /** Optional narrower activity window (inclusive local dates) inside [from]..[to]. */
+    val activitiesFrom: LocalDate? = null,
+    val activitiesTo: LocalDate? = null,
+)
+
 /** Validated product data for gamification, read through existing product read ports (never direct SQL from UI). */
 internal data class GamificationSourceData(
     val activities: List<ActivityRecord> = emptyList(),
@@ -47,6 +69,10 @@ internal fun interface GamificationReadPort {
      * device-local day used only for forward-only profile step-goal migration.
      */
     fun read(from: LocalDate, to: LocalDate, zone: ZoneId, today: LocalDate, deviceToday: LocalDate): GamificationSourceData
+
+    /** Default keeps simple fake ports source-compatible; the database adapter overrides this with narrow queries. */
+    fun readFor(spec: GamificationReadSpec): GamificationSourceData =
+        read(spec.from, spec.to, spec.zone, spec.today, spec.deviceToday)
 }
 
 /**
@@ -57,7 +83,8 @@ internal fun interface GamificationReadPort {
  */
 internal class DatabaseGamificationReadPort(
     private val context: Context,
-    private val activitiesPort: ActivitiesReadPort = DatabaseActivitiesReadPort(context),
+    // The raw session table is read here; projection refresh is unnecessary because gamification skips profiles.
+    private val activitiesPort: ActivitiesReadPort = DatabaseActivitiesReadPort(context, refreshProjection = {}),
     private val trendPort: TrendCardReadPort = DatabaseTrendCardReadPort(context),
 ) : GamificationReadPort {
     override fun read(
@@ -66,63 +93,81 @@ internal class DatabaseGamificationReadPort(
         zone: ZoneId,
         today: LocalDate,
         deviceToday: LocalDate,
-    ): GamificationSourceData {
+    ): GamificationSourceData = readFor(GamificationReadSpec(from, to, zone, today, deviceToday))
+
+    override fun readFor(spec: GamificationReadSpec): GamificationSourceData {
+        val from = spec.from
+        val to = spec.to
+        val zone = spec.zone
+        val today = spec.today
         require(!to.isBefore(from)) { "read end must not be before start" }
         val start = from.atStartOfDay(zone).toInstant()
         val endExclusive = to.plusDays(1).atStartOfDay(zone).toInstant()
-        val startMs = start.toEpochMilli()
-        val endMs = endExclusive.toEpochMilli()
-        // Complete-day window ends at the start of today; today stays a running (partial) day.
         val completeDaysEnd = (if (to.isBefore(today)) to.plusDays(1) else today).atStartOfDay(zone).toInstant()
 
-        // Reuse the activities read port; excluded(true) skips all activity profile queries (not needed here).
-        val snapshot = activitiesPort.read { true }
-        val activities = snapshot.sessions.asSequence()
-            .filter { session ->
-                session.startMs >= startMs && session.startMs < endMs &&
-                    session.durationSeconds > 0.0 &&
-                    session.endMs - session.startMs >= ActivityCatalog.SHORT_MS &&
-                    !ActivityHiddenStore.isHidden(context, session)
+        val activities = if (!spec.includeActivities) emptyList() else {
+            val activityFrom = maxOf(from, spec.activitiesFrom ?: from)
+            val activityTo = minOf(to, spec.activitiesTo ?: to)
+            if (activityTo.isBefore(activityFrom)) emptyList() else {
+                val activityStartMs = activityFrom.atStartOfDay(zone).toInstant().toEpochMilli()
+                val activityEndMs = activityTo.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val snapshot = activitiesPort.readRange(activityStartMs, activityEndMs) { true }
+                snapshot.sessions.asSequence()
+                    .filter { session ->
+                        session.startMs >= activityStartMs && session.startMs < activityEndMs &&
+                            session.durationSeconds > 0.0 &&
+                            session.endMs - session.startMs >= ActivityCatalog.SHORT_MS &&
+                            !ActivityHiddenStore.isHidden(context, session)
+                    }
+                    .map { session ->
+                        val sport = ActivityTypeStore.get(context, session.sessionKey, session.legacyKey)
+                            ?: FitSportType.of(session.sport) ?: SportIds.GENERIC
+                        ActivityRecord(
+                            sourceDeviceId = session.sourceDeviceId.ifBlank { "band" },
+                            sourceRecordId = session.sourceRecordId.ifBlank { session.sessionKey },
+                            sportId = sport,
+                            startedAtMs = session.startMs,
+                            // Only FIT total_moving_time is a proven moving duration; elapsed time is never substituted.
+                            durationSeconds = session.movingSeconds,
+                            distanceMeters = session.distanceMeters,
+                            elapsedSeconds = session.durationSeconds,
+                        )
+                    }
+                    .toList()
             }
-            .map { session ->
-                val sport = ActivityTypeStore.get(context, session.sessionKey, session.legacyKey)
-                    ?: FitSportType.of(session.sport) ?: SportIds.GENERIC
-                ActivityRecord(
-                    sourceDeviceId = session.sourceDeviceId.ifBlank { "band" },
-                    sourceRecordId = session.sourceRecordId.ifBlank { session.sessionKey },
-                    sportId = sport,
-                    startedAtMs = session.startMs,
-                    // Only FIT total_moving_time is a proven moving duration; elapsed time is never substituted.
-                    durationSeconds = session.movingSeconds,
-                    distanceMeters = session.distanceMeters,
-                    elapsedSeconds = session.durationSeconds,
-                )
-            }
-            .toList()
+        }
 
-        val trend = trendPort.read(
+        val needsTrend = spec.includeSteps || spec.includeActiveCalories ||
+            spec.includeActiveMinutes || spec.includeStepGoals
+        val trend = if (needsTrend) trendPort.read(
             TrendCardReadRequest(
                 historyStart = start,
                 completeDaysEnd = completeDaysEnd,
                 stepsWithTodayEnd = endExclusive,
-                bandWeekStartMs = startMs,
-                bandWeekEndMs = endMs,
+                bandWeekStartMs = start.toEpochMilli(),
+                bandWeekEndMs = endExclusive.toEpochMilli(),
+                includeRestingPulse = false,
+                includeStress = false,
+                includeSteps = spec.includeSteps,
+                includeActiveCalories = spec.includeActiveCalories,
+                includeActiveMinutes = spec.includeActiveMinutes,
+                includeStepGoals = spec.includeStepGoals,
             )
-        )
-        val dailySteps = stepsByDay(trend.stepsRows, trend.stepsWithTodayRows, from, to, today, zone)
-        val dailyActiveCalories = activeCaloriesByDay(trend.activeCalories, from, to, today, zone)
-        val dailyActiveMinutes = activeMinutesByDay(trend.moderateMinutes, trend.vigorousMinutes, from, to, today, zone)
+        ) else EMPTY_TREND
+        val dailySteps = if (spec.includeSteps) {
+            stepsByDay(trend.stepsRows, trend.stepsWithTodayRows, from, to, today, zone)
+        } else emptyMap()
+        val dailyActiveCalories = if (spec.includeActiveCalories) {
+            activeCaloriesByDay(trend.activeCalories, from, to, today, zone)
+        } else emptyMap()
+        val dailyActiveMinutes = if (spec.includeActiveMinutes) {
+            activeMinutesByDay(trend.moderateMinutes, trend.vigorousMinutes, from, to, today, zone)
+        } else emptyMap()
 
-        val profileHistory = StepGoalSettings.history(context, deviceToday)
-        val deviceGoals = latestGoalPerDay(trend.stepGoals, zone).filterKeys { !it.isBefore(from) && !it.isAfter(to) }
-        val dailyStepGoals = LinkedHashMap<LocalDate, DailyStepGoalInfo>()
-        var day = from
-        while (!day.isAfter(to)) {
-            val own = profileHistory.resolve(day)
-            val device = deviceGoals[day]
-            if (own != null || device != null) dailyStepGoals[day] = DailyStepGoalInfo(own, device)
-            day = day.plusDays(1)
-        }
+        val dailyStepGoals = if (spec.includeStepGoals) {
+            val profileHistory = StepGoalSettings.history(context, spec.deviceToday)
+            stepGoalsForDays(trend.stepGoals, profileHistory, dailySteps, from, to, today, zone)
+        } else emptyMap()
 
         return GamificationSourceData(
             activities = activities,
@@ -136,6 +181,17 @@ internal class DatabaseGamificationReadPort(
     }
 
     companion object {
+        private val EMPTY_TREND = TrendCardReadResult(
+            restingPulseRows = emptyList(),
+            stepsRows = emptyList(),
+            stepsWithTodayRows = emptyList(),
+            stressRows = emptyList(),
+            activeCalories = emptyList(),
+            moderateMinutes = emptyList(),
+            vigorousMinutes = emptyList(),
+            stepGoals = emptyList(),
+        )
+
         private data class Reading(val at: Instant, val value: Double)
 
         private fun readings(rows: List<Pair<Instant, Double>>, fromDate: LocalDate, toDate: LocalDate, zone: ZoneId): Map<LocalDate, List<Reading>> =
@@ -165,8 +221,9 @@ internal class DatabaseGamificationReadPort(
             val complete = readings(completeRows, from, to, zone)
             val extended = readings(withTodayRows, from, to, zone)
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
-            var day = from
-            while (!day.isAfter(to)) {
+            // Iterate only days that actually have readings; a full 1970..today calendar walk wasted ~20k steps.
+            val days = (complete.keys + extended.keys).sorted()
+            for (day in days) {
                 val completeDayRows = complete[day].orEmpty()
                 val extendedDayRows = extended[day].orEmpty()
                 if (day == today) {
@@ -187,7 +244,6 @@ internal class DatabaseGamificationReadPort(
                         else GamificationDailyValue(value, DayCompleteness.PARTIAL)
                     }
                 }
-                day = day.plusDays(1)
             }
             return result
         }
@@ -201,17 +257,14 @@ internal class DatabaseGamificationReadPort(
         ): Map<LocalDate, GamificationDailyValue> {
             val totals = MonitoringDailyTotals.totals(samples, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
-            var day = from
-            while (!day.isAfter(to)) {
-                val total = totals[day]
-                if (total != null && !day.isAfter(today)) {
-                    result[day] = when {
-                        !total.monotonic -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
-                        day == today -> GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
-                        else -> GamificationDailyValue(total.total, DayCompleteness.COMPLETE)
-                    }
+            // Missing days stay absent; only measured days inside the requested bounds are materialised.
+            for (day in totals.keys.filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }.sorted()) {
+                val total = totals.getValue(day)
+                result[day] = when {
+                    !total.monotonic -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
+                    day == today -> GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
+                    else -> GamificationDailyValue(total.total, DayCompleteness.COMPLETE)
                 }
-                day = day.plusDays(1)
             }
             return result
         }
@@ -227,20 +280,16 @@ internal class DatabaseGamificationReadPort(
             val values = WeekSummary.activeMinutesDaily(moderate, vigorous, zone)
             val presentDays = (moderate.asSequence() + vigorous.asSequence())
                 .map { Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate() }
-                .filter { !it.isBefore(from) && !it.isAfter(to) }
+                .filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }
                 .toSet()
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
-            var day = from
-            while (!day.isAfter(to)) {
-                if (day in presentDays && !day.isAfter(today)) {
-                    val value = values[day]
-                    result[day] = when {
-                        value == null -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
-                        day == today -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
-                        else -> GamificationDailyValue(value, DayCompleteness.COMPLETE)
-                    }
+            for (day in presentDays.sorted()) {
+                val value = values[day]
+                result[day] = when {
+                    value == null -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
+                    day == today -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
+                    else -> GamificationDailyValue(value, DayCompleteness.COMPLETE)
                 }
-                day = day.plusDays(1)
             }
             return result
         }
@@ -254,13 +303,57 @@ internal class DatabaseGamificationReadPort(
             rows.filter { it.second.isFinite() && it.second > 0.0 }
                 .groupBy { it.first.atZone(zone).toLocalDate() }
                 .forEach { (day, dayRows) ->
-                    val latestTime = dayRows.maxOf { it.first }
-                    val values = dayRows.filter { it.first == latestTime }.map { it.second }.distinct()
-                    if (values.size == 1) {
-                        val rounded = values.single().let { kotlin.math.round(it) }
+                    var latestTime = dayRows[0].first
+                    for (row in dayRows) if (row.first.isAfter(latestTime)) latestTime = row.first
+                    var value: Double? = null
+                    var conflict = false
+                    for (row in dayRows) {
+                        if (row.first != latestTime) continue
+                        if (value == null) value = row.second else if (value != row.second) conflict = true
+                    }
+                    if (!conflict && value != null) {
+                        val rounded = kotlin.math.round(value)
                         if (rounded in 1.0..Int.MAX_VALUE.toDouble()) result[day] = rounded.toInt()
                     }
                 }
+            return result
+        }
+
+        private fun stepGoalsForDays(
+            rows: List<Pair<Instant, Double>>,
+            profileHistory: ProfileStepGoalHistory,
+            dailySteps: Map<LocalDate, GamificationDailyValue>,
+            from: LocalDate,
+            to: LocalDate,
+            today: LocalDate,
+            zone: ZoneId,
+        ): Map<LocalDate, DailyStepGoalInfo> {
+            val deviceGoals = latestGoalPerDay(rows, zone).filterKeys { !it.isBefore(from) && !it.isAfter(to) }
+            val result = LinkedHashMap<LocalDate, DailyStepGoalInfo>()
+            val entries = profileHistory.entries
+            val firstOwn = entries.firstOrNull { it.steps != null }?.effectiveFrom
+            if (firstOwn != null) {
+                val earliestData = listOfNotNull(dailySteps.keys.minOrNull(), deviceGoals.keys.minOrNull()).minOrNull()
+                // Small explicit read windows keep their complete per-day goal contract; for a huge empty-history
+                // window only today can affect a streak (there are no observations to scan).
+                val emptyFallback = if (java.time.temporal.ChronoUnit.DAYS.between(from, to) <= 400) from else today
+                val startDay = maxOf(from, firstOwn, earliestData ?: emptyFallback)
+                if (!startDay.isAfter(to)) {
+                    var found = -1
+                    while (found + 1 < entries.size && !entries[found + 1].effectiveFrom.isAfter(startDay)) found++
+                    var day = startDay
+                    while (!day.isAfter(to)) {
+                        val own = if (found >= 0) entries[found].steps else null
+                        val device = deviceGoals[day]
+                        if (own != null || device != null) result[day] = DailyStepGoalInfo(own, device)
+                        day = day.plusDays(1)
+                        while (found + 1 < entries.size && !entries[found + 1].effectiveFrom.isAfter(day)) found++
+                    }
+                }
+            }
+            for ((day, device) in deviceGoals) {
+                if (day !in result) result[day] = DailyStepGoalInfo(null, device)
+            }
             return result
         }
     }

@@ -134,6 +134,8 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.Wave16dLifecycleRaceInstrumentedTest",
                 "de.pulselibre.Wave16f1ReentrantLifecycleInstrumentedTest",
                 "de.pulselibre.Wave16dDiagnosticsPersistenceInstrumentedTest",
+                "de.pulselibre.gamification.GamificationG85BenchmarkInstrumentedTest",
+                "de.pulselibre.gamification.GamificationG85InstrumentedTest",
             ],
         )
 

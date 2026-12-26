@@ -12,7 +12,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import de.pulselibre.DesignTokens
 import de.pulselibre.R
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -24,9 +26,10 @@ internal class StreakSummaryView @JvmOverloads constructor(
     injectedController: GamificationController? = null,
 ) : LinearLayout(context) {
     private val controller = injectedController ?: GamificationController(context.applicationContext)
-    private val executor = Executors.newSingleThreadExecutor()
+    private var executor: ExecutorService? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val loading = AtomicBoolean(false)
+    private val pending = AtomicBoolean(false)
     private val generation = java.util.concurrent.atomic.AtomicInteger(0)
 
     private val titleRow: LinearLayout
@@ -182,6 +185,9 @@ internal class StreakSummaryView @JvmOverloads constructor(
         includeFontPadding = false
     }
 
+    private fun ensureExecutor(): ExecutorService =
+        executor ?: Executors.newSingleThreadExecutor().also { executor = it }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         refresh()
@@ -193,27 +199,46 @@ internal class StreakSummaryView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        // The view can be detached temporarily (layout/tab changes) and attached again. Never leave a permanently
+        // shut-down executor behind: cancel this generation and create a fresh executor on the next refresh/attach.
         generation.incrementAndGet()
-        executor.shutdownNow()
+        loading.set(false)
+        pending.set(false)
+        mainHandler.removeCallbacksAndMessages(null)
+        executor?.shutdownNow()
+        executor = null
         super.onDetachedFromWindow()
     }
 
     fun refresh() {
-        if (executor.isShutdown) return
-        if (!loading.compareAndSet(false, true)) return
+        if (!loading.compareAndSet(false, true)) {
+            // Do not drop a data-change refresh while a load is in flight; replay it after the current result.
+            pending.set(true)
+            return
+        }
+        scheduleLoad()
+    }
+
+    private fun scheduleLoad() {
         val gen = generation.incrementAndGet()
-        executor.execute {
-            val result = runCatching { controller.loadDashboard() }
-            mainHandler.post {
-                loading.set(false)
-                if (gen != generation.get()) return@post
-                result.getOrNull()?.let { outcome ->
-                    when (outcome) {
-                        is GamificationOutcome.Success -> render(outcome.value)
-                        is GamificationOutcome.Error -> renderError(outcome.message)
-                    }
-                } ?: renderError(context.getString(R.string.gm_unknown_error))
+        val target = ensureExecutor()
+        try {
+            target.execute {
+                val result = runCatching { controller.loadHomeStreak() }
+                mainHandler.post {
+                    if (gen != generation.get()) return@post
+                    loading.set(false)
+                    result.getOrNull()?.let { outcome ->
+                        when (outcome) {
+                            is GamificationOutcome.Success -> render(outcome.value)
+                            is GamificationOutcome.Error -> renderError(outcome.message)
+                        }
+                    } ?: renderError(context.getString(R.string.gm_unknown_error))
+                    if (pending.getAndSet(false)) refresh()
+                }
             }
+        } catch (_: RejectedExecutionException) {
+            loading.set(false)
         }
     }
 
