@@ -29,4 +29,6 @@ PulseLibre speichert und berechnet alle Fortschritte **lokal und offline** auf d
 ## Grenzen
 
 - Das Energielevel ist als Serie bewusst nicht angeboten, solange keine belastbare historische Auswertung im Produktpfad existiert (keine neue Formel).
+- Die 120 Katalogvorlagen sind vollständig in Deutsch, Englisch, Spanisch und Französisch lokalisiert. Frei generierte Vorschläge und selbst benannte eigene Vorlagen werden in der bei der Erstellung verwendeten Sprache gespeichert; Datumsangaben verwenden `dd.MM.yyyy`.
+- „Gamification zurücksetzen“ löscht den Gamification-Zustand (Challenges, eigene Vorlagen, Streak-Zielhistorie, Pausen, rückwirkendes Ziel). Die getrennte Profil-Schrittziel-Historie wird – wie andere Profildaten – nur beim Löschen des Profils entfernt.
 - Es werden keine Gesundheitsdiagnosen, keine Cloud-Synchronisation, keine Konten und keine Ranglisten angeboten.

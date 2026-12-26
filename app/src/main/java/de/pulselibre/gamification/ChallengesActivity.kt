@@ -371,6 +371,7 @@ class ChallengesActivity : AppCompatActivity() {
         val selectedIndex = categories.indexOf(catalogCategory).coerceAtLeast(0)
         content.addView(ui.text(getString(R.string.gm_catalog_filter, categoryLabels[selectedIndex]), 12f, ui.palette.muted))
         val spinner = Spinner(this).apply {
+            minimumHeight = ui.dp(48)
             adapter = ArrayAdapter(this@ChallengesActivity, android.R.layout.simple_spinner_dropdown_item, categoryLabels)
             setSelection(selectedIndex)
             contentDescription = getString(R.string.gm_catalog_filter, categoryLabels[selectedIndex])
@@ -437,6 +438,7 @@ class ChallengesActivity : AppCompatActivity() {
             R.string.gm_custom_period_month, R.string.gm_custom_period_quarter, R.string.gm_custom_period_year, R.string.gm_custom_period_custom)
             .map { getString(it) }
         val periodSpinner = Spinner(this).apply {
+            minimumHeight = ui.dp(48)
             adapter = ArrayAdapter(this@ChallengesActivity, android.R.layout.simple_spinner_dropdown_item, periodLabels)
             setSelection(periodKinds.indexOf(customPeriod).coerceAtLeast(0))
             contentDescription = getString(R.string.gm_custom_period)
@@ -716,6 +718,7 @@ class ChallengesActivity : AppCompatActivity() {
         }) }
         layout.addView(ui.text(getString(R.string.gm_custom_goal_kind), 12f, ui.palette.muted))
         val kindSpinner = Spinner(this).apply {
+            minimumHeight = ui.dp(48)
             adapter = ArrayAdapter(this@ChallengesActivity, android.R.layout.simple_spinner_dropdown_item, kindLabels)
             contentDescription = getString(R.string.gm_custom_goal_kind)
         }
@@ -724,6 +727,7 @@ class ChallengesActivity : AppCompatActivity() {
         val sports = listOf<Int?>(null) + CapabilityCatalog.SUPPORTED_SPORTS.sortedBy { SportCatalog.label(this@ChallengesActivity, it) }
         val sportLabels = sports.map { if (it == null) getString(R.string.gm_custom_goal_sport_any) else SportCatalog.label(this@ChallengesActivity, it) }
         val sportSpinner = Spinner(this).apply {
+            minimumHeight = ui.dp(48)
             adapter = ArrayAdapter(this@ChallengesActivity, android.R.layout.simple_spinner_dropdown_item, sportLabels)
             contentDescription = getString(R.string.gm_custom_goal_sport)
         }
@@ -736,6 +740,7 @@ class ChallengesActivity : AppCompatActivity() {
         layout.addView(ui.text(getString(R.string.gm_custom_goal_single_metric), 12f, ui.palette.muted), ui.fullWidth(top = 6))
         val singleMetrics = listOf(SingleActivityMetric.DISTANCE_METERS, SingleActivityMetric.DURATION_SECONDS)
         val singleMetricSpinner = Spinner(this).apply {
+            minimumHeight = ui.dp(48)
             adapter = ArrayAdapter(this@ChallengesActivity, android.R.layout.simple_spinner_dropdown_item,
                 listOf(getString(R.string.gm_custom_single_distance), getString(R.string.gm_custom_single_duration)))
             contentDescription = getString(R.string.gm_custom_goal_single_metric)

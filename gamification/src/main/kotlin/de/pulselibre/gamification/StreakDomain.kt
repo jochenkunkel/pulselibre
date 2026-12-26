@@ -449,7 +449,9 @@ object StreakEngine {
     internal fun normaliseDaily(observations: List<StreakObservation>): Map<LocalDate, DailyValue> {
         val deduped = HashMap<String, StreakObservation>()
         observations.forEach { o ->
-            val key = if (o.sourceRecordId.isNotBlank()) "${o.sourceDeviceId}|${o.sourceRecordId}"
+            // The local day is part of the dedup key: a per-day source record id reused on another day is a
+            // distinct day observation, never dropped as a duplicate.
+            val key = if (o.sourceRecordId.isNotBlank()) "${o.day}|${o.sourceDeviceId}|${o.sourceRecordId}"
             else "${o.day}|${o.sourceDeviceId}|${o.value}|${o.completeness}"
             deduped.putIfAbsent(key, o)
         }
@@ -479,8 +481,12 @@ object StreakEngine {
         var start: LocalDate? = null
         var successful = ArrayList<LocalDate>()
         var paused = ArrayList<LocalDate>()
-        fun flush(end: LocalDate) {
-            if (successful.isNotEmpty()) runs += StreakRun(start!!, end, successful.size, successful.toList(), paused.toList())
+        fun flush() {
+            if (successful.isNotEmpty()) {
+                // A run spans its successful days; trailing voluntary pauses are listed separately but never extend
+                // the reported run end date (mirrors the current-run construction in currentStreak).
+                runs += StreakRun(start!!, successful.last(), successful.size, successful.toList(), paused.toList())
+            }
             start = null
             successful = ArrayList()
             paused = ArrayList()
@@ -492,10 +498,10 @@ object StreakEngine {
             } else if (d.state == DayState.PAUSED) {
                 if (start != null) paused += d.day
             } else {
-                if (start != null) flush(d.day.minusDays(1))
+                if (start != null) flush()
             }
         }
-        if (start != null) flush(days.last().day)
+        if (start != null) flush()
         return runs
     }
 
