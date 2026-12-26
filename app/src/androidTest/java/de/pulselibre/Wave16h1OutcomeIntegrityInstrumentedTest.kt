@@ -8,8 +8,23 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.pulselibre.wearable.core.WearableAdapter
+import de.pulselibre.wearable.core.WearableAdapterRegistry
+import de.pulselibre.wearable.core.WearableCollectionMode
+import de.pulselibre.wearable.core.WearableEvent
+import de.pulselibre.wearable.core.WearableEventListener
+import de.pulselibre.wearable.core.WearableFailureKind
+import de.pulselibre.wearable.core.WearableIdentity
+import de.pulselibre.wearable.core.WearableObservation
+import de.pulselibre.wearable.core.WearableOperation
+import de.pulselibre.wearable.core.WearableProfile
+import de.pulselibre.wearable.core.WearableProvenance
+import de.pulselibre.wearable.core.WearableSession
+import de.pulselibre.wearable.core.WearableSyncReason
+import de.pulselibre.wearable.core.WearableValue
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -377,6 +392,366 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
             assertEquals(2, closed.outcomes.size)
             assertEquals(0L, observationCount(context))
         } finally {
+            context.cleanup()
+        }
+    }
+
+    private class HistorySessionFixture(override val identity: WearableIdentity) : WearableSession {
+        override val profile = WearableProfile("w16h1-history-fixture", emptySet(), setOf(
+            de.pulselibre.wearable.core.WearableCapability.LIVE_METRICS,
+            de.pulselibre.wearable.core.WearableCapability.HISTORICAL_SYNC,
+        ))
+        @Volatile private var historyListener: WearableEventListener? = null
+        override fun startCollection(mode: WearableCollectionMode, listener: WearableEventListener) {}
+        override fun bindTransportReservation(
+            reservation: de.pulselibre.wearable.core.WearableSessionCoordinator.Reservation,
+        ) {}
+        override fun syncHistory(
+            reason: WearableSyncReason,
+            listener: WearableEventListener,
+        ): de.pulselibre.wearable.core.WearableOperationHandle {
+            historyListener = listener
+            return de.pulselibre.wearable.core.WearableOperationHandle { }
+        }
+        override fun refreshMetadata(listener: WearableEventListener): de.pulselibre.wearable.core.WearableOperationHandle =
+            de.pulselibre.wearable.core.WearableOperationHandle { }
+        override fun requestEndActivity(): Boolean = false
+        override fun close() {}
+        override fun closeWhenQuiescent(onQuiescent: () -> Unit) = onQuiescent()
+        fun emitHistory(sampleId: String, at: Long) {
+            historyListener?.onEvent(WearableEvent.Measurement(WearableObservation(
+                metricId = "heart_rate", value = WearableValue.Integer(72), unit = "bpm",
+                measuredAtEpochMillis = at, receivedAtEpochMillis = at + 100L,
+                provenance = WearableProvenance(identity.id, "w16h1-history-protocol", "decoder-1", sampleId,
+                    vendor = "w16h1-history-vendor", sourceKind = GenericObservationSourceKind.HISTORY,
+                    qualityCode = "UNATTESTED", timeBasis = "DEVICE_CLOCK"),
+            )))
+        }
+        fun complete() { historyListener?.onEvent(WearableEvent.Completed(WearableOperation.HISTORICAL_SYNC)) }
+    }
+
+    private fun historyRegistry(session: HistorySessionFixture): WearableAdapterRegistry =
+        WearableAdapterRegistry(listOf(object : WearableAdapter {
+            override val id = "w16h1-history-adapter-${session.identity.id}"
+            override fun supports(identity: WearableIdentity) = identity.id == session.identity.id
+            override fun profile(identity: WearableIdentity) = session.profile
+            override fun openSession(identity: WearableIdentity): WearableSession = session
+        }))
+
+    // Matrix A/B/C/D/H: success, identical duplicates, identity conflict, invalid and mixed batches.
+    @Test fun successDuplicateConflictInvalidAndMixedBatchKeepContradictionFreePartitions() {
+        val context = isolated("matrix-mixed")
+        try {
+            val store = DatabaseCanonicalObservationStore(context)
+            val success = store.appendAtomic(listOf(
+                record("mix-a", 1_000L), record("mix-a", 1_000L), record("mix-b", 2_000L),
+            ))
+            assertTrue(success.committed)
+            assertConsistentTestReport(success, 3)
+            assertEquals(2, success.persistedCount)
+            assertEquals(1, success.identicalDuplicateCount)
+            assertEquals(0, success.confirmedNotPersistedCount)
+            assertEquals(0, success.persistenceUncertainCount)
+            assertEquals(2L, observationCount(context))
+
+            val reimport = store.appendAtomic(listOf(record("mix-a", 1_000L), record("mix-b", 2_000L)))
+            assertTrue(reimport.committed)
+            assertConsistentTestReport(reimport, 2)
+            assertEquals(0, reimport.persistedCount)
+            assertEquals(2, reimport.identicalDuplicateCount)
+            assertEquals(0, reimport.uncommittedRecordCount)
+            assertEquals(2L, observationCount(context))
+
+            val conflict = store.appendAtomic(listOf(
+                record("mix-c", 3_000L), record("mix-a", 1_000L, value = 99.0),
+            ))
+            assertFalse(conflict.committed)
+            assertConsistentTestReport(conflict, 2)
+            assertEquals(1, conflict.conflictCount)
+            assertEquals(1, conflict.rolledBackCount)
+            assertEquals(2, conflict.confirmedNotPersistedCount)
+            assertEquals(0, conflict.persistenceUncertainCount)
+            assertEquals(2L, observationCount(context))
+
+            val invalid = store.appendAtomic(listOf(record(" ", 4_000L)))
+            assertFalse(invalid.committed)
+            assertConsistentTestReport(invalid, 1)
+            assertEquals(1, invalid.invalidCount)
+            assertEquals(1, invalid.confirmedNotPersistedCount)
+            assertEquals(0, invalid.persistedCount)
+            assertEquals(2L, observationCount(context))
+
+            val mixed = store.appendAtomic(listOf(
+                record("mix-d", 5_000L),
+                record("mix-a", 1_000L, value = 88.0),
+                record("mix-e", 7_000L),
+            ))
+            assertFalse(mixed.committed)
+            assertConsistentTestReport(mixed, 3)
+            assertEquals(1, mixed.conflictCount)
+            assertEquals(0, mixed.invalidCount)
+            assertEquals(2, mixed.rolledBackCount)
+            assertEquals(0, mixed.persistedCount)
+            assertEquals(3, mixed.confirmedNotPersistedCount)
+            assertEquals(3, mixed.uncommittedRecordCount)
+            assertEquals(0, mixed.persistenceUncertainCount)
+            assertEquals(2L, observationCount(context))
+            store.close()
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    // Matrix M: cancellation keeps complete partitions and never confirms planned inserts.
+    @Test fun cancelledHistoryImportsKeepConfirmedRolledBackPartition() {
+        val context = isolated("matrix-cancel")
+        try {
+            val store = DatabaseCanonicalObservationStore(context)
+            val immediate = store.appendAtomic(listOf(record("cancel-a"), record("cancel-b", 2_000L))) { true }
+            assertFalse(immediate.committed)
+            assertTrue(immediate.cancelled)
+            assertConsistentTestReport(immediate, 2)
+            assertEquals(2, immediate.rolledBackCount)
+            assertEquals(2, immediate.confirmedNotPersistedCount)
+            assertEquals(0, immediate.persistedCount)
+            assertEquals(0L, observationCount(context))
+
+            var checks = 0
+            val mid = store.appendAtomic(listOf(
+                record("cancel-c", 3_000L), record("cancel-d", 4_000L), record("cancel-e", 5_000L),
+            )) {
+                checks++
+                checks >= 4
+            }
+            assertFalse(mid.committed)
+            assertTrue(mid.cancelled)
+            assertConsistentTestReport(mid, 3)
+            assertEquals(3, mid.rolledBackCount)
+            assertEquals(3, mid.confirmedNotPersistedCount)
+            assertEquals(0, mid.persistedCount)
+            assertEquals(0L, observationCount(context))
+            store.close()
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    // Matrix J/K: several technical failures never change record counts or leak into confirmed loss.
+    @Test fun multipleTechnicalFailuresKeepRecordCountAndAreTypedSeparately() {
+        val context = isolated("matrix-technical")
+        try {
+            val closeFailure = IllegalStateException("w16h1 synthetic technical close failure")
+            val store = DatabaseCanonicalObservationStore(context, helperCloser = { throw closeFailure })
+            installDeferredCommitFailure(context)
+            val report = store.appendAtomic(listOf(
+                record("tech-a", 1_000L), record("tech-b", 2_000L), record("tech-c", 3_000L),
+            ))
+            assertFalse(report.committed)
+            assertConsistentTestReport(report, 3)
+            assertEquals(5, report.outcomes.size)
+            assertEquals(3, report.recordOutcomeCount)
+            assertEquals(3, report.rolledBackCount)
+            assertEquals(3, report.confirmedNotPersistedCount)
+            assertEquals(0, report.persistenceUncertainCount)
+            assertEquals(2, report.technicalFailures.size)
+            assertEquals(listOf("commit", "helper_close_failure"),
+                report.technicalFailures.map { it.operation })
+            assertEquals(listOf(CanonicalWriteFailureCategory.TRANSACTION, CanonicalWriteFailureCategory.HELPER_LIFECYCLE),
+                report.technicalFailures.map { it.category })
+            assertTrue(report.technicalFailures.all { it.record == null && it.index == null })
+            assertEquals(CanonicalObservationStoreLifecycle.State.FAILED, store.helperState)
+            assertEquals(0L, observationCount(context))
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    // Matrix N/O: invalid partitions via constructor/copy are rejected fail-closed by diagnostics without record counts.
+    @Test fun invalidReportPartitionsFromConstructorAndCopyAreRejectedByDiagnostics() {
+        val context = isolated("matrix-invalid-report")
+        try {
+            WearableCanonicalDiagnostics.clear(context)
+            val store = DatabaseCanonicalObservationStore(context)
+            val validSuccess = store.appendAtomic(listOf(record("diag-ok-1"), record("diag-ok-2", 2_000L)))
+            assertTrue(validSuccess.hasConsistentResultPartition)
+            val invalidReports = listOf(
+                "incomplete" to CanonicalObservationWriteReport(
+                    outcomes = listOf(CanonicalObservationWriteOutcome.Inserted(record("diag-x"))),
+                    submittedRecordCount = 2,
+                ),
+                "negativeUnaccounted" to CanonicalObservationWriteReport(
+                    outcomes = listOf(
+                        CanonicalObservationWriteOutcome.Inserted(record("diag-y")),
+                        CanonicalObservationWriteOutcome.Inserted(record("diag-z", 2_000L)),
+                    ),
+                    submittedRecordCount = 1,
+                ),
+                "copiedMissing" to validSuccess.copy(outcomes = validSuccess.outcomes.dropLast(1)),
+                "copiedPlannedInsert" to validSuccess.copy(committed = false),
+                "recordlessRecordFailure" to CanonicalObservationWriteReport(
+                    outcomes = listOf(
+                        CanonicalObservationWriteOutcome.Inserted(record("diag-x")),
+                        CanonicalObservationWriteOutcome.StorageFailure(0, "insert"),
+                    ),
+                    submittedRecordCount = 2, committed = false,
+                ),
+            )
+            invalidReports.forEachIndexed { index, (label, invalid) ->
+                assertFalse("$label must be detected", invalid.hasConsistentResultPartition)
+                WearableCanonicalDiagnostics.recordHistoryReport(context, invalid)
+                val snapshot = WearableCanonicalDiagnostics.read(context)
+                assertEquals("invalid count after $label", index + 1, snapshot.counts["history_invalid_report"])
+                assertEquals("invalid report must never count records", 0,
+                    snapshot.counts["history_uncommitted_records"] ?: 0)
+                assertEquals(0, snapshot.counts["history_committed"] ?: 0)
+                assertEquals(0, snapshot.counts["history_storage_failure"] ?: 0)
+                assertEquals(0, snapshot.counts["history_persistence_uncertain"] ?: 0)
+                assertEquals("history_invalid_report", snapshot.lastErrorCode)
+                assertEquals("InvalidReportPartition", snapshot.lastErrorType)
+            }
+            assertTrue(WearableCanonicalDiagnostics.summary(context)!!.contains("History ungültiger Report=5"))
+            assertTrue("fixed counter map stays bounded", WearableCanonicalDiagnostics.read(context).counts.size <= 40)
+
+            val validRollback = store.appendAtomic(listOf(
+                record("diag-fail-1"), record("diag-fail-2", 2_000L),
+            )) { true }
+            assertConsistentTestReport(validRollback, 2)
+            WearableCanonicalDiagnostics.recordHistoryReport(context, validRollback)
+            val afterRollback = WearableCanonicalDiagnostics.read(context)
+            assertEquals(5, afterRollback.counts["history_invalid_report"])
+            assertEquals(1, afterRollback.counts["history_cancelled"])
+            assertEquals(2, afterRollback.counts["history_uncommitted_records"])
+            WearableCanonicalDiagnostics.recordHistoryReport(context, validSuccess)
+            val afterSuccess = WearableCanonicalDiagnostics.read(context)
+            assertEquals(1, afterSuccess.counts["history_committed"])
+            assertEquals(2, afterSuccess.counts["history_uncommitted_records"])
+            assertEquals(5, afterSuccess.counts["history_invalid_report"])
+            store.close()
+        } finally {
+            WearableCanonicalDiagnostics.clear(context)
+            context.cleanup()
+        }
+    }
+
+    // Matrix N/O/Q: invalid port report never reaches History observer or Completed; failure is forwarded/diagnosed.
+    @Test fun invalidHistoryReportFromPortFailsClosedWithoutObserverSuccess() {
+        val context = isolated("matrix-invalid-port")
+        try {
+            WearableCanonicalDiagnostics.clear(context)
+            val session = HistorySessionFixture(WearableIdentity("w16h1-invalid-history"))
+            val invalidPort = object : CanonicalObservationHistoryWritePort {
+                override fun appendAtomic(
+                    observations: List<CanonicalObservationRecord>,
+                    cancelled: () -> Boolean,
+                ): CanonicalObservationWriteReport = CanonicalObservationWriteReport(
+                    outcomes = listOf(CanonicalObservationWriteOutcome.Inserted(observations.first())),
+                    submittedRecordCount = observations.size,
+                )
+            }
+            val recorder = WearableCanonicalRecorder(context, historyPort = invalidPort)
+            val observed = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
+            val canonical = recorder.openSession(
+                historyRegistry(session), session.identity, { observed += it },
+            ) as CanonicalWearableSession
+            val forwarded = CopyOnWriteArrayList<WearableEvent>()
+            canonical.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { forwarded += it })
+            canonical.syncHistory(WearableSyncReason.MANUAL, WearableEventListener { forwarded += it })
+            session.emitHistory("w16h1-invalid-1", 1_000L)
+            session.emitHistory("w16h1-invalid-2", 2_000L)
+            session.complete()
+            assertTrue("invalid report must never reach History observer",
+                observed.filterIsInstance<CanonicalWearableWriteEvent.History>().isEmpty())
+            val failure = forwarded.single {
+                it is WearableEvent.Failed && it.operation == WearableOperation.HISTORICAL_SYNC
+            } as WearableEvent.Failed
+            assertEquals(WearableFailureKind.STORAGE, failure.failure.kind)
+            assertEquals("canonical_history_result_invalid", failure.failure.safeMessage)
+            assertTrue(forwarded.none {
+                it is WearableEvent.Completed && it.operation == WearableOperation.HISTORICAL_SYNC
+            })
+            val diag = WearableCanonicalDiagnostics.read(context)
+            assertEquals(1, diag.counts["history_invalid_report"])
+            assertEquals(0, diag.counts["history_uncommitted_records"] ?: 0)
+            assertEquals(0, diag.counts["history_committed"] ?: 0)
+            assertEquals(2, diag.counts["history_pending_discarded_records"])
+            assertEquals(1, diag.counts["history_pending_discarded_batches"])
+            assertEquals("history_invalid_report", diag.lastErrorCode)
+            assertEquals("InvalidReportPartition", diag.lastErrorType)
+            assertTrue(WearableCanonicalDiagnostics.summary(context)!!.contains("History ungültiger Report=1"))
+            canonical.close()
+            recorder.close()
+        } finally {
+            WearableCanonicalDiagnostics.clear(context)
+            context.cleanup()
+        }
+    }
+
+    // Matrix Q: live-write contract separates confirmed record failures, technical failures and uncertainty.
+    @Test fun liveWriteContractSeparatesRecordFailuresTechnicalFailuresAndUncertainty() {
+        val context = isolated("matrix-live")
+        val closes = AtomicInteger(0)
+        try {
+            val store = DatabaseCanonicalObservationStore(context, helperCloser = { db ->
+                closes.incrementAndGet(); db.close()
+            })
+            val first = record("live-1")
+            assertTrue(store.appendOne(first) is CanonicalObservationWriteOutcome.Inserted)
+            assertTrue(store.appendOne(first.copy()) is CanonicalObservationWriteOutcome.IdenticalDuplicate)
+            val conflict = store.appendOne(first.copy(value = 80.0))
+            assertTrue(conflict is CanonicalObservationWriteOutcome.IdentityConflict)
+            assertEquals(setOf(CanonicalConflictField.VALUE),
+                (conflict as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
+            assertTrue(store.appendOne(record(" ")) is CanonicalObservationWriteOutcome.Invalid)
+            assertEquals(1L, observationCount(context))
+
+            installProvenanceInsertFailure(context, "live-prov-boom")
+            val recordFailure = store.appendOne(
+                record("live-prov-boom", 2_000L).copy(provenance = provenance(GenericObservationSourceKind.LIVE)),
+            ) as CanonicalObservationWriteOutcome.StorageFailure
+            assertEquals(0, recordFailure.index)
+            assertEquals("insert_provenance", recordFailure.operation)
+            assertEquals(CanonicalWriteFailureCategory.RECORD_OPERATION, recordFailure.category)
+            assertEquals("live-prov-boom", recordFailure.record?.sampleId)
+            assertEquals("failed provenance insert must roll back its observation row", 1L, observationCount(context))
+            assertEquals(0L, provenanceCount(context))
+
+            DatabaseCanonicalObservationStore.endTransactionForTest = { throw SQLiteException("synthetic live commit failure") }
+            try {
+                val technical = store.appendOne(
+                    record("live-commit-boom", 3_000L).copy(provenance = provenance(GenericObservationSourceKind.LIVE)),
+                ) as CanonicalObservationWriteOutcome.StorageFailure
+                assertEquals("commit", technical.operation)
+                assertEquals(CanonicalWriteFailureCategory.TRANSACTION, technical.category)
+                assertNull(technical.record)
+                assertNull(technical.index)
+                assertEquals("failed COMMIT must not persist the live record", 1L, observationCount(context))
+                assertEquals(1, closes.get())
+            } finally {
+                DatabaseCanonicalObservationStore.endTransactionForTest = null
+            }
+
+            installProvenanceInsertFailure(context, "live-prov-roll-boom")
+            DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = { db ->
+                db.endTransaction()
+                throw SQLiteException("synthetic live rollback failure")
+            }
+            try {
+                val uncertain = store.appendOne(
+                    record("live-prov-roll-boom", 4_000L).copy(provenance = provenance(GenericObservationSourceKind.LIVE)),
+                ) as CanonicalObservationWriteOutcome.PersistenceUncertain
+                assertEquals(0, uncertain.index)
+                assertEquals("rollback_failure", uncertain.reason)
+                assertEquals("insert_provenance", uncertain.causeOperation)
+                assertEquals("live-prov-roll-boom", uncertain.record?.sampleId)
+                assertEquals("failed rollback must not become confirmed loss", 1L, observationCount(context))
+                assertEquals(2, closes.get())
+            } finally {
+                DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = null
+            }
+            store.close()
+        } finally {
+            DatabaseCanonicalObservationStore.endTransactionForTest = null
+            DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = null
             context.cleanup()
         }
     }

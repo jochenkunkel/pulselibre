@@ -781,6 +781,18 @@ internal class WearableCanonicalRecorder(
                         "canonical_history_import_failed_${failure.javaClass.simpleName}")))
                 return
             }
+            if (!committedReport.hasConsistentResultPartition) {
+                val send = synchronized(lock) {
+                    state = HistoryState.TERMINATED
+                    claimTerminalForwardLocked()
+                }
+                // Fail closed: never notify the History observer or forward Completed for an inconsistent port report.
+                WearableCanonicalDiagnostics.recordHistoryReport(contextRef, committedReport)
+                WearableCanonicalDiagnostics.recordHistoryPendingDiscarded(contextRef, pending.size)
+                if (send) notifyForward(forward, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
+                    WearableFailure(WearableFailureKind.STORAGE, false, "canonical_history_result_invalid")))
+                return
+            }
             val cancelledAtResult = synchronized(lock) {
                 state = HistoryState.TERMINATED
                 cancelRequested

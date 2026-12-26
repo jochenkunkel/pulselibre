@@ -49,7 +49,7 @@ internal object WearableCanonicalDiagnostics {
         "live_storage_failure", "live_persistence_uncertain", "live_exception",
         "history_committed", "history_identical_duplicate", "history_identity_conflict", "history_invalid",
         "history_storage_failure", "history_persistence_uncertain", "history_cancelled",
-        "history_buffer_limit", "history_start_exception", "history_not_committed",
+        "history_buffer_limit", "history_start_exception", "history_not_committed", "history_invalid_report",
         "history_adapter_failed", "history_session_ended",
         "history_pending_discarded_batches", "history_pending_discarded_records",
         "history_uncommitted_records",
@@ -65,7 +65,7 @@ internal object WearableCanonicalDiagnostics {
         "live_invalid", "live_storage_failure", "live_persistence_uncertain", "live_identity_conflict", "live_exception",
         "history_invalid", "history_storage_failure", "history_persistence_uncertain", "history_identity_conflict",
         "history_cancelled", "history_buffer_limit", "history_start_exception", "history_not_committed",
-        "history_adapter_failed", "history_session_ended",
+        "history_invalid_report", "history_adapter_failed", "history_session_ended",
         "quiescence_timeout",
     )
 
@@ -385,6 +385,11 @@ internal object WearableCanonicalDiagnostics {
     }
 
     fun recordHistoryReport(context: Context, report: CanonicalObservationWriteReport) {
+        if (!report.hasConsistentResultPartition) {
+            // Fail-closed contract/technical error: never a success and never a guessed record count.
+            recordEvent(context, "history_invalid_report", "InvalidReportPartition", isFailure = true)
+            return
+        }
         if (report.committed) {
             val code = if (report.persistedCount == 0 && report.identicalDuplicateCount > 0) {
                 "history_identical_duplicate"
@@ -401,6 +406,8 @@ internal object WearableCanonicalDiagnostics {
             else -> "history_not_committed"
         }
         // Explicit input-record contract: technical transaction/helper failures in `outcomes` are not records.
+        // The diagnostic counter deliberately groups confirmed non-persisted and persistence-uncertain records; it
+        // never claims that uncertain records were confirmed lost, and identical duplicates are not included.
         val uncommitted = report.uncommittedRecordCount
         recordEvent(context, code, null, isFailure = true,
             extraCounter = "history_uncommitted_records", extraAmount = uncommitted)
@@ -517,6 +524,7 @@ internal object WearableCanonicalDiagnostics {
         "history_adapter_failed" to "History-Adapterfehler",
         "history_session_ended" to "History-Sitzungsende",
         "history_not_committed" to "History nicht bestätigt",
+        "history_invalid_report" to "History ungültiger Report",
         "history_pending_discarded_batches" to "History-Pending-Batches verworfen",
         "history_pending_discarded_records" to "History-Pending-Datensätze verworfen",
         "history_uncommitted_records" to "History-nicht-bestätigte Datensätze",
