@@ -515,9 +515,11 @@ class Wave16h2QuiescenceLifecycleInstrumentedTest {
             assertEquals(1, delivered.get())
             assertEquals(QuiescenceCloseState.COMPLETED, canonical.quiescenceState)
             assertEquals(0, recorder.technicalDiagnostics().activeSessions)
-            assertEquals(2, history.historyRecords.size)
-            assertTrue(forwarded.any {
-                it is WearableEvent.Completed && it.operation == WearableOperation.HISTORICAL_SYNC
+            assertEquals("closeWhenQuiescent cancellation during blocked commit must stay atomic (no partial rows)",
+                0, history.historyRecords.size)
+            assertTrue("cancelled in-flight commit outcome must be forwarded explicitly", forwarded.any {
+                it is WearableEvent.Failed && it.operation == WearableOperation.HISTORICAL_SYNC &&
+                    it.failure.kind == de.pulselibre.wearable.core.WearableFailureKind.CANCELLED
             })
         } finally {
             history.release.countDown()
@@ -609,7 +611,7 @@ class Wave16h2QuiescenceLifecycleInstrumentedTest {
             assertEquals(0, scheduler.firedCount)
             session.invokeDeferred()
             assertEquals(1, delivered.get())
-            assertEquals(2, WearableCanonicalDiagnostics.read(context).counts["quiescence_duplicate_callback"])
+            assertEquals(3, WearableCanonicalDiagnostics.read(context).counts["quiescence_duplicate_callback"])
             assertEquals(QuiescenceCloseState.COMPLETED, canonical.quiescenceState)
         } finally {
             WearableCanonicalDiagnostics.clear(context)

@@ -1211,7 +1211,8 @@ internal class CanonicalWearableSession private constructor(
     }
 
     private val closeStarted = AtomicBoolean(false)
-    @Volatile internal var quiescenceState: QuiescenceCloseState = QuiescenceCloseState.NONE
+    @Volatile internal var quiescenceState: QuiescenceCloseState =
+        if (rejection != null) QuiescenceCloseState.FAILED else QuiescenceCloseState.NONE
     private val quiescenceLock = Any()
     private var quiescenceTicket: WearableCanonicalRecorder.QuiescenceTicket? = null
     private var quiescenceCallbackSeen = false
