@@ -152,7 +152,7 @@ class MultiProfileChartView(context: Context, private val series: List<ActivityM
 }
 
 class MultiProfilePanel(context: Context, private val available: List<ActivityMultiProfile.Series>, private val endMinute: Double,
-    private val activityKey: String) : LinearLayout(context) {
+    private val activityKeys: List<String>) : LinearLayout(context) {
     private val palette = AppPalette.of(context)
     private val enabled = mutableSetOf<String>()
     private val prefs = context.getSharedPreferences("activity_multi_profile", Context.MODE_PRIVATE)
@@ -162,7 +162,8 @@ class MultiProfilePanel(context: Context, private val available: List<ActivityMu
     private val chartHolder = LinearLayout(context).apply { orientation = VERTICAL }
     init {
         orientation = VERTICAL
-        val saved = prefs.getStringSet(activityKey, null)
+        require(activityKeys.isNotEmpty())
+        val saved = activityKeys.firstNotNullOfOrNull { prefs.getStringSet(it, null) }
         available.filter { it.points.isNotEmpty() && saved?.contains(it.key) == true }.forEach { enabled.add(it.key) }
         if (enabled.isEmpty()) available.firstOrNull { it.points.isNotEmpty() }?.let { enabled.add(it.key) }
         available.forEach { s ->
@@ -172,7 +173,7 @@ class MultiProfilePanel(context: Context, private val available: List<ActivityMu
                 if (s.points.isNotEmpty()) setOnClickListener {
                     if (s.key in enabled) { if (enabled.size > 1) enabled.remove(s.key) }
                     else enabled.add(s.key)
-                    prefs.edit().putStringSet(activityKey, enabled.toSet()).apply()
+                    prefs.edit().putStringSet(activityKeys.first(), enabled.toSet()).apply()
                     refresh()
                 }
                 isClickable = s.points.isNotEmpty(); isFocusable = s.points.isNotEmpty(); isEnabled = s.points.isNotEmpty()

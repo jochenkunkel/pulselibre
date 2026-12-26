@@ -32,6 +32,11 @@ object FitSportType {
 object ActivityTypeStore {
     private const val PREFS = "activity_types"
     fun get(c: Context, key: String): Int? = parse(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null))
+    /** Reads the source-qualified key first and falls back to the pre-G8.3 start-time key. */
+    fun get(c: Context, key: String, legacyKey: String?): Int? = get(c, listOfNotNull(key, legacyKey))
+
+    /** Reads the first matching alias: canonical v2, pre-v2 raw key, legacy start-time key. */
+    fun get(c: Context, keys: List<String>): Int? = keys.firstNotNullOfOrNull { get(c, it) }
     internal fun parse(v: String?): Int? = when {
         v == null -> null
         v.startsWith("sport:") -> v.removePrefix("sport:").toIntOrNull()
@@ -52,8 +57,10 @@ object ActivityTypeStore {
 object ActivityHiddenStore {
     const val PREFS = "activity_hidden"
     fun isHidden(c: Context, key: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(key, false)
-    /** Same key as [ActivityEntry.key] for a band session: hidden sessions keep their row but skip profile reads. */
-    fun isHidden(c: Context, session: BandSession) = isHidden(c, "band:${session.startMs}")
+    /** Source-qualified, pre-v2 or historical start-time key: hidden sessions keep their row but skip profile reads. */
+    fun isHidden(c: Context, session: BandSession) = isHidden(c, session.preferenceKeys)
+
+    fun isHidden(c: Context, keys: List<String>) = keys.any { isHidden(c, it) }
     fun hide(c: Context, key: String) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(key, true).apply() }
 }
 
@@ -103,7 +110,13 @@ object ActivityTypeSuggestion {
 object ActivitySavedStore {
     const val PREFS = "activity_saved"
     fun isSaved(c: Context, key: String) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(key)
+    fun isSaved(c: Context, keys: List<String>) = keys.any { isSaved(c, it) }
     fun save(c: Context, key: String, snapshotJson: String) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, snapshotJson).apply() }
     fun unsave(c: Context, key: String) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(key).apply() }
+    fun unsave(c: Context, keys: List<String>) {
+        val edit = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        keys.forEach { edit.remove(it) }
+        edit.apply()
+    }
     fun all(c: Context): Map<String, String> = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
 }

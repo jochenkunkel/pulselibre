@@ -1,0 +1,6395 @@
+{
+  "schema": "pulselibre.gamification.template-matrix.v1",
+  "catalogSchemaVersion": 2,
+  "templateCount": 120,
+  "supportedCount": 108,
+  "capabilityDisabledCount": 12,
+  "note": "Technische Machbarkeits-/Capability-Prüfung; reine technische Grenzen, keine Trainingsempfehlung.",
+  "verificationSuite": "ChallengeCatalogTest.all120TemplatesHaveFeasibleThresholdsAndEveryOfferedTierIsReachable; ChallengeF88RegressionTest; ChallengeTemplateMatrixTest",
+  "templates": [
+    {
+      "catalogNumber": 1,
+      "templateId": "catalog-001",
+      "ruleId": "catalog-001",
+      "category": "Gehen und Schritte",
+      "title": "25.000 Schritte am Wochenende",
+      "period": {
+          "kind": "WEEKEND",
+          "minimumWindowDays": 2
+        },
+      "goals": [
+      {
+          "id": "steps",
+          "kind": "STEPS",
+          "target": 25000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 2,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 2,
+      "templateId": "catalog-002",
+      "ruleId": "catalog-002",
+      "category": "Gehen und Schritte",
+      "title": "50.000 Schritte/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "steps",
+          "kind": "STEPS",
+          "target": 50000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 3,
+      "templateId": "catalog-003",
+      "ruleId": "catalog-003",
+      "category": "Gehen und Schritte",
+      "title": "75.000 Schritte/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "steps",
+          "kind": "STEPS",
+          "target": 75000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 4,
+      "templateId": "catalog-004",
+      "ruleId": "catalog-004",
+      "category": "Gehen und Schritte",
+      "title": "100.000 Schritte/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "steps",
+          "kind": "STEPS",
+          "target": 100000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 5,
+      "templateId": "catalog-005",
+      "ruleId": "catalog-005",
+      "category": "Gehen und Schritte",
+      "title": "250.000 Schritte/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "steps",
+          "kind": "STEPS",
+          "target": 250000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 6,
+      "templateId": "catalog-006",
+      "ruleId": "catalog-006",
+      "category": "Gehen und Schritte",
+      "title": "500.000 Schritte/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "steps",
+          "kind": "STEPS",
+          "target": 500000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 7,
+      "templateId": "catalog-007",
+      "ruleId": "catalog-007",
+      "category": "Gehen und Schritte",
+      "title": "1 Mio. Schritte/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "steps",
+          "kind": "STEPS",
+          "target": 1000000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 8,
+      "templateId": "catalog-008",
+      "ruleId": "catalog-008",
+      "category": "Gehen und Schritte",
+      "title": "10 km Gehen/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 10000,
+          "sports": [11],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 9,
+      "templateId": "catalog-009",
+      "ruleId": "catalog-009",
+      "category": "Gehen und Schritte",
+      "title": "25 km Gehen/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 25000,
+          "sports": [11],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 10,
+      "templateId": "catalog-010",
+      "ruleId": "catalog-010",
+      "category": "Gehen und Schritte",
+      "title": "100 km Gehen/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 100000,
+          "sports": [11],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 11,
+      "templateId": "catalog-011",
+      "ruleId": "catalog-011",
+      "category": "Laufen",
+      "title": "2 Läufe/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "runs",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 2,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 12,
+      "templateId": "catalog-012",
+      "ruleId": "catalog-012",
+      "category": "Laufen",
+      "title": "3 Läufe/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "runs",
+          "kind": "ACTIVITY_COUNT",
+          "target": 3,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 13,
+      "templateId": "catalog-013",
+      "ruleId": "catalog-013",
+      "category": "Laufen",
+      "title": "5 Läufe/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "runs",
+          "kind": "ACTIVITY_COUNT",
+          "target": 5,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 14,
+      "templateId": "catalog-014",
+      "ruleId": "catalog-014",
+      "category": "Laufen",
+      "title": "10 Läufe/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "runs",
+          "kind": "ACTIVITY_COUNT",
+          "target": 10,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 15,
+      "templateId": "catalog-015",
+      "ruleId": "catalog-015",
+      "category": "Laufen",
+      "title": "5 km in einem Lauf",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "single_run",
+          "kind": "SINGLE_ACTIVITY_THRESHOLD",
+          "target": 5000,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": "DISTANCE_METERS",
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 16,
+      "templateId": "catalog-016",
+      "ruleId": "catalog-016",
+      "category": "Laufen",
+      "title": "10 km/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 10000,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 17,
+      "templateId": "catalog-017",
+      "ruleId": "catalog-017",
+      "category": "Laufen",
+      "title": "20 km/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 20000,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 18,
+      "templateId": "catalog-018",
+      "ruleId": "catalog-018",
+      "category": "Laufen",
+      "title": "50 km/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 50000,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 19,
+      "templateId": "catalog-019",
+      "ruleId": "catalog-019",
+      "category": "Laufen",
+      "title": "100 km/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 100000,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 20,
+      "templateId": "catalog-020",
+      "ruleId": "catalog-020",
+      "category": "Laufen",
+      "title": "120 Minuten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 7200,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 21,
+      "templateId": "catalog-021",
+      "ruleId": "catalog-021",
+      "category": "Fahrrad",
+      "title": "2 Touren/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "tours",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 2,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 22,
+      "templateId": "catalog-022",
+      "ruleId": "catalog-022",
+      "category": "Fahrrad",
+      "title": "3 Touren/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "tours",
+          "kind": "ACTIVITY_COUNT",
+          "target": 3,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 23,
+      "templateId": "catalog-023",
+      "ruleId": "catalog-023",
+      "category": "Fahrrad",
+      "title": "5 Touren/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "tours",
+          "kind": "ACTIVITY_COUNT",
+          "target": 5,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 24,
+      "templateId": "catalog-024",
+      "ruleId": "catalog-024",
+      "category": "Fahrrad",
+      "title": "10 Touren/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "tours",
+          "kind": "ACTIVITY_COUNT",
+          "target": 10,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 25,
+      "templateId": "catalog-025",
+      "ruleId": "catalog-025",
+      "category": "Fahrrad",
+      "title": "20 km in einer Tour",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "single_tour",
+          "kind": "SINGLE_ACTIVITY_THRESHOLD",
+          "target": 20000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": "DISTANCE_METERS",
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 26,
+      "templateId": "catalog-026",
+      "ruleId": "catalog-026",
+      "category": "Fahrrad",
+      "title": "50 km/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 50000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 27,
+      "templateId": "catalog-027",
+      "ruleId": "catalog-027",
+      "category": "Fahrrad",
+      "title": "100 km/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 100000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 28,
+      "templateId": "catalog-028",
+      "ruleId": "catalog-028",
+      "category": "Fahrrad",
+      "title": "250 km/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 250000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 29,
+      "templateId": "catalog-029",
+      "ruleId": "catalog-029",
+      "category": "Fahrrad",
+      "title": "500 km/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 500000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 30,
+      "templateId": "catalog-030",
+      "ruleId": "catalog-030",
+      "category": "Fahrrad",
+      "title": "300 Minuten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 18000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 31,
+      "templateId": "catalog-031",
+      "ruleId": "catalog-031",
+      "category": "Wandern",
+      "title": "2 Wanderungen/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "hikes",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 2,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 32,
+      "templateId": "catalog-032",
+      "ruleId": "catalog-032",
+      "category": "Wandern",
+      "title": "3 Wanderungen/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "hikes",
+          "kind": "ACTIVITY_COUNT",
+          "target": 3,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 33,
+      "templateId": "catalog-033",
+      "ruleId": "catalog-033",
+      "category": "Wandern",
+      "title": "4 Wanderungen/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "hikes",
+          "kind": "ACTIVITY_COUNT",
+          "target": 4,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 34,
+      "templateId": "catalog-034",
+      "ruleId": "catalog-034",
+      "category": "Wandern",
+      "title": "10 Wanderungen/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "hikes",
+          "kind": "ACTIVITY_COUNT",
+          "target": 10,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 35,
+      "templateId": "catalog-035",
+      "ruleId": "catalog-035",
+      "category": "Wandern",
+      "title": "5 km in einer Wanderung",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "single_hike",
+          "kind": "SINGLE_ACTIVITY_THRESHOLD",
+          "target": 5000,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": "DISTANCE_METERS",
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 36,
+      "templateId": "catalog-036",
+      "ruleId": "catalog-036",
+      "category": "Wandern",
+      "title": "10 km/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 10000,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 37,
+      "templateId": "catalog-037",
+      "ruleId": "catalog-037",
+      "category": "Wandern",
+      "title": "20 km/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 20000,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 38,
+      "templateId": "catalog-038",
+      "ruleId": "catalog-038",
+      "category": "Wandern",
+      "title": "50 km/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 50000,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 39,
+      "templateId": "catalog-039",
+      "ruleId": "catalog-039",
+      "category": "Wandern",
+      "title": "100 km/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 100000,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 40,
+      "templateId": "catalog-040",
+      "ruleId": "catalog-040",
+      "category": "Wandern",
+      "title": "300 Minuten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 18000,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 41,
+      "templateId": "catalog-041",
+      "ruleId": "catalog-041",
+      "category": "Schwimmen",
+      "title": "2 Einheiten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 2,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 42,
+      "templateId": "catalog-042",
+      "ruleId": "catalog-042",
+      "category": "Schwimmen",
+      "title": "4 Einheiten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 4,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 43,
+      "templateId": "catalog-043",
+      "ruleId": "catalog-043",
+      "category": "Schwimmen",
+      "title": "8 Einheiten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 8,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 44,
+      "templateId": "catalog-044",
+      "ruleId": "catalog-044",
+      "category": "Schwimmen",
+      "title": "12 Einheiten/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 12,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 45,
+      "templateId": "catalog-045",
+      "ruleId": "catalog-045",
+      "category": "Schwimmen",
+      "title": "500 m in einer Einheit",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "single_swim",
+          "kind": "SINGLE_ACTIVITY_THRESHOLD",
+          "target": 500,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": "DISTANCE_METERS",
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 46,
+      "templateId": "catalog-046",
+      "ruleId": "catalog-046",
+      "category": "Schwimmen",
+      "title": "1 km in einer Einheit",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "single_swim",
+          "kind": "SINGLE_ACTIVITY_THRESHOLD",
+          "target": 1000,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": "DISTANCE_METERS",
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 47,
+      "templateId": "catalog-047",
+      "ruleId": "catalog-047",
+      "category": "Schwimmen",
+      "title": "2 km/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 2000,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 48,
+      "templateId": "catalog-048",
+      "ruleId": "catalog-048",
+      "category": "Schwimmen",
+      "title": "5 km/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 5000,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 49,
+      "templateId": "catalog-049",
+      "ruleId": "catalog-049",
+      "category": "Schwimmen",
+      "title": "10 km/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 10000,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 50,
+      "templateId": "catalog-050",
+      "ruleId": "catalog-050",
+      "category": "Schwimmen",
+      "title": "120 Minuten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 7200,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 51,
+      "templateId": "catalog-051",
+      "ruleId": "catalog-051",
+      "category": "Kraft und Fitness",
+      "title": "2 Krafttrainings/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 52,
+      "templateId": "catalog-052",
+      "ruleId": "catalog-052",
+      "category": "Kraft und Fitness",
+      "title": "3 Krafttrainings/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 3,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 53,
+      "templateId": "catalog-053",
+      "ruleId": "catalog-053",
+      "category": "Kraft und Fitness",
+      "title": "8 Krafttrainings/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 8,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 54,
+      "templateId": "catalog-054",
+      "ruleId": "catalog-054",
+      "category": "Kraft und Fitness",
+      "title": "12 Krafttrainings/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 12,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 55,
+      "templateId": "catalog-055",
+      "ruleId": "catalog-055",
+      "category": "Kraft und Fitness",
+      "title": "60 Minuten Kraft/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 3600,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 56,
+      "templateId": "catalog-056",
+      "ruleId": "catalog-056",
+      "category": "Kraft und Fitness",
+      "title": "120 Minuten Kraft/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 7200,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 57,
+      "templateId": "catalog-057",
+      "ruleId": "catalog-057",
+      "category": "Kraft und Fitness",
+      "title": "300 Minuten Kraft/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 18000,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 58,
+      "templateId": "catalog-058",
+      "ruleId": "catalog-058",
+      "category": "Kraft und Fitness",
+      "title": "2 Gymnastikeinheiten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [],
+          "sportGroup": "GYMNASTICS",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group GYMNASTICS: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 59,
+      "templateId": "catalog-059",
+      "ruleId": "catalog-059",
+      "category": "Kraft und Fitness",
+      "title": "4 Yogaeinheiten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 4,
+          "sports": [],
+          "sportGroup": "YOGA",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group YOGA: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 60,
+      "templateId": "catalog-060",
+      "ruleId": "catalog-060",
+      "category": "Kraft und Fitness",
+      "title": "120 Minuten Mobilität/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 7200,
+          "sports": [86],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 61,
+      "templateId": "catalog-061",
+      "ruleId": "catalog-061",
+      "category": "Aktive Zeit",
+      "title": "60 Minuten/Wochenende",
+      "period": {
+          "kind": "WEEKEND",
+          "minimumWindowDays": 2
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 3600,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 2,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 62,
+      "templateId": "catalog-062",
+      "ruleId": "catalog-062",
+      "category": "Aktive Zeit",
+      "title": "90 Minuten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 5400,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 63,
+      "templateId": "catalog-063",
+      "ruleId": "catalog-063",
+      "category": "Aktive Zeit",
+      "title": "150 Minuten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 9000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 64,
+      "templateId": "catalog-064",
+      "ruleId": "catalog-064",
+      "category": "Aktive Zeit",
+      "title": "200 Minuten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 12000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 65,
+      "templateId": "catalog-065",
+      "ruleId": "catalog-065",
+      "category": "Aktive Zeit",
+      "title": "300 Minuten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 18000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 66,
+      "templateId": "catalog-066",
+      "ruleId": "catalog-066",
+      "category": "Aktive Zeit",
+      "title": "600 Minuten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 36000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 67,
+      "templateId": "catalog-067",
+      "ruleId": "catalog-067",
+      "category": "Aktive Zeit",
+      "title": "900 Minuten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 54000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 68,
+      "templateId": "catalog-068",
+      "ruleId": "catalog-068",
+      "category": "Aktive Zeit",
+      "title": "1200 Minuten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 72000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 69,
+      "templateId": "catalog-069",
+      "ruleId": "catalog-069",
+      "category": "Aktive Zeit",
+      "title": "30 Stunden/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 108000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 70,
+      "templateId": "catalog-070",
+      "ruleId": "catalog-070",
+      "category": "Aktive Zeit",
+      "title": "100 Stunden/Jahr",
+      "period": {
+          "kind": "YEAR",
+          "minimumWindowDays": 365
+        },
+      "goals": [
+      {
+          "id": "duration",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 360000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 365,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 71,
+      "templateId": "catalog-071",
+      "ruleId": "catalog-071",
+      "category": "Aktivitätsenergie",
+      "title": "500 aktive kcal/Wochenende",
+      "period": {
+          "kind": "WEEKEND",
+          "minimumWindowDays": 2
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 500,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 2,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 72,
+      "templateId": "catalog-072",
+      "ruleId": "catalog-072",
+      "category": "Aktivitätsenergie",
+      "title": "1000 aktive kcal/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 1000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 73,
+      "templateId": "catalog-073",
+      "ruleId": "catalog-073",
+      "category": "Aktivitätsenergie",
+      "title": "1500 aktive kcal/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 1500,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 74,
+      "templateId": "catalog-074",
+      "ruleId": "catalog-074",
+      "category": "Aktivitätsenergie",
+      "title": "2000 aktive kcal/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 2000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 75,
+      "templateId": "catalog-075",
+      "ruleId": "catalog-075",
+      "category": "Aktivitätsenergie",
+      "title": "2500 aktive kcal/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 2500,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 76,
+      "templateId": "catalog-076",
+      "ruleId": "catalog-076",
+      "category": "Aktivitätsenergie",
+      "title": "4000 aktive kcal/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 4000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 77,
+      "templateId": "catalog-077",
+      "ruleId": "catalog-077",
+      "category": "Aktivitätsenergie",
+      "title": "6000 aktive kcal/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 6000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 78,
+      "templateId": "catalog-078",
+      "ruleId": "catalog-078",
+      "category": "Aktivitätsenergie",
+      "title": "8000 aktive kcal/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 8000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 79,
+      "templateId": "catalog-079",
+      "ruleId": "catalog-079",
+      "category": "Aktivitätsenergie",
+      "title": "10000 aktive kcal/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 10000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 80,
+      "templateId": "catalog-080",
+      "ruleId": "catalog-080",
+      "category": "Aktivitätsenergie",
+      "title": "20000 aktive kcal/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "kcal",
+          "kind": "ACTIVE_CALORIES_KCAL",
+          "target": 20000,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 81,
+      "templateId": "catalog-081",
+      "ruleId": "catalog-081",
+      "category": "Vielfalt",
+      "title": "2 Sportarten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 2,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 2,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 82,
+      "templateId": "catalog-082",
+      "ruleId": "catalog-082",
+      "category": "Vielfalt",
+      "title": "3 Sportarten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 3,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 83,
+      "templateId": "catalog-083",
+      "ruleId": "catalog-083",
+      "category": "Vielfalt",
+      "title": "4 Sportarten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 4,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 84,
+      "templateId": "catalog-084",
+      "ruleId": "catalog-084",
+      "category": "Vielfalt",
+      "title": "5 Sportarten/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 5,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 85,
+      "templateId": "catalog-085",
+      "ruleId": "catalog-085",
+      "category": "Vielfalt",
+      "title": "3 Sportarten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 3,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 86,
+      "templateId": "catalog-086",
+      "ruleId": "catalog-086",
+      "category": "Vielfalt",
+      "title": "5 Sportarten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 5,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 87,
+      "templateId": "catalog-087",
+      "ruleId": "catalog-087",
+      "category": "Vielfalt",
+      "title": "6 Sportarten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 6,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 88,
+      "templateId": "catalog-088",
+      "ruleId": "catalog-088",
+      "category": "Vielfalt",
+      "title": "8 Sportarten/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 8,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 89,
+      "templateId": "catalog-089",
+      "ruleId": "catalog-089",
+      "category": "Vielfalt",
+      "title": "2 Ausdauer- und 1 Kraftsportart/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "endurance_sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 2,
+          "sports": [],
+          "sportGroup": "ENDURANCE",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "strength_sports",
+          "kind": "DISTINCT_SPORTS",
+          "target": 1,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 90,
+      "templateId": "catalog-090",
+      "ruleId": "catalog-090",
+      "category": "Vielfalt",
+      "title": "3 Sportarten mit je 2 Einheiten/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "each_sport",
+          "kind": "SPORTS_WITH_MIN_ACTIVITIES",
+          "target": 3,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": 2,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 91,
+      "templateId": "catalog-091",
+      "ruleId": "catalog-091",
+      "category": "Kombinationen",
+      "title": "2 Läufe + 3 Wanderungen/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "runs",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "hikes",
+          "kind": "ACTIVITY_COUNT",
+          "target": 3,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 92,
+      "templateId": "catalog-092",
+      "ruleId": "catalog-092",
+      "category": "Kombinationen",
+      "title": "2 Radtouren + 1 Lauf/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "tours",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "runs",
+          "kind": "ACTIVITY_COUNT",
+          "target": 1,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 2,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 93,
+      "templateId": "catalog-093",
+      "ruleId": "catalog-093",
+      "category": "Kombinationen",
+      "title": "1 Schwimmen + 2 Krafttrainings/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "swims",
+          "kind": "ACTIVITY_COUNT",
+          "target": 1,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "strength",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 94,
+      "templateId": "catalog-094",
+      "ruleId": "catalog-094",
+      "category": "Kombinationen",
+      "title": "10 km Laufen + 50 km Rad/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "run_km",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 10000,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "bike_km",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 50000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 95,
+      "templateId": "catalog-095",
+      "ruleId": "catalog-095",
+      "category": "Kombinationen",
+      "title": "20 km Wandern + 100 km Rad/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "hike_km",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 20000,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "bike_km",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 100000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 96,
+      "templateId": "catalog-096",
+      "ruleId": "catalog-096",
+      "category": "Kombinationen",
+      "title": "5 km Schwimmen + 20 km Laufen/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "swim_km",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 5000,
+          "sports": [5],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "run_km",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 20000,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 97,
+      "templateId": "catalog-097",
+      "ruleId": "catalog-097",
+      "category": "Kombinationen",
+      "title": "2 Yoga + 2 Kraft/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "yoga",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [],
+          "sportGroup": "YOGA",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "strength",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [],
+          "sportGroup": "STRENGTH",
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": false,
+        "reasons": ["unsupported sport group YOGA: no validated sport mapping", "unsupported sport group STRENGTH: no validated sport mapping"]
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "CAPABILITY_DISABLED_EXPECTED",
+        "structuralValidation": "PASS",
+        "acceptance": "REJECTED_CAPABILITY",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 98,
+      "templateId": "catalog-098",
+      "ruleId": "catalog-098",
+      "category": "Kombinationen",
+      "title": "3 Wanderungen + 5 Radtouren/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "hikes",
+          "kind": "ACTIVITY_COUNT",
+          "target": 3,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "tours",
+          "kind": "ACTIVITY_COUNT",
+          "target": 5,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 99,
+      "templateId": "catalog-099",
+      "ruleId": "catalog-099",
+      "category": "Kombinationen",
+      "title": "60 Minuten Laufen + 120 Minuten Rad/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "run_time",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 3600,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "bike_time",
+          "kind": "TOTAL_DURATION_SECONDS",
+          "target": 7200,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 100,
+      "templateId": "catalog-100",
+      "ruleId": "catalog-100",
+      "category": "Kombinationen",
+      "title": "Je 2 Einheiten Laufen, Wandern, Rad/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "runs",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "hikes",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        },
+      {
+          "id": "tours",
+          "kind": "ACTIVITY_COUNT",
+          "target": 2,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 2,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 101,
+      "templateId": "catalog-101",
+      "ruleId": "catalog-101",
+      "category": "Aktive Tage",
+      "title": "2 Sporttage/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 2,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 2,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 102,
+      "templateId": "catalog-102",
+      "ruleId": "catalog-102",
+      "category": "Aktive Tage",
+      "title": "3 Sporttage/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 3,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 103,
+      "templateId": "catalog-103",
+      "ruleId": "catalog-103",
+      "category": "Aktive Tage",
+      "title": "4 Sporttage/Woche",
+      "period": {
+          "kind": "WEEK",
+          "minimumWindowDays": 7
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 4,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 7,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 104,
+      "templateId": "catalog-104",
+      "ruleId": "catalog-104",
+      "category": "Aktive Tage",
+      "title": "Beide Wochenendtage aktiv",
+      "period": {
+          "kind": "WEEKEND",
+          "minimumWindowDays": 2
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 2,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": null,
+        "goldRatio": null,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 2,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 105,
+      "templateId": "catalog-105",
+      "ruleId": "catalog-105",
+      "category": "Aktive Tage",
+      "title": "5 Sporttage/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 5,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 106,
+      "templateId": "catalog-106",
+      "ruleId": "catalog-106",
+      "category": "Aktive Tage",
+      "title": "10 Sporttage/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 10,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 107,
+      "templateId": "catalog-107",
+      "ruleId": "catalog-107",
+      "category": "Aktive Tage",
+      "title": "12 Sporttage/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 12,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 108,
+      "templateId": "catalog-108",
+      "ruleId": "catalog-108",
+      "category": "Aktive Tage",
+      "title": "15 Sporttage/Monat",
+      "period": {
+          "kind": "MONTH",
+          "minimumWindowDays": 28
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 15,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 28,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 109,
+      "templateId": "catalog-109",
+      "ruleId": "catalog-109",
+      "category": "Aktive Tage",
+      "title": "30 Sporttage/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 30,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 110,
+      "templateId": "catalog-110",
+      "ruleId": "catalog-110",
+      "category": "Aktive Tage",
+      "title": "100 Sporttage/Jahr",
+      "period": {
+          "kind": "YEAR",
+          "minimumWindowDays": 365
+        },
+      "goals": [
+      {
+          "id": "days",
+          "kind": "DISTINCT_ACTIVE_DAYS",
+          "target": 100,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 365,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 111,
+      "templateId": "catalog-111",
+      "ruleId": "catalog-111",
+      "category": "Langfristig",
+      "title": "42,195 km Laufen/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 42195,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 112,
+      "templateId": "catalog-112",
+      "ruleId": "catalog-112",
+      "category": "Langfristig",
+      "title": "100 km Laufen/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 100000,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 113,
+      "templateId": "catalog-113",
+      "ruleId": "catalog-113",
+      "category": "Langfristig",
+      "title": "500 km Laufen/Jahr",
+      "period": {
+          "kind": "YEAR",
+          "minimumWindowDays": 365
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 500000,
+          "sports": [1],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 365,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 114,
+      "templateId": "catalog-114",
+      "ruleId": "catalog-114",
+      "category": "Langfristig",
+      "title": "1000 km Rad/Jahr",
+      "period": {
+          "kind": "YEAR",
+          "minimumWindowDays": 365
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 1000000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 365,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 115,
+      "templateId": "catalog-115",
+      "ruleId": "catalog-115",
+      "category": "Langfristig",
+      "title": "2000 km Rad/Jahr",
+      "period": {
+          "kind": "YEAR",
+          "minimumWindowDays": 365
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 2000000,
+          "sports": [2],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 365,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 116,
+      "templateId": "catalog-116",
+      "ruleId": "catalog-116",
+      "category": "Langfristig",
+      "title": "250 km Wandern/Jahr",
+      "period": {
+          "kind": "YEAR",
+          "minimumWindowDays": 365
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 250000,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 365,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 117,
+      "templateId": "catalog-117",
+      "ruleId": "catalog-117",
+      "category": "Langfristig",
+      "title": "500 km Wandern/Jahr",
+      "period": {
+          "kind": "YEAR",
+          "minimumWindowDays": 365
+        },
+      "goals": [
+      {
+          "id": "distance",
+          "kind": "TOTAL_DISTANCE_METERS",
+          "target": 500000,
+          "sports": [17],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 365,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 118,
+      "templateId": "catalog-118",
+      "ruleId": "catalog-118",
+      "category": "Langfristig",
+      "title": "50 Sporteinheiten/Quartal",
+      "period": {
+          "kind": "QUARTER",
+          "minimumWindowDays": 90
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 50,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 90,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 119,
+      "templateId": "catalog-119",
+      "ruleId": "catalog-119",
+      "category": "Langfristig",
+      "title": "100 Sporteinheiten/Jahr",
+      "period": {
+          "kind": "YEAR",
+          "minimumWindowDays": 365
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 100,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 365,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    },
+    {
+      "catalogNumber": 120,
+      "templateId": "catalog-120",
+      "ruleId": "catalog-120",
+      "category": "Langfristig",
+      "title": "200 Sporteinheiten/Jahr",
+      "period": {
+          "kind": "YEAR",
+          "minimumWindowDays": 365
+        },
+      "goals": [
+      {
+          "id": "sessions",
+          "kind": "ACTIVITY_COUNT",
+          "target": 200,
+          "sports": [],
+          "sportGroup": null,
+          "singleActivityMetric": null,
+          "perSportMinActivities": null,
+          "minActivityDurationSeconds": null,
+          "minActivityDistanceMeters": null,
+          "hasMinimumRequirements": false
+        }
+    ],
+      "medals": {
+        "bronzeRatio": 1,
+        "silverRatio": 1.25,
+        "goldRatio": 1.5,
+        "legacyNonStrict": false
+      },
+      "minimumRequirements": {
+        "hasAny": false,
+        "durationSeconds": [],
+        "distanceMeters": []
+      },
+      "capability": {
+        "supported": true,
+        "reasons": []
+      },
+      "feasibility": {
+        "windowDays": 365,
+        "thresholdsFeasible": true,
+        "issues": []
+      },
+      "testResult": {
+        "mode": "SUPPORTED_ACCEPTED",
+        "structuralValidation": "PASS",
+        "acceptance": "ACCEPTED",
+        "emptyDataNoFalseSuccess": "PASS",
+        "overall": "PASS"
+      }
+    }
+  ]
+}

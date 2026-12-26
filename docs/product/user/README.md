@@ -11,6 +11,7 @@ PulseLibre ist eine **lokale, offline arbeitende** App für das Garmin-CIRQA-Arm
 | leer el manual en español | [Manual de usuario (español)](USER_MANUAL.es.md) |
 | ein Problem lösen („keine Daten“, „Bluetooth-Berechtigung fehlt“ …) | [Fehlerbehebung und häufige Fragen](FEHLERBEHEBUNG.md) |
 | wissen, was die App bewusst **nicht** kann | [Benutzerhandbuch, Abschnitt Grenzen](BENUTZERHANDBUCH.md#5-grenzen) |
+| Erfolgsserien, Abzeichen und Challenges nutzen | [Erfolgsserien und Challenges](GAMIFICATION.md) |
 
 ## Kurzstart
 1. App öffnen und die angeforderten Berechtigungen („Geräte in der Nähe“, Benachrichtigungen) erlauben.

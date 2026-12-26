@@ -18,7 +18,7 @@ data class ChallengeTemplate(
  * mapping stay present as capability-gated templates (disabled and reasoned) and are never evaluated as success.
  */
 object ChallengeCatalog {
-    const val SCHEMA_VERSION = 1
+    const val SCHEMA_VERSION = 2
 
     private const val CATEGORY_WALK = "Gehen und Schritte"
     private const val CATEGORY_RUN = "Laufen"
@@ -54,6 +54,10 @@ object ChallengeCatalog {
         description = "$title (${periodLabel(period)})",
         period = period,
         goals = goals,
+        medals = ChallengeMedalPolicy.feasibleMedals(
+            goals = goals,
+            windowDays = ChallengeFeasibility.minimumWindowDays(period.kind) ?: 30,
+        ),
         difficulty = difficulty,
     )
 

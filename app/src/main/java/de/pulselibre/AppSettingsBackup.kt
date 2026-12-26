@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.Context
+import de.pulselibre.activities.ActivityKeys
 import org.json.JSONObject
 
 /**
@@ -13,7 +14,7 @@ internal object AppSettingsBackup {
     const val ENTRY = "app_settings.jsonl"
     val LEGACY_STORES = listOf("local_personal_profile", "app_appearance", "activity_detection", "recording_settings", "dashboard_display",
         "activity_types", "activity_hidden", "activity_saved", "history_charts", "activity_places_v2")
-    val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition", "daily_backup", "gamification")
+    val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition", "daily_backup", "gamification", "step_goals")
     val STORES = LEGACY_STORES + NEW_STORES
     /** Persistent stores explicitly classified as runtime, diagnostics, test-lab, cache, or device/session state. */
     val NON_PORTABLE_STORES = setOf(
@@ -46,7 +47,8 @@ internal object AppSettingsBackup {
         "position_tracking" to setOf("enabled"),
         "sport_recognition" to setOf("learning_enabled"),
         // SAF grants and managed document IDs are device-local and never portable.
-        "daily_backup" to setOf("enabled", "tree_uri", "hour", "minute", "mode", "keep_count")
+        "daily_backup" to setOf("enabled", "tree_uri", "hour", "minute", "mode", "keep_count"),
+        "step_goals" to setOf("history_v1", "dynamic_cap")
     )
     private val EXACT_TYPES = mapOf(
         "local_personal_profile" to buildMap {
@@ -69,23 +71,20 @@ internal object AppSettingsBackup {
         "position_tracking" to mapOf("enabled" to "boolean"),
         "sport_recognition" to mapOf("learning_enabled" to "boolean"),
         "daily_backup" to mapOf("enabled" to "boolean", "tree_uri" to "string", "hour" to "int",
-            "minute" to "int", "mode" to "string", "keep_count" to "int")
+            "minute" to "int", "mode" to "string", "keep_count" to "int"),
+        "step_goals" to mapOf("history_v1" to "string", "dynamic_cap" to "int")
     )
     private val STORE_NAME = Regex("[a-z0-9_]{1,64}")
     private val KEY = Regex("[A-Za-z0-9_.:-]{1,64}")
     private val DYNAMIC_KEY_RULES: Map<String, Regex> = mapOf(
         "local_personal_profile" to Regex("aggregation_859_(5m|15m|1h|3h|day)_(enabled|days)"),
-        "activity_types" to Regex("(band|gps):[0-9]{1,16}"),
-        "activity_hidden" to Regex("(band|gps):[0-9]{1,16}"),
-        "activity_saved" to Regex("(band|gps):[0-9]{1,16}"),
-        "activity_places_v2" to Regex("(band|gps):[0-9]{1,16}"),
         "history_charts" to Regex("(history_layout_v1|expanded_[a-z0-9_]{1,48})"),
-        "activity_multi_profile" to Regex("(band|gps):[0-9]{1,16}"),
         // These stores contain only persisted fold/open state for user-facing groups.
         "activity_groups" to KEY,
         "analysis_groups" to KEY,
         "device_groups" to KEY,
-        "gamification" to Regex("state_v1_[0-9]{3}")
+        // Chunk prefix is versioned; keep legacy state_v1 chunks read-compatible for old backups/migration.
+        "gamification" to Regex("state_v(1|2|3)_[0-9]{3}")
     )
     private val EXCLUDED_KEYS = mapOf(
         "local_personal_profile" to setOf("spo2_device_validation_recorded"),
@@ -128,6 +127,8 @@ internal object AppSettingsBackup {
     }
 
     fun export(context: Context, emit: (String) -> Unit) {
+        // Rewrite pre-v2 raw activity keys first so existing settings stay backed up without loosening validation.
+        ActivityKeys.migrateLegacyPreferences(context)
         var records = 0
         var bytes = 0L
         for (store in STORES) {
@@ -245,28 +246,33 @@ internal object AppSettingsBackup {
         values.forEach(::validateValue)
         require(stores.all { it in STORES })
         for (store in stores) {
-            val preferences = context.getSharedPreferences(store, Context.MODE_PRIVATE)
-            val localValues = preferences.all.filterKeys { EXCLUDED_KEYS[store]?.contains(it) == true }
-            val edit = preferences.edit().clear()
-            localValues.forEach { (key, value) ->
-                when (value) {
-                    is String -> edit.putString(key, value)
-                    is Int -> edit.putInt(key, value)
-                    is Long -> edit.putLong(key, value)
-                    is Float -> edit.putFloat(key, value)
-                    is Boolean -> edit.putBoolean(key, value)
-                    is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
-                    else -> throw IllegalStateException("Unsupported local preference value in $store/$key")
+            val applyStore = {
+                val preferences = context.getSharedPreferences(store, Context.MODE_PRIVATE)
+                val localValues = preferences.all.filterKeys { EXCLUDED_KEYS[store]?.contains(it) == true }
+                val edit = preferences.edit().clear()
+                localValues.forEach { (key, value) ->
+                    when (value) {
+                        is String -> edit.putString(key, value)
+                        is Int -> edit.putInt(key, value)
+                        is Long -> edit.putLong(key, value)
+                        is Float -> edit.putFloat(key, value)
+                        is Boolean -> edit.putBoolean(key, value)
+                        is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
+                        else -> throw IllegalStateException("Unsupported local preference value in $store/$key")
+                    }
                 }
-            }
-            values.filter { it.store == store }.forEach { v ->
-                when (val x = v.value) {
-                    is String -> edit.putString(v.key, x); is Int -> edit.putInt(v.key, x); is Long -> edit.putLong(v.key, x)
-                    is Float -> edit.putFloat(v.key, x); is Boolean -> edit.putBoolean(v.key, x)
-                    is Set<*> -> edit.putStringSet(v.key, x.filterIsInstance<String>().toSet())
+                values.filter { it.store == store }.forEach { v ->
+                    when (val x = v.value) {
+                        is String -> edit.putString(v.key, x); is Int -> edit.putInt(v.key, x); is Long -> edit.putLong(v.key, x)
+                        is Float -> edit.putFloat(v.key, x); is Boolean -> edit.putBoolean(v.key, x)
+                        is Set<*> -> edit.putStringSet(v.key, x.filterIsInstance<String>().toSet())
+                    }
                 }
+                check(edit.commit()) { "Einstellungen konnten nicht gespeichert werden ($store)" }
             }
-            check(edit.commit()) { "Einstellungen konnten nicht gespeichert werden ($store)" }
+            if (store == de.pulselibre.gamification.GamificationStore.STORE) {
+                de.pulselibre.gamification.GamificationStore.withGlobalLock { applyStore() }
+            } else applyStore()
         }
     }
 
@@ -300,7 +306,14 @@ internal object AppSettingsBackup {
     }
 
     private fun isPortableKey(store: String, key: String): Boolean = store !in STORES ||
-        EXACT_KEYS[store]?.contains(key) == true || DYNAMIC_KEY_RULES[store]?.matches(key) == true
+        EXACT_KEYS[store]?.contains(key) == true ||
+        (store in ACTIVITY_KEY_STORES && ActivityKeys.isPortable(key)) ||
+        DYNAMIC_KEY_RULES[store]?.matches(key) == true
+
+    private val ACTIVITY_KEY_STORES: Set<String> = setOf(
+        ActivityKeys.STORE_ACTIVITY_TYPES, ActivityKeys.STORE_ACTIVITY_HIDDEN, ActivityKeys.STORE_ACTIVITY_SAVED,
+        ActivityKeys.STORE_ACTIVITY_PLACES, ActivityKeys.STORE_ACTIVITY_MULTI_PROFILE
+    )
 
     private fun expectedType(store: String, key: String): String? {
         if (!isPortableKey(store, key)) return null

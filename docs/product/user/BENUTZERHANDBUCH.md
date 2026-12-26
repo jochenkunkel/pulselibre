@@ -104,6 +104,11 @@ Lokaler Export und Sicherung deiner Daten (Zeitraum wählen, exportieren) sowie 
 - **Darstellung:** System/Hell/Dunkel.
 - **Profil löschen** entfernt nur die Profilangaben (nicht die Messdaten und nicht die SpO₂-Einstellungen) und verlangt zwei Bestätigungen.
 
+
+## Erfolgsserien und Challenges
+
+Unter **Übersicht** findest du unter Stress/Energielevel deine Erfolgsserie und den Einstieg in **Challenges**. Vor Annahme einer Challenge werden alle Ziele, Einheiten, Mindestanforderungen, das Zeitfenster und die Medaillenschwellen vollständig angezeigt. Die Serien-Detailansicht enthält die vollständige Historie mit Start-/Enddatum, aktueller und längster Serie; Rekorde und erreichte Abzeichen lassen sich separat teilen. Details und Grenzen: [Erfolgsserien und Challenges](GAMIFICATION.md).
+
 ## 4. Hinweise
 - **Dunkel/Hell, große Schrift, TalkBack:** Die App folgt dem System; Statusleisten-Symbole passen sich dem Thema an. TalkBack ist als Anspruch umgesetzt, aber noch nicht in einem vollständigen Gerätedurchlauf geprüft.
 - **Bluetooth-Berechtigung** („Geräte in der Nähe“) und Benachrichtigungen werden für die Aufzeichnung gebraucht. Ohne sie zeigt die App „Bluetooth-Berechtigung fehlt“.
