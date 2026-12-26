@@ -1,6 +1,7 @@
 package de.pulselibre.gamification
 
 import android.app.DatePickerDialog
+import android.content.Context
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -20,6 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 import de.pulselibre.R
 import de.pulselibre.activities.SportCatalog
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.Executors
 
 /**
@@ -27,6 +29,13 @@ import java.util.concurrent.Executors
  * All reads/evaluations run off the main thread through [GamificationController]; no direct database access.
  */
 class ChallengesActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(de.pulselibre.AppLanguageSettings.wrap(newBase))
+
+    internal companion object {
+        /** Test seam for synthetic screenshot/UI fixtures; production leaves it null. */
+        @Volatile internal var controllerFactoryForTest: ((Context) -> GamificationController)? = null
+    }
+
     private enum class Tab(val label: Int) {
         OVERVIEW(R.string.gm_tab_overview),
         SUGGESTIONS(R.string.gm_tab_suggestions),
@@ -39,7 +48,9 @@ class ChallengesActivity : AppCompatActivity() {
     private lateinit var content: LinearLayout
     private lateinit var tabsRow: LinearLayout
     private val executor = Executors.newSingleThreadExecutor()
-    private val controller by lazy { GamificationController(applicationContext) }
+    private val controller by lazy {
+        controllerFactoryForTest?.invoke(applicationContext) ?: GamificationController(applicationContext)
+    }
     private val validator = ChallengeRuleValidator()
     private var dashboard: GamificationDashboard? = null
     private var loading = false
@@ -205,7 +216,8 @@ class ChallengesActivity : AppCompatActivity() {
             row.addView(medal, LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)).apply { marginEnd = ui.dp(10) })
         }
         val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleColumn.addView(ui.text(snapshot.rule.title, 16f, ui.palette.ink, true))
+        val localizedTitle = GamificationFormatting.challengeTitle(this, snapshot.rule)
+        titleColumn.addView(ui.text(localizedTitle, 16f, ui.palette.ink, true))
         val status = when {
             view.instance.state == ChallengeInstanceState.CANCELLED -> getString(R.string.gm_status_cancelled)
             evaluation != null -> {
@@ -245,7 +257,7 @@ class ChallengesActivity : AppCompatActivity() {
             }
             if (evaluation.status == ChallengeStatus.IN_PROGRESS || evaluation.status == ChallengeStatus.NOT_STARTED) {
                 actions.addView(ui.button(getString(R.string.gm_cancel_challenge), tagName = "challenge_cancel_${snapshot.instanceId}") {
-                    confirmCancel(snapshot.instanceId, snapshot.rule.title)
+                    confirmCancel(snapshot.instanceId, localizedTitle)
                 }, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
             }
             if (evaluation.status == ChallengeStatus.REACHED || evaluation.status == ChallengeStatus.EXPIRED) {
@@ -291,14 +303,17 @@ class ChallengesActivity : AppCompatActivity() {
         list.forEach { suggestion ->
             val card = ui.card()
             card.tag = "suggestion_${suggestion.rule.ruleId}"
-            card.addView(ui.text(suggestion.rule.title, 16f, ui.palette.ink, true))
+            card.addView(ui.text(GamificationFormatting.challengeTitle(this, suggestion.rule), 16f, ui.palette.ink, true))
+            val suggestionSnapshot = snapshotForPreview(suggestion.rule)
+            val suggestionWindow = resolveWindow(suggestion.rule.period, LocalDate.now())
             card.addView(ui.text("${GamificationFormatting.difficultyLabel(this, suggestion.rule.difficulty)} · " +
-                GamificationFormatting.goalsSummary(this, snapshotForPreview(suggestion.rule)), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+                GamificationFormatting.goalsSummary(this, suggestionSnapshot), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+            card.addView(ui.text(GamificationFormatting.challengeWindowText(this, suggestionWindow, ZoneId.systemDefault()), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+            card.addView(ui.text(GamificationFormatting.challengeMedalThresholdLines(this, suggestion.rule).joinToString("\n"), 12f, ui.palette.muted), ui.fullWidth(top = 2))
             card.addView(ui.text(
                 getString(if (suggestion.historySufficient) R.string.gm_suggestion_personalized else R.string.gm_suggestion_conservative) +
                     (if (suggestion.matchesRecentSports) " · " + getString(R.string.gm_suggestion_matches_sport) else ""),
                 12f, ui.palette.accent), ui.fullWidth(top = 4))
-            card.addView(ui.text(GamificationFormatting.targetText(this, snapshotForPreview(suggestion.rule)), 11f, ui.palette.muted), ui.fullWidth(top = 2))
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
             actions.addView(ui.button(getString(R.string.gm_accept), primary = true, tagName = "suggestion_accept_${suggestion.rule.ruleId}") {
                 confirmAccept(suggestion.rule)
@@ -352,7 +367,7 @@ class ChallengesActivity : AppCompatActivity() {
 
     private fun renderCatalog(value: GamificationDashboard) {
         val categories = listOf<String?>(null) + ChallengeCatalog.TEMPLATES.map { it.category }.distinct()
-        val categoryLabels = categories.map { it ?: getString(R.string.gm_catalog_category_all) }
+        val categoryLabels = categories.map { it?.let { raw -> GamificationFormatting.challengeCategory(this, raw) } ?: getString(R.string.gm_catalog_category_all) }
         val selectedIndex = categories.indexOf(catalogCategory).coerceAtLeast(0)
         content.addView(ui.text(getString(R.string.gm_catalog_filter, categoryLabels[selectedIndex]), 12f, ui.palette.muted))
         val spinner = Spinner(this).apply {
@@ -379,16 +394,23 @@ class ChallengesActivity : AppCompatActivity() {
         for (template in templates) {
             val card = ui.card()
             card.tag = "catalog_${template.catalogNumber}"
-            card.addView(ui.text("#${template.catalogNumber} · ${template.title}", 15f, ui.palette.ink, true))
-            card.addView(ui.text("${template.category} · ${GamificationFormatting.difficultyLabel(this, template.rule.difficulty)}", 12f, ui.palette.muted))
+            val localizedTitle = GamificationFormatting.templateTitle(this, template)
+            card.addView(ui.text("#${template.catalogNumber} · $localizedTitle", 15f, ui.palette.ink, true))
+            card.addView(ui.text("${GamificationFormatting.challengeCategory(this, template.category)} · ${GamificationFormatting.difficultyLabel(this, template.rule.difficulty)}", 12f, ui.palette.muted))
+            val localizedDescription = GamificationFormatting.templateDescription(this, template)
+            if (localizedDescription.isNotBlank() && localizedDescription != localizedTitle) {
+                card.addView(ui.text(localizedDescription, 12f, ui.palette.muted), ui.fullWidth(top = 2))
+            }
             card.addView(ui.text(GamificationFormatting.goalsSummary(this, snapshotForPreview(template.rule)), 12f, ui.palette.ink), ui.fullWidth(top = 2))
+            val window = resolveWindow(template.rule.period, value.today)
+            card.addView(ui.text(GamificationFormatting.challengeWindowText(this, window, value.zone), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+            card.addView(ui.text(GamificationFormatting.challengeMedalThresholdLines(this, template.rule).joinToString("\n"), 12f, ui.palette.muted), ui.fullWidth(top = 2))
             val capability = template.capability(validator)
             if (!capability.supported) {
                 card.addView(ui.text(getString(R.string.gm_capability_unsupported,
                     getString(R.string.gm_catalog_unsupported_reason) + " " + capability.reasons.joinToString("; ")),
                     12f, ui.palette.accent), ui.fullWidth(top = 4))
             } else {
-                card.addView(ui.text(GamificationFormatting.targetText(this, snapshotForPreview(template.rule)), 11f, ui.palette.muted), ui.fullWidth(top = 2))
                 card.addView(ui.button(getString(R.string.gm_accept), primary = true, tagName = "catalog_accept_${template.catalogNumber}") {
                     confirmAccept(template.rule)
                 }, ui.fullWidth(top = 6))
@@ -477,10 +499,8 @@ class ChallengesActivity : AppCompatActivity() {
             val rule = preview.rule
             previewCard.addView(ui.text(rule.title, 14f, ui.palette.ink, true), ui.fullWidth(top = 2))
             previewCard.addView(ui.text(GamificationFormatting.goalsSummary(this, snapshotForPreview(rule)), 12f, ui.palette.ink), ui.fullWidth(top = 2))
-            previewCard.addView(ui.text(GamificationFormatting.targetText(this, snapshotForPreview(rule)), 11f, ui.palette.muted), ui.fullWidth(top = 2))
-            previewCard.addView(ui.text(getString(R.string.gm_period,
-                GamificationFormatting.formatDate(resolveWindow(rule.period, value.today).start),
-                GamificationFormatting.formatDate(resolveWindow(rule.period, value.today).endExclusive.minusDays(1))), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+            previewCard.addView(ui.text(GamificationFormatting.challengeWindowText(this, resolveWindow(rule.period, value.today), value.zone), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+            previewCard.addView(ui.text(GamificationFormatting.challengeMedalThresholdLines(this, rule).joinToString("\n"), 12f, ui.palette.muted), ui.fullWidth(top = 2))
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
             actions.addView(ui.button(getString(R.string.gm_custom_start_action), primary = true, tagName = "custom_start") {
                 confirmAccept(rule)
@@ -555,7 +575,7 @@ class ChallengesActivity : AppCompatActivity() {
                 contentDescription = GamificationFormatting.tierLabel(this@ChallengesActivity, evaluation.medal)
             }, LinearLayout.LayoutParams(ui.dp(56), ui.dp(56)).apply { marginEnd = ui.dp(10) })
             val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            column.addView(ui.text(evaluation.snapshot.rule.title, 15f, ui.palette.ink, true))
+            column.addView(ui.text(GamificationFormatting.challengeTitle(this, evaluation.snapshot.rule), 15f, ui.palette.ink, true))
             column.addView(ui.text(GamificationFormatting.tierLabel(this, evaluation.medal) + " · " +
                 GamificationFormatting.periodText(this, evaluation), 12f, ui.palette.muted))
             row.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
@@ -583,17 +603,19 @@ class ChallengesActivity : AppCompatActivity() {
             ui.toast(getString(R.string.gm_capability_unsupported, capability.reasons.joinToString("; ")))
             return
         }
-        val snapshot = snapshotForPreview(rule)
         val window = resolveWindow(rule.period, LocalDate.now())
-        val message = getString(
-            R.string.gm_accept_confirm_message,
-            rule.title,
-            GamificationFormatting.goalsSummary(this, snapshot) + "\n" + GamificationFormatting.targetText(this, snapshot),
-            getString(R.string.gm_period, GamificationFormatting.formatDate(window.start), GamificationFormatting.formatDate(window.endExclusive.minusDays(1))),
-        )
+        val message = GamificationFormatting.challengePreviewText(this, rule, window, ZoneId.systemDefault())
+        val messageView = TextView(this).apply {
+            text = message
+            textSize = 14f
+            setTextColor(ui.palette.ink)
+            setLineSpacing(ui.dp(2).toFloat(), 1f)
+            setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))
+            tag = "accept_preview_details"
+        }
         val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.gm_accept_confirm_title)
-            .setMessage(message)
+            .setView(ScrollView(this).apply { addView(messageView) })
             .setNegativeButton(R.string.gm_cancel, null)
             .setNeutralButton(R.string.gm_accept_template, null)
             .setPositiveButton(R.string.gm_accept, null)

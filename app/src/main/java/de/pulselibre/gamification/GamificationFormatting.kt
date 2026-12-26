@@ -5,6 +5,7 @@ import de.pulselibre.R
 import de.pulselibre.activities.SportCatalog
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -42,6 +43,159 @@ internal object GamificationFormatting {
         StreakMetric.ACTIVE_MINUTES -> R.string.gm_metric_active_minutes
         StreakMetric.ENERGY_LEVEL -> R.string.gm_metric_energy
     })
+    fun catalogLanguage(context: Context): CatalogLanguage =
+        CatalogLanguage.from(context.resources.configuration.locales[0].language)
+
+    private fun catalogTemplate(rule: ChallengeRule): ChallengeTemplate? {
+        val number = rule.catalogNumber ?: return null
+        val template = ChallengeCatalog.byNumber(number) ?: return null
+        return template.takeIf { rule.templateId == template.templateId }
+    }
+
+    fun challengeTitle(context: Context, rule: ChallengeRule): String {
+        val template = catalogTemplate(rule) ?: return rule.title
+        return ChallengeCatalogLocalization.title(template.catalogNumber, catalogLanguage(context)) ?: rule.title
+    }
+
+    fun challengeDescription(context: Context, rule: ChallengeRule): String {
+        val template = catalogTemplate(rule) ?: return rule.description
+        return ChallengeCatalogLocalization.description(template.catalogNumber, catalogLanguage(context)) ?: rule.description
+    }
+
+    fun templateTitle(context: Context, template: ChallengeTemplate): String =
+        ChallengeCatalogLocalization.title(template.catalogNumber, catalogLanguage(context)) ?: template.title
+
+    fun templateDescription(context: Context, template: ChallengeTemplate): String =
+        ChallengeCatalogLocalization.description(template.catalogNumber, catalogLanguage(context)) ?: template.description
+
+    fun challengeCategory(context: Context, category: String): String =
+        ChallengeCatalogLocalization.category(category, catalogLanguage(context))
+
+    private fun localeNumber(context: Context, value: Double, maxFraction: Int = 1): String =
+        NumberFormat.getNumberInstance(context.resources.configuration.locales[0]).apply {
+            maximumFractionDigits = maxFraction
+            minimumFractionDigits = 0
+        }.format(value)
+
+    private fun localeInteger(context: Context, value: Long): String =
+        NumberFormat.getIntegerInstance(context.resources.configuration.locales[0]).format(value)
+
+    private fun sportScope(context: Context, goal: GoalSpec): String {
+        val parts = ArrayList<String>()
+        goal.sportGroup?.let { group ->
+            parts += context.getString(when (group) {
+                SportGroup.ENDURANCE -> R.string.gm_sport_group_endurance
+                SportGroup.STRENGTH -> R.string.gm_sport_group_strength
+                SportGroup.MOBILITY -> R.string.gm_sport_group_mobility
+                SportGroup.GYMNASTICS -> R.string.gm_sport_group_gymnastics
+                SportGroup.YOGA -> R.string.gm_sport_group_yoga
+            })
+        }
+        goal.sports.sorted().forEach { parts += SportCatalog.label(context, it) }
+        return if (parts.isEmpty()) context.getString(R.string.gm_sport_any) else parts.distinct().joinToString(" · ")
+    }
+
+    /** Concrete target with units, sport scope and per-activity minimums (scale lets medal tiers show their threshold). */
+    private fun goalDetailBody(context: Context, goal: GoalSpec, scale: Double = 1.0): String {
+        val value = goal.target * scale
+        val body = when (goal.kind) {
+            GoalKind.ACTIVITY_COUNT -> {
+                val count = kotlin.math.ceil(value - 1e-9).toInt()
+                context.getString(R.string.gm_goal_detail_count, count, sportScope(context, goal))
+            }
+            GoalKind.TOTAL_DISTANCE_METERS ->
+                context.getString(R.string.gm_goal_detail_distance, localeNumber(context, value / 1000.0, 2), sportScope(context, goal))
+            GoalKind.TOTAL_DURATION_SECONDS ->
+                context.getString(R.string.gm_goal_detail_duration, localeNumber(context, value / 60.0, 1), sportScope(context, goal))
+            GoalKind.ACTIVE_CALORIES_KCAL ->
+                context.getString(R.string.gm_goal_detail_calories, localeNumber(context, value, 1))
+            GoalKind.STEPS ->
+                context.getString(R.string.gm_goal_detail_steps, localeInteger(context, kotlin.math.ceil(value - 1e-9).toLong()))
+            GoalKind.DISTINCT_SPORTS ->
+                context.getString(R.string.gm_goal_detail_sports, kotlin.math.ceil(value - 1e-9).toInt(), sportScope(context, goal))
+            GoalKind.DISTINCT_ACTIVE_DAYS ->
+                context.getString(R.string.gm_goal_detail_days, kotlin.math.ceil(value - 1e-9).toInt(), sportScope(context, goal))
+            GoalKind.SPORTS_WITH_MIN_ACTIVITIES ->
+                context.getString(
+                    R.string.gm_goal_detail_each,
+                    kotlin.math.ceil(value - 1e-9).toInt(),
+                    goal.perSportMinActivities ?: 1,
+                    sportScope(context, goal),
+                )
+            GoalKind.SINGLE_ACTIVITY_THRESHOLD -> when (goal.singleActivityMetric ?: SingleActivityMetric.DISTANCE_METERS) {
+                SingleActivityMetric.DISTANCE_METERS -> context.getString(
+                    R.string.gm_goal_detail_single_distance, localeNumber(context, value / 1000.0, 2), sportScope(context, goal)
+                )
+                SingleActivityMetric.DURATION_SECONDS -> context.getString(
+                    R.string.gm_goal_detail_single_duration, localeNumber(context, value / 60.0, 1), sportScope(context, goal)
+                )
+            }
+        }
+        val minimums = buildList {
+            goal.minActivityDistanceMeters?.let {
+                add(context.getString(R.string.gm_goal_min_distance, localeNumber(context, it / 1000.0, 2)))
+            }
+            goal.minActivityDurationSeconds?.let {
+                add(context.getString(R.string.gm_goal_min_duration, localeNumber(context, it / 60.0, 1)))
+            }
+        }
+        return if (minimums.isEmpty()) body else body + " · " + minimums.joinToString(", ")
+    }
+
+    fun goalDetail(context: Context, goal: GoalSpec, index: Int, scale: Double = 1.0): String =
+        context.getString(R.string.gm_goal_numbered, index + 1, goalDetailBody(context, goal, scale))
+
+    fun challengeGoalLines(context: Context, rule: ChallengeRule, scale: Double = 1.0): List<String> =
+        rule.goals.mapIndexed { index, goal -> goalDetail(context, goal, index, scale) }
+
+    fun challengeWindowText(context: Context, window: CalendarWindow, zoneId: ZoneId): String =
+        context.getString(
+            R.string.gm_challenge_window,
+            formatDate(window.start),
+            formatDate(window.endExclusive.minusDays(1)),
+            zoneId.id,
+        )
+
+    fun challengeMedalThresholdLines(context: Context, rule: ChallengeRule): List<String> {
+        val medals = rule.medals
+        val rows = ArrayList<String>()
+        fun add(tier: MedalTier, ratio: Double?) {
+            val label = tierLabel(context, tier) ?: return
+            rows += if (ratio == null) {
+                context.getString(R.string.gm_medal_threshold_unavailable, label)
+            } else {
+                context.getString(
+                    R.string.gm_medal_threshold_line,
+                    label,
+                    localeNumber(context, ratio, 2),
+                    rule.goals.mapIndexed { index, goal -> goalDetail(context, goal, index, ratio) }.joinToString(" ; "),
+                )
+            }
+        }
+        add(MedalTier.BRONZE, medals.bronzeRatio)
+        add(MedalTier.SILVER, medals.silverRatio)
+        add(MedalTier.GOLD, medals.goldRatio)
+        return rows
+    }
+
+    fun challengePreviewText(context: Context, rule: ChallengeRule, window: CalendarWindow, zoneId: ZoneId): String = buildString {
+        append(challengeTitle(context, rule))
+        val description = challengeDescription(context, rule)
+        if (description.isNotBlank() && description != challengeTitle(context, rule)) {
+            append('\n')
+            append(context.getString(R.string.gm_challenge_description_line, description))
+        }
+        append('\n')
+        append(challengeWindowText(context, window, zoneId))
+        append('\n')
+        append(context.getString(R.string.gm_challenge_goals_header))
+        challengeGoalLines(context, rule).forEach { append('\n'); append(it) }
+        append('\n')
+        append(context.getString(R.string.gm_challenge_medals_header))
+        challengeMedalThresholdLines(context, rule).forEach { append('\n'); append(it) }
+        append('\n')
+        append(context.getString(R.string.gm_challenge_preview_note))
+    }
 
     fun sportLabel(context: Context, snapshot: ChallengeSnapshot): String {
         val ids = snapshot.rule.goals.flatMap { it.sports }.distinct().sorted()
@@ -145,7 +299,7 @@ internal object GamificationFormatting {
     }
 
     fun goalsSummary(context: Context, snapshot: ChallengeSnapshot): String =
-        snapshot.rule.goals.mapIndexed { index, goal -> goalCriterion(context, goal, index) }.joinToString(" ; ")
+        challengeGoalLines(context, snapshot.rule).joinToString(" ; ")
 
     fun medalTierRuleText(context: Context, medals: MedalSpec): String {
         val silver = medals.silverRatio
@@ -179,7 +333,7 @@ internal object GamificationFormatting {
         } else context.getString(R.string.gm_share_result_progress, satisfied, evaluation.goals.size)
         return GamificationShareImage.ChallengeContent(
             eyebrow = context.getString(R.string.gm_challenge_eyebrow),
-            title = evaluation.snapshot.rule.title,
+            title = challengeTitle(context, evaluation.snapshot.rule),
             sportLabel = sportLabel(context, evaluation.snapshot),
             sportIconRes = sportIcon(evaluation.snapshot),
             resultText = resultText,
@@ -217,8 +371,9 @@ internal object GamificationFormatting {
         context: Context,
         evaluation: StreakEvaluation,
         history: StreakGoalHistory,
+        forceHistoricalRecord: Boolean = false,
     ): GamificationShareImage.StreakContent {
-        val plan = GamificationSharePlanner.planStreak(evaluation, history)
+        val plan = GamificationSharePlanner.planStreak(evaluation, history, forceHistoricalRecord)
         val metricName = metricLabel(context, evaluation.metric)
         val goalText = fixedGoalText(context, evaluation.metric, plan.fixedGoalValue)
         val goalShort = plan.fixedGoalValue?.let { amount ->
@@ -272,7 +427,7 @@ internal object GamificationFormatting {
         }
         val next = plan.nextBadge?.let { context.getString(R.string.gm_streak_next_badge, it) }
         return GamificationShareImage.StreakContent(
-            eyebrow = context.getString(R.string.gm_streak_eyebrow),
+            eyebrow = context.getString(if (forceHistoricalRecord) R.string.gm_streak_record_eyebrow else R.string.gm_streak_eyebrow),
             heroNumber = days.toString(),
             heroUnit = heroUnit,
             headline = headline,
@@ -282,6 +437,46 @@ internal object GamificationFormatting {
             badgeText = badge,
             qualifierText = qualifier,
             nextMilestoneText = next,
+            dateText = formatDate(LocalDate.now()),
+        )
+    }
+
+    fun milestoneShareContent(
+        context: Context,
+        evaluation: StreakEvaluation,
+        history: StreakGoalHistory,
+        milestone: StreakMilestone,
+    ): GamificationShareImage.StreakContent? {
+        val plan = GamificationSharePlanner.planMilestone(evaluation, history, milestone) ?: return null
+        val metricName = metricLabel(context, evaluation.metric)
+        val goalShort = plan.fixedGoalValue?.let { amount ->
+            if (evaluation.metric == StreakMetric.STEPS) integer(amount.toLong()) else number(amount)
+        }
+        val qualifiers = buildList {
+            if (plan.retroactive) add(context.getString(R.string.gm_streak_share_retroactive_note))
+            if (plan.containsPause) add(context.getString(R.string.gm_streak_share_paused_note))
+            if (plan.variableGoal) add(context.getString(R.string.gm_streak_share_variable_note))
+        }
+        val badgeText = if (milestone.retroactive) {
+            context.getString(R.string.gm_streak_badge_retroactive_earned, milestone.days, formatDate(plan.achievedOn))
+        } else {
+            context.getString(R.string.gm_streak_badge_earned, milestone.days, formatDate(plan.achievedOn))
+        }
+        return GamificationShareImage.StreakContent(
+            eyebrow = context.getString(R.string.gm_streak_milestone_eyebrow),
+            heroNumber = milestone.days.toString(),
+            heroUnit = context.getString(R.string.gm_streak_days),
+            headline = context.getString(R.string.gm_streak_share_milestone_headline, metricName, milestone.days),
+            metricText = context.getString(R.string.gm_streak_share_milestone_metric, milestone.days, formatDate(plan.achievedOn)),
+            periodText = context.getString(
+                R.string.gm_period,
+                formatDate(plan.runStart),
+                formatDate(plan.achievedOn),
+            ),
+            recordText = if (plan.record > 0) context.getString(R.string.gm_streak_record, plan.record) else null,
+            badgeText = badgeText,
+            qualifierText = qualifiers.takeIf { it.isNotEmpty() }?.joinToString(" "),
+            nextMilestoneText = evaluation.nextMilestone?.let { context.getString(R.string.gm_streak_next_badge, it) },
             dateText = formatDate(LocalDate.now()),
         )
     }

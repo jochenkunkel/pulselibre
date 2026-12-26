@@ -91,6 +91,11 @@ Export et sauvegarde locaux des données (choisir une période puis exporter), a
 - **Apparence :** Système / Clair / Sombre.
 - **Supprimer le profil** efface uniquement les données du profil (pas les mesures ni les réglages SpO₂) et demande deux confirmations.
 
+
+## Séries de réussite et défis
+
+Dans **Vue d’ensemble**, sous le stress/niveau d’énergie, vous trouvez votre série de réussite et l’accès aux défis. Avant d’accepter un défi, tous les objectifs, unités, exigences minimales, la période et tous les seuils de médaille sont affichés en entier. Le détail de la série contient l’historique complet avec dates de début/fin, série actuelle et plus longue ; les records et badges obtenus peuvent être partagés séparément. Détails et limites : [Erfolgsserien und Challenges (allemand)](GAMIFICATION.md).
+
 ## 4. Remarques
 - **Mode sombre/clair, grands caractères, TalkBack :** l’application suit les réglages système ; les icônes de la barre d’état s’adaptent au thème. La prise en charge de TalkBack est un objectif, mais aucun contrôle complet sur appareil n’a encore été effectué.
 - Les autorisations **Bluetooth** (« Appareils à proximité ») et notifications sont nécessaires à l’enregistrement. Sans elles, l’application affiche « Autorisation Bluetooth manquante ».

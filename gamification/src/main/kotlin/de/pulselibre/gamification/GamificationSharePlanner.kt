@@ -25,14 +25,91 @@ data class StreakSharePlan(
  * produced for a verified, unbroken run against one fixed goal without pauses, retroactive evaluation or variable
  * daily goals. Every other case gets an explicit alternative qualifier; missing data never produces a success claim.
  */
+data class MilestoneSharePlan(
+    val milestoneDays: Int,
+    val achievedOn: LocalDate,
+    val runStart: LocalDate,
+    val runEnd: LocalDate,
+    val containsPause: Boolean,
+    val retroactive: Boolean,
+    val variableGoal: Boolean,
+    val fixedGoalValue: Double?,
+    val record: Int,
+)
+
 object GamificationSharePlanner {
-    fun planStreak(evaluation: StreakEvaluation, history: StreakGoalHistory): StreakSharePlan {
-        val preferCurrent = evaluation.currentStreak > 0 && evaluation.currentRun != null
+    /**
+     * Classifies a current/longest run. [forceHistoricalRecord] explicitly shares the longest historical record even
+     * while a (shorter) current run exists; wording remains truthful for pauses/variable goals/retroactive mode.
+     */
+    fun planStreak(
+        evaluation: StreakEvaluation,
+        history: StreakGoalHistory,
+        forceHistoricalRecord: Boolean = false,
+    ): StreakSharePlan {
+        val preferCurrent = !forceHistoricalRecord && evaluation.currentStreak > 0 && evaluation.currentRun != null
         val run = if (preferCurrent) evaluation.currentRun else evaluation.longestRun
+        return planForRun(evaluation, history, run, usesLongestRecord = !preferCurrent)
+    }
+
+    /** Plans a share card for one already achieved milestone/badge (uses its run start/end and achieved date). */
+    fun planMilestone(evaluation: StreakEvaluation, history: StreakGoalHistory, milestone: StreakMilestone): MilestoneSharePlan? {
+        if (!milestone.achieved) return null
+        val achievedOn = milestone.firstAchievedOn ?: return null
+        val run = evaluation.runs
+            .filter { it.length >= milestone.days }
+            .minByOrNull { it.start } ?: return null
+        val (variableGoal, fixedValue) = goalClassification(evaluation, history, run.start, run.endInclusive)
+        return MilestoneSharePlan(
+            milestoneDays = milestone.days,
+            achievedOn = achievedOn,
+            runStart = run.start,
+            runEnd = run.endInclusive,
+            containsPause = run.containsPause,
+            retroactive = evaluation.retroactive,
+            variableGoal = variableGoal,
+            fixedGoalValue = fixedValue,
+            record = evaluation.longestStreak,
+        )
+    }
+
+    private fun planForRun(
+        evaluation: StreakEvaluation,
+        history: StreakGoalHistory,
+        run: StreakRun?,
+        usesLongestRecord: Boolean,
+    ): StreakSharePlan {
         val days = if (run != null) run.length else 0
         val start = run?.start
         val end = run?.endInclusive
         val containsPause = run?.containsPause == true
+        val (variableGoal, fixedValue) = goalClassification(evaluation, history, start, end)
+        val unbrokenFixed = run != null && !containsPause && !evaluation.retroactive && !variableGoal
+        val highestBadge = evaluation.milestones.lastOrNull { it.achieved }
+        return StreakSharePlan(
+            metric = evaluation.metric,
+            days = days,
+            usesLongestRecord = usesLongestRecord && run != null,
+            runStart = start,
+            runEnd = end,
+            unbrokenFixedGoal = unbrokenFixed,
+            containsPause = containsPause,
+            retroactive = evaluation.retroactive,
+            variableGoal = variableGoal,
+            needsSync = evaluation.needsSync && days == 0 || evaluation.provisional && days == 0,
+            fixedGoalValue = fixedValue,
+            record = evaluation.longestStreak,
+            highestBadge = highestBadge,
+            nextBadge = evaluation.nextMilestone,
+        )
+    }
+
+    private fun goalClassification(
+        evaluation: StreakEvaluation,
+        history: StreakGoalHistory,
+        start: LocalDate?,
+        end: LocalDate?,
+    ): Pair<Boolean, Double?> {
         val entriesInRange = if (start != null && end != null) {
             val entries = history.entries
             entries.filterIndexed { index, entry ->
@@ -52,23 +129,6 @@ object GamificationSharePlanner {
         } else if (!variableGoal && entriesInRange.map { it.settings }.distinct().size <= 1) {
             settingsAtStart?.fixedTarget
         } else null
-        val unbrokenFixed = run != null && !containsPause && !evaluation.retroactive && !variableGoal
-        val highestBadge = evaluation.milestones.lastOrNull { it.achieved }
-        return StreakSharePlan(
-            metric = evaluation.metric,
-            days = days,
-            usesLongestRecord = !preferCurrent && run != null,
-            runStart = start,
-            runEnd = end,
-            unbrokenFixedGoal = unbrokenFixed,
-            containsPause = containsPause,
-            retroactive = evaluation.retroactive,
-            variableGoal = variableGoal,
-            needsSync = evaluation.needsSync && days == 0 || evaluation.provisional && days == 0,
-            fixedGoalValue = fixedValue,
-            record = evaluation.longestStreak,
-            highestBadge = highestBadge,
-            nextBadge = evaluation.nextMilestone,
-        )
+        return variableGoal to fixedValue
     }
 }

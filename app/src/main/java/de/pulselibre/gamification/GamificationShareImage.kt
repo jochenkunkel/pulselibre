@@ -17,6 +17,7 @@ import android.os.Looper
 import androidx.core.content.FileProvider
 import de.pulselibre.R
 import java.io.File
+import java.util.UUID
 
 /**
  * Dynamic share posters for challenges and streaks in the existing ActivityShareImage design (1080 × 1350, palette
@@ -378,7 +379,8 @@ internal object GamificationShareImage {
         Thread {
             val uri = try {
                 val bitmap = render()
-                write(appContext, bitmap, prefix)
+                val file = createShareFile(appContext, bitmap, prefix)
+                FileProvider.getUriForFile(appContext, appContext.packageName + ".share", file)
             } catch (_: Exception) {
                 null
             }
@@ -403,12 +405,36 @@ internal object GamificationShareImage {
         }.start()
     }
 
+    /**
+     * Thread-safe poster file creation: unique names prevent concurrent shares from overwriting each other and
+     * cache cleanup only removes stale files (older than [SHARE_RETENTION_MS]), never another just-created or
+     * in-flight share. Files remain readable long enough for receiving apps to open the granted URI.
+     */
     @androidx.annotation.WorkerThread
-    private fun write(context: Context, bitmap: Bitmap, prefix: String): android.net.Uri {
-        val dir = File(context.cacheDir, "gamification_share").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "pulselibre_erfolg_${prefix}_${System.currentTimeMillis() / 1000}.jpg")
+    internal fun createShareFile(
+        context: Context,
+        bitmap: Bitmap,
+        prefix: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): File {
+        val appContext = context.applicationContext
+        val dir = File(appContext.cacheDir, "gamification_share").apply { mkdirs() }
+        val file = synchronized(SHARE_LOCK) {
+            cleanupStaleShareFiles(dir, nowMs)
+            File(dir, "pulselibre_erfolg_${prefix}_${nowMs}_${UUID.randomUUID()}.jpg")
+        }
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it) }
-        return FileProvider.getUriForFile(context, context.packageName + ".share", file)
+        return file
     }
+
+    @androidx.annotation.WorkerThread
+    internal fun cleanupStaleShareFiles(dir: File, nowMs: Long, retentionMs: Long = SHARE_RETENTION_MS) {
+        val cutoff = nowMs - retentionMs
+        dir.listFiles()?.forEach { candidate ->
+            if (candidate.isFile && candidate.lastModified() < cutoff) candidate.delete()
+        }
+    }
+
+    internal const val SHARE_RETENTION_MS = 24L * 60L * 60L * 1_000L
+    private val SHARE_LOCK = Any()
 }
