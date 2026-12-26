@@ -400,7 +400,8 @@ internal object WearableCanonicalDiagnostics {
             report.storageFailureCount > 0 || report.rolledBackCount > 0 -> "history_storage_failure"
             else -> "history_not_committed"
         }
-        val uncommitted = report.outcomes.size
+        // Explicit input-record contract: technical transaction/helper failures in `outcomes` are not records.
+        val uncommitted = report.uncommittedRecordCount
         recordEvent(context, code, null, isFailure = true,
             extraCounter = "history_uncommitted_records", extraAmount = uncommitted)
     }
