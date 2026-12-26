@@ -181,7 +181,7 @@ class CanonicalObservationWriteContractTest {
         assertEquals(5, n.submittedRecordCount)
         assertEquals(5, n.recordOutcomeCount)
         assertEquals(5, n.outcomes.count { it.record != null })
-        assertEquals(1, n.insertedCount)
+        assertEquals(2, n.insertedCount)
         assertEquals(1, n.identicalDuplicateCount)
         assertEquals(1, n.conflictCount)
         assertEquals(1, n.invalidCount)
