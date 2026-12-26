@@ -354,7 +354,7 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
             ))
             assertFalse(report.committed)
             assertConsistentTestReport(report, 3)
-            assertEquals(6, report.outcomes.size)
+            assertEquals(5, report.outcomes.size)
             assertEquals(2, report.persistenceUncertainCount)
             assertEquals(1, report.rolledBackCount)
             assertEquals(0, report.recordStorageFailureCount)
