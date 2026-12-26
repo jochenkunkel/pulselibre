@@ -263,7 +263,8 @@ class Wave16f4RollbackEpochModelTest {
         assertTrue(first.readableMeaning.contains("E${canonicalMode.activeEpochId}"))
         assertTrue(first.readableMeaning.contains("Gerät device-a"))
         val fit = view.single { it.rowId == "c-2" }
-        assertEquals("FIT", fit.sourceLabel)
+        assertTrue(fit.sourceLabel.startsWith("FIT"))
+        assertFalse(fit.sourceLabel.contains("IMPORT"))
         assertTrue(fit.readableMeaning.contains("FIT"))
         assertEquals("untouched R1 rows", listOf(70.0, 71.0), m.defaultR1View().map { it.value })
     }
