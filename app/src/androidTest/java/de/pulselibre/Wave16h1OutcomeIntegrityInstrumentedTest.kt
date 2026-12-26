@@ -122,10 +122,13 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
             }
         }
 
+    private fun triggerSuffix(sampleId: String): String =
+        sampleId.map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
+
     private fun installObservationInsertFailure(context: Context, sampleId: String) {
         CirqaDatabase(context).use { db ->
             db.writableDatabase.execSQL(
-                """CREATE TRIGGER w16h1_fail_observation BEFORE INSERT ON observations
+                """CREATE TRIGGER w16h1_fail_observation_${triggerSuffix(sampleId)} BEFORE INSERT ON observations
                    WHEN NEW.sample_id = '$sampleId'
                    BEGIN SELECT RAISE(ABORT, 'synthetic observation insert failure'); END"""
             )
@@ -135,7 +138,7 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
     private fun installProvenanceInsertFailure(context: Context, sampleId: String) {
         CirqaDatabase(context).use { db ->
             db.writableDatabase.execSQL(
-                """CREATE TRIGGER w16h1_fail_provenance BEFORE INSERT ON generic_observation_provenance
+                """CREATE TRIGGER w16h1_fail_provenance_${triggerSuffix(sampleId)} BEFORE INSERT ON generic_observation_provenance
                    WHEN NEW.sample_id = '$sampleId'
                    BEGIN SELECT RAISE(ABORT, 'synthetic provenance insert failure'); END"""
             )
