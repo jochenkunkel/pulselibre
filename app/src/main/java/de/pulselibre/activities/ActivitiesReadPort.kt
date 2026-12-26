@@ -184,7 +184,7 @@ internal class DatabaseActivitiesReadPort(
                      ON p.device_id = o.device_id AND p.metric = o.metric
                     AND p.measured_at_ms = o.measured_at_ms AND p.sample_id = o.sample_id
                    WHERE o.metric IN ($placeholders)
-                   ORDER BY o.measured_at_ms, o.device_id, o.source_sha256, o.record_ordinal, o.sample_id""",
+                   ORDER BY o.measured_at_ms, o.device_id, p.source_sha256, p.record_ordinal, o.sample_id""",
                 metrics.toTypedArray()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
