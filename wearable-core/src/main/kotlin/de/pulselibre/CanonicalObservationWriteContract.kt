@@ -91,11 +91,7 @@ sealed interface CanonicalObservationWriteOutcome {
 }
 
 private fun defaultSubmittedRecordCount(outcomes: List<CanonicalObservationWriteOutcome>): Int =
-    outcomes.count {
-        it.record != null ||
-            (it is CanonicalObservationWriteOutcome.StorageFailure &&
-                it.category == CanonicalWriteFailureCategory.RECORD_OPERATION)
-    }
+    outcomes.count { it.record != null }
 
 /**
  * Batch summary with an explicit input-record contract and typed technical failures.
@@ -103,10 +99,16 @@ private fun defaultSubmittedRecordCount(outcomes: List<CanonicalObservationWrite
  * - [submittedRecordCount] is the explicit number of input records submitted for this report. Contract producers pass
  *   the original input size (also across rolled-back/uncertain transformations); technical failures never increase it.
  * - Per-record partition: submitted records = [persistedCount] + [identicalDuplicateCount] +
- *   [confirmedNotPersistedCount] + [persistenceUncertainCount]. [unaccountedRecordCount] must be zero.
+ *   [confirmedNotPersistedCount] + [persistenceUncertainCount]. [unaccountedRecordCount] must be zero for
+ *   contract-consistent reports; [hasCompleteRecordPartition] and [hasConsistentResultPartition] expose this check
+ *   without throwing or silently clamping.
+ * - [classify] returns a pure planning report (hypothetical commit if later executed without failures); only a report
+ *   returned by the write port (`appendAtomic`) is persistence evidence. Result consumers must reject reports whose
+ *   [hasConsistentResultPartition] is false.
  * - [uncommittedRecordCount] is the count used by diagnostics for non-confirmed submitted records (confirmed
  *   not-persisted plus persistence-uncertain records; identical duplicates are already-confirmed existing data).
- * - [transactionFailures] / [helperLifecycleFailures] / [otherTechnicalFailures] are typed technical failure views.
+ * - [transactionFailures] / [helperLifecycleFailures] / [otherTechnicalFailures] are typed technical failure views and
+ *   are never counted as submitted records.
  * - [committed] distinguishes an actual SQLite commit; [persistedCount] is zero whenever nothing was committed, and
  *   [PersistenceUncertain][CanonicalObservationWriteOutcome.PersistenceUncertain] is never presented as rollback,
  *   confirmed data loss or a successful commit.
@@ -130,6 +132,7 @@ data class CanonicalObservationWriteReport(
     val storageFailureCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.StorageFailure }
     val recordStorageFailureCount: Int get() = outcomes.count {
         it is CanonicalObservationWriteOutcome.StorageFailure &&
+            it.record != null &&
             it.category == CanonicalWriteFailureCategory.RECORD_OPERATION
     }
     val rolledBackCount: Int get() = outcomes.count { it is CanonicalObservationWriteOutcome.RolledBack }
@@ -170,6 +173,36 @@ data class CanonicalObservationWriteReport(
 
     /** Submitted records not accounted for by any per-record outcome category (must be zero for contract reports). */
     val unaccountedRecordCount: Int get() = submittedRecordCount - accountedOutcomeRecordCount
+
+    /**
+     * Complete record partition independent of `committed`: every submitted record has exactly one record-bound
+     * outcome, technical failures carry no record and are never counted as records, and no negative/missing/extra
+     * count is clamped. True for valid planning and result reports.
+     */
+    val hasCompleteRecordPartition: Boolean
+        get() = submittedRecordCount >= 0 &&
+            recordOutcomeCount == submittedRecordCount &&
+            accountedOutcomeRecordCount == submittedRecordCount &&
+            unaccountedRecordCount == 0 &&
+            outcomes.none { outcome ->
+                outcome is CanonicalObservationWriteOutcome.StorageFailure &&
+                    ((outcome.record == null) ==
+                        (outcome.category == CanonicalWriteFailureCategory.RECORD_OPERATION))
+            }
+
+    /**
+     * Contradiction-free completed/result partition:
+     * `submittedRecordCount == persistedCount + identicalDuplicateCount + confirmedNotPersistedCount +
+     * persistenceUncertainCount`; a committed report carries neither cancellation nor rollback-requiring outcomes,
+     * and a non-committed report never presents planned [Inserted] inserts as confirmed. Production result consumers
+     * fail closed when this is false.
+     */
+    val hasConsistentResultPartition: Boolean
+        get() = hasCompleteRecordPartition &&
+            submittedRecordCount == persistedCount + identicalDuplicateCount +
+                confirmedNotPersistedCount + persistenceUncertainCount &&
+            (!committed || !wouldRequireRollback) &&
+            (committed || insertedCount == 0)
 }
 
 /** Compact allocation-light identity key used by batch planning; exact same four PK columns as the canonical table. */
