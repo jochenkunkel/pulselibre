@@ -44,6 +44,14 @@ private enum class RecorderState { OPEN, CLOSE_REQUESTED, CLOSED, FAILED }
 /** Observable quiescence state of one session wrapper (fixed technical states, no personal data). */
 internal enum class QuiescenceCloseState { NONE, AWAITING_QUIESCENCE, TIMED_OUT, COMPLETED, FAILED }
 
+/** Why a session wrapper was not admitted; [terminalFailure] preserves the original recorder failure. */
+internal enum class CanonicalSessionRejectionReason { TERMINAL_FAILURE }
+
+internal data class CanonicalSessionRejection(
+    val reason: CanonicalSessionRejectionReason,
+    val terminalFailure: Throwable?,
+)
+
 /** One-shot scheduler abstraction for bounded quiescence timeout diagnostics (testable, no per-session thread). */
 internal fun interface QuiescenceScheduler {
     fun schedule(delayMs: Long, onTimeout: () -> Unit): QuiescenceScheduledTask
@@ -290,21 +298,72 @@ internal class WearableCanonicalRecorder(
         }
     }
 
+    private sealed interface SessionAdmissionOutcome {
+        data class Admitted(val token: CanonicalSessionToken) : SessionAdmissionOutcome
+        data class Rejected(val failure: Throwable?) : SessionAdmissionOutcome
+    }
+
+    private data class SessionAdmissionAbort(
+        val terminalFailure: Throwable?,
+        val closing: Boolean,
+        val cleanupFailure: Throwable?,
+    )
+
     /**
-     * Terminal FAILED never admits a real session: openSession still returns a quarantined fail-closed wrapper (for
-     * API callers/adapters that always open then close) with an inactive, released token that is not counted in
-     * activeSessions and cannot write, read history, register a quiescence timeout or reopen resources.
+     * Admits a session token before any adapter selection/session creation. Terminal FAILED is rejected explicitly
+     * with the preserved terminal failure; closing/failed-close-check states keep throwing from ensureReusableLocked.
      */
-    private fun acquireSession(): CanonicalSessionToken = lock.withLock {
+    private fun admitSessionLocked(): SessionAdmissionOutcome {
         if (state == RecorderState.FAILED) {
-            return@withLock CanonicalSessionToken(++nextSessionId).also {
-                it.active = false
-                it.released = true
-            }
+            return SessionAdmissionOutcome.Rejected(closeFailure)
         }
         val token = ensureReusableLocked()
         activeSessions++
-        token
+        return SessionAdmissionOutcome.Admitted(token)
+    }
+
+    /** Cancels an admitted but never published session-open attempt without leaking activeSessions or resources. */
+    private fun abortSessionAdmission(token: CanonicalSessionToken): SessionAdmissionAbort = lock.withLock {
+        val wasClosing = explicitCloseRequested || state == RecorderState.CLOSE_REQUESTED || closeAllWhenIdle
+        if (!token.released) {
+            token.active = false
+            token.released = true
+            if (activeSessions > 0) activeSessions--
+        }
+        var cleanupFailure: Throwable? = null
+        if (activeSessions == 0) {
+            when {
+                state == RecorderState.FAILED -> finalizeFailedCleanupLocked()
+                state == RecorderState.CLOSED -> Unit
+                explicitCloseRequested || closeAllWhenIdle -> {
+                    closeAllWhenIdle = false
+                    try {
+                        performExplicitCloseLocked()
+                    } catch (t: Throwable) {
+                        cleanupFailure = t
+                    }
+                }
+                state != RecorderState.CLOSE_REQUESTED -> {
+                    try {
+                        performAutoCloseOwnedLocked()
+                    } catch (t: Throwable) {
+                        cleanupFailure = t
+                    }
+                }
+            }
+        }
+        changed.signalAll()
+        SessionAdmissionAbort(
+            terminalFailure = closeFailure,
+            closing = wasClosing && closeFailure == null,
+            cleanupFailure = cleanupFailure,
+        )
+    }
+
+    /** True only while the session token is still admitted to an OPEN recorder generation. */
+    internal fun isSessionUsable(token: CanonicalSessionToken): Boolean = lock.withLock {
+        token.active && !token.released && state == RecorderState.OPEN &&
+            !explicitCloseRequested && closeFailure == null
     }
 
     private fun deactivateLocked(token: CanonicalSessionToken) {
@@ -474,17 +533,77 @@ internal class WearableCanonicalRecorder(
         identity: WearableIdentity,
         observer: ((CanonicalWearableWriteEvent) -> Unit)? = null,
     ): CanonicalWearableSession? {
-        val adapter = registry.adapterFor(identity) ?: return null
-        val session = try {
-            adapter.openSession(identity)
-        } catch (_: Exception) {
+        // State check + token admission happen before adapter selection/session creation; no adapter call occurs
+        // under the recorder lock, and terminal FAILED returns an explicitly rejected wrapper without opening any
+        // adapter/session/transport/collection/history resource.
+        val admission = lock.withLock { admitSessionLocked() }
+        if (admission is SessionAdmissionOutcome.Rejected) {
+            return CanonicalWearableSession.rejected(this, identity, admission.failure, observer)
+        }
+        val token = (admission as SessionAdmissionOutcome.Admitted).token
+        val adapter = try {
+            registry.adapterFor(identity)
+        } catch (t: Throwable) {
+            val abort = abortSessionAdmission(token)
+            if (abort.cleanupFailure != null && abort.cleanupFailure !== t) t.addSuppressed(abort.cleanupFailure)
+            throw t
+        }
+        if (adapter == null) {
+            val abort = abortSessionAdmission(token)
+            if (abort.terminalFailure != null) {
+                return CanonicalWearableSession.rejected(this, identity, abort.terminalFailure, observer)
+            }
+            if (abort.cleanupFailure != null) throw abort.cleanupFailure
+            if (abort.closing) throw IllegalStateException("canonical recorder is closing")
             return null
         }
-        val token = try {
-            acquireSession()
+        var opened: WearableSession? = null
+        var openFailure: Throwable? = null
+        try {
+            opened = adapter.openSession(identity)
         } catch (t: Throwable) {
-            try { session.close() } catch (_: Throwable) {}
-            throw t
+            openFailure = t
+        }
+        if (openFailure != null) {
+            val abort = abortSessionAdmission(token)
+            if (abort.cleanupFailure != null && abort.cleanupFailure !== openFailure) {
+                openFailure.addSuppressed(abort.cleanupFailure)
+            }
+            if (abort.terminalFailure != null) {
+                return CanonicalWearableSession.rejected(this, identity, abort.terminalFailure, observer)
+            }
+            if (abort.closing) throw IllegalStateException("canonical recorder is closing", openFailure)
+            if (abort.cleanupFailure != null) throw abort.cleanupFailure
+            if (openFailure is Exception) return null
+            throw openFailure
+        }
+        val session = opened!!
+        if (!isSessionUsable(token)) {
+            // The recorder became terminal/closing while the adapter session was being created: close the just
+            // opened resource before releasing the admission, and never publish a usable session.
+            var closeFailure: Throwable? = null
+            try {
+                session.close()
+            } catch (t: Throwable) {
+                closeFailure = t
+            }
+            val abort = abortSessionAdmission(token)
+            val terminal = abort.terminalFailure
+            if (terminal != null) {
+                if (closeFailure != null && closeFailure !== terminal) {
+                    try { terminal.addSuppressed(closeFailure) } catch (_: Throwable) { }
+                }
+                return CanonicalWearableSession.rejected(this, identity, terminal, observer)
+            }
+            if (abort.closing) throw IllegalStateException("canonical recorder is closing", closeFailure)
+            if (abort.cleanupFailure != null) {
+                if (closeFailure != null && closeFailure !== abort.cleanupFailure) {
+                    try { abort.cleanupFailure.addSuppressed(closeFailure) } catch (_: Throwable) { }
+                }
+                throw abort.cleanupFailure
+            }
+            if (closeFailure != null) throw closeFailure
+            throw IllegalStateException("canonical session admission invalidated")
         }
         return CanonicalWearableSession(session, this, token, observer)
     }
@@ -905,54 +1024,114 @@ internal class WearableCanonicalRecorder(
 private fun Exception.safeMessageOrClass(): String = message?.take(120) ?: javaClass.simpleName
 
 /** Session wrapper keeping the single adapter session lifecycle while attaching canonical live/history ingress. */
-internal class CanonicalWearableSession(
-    private val delegate: WearableSession,
+internal class CanonicalWearableSession private constructor(
+    private val delegate: WearableSession?,
     private val recorder: WearableCanonicalRecorder,
-    private val token: CanonicalSessionToken,
-    private val observer: ((CanonicalWearableWriteEvent) -> Unit)? = null,
+    private val token: CanonicalSessionToken?,
+    private val observer: ((CanonicalWearableWriteEvent) -> Unit)?,
+    private val requestedIdentity: WearableIdentity,
+    private val requestedProfile: WearableProfile,
+    internal val rejection: CanonicalSessionRejection?,
 ) : WearableSession {
-    override val identity: WearableIdentity get() = delegate.identity
-    override val profile: WearableProfile get() = delegate.profile
+    internal constructor(
+        delegate: WearableSession,
+        recorder: WearableCanonicalRecorder,
+        token: CanonicalSessionToken,
+        observer: ((CanonicalWearableWriteEvent) -> Unit)? = null,
+    ) : this(delegate, recorder, token, observer, delegate.identity, delegate.profile, null)
+
+    override val identity: WearableIdentity get() = requestedIdentity
+    override val profile: WearableProfile get() = requestedProfile
+
+    internal val isRejected: Boolean get() = rejection != null
+
+    /** Preserves the original recorder terminal failure for both admitted (after close failure) and rejected sessions. */
+    internal fun terminalFailureOrNull(): Throwable? =
+        rejection?.terminalFailure ?: recorder.terminalFailureOrNull()
+
     private val historyLock = Any()
     private var activeHistory: WearableOperationHandle? = null
 
+    private var localBandActivity: ((Int) -> Unit)? = null
     /** Preserves the existing CIRQA activity bridge for production callers through the wrapper. */
     var onBandActivity: ((Int) -> Unit)?
-        get() = (delegate as? CirqaWearableSession)?.onBandActivity
-        set(value) { (delegate as? CirqaWearableSession)?.onBandActivity = value }
+        get() = if (rejection != null) localBandActivity else (delegate as? CirqaWearableSession)?.onBandActivity
+        set(value) {
+            if (rejection != null) {
+                localBandActivity = value
+            } else {
+                (delegate as? CirqaWearableSession)?.onBandActivity = value
+            }
+        }
 
-    override fun bindTransportReservation(reservation: de.pulselibre.wearable.core.WearableSessionCoordinator.Reservation) =
-        delegate.bindTransportReservation(reservation)
+    private fun rejectionFailure(): WearableFailure {
+        val failure = rejection?.terminalFailure
+        val type = failure?.javaClass?.simpleName ?: "TerminalFailure"
+        return WearableFailure(WearableFailureKind.STORAGE, false, "canonical_recorder_terminal_failure_$type")
+    }
+
+    private fun inactiveFailure(): WearableFailure =
+        WearableFailure(WearableFailureKind.STORAGE, false, "canonical_session_inactive")
+
+    private fun emitFailure(listener: WearableEventListener, operation: WearableOperation, failure: WearableFailure) {
+        try { listener.onEvent(WearableEvent.Failed(operation, failure)) } catch (_: Exception) { }
+    }
+
+    private fun operationFor(mode: WearableCollectionMode): WearableOperation = when (mode) {
+        WearableCollectionMode.FULL_RECORDING -> WearableOperation.FULL_RECORDING
+        WearableCollectionMode.VISIBLE_REALTIME -> WearableOperation.VISIBLE_REALTIME
+        WearableCollectionMode.ACTIVITY_WATCH -> WearableOperation.ACTIVITY_WATCH
+        WearableCollectionMode.STOPPED -> WearableOperation.FULL_RECORDING
+    }
+
+    override fun bindTransportReservation(reservation: de.pulselibre.wearable.core.WearableSessionCoordinator.Reservation) {
+        if (rejection != null) return
+        val currentToken = token ?: return
+        if (!recorder.isSessionUsable(currentToken)) return
+        delegate!!.bindTransportReservation(reservation)
+    }
 
     override fun startCollection(mode: WearableCollectionMode, listener: WearableEventListener) {
+        if (rejection != null) {
+            emitFailure(listener, operationFor(mode), rejectionFailure())
+            return
+        }
+        val currentToken = token
+        if (currentToken == null || !recorder.isSessionUsable(currentToken)) {
+            emitFailure(listener, operationFor(mode), inactiveFailure())
+            return
+        }
         val required = when (mode) {
             WearableCollectionMode.FULL_RECORDING, WearableCollectionMode.VISIBLE_REALTIME -> WearableCapability.LIVE_METRICS
             WearableCollectionMode.ACTIVITY_WATCH -> WearableCapability.ACTIVITY_DETECTION
             WearableCollectionMode.STOPPED -> null
         }
         if (required != null && required !in profile.capabilities) {
-            val op = when (mode) {
-                WearableCollectionMode.FULL_RECORDING -> WearableOperation.FULL_RECORDING
-                WearableCollectionMode.VISIBLE_REALTIME -> WearableOperation.VISIBLE_REALTIME
-                WearableCollectionMode.ACTIVITY_WATCH -> WearableOperation.ACTIVITY_WATCH
-                WearableCollectionMode.STOPPED -> WearableOperation.FULL_RECORDING
-            }
-            listener.onEvent(WearableEvent.Failed(op, WearableFailure(
+            emitFailure(listener, operationFor(mode), WearableFailure(
                 WearableFailureKind.UNAVAILABLE, false, "Required wearable capability missing: ${required.name}",
-            )))
+            ))
             return
         }
-        delegate.startCollection(mode, recorder.liveListener(token, listener, observer))
+        delegate!!.startCollection(mode, recorder.liveListener(currentToken, listener, observer))
     }
 
     override fun syncHistory(reason: WearableSyncReason, listener: WearableEventListener): WearableOperationHandle {
-        if (WearableCapability.HISTORICAL_SYNC !in profile.capabilities) {
-            listener.onEvent(WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC, WearableFailure(
-                WearableFailureKind.UNAVAILABLE, false, "Required wearable capability missing: HISTORICAL_SYNC",
-            )))
+        if (rejection != null) {
+            emitFailure(listener, WearableOperation.HISTORICAL_SYNC, rejectionFailure())
             return WearableOperationHandle { }
         }
-        val handle = recorder.syncHistory(delegate, token, reason, listener, observer)
+        val currentToken = token
+        if (currentToken == null || !recorder.isSessionUsable(currentToken)) {
+            emitFailure(listener, WearableOperation.HISTORICAL_SYNC, inactiveFailure())
+            return WearableOperationHandle { }
+        }
+        if (WearableCapability.HISTORICAL_SYNC !in profile.capabilities) {
+            emitFailure(listener, WearableOperation.HISTORICAL_SYNC, WearableFailure(
+                WearableFailureKind.UNAVAILABLE, false, "Required wearable capability missing: HISTORICAL_SYNC",
+            ))
+            return WearableOperationHandle { }
+        }
+        val handle = recorder.syncHistory(delegate!!, currentToken, reason, listener, observer)
         synchronized(historyLock) { activeHistory = handle }
         return object : WearableOperationHandle {
             override fun cancel(reason: String?) {
@@ -963,17 +1142,30 @@ internal class CanonicalWearableSession(
     }
 
     override fun refreshMetadata(listener: WearableEventListener): WearableOperationHandle {
-        if (WearableCapability.DEVICE_METADATA !in profile.capabilities) {
-            listener.onEvent(WearableEvent.Failed(WearableOperation.METADATA_REFRESH, WearableFailure(
-                WearableFailureKind.UNAVAILABLE, false, "Required wearable capability missing: DEVICE_METADATA",
-            )))
+        if (rejection != null) {
+            emitFailure(listener, WearableOperation.METADATA_REFRESH, rejectionFailure())
             return WearableOperationHandle { }
         }
-        return delegate.refreshMetadata(listener)
+        val currentToken = token
+        if (currentToken == null || !recorder.isSessionUsable(currentToken)) {
+            emitFailure(listener, WearableOperation.METADATA_REFRESH, inactiveFailure())
+            return WearableOperationHandle { }
+        }
+        if (WearableCapability.DEVICE_METADATA !in profile.capabilities) {
+            emitFailure(listener, WearableOperation.METADATA_REFRESH, WearableFailure(
+                WearableFailureKind.UNAVAILABLE, false, "Required wearable capability missing: DEVICE_METADATA",
+            ))
+            return WearableOperationHandle { }
+        }
+        return delegate!!.refreshMetadata(listener)
     }
 
-    override fun requestEndActivity(): Boolean =
-        if (WearableCapability.ACTIVITY_CONTROL in profile.capabilities) delegate.requestEndActivity() else false
+    override fun requestEndActivity(): Boolean {
+        if (rejection != null) return false
+        val currentToken = token ?: return false
+        if (!recorder.isSessionUsable(currentToken)) return false
+        return if (WearableCapability.ACTIVITY_CONTROL in profile.capabilities) delegate!!.requestEndActivity() else false
+    }
 
     private fun takeActiveHistory(): WearableOperationHandle? = synchronized(historyLock) {
         val current = activeHistory
@@ -986,26 +1178,34 @@ internal class CanonicalWearableSession(
 
     override fun close() {
         if (!closeStarted.compareAndSet(false, true)) return
+        if (rejection != null) return
+        val currentToken = token!!
         // Cancel active history and block new callbacks immediately; release waits for admitted writes.
         takeActiveHistory()?.cancel("session_closed")
-        recorder.deactivateSession(token)
+        recorder.deactivateSession(currentToken)
         val delegateFailure = try {
-            delegate.close()
+            delegate!!.close()
             null
         } catch (t: Throwable) {
             t
         }
         if (delegateFailure != null) {
-            throw recorder.releaseSessionAfterDelegateFailure(token, delegateFailure)
+            throw recorder.releaseSessionAfterDelegateFailure(currentToken, delegateFailure)
         }
-        recorder.releaseSession(token)
+        recorder.releaseSession(currentToken)
     }
 
     override fun closeWhenQuiescent(onQuiescent: () -> Unit) {
         if (!closeStarted.compareAndSet(false, true)) return
+        if (rejection != null) {
+            quiescenceState = QuiescenceCloseState.FAILED
+            return
+        }
+        val currentToken = token!!
+        val currentDelegate = delegate!!
         takeActiveHistory()?.cancel("session_closed")
-        recorder.deactivateSession(token)
-        val ticket = recorder.beginQuiescenceWait(token)
+        recorder.deactivateSession(currentToken)
+        val ticket = recorder.beginQuiescenceWait(currentToken)
         if (ticket != null) {
             quiescenceState = QuiescenceCloseState.AWAITING_QUIESCENCE
             recorder.scheduleQuiescenceTimeout(ticket) {
@@ -1017,9 +1217,8 @@ internal class CanonicalWearableSession(
         val callbackEntered = AtomicBoolean(false)
         val delegateFailed = AtomicBoolean(false)
         try {
-            delegate.closeWhenQuiescent {
+            currentDelegate.closeWhenQuiescent {
                 if (delegateFailed.get()) {
-                    // A callback arriving after the delegate already threw is ignored: no release, no notice, no reopen.
                     recorder.recordQuiescenceDuplicateCallback()
                     return@closeWhenQuiescent
                 }
@@ -1028,7 +1227,7 @@ internal class CanonicalWearableSession(
                     quiescenceState = QuiescenceCloseState.COMPLETED
                     if (wasTimedOut) recorder.recordQuiescenceLateCallback()
                     val releaseFailure = try {
-                        recorder.releaseSession(token)
+                        recorder.releaseSession(currentToken)
                         null
                     } catch (t: Throwable) {
                         t
@@ -1052,11 +1251,29 @@ internal class CanonicalWearableSession(
                 ticket?.let { recorder.failQuiescenceWait(it) }
                 delegateFailed.set(true)
                 quiescenceState = QuiescenceCloseState.FAILED
-                throw recorder.releaseSessionAfterDelegateFailure(token, t)
+                throw recorder.releaseSessionAfterDelegateFailure(currentToken, t)
             }
             throw t
         }
     }
 
     internal val underlying: WearableSession get() = delegate
+        ?: throw IllegalStateException("rejected session has no underlying adapter session")
+
+    internal companion object {
+        fun rejected(
+            recorder: WearableCanonicalRecorder,
+            identity: WearableIdentity,
+            terminalFailure: Throwable?,
+            observer: ((CanonicalWearableWriteEvent) -> Unit)?,
+        ): CanonicalWearableSession = CanonicalWearableSession(
+            delegate = null,
+            recorder = recorder,
+            token = null,
+            observer = observer,
+            requestedIdentity = identity,
+            requestedProfile = WearableProfile("canonical-recorder-rejected", emptySet(), emptySet()),
+            rejection = CanonicalSessionRejection(CanonicalSessionRejectionReason.TERMINAL_FAILURE, terminalFailure),
+        )
+    }
 }
