@@ -87,7 +87,8 @@ internal object AppSettingsBackup {
         "activity_groups" to KEY,
         "analysis_groups" to KEY,
         "device_groups" to KEY,
-        "gamification" to Regex("state_v1_[0-9]{3}")
+        // Chunk prefix is versioned; keep legacy state_v1 chunks read-compatible for old backups/migration.
+        "gamification" to Regex("state_v(1|2|3)_[0-9]{3}")
     )
     private val EXCLUDED_KEYS = mapOf(
         "local_personal_profile" to setOf("spo2_device_validation_recorded"),
@@ -247,28 +248,33 @@ internal object AppSettingsBackup {
         values.forEach(::validateValue)
         require(stores.all { it in STORES })
         for (store in stores) {
-            val preferences = context.getSharedPreferences(store, Context.MODE_PRIVATE)
-            val localValues = preferences.all.filterKeys { EXCLUDED_KEYS[store]?.contains(it) == true }
-            val edit = preferences.edit().clear()
-            localValues.forEach { (key, value) ->
-                when (value) {
-                    is String -> edit.putString(key, value)
-                    is Int -> edit.putInt(key, value)
-                    is Long -> edit.putLong(key, value)
-                    is Float -> edit.putFloat(key, value)
-                    is Boolean -> edit.putBoolean(key, value)
-                    is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
-                    else -> throw IllegalStateException("Unsupported local preference value in $store/$key")
+            val applyStore = {
+                val preferences = context.getSharedPreferences(store, Context.MODE_PRIVATE)
+                val localValues = preferences.all.filterKeys { EXCLUDED_KEYS[store]?.contains(it) == true }
+                val edit = preferences.edit().clear()
+                localValues.forEach { (key, value) ->
+                    when (value) {
+                        is String -> edit.putString(key, value)
+                        is Int -> edit.putInt(key, value)
+                        is Long -> edit.putLong(key, value)
+                        is Float -> edit.putFloat(key, value)
+                        is Boolean -> edit.putBoolean(key, value)
+                        is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
+                        else -> throw IllegalStateException("Unsupported local preference value in $store/$key")
+                    }
                 }
-            }
-            values.filter { it.store == store }.forEach { v ->
-                when (val x = v.value) {
-                    is String -> edit.putString(v.key, x); is Int -> edit.putInt(v.key, x); is Long -> edit.putLong(v.key, x)
-                    is Float -> edit.putFloat(v.key, x); is Boolean -> edit.putBoolean(v.key, x)
-                    is Set<*> -> edit.putStringSet(v.key, x.filterIsInstance<String>().toSet())
+                values.filter { it.store == store }.forEach { v ->
+                    when (val x = v.value) {
+                        is String -> edit.putString(v.key, x); is Int -> edit.putInt(v.key, x); is Long -> edit.putLong(v.key, x)
+                        is Float -> edit.putFloat(v.key, x); is Boolean -> edit.putBoolean(v.key, x)
+                        is Set<*> -> edit.putStringSet(v.key, x.filterIsInstance<String>().toSet())
+                    }
                 }
+                check(edit.commit()) { "Einstellungen konnten nicht gespeichert werden ($store)" }
             }
-            check(edit.commit()) { "Einstellungen konnten nicht gespeichert werden ($store)" }
+            if (store == de.pulselibre.gamification.GamificationStore.STORE) {
+                de.pulselibre.gamification.GamificationStore.withGlobalLock { applyStore() }
+            } else applyStore()
         }
     }
 

@@ -155,4 +155,33 @@ class StreakSummaryViewInstrumentedTest {
             assertFalse(view.get().findViewWithTag<android.widget.TextView>("streak_summary_number")?.text?.toString() == "0")
         }
     }
+    @Test fun showsExplicitRetroactiveFixedGoalAndMarksEvaluation() {
+        port.data = data((0 until 10).associate { offset -> today.minusDays(offset.toLong()) to 10_000.0 as Double? })
+        val primary = controller()
+        assertTrue(primary.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(15_000), effectiveFrom = today.minusDays(100)
+        ) is GamificationOutcome.Success)
+        assertTrue(primary.setRetroactiveFixedGoal(StreakMetric.STEPS, 10_000.0) is GamificationOutcome.Success)
+        val view = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view.set(StreakSummaryView(base, controller()))
+            view.get().refresh()
+        }
+        waitFor {
+            var text = ""
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                text = view.get().findViewWithTag<android.widget.TextView>("streak_summary_number")?.text?.toString().orEmpty()
+            }
+            text == "10"
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val v = view.get()
+            val goal = v.findViewWithTag<android.widget.TextView>("streak_summary_goal").text.toString()
+            assertTrue(goal.contains(GamificationFormatting.goalDisplay(base, StreakMetric.STEPS, 10_000.0)))
+            val note = v.findViewWithTag<android.widget.TextView>("streak_summary_provisional")
+            assertEquals(android.view.View.VISIBLE, note.visibility)
+            assertEquals(base.getString(R.string.gm_streak_retroactive), note.text.toString())
+        }
+    }
+
 }

@@ -2033,6 +2033,17 @@
     <string name="gm_streak_last_seven">7 derniers jours</string>
     <string name="gm_streak_provisional">Provisoire – jours inconnus ou synchronisation en attente</string>
     <string name="gm_streak_retroactive">Évaluation rétroactive avec un objectif fixe choisi</string>
+    <string name="gm_streak_retroactive_goal">Objectif fixe rétroactif : %1$s – évaluation uniquement, historique des objectifs inchangé</string>
+    <string name="gm_streak_retroactive_action">Évaluer rétroactivement</string>
+    <string name="gm_streak_retroactive_edit">Modifier l’objectif rétroactif</string>
+    <string name="gm_streak_retroactive_remove">Supprimer l’objectif rétroactif</string>
+    <string name="gm_streak_retroactive_dialog_title">Objectif fixe rétroactif</string>
+    <string name="gm_streak_retroactive_input">Valeur quotidienne fixe de l’objectif</string>
+    <string name="gm_streak_retroactive_note">Évaluation uniquement sur demande explicite. Les objectifs quotidiens historiques ne sont ni inventés ni réécrits ; les badges ne valent que pour ce calcul rétroactif.</string>
+    <string name="gm_streak_badge_retroactive_earned">Badge %1$d jours – atteint rétroactivement le %2$s (sans preuve historique)</string>
+    <string name="gm_streak_retroactive_saved">Objectif rétroactif enregistré.</string>
+    <string name="gm_streak_retroactive_cleared">Objectif rétroactif supprimé.</string>
+    <string name="gm_streak_retroactive_invalid">Objectif rétroactif invalide.</string>
     <string name="gm_streak_pause_today_on">Marquer aujourd’hui comme pause de récupération</string>
     <string name="gm_streak_pause_today_off">Retirer la pause de récupération d’aujourd’hui</string>
     <string name="gm_streak_pause_done">Pause de récupération mise à jour.</string>

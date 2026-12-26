@@ -38,11 +38,13 @@ object GamificationSharePlanner {
                 history.entries[history.entries.indexOf(it) + 1].effectiveFrom.isAfter(start)) }
         } else emptyList()
         val settingsAtStart = start?.let { history.resolve(it) }
-        val variableGoal = when (val rule = settingsAtStart?.stepRule) {
+        val variableGoal = if (evaluation.retroactive) false else when (val rule = settingsAtStart?.stepRule) {
             is StepGoalRule.DynamicEffective -> true
             else -> entriesInRange.map { it.settings }.distinct().size > 1
         }
-        val fixedValue: Double? = if (!variableGoal && evaluation.metric == StreakMetric.STEPS) {
+        val fixedValue: Double? = if (evaluation.retroactive) {
+            evaluation.retroactiveFixedGoal
+        } else if (!variableGoal && evaluation.metric == StreakMetric.STEPS) {
             (settingsAtStart?.stepRule as? StepGoalRule.Fixed)?.steps?.toDouble()
         } else if (!variableGoal && entriesInRange.map { it.settings }.distinct().size <= 1) {
             settingsAtStart?.fixedTarget

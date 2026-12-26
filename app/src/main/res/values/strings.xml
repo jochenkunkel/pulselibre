@@ -2017,6 +2017,17 @@
     <string name="gm_streak_last_seven">Last 7 days</string>
     <string name="gm_streak_provisional">Provisional – unknown days or synchronisation pending</string>
     <string name="gm_streak_retroactive">Retroactive evaluation with a chosen fixed goal</string>
+    <string name="gm_streak_retroactive_goal">Retroactive fixed goal: %1$s – evaluation only, goal history unchanged</string>
+    <string name="gm_streak_retroactive_action">Evaluate retroactively</string>
+    <string name="gm_streak_retroactive_edit">Change retroactive goal</string>
+    <string name="gm_streak_retroactive_remove">Remove retroactive goal</string>
+    <string name="gm_streak_retroactive_dialog_title">Retroactive fixed goal</string>
+    <string name="gm_streak_retroactive_input">Fixed daily goal value</string>
+    <string name="gm_streak_retroactive_note">Evaluated only on explicit request. Historical daily goals are neither invented nor rewritten; badges apply only to this retroactive calculation.</string>
+    <string name="gm_streak_badge_retroactive_earned">Badge %1$d days – reached retroactively on %2$s (not a historical verification)</string>
+    <string name="gm_streak_retroactive_saved">Retroactive goal saved.</string>
+    <string name="gm_streak_retroactive_cleared">Retroactive goal removed.</string>
+    <string name="gm_streak_retroactive_invalid">Invalid retroactive goal.</string>
     <string name="gm_streak_pause_today_on">Mark today as recovery pause</string>
     <string name="gm_streak_pause_today_off">Remove recovery pause for today</string>
     <string name="gm_streak_pause_done">Recovery pause updated.</string>

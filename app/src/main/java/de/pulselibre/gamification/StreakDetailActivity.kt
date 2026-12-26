@@ -1,12 +1,15 @@
 package de.pulselibre.gamification
 
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import de.pulselibre.R
 import java.util.concurrent.Executors
@@ -145,7 +148,16 @@ class StreakDetailActivity : AppCompatActivity() {
             card.addView(ui.text(getString(R.string.gm_streak_provisional), 12f, ui.palette.accent, true), ui.fullWidth(top = 4))
         }
         if (evaluation.retroactive) {
-            card.addView(ui.text(getString(R.string.gm_streak_retroactive), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+            card.addView(ui.text(getString(R.string.gm_streak_retroactive), 12f, ui.palette.accent, true), ui.fullWidth(top = 4))
+            val retroGoal = evaluation.retroactiveFixedGoal ?: evaluation.todayGoal
+            if (retroGoal != null) {
+                card.addView(ui.text(
+                    getString(R.string.gm_streak_retroactive_goal,
+                        GamificationFormatting.goalDisplay(this, metric, retroGoal)),
+                    12f, ui.palette.muted,
+                ), ui.fullWidth(top = 2))
+            }
+            card.addView(ui.text(getString(R.string.gm_streak_retroactive_note), 11f, ui.palette.muted), ui.fullWidth(top = 2))
         }
 
         card.addView(ui.text(getString(R.string.gm_streak_last_seven), 13f, ui.palette.ink, true), ui.fullWidth(top = 8))
@@ -182,12 +194,22 @@ class StreakDetailActivity : AppCompatActivity() {
         evaluation.milestones.forEach { milestone ->
             val achievedOn = milestone.firstAchievedOn
             val text = if (milestone.achieved && achievedOn != null) {
-                getString(R.string.gm_streak_badge_earned, milestone.days, GamificationFormatting.formatDate(achievedOn))
+                val date = GamificationFormatting.formatDate(achievedOn)
+                if (milestone.retroactive) getString(R.string.gm_streak_badge_retroactive_earned, milestone.days, date)
+                else getString(R.string.gm_streak_badge_earned, milestone.days, date)
             } else getString(R.string.gm_streak_badge_open, milestone.days)
             badges.addView(ui.text((if (milestone.achieved) "★ " else "☆ ") + text, 12f,
                 if (milestone.achieved) ui.palette.indicator else ui.palette.muted), ui.fullWidth(top = 2))
         }
         card.addView(badges)
+
+        if (metric != StreakMetric.ENERGY_LEVEL) {
+            val fixed = value.state.preferences.retroactiveFixedGoals[metric]
+            val label = getString(if (fixed != null) R.string.gm_streak_retroactive_edit else R.string.gm_streak_retroactive_action)
+            card.addView(ui.button(label, tagName = "streak_retroactive_${metric.name.lowercase()}") {
+                showRetroactiveDialog(metric, fixed)
+            }, ui.fullWidth(top = 10))
+        }
 
         val pausedToday = value.today in value.state.preferences.pauseDates
         val pauseButton = ui.button(
@@ -225,6 +247,70 @@ class StreakDetailActivity : AppCompatActivity() {
             row.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
         }
         return row
+    }
+
+    private fun showRetroactiveDialog(metric: StreakMetric, current: Double?) {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ui.dp(18), ui.dp(8), ui.dp(18), ui.dp(8))
+        }
+        layout.addView(ui.text(getString(R.string.gm_streak_retroactive_note), 12f, ui.palette.muted))
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            minimumHeight = ui.dp(48)
+            hint = getString(R.string.gm_streak_retroactive_input)
+            contentDescription = getString(R.string.gm_streak_retroactive_input)
+            setText(current?.let { GamificationFormatting.goalDisplay(this@StreakDetailActivity, metric, it) } ?: "")
+            tag = "streak_retroactive_input_${metric.name.lowercase()}"
+        }
+        layout.addView(input, ui.fullWidth(top = 8))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.gm_streak_retroactive_dialog_title)
+            .setView(layout)
+            .setNegativeButton(R.string.gm_cancel, null)
+            .setPositiveButton(R.string.gm_save, null)
+            .create()
+        dialog.setOnShowListener {
+            if (current != null) {
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).text = getString(R.string.gm_streak_retroactive_remove)
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                    dialog.dismiss()
+                    applyRetroactiveGoal(metric, null)
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val raw = input.text?.toString()?.trim()?.replace(',', '.')
+                val target = raw?.toDoubleOrNull()
+                if (target == null || !RetroactiveGoalPolicy.isValid(metric, target)) {
+                    ui.toast(getString(R.string.gm_streak_retroactive_invalid))
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                applyRetroactiveGoal(metric, target)
+            }
+        }
+        if (current != null) dialog.setButton(AlertDialog.BUTTON_NEUTRAL, getString(R.string.gm_streak_retroactive_remove), null as android.content.DialogInterface.OnClickListener?)
+        dialog.show()
+    }
+
+    private fun applyRetroactiveGoal(metric: StreakMetric, target: Double?) {
+        if (executor.isShutdown || loading) return
+        loading = true
+        executor.execute {
+            val outcome = controller.setRetroactiveFixedGoal(metric, target)
+            runOnUiThread {
+                loading = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (outcome) {
+                    is GamificationOutcome.Error -> ui.toast(getString(R.string.gm_streak_retroactive_invalid) + " " + outcome.message)
+                    is GamificationOutcome.Success -> {
+                        ui.toast(getString(if (target == null) R.string.gm_streak_retroactive_cleared else R.string.gm_streak_retroactive_saved))
+                        reload()
+                    }
+                }
+            }
+        }
     }
 
     private fun togglePause(day: java.time.LocalDate, pause: Boolean) {

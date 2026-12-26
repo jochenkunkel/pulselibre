@@ -43,7 +43,7 @@ data class GamificationState(
     fun activeInstances(): List<ChallengeInstance> = instances.filter { it.state == ChallengeInstanceState.ACTIVE }
 
     companion object {
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
         const val LEGACY_SCHEMA_VERSION = 1
     }
 }
@@ -51,6 +51,8 @@ data class GamificationState(
 /**
  * Per-metric durable streak configuration. Each metric has its own goal history; a change is effective forward
  * only. Pauses are neutral and never count as success. Dynamic step goals are capped by [stepDynamicCap].
+ * [retroactiveFixedGoals] stores explicitly chosen fixed goals for retroactive what-if evaluations only; it never
+ * modifies [histories] or claims historical dynamic targets.
  */
 data class StreakPreferences(
     val gamificationEnabled: Boolean = true,
@@ -61,6 +63,7 @@ data class StreakPreferences(
     val stepDynamicCap: Int = DEFAULT_STEP_CAP,
     val histories: Map<StreakMetric, StreakGoalHistory> = defaultHistories(),
     val pauseDates: Set<LocalDate> = emptySet(),
+    val retroactiveFixedGoals: Map<StreakMetric, Double> = emptyMap(),
 ) {
     init {
         require(stepDynamicCap in StepGoalRule.MIN_STEPS..StepGoalRule.MAX_STEPS) { "dynamic step cap out of range" }
@@ -71,6 +74,11 @@ data class StreakPreferences(
             }
         }
         require(enabledMetrics.all { it in histories }) { "enabled streak metric has no goal history" }
+        retroactiveFixedGoals.forEach { (metric, target) ->
+            require(RetroactiveGoalPolicy.isValid(metric, target)) {
+                "invalid retroactive fixed goal for $metric"
+            }
+        }
         if (StreakMetric.ENERGY_LEVEL in enabledMetrics) {
             require(histories.getValue(StreakMetric.ENERGY_LEVEL).entries.all { it.settings.metric == StreakMetric.ENERGY_LEVEL }) {
                 "energy-level goal history is invalid"
@@ -96,6 +104,13 @@ data class StreakPreferences(
     }
 
     fun disableMetric(metric: StreakMetric): StreakPreferences = copy(enabledMetrics = enabledMetrics - metric)
+
+    /** Sets or clears an explicit retroactive fixed goal for [metric] without altering real goal history. */
+    fun withRetroactiveFixedGoal(metric: StreakMetric, target: Double?): StreakPreferences {
+        if (target == null) return copy(retroactiveFixedGoals = retroactiveFixedGoals - metric)
+        RetroactiveGoalPolicy.requireValid(metric, target)
+        return copy(retroactiveFixedGoals = retroactiveFixedGoals + (metric to target))
+    }
 
     companion object {
         const val DEFAULT_STEP_CAP = 10_000

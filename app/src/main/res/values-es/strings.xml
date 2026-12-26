@@ -2029,6 +2029,17 @@
     <string name="gm_streak_last_seven">Últimos 7 días</string>
     <string name="gm_streak_provisional">Provisional: días desconocidos o sincronización pendiente</string>
     <string name="gm_streak_retroactive">Evaluación retroactiva con objetivo fijo elegido</string>
+    <string name="gm_streak_retroactive_goal">Objetivo fijo retroactivo: %1$s – solo evaluación, historial de objetivos sin cambios</string>
+    <string name="gm_streak_retroactive_action">Evaluar retroactivamente</string>
+    <string name="gm_streak_retroactive_edit">Cambiar objetivo retroactivo</string>
+    <string name="gm_streak_retroactive_remove">Quitar objetivo retroactivo</string>
+    <string name="gm_streak_retroactive_dialog_title">Objetivo fijo retroactivo</string>
+    <string name="gm_streak_retroactive_input">Valor diario fijo del objetivo</string>
+    <string name="gm_streak_retroactive_note">Solo se evalúa a petición expresa. Los objetivos diarios históricos no se inventan ni se reescriben; las insignias solo valen para este cálculo retroactivo.</string>
+    <string name="gm_streak_badge_retroactive_earned">Insignia %1$d días – alcanzada retroactivamente el %2$s (sin verificación histórica)</string>
+    <string name="gm_streak_retroactive_saved">Objetivo retroactivo guardado.</string>
+    <string name="gm_streak_retroactive_cleared">Objetivo retroactivo eliminado.</string>
+    <string name="gm_streak_retroactive_invalid">Objetivo retroactivo no válido.</string>
     <string name="gm_streak_pause_today_on">Marcar hoy como pausa de recuperación</string>
     <string name="gm_streak_pause_today_off">Quitar pausa de recuperación de hoy</string>
     <string name="gm_streak_pause_done">Pausa de recuperación actualizada.</string>

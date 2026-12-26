@@ -227,8 +227,8 @@ internal object GamificationFormatting {
         val days = plan.days
         val headline = "$metricName · " + when {
             plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_share_unbroken, goalShort ?: goalText)
-            plan.containsPause -> context.getString(R.string.gm_streak_share_paused)
             plan.retroactive -> context.getString(R.string.gm_streak_share_retroactive, goalShort ?: goalText)
+            plan.containsPause -> context.getString(R.string.gm_streak_share_paused)
             plan.variableGoal -> context.getString(R.string.gm_streak_share_variable)
             else -> context.getString(R.string.gm_streak_headline_success)
         }
@@ -236,16 +236,19 @@ internal object GamificationFormatting {
             context.getString(R.string.gm_streak_share_none)
         } else when {
             plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_share_unbroken, goalShort ?: goalText)
-            plan.containsPause -> "$days " + context.getString(R.string.gm_streak_share_paused)
             plan.retroactive -> "$days " + context.getString(R.string.gm_streak_share_retroactive, goalShort ?: goalText)
+            plan.containsPause -> "$days " + context.getString(R.string.gm_streak_share_paused)
             plan.variableGoal -> "$days " + context.getString(R.string.gm_streak_share_variable)
             else -> "$days " + context.getString(R.string.gm_streak_headline_success)
         }
         val qualifier = when {
             days <= 0 && plan.needsSync -> context.getString(R.string.gm_streak_share_unknown_note)
             days <= 0 && evaluation.provisional -> context.getString(R.string.gm_streak_provisional)
-            plan.containsPause -> context.getString(R.string.gm_streak_share_paused_note)
+            plan.retroactive && plan.containsPause ->
+                context.getString(R.string.gm_streak_share_retroactive_note) + " " +
+                    context.getString(R.string.gm_streak_share_paused_note)
             plan.retroactive -> context.getString(R.string.gm_streak_share_retroactive_note)
+            plan.containsPause -> context.getString(R.string.gm_streak_share_paused_note)
             plan.variableGoal -> context.getString(R.string.gm_streak_share_variable_note)
             days <= 0 -> context.getString(R.string.gm_streak_share_none)
             else -> null
@@ -262,8 +265,10 @@ internal object GamificationFormatting {
             context.getString(R.string.gm_period, formatDate(runStart), formatDate(runEnd))
         } else context.getString(R.string.gm_remaining_unknown)
         val badge = plan.highestBadge?.let {
-            it.firstAchievedOn?.let { day -> context.getString(R.string.gm_streak_badge_earned, it.days, formatDate(day)) }
-                ?: context.getString(R.string.gm_streak_badge_open, it.days)
+            it.firstAchievedOn?.let { day ->
+                if (it.retroactive) context.getString(R.string.gm_streak_badge_retroactive_earned, it.days, formatDate(day))
+                else context.getString(R.string.gm_streak_badge_earned, it.days, formatDate(day))
+            } ?: context.getString(R.string.gm_streak_badge_open, it.days)
         }
         val next = plan.nextBadge?.let { context.getString(R.string.gm_streak_next_badge, it) }
         return GamificationShareImage.StreakContent(

@@ -75,8 +75,9 @@ internal class GamificationController(
         val nowMs = now()
         val today = today(zone, nowMs)
         val active = state.instances.filter { it.state == ChallengeInstanceState.ACTIVE }
-        val historyFloor = today.minusYears(STREAK_HISTORY_YEARS).coerceAtLeast(LocalDate.of(2000, 1, 1))
-        val streakFrom = minOf(historyFloor, today.minusDays(27))
+        // Use the complete available history (Unix-epoch lower bound), not a rolling multi-year window:
+        // long-term records and already earned milestones must not disappear when they are older than any cutoff.
+        val streakFrom = minOf(STREAK_HISTORY_START, today.minusDays(27))
         // Each frozen snapshot is evaluated in its own frozen zone. Read once per needed zone (current device
         // zone for streaks + every active snapshot's frozen zone) using an instant-complete coverage range.
         val snapshotZones = active.map { ZoneId.of(it.snapshot.zoneId) }.toSet()
@@ -158,6 +159,7 @@ internal class GamificationController(
                     data,
                     today,
                     pauseDates = state.preferences.pauseDates,
+                    retroactiveFixedGoal = state.preferences.retroactiveFixedGoals[metric],
                 ),
             )
         }
@@ -167,102 +169,111 @@ internal class GamificationController(
         )
     }
 
-    fun acceptRule(rule: ChallengeRule, saveAsTemplate: Boolean = false): GamificationOutcome<List<ChallengeInstance>> {
-        val state = when (val outcome = loadState()) {
-            is GamificationOutcome.Error -> return outcome
-            is GamificationOutcome.Success -> outcome.value
-        }
-        if (saveAsTemplate && rule.ruleId !in state.customRules.map { it.ruleId }) {
-            val errors = validator.validate(rule)
-            if (errors.isNotEmpty()) return GamificationOutcome.Error(errors.joinToString("; "))
-            val capability = validator.capability(rule)
-            if (!capability.supported) return GamificationOutcome.Error(capability.reasons.joinToString("; "))
-        }
-        val zone = zone()
-        val nowMs = now()
-        val anchor = today(zone, nowMs)
-        val accepted = ChallengeSnapshots.accept(rule, anchor, zone, nowMs, rule.ruleId, validator)
-        val series = when (accepted) {
-            is AcceptanceResult.Rejected -> return GamificationOutcome.Error(accepted.errors.joinToString("; "))
-            is AcceptanceResult.Accepted -> accepted.series
-        }
-        val used = state.instances.map { it.snapshot.instanceId }.toMutableSet()
-        val instances = series.map { snapshot ->
-            val id = uniqueInstanceId(snapshot.instanceId, used)
-            used += id
-            ChallengeInstance(
-                snapshot = if (id == snapshot.instanceId) snapshot else snapshot.copy(instanceId = id),
-                state = ChallengeInstanceState.ACTIVE,
-                createdAtEpochMs = nowMs,
-            )
-        }
-        val customRules = if (saveAsTemplate && state.customRules.none { it.ruleId == rule.ruleId }) {
-            state.customRules + rule
-        } else state.customRules
-        val updated = state.copy(instances = state.instances + instances, customRules = customRules)
-        if (!store.save(updated)) return GamificationOutcome.Error("Challenge konnte nicht gespeichert werden")
-        return GamificationOutcome.Success(instances)
-    }
-
-    fun cancelInstance(instanceId: String): GamificationOutcome<GamificationState> {
-        val state = when (val outcome = loadState()) {
-            is GamificationOutcome.Error -> return outcome
-            is GamificationOutcome.Success -> outcome.value
-        }
-        val target = state.instances.firstOrNull { it.snapshot.instanceId == instanceId }
-            ?: return GamificationOutcome.Error("Challenge nicht gefunden")
-        if (target.state != ChallengeInstanceState.ACTIVE) return GamificationOutcome.Success(state)
-        val updated = state.copy(
-            instances = state.instances.map { instance ->
-                if (instance.snapshot.instanceId == instanceId) {
-                    instance.copy(state = ChallengeInstanceState.CANCELLED, cancelledAtEpochMs = now())
-                } else instance
+    fun acceptRule(rule: ChallengeRule, saveAsTemplate: Boolean = false): GamificationOutcome<List<ChallengeInstance>> =
+        store.withLock {
+            val state = when (val outcome = loadState()) {
+                is GamificationOutcome.Error -> return@withLock outcome
+                is GamificationOutcome.Success -> outcome.value
             }
-        )
-        if (!store.save(updated)) return GamificationOutcome.Error("Änderung konnte nicht gespeichert werden")
-        return GamificationOutcome.Success(updated)
-    }
+            if (saveAsTemplate && rule.ruleId !in state.customRules.map { it.ruleId }) {
+                val errors = validator.validate(rule)
+                if (errors.isNotEmpty()) return@withLock GamificationOutcome.Error(errors.joinToString("; "))
+                val capability = validator.capability(rule)
+                if (!capability.supported) return@withLock GamificationOutcome.Error(capability.reasons.joinToString("; "))
+            }
+            val zone = zone()
+            val nowMs = now()
+            val anchor = today(zone, nowMs)
+            val accepted = ChallengeSnapshots.accept(rule, anchor, zone, nowMs, rule.ruleId, validator)
+            val series = when (accepted) {
+                is AcceptanceResult.Rejected -> return@withLock GamificationOutcome.Error(accepted.errors.joinToString("; "))
+                is AcceptanceResult.Accepted -> accepted.series
+            }
+            val used = state.instances.map { it.snapshot.instanceId }.toMutableSet()
+            val instances = series.map { snapshot ->
+                val id = uniqueInstanceId(snapshot.instanceId, used)
+                used += id
+                ChallengeInstance(
+                    snapshot = if (id == snapshot.instanceId) snapshot else snapshot.copy(instanceId = id),
+                    state = ChallengeInstanceState.ACTIVE,
+                    createdAtEpochMs = nowMs,
+                )
+            }
+            val customRules = if (saveAsTemplate && state.customRules.none { it.ruleId == rule.ruleId }) {
+                state.customRules + rule
+            } else state.customRules
+            val updated = state.copy(instances = state.instances + instances, customRules = customRules)
+            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Challenge konnte nicht gespeichert werden")
+            GamificationOutcome.Success(instances)
+        }
 
-    fun saveCustomRule(rule: ChallengeRule): GamificationOutcome<GamificationState> {
-        val state = when (val outcome = loadState()) {
-            is GamificationOutcome.Error -> return outcome
-            is GamificationOutcome.Success -> outcome.value
+    fun cancelInstance(instanceId: String): GamificationOutcome<GamificationState> =
+        store.withLock {
+            val state = when (val outcome = loadState()) {
+                is GamificationOutcome.Error -> return@withLock outcome
+                is GamificationOutcome.Success -> outcome.value
+            }
+            val target = state.instances.firstOrNull { it.snapshot.instanceId == instanceId }
+                ?: return@withLock GamificationOutcome.Error("Challenge nicht gefunden")
+            if (target.state != ChallengeInstanceState.ACTIVE) return@withLock GamificationOutcome.Success(state)
+            val updated = state.copy(
+                instances = state.instances.map { instance ->
+                    if (instance.snapshot.instanceId == instanceId) {
+                        instance.copy(state = ChallengeInstanceState.CANCELLED, cancelledAtEpochMs = now())
+                    } else instance
+                }
+            )
+            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Änderung konnte nicht gespeichert werden")
+            GamificationOutcome.Success(updated)
         }
-        val errors = validator.validate(rule)
-        if (errors.isNotEmpty()) return GamificationOutcome.Error(errors.joinToString("; "))
-        val capability = validator.capability(rule)
-        if (!capability.supported) return GamificationOutcome.Error(capability.reasons.joinToString("; "))
-        val existing = state.customRules.firstOrNull { it.ruleId == rule.ruleId }
-        if (existing == rule) return GamificationOutcome.Success(state)
-        if (existing != null) return GamificationOutcome.Error("Vorlagen-ID ist bereits vergeben")
-        val updated = state.copy(customRules = state.customRules + rule)
-        if (!store.save(updated)) return GamificationOutcome.Error("Vorlage konnte nicht gespeichert werden")
-        return GamificationOutcome.Success(updated)
-    }
 
-    fun removeCustomRule(ruleId: String): GamificationOutcome<GamificationState> {
-        val state = when (val outcome = loadState()) {
-            is GamificationOutcome.Error -> return outcome
-            is GamificationOutcome.Success -> outcome.value
+    fun saveCustomRule(rule: ChallengeRule): GamificationOutcome<GamificationState> =
+        store.withLock {
+            val state = when (val outcome = loadState()) {
+                is GamificationOutcome.Error -> return@withLock outcome
+                is GamificationOutcome.Success -> outcome.value
+            }
+            val errors = validator.validate(rule)
+            if (errors.isNotEmpty()) return@withLock GamificationOutcome.Error(errors.joinToString("; "))
+            val capability = validator.capability(rule)
+            if (!capability.supported) return@withLock GamificationOutcome.Error(capability.reasons.joinToString("; "))
+            val existing = state.customRules.firstOrNull { it.ruleId == rule.ruleId }
+            if (existing == rule) return@withLock GamificationOutcome.Success(state)
+            if (existing != null) return@withLock GamificationOutcome.Error("Vorlagen-ID ist bereits vergeben")
+            val updated = state.copy(customRules = state.customRules + rule)
+            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Vorlage konnte nicht gespeichert werden")
+            GamificationOutcome.Success(updated)
         }
-        val updated = state.copy(customRules = state.customRules.filterNot { it.ruleId == ruleId })
-        if (!store.save(updated)) return GamificationOutcome.Error("Vorlage konnte nicht entfernt werden")
-        return GamificationOutcome.Success(updated)
-    }
 
-    fun updatePreferences(transform: (StreakPreferences) -> StreakPreferences): GamificationOutcome<GamificationState> {
-        val state = when (val outcome = loadState()) {
-            is GamificationOutcome.Error -> return outcome
-            is GamificationOutcome.Success -> outcome.value
+    fun removeCustomRule(ruleId: String): GamificationOutcome<GamificationState> =
+        store.withLock {
+            val state = when (val outcome = loadState()) {
+                is GamificationOutcome.Error -> return@withLock outcome
+                is GamificationOutcome.Success -> outcome.value
+            }
+            val updated = state.copy(customRules = state.customRules.filterNot { it.ruleId == ruleId })
+            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Vorlage konnte nicht entfernt werden")
+            GamificationOutcome.Success(updated)
         }
-        val updated = try {
-            state.copy(preferences = transform(state.preferences))
-        } catch (e: IllegalArgumentException) {
-            return GamificationOutcome.Error(e.message ?: "Ungültige Einstellungen")
+
+    fun updatePreferences(transform: (StreakPreferences) -> StreakPreferences): GamificationOutcome<GamificationState> =
+        store.withLock {
+            val state = when (val outcome = loadState()) {
+                is GamificationOutcome.Error -> return@withLock outcome
+                is GamificationOutcome.Success -> outcome.value
+            }
+            val updated = try {
+                state.copy(preferences = transform(state.preferences))
+            } catch (e: IllegalArgumentException) {
+                return@withLock GamificationOutcome.Error(e.message ?: "Ungültige Einstellungen")
+            }
+            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Einstellungen konnten nicht gespeichert werden")
+            GamificationOutcome.Success(updated)
         }
-        if (!store.save(updated)) return GamificationOutcome.Error("Einstellungen konnten nicht gespeichert werden")
-        return GamificationOutcome.Success(updated)
-    }
+
+    /** Sets or clears an explicitly chosen retroactive fixed goal; real goal history is never rewritten. */
+    fun setRetroactiveFixedGoal(metric: StreakMetric, target: Double?): GamificationOutcome<GamificationState> =
+        updatePreferences { preferences -> preferences.withRetroactiveFixedGoal(metric, target) }
 
     /**
      * Enables a metric (creating its first goal entry on [enabledFrom]) or changes its goal from [effectiveFrom]
@@ -296,46 +307,47 @@ internal class GamificationController(
             else preferences.copy(pauseDates = preferences.pauseDates - day)
         }
 
-    fun requestSuggestions(perDifficulty: Int = 1): GamificationOutcome<List<SuggestedChallenge>> {
-        val state = when (val outcome = loadState()) {
-            is GamificationOutcome.Error -> return outcome
-            is GamificationOutcome.Success -> outcome.value
+    fun requestSuggestions(perDifficulty: Int = 1): GamificationOutcome<List<SuggestedChallenge>> =
+        store.withLock {
+            val state = when (val outcome = loadState()) {
+                is GamificationOutcome.Error -> return@withLock outcome
+                is GamificationOutcome.Success -> outcome.value
+            }
+            val zone = zone()
+            val nowMs = now()
+            val today = today(zone, nowMs)
+            val source = try {
+                readPort.read(today.minusDays(27), today, zone, today, today)
+            } catch (e: Exception) {
+                return@withLock GamificationOutcome.Error("Historie konnte nicht gelesen werden: ${e.javaClass.simpleName}")
+            }
+            val history = SuggestionPlanner.summarize(source.activities, today, zone)
+            val existingFingerprints = (
+                state.instances.map { ChallengeGenerator.fingerprint(it.snapshot.rule) } +
+                    state.customRules.map { ChallengeGenerator.fingerprint(it) }
+                ).toSet()
+            val existingIds = (
+                state.instances.map { it.snapshot.rule.ruleId } +
+                    state.customRules.map { it.ruleId }
+                ).toSet()
+            val nonce = state.suggestionNonce + 1
+            val updated = state.copy(suggestionNonce = nonce)
+            if (!store.save(updated)) return@withLock GamificationOutcome.Error("Vorschlagszähler konnte nicht gespeichert werden")
+            val request = SuggestRequest(
+                seed = nonce,
+                today = today,
+                zone = zone,
+                history = history,
+                existingFingerprints = existingFingerprints,
+                existingRuleIds = existingIds,
+                perDifficulty = perDifficulty,
+            )
+            GamificationOutcome.Success(SuggestionPlanner.suggest(request))
         }
-        val zone = zone()
-        val nowMs = now()
-        val today = today(zone, nowMs)
-        val source = try {
-            readPort.read(today.minusDays(27), today, zone, today, today)
-        } catch (e: Exception) {
-            return GamificationOutcome.Error("Historie konnte nicht gelesen werden: ${e.javaClass.simpleName}")
-        }
-        val history = SuggestionPlanner.summarize(source.activities, today, zone)
-        val existingFingerprints = (
-            state.instances.map { ChallengeGenerator.fingerprint(it.snapshot.rule) } +
-                state.customRules.map { ChallengeGenerator.fingerprint(it) }
-            ).toSet()
-        val existingIds = (
-            state.instances.map { it.snapshot.rule.ruleId } +
-                state.customRules.map { it.ruleId }
-            ).toSet()
-        val nonce = state.suggestionNonce + 1
-        val updated = state.copy(suggestionNonce = nonce)
-        if (!store.save(updated)) return GamificationOutcome.Error("Vorschlagszähler konnte nicht gespeichert werden")
-        val request = SuggestRequest(
-            seed = nonce,
-            today = today,
-            zone = zone,
-            history = history,
-            existingFingerprints = existingFingerprints,
-            existingRuleIds = existingIds,
-            perDifficulty = perDifficulty,
-        )
-        return GamificationOutcome.Success(SuggestionPlanner.suggest(request))
-    }
 
-    fun resetAll(): GamificationOutcome<GamificationState> {
-        if (!store.clear()) return GamificationOutcome.Error("Zurücksetzen fehlgeschlagen")
-        return GamificationOutcome.Success(GamificationState())
+    fun resetAll(): GamificationOutcome<GamificationState> = store.withLock {
+        if (!store.clear()) GamificationOutcome.Error("Zurücksetzen fehlgeschlagen")
+        else GamificationOutcome.Success(GamificationState())
     }
 
     private fun uniqueInstanceId(base: String, used: MutableSet<String>): String {
@@ -350,7 +362,8 @@ internal class GamificationController(
     }
 
     companion object {
-        const val STREAK_HISTORY_YEARS = 6L
+        /** Technical lower bound (Unix epoch); no rolling history window truncates old records or milestones. */
+        val STREAK_HISTORY_START: LocalDate = LocalDate.of(1970, 1, 1)
         val STREAK_ORDER = listOf(
             StreakMetric.STEPS,
             StreakMetric.ACTIVE_CALORIES_KCAL,

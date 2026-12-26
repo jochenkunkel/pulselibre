@@ -87,7 +87,7 @@ class GamificationStateCodecTest {
         }
         assertTrue(failsWith("not json"))
         assertTrue(failsWith("{}", "schemaVersion"))
-        assertTrue(failsWith(encoded.replaceFirst("\"schemaVersion\":2", "\"schemaVersion\":99")))
+        assertTrue(failsWith(encoded.replaceFirst("\"schemaVersion\":3", "\"schemaVersion\":99")))
         assertTrue(failsWith(encoded.dropLast(1)))
         assertTrue(failsWith(encoded.replace("\"instances\":[", "\"instances\":[{},", ignoreCase = false)))
         assertTrue(failsWith(encoded.replace("\"kind\":\"MONTH\"", "\"kind\":\"FORTNIGHT\"")))
