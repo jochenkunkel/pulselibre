@@ -486,6 +486,9 @@ class Wave16f2TerminalQuiescenceInstrumentedTest {
         val clock = currentTimeMs()
         val scheduler = ManualQuiescenceScheduler { clock.get() }
         try {
+            val threadsBeforeManual = Thread.getAllStackTraces().keys.count {
+                it.name == "wearable-canonical-quiescence" && it.isAlive
+            }
             val recorder = WearableCanonicalRecorder(context,
                 quiescenceScheduler = scheduler, monotonicTimeMs = { clock.get() })
             val primary = IllegalStateException("w16f2-q4-quiescence-delegate-failure")
@@ -695,8 +698,10 @@ class Wave16f2TerminalQuiescenceInstrumentedTest {
             }
             assertEquals(50, scheduler.tasks.size)
             assertEquals(50, scheduler.tasks.count { it.cancelled || it.fired })
-            assertEquals("manual scheduler creates no quiescence thread", 0,
-                Thread.getAllStackTraces().keys.count { it.name == "wearable-canonical-quiescence" && it.isAlive })
+            val threadsAfterManual = Thread.getAllStackTraces().keys.count {
+                it.name == "wearable-canonical-quiescence" && it.isAlive
+            }
+            assertEquals("manual scheduler must not create a quiescence thread", threadsBeforeManual, threadsAfterManual)
             // Production shared scheduler: repeated synchronous callbacks must not create per-session threads.
             val sharedRecorder = WearableCanonicalRecorder(context)
             repeat(20) { index ->
