@@ -120,7 +120,7 @@ internal class DatabaseGamificationReadPort(
                             !ActivityHiddenStore.isHidden(context, session)
                     }
                     .map { session ->
-                        val sport = ActivityTypeStore.get(context, session.sessionKey, session.legacyKey)
+                        val sport = ActivityTypeStore.get(context, session.preferenceKeys)
                             ?: FitSportType.of(session.sport) ?: SportIds.GENERIC
                         ActivityRecord(
                             sourceDeviceId = session.sourceDeviceId.ifBlank { "band" },

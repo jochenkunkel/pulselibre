@@ -39,13 +39,15 @@ data class BandSession(
 ) {
     val endMs: Long get() = startMs + (durationSeconds * 1000).toLong()
     val elapsedSeconds: Double get() = durationSeconds
-    /** Stable identity key; legacy constructed sessions without source ids keep the historical start-time key. */
+    /** Stable versioned identity key; legacy constructed sessions without source ids keep the historical start-time key. */
     val sessionKey: String
         get() = if (sourceDeviceId.isNotBlank() || sourceRecordId.isNotBlank()) {
-            "band:$startMs:$sourceDeviceId:$sourceRecordId"
-        } else "band:$startMs"
+            ActivityKeys.sourceKey(startMs, sourceDeviceId, sourceRecordId)
+        } else legacyKey
     /** Historical preference key retained for forward-only lookup of old hidden/type/saved entries. */
-    val legacyKey: String get() = "band:$startMs"
+    val legacyKey: String get() = ActivityKeys.legacyBandKey(startMs)
+    /** Portable/lookup keys in priority order: canonical v2, pre-v2 raw alias, legacy start-time key. */
+    val preferenceKeys: List<String> get() = ActivityKeys.preferenceKeys(this)
 }
 
 /** #875 K7: one lap as the band wrote it; [atMs] is the lap message's timestamp, values by stored metric key. */
@@ -70,9 +72,11 @@ data class ActivityEntry(val band: BandSession?, val track: PositionSession?) {
      * Stable across restarts and re-imports: for band sessions the source-qualified session key (falling back
      * to the historical start-time key for legacy sessions without source ids), or the track start for phone-only entries.
      */
-    val key: String get() = band?.sessionKey ?: "gps:${track!!.startMs}"
+    val key: String get() = band?.sessionKey ?: ActivityKeys.trackKey(startMs)
     /** Historical start-time key used by pre-G8.3 activity preferences. */
-    val legacyKey: String get() = "band:${startMs}"
+    val legacyKey: String get() = ActivityKeys.legacyBandKey(startMs)
+    /** Preference lookup aliases (canonical, pre-v2 raw, legacy) for band entries or the track key. */
+    val preferenceKeys: List<String> get() = ActivityKeys.preferenceKeys(this)
 }
 
 object ActivityCatalog {

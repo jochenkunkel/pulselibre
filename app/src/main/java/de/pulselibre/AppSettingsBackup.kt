@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.Context
+import de.pulselibre.activities.ActivityKeys
 import org.json.JSONObject
 
 /**
@@ -77,12 +78,7 @@ internal object AppSettingsBackup {
     private val KEY = Regex("[A-Za-z0-9_.:-]{1,64}")
     private val DYNAMIC_KEY_RULES: Map<String, Regex> = mapOf(
         "local_personal_profile" to Regex("aggregation_859_(5m|15m|1h|3h|day)_(enabled|days)"),
-        "activity_types" to Regex("(band|gps):[0-9]{1,16}"),
-        "activity_hidden" to Regex("(band|gps):[0-9]{1,16}"),
-        "activity_saved" to Regex("(band|gps):[0-9]{1,16}"),
-        "activity_places_v2" to Regex("(band|gps):[0-9]{1,16}"),
         "history_charts" to Regex("(history_layout_v1|expanded_[a-z0-9_]{1,48})"),
-        "activity_multi_profile" to Regex("(band|gps):[0-9]{1,16}"),
         // These stores contain only persisted fold/open state for user-facing groups.
         "activity_groups" to KEY,
         "analysis_groups" to KEY,
@@ -131,6 +127,8 @@ internal object AppSettingsBackup {
     }
 
     fun export(context: Context, emit: (String) -> Unit) {
+        // Rewrite pre-v2 raw activity keys first so existing settings stay backed up without loosening validation.
+        ActivityKeys.migrateLegacyPreferences(context)
         var records = 0
         var bytes = 0L
         for (store in STORES) {
@@ -308,7 +306,14 @@ internal object AppSettingsBackup {
     }
 
     private fun isPortableKey(store: String, key: String): Boolean = store !in STORES ||
-        EXACT_KEYS[store]?.contains(key) == true || DYNAMIC_KEY_RULES[store]?.matches(key) == true
+        EXACT_KEYS[store]?.contains(key) == true ||
+        (store in ACTIVITY_KEY_STORES && ActivityKeys.isPortable(key)) ||
+        DYNAMIC_KEY_RULES[store]?.matches(key) == true
+
+    private val ACTIVITY_KEY_STORES: Set<String> = setOf(
+        ActivityKeys.STORE_ACTIVITY_TYPES, ActivityKeys.STORE_ACTIVITY_HIDDEN, ActivityKeys.STORE_ACTIVITY_SAVED,
+        ActivityKeys.STORE_ACTIVITY_PLACES, ActivityKeys.STORE_ACTIVITY_MULTI_PROFILE
+    )
 
     private fun expectedType(store: String, key: String): String? {
         if (!isPortableKey(store, key)) return null
