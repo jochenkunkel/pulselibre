@@ -1,0 +1,32 @@
+# Erfolgsserien und Challenges
+
+PulseLibre speichert und berechnet alle Fortschritte **lokal und offline** auf dem Gerät. Es gibt kein Konto, keine Cloud und keine Ranglisten. Abzeichen und Medaillen sind persönliche Leistungsstufen, keine Platzierungen gegen andere Personen.
+
+## Challenges
+
+- **Vor der Annahme** einer Challenge zeigt die App alle konkreten Ziele mit Zielwert und Einheit, Sportarten bzw. Sportgruppen, Mindestanforderungen pro Aktivität (z. B. mindestens 5 km oder 10 Minuten), das vollständige Zeitfenster mit Zeitzone sowie alle Medaillenschwellen (Bronze, Silber, Gold) mit den konkreten Zielwerten. Nicht mögliche höhere Stufen werden ausdrücklich als „in diesem Zeitraum nicht angeboten“ gekennzeichnet. Die Bestätigung zeigt dieselben Angaben noch einmal vollständig in einem scrollbaren Dialog.
+- **Annahme friert die Regeln ein:** Ziele, Mindestanforderungen, Zeitfenster, Zeitzone und Medaillenschwellen bleiben für die laufende Challenge unverändert; spätere Katalog- oder Einstellungsänderungen wirken nicht rückwirkend.
+- **Katalog:** Alle 120 Vorlagen sind auf Deutsch, Englisch, Spanisch und Französisch verfügbar (Titel, Beschreibung, Kategorien und Zeitraumbezeichnungen). Vorlagen ohne belegbare Sportart-/Messgrößenzuordnung bleiben sichtbar, sind aber begründet deaktiviert und können nicht angenommen werden.
+- **Medaillen:** Bronze bedeutet alle Ziele zu 100 %; Silber/Gold verlangen die angezeigten Übererfüllungen aller Ziele. Die Medaillengrafiken sind die unveränderten Original-Assets.
+- **Aktive Kalorien:** Challenges nutzen den validierten täglichen Aktivitätskalorien-Zähler, niemals den Gesamtverbrauch oder ein Kaloriendefizit.
+- **Teilen:** Erfolgreich abgeschlossene Challenges lassen sich als 1080×1350-Erfolgskarte teilen (mit tatsächlichem Ergebnis, Ziel, Zeitraum, Stufe und Teilzielen; ohne private Zusatzdaten).
+
+## Erfolgsserien (Streaks)
+
+- Die Startseitenkarte unter Stress/Energielevel zeigt die aktuelle Serie, das Tagesziel, den heutigen Fortschritt, die letzten sieben Tage, den persönlichen Rekord, das nächste Abzeichen und führt zur Detailansicht. Sie kann in den Einstellungen ein-/ausgeblendet oder deaktiviert werden.
+- **Vollständige Historie:** Die Detailansicht zeigt aktuelle und längste Serie mit Start- und Enddatum sowie die vollständige Liste aller erfolgreichen Serien (Start, Ende, Länge, aktuelle/längste Markierung, Pausen). Fehlende oder unbekannte Tage werden weder als Erfolg noch als Null gewertet.
+- **Abzeichen:** 7, 14, 30, 50, 100, 200, 365, 500, 730, 1000, 1500 und 2000 Tage. Abzeichen bleiben nach dem regulären Serienende erhalten; werden nachweislich falsche Daten korrigiert oder gelöscht, wird das Ergebnis neu berechnet.
+- **Ziele und Pausen:** Feste oder dynamische Tagesziele (mit begrenzbarer Obergrenze) und freiwillige Erholungspausen. Pausen sind neutral, zählen nicht als Erfolg und werden von einer lückenlosen Serie unterschieden. Zieländerungen gelten nur vorwärts.
+- **Rückwirkende Auswertung:** Auf ausdrücklichen Wunsch kann ein festes Ziel rückwirkend ausgewertet werden. Das Ergebnis ist sichtbar als rückwirkend gekennzeichnet, verändert die gespeicherte Zielhistorie nicht und erfindet keine historischen dynamischen Tagesziele.
+- **Teilen:** Die aktuelle Serie kann geteilt werden. Zusätzlich gibt es Schaltflächen zum Teilen des **persönlichen Rekords** und jedes **erreichten Abzeichens**; die Karten nennen Zeitraum, Rekord und Abzeichendatum und kennzeichnen rückwirkende Auswertungen, Pausen oder wechselnde Ziele wahrheitsgemäß. Das Teilen ist offline über das Android-Teilesystem möglich; temporäre Bilder werden mit eindeutigen Namen erzeugt und alte Cache-Bilder erst nach 24 Stunden bereinigt.
+
+## Darstellung und Bedienung
+
+- Light und Dark Mode, TalkBack-Beschreibungen, skalierbare Schriftgrößen und 48-dp-Touchziele werden berücksichtigt.
+- Die vier Sprachen Deutsch, Englisch, Spanisch und Französisch gelten für Oberfläche, Katalogtexte und Teilen-Karten.
+- Alle Gamification-Daten (Challenges, eigene Vorlagen, Zielhistorie, Pausen, rückwirkendes Ziel) werden über die vorhandene lokale Sicherung mitgesichert. Ein Zurücksetzen der Gamification-Daten löscht nur diese Einstellungen, keine Messdaten.
+
+## Grenzen
+
+- Das Energielevel ist als Serie bewusst nicht angeboten, solange keine belastbare historische Auswertung im Produktpfad existiert (keine neue Formel).
+- Es werden keine Gesundheitsdiagnosen, keine Cloud-Synchronisation, keine Konten und keine Ranglisten angeboten.

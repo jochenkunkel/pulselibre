@@ -281,3 +281,35 @@ Freigabe für die zentralen ReadPort-/Architekturänderungen wurde am 2026-12-26
   10-Jahres-Fixture: 3650 Tage, 10.950 Events, 365 Aktivitäten, 2 Challenges). Vorher-/Nachher-Zahlen,
   Datenvolumen und Testumgebung stehen in `docs/architecture/GAMIFICATION_G8_5_BENCHMARKS.md`. Keine Aussagen zu
   Akku-/Energieverbrauch oder UI-Frame-Zeiten.
+
+## Nachbesserung G8.6 (Befunde G8-16 bis G8-20)
+
+- **Vollständige Vorannahme-Anzeige (G8-16):** `GamificationFormatting.challengePreviewText` zeigt Titel, lokalisierte
+  Beschreibung, konkretes Zeitfenster inkl. Zeitzone, jedes Ziel mit konkretem Zielwert/Einheit, Sportgruppe/Sportarten,
+  Mindestdistanz/-dauer pro Aktivität sowie Bronze/Silber/Gold-Schwellen mit konkreten skalierten Zielwerten (nicht
+  angebotene Stufen explizit). Katalog-, Vorschlags- und eigene Vorschau-Karten zeigen diese Details vor der Annahme;
+  der Annahmedialog zeigt sie vollständig in einem scrollbaren Dialog und friert sie unverändert ein.
+- **Vollständige Streak-Historie (G8-17):** `StreakDetailActivity` zeigt Start-/Enddatum der aktuellen und längsten
+  Serie sowie die vollständige historische Serienliste (`evaluation.runs`) mit Start, Ende, Länge, aktuell/Rekord-
+  Markierung und Pausen-Hinweis. Unbekannte/fehlende Tage bleiben von Erfolg und Null getrennt.
+- **Teilen von Rekorden und Abzeichen (G8-18):** `GamificationSharePlanner.planStreak(forceHistoricalRecord)` und
+  `planMilestone` liefern getrennte, wahrheitsgemäße Pläne; die Detailansicht hat Schaltflächen „Rekord teilen“ und je
+  erreichtem Abzeichen „Teilen“ (48 dp, TalkBack-Beschreibung). Karten nennen Rekord, Abzeichendatum, Zeitraum und
+  kennzeichnen rückwirkende/Pausen/wechselnde Ziele. `GamificationShareImage` erzeugt eindeutige Dateinamen
+  (Zeitstempel+UUID), serialisiert Cache-Bereinigung und löscht nur Dateien, die älter als 24 h sind; gleichzeitige
+  Shares können sich weder überschreiben noch gegenseitig den gerade erzeugten URI entziehen.
+- **Vollständige Katalog-Lokalisierung (G8-20):** `ChallengeCatalogLocalization` enthält für alle 120 Vorlagen
+  explizite englische/spanische/französische Titel (Deutsch kanonisch aus dem Katalog), lokalisierte Beschreibungen
+  (lokalisierter Titel + lokalisierter Zeitraum), 12 Kategorien und Zeitraumlabels. `GamificationFormatting`
+  lokalisiert Katalogtitel/-beschreibungen auch in gespeicherten Katalog-Snapshots sowie in Teilen-Karten;
+  `ChallengesActivity`/`StreakDetailActivity` binden die gewählte App-Sprache per `AppLanguageSettings.wrap` ein.
+- **Design/Barrierefreiheit/Assets (G8-6):** Original-SVGs/medals.json bleiben unverändert; neue Ansichten nutzen
+  bestehende Palette/Typografie, 48-dp-Buttons, TalkBack-Beschreibungen, Light/Dark-Kontexte und große Schrift.
+  `GamificationG86InstrumentedTest` prüft Vorannahme-Details, vier Sprachvarianten, Historie/Share-Aktionen,
+  Cache-Nebenläufigkeit sowie 48-dp/TalkBack/Theme-Kontexte.
+- **Visuelle Abnahmebelege (G8-8):** `GamificationScreenshotsInstrumentedTest` rendert echte PNGs (keine Mockups)
+  der Ansichten und 1080×1350-Share-Karten für Bronze/Silber/Gold/kombinierte Challenges, 370-Tage-Serie,
+  historischen Rekord und Abzeichen 365/730 Tage mit synthetischen Daten auf dem API-35-Emulator; der CI-Script
+  zieht sie aus dem App-Verzeichnis nach `app/build/reports/gamification-screenshots/` und das Workflow-Artefakt
+  `pulselibre-instrumentation-coverage` enthält die PNGs. Benutzerdokumentation: `docs/product/user/GAMIFICATION.md`
+  plus Einstiege in den vier Handbüchern.

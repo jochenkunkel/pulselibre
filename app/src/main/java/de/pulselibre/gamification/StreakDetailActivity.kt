@@ -1,5 +1,6 @@
 package de.pulselibre.gamification
 
+import android.content.Context
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -16,11 +17,20 @@ import java.util.concurrent.Executors
 
 /** Detail view for all locally enabled success streaks, badges, pauses and truthful sharing. */
 class StreakDetailActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(de.pulselibre.AppLanguageSettings.wrap(newBase))
+
+    internal companion object {
+        /** Test seam for synthetic screenshot/UI fixtures; production leaves it null. */
+        @Volatile internal var controllerFactoryForTest: ((Context) -> GamificationController)? = null
+    }
+
     private lateinit var ui: GamificationUi
     private lateinit var root: LinearLayout
     private lateinit var content: LinearLayout
     private val executor = Executors.newSingleThreadExecutor()
-    private val controller by lazy { GamificationController(applicationContext) }
+    private val controller by lazy {
+        controllerFactoryForTest?.invoke(applicationContext) ?: GamificationController(applicationContext)
+    }
     private var dashboard: GamificationDashboard? = null
     private var loading = false
 
@@ -128,6 +138,14 @@ class StreakDetailActivity : AppCompatActivity() {
         numbers.addView(stat(getString(R.string.gm_streak_longest), evaluation.longestStreak), LinearLayout.LayoutParams(0, -2, 1f))
         numbers.addView(stat(getString(R.string.gm_streak_total), evaluation.totalSuccessfulDays), LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(numbers, ui.fullWidth(top = 8, bottom = 6))
+        val currentRange = evaluation.currentRun?.let {
+            GamificationFormatting.formatDate(it.start) + " – " + GamificationFormatting.formatDate(it.endInclusive)
+        } ?: getString(R.string.gm_streak_no_range)
+        val longestRange = evaluation.longestRun?.let {
+            GamificationFormatting.formatDate(it.start) + " – " + GamificationFormatting.formatDate(it.endInclusive)
+        } ?: getString(R.string.gm_streak_no_range)
+        card.addView(ui.text(getString(R.string.gm_streak_current_range, currentRange), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+        card.addView(ui.text(getString(R.string.gm_streak_longest_range, longestRange), 12f, ui.palette.muted), ui.fullWidth(top = 2))
 
         val goalLine = GamificationFormatting.goalLine(this, metric, evaluation.todayGoal)
         if (goalLine != null) card.addView(ui.text(goalLine, 13f, ui.palette.ink, true))
@@ -198,10 +216,60 @@ class StreakDetailActivity : AppCompatActivity() {
                 if (milestone.retroactive) getString(R.string.gm_streak_badge_retroactive_earned, milestone.days, date)
                 else getString(R.string.gm_streak_badge_earned, milestone.days, date)
             } else getString(R.string.gm_streak_badge_open, milestone.days)
-            badges.addView(ui.text((if (milestone.achieved) "★ " else "☆ ") + text, 12f,
-                if (milestone.achieved) ui.palette.indicator else ui.palette.muted), ui.fullWidth(top = 2))
+            val label = (if (milestone.achieved) "★ " else "☆ ") + text
+            if (milestone.achieved && achievedOn != null) {
+                val row = ui.horizontal()
+                row.addView(ui.text(label, 12f, ui.palette.indicator), LinearLayout.LayoutParams(0, -2, 1f))
+                val badgeShare = ui.button(getString(R.string.gm_streak_share_badge), tagName = "streak_badge_share_${metric.name.lowercase()}_${milestone.days}") {
+                    shareMilestone(value, view, milestone)
+                }
+                badgeShare.contentDescription = getString(R.string.gm_streak_share_badge_cd, milestone.days)
+                row.addView(badgeShare, LinearLayout.LayoutParams(-2, ui.dp(48)))
+                badges.addView(row, ui.fullWidth(top = 2))
+            } else {
+                badges.addView(ui.text(label, 12f, ui.palette.muted), ui.fullWidth(top = 2))
+            }
+        }
+        if (evaluation.longestStreak > 0) {
+            val recordButton = ui.button(getString(R.string.gm_streak_share_record), tagName = "streak_record_share_${metric.name.lowercase()}") {
+                shareRecord(value, view)
+            }
+            recordButton.contentDescription = getString(R.string.gm_streak_share_record_cd, evaluation.longestStreak)
+            badges.addView(recordButton, ui.fullWidth(top = 6))
         }
         card.addView(badges)
+
+        val historyContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "streak_history_${metric.name.lowercase()}" }
+        historyContainer.addView(ui.text(getString(R.string.gm_streak_history_title), 13f, ui.palette.ink, true), ui.fullWidth(top = 8))
+        if (evaluation.runs.isEmpty()) {
+            historyContainer.addView(ui.text(getString(R.string.gm_streak_history_empty), 12f, ui.palette.muted), ui.fullWidth(top = 2))
+        } else {
+            val currentRun = evaluation.currentRun
+            val longestRun = evaluation.longestRun
+            evaluation.runs.sortedByDescending { it.start }.forEach { run ->
+                val tags = buildList {
+                    if (currentRun != null && run.start == currentRun.start && run.endInclusive == currentRun.endInclusive && run.length == currentRun.length) {
+                        add(getString(R.string.gm_streak_history_current_tag))
+                    }
+                    if (longestRun != null && run.start == longestRun.start && run.endInclusive == longestRun.endInclusive && run.length == longestRun.length) {
+                        add(getString(R.string.gm_streak_history_longest_tag))
+                    }
+                    if (run.containsPause) add(getString(R.string.gm_streak_history_paused_tag))
+                }
+                val base = getString(
+                    R.string.gm_streak_history_row,
+                    GamificationFormatting.formatDate(run.start),
+                    GamificationFormatting.formatDate(run.endInclusive),
+                    run.length,
+                )
+                val line = if (tags.isEmpty()) base else "$base · " + tags.joinToString(" · ")
+                historyContainer.addView(ui.text(line, 12f, ui.palette.ink).apply {
+                    tag = "streak_history_row_${metric.name.lowercase()}_${run.start}"
+                    contentDescription = line
+                }, ui.fullWidth(top = 2))
+            }
+        }
+        card.addView(historyContainer)
 
         if (metric != StreakMetric.ENERGY_LEVEL) {
             val fixed = value.state.preferences.retroactiveFixedGoals[metric]
@@ -334,6 +402,28 @@ class StreakDetailActivity : AppCompatActivity() {
         val content = GamificationFormatting.streakShareContent(
             this, view.evaluation, value.state.preferences.historyFor(view.metric)
         )
+        GamificationShareImage.shareStreak(this, content) {
+            ui.toast(getString(R.string.gm_share_failed))
+        }
+    }
+
+    private fun shareRecord(value: GamificationDashboard, view: StreakView) {
+        val content = GamificationFormatting.streakShareContent(
+            this, view.evaluation, value.state.preferences.historyFor(view.metric), forceHistoricalRecord = true
+        )
+        GamificationShareImage.shareStreak(this, content) {
+            ui.toast(getString(R.string.gm_share_failed))
+        }
+    }
+
+    private fun shareMilestone(value: GamificationDashboard, view: StreakView, milestone: StreakMilestone) {
+        val content = GamificationFormatting.milestoneShareContent(
+            this, view.evaluation, value.state.preferences.historyFor(view.metric), milestone
+        )
+        if (content == null) {
+            ui.toast(getString(R.string.gm_share_failed))
+            return
+        }
         GamificationShareImage.shareStreak(this, content) {
             ui.toast(getString(R.string.gm_share_failed))
         }
