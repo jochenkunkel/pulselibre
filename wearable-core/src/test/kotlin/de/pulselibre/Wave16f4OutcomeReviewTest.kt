@@ -71,25 +71,49 @@ class Wave16f4OutcomeReviewTest {
     }
 
     @Test
-    fun uncertainRollbackWithIndexedFailureClassifiesOnlyThatRowAsConfirmedNotPersistedStorageFailure() {
+    fun uncertainRollbackKeepsAttemptedRecordsUncertainAndRetainsCauseOperation() {
         val plan = CanonicalObservationWriteContract.classify(listOf(record("r1"), record("r2")))
         val uncertain = CanonicalObservationWriteContract.uncertainReport(
             plan, "rollback_failure", failedIndex = 1, failedOperation = "insert_provenance",
         )
-        // Current behavior: the indexed failed record becomes StorageFailure(RECORD_OPERATION), counted as confirmed
-        // not persisted; only the other planned insert becomes PersistenceUncertain.
-        val failed = uncertain.outcomes[1]
-        assertTrue(failed is CanonicalObservationWriteOutcome.StorageFailure)
-        failed as CanonicalObservationWriteOutcome.StorageFailure
-        assertEquals(1, failed.index)
-        assertEquals("insert_provenance", failed.operation)
-        assertEquals(CanonicalWriteFailureCategory.RECORD_OPERATION, failed.category)
-        assertEquals("r2", failed.record?.sampleId)
+        // A failed rollback never proves non-persistence of attempted rows: both attempted records stay uncertain,
+        // while the primary failed operation remains visible on the affected outcome.
         assertTrue(uncertain.outcomes[0] is CanonicalObservationWriteOutcome.PersistenceUncertain)
-        assertEquals(1, uncertain.recordStorageFailureCount)
-        assertEquals(1, uncertain.confirmedNotPersistedCount)
-        assertEquals(1, uncertain.persistenceUncertainCount)
+        assertNull((uncertain.outcomes[0] as CanonicalObservationWriteOutcome.PersistenceUncertain).causeOperation)
+        val failed = uncertain.outcomes[1]
+        assertTrue(failed is CanonicalObservationWriteOutcome.PersistenceUncertain)
+        failed as CanonicalObservationWriteOutcome.PersistenceUncertain
+        assertEquals(1, failed.index)
+        assertEquals("r2", failed.record?.sampleId)
+        assertEquals("insert_provenance", failed.causeOperation)
+        assertEquals(0, uncertain.recordStorageFailureCount)
+        assertEquals(0, uncertain.confirmedNotPersistedCount)
+        assertEquals(2, uncertain.persistenceUncertainCount)
         assertEquals(2, uncertain.uncommittedRecordCount)
+        assertEquals(0, uncertain.unaccountedRecordCount)
+        assertTrue(uncertain.outcomes.none { it is CanonicalObservationWriteOutcome.StorageFailure })
+    }
+
+    @Test
+    fun uncertainRollbackDistinguishesAttemptedFromNeverStartedInsertsAndKeepsDuplicatesConfirmed() {
+        val plan = CanonicalObservationWriteContract.classify(listOf(
+            record("a"), record("b"), record("a"), record("c"),
+        ))
+        // outcomes: Inserted(a), Inserted(b), IdenticalDuplicate(a), Inserted(c)
+        val uncertain = CanonicalObservationWriteContract.uncertainReport(
+            plan, "rollback_failure", failedIndex = 1, failedOperation = "insert_provenance",
+            firstUnattemptedIndex = 2,
+        )
+        assertTrue(uncertain.outcomes[0] is CanonicalObservationWriteOutcome.PersistenceUncertain)
+        assertTrue(uncertain.outcomes[1] is CanonicalObservationWriteOutcome.PersistenceUncertain)
+        assertTrue("already confirmed identical duplicate stays confirmed", uncertain.outcomes[2] is CanonicalObservationWriteOutcome.IdenticalDuplicate)
+        assertTrue("never-started insert is confirmed not persisted", uncertain.outcomes[3] is CanonicalObservationWriteOutcome.RolledBack)
+        assertEquals(4, uncertain.submittedRecordCount)
+        assertEquals(0, uncertain.persistedCount)
+        assertEquals(1, uncertain.identicalDuplicateCount)
+        assertEquals(1, uncertain.confirmedNotPersistedCount)
+        assertEquals(2, uncertain.persistenceUncertainCount)
+        assertEquals(3, uncertain.uncommittedRecordCount)
         assertEquals(0, uncertain.unaccountedRecordCount)
     }
 
