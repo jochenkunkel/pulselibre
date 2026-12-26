@@ -363,3 +363,43 @@ Freigabe für die zentralen ReadPort-/Architekturänderungen wurde am 2026-12-26
   unabhängig vom Streak-Zielmodus (fest/dynamisch) konfigurierbar und wird im Einstellungsdialog immer angezeigt;
   der Controller spiegelt/abgleicht den Legacy-Mirror `stepDynamicCap` deterministisch mit der kanonischen
   `step_goals`-Obergrenze bei Laden/Speichern/Restore. Das Geräteziel selbst wird nie verändert.
+
+## Nachbesserung G8.8 (E–G)
+
+- **Quellen-/Aktivitätsidentität (G8.8-E):** Provenienzbasierte Identität bleibt Gerät + Quell-SHA256 +
+  Record-Ordinal; derselbe FIT-File-Reimport und eine geänderte Decoder-Generation bleiben eine Aktivität.
+  Überlappende/re-encodierte FIT-Dateien mit gleichem Gerät und exakt gleichem Inhalt werden als doppelte
+  Repräsentation derselben physischen Aktivität zusammengeführt; unterschiedliche Geräte oder abweichende Inhalte
+  bleiben getrennt (keine Vermutung). Legacy-Zeilen ohne vollständige Provenienz bleiben pro Gerät/Start konservativ
+  zusammengefasst. Runden (`lap_*`) werden über Gerät und Quell-SHA der Session zugeordnet, nie nur über die
+  Startzeit; Profile bleiben pro Session-Key getrennt. `ChallengeEngine.prepare` zählt keine zukünftigen und keine
+  bereits gestarteten, aber noch nicht beendeten Aktivitäten (`start < now < start + max(elapsed, moving)`).
+- **Zeitgrenzen und Tageszähler (G8.8-E):** Readings mit Zeitstempel nach dem Auswertungszeitpunkt werden in
+  Schritten, aktiven Kalorien und Bewegungsminuten ignoriert. Kumulative Schrittzähler mit einem Abfall innerhalb
+  des angefragten Tages werden UNKNOWN statt Maximum. `MonitoringDailyTotals.DayTotal` unterscheidet
+  `closed` (Mitternachts-Schlussrecord am Tagesende) und `startClosed` (vorheriger Schlussrecord exakt am
+  Tagesbeginn). Aktive Kalorien benötigen für PARTIAL einen belegten Tagesbeginn, für COMPLETE den Tagesabschluss;
+  Schritte werden bei abweichender angefragter Zone (eingefrorene Challenge-Zeitzone ≠ aktuelle Gerätezone) nur
+  mit explizitem `stepDayClosures`-Zertifikat einem Tag zugeordnet. Eine reine Zeitstempel-Umrechnung weist kein
+  gesamtes kumulatives Tageszähler-Ergebnis einem fremden Kalendertag zu. Bewegungsminuten sind belegte
+  Intervallwerte (keine kumulativen Tageszähler) und werden weiter nur bei beiden Zählern plus beider
+  Mitternachts-Schlussrecords als COMPLETE geführt.
+- **Gemeinsame Machbarkeit und Medaillen (G8.8-F):** `ChallengeFeasibility` prüft Anzahl, Mindestdauer und
+  Mindestdistanz je Aktivität gemeinsam gegen die Fensterkapazität (max. Aktivitäten pro Tag sowie Gesamtzeit/
+  -distanz). AND-Teilziele mit überschneidungsfreien Sportbereichen summieren ihre Mindestressourcen; überlappende
+  Sportbereiche werden nicht spekulativ aufgeteilt. `ChallengeMedalPolicy` bietet nur gemeinsam erreichbare
+  Stufen an; verdeckte oder unerreichbare Stufen werden erkannt. Alle Grenzen (`100.000` Schritte/Tag,
+  `20.000` aktive kcal/Tag, `86.400` s/Tag, `1.000.000` m/Tag, `10` Aktivitäten/Tag) sind reine technische
+  Plausibilitätsgrenzen, keine Trainingsempfehlung. Der Generator prüft zusätzlich technische Zielgrenzen und
+  überspringt unrealistische Extremwerte; angenommene Snapshots bleiben unveränderlich. Die maschinenlesbare
+  Übersicht aller 120 Vorlagen liegt in `docs/architecture/GAMIFICATION_G8_8_TEMPLATE_MATRIX.json` und wird vom
+  `ChallengeTemplateMatrixTest` bytegenau gegen Katalog/Validator/Feasibility geprüft.
+- **Lokalisierung/Share/UI (G8.8-G):** `GamificationFormatting` formatiert Zahlen und Datumsangaben mit der
+  gewählten App-Sprache (`context.resources.configuration.locales[0]`), nicht mit `Locale.getDefault()`;
+  `challengeTitle`/`challengeDescription` lokalisieren zusätzlich offline-generierte Vorschläge
+  (`GeneratedChallengeLocalization`), während benutzerdefinierte Freitexttitel unverändert bleiben. Share-Karten
+  verkleinern relevante Texte vor einer eventuellen Kürzung; die historische Rekordkarte nutzt im Zahlenring die
+  kurze Einheit (z. B. „Tage“) und vierstellige Werte mit App-Sprach-Gruppierung (z. B. „1.000“) passen vollständig
+  hinein. `GamificationController.requestSuggestions` lädt ausschließlich die 28-Tage-Aktivitätsquelle außerhalb
+  des globalen Store-Locks. `GamificationG87InstrumentedTest` prüft den Status-Header-Einstellungspfad
+  (`PersonalSettings` → Gamification-Speichern → sichtbare Kartenaktualisierung) mit realer UI.

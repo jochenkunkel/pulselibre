@@ -27,6 +27,7 @@ object GamificationSettingsDialog {
                     .setMessage(context.getString(R.string.gm_corrupt_state, outcome.message))
                     .setPositiveButton(R.string.action_close, null)
                     .create()
+                de.pulselibre.DialogProbe.track(corrupt)
                 corrupt.show()
                 return corrupt
             }
@@ -218,6 +219,7 @@ object GamificationSettingsDialog {
                 }
             }
         }
+        de.pulselibre.DialogProbe.track(dialog)
         dialog.show()
         return dialog
     }
