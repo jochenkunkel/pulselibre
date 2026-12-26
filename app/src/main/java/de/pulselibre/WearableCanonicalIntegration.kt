@@ -92,16 +92,20 @@ internal class WearableCanonicalRecorder(
         livePort ?: DatabaseCanonicalObservationStore(context)
     private var historyPort: CanonicalObservationHistoryWritePort =
         historyPort ?: DatabaseCanonicalObservationStore(context)
-    /** Ports already physically closed by this recorder; prevents double close and preserves shared-instance dedupe. */
+    /**
+     * Closed owned ports of the current generation only. The map is cleared and default fields are rotated to fresh
+     * store instances after every successful generation close, so it never grows with the number of sessions and
+     * never retains old store generations (identity semantics were only needed within one close).
+     */
     private val closedPorts = IdentityHashMap<Closeable, Boolean>()
     private var activeSessions = 0
     private var inFlightOperations = 0
-    private var defaultsReleased = false
     private var explicitCloseRequested = false
     private var closeAllWhenIdle = false
     private var state = RecorderState.OPEN
     private var closeFailure: Throwable? = null
     private var nextSessionId = 0L
+    private var generationOrdinal = 1L
 
     init {
         require(maxHistoryRecords > 0) { "maxHistoryRecords must be positive" }
@@ -156,14 +160,8 @@ internal class WearableCanonicalRecorder(
             throw IllegalStateException("canonical recorder is closing")
         }
         if (state == RecorderState.CLOSED) {
-            if (ownsDefaultLive) livePort = DatabaseCanonicalObservationStore(context)
-            if (ownsDefaultHistory) historyPort = DatabaseCanonicalObservationStore(context)
-            defaultsReleased = false
+            // The clean close already rotated owned defaults to fresh instances; just re-open the recorder.
             state = RecorderState.OPEN
-        } else if (defaultsReleased) {
-            if (ownsDefaultLive) livePort = DatabaseCanonicalObservationStore(context)
-            if (ownsDefaultHistory) historyPort = DatabaseCanonicalObservationStore(context)
-            defaultsReleased = false
         }
         return CanonicalSessionToken(++nextSessionId)
     }
@@ -187,6 +185,18 @@ internal class WearableCanonicalRecorder(
         return failure
     }
 
+    /**
+     * Ends the current owned-port generation after all owned ports were successfully closed: releases the bounded
+     * closed-port registry and prepares fresh default store instances for the next generation. Caller-injected
+     * external ports are deliberately kept as the same caller-owned instances.
+     */
+    private fun rotateOwnedDefaultsLocked() {
+        closedPorts.clear()
+        if (ownsDefaultLive) livePort = DatabaseCanonicalObservationStore(context)
+        if (ownsDefaultHistory) historyPort = DatabaseCanonicalObservationStore(context)
+        generationOrdinal++
+    }
+
     private fun performExplicitCloseLocked() {
         if (state == RecorderState.CLOSED) return
         if (state == RecorderState.FAILED) throw failureLocked()
@@ -198,17 +208,18 @@ internal class WearableCanonicalRecorder(
             throw failure
         }
         state = RecorderState.CLOSED
+        rotateOwnedDefaultsLocked()
     }
 
     private fun performAutoCloseOwnedLocked() {
         if (state == RecorderState.FAILED || state == RecorderState.CLOSED) return
         val failure = closeOwnedPortsLocked()
-        defaultsReleased = ownsDefaultLive || ownsDefaultHistory
         if (failure != null) {
             if (closeFailure == null) closeFailure = failure
             state = RecorderState.FAILED
             throw failure
         }
+        rotateOwnedDefaultsLocked()
     }
 
     private fun acquireSession(): CanonicalSessionToken = lock.withLock {
