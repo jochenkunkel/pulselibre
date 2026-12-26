@@ -473,7 +473,7 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
             assertEquals(0, conflict.persistenceUncertainCount)
             assertEquals(2L, observationCount(context))
 
-            val invalid = store.appendAtomic(listOf(record(" ", 4_000L)))
+            val invalid = store.appendAtomic(listOf(record("invalid-device", 4_000L).copy(deviceId = " ")))
             assertFalse(invalid.committed)
             assertConsistentTestReport(invalid, 1)
             assertEquals(1, invalid.invalidCount)
@@ -701,7 +701,7 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
             assertTrue(conflict is CanonicalObservationWriteOutcome.IdentityConflict)
             assertEquals(setOf(CanonicalConflictField.VALUE),
                 (conflict as CanonicalObservationWriteOutcome.IdentityConflict).differingFields)
-            assertTrue(store.appendOne(record(" ")) is CanonicalObservationWriteOutcome.Invalid)
+            assertTrue(store.appendOne(record("live-invalid").copy(deviceId = " ")) is CanonicalObservationWriteOutcome.Invalid)
             assertEquals(1L, observationCount(context))
 
             installProvenanceInsertFailure(context, "live-prov-boom")
