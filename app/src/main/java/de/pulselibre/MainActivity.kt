@@ -1340,7 +1340,10 @@ class MainActivity : AppCompatActivity() {
             callbacks = object : MainTabController.Callbacks {
                 override fun onTabSelected(index: Int) {
                     selectedMainTab = index
-                    if (index == 0) requestStreakSummaryRefresh(force = true)
+                    if (index == 0) {
+                        // Visibility is updated by MainTabController after this callback; refresh after layout.
+                        streakSummaryView?.post { requestStreakSummaryRefresh(force = true) }
+                    }
                     if (index == 0 || index == 1) {
                         mainDashboardPollingController.resetDashboardRefreshWindow()
                     }

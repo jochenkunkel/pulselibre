@@ -21,8 +21,8 @@ class GamificationMappingG85BenchmarkTest {
             Instant.parse("${day}T12:00:00Z") to (12_000.0 + offset % 7)
         }
         val from = LocalDate.of(1970, 1, 1)
-        repeat(3) { DatabaseGamificationReadPort.stepsByDay(rows, rows, from, today, today, zone) }
-        val times = (0 until 5).map {
+        repeat(10) { DatabaseGamificationReadPort.stepsByDay(rows, rows, from, today, today, zone) }
+        val times = (0 until 7).map {
             val begin = System.nanoTime()
             val result = DatabaseGamificationReadPort.stepsByDay(rows, rows, from, today, today, zone)
             assertTrue(result.size == 3650)
@@ -38,8 +38,8 @@ class GamificationMappingG85BenchmarkTest {
             MonitoringDailyTotals.Sample(at, 0, 500.0 + offset % 5)
         }
         val from = LocalDate.of(1970, 1, 1)
-        repeat(3) { DatabaseGamificationReadPort.activeCaloriesByDay(samples, from, today, today, zone) }
-        val times = (0 until 5).map {
+        repeat(10) { DatabaseGamificationReadPort.activeCaloriesByDay(samples, from, today, today, zone) }
+        val times = (0 until 7).map {
             val begin = System.nanoTime()
             val result = DatabaseGamificationReadPort.activeCaloriesByDay(samples, from, today, today, zone)
             assertTrue(result.size == 3650)

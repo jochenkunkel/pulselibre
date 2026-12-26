@@ -25,8 +25,8 @@ class GamificationG85PerformanceTest {
         }
         val data = StreakData(observations)
         // Warmup then paired samples; report sorted median (same workload as the G8.4 baseline measurement).
-        repeat(3) { StreakEngine.evaluate(history, data, today) }
-        val times = (0 until 5).map {
+        repeat(10) { StreakEngine.evaluate(history, data, today) }
+        val times = (0 until 7).map {
             val begin = System.nanoTime()
             val result = StreakEngine.evaluate(history, data, today)
             assertTrue(result.days.size == dayCount)
@@ -53,11 +53,11 @@ class GamificationG85PerformanceTest {
         val kcal = (0 until 3650).associate { offset -> start.plusDays(offset.toLong()) to 500.0 }
         val data = ChallengeData(activities, steps, kcal)
         val nowMs = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
-        repeat(2) {
+        repeat(10) {
             val prepared = ChallengeEngine.prepare(data, nowMs)
             snapshots.forEach { ChallengeEngine.evaluatePrepared(it, prepared, nowMs) }
         }
-        val times = (0 until 5).map {
+        val times = (0 until 7).map {
             val begin = System.nanoTime()
             val prepared = ChallengeEngine.prepare(data, nowMs)
             var totalGoals = 0
@@ -81,6 +81,7 @@ class GamificationG85PerformanceTest {
             StreakObservation(today.minusDays(offset.toLong()), 13_000.0, DayCompleteness.COMPLETE, "d", "r$offset")
         }
         val eval = StreakEngine.evaluate(history, StreakData(observations), today)
+        repeat(50) { GamificationSharePlanner.planStreak(eval, history) }
         val times = (0 until 200).map {
             val begin = System.nanoTime()
             val plan = GamificationSharePlanner.planStreak(eval, history)

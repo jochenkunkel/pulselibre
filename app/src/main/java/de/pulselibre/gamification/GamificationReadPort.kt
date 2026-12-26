@@ -205,6 +205,7 @@ internal class DatabaseGamificationReadPort(
         /** Conflicting simultaneous readings make the day unknown; otherwise the highest cumulative value is used. */
         private fun valueOf(readings: List<Reading>): Double? {
             if (readings.isEmpty()) return null
+            if (readings.size == 1) return readings[0].value
             val conflicting = readings.groupBy { it.at }.values.any { sameTime -> sameTime.map { it.value }.distinct().size > 1 }
             if (conflicting) return null
             return readings.maxOf { it.value }
@@ -222,7 +223,10 @@ internal class DatabaseGamificationReadPort(
             val extended = readings(withTodayRows, from, to, zone)
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
             // Iterate only days that actually have readings; a full 1970..today calendar walk wasted ~20k steps.
-            val days = (complete.keys + extended.keys).sorted()
+            val days = LinkedHashSet<LocalDate>(complete.size + extended.size).apply {
+                addAll(complete.keys)
+                addAll(extended.keys)
+            }
             for (day in days) {
                 val completeDayRows = complete[day].orEmpty()
                 val extendedDayRows = extended[day].orEmpty()
@@ -258,7 +262,7 @@ internal class DatabaseGamificationReadPort(
             val totals = MonitoringDailyTotals.totals(samples, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
             // Missing days stay absent; only measured days inside the requested bounds are materialised.
-            for (day in totals.keys.filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }.sorted()) {
+            for (day in totals.keys.filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }) {
                 val total = totals.getValue(day)
                 result[day] = when {
                     !total.monotonic -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
@@ -283,7 +287,7 @@ internal class DatabaseGamificationReadPort(
                 .filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }
                 .toSet()
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
-            for (day in presentDays.sorted()) {
+            for (day in presentDays) {
                 val value = values[day]
                 result[day] = when {
                     value == null -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)

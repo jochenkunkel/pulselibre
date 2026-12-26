@@ -243,3 +243,41 @@ Freigabe für die zentralen ReadPort-/Architekturänderungen wurde am 2026-12-26
   `GamificationPerformanceTest` prüft zusätzlich eine 20-jährige synthetische Serie, und
   `StreakSummaryViewInstrumentedTest`/`GamificationScreensInstrumentedTest` prüfen die Startseiten- und
   Detail-Kennzeichnung samt Einstieg.
+
+## Nachbesserung G8.5 (Befunde G8-13, G8-15)
+
+- **Startseiten-Widget-Lifecycle (G8-13):** `StreakSummaryView` betreibt keinen endgültig heruntergefahrenen
+  Single-Thread-Executor mehr. `onDetachedFromWindow` beendet die laufende Generation, löscht Pending-/Loading-Zustand,
+  entfernt Main-Handler-Callbacks und gibt den Executor frei; `onAttachedToWindow`/`refresh` erzeugen bei Bedarf einen
+  neuen. Während eines laufenden Loads angeforderte Refreshes werden als Pending gemerkt und nach dem aktuellen Ergebnis
+  nachgeholt statt verworfen; Ergebnisse einer alten Generation werden weder gerendert noch ändern sie den
+  Loading-Zustand der neuen Generation.
+- **Zuverlässige Aktualisierung nach Sync/late data:** `MainActivity` fordert gezielte Streak-Refreshes an nach
+  Sync-/Download-Abschluss (manuell/automatisch/Retry), Band-Activity-Callbacks, Profil-/Settings-Speichern,
+  Restore-/Import-Historie und beim Wechsel zur Übersicht (nach Layout, da `MainTabController` die Sichtbarkeit erst
+  nach dem Callback setzt). Sichtbarkeit/Fenster werden geprüft; Polling-Refreshes werden auf maximal einen Lauf pro
+  15 s gebündelt. `StreakDetailActivity` und `ChallengesActivity` nutzen gezielte Controller-Loads.
+- **Gezielte, begrenzte Datenabfragen (G8-15):** `GamificationController` bietet neben dem kompatiblen
+  `loadDashboard` nun `loadHomeStreak` (nur primäre Streak-Metrik, keine Aktivitäten/Challenges/History),
+  `loadStreaks` (alle aktivierten Streak-Metriken, ohne Aktivitäten/Challenges) und `loadChallenges` (nur begrenzte
+  Snapshot-Fenster je Zone plus 28-Tage-Aktivitätshistorie; ohne Step-Goals/Streak-Historie). `GamificationReadSpec`
+  steuert Metrik-Flags und optionales Aktivitätsfenster; `DatabaseGamificationReadPort` überspringt ungenutzte
+  Trend-/Aktivitätsquellen und die Projektionsaktualisierung im Activity-Pfad. `DatabaseTrendCardReadPort` führt
+  nicht angefragte Serien (Resting/Stress/Active/Minutes/Goals) nicht aus und liest Steps im Canonical-Pfad in einem
+  Scan; `DatabaseActivitiesReadPort.readRange` begrenzt Session-/Lap-SQL auf das Zeitfenster. Streak-Historien
+  bleiben weiterhin vollständig ab `1970-01-01`; begrenzt werden nur nicht benötigte Quellen/Metriken und
+  Challenge-/Aktivitätsfenster.
+- **Komplexität/Repeated Work:** `StreakGoalHistory.resolve` und `ProfileStepGoalHistory.resolve` nutzen Binärsuche;
+  `StreakEngine` löst Zielhistorie mit einem Cursor in einem Lauf auf, berechnet längsten Lauf und Meilensteine ohne
+  wiederholtes Filtern/Sortieren. `GamificationSharePlanner` ersetzt `indexOf` je Eintrag durch `filterIndexed`.
+  `ChallengeEngine.prepare` normalisiert Aktivitäten/Schritte/Kalorien einmal pro Zone/Zeitpunkt, `evaluatePrepared`
+  filtert Snapshot-Fenster per Binärsuche auf den sortierten Aktivitäten und der Controller verwendet das je Zone für
+  alle Challenge-Instanzen wieder. ReadPort-Mapping iteriert nur beobachtete Tage statt 1970..heute und hat einen
+  Einzelwert-Kurzpfad; Controller-Loads dekodieren den Zustand nur einmal.
+- **Messungen/Tests:** `GamificationG85RegressionTest` (Äquivalenz aller 108 Vorlagen zwischen Einzel- und
+  Batch-Auswertung, History-Grenzen, 20-Jahres-Ergebnis), `GamificationG85PerformanceTest` und
+  `GamificationMappingG85BenchmarkTest` (JVM), `GamificationG85InstrumentedTest` (Detach/Reattach,
+  Pending-Refresh, Scoped-Specs, Flags/SQLite-Range) sowie `GamificationG85BenchmarkInstrumentedTest` (API-35 mit
+  10-Jahres-Fixture: 3650 Tage, 10.950 Events, 365 Aktivitäten, 2 Challenges). Vorher-/Nachher-Zahlen,
+  Datenvolumen und Testumgebung stehen in `docs/architecture/GAMIFICATION_G8_5_BENCHMARKS.md`. Keine Aussagen zu
+  Akku-/Energieverbrauch oder UI-Frame-Zeiten.

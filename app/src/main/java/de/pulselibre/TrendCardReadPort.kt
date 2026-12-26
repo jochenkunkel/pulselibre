@@ -59,16 +59,20 @@ internal class DatabaseTrendCardReadPort(
                 rows("resting_heart_rate", request.historyStart.toEpochMilli(), request.completeDaysEnd.toEpochMilli())
             } else emptyList()
             val rest = restReadings.map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
-            // One extended scan is enough: the complete-day subset is exactly the rows before completeDaysEnd.
-            val stepTodayReadings = if (request.includeSteps) {
-                rows("steps", request.historyStart.toEpochMilli(), request.stepsWithTodayEnd.toEpochMilli())
-            } else emptyList()
+            // One extended scan is enough for both nested day windows; filters below preserve the exact boundaries.
             val completeEndMs = request.completeDaysEnd.toEpochMilli()
+            val stepsEndMs = request.stepsWithTodayEnd.toEpochMilli()
+            val stepTodayReadings = if (request.includeSteps) {
+                rows("steps", request.historyStart.toEpochMilli(), maxOf(completeEndMs, stepsEndMs))
+            } else emptyList()
             val steps = if (request.includeSteps) {
                 stepTodayReadings.filter { it.measuredAtMs < completeEndMs }
                     .map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
             } else emptyList()
-            val stepsWithToday = stepTodayReadings.map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
+            val stepsWithToday = if (request.includeSteps) {
+                stepTodayReadings.filter { it.measuredAtMs < stepsEndMs }
+                    .map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
+            } else emptyList()
             val stressReadings = if (request.includeStress) {
                 rows("stress", request.bandWeekStartMs, request.bandWeekEndMs)
             } else emptyList()
