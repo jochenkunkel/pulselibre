@@ -11,8 +11,8 @@ Teil dieser Welle: Welle 16H.2, 16I, Welle 17, Lifecycle-P2-Fehler P2-16G-2/3/4,
 | 16F-Referenz für 16G-Review (Q0) | `59ab32b1703377c5c488f4c90962aefe63eb313d` | 16F-Main vor #1414; Basis des Q0-Repro-Testbranches und des 16G-Reviewbranches `23fccd34` |
 | Live-Main zu Beginn 16H.1 | `9fff26d09e8ce957a20e5f082f96aca321285dd4` | enthält #1414 (`fix: distinguish live writer queue rejection causes`), bleibt vollständig erhalten |
 | Finaler Code-/Test-Main nach PR A/B | `10e5f1e42537e75f22a3dc1a822b2c0ea226a40f` | Merge PR #1416 (B) auf Merge PR #1415 (A); Grundlage der Q5/Q6/Q7-Nachweise |
-| Finaler Main inkl. Handoff-Doku (PR C) | Merge-SHA dieses PR (im Abschlussbericht Research #31) | Merge dieses Handoff-PR; Code-/Testtree identisch zu `10e5f1e4` |
-| Finaler Repository-Main nach Doku-Nachtrag (PR D) | Merge-SHA des Doku-Nachtrags (im Abschlussbericht Research #31) | aktualisiert nur dieses Dokument mit finalem FULL/Dependency; Code-/Testtree unverändert |
+| Funktions-/Handoff-Main (PR C) | `f6b84223a56ccad85769a599726bcc0911778a06` | Merge PR #1420 (C) auf `10e5f1e4`; Code-/Produktionstree identisch |
+| Finaler Repository-Main nach Doku-/Fixture-Nachtrag (PR D) | Merge-SHA des Nachtrags (im Abschlussbericht Research #31) | nur `docs/architecture/WAVE16H1_HANDOFF.md` + Reihenfolge-Fix der neuen Live-Testfixture (keine Produktionsänderung); finaler FULL auf exakt diesem SHA im Abschlussbericht Research #31 |
 
 ## 2. Alle PRs aus 16H.1
 
@@ -20,8 +20,8 @@ Teil dieser Welle: Welle 16H.2, 16I, Welle 17, Lifecycle-P2-Fehler P2-16G-2/3/4,
 |---|---|---|---|---|
 | #1415 (A) | P1-16G-1 Rollback-/Persistenzklassifikation, technische Metadaten, Q0-Evidenz + Testallowlist | `server/wave16h1-a-rollback`: `00737e71`→`66165f27`→`171d64ab` | `917b1e2c3824ff3c4cb9b9b6e12db128d69db042` | Build/Unit/Lint/APK `52002557681` success; Dependency-Review `52002557726` success; Graph `52002557727` success; Targeted API-35 `Wave16h1OutcomeIntegrityInstrumentedTest` Run `52002553054`: XML 7/0/0/0 |
 | #1416 (B) | P3-16G-6 Partitionsvalidierung, fail-closed Konsumenten, Diagnose-/Integrationstests | `server/wave16h1-b-partition`: `e38abc65`→`98436c3d`→`735982c3`→`250c54bb` | `10e5f1e42537e75f22a3dc1a822b2c0ea226a40f` | Build/Unit/Lint/APK `52005857141` success; Dependency-Review `52005857074` success; Graph `52005857086` success; JVM `Wave16h1PartitionContractTest` 5/0 im Build; API-35-Klasse final 13 Tests im finalen FULL validiert |
-| C (dieser PR) | Abschluss-Handoff, Q4-Matrix, Q5/Q6/Q7-Nachweise | `server/wave16h1-c-handoff` | Merge-SHA dieses PR (im Abschlussbericht Research #31) | Pflichtchecks auf exaktem Head im Abschlussbericht Research #31 |
-| D (Doku-Nachtrag) | trägt finalen API-35-FULL/Artefakt/Dependency auf exakt finalem Main nach | `server/wave16h1-d-addendum` | Merge-SHA des Doku-Nachtrags (im Abschlussbericht Research #31) | nur `docs/architecture/WAVE16H1_HANDOFF.md`; finaler FULL auf Merge-SHA im Abschlussbericht Research #31 |
+| #1420 (C) | Abschluss-Handoff, Q4-Matrix, Q5/Q6/Q7-Nachweise | `server/wave16h1-c-handoff` @ `73b6297f` | `f6b84223a56ccad85769a599726bcc0911778a06` | Build/Unit/Lint/APK `52009722421` success; Dependency-Review `52009722353` success; Graph `52009722385` success; lokaler Python 183 OK/Public Boundary PASS |
+| D (Nachtrag) | finaler API-35-FULL/Artefakt/Dependency auf exakt finalem Main + Testfixture-Reihenfolge (keine Produktion) | `server/wave16h1-d-addendum` | Merge-SHA des Nachtrags (im Abschlussbericht Research #31) | Pflichtchecks auf exaktem Head + finaler FULL auf Merge-SHA im Abschlussbericht Research #31 |
 
 Test-only Branches (nicht für Merge bestimmt, byteidentische Originale bzw. synthetische Messläufe):
 - `server/w16h1-q0-repro` @ `ca054183` (Basis `59ab32b1`) – Q0-Reproduktion.
@@ -143,7 +143,7 @@ Test-only Branches (nicht für Merge bestimmt, byteidentische Originale bzw. syn
 | O | Ungültige Partition per Konstruktion/`copy()` | JVM `Wave16h1PartitionContractTest` (unaccounted ±1, recordloser Record-Fehler, technischer Fehler mit Record, geplanter Insert non-committed, committed mit Ungewissheit, copy-Varianten); API-35 `invalidReportPartitionsFromConstructorAndCopyAreRejectedByDiagnostics` + `invalidHistoryReportFromPortFailsClosed...` | PASS |
 | P | Diagnosezählung | API-35 `invalidReportPartitions...` (history_invalid_report, keine Record-Zähler), `Wave16f3OutcomeDiagnosticsInstrumentedTest` 8 Bestandstests, `Wave16dDiagnosticsPersistenceInstrumentedTest` | PASS |
 | Q | Primäre Fehlerursache | JVM `Wave16h1OutcomeContractTest.transactionLevelCommitFailure...`; API-35 `PersistenceUncertain.causeOperation=insert_provenance/insert/commit` in F/H/J; technische Liste `[rollback_failure, helper_close_failure]` | PASS |
-| R | Live-Write-Vertrag | API-35 `liveWriteContractSeparatesRecordFailuresTechnicalFailuresAndUncertainty` (Insert/Duplicate/Conflict/Invalid, recordgebundener Provenance-Fehler, technischer Commit-Fehler, ungewisser Rollback mit causeOperation); `WearableCanonicalIntegrationInstrumentedTest` | PASS (Fixture-Fix `250c54bb`, finaler FULL) |
+| R | Live-Write-Vertrag | API-35 `liveWriteContractSeparatesRecordFailuresTechnicalFailuresAndUncertainty` (Insert/Duplicate/Conflict/Invalid, recordgebundener Provenance-Fehler, technischer Commit-Fehler, ungewisser Rollback mit causeOperation); `WearableCanonicalIntegrationInstrumentedTest` | PASS (Fixture-Fix `250c54bb`; finale Live-Fixture-Reihenfolge in PR D ohne Produktionsänderung, finaler FULL) |
 
 ## 8. Q5 – Originaltests und Regressionen
 
@@ -201,23 +201,33 @@ Test-only Branches (nicht für Merge bestimmt, byteidentische Originale bzw. syn
 
 ## 11. Q7 – Finale Pflichtchecks, FULL, Dependencies und Struktur
 
-- **Finaler API-35-FULL:** wird auf dem Merge-SHA dieses Handoff-PR (Code-/Testtree `10e5f1e4`) und nach dem
-  Doku-Nachtrag auf exakt dem finalen Repository-Main ausgeführt; erwartet/validiert: **785 Tests** = 772 Bestand +
-  13 `Wave16h1OutcomeIntegrityInstrumentedTest`, 0 Failures, 0 Errors, 6 bekannte Bestandsskips. Exakte Run-ID,
-  XML-Zählung, Artefakt-ID und der finale Doku-Merge-SHA werden im Abschlussbericht Research #31 und im Doku-Nachtrag
-  (PR D) festgehalten; der Code-/Testtree ist zwischen `10e5f1e4`, C-Merge und D-Merge byteidentisch.
+- **API-35-FULL auf C-Merge `f6b84223`:** Run **`52010162559`** (Build/Unit/Lint/APK success, Emulator failure):
+  XML **787 Tests / 1 Failure / 0 Errors / 6 Skips**; einziger Fehler war die Reihenfolge der neuen Testfixture
+  `liveWriteContractSeparatesRecordFailuresTechnicalFailuresAndUncertainty` (ein nach simuliertem Commit-Fehler
+  absichtlich offener synthetischer Handle sperrte den darauffolgenden `CREATE TRIGGER` derselben Fixture:
+  `SQLITE_BUSY`), **kein Produktionsfehler**. Der Fixture-Reihenfolge-Fix (Trigger vorher anlegen, ungewisses
+  Rollback vor dem simulierten Commit-Fehler injizieren) ist in PR D enthalten; keine Produktionsdatei geändert.
+  Der erwartete finale Zähler ist **787 Tests = 774 Bestand (inkl. #1414) + 13
+  `Wave16h1OutcomeIntegrityInstrumentedTest`**, 0 Failures, 0 Errors, 6 bekannte Bestandsskips.
+- **Finaler API-35-FULL auf exakt finalem D-Merge:** Run-ID/XML/Artefakt-ID im Abschlussbericht Research #31;
+  erwartet/validiert 787/0/0/6 (6 bekannte Skips unverändert).
 - **6 bekannte Skips unverändert:** `CirqaRecordingServiceLifecycleTest.startWithoutUsableBluetoothDoesNotStayRunning`,
   `HistoryReadBenchmarkTest.historyReadTimings`, `Issue628S10RecoveryTest` (2), `LiveImportPipelineBenchmarkTest` (2).
-- **Dependency Submission:** Erfolgt automatisch für Main-Push/Merge (PR-Graph/Review-Checks für A/B/C/D grün); exakte Main-Dependency-Run-ID auf finalem Main im Abschlussbericht Research #31/Doku-Nachtrag.
+- **Dependency Submission:** Main-Push/Graph auf `10e5f1e4` (`52007252311` success), auf C-Merge `f6b84223`
+  Workflow-Dispatch `52010937642` success (Push ignoriert reine Docs-Änderungen); PR-Graph/Review-Checks für A/B/C/D
+  grün; finale Main-Dependency-Run-ID auf D-Merge im Abschlussbericht Research #31.
 - **Python-Tests:** `python3 -m unittest discover -s tools -p 'test_*.py'` **183 Tests OK** (inkl. Workflow-Struktur
   14/14) und `python3 tools/public_boundary_check.py` **PASS** lokal auf C-Branch/`10e5f1e4`; Python/Workflow-Checks
   laufen zusätzlich in jedem PR-/Full-Run.
 - **Öffentliche Grenze/Regeln:** keine Secrets/PII/Health-Rohdaten in Diagnosen/Doku; keine Änderung an R1/FIT/Schema/
   Backup v22/Hardware/Lease/Recovery/Release/Gamification; #1414-Änderungen erhalten; keine Testentfernung/neue Skips.
+- **Rohdaten Q6:** lokale Referenzen `/tmp/opencode/bench16h1-base.txt`, `/tmp/opencode/bench16h1-final.txt`,
+  `/tmp/opencode/bench16h1-compare.txt` (synthetische Emulator-/Hostlogs, nicht als Repo-Evidenz committet).
 - **Q4-API-35-Zählung:** `Wave16h1OutcomeIntegrityInstrumentedTest` 13 Tests (7 Q1 + 6 Q2/Q3); JVM neu:
   `Wave16h1OutcomeContractTest` 4, `Wave16h1PartitionContractTest` 5, `Wave16f4OutcomeReviewTest` aktualisiert (5);
   Targeted Q1-Run `52002553054` 7/0/0/0; B-Build `52005857141` inkl. JVM-Tests grün; Q5-Targeted
-  `Wave16f1LifecycleContract` `52008537244` 16/0/0/0; 16G/16E/16C-Originale Runs `52005962342`/`52005964847`/`52005967857`.
+  `Wave16f1LifecycleContract` `52008537244` 16/0/0/0; 16G/16E/16C-Originale Runs `52005962342`/`52005964847`/`52005967857`;
+  C-FULL `52010162559` 787/1 (nur Fixture-Reihenfolge, Fix PR D); finaler D-FULL im Abschlussbericht Research #31.
 
 ## 12. Sicherheitsgrenzen und Architekturstatus
 
