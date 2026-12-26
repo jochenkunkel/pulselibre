@@ -75,6 +75,7 @@ internal data class CanonicalRecorderDiagnostics(
     val pendingQuiescenceCloses: Int,
     val timedOutQuiescenceCloses: Int,
     val terminalFailureType: String?,
+    val generationOrdinal: Long,
 )
 
 /** Session-generation token; mutable fields are guarded by the owning recorder's state lock. */
@@ -403,6 +404,7 @@ internal class WearableCanonicalRecorder(
             pendingQuiescenceCloses = pendingQuiescenceCloses,
             timedOutQuiescenceCloses = timedOutQuiescenceCloses,
             terminalFailureType = closeFailure?.javaClass?.simpleName,
+            generationOrdinal = generationOrdinal,
         )
     }
 
