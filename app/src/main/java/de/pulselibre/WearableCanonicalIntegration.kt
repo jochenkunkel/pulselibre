@@ -469,6 +469,13 @@ internal class WearableCanonicalRecorder(
 
     internal fun terminalFailureOrNull(): Throwable? = lock.withLock { closeFailure }
 
+    /** Waits for already admitted operations of this session to finish without releasing the token/generation. */
+    internal fun awaitSessionIdle(token: CanonicalSessionToken) {
+        lock.withLock {
+            while (!token.released && token.inFlight > 0) changed.awaitUninterruptibly()
+        }
+    }
+
     internal fun beginQuiescenceWait(token: CanonicalSessionToken): QuiescenceTicket? = lock.withLock {
         if (token.released) return@withLock null
         pendingQuiescenceCloses++
@@ -755,6 +762,36 @@ internal class WearableCanonicalRecorder(
         }
 
         fun start(reason: WearableSyncReason) {
+            if (!isSessionUsable(token)) {
+                val send = synchronized(lock) {
+                    if (state == HistoryState.COLLECTING) {
+                        state = HistoryState.TERMINATED
+                        claimTerminalForwardLocked()
+                    } else false
+                }
+                if (send) {
+                    val terminal = terminalFailureOrNull()
+                    val code = if (terminal != null) {
+                        "canonical_history_terminal_failure_${terminal.javaClass.simpleName}"
+                    } else {
+                        "canonical_history_session_inactive"
+                    }
+                    WearableCanonicalDiagnostics.recordHistoryFailure(
+                        contextRef,
+                        if (terminal != null) "history_storage_failure" else "history_cancelled",
+                        null,
+                    )
+                    notifyForward(forward, WearableEvent.Failed(
+                        WearableOperation.HISTORICAL_SYNC,
+                        WearableFailure(
+                            if (terminal != null) WearableFailureKind.STORAGE else WearableFailureKind.CANCELLED,
+                            false,
+                            code,
+                        ),
+                    ))
+                }
+                return
+            }
             val listener = WearableEventListener { event -> onEvent(event) }
             val opened = try {
                 session.syncHistory(reason, listener)
@@ -1174,7 +1211,143 @@ internal class CanonicalWearableSession private constructor(
     }
 
     private val closeStarted = AtomicBoolean(false)
-    @Volatile internal var quiescenceState: QuiescenceCloseState = QuiescenceCloseState.NONE
+    @Volatile internal var quiescenceState: QuiescenceCloseState =
+        if (rejection != null) QuiescenceCloseState.FAILED else QuiescenceCloseState.NONE
+    private val quiescenceLock = Any()
+    private var quiescenceTicket: WearableCanonicalRecorder.QuiescenceTicket? = null
+    private var quiescenceCallbackSeen = false
+    private var quiescenceCallbackReady = false
+    private var quiescenceDelegateActive = false
+    private var quiescenceDelegateSucceeded = false
+    private var quiescenceDelegateFailed: Throwable? = null
+    private var quiescenceCompletionClaimed = false
+    private var quiescenceUserDelivered = false
+    private var quiescenceUserCallbackFailure: Throwable? = null
+
+    private fun deliverUserQuiescenceCallback(onQuiescent: () -> Unit): Throwable? {
+        val deliver = synchronized(quiescenceLock) {
+            if (quiescenceUserDelivered) {
+                false
+            } else {
+                quiescenceUserDelivered = true
+                true
+            }
+        }
+        if (!deliver) return null
+        return try {
+            onQuiescent()
+            null
+        } catch (t: Throwable) {
+            t
+        }
+    }
+
+    private fun finishQuiescenceRelease(userFailure: Throwable? = null, throwUserFailureOnSuccess: Boolean = false) {
+        val currentToken = token!!
+        val releaseFailure = try {
+            recorder.releaseSession(currentToken)
+            null
+        } catch (t: Throwable) {
+            t
+        }
+        synchronized(quiescenceLock) {
+            quiescenceTicket = null
+            quiescenceState = if (releaseFailure == null) {
+                QuiescenceCloseState.COMPLETED
+            } else {
+                QuiescenceCloseState.FAILED
+            }
+        }
+        if (releaseFailure != null) {
+            if (userFailure != null && userFailure !== releaseFailure) {
+                try { releaseFailure.addSuppressed(userFailure) } catch (_: Throwable) { }
+            }
+            throw releaseFailure
+        }
+        if (throwUserFailureOnSuccess && userFailure != null) throw userFailure
+    }
+
+    private fun onDelegateQuiescenceCallback(onQuiescent: () -> Unit) {
+        var finishOnCallbackThread = false
+        var recordLate = false
+        var recordDuplicate = false
+        synchronized(quiescenceLock) {
+            when {
+                rejection != null || quiescenceDelegateFailed != null -> recordDuplicate = true
+                quiescenceCallbackSeen -> recordDuplicate = true
+                else -> {
+                    quiescenceCallbackSeen = true
+                    val ticket = quiescenceTicket
+                    quiescenceTicket = null
+                    val wasTimedOut = ticket?.let { recorder.completeQuiescenceWait(it) } ?: false
+                    if (wasTimedOut) recordLate = true
+                }
+            }
+        }
+        if (recordDuplicate) recorder.recordQuiescenceDuplicateCallback()
+        if (recordLate) recorder.recordQuiescenceLateCallback()
+        if (recordDuplicate) return
+
+        // The delegate invoked its quiescence callback: drain already-admitted writes, notify the user callback
+        // exactly once, but do not release/rotate the generation until the delegate close call has finished.
+        recorder.awaitSessionIdle(token!!)
+        val userFailure = deliverUserQuiescenceCallback(onQuiescent)
+        if (userFailure != null) {
+            synchronized(quiescenceLock) { quiescenceUserCallbackFailure = userFailure }
+        }
+        synchronized(quiescenceLock) {
+            quiescenceCallbackReady = true
+            if (!quiescenceDelegateActive && quiescenceDelegateSucceeded &&
+                quiescenceDelegateFailed == null && !quiescenceCompletionClaimed) {
+                quiescenceCompletionClaimed = true
+                finishOnCallbackThread = true
+            }
+        }
+        if (finishOnCallbackThread) {
+            finishQuiescenceRelease(userFailure, throwUserFailureOnSuccess = true)
+            return
+        }
+        if (userFailure != null) throw userFailure
+    }
+
+    private fun handleDelegateQuiescenceFailure(onQuiescent: () -> Unit, failure: Throwable): Throwable {
+        var callbackSeen: Boolean
+        var pendingTicket: WearableCanonicalRecorder.QuiescenceTicket?
+        var knownUserFailure: Throwable?
+        var propagatedUserError: Boolean
+        synchronized(quiescenceLock) {
+            quiescenceDelegateActive = false
+            knownUserFailure = quiescenceUserCallbackFailure
+            propagatedUserError = knownUserFailure != null && failure === knownUserFailure
+            if (propagatedUserError) {
+                // The delegate close call aborted only because it propagated the external user callback exception.
+                // This is not a storage/delegate failure; release as a normal completed session and rethrow user error.
+                quiescenceDelegateSucceeded = true
+                quiescenceCompletionClaimed = true
+                callbackSeen = true
+                pendingTicket = null
+            } else {
+                quiescenceDelegateFailed = failure
+                quiescenceCompletionClaimed = true
+                callbackSeen = quiescenceCallbackSeen
+                pendingTicket = quiescenceTicket
+                quiescenceTicket = null
+                quiescenceState = QuiescenceCloseState.FAILED
+            }
+        }
+        if (propagatedUserError) {
+            finishQuiescenceRelease(knownUserFailure, throwUserFailureOnSuccess = true)
+            return failure // unreachable unless release throws, finish throws releaseFailure or userError
+        }
+        if (!callbackSeen && pendingTicket != null) {
+            recorder.failQuiescenceWait(pendingTicket)
+        }
+        val primary = recorder.releaseSessionAfterDelegateFailure(token!!, failure)
+        if (knownUserFailure != null && knownUserFailure !== primary) {
+            try { primary.addSuppressed(knownUserFailure) } catch (_: Throwable) { }
+        }
+        return primary
+    }
 
     override fun close() {
         if (!closeStarted.compareAndSet(false, true)) return
@@ -1206,54 +1379,47 @@ internal class CanonicalWearableSession private constructor(
         takeActiveHistory()?.cancel("session_closed")
         recorder.deactivateSession(currentToken)
         val ticket = recorder.beginQuiescenceWait(currentToken)
+        synchronized(quiescenceLock) {
+            quiescenceTicket = ticket
+            quiescenceDelegateActive = true
+            if (ticket != null) {
+                quiescenceState = QuiescenceCloseState.AWAITING_QUIESCENCE
+            }
+        }
         if (ticket != null) {
-            quiescenceState = QuiescenceCloseState.AWAITING_QUIESCENCE
             recorder.scheduleQuiescenceTimeout(ticket) {
-                if (quiescenceState == QuiescenceCloseState.AWAITING_QUIESCENCE) {
-                    quiescenceState = QuiescenceCloseState.TIMED_OUT
+                synchronized(quiescenceLock) {
+                    if (quiescenceState == QuiescenceCloseState.AWAITING_QUIESCENCE &&
+                        !quiescenceCallbackSeen && quiescenceDelegateFailed == null) {
+                        quiescenceState = QuiescenceCloseState.TIMED_OUT
+                    }
                 }
             }
         }
-        val callbackEntered = AtomicBoolean(false)
-        val delegateFailed = AtomicBoolean(false)
+        var delegateFailure: Throwable? = null
         try {
             currentDelegate.closeWhenQuiescent {
-                if (delegateFailed.get()) {
-                    recorder.recordQuiescenceDuplicateCallback()
-                    return@closeWhenQuiescent
-                }
-                if (callbackEntered.compareAndSet(false, true)) {
-                    val wasTimedOut = ticket?.let { recorder.completeQuiescenceWait(it) } ?: false
-                    quiescenceState = QuiescenceCloseState.COMPLETED
-                    if (wasTimedOut) recorder.recordQuiescenceLateCallback()
-                    val releaseFailure = try {
-                        recorder.releaseSession(currentToken)
-                        null
-                    } catch (t: Throwable) {
-                        t
-                    }
-                    if (releaseFailure != null) {
-                        quiescenceState = QuiescenceCloseState.FAILED
-                        try {
-                            onQuiescent()
-                        } catch (t: Throwable) {
-                            releaseFailure.addSuppressed(t)
-                        }
-                        throw releaseFailure
-                    }
-                    onQuiescent()
-                } else {
-                    recorder.recordQuiescenceDuplicateCallback()
-                }
+                onDelegateQuiescenceCallback(onQuiescent)
             }
         } catch (t: Throwable) {
-            if (!callbackEntered.get()) {
-                ticket?.let { recorder.failQuiescenceWait(it) }
-                delegateFailed.set(true)
-                quiescenceState = QuiescenceCloseState.FAILED
-                throw recorder.releaseSessionAfterDelegateFailure(currentToken, t)
+            delegateFailure = t
+        }
+        if (delegateFailure != null) {
+            val primary = handleDelegateQuiescenceFailure(onQuiescent, delegateFailure)
+            throw primary
+        }
+        var claimFinish = false
+        synchronized(quiescenceLock) {
+            quiescenceDelegateActive = false
+            quiescenceDelegateSucceeded = true
+            if (quiescenceCallbackSeen && quiescenceCallbackReady && !quiescenceCompletionClaimed) {
+                quiescenceCompletionClaimed = true
+                claimFinish = true
             }
-            throw t
+        }
+        if (claimFinish) {
+            // The external onQuiescent callback already ran exactly once during/after callback admission.
+            finishQuiescenceRelease()
         }
     }
 
