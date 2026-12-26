@@ -474,6 +474,7 @@ internal class DatabaseCanonicalObservationStore(
                             if (!helperRetireFailed) report else report.copy(
                                 outcomes = report.outcomes + CanonicalObservationWriteOutcome.StorageFailure(
                                     null, "helper_close_failure",
+                                    category = CanonicalWriteFailureCategory.HELPER_LIFECYCLE,
                                 ),
                             )
                         // Transaction/helper retired. Commit error attribution must not become open_or_migrate or insert.
