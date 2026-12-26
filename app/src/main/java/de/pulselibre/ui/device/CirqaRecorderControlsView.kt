@@ -141,28 +141,28 @@ class CirqaRecorderControlsView(
                 R.string.main_rec_storage_fault_previous,
                 fault.failedWrites,
                 fault.droppedReadings,
-                context.getString(causeLabel(fault.cause)),
+                causeText(fault),
                 whenText,
             )
             running -> context.getString(
                 R.string.main_rec_storage_fault_current,
                 fault.failedWrites,
                 fault.droppedReadings,
-                context.getString(causeLabel(fault.cause)),
+                causeText(fault),
                 whenText,
             )
             !running && !sameRun -> context.getString(
                 R.string.main_rec_storage_fault_previous_stopped,
                 fault.failedWrites,
                 fault.droppedReadings,
-                context.getString(causeLabel(fault.cause)),
+                causeText(fault),
                 whenText,
             )
             else -> context.getString(
                 R.string.main_rec_storage_fault_stopped,
                 fault.failedWrites,
                 fault.droppedReadings,
-                context.getString(causeLabel(fault.cause)),
+                causeText(fault),
                 whenText,
             )
         }
@@ -175,6 +175,7 @@ class CirqaRecorderControlsView(
     }
 
     private fun causeLabel(cause: String?): Int = when (cause) {
+        "queue_capacity_exceeded", "queue_closed", "queue_rejected" -> R.string.main_rec_storage_cause_queue
         "queue_capacity_or_closed" -> R.string.main_rec_storage_cause_queue
         "executor_rejected" -> R.string.main_rec_storage_cause_executor
         "sqlite_busy_exhausted", "sqlite_busy_interrupted" -> R.string.main_rec_storage_cause_busy
@@ -184,6 +185,20 @@ class CirqaRecorderControlsView(
         "sqlite_io" -> R.string.main_rec_storage_cause_io
         "sqlite_corrupt" -> R.string.main_rec_storage_cause_corrupt
         else -> R.string.main_rec_storage_cause_unknown
+    }
+
+    private fun causeText(fault: RecorderStorageFault): String = when (fault.cause) {
+        "queue_capacity_exceeded" -> if (fault.queueDepthAtFailure != null && fault.queueCapacity != null) {
+            context.getString(
+                R.string.main_rec_storage_cause_queue_full,
+                fault.queueDepthAtFailure,
+                fault.queueCapacity,
+            )
+        } else context.getString(R.string.main_rec_storage_cause_queue_full_unknown)
+        "queue_closed" -> fault.queueDepthAtFailure?.let {
+            context.getString(R.string.main_rec_storage_cause_queue_closed, it)
+        } ?: context.getString(R.string.main_rec_storage_cause_queue_closed_unknown)
+        else -> context.getString(causeLabel(fault.cause))
     }
 
     private fun showState(text: String, icon: PlIcon) {

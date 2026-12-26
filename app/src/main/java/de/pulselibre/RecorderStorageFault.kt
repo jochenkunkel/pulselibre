@@ -15,6 +15,8 @@ internal data class RecorderStorageFault(
     val cause: String?,
     val atMs: Long?,
     val recordingGeneration: String?,
+    val queueDepthAtFailure: Int? = null,
+    val queueCapacity: Int? = null,
 )
 
 internal object RecorderStorageFaultStore {
@@ -25,6 +27,8 @@ internal object RecorderStorageFaultStore {
     const val KEY_CAUSE = "storage_fault_cause"
     const val KEY_AT_MS = "storage_fault_at_ms"
     const val KEY_GENERATION = "storage_fault_generation"
+    const val KEY_QUEUE_DEPTH = "storage_fault_queue_depth"
+    const val KEY_QUEUE_CAPACITY = "storage_fault_queue_capacity"
 
     private val lock = Any()
 
@@ -35,6 +39,8 @@ internal object RecorderStorageFaultStore {
         recordingGeneration: String?,
         droppedReadings: Int = 0,
         atMs: Long = System.currentTimeMillis(),
+        queueDepthAtFailure: Int? = null,
+        queueCapacity: Int? = null,
     ): RecorderStorageFault = synchronized(lock) {
         val previousGeneration = prefs.getString(KEY_GENERATION, null)
         val sameFailureEpisode = prefs.getBoolean(KEY_ACTIVE, false) &&
@@ -51,6 +57,14 @@ internal object RecorderStorageFaultStore {
             .putString(KEY_CAUSE, if (sameFailureEpisode) prefs.getString(KEY_CAUSE, cause) else cause)
             .putLong(KEY_AT_MS, if (sameFailureEpisode) prefs.getLong(KEY_AT_MS, atMs) else atMs)
             .putString(KEY_GENERATION, if (sameFailureEpisode) previousGeneration else recordingGeneration)
+            .putInt(
+                KEY_QUEUE_DEPTH,
+                if (sameFailureEpisode) prefs.getInt(KEY_QUEUE_DEPTH, -1) else queueDepthAtFailure ?: -1,
+            )
+            .putInt(
+                KEY_QUEUE_CAPACITY,
+                if (sameFailureEpisode) prefs.getInt(KEY_QUEUE_CAPACITY, -1) else queueCapacity ?: -1,
+            )
             .apply()
         RecorderStorageFault(
             true,
@@ -60,6 +74,8 @@ internal object RecorderStorageFaultStore {
             if (sameFailureEpisode) prefs.getString(KEY_CAUSE, cause) else cause,
             if (sameFailureEpisode) prefs.getLong(KEY_AT_MS, atMs) else atMs,
             if (sameFailureEpisode) previousGeneration else recordingGeneration,
+            if (sameFailureEpisode) prefs.getInt(KEY_QUEUE_DEPTH, -1).takeIf { it >= 0 } else queueDepthAtFailure,
+            if (sameFailureEpisode) prefs.getInt(KEY_QUEUE_CAPACITY, -1).takeIf { it >= 0 } else queueCapacity,
         )
     }
 
@@ -72,6 +88,8 @@ internal object RecorderStorageFaultStore {
             cause = prefs.getString(KEY_CAUSE, null),
             atMs = prefs.getLong(KEY_AT_MS, -1L).takeIf { it >= 0L },
             recordingGeneration = prefs.getString(KEY_GENERATION, null),
+            queueDepthAtFailure = prefs.getInt(KEY_QUEUE_DEPTH, -1).takeIf { it >= 0 },
+            queueCapacity = prefs.getInt(KEY_QUEUE_CAPACITY, -1).takeIf { it >= 0 },
         )
     }
 
@@ -85,6 +103,8 @@ internal object RecorderStorageFaultStore {
             .remove(KEY_CAUSE)
             .remove(KEY_AT_MS)
             .remove(KEY_GENERATION)
+            .remove(KEY_QUEUE_DEPTH)
+            .remove(KEY_QUEUE_CAPACITY)
             .apply()
     }
 }

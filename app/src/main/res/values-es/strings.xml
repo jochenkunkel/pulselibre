@@ -216,6 +216,10 @@
     <string name="main_rec_storage_fault_previous_stopped">Una sesión anterior tuvo errores de escritura local a las %4$s. La grabación está detenida; aquí no se conoce el motivo del fin de esta sesión posterior. Desde la última confirmación: %1$d fallo(s) de escritura; %2$d medición(es) no guardada(s). Causa: %3$s.</string>
     <string name="main_rec_storage_time_unknown">hora desconocida</string>
     <string name="main_rec_storage_cause_queue">cola de escritura llena o cerrada</string>
+    <string name="main_rec_storage_cause_queue_full">cola de escritura llena (%1$d/%2$d tareas activas o pendientes)</string>
+    <string name="main_rec_storage_cause_queue_full_unknown">cola de escritura llena (profundidad no disponible)</string>
+    <string name="main_rec_storage_cause_queue_closed">cola de escritura cerrada (%1$d tareas aceptadas pendientes)</string>
+    <string name="main_rec_storage_cause_queue_closed_unknown">cola de escritura cerrada (profundidad pendiente no disponible)</string>
     <string name="main_rec_storage_cause_executor">el ejecutor rechazó una tarea</string>
     <string name="main_rec_storage_cause_busy">SQLite siguió bloqueado tras los reintentos limitados</string>
     <string name="main_rec_storage_cause_full">SQLite indicó espacio insuficiente</string>

@@ -216,6 +216,10 @@
     <string name="main_rec_storage_fault_previous_stopped">Une session précédente a subi des erreurs d’écriture locales à %4$s. L’enregistrement est actuellement arrêté ; la raison de l’arrêt de cette session ultérieure n’est pas connue. Depuis le dernier accusé : %1$d échec(s) d’écriture ; %2$d mesure(s) non enregistrée(s). Cause : %3$s.</string>
     <string name="main_rec_storage_time_unknown">heure inconnue</string>
     <string name="main_rec_storage_cause_queue">file d’écriture pleine ou fermée</string>
+    <string name="main_rec_storage_cause_queue_full">capacité de la file d’écriture atteinte (%1$d/%2$d tâches en cours ou en attente)</string>
+    <string name="main_rec_storage_cause_queue_full_unknown">capacité de la file d’écriture atteinte (profondeur indisponible)</string>
+    <string name="main_rec_storage_cause_queue_closed">file d’écriture fermée (%1$d tâches acceptées en attente)</string>
+    <string name="main_rec_storage_cause_queue_closed_unknown">file d’écriture fermée (profondeur en attente indisponible)</string>
     <string name="main_rec_storage_cause_executor">l’exécuteur a refusé une tâche</string>
     <string name="main_rec_storage_cause_busy">SQLite est resté verrouillé après les reprises limitées</string>
     <string name="main_rec_storage_cause_full">SQLite a signalé un espace insuffisant</string>

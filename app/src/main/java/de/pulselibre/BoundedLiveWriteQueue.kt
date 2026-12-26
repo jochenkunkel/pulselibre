@@ -40,11 +40,21 @@ internal class BoundedLiveWriteQueue(
 ) {
     init { require(capacity > 0) { "Queue capacity must be positive" } }
 
+    enum class AdmissionRejection {
+        QUEUE_FULL,
+        QUEUE_CLOSED,
+    }
+
     data class SubmitResult(
         val accepted: Boolean,
         val rejectedCount: Long,
         /** The task was terminally reported through `onComplete`; admission rejects have no task callback. */
         val completionReported: Boolean = false,
+        /** Why this task was rejected before admission. Null for accepted work or executor rejection. */
+        val admissionRejection: AdmissionRejection? = null,
+        /** Active plus waiting tasks at the exact admission decision. */
+        val inFlightAtRejection: Int? = null,
+        val capacityAtRejection: Int? = null,
     )
     data class Snapshot(
         val inFlight: Int,
@@ -105,7 +115,8 @@ internal class BoundedLiveWriteQueue(
     ): SubmitResult {
         var first: PendingTask? = null
         synchronized(monitor) {
-            if (!accepting || inFlight >= capacity) return reject()
+            if (!accepting) return reject(AdmissionRejection.QUEUE_CLOSED, inFlight)
+            if (inFlight >= capacity) return reject(AdmissionRejection.QUEUE_FULL, inFlight)
             val id = nextTaskId.incrementAndGet()
             val submittedAt = nanoTime()
             val queuedTask = PendingTask(id, submittedAt, task, onComplete)
@@ -274,8 +285,14 @@ internal class BoundedLiveWriteQueue(
         }
     }
 
-    private fun reject(): SubmitResult {
+    private fun reject(reason: AdmissionRejection, inFlightAtRejection: Int): SubmitResult {
         val count = rejected.incrementAndGet()
-        return SubmitResult(accepted = false, rejectedCount = count)
+        return SubmitResult(
+            accepted = false,
+            rejectedCount = count,
+            admissionRejection = reason,
+            inFlightAtRejection = inFlightAtRejection,
+            capacityAtRejection = capacity,
+        )
     }
 }
