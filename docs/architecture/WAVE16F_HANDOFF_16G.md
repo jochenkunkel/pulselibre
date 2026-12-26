@@ -17,7 +17,8 @@ D1–D8 bleiben offen (außer der ausdrücklich entschiedenen D6-Rollback-Sichtb
 | 16F.3 Ausgang | `5c4cab15a2978ee21adb1b536268a16a0469ad77` | 16F.3 final `a0b5ba788e71e748034b315f40cf30fca4e583b2` (FULL `51941140283` 767/0/0/6; Dependency `51941142725`) |
 | **16F.4 Ausgang** | `a0b5ba788e71e748034b315f40cf30fca4e583b2` | 16F.3-Gesamtstand; Research #31 `8092398525` |
 | **Finaler Funktions-Main (Q8 alle gemergt)** | `6d64dff103f2e9ab52e893528a9b81d9939a36ed` | Merge #1409; Funktions-/Teststand für Q9-Benchmarks/Originaltests/FULL |
-| **Finaler Repository-Main nach diesem Handoff** | Merge-SHA dieses Handoff-PR (im Abschlussbericht Research #31) | dieses Dokument ändert nur `docs/architecture/WAVE16F_HANDOFF_16G.md`; finaler API-35-FULL auf exakt diesem SHA; Handoff-Nachtrag ergänzt Run-/XML-/Artefakt-ID |
+| **Finaler Funktions-/Test-Main (16F.4 inkl. Handoff-Doku #1411)** | `986051d253197060b7022075d71e52c245d21432` | Merge #1411 auf `6d64dff1`; finaler API-35-FULL `51959752876` auf exakt diesem SHA: XML **772/0/0/6**, Artefakt-ID `17916879989`; Main-Dependency `51959755768` success |
+| **Finaler Repository-Main nach Doku-Nachtrag (dieser Commit)** | Merge-SHA dieses Doku-Nachtrags (im Abschlussbericht Research #31) | ändert nur `docs/architecture/WAVE16F_HANDOFF_16G.md` um die tatsächlichen FULL-/Dependency-Rohdaten; Code-/Testtree byteidentisch zu `986051d2`; finaler FULL auf exakt diesem SHA im Abschlussbericht Research #31 |
 
 Parallele Gamification-Arbeiten (#1393/#1394/#1396/#1399/#1401/#1405 etc.) wurden nicht berührt und bleiben erhalten.
 
@@ -39,7 +40,8 @@ Parallele Gamification-Arbeiten (#1393/#1394/#1396/#1399/#1401/#1405 etc.) wurde
 | #1407 | 16F.4 Q8.2 Reader-Vertrags-/Paritätsmatrix | `server/wave16f4-q82-readers` | `51edbda3cc7721642183287dcabcf23329804064` | `7201aee946cf6db16b24938ec3efecc858413e8c` | Checks auf finalem Head `51edbda3`: Android CI `51955773796`, Dependency Review `51955773914`, Graph `51955773809` alle success; Targeted `Wave16f4ReaderContractMatrixInstrumentedTest` `51951436203` (Head `a7f72a64`, testcodeidentisch mit Merge-Stand) 5/0/0/0; finaler FULL 16F.4 bestätigt 5/0 in dieser Klasse |
 | #1408 | 16F.4 Q8.3 Verbindlicher Rollback-/Epochen-Vertrag | `server/wave16f4-q83-rollback` | `09ede0ae8b430b395e888e956b9b49599445420d` | `264390a3bcae7c0c187a0fd84ed19dc3f647d442` | Checks auf finalem Head: Android CI `51955133727` success, Dependency Review `51955133668` success, Graph `51955133669` success; JVM `Wave16f4RollbackEpochModelTest` 7 Tests grün im PR-Build |
 | #1409 | 16F.4 Q8.4 16G-Prüfvormerkungen | `server/wave16f4-q84-review` | `62304ea54db544c2d65e4082110ad0aec0b88dd8` | `6d64dff103f2e9ab52e893528a9b81d9939a36ed` | Checks auf finalem Head: Android CI `51956315730` success, Dependency Review `51956315667` success, Graph `51956315636` success; neue JVM-Reviewtests `Wave16f4OutcomeReviewTest` (4) und `Wave16f4EvidenceReviewTest` (3) grün im Build |
-| Q9.4 Handoff-PR (dieses Dokument) | 16F.4 Q9.4 Gesamt-Handoff 16G | `server/wave16f4-handoff` | exakter Head dieses PR | Merge-SHA dieses PR (im Abschlussbericht Research #31) | Pflichtchecks grün; finaler FULL/Dependency auf exakt dem Merge-SHA im Abschlussbericht Research #31 und Handoff-Nachtrag belegt |
+| #1411 | 16F.4 Q9.4 Gesamt-Handoff 16G | `server/wave16f4-handoff` | `4066ab5559141c409834f422a26207c5b1898de9` | `986051d253197060b7022075d71e52c245d21432` | Checks `51959066165` Build, `51959066179` Dependency Review, `51959066187` Graph success; finaler FULL `51959752876` 772/0/0/6; Main-Dependency `51959755768` success |
+| Doku-Nachtrag | 16F.4 Q9.4 Handoff-Nachtrag (nur dieses Dokument) | `server/wave16f4-handoff-addendum` | exakter Head dieses PR | Merge-SHA dieses PR (im Abschlussbericht Research #31) | Pflichtchecks auf Head grün; ergänzt FULL-/Dependency-Rohdaten; keine Code-/Teständerung |
 | Test-only (kein Merge) | 16E-Post-Evidence 16F.3 | `server/w16f3-post-evidence` | `153138acfe8834bed6fa651c9d778635a99ed11d` | — | `L3Wave16eAcceptanceInstrumentedTest` `51938690378` **8/0/0/0** |
 | Test-only (kein Merge) | Q9.1 Originaltests 16F.4 | `server/w16f4-originals` | `9cf9b8bc02cc4ed67124ac52601f8548b5a3a67e` | — | 16C-Original `51956945147` (`tests=16 failures=4 errors=0 skipped=0`; 4 genehmigte Q2/Q4-Vertragsabweichungen, 12 unveränderte PASS); 16E-Original `51956948412` (`tests=8 failures=0 errors=0 skipped=0`), beide byteidentisch |
 | Test-only (kein Merge) | Q9.2 Benchmark-Suite 16D/Final | `server/w16f4-bench-base` / `server/w16f4-bench-final` | `c47eb48be1c9035e93bd6bd8a3560e2e12f6e43f` / `a564f1c32b520027dd9ba20b3b48908e31b33ded` | — | Baseline-Run `51952814046` success (XML 6/0/0/0); Final-Run `51956896221` success (XML 6/0/0/0) |
@@ -184,8 +186,9 @@ Regressionen 16F.1–16F.4 grün (finaler FULL §9).
 | 16F.4 Q8.3 Rollback-Modell | `Wave16f4RollbackEpochModelTest` im PR-Build `09ede0ae` | 7 Tests grün |
 | 16F.4 Q8.4 Review-JVM | `Wave16f4OutcomeReviewTest` (4) + `Wave16f4EvidenceReviewTest` (3) im PR-Build `62304ea5` | grün |
 | 16F.4 Q9.1 Originale | 16C `51956945147`; 16E `51956948412` (beide auf `6d64dff1`, byteidentisch) | 16C 16 Tests/4 genehmigte Abweichungen/0 Errors/Skips; 16E 8/0/0/0 |
-| Finaler API-35-FULL auf finalem Main | Merge-SHA dieses Handoff-PR (exakter Run im Abschlussbericht Research #31 und Handoff-Nachtrag) | erwartet: 767 + 5 Q8.2 = **772 Tests**, 0 Failures/Errors, 6 bekannte Bestandsskips |
-| Main-Dependency-Submission | nach Merge auf finalem Main (Research #31 und Handoff-Nachtrag) | success |
+| Finaler API-35-FULL auf finalem Funktions-/Test-Main `986051d2` | Run `51959752876` | XML `tests=772 failures=0 errors=0 skipped=6`; Artefakt `pulselibre-instrumentation-coverage` ID `17916879989` |
+| Main-Dependency-Submission auf `986051d2` | Run `51959755768` | success |
+| Finaler FULL auf finalem Repository-Main nach Doku-Nachtrag | im Abschlussbericht Research #31 | exakt auf Merge-SHA des Doku-Nachtrags; Code-/Testtree identisch zu `986051d2` |
 
 ## 8. Benchmark-Rohdaten (16D `b7002166` vs. finales 16F `6d64dff1`)
 
@@ -261,17 +264,25 @@ Teiltransaktionen/neuen Skips; keine relevanten Regressionen aus den Rohdaten ab
 
 ## 9. Finaler FULL mit XML und Artefakt-ID
 
-- **Finaler Repository-Main:** Merge-SHA dieses Handoff-PR auf `6d64dff1` (im Abschlussbericht Research #31;
-  der Run-/XML-/Artefakt-ID-Nachtrag wird nach dem Merge auf exakt diesem Main als eigener Doku-Nachtrag ergänzt).
-- **Finaler API-35-FULL auf exakt diesem SHA:** Run/Conclusion/XML/Artefakt-ID werden nach dem Merge auf dem exakten
-  Merge-SHA ausgeführt und im Abschlussbericht Research #31 sowie im Handoff-Nachtrag belegt (erwartet **772 Tests /
-  0 Failures / 0 Errors / 6 bekannte Bestandsskips**; Artefakt `pulselibre-instrumentation-coverage`; Build/Unit/
-  Lint/APK/R8 im selben Run grün).
+- **Finaler Funktions-/Test-Main:** `986051d253197060b7022075d71e52c245d21432` (Merge Handoff #1411 auf `6d64dff1`).
+- **Finaler API-35-FULL auf exakt diesem SHA:** Run **`51959752876`**, Conclusion **success**, XML
+  **`tests=772 failures=0 errors=0 skipped=6`** (0 Failures, 0 Errors, 6 bekannte Bestandsskips); Artefakt
+  `pulselibre-instrumentation-coverage` ID **`17916879989`**; Build/Unit/Lint/APK/R8 im selben Run success.
+  Klassenzahlen u. a.: `Wave16f1ReentrantLifecycleInstrumentedTest` 14, `Wave16f1LifecycleContractInstrumentedTest`
+  16, `Wave16f1OwnerContractInstrumentedTest` 10, `Wave16dLifecycleRaceInstrumentedTest` 15,
+  `Wave16f2GenerationRetentionInstrumentedTest` 4, `Wave16f2TerminalQuiescenceInstrumentedTest` 14,
+  `Wave16f3OutcomeDiagnosticsInstrumentedTest` 8, `Wave16dDiagnosticsPersistenceInstrumentedTest` 5,
+  `Wave16f4ReaderContractMatrixInstrumentedTest` 5.
 - **Bekannte 6 Bestandsskips (unverändert):** `CirqaRecordingServiceLifecycleTest.startWithoutUsableBluetoothDoesNotStayRunning`,
   `HistoryReadBenchmarkTest.historyReadTimings`, `Issue628S10RecoveryTest` (2), `LiveImportPipelineBenchmarkTest` (2).
-- **Main-Dependency-Submission:** nach Merge auf exakt finalem Main (success; Research #31/Nachtrag); zusätzlich
-  Push-Submission auf `6d64dff1`/`7201aee9`/`264390a3` success. **Workflow-Strukturtests:** `python3 -m unittest discover -s tools -p 'test_*.py'`
-  **183 Tests OK** auf `6d64dff1`; Public-Boundary-Check PASS; keine neuen Skips, keine Allowlist-Entfernung.
+- **Main-Dependency-Submission auf `986051d2`:** Run **`51959755768`**, success. Zusätzliche Push-Submissionen auf
+  `6d64dff1`/`7201aee9`/`264390a3` success. **Workflow-Strukturtests:** `python3 -m unittest discover -s tools -p 'test_*.py'`
+  **183 Tests OK** auf `6d64dff1`/finalem Stand; Public-Boundary-Check PASS; keine neuen Skips, keine
+  Allowlist-Entfernung.
+- **Doku-Nachtrag (dieser Commit):** ändert ausschließlich dieses Handoff-Dokument, um die oben genannten
+  FULL-/Dependency-Rohdaten einzutragen; der exakte Merge-SHA dieses Doku-Nachtrags und der finale API-35-FULL auf
+  exakt diesem SHA (identischer Code-/Testtree, nur Handoff-Doku aktualisiert) werden im Abschlussbericht Research #31
+  belegt.
 - **Q9.1-Regressionen im finalen FULL:** 16F.1/16F.2/16F.3/16F.4-Klassen alle grün (inkl. Reentrant 14, LifecycleContract
   16, Owner 10, Wave16dRace 15, Retention 4, TerminalQuiescence 14, OutcomeDiagnostics 8, Wave16dDiagnostics 5,
   ReaderContractMatrix 5); 16E-Original separat `51956948412` 8/0/0/0; 16C-Original `51956945147` 12 PASS + 4 genehmigte Q2/Q4-Abweichungen, 0 unerwartete Fehler; `Wave16f1LifecycleContractInstrumentedTest` 16/0 aktiv grün.
@@ -375,7 +386,7 @@ Fehler, keine eigenmächtige Lifecycle-/Architekturänderung in 16F.4**. Acht Pu
 
 ## 15. SAFE_NEXT
 
-16G führt die unabhängige Abnahme der acht Prüfpunkte und der 16F-Gesamtintegration auf exakt dem finalen Main (Merge-SHA dieses Handoff-PR, im Abschlussbericht Research #31) durch;
+16G führt die unabhängige Abnahme der acht Prüfpunkte und der 16F-Gesamtintegration auf exakt dem finalen Repository-Main (Merge-SHA des Doku-Nachtrags, im Abschlussbericht Research #31; Code-/Testtree identisch zu `986051d2`) durch;
 danach entscheidet der Owner über D1–D8 und etwaige spätere Cutover-/Produktivierungsarbeiten. **Keine Welle 17,
 keine produktive CIRQA-Umschaltung, kein R1-/FIT-/Schema-/Backup-v22-/Hardware-/Lease-/Recovery-/Release-Eingriff**
 ohne ausdrückliche Owner-Freigabe und eigenen abgenommenen Cutover-Vertrag. Nach 16G/weiterer Freigabe: erneuter
