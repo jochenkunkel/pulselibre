@@ -395,7 +395,7 @@ class GamificationScreenshotsInstrumentedTest {
             val port = FakeGamificationReadPort(GamificationSourceData(dailySteps = values))
             val controller = GamificationController(store, port, { zone }, { nowMs })
             assertTrue(controller.configureStreakGoal(
-                StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+                StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(2_000),
             ) is GamificationOutcome.Success)
             StreakDetailActivity.controllerFactoryForTest = { controller }
             val scenario = ActivityScenario.launch(StreakDetailActivity::class.java)
