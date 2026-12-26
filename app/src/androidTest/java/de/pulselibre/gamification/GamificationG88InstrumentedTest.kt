@@ -82,7 +82,7 @@ class GamificationG88InstrumentedTest {
         val validSnapshot = legacySnapshotJson(version, "g88-valid-instance", validRule)
         val kcalSnapshot = legacySnapshotJson(version, "g88-kcal-instance", kcalRule)
         val historyField = ""","histories":{"STEPS":[{"effectiveFrom":"${today.minusDays(10)}","metric":"STEPS","stepRule":{"type":"fixed","steps":12000},"fixedTarget":null}]}"""
-        val preferences = """{"gamificationEnabled":true,"challengesEnabled":true,"streaksEnabled":true,"showOnHome":true,"enabledMetrics":["STEPS"],"stepDynamicCap":10000$historyField,"pauseDates":[]"""
+        val preferences = """"gamificationEnabled":true,"challengesEnabled":true,"streaksEnabled":true,"showOnHome":true,"enabledMetrics":["STEPS"],"stepDynamicCap":10000$historyField,"pauseDates":[]"""
         val retro = if (version >= 3) ""","retroactiveFixedGoals":{}""" else ""
         return """{"schemaVersion":$version,"preferences":{$preferences$retro},"customRules":[$validRule,$kcalRule],"instances":[{"snapshot":$validSnapshot,"state":"ACTIVE","createdAtEpochMs":$nowMs,"cancelledAtEpochMs":null},{"snapshot":$kcalSnapshot,"state":"ACTIVE","createdAtEpochMs":$nowMs,"cancelledAtEpochMs":null}],"suggestionNonce":5}"""
     }
@@ -496,9 +496,9 @@ class GamificationG88InstrumentedTest {
         assertEquals(10_000, (store.load() as GamificationStore.Load.Loaded).state.preferences.stepDynamicCap)
 
         // Backup without step_goals (older archive): cap migrates from the restored gamification mirror once.
-        val gamificationOnly = lines.filterNot { it.contains("\"store\":\"step_goals\"") }
         val stateWithLegacyCap = state.copy(preferences = state.preferences.copy(stepDynamicCap = 11_000))
         assertTrue(store.save(stateWithLegacyCap))
+        val gamificationOnly = exportLines().filterNot { it.contains("\"store\":\"step_goals\"") }
         context.getSharedPreferences(StepGoalSettings.STORE, Context.MODE_PRIVATE).edit().clear().commit()
         restoreLines(gamificationOnly)
         assertEquals(11_000, StepGoalSettings.dynamicCap(context))
