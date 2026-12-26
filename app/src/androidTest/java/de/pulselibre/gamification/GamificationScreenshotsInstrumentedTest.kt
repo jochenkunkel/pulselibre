@@ -411,6 +411,11 @@ class GamificationScreenshotsInstrumentedTest {
                         rightMargin = (16 * viewContext.resources.displayMetrics.density).toInt()
                         topMargin = (16 * viewContext.resources.displayMetrics.density).toInt()
                     })
+                    val palette = AppPalette.of(viewContext)
+                    activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(palette.background))
+                    activity.window.decorView.setBackgroundColor(palette.background)
+                    @Suppress("DEPRECATION")
+                    activity.window.navigationBarColor = palette.background
                     activity.setContentView(container)
                     card.refresh()
                 }
