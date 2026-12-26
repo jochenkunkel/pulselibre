@@ -6,10 +6,14 @@ D1/D2/D4 bleiben Owner-Entscheidungen.
 
 ## Umsetzung
 Die vollständige Sequenzoperation (Exhaustion-Grenzprüfung, Ordinal-Lesen, Ordinal-Fortschreibung inkl. Sentinel
-`MAX_SESSION_ORDINAL + 1 = Long.MAX_VALUE` ohne Overflow, ID-Erzeugung) läuft unter einem internen Lock. Es gibt
-keine ungeschützte `exhausted`-Prüfung mit separatem Zähler-Update. `exhausted`, `issueSampleId()` und
-`setNextOrdinalForTest()` sind synchronisiert; am letzten gültigen Ordinal wird genau einmal `MAX_SESSION_ORDINAL`
-vergeben, danach liefert jeder parallele Aufruf `null`, ohne Wrap-around/negative Ordinale.
+`MAX_SESSION_ORDINAL + 1 = Long.MAX_VALUE` ohne Overflow) läuft unter einem internen Lock; die ID-Erzeugung erfolgt
+danach außerhalb des Locks aus dem bereits reservierten, unveränderlichen lokalen Ordinal (reine Stringformatierung
+ohne gemeinsamen Zustand). Es gibt keine ungeschützte `exhausted`-Prüfung mit separatem Zähler-Update.
+`exhausted`, `issueSampleId()` und `setNextOrdinalForTest()` sind synchronisiert; am letzten gültigen Ordinal wird
+genau einmal `MAX_SESSION_ORDINAL` vergeben, danach liefert jeder parallele Aufruf `null`, ohne Wrap-around/negative
+Ordinale. **Linearisierungspunkt ist die Ordinalreservierung/Fortschreibung unter dem Lock**; die Rückgabe-Reihenfolge
+der fertigen Strings zwischen Threads ist nicht garantiert, die Eindeutigkeit und Einmalvergabe jedes Ordinals schon.
+(Präzisierung Welle 16F.4 Q8.4; keine Verhaltensänderung.)
 
 ## Was garantiert wird
 - Eindeutigkeit **innerhalb** eines `(deviceId, sessionNonce)`-Scopes über alle parallelen Produzenten: 8 Threads ×

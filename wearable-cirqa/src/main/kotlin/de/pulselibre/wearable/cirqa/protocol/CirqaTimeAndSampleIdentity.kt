@@ -232,9 +232,11 @@ object CirqaSampleIdentityPrototypes {
  * cause collisions; it intentionally resets on a new process/session nonce and therefore cannot deduplicate
  * retransmissions across restarts without a real device event ID.
  *
- * Concurrency contract (Welle 16F.3 Q6): the complete boundary check + ordinal read + ordinal advance + ID creation is
- * performed under one internal lock (never an unlocked exhaustion check plus a separate counter update). Each valid
- * ordinal is issued at most once; at [CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL] the sentinel
+ * Concurrency contract (Welle 16F.3 Q6; linearization clarified Welle 16F.4 Q8.4): boundary check + ordinal read +
+ * ordinal advance happen under one internal lock (never an unlocked exhaustion check plus a separate counter update).
+ * The reserved ordinal is the linearization point and is never reused; pure string creation via
+ * [CirqaSampleIdentityPrototypes.sessionSequence] happens after releasing the lock from that immutable local ordinal.
+ * Each valid ordinal is issued at most once; at [CirqaSampleIdentityPrototypes.MAX_SESSION_ORDINAL] the sentinel
  * `MAX_SESSION_ORDINAL + 1` (= [Long.MAX_VALUE]) is stored without overflow and all further calls return `null`.
  * This still proves only unique-within-(deviceId, sessionNonce) identifiers, not device-side event identity or
  * retransmission deduplication across reconnect/process restarts.
