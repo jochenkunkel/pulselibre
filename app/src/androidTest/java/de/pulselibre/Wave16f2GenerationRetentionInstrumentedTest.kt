@@ -334,20 +334,24 @@ class Wave16f2GenerationRetentionInstrumentedTest {
     @Test fun parallelReadersStayConsistentDuringGenerationRotations() {
         val context = isolated("parallel-readers")
         val recorder = WearableCanonicalRecorder(context)
+        // Initialize schema once before starting readers so they only perform read-only queries.
+        CirqaDatabase(context).use { it.readableDatabase }
+        val dbPath = context.getDatabasePath("cirqa_measurements.db").absolutePath
         val running = AtomicBoolean(true)
         val readersDone = CopyOnWriteArrayList<Throwable>()
         val reads = AtomicInteger(0)
         val threads = (0 until 2).map { index ->
             Thread({
                 try {
-                    while (running.get()) {
-                        CirqaDatabase(context).use { db ->
-                            db.readableDatabase.rawQuery("SELECT COUNT(*) FROM observations", null).use {
+                    val reader = SQLiteDatabase.openDatabase(dbPath, null, SQLiteDatabase.OPEN_READONLY)
+                    try {
+                        while (running.get()) {
+                            reader.rawQuery("SELECT COUNT(*) FROM observations", null).use {
                                 if (it.moveToFirst()) it.getLong(0)
                             }
+                            reads.incrementAndGet()
                         }
-                        reads.incrementAndGet()
-                    }
+                    } finally { reader.close() }
                 } catch (t: Throwable) {
                     readersDone += t
                 }
