@@ -249,15 +249,19 @@ class Wave16f1LifecycleContractInstrumentedTest {
             val canonical1 = recorder.openSession(registry(session1), session1.identity) as CanonicalWearableSession
             val thrown = try { canonical1.closeWhenQuiescent { }; null } catch (t: Throwable) { t }
             assertTrue("delegate exception must propagate", thrown is IllegalStateException)
-            // If the first session leaked its reference, recorder.close() would stay deferred and reject the next open.
-            recorder.close()
+            // Welle 16F.2 Q4: failed closeWhenQuiescent is a terminal recorder failure; the session reference was
+            // released (activeSessions=0, no pending quiescence timer) but no reopen/new write is possible.
+            assertEquals("FAILED", recorder.technicalDiagnostics().state)
+            assertEquals(0, recorder.technicalDiagnostics().activeSessions)
+            assertEquals(0, recorder.technicalDiagnostics().pendingQuiescenceCloses)
+            assertTrue(recorder.terminalFailureOrNull() === thrown)
+            recorder.close() // terminal no-op
             val session2 = FakeSession(WearableIdentity("l3w16c-q2"))
             val canonical2 = recorder.openSession(registry(session2), session2.identity) as CanonicalWearableSession
             canonical2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
             session2.emit(live = true, sampleId = "q2-after-failed-quiescence")
-            assertEquals("caller-owned ports must remain usable after delegate failure",
-                listOf("q2-after-failed-quiescence"),
-                live.liveRecords.map { it.sampleId }.filter { it == "q2-after-failed-quiescence" })
+            assertEquals("terminal FAILED must reject new writes even with usable external ports",
+                emptyList<String>(), live.liveRecords.map { it.sampleId })
             canonical2.close()
             recorder.close()
             println("W16F1_QUIESCENT_THROW liveClose=${live.closeCount.get()} liveClosed=${live.closed} " +
