@@ -198,7 +198,8 @@ class GamificationG85InstrumentedTest {
         assertEquals(LocalDate.of(1970, 1, 1), spec.from)
         assertEquals(today, spec.to)
         assertFalse(spec.includeActivities)
-        assertTrue(spec.includeSteps && spec.includeStepGoals)
+        assertTrue(spec.includeSteps)
+        assertFalse("fixed step goal needs no historical goal readings", spec.includeStepGoals)
         assertFalse(spec.includeActiveCalories)
         assertFalse(spec.includeActiveMinutes)
 
@@ -211,9 +212,22 @@ class GamificationG85InstrumentedTest {
         )
         spec = specs.single()
         assertFalse(spec.includeActivities)
-        assertTrue(spec.includeSteps && spec.includeStepGoals)
+        assertTrue(spec.includeSteps)
+        assertFalse(spec.includeStepGoals)
         assertTrue(spec.includeActiveCalories && spec.includeActiveMinutes)
         assertEquals(LocalDate.of(1970, 1, 1), spec.from)
+
+        // Dynamic step goals do need device/profile goal readings; only then is the goal query included.
+        val dynamicState = (controller.loadState() as GamificationOutcome.Success).value
+        assertTrue(store.save(dynamicState.copy(preferences = dynamicState.preferences.copy(
+            histories = dynamicState.preferences.histories + (StreakMetric.STEPS to StreakGoalHistory.of(
+                StreakGoalSettings.stepsDynamic(12_000), LocalDate.of(2026, 1, 1),
+            )),
+        ))))
+        specs.clear()
+        outcome = controller.loadHomeStreak() as GamificationOutcome.Success
+        assertTrue(specs.single().includeStepGoals)
+        assertTrue(store.save(dynamicState))
 
         // Challenges: bounded per-zone windows plus 28-day activity history; no streak history/goals/minutes.
         specs.clear()

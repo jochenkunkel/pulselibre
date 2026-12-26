@@ -189,7 +189,12 @@ internal class GamificationController(
             val devicePlan = plans.getValue(zone)
             if (StreakMetric.STEPS in metrics) {
                 devicePlan.includeSteps = true
-                devicePlan.includeStepGoals = true
+                // Fixed/retroactive step goals never consult device/profile goal readings; skip that historical query.
+                val hasDynamicStepGoal = state.preferences.retroactiveFixedGoals[StreakMetric.STEPS] == null &&
+                    state.preferences.historyFor(StreakMetric.STEPS).entries.any {
+                        it.settings.stepRule is StepGoalRule.DynamicEffective
+                    }
+                devicePlan.includeStepGoals = hasDynamicStepGoal
             }
             if (StreakMetric.ACTIVE_CALORIES_KCAL in metrics) devicePlan.includeActiveCalories = true
             if (StreakMetric.ACTIVE_MINUTES in metrics) devicePlan.includeActiveMinutes = true
@@ -229,31 +234,40 @@ internal class GamificationController(
         }
 
         val source = sources[zone]
-        val challengeDataByZone = sources.mapValues { (_, zoneSource) ->
-            ChallengeData(
-                activities = zoneSource.activities,
-                dailySteps = zoneSource.dailySteps.map { (day, daily) ->
-                    day to DailyStepRecord(day, daily.value?.let { kotlin.math.round(it).toLong() })
-                }.toMap(),
-                dailyActiveCalories = zoneSource.dailyActiveCalories.mapValues { (_, daily) -> daily.value },
-            )
-        }
         val preparedByZone = HashMap<ZoneId, PreparedChallengeData>()
-        val challenges = if (!includeChallenges) emptyList() else state.instances.map { instance ->
-            val evaluation = if (instance.state == ChallengeInstanceState.CANCELLED) null
-            else {
-                val snapshotZone = ZoneId.of(instance.snapshot.zoneId)
-                val prepared = preparedByZone.getOrPut(snapshotZone) {
-                    ChallengeEngine.prepare(
-                        challengeDataByZone[snapshotZone] ?: ChallengeData.EMPTY,
-                        nowMs,
-                    )
-                }
-                ChallengeEngine.evaluatePrepared(instance.snapshot, prepared, nowMs, validator)
+        val challenges = if (!includeChallenges) emptyList() else {
+            // Only active instances need source conversion; cancelled instances keep a null evaluation.
+            val challengeDataByZone = if (activeChallenges.isEmpty()) emptyMap() else sources.mapValues { (_, zoneSource) ->
+                ChallengeData(
+                    activities = zoneSource.activities,
+                    dailySteps = zoneSource.dailySteps.map { (day, daily) ->
+                        day to DailyStepRecord(day, daily.value?.let { kotlin.math.round(it).toLong() })
+                    }.toMap(),
+                    dailyActiveCalories = zoneSource.dailyActiveCalories.mapValues { (_, daily) -> daily.value },
+                )
             }
-            ChallengeView(instance, evaluation)
+            state.instances.map { instance ->
+                val evaluation = if (instance.state == ChallengeInstanceState.CANCELLED) null
+                else {
+                    val snapshotZone = ZoneId.of(instance.snapshot.zoneId)
+                    val prepared = preparedByZone.getOrPut(snapshotZone) {
+                        ChallengeEngine.prepare(
+                            challengeDataByZone[snapshotZone] ?: ChallengeData.EMPTY,
+                            nowMs,
+                        )
+                    }
+                    ChallengeEngine.evaluatePrepared(instance.snapshot, prepared, nowMs, validator)
+                }
+                ChallengeView(instance, evaluation)
+            }
         }
 
+        val deviceDynamicGoals = if (source != null && StreakMetric.STEPS in metrics) {
+            source.dailyStepGoals.mapNotNull { (day, goal) -> goal.deviceDynamicSteps?.let { day to it } }.toMap()
+        } else emptyMap()
+        val profileStepGoals = if (source != null && StreakMetric.STEPS in metrics) {
+            source.dailyStepGoals.mapNotNull { (day, goal) -> goal.profileOwnSteps?.let { day to it } }.toMap()
+        } else emptyMap()
         val streaks = if (source == null) emptyList() else metrics.map { metric ->
             val daily: Map<LocalDate, GamificationDailyValue> = when (metric) {
                 StreakMetric.STEPS -> source.dailySteps
@@ -261,12 +275,6 @@ internal class GamificationController(
                 StreakMetric.ACTIVE_MINUTES -> source.dailyActiveMinutes
                 StreakMetric.ENERGY_LEVEL -> emptyMap()
             }
-            val deviceDynamicGoals = source.dailyStepGoals.mapNotNull { (day, goal) ->
-                goal.deviceDynamicSteps?.let { day to it }
-            }.toMap()
-            val profileStepGoals = source.dailyStepGoals.mapNotNull { (day, goal) ->
-                goal.profileOwnSteps?.let { day to it }
-            }.toMap()
             val data = StreakDataMapper.fromDailyValues(
                 metric = metric,
                 values = daily.mapValues { it.value.value },

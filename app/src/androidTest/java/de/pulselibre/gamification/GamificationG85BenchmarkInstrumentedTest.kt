@@ -147,7 +147,7 @@ class GamificationG85BenchmarkInstrumentedTest {
         val scopedPort = DatabaseGamificationReadPort(context)
         val homeSpec = GamificationReadSpec(
             from = LocalDate.of(1970, 1, 1), to = today, zone = zone, today = today, deviceToday = today,
-            includeActivities = false, includeSteps = true, includeStepGoals = true,
+            includeActivities = false, includeSteps = true, includeStepGoals = false,
             includeActiveCalories = false, includeActiveMinutes = false,
         )
         repeat(1) { scopedPort.readFor(homeSpec) }
