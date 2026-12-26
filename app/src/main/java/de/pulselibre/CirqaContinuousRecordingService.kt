@@ -119,7 +119,13 @@ open class CirqaContinuousRecordingService : Service() {
             if (l.append(type, fields)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
         }
         if (!result.accepted && !result.completionReported) {
-            reportStorageFault(storageFaultReason(), "queue_capacity_or_closed", droppedReadings = 0)
+            reportStorageFault(
+                storageFaultReason(),
+                admissionFailureCause(result),
+                droppedReadings = 0,
+                queueDepthAtFailure = result.inFlightAtRejection,
+                queueCapacity = result.capacityAtRejection,
+            )
         }
     }
 
@@ -147,8 +153,20 @@ open class CirqaContinuousRecordingService : Service() {
             if (l.reading(service, reading)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
         }
         if (!result.accepted && !result.completionReported) {
-            reportStorageFault(storageFaultReason(), "queue_capacity_or_closed", droppedReadings = 1)
+            reportStorageFault(
+                storageFaultReason(),
+                admissionFailureCause(result),
+                droppedReadings = 1,
+                queueDepthAtFailure = result.inFlightAtRejection,
+                queueCapacity = result.capacityAtRejection,
+            )
         }
+    }
+
+    private fun admissionFailureCause(result: BoundedLiveWriteQueue.SubmitResult): String = when (result.admissionRejection) {
+        BoundedLiveWriteQueue.AdmissionRejection.QUEUE_FULL -> "queue_capacity_exceeded"
+        BoundedLiveWriteQueue.AdmissionRejection.QUEUE_CLOSED -> "queue_closed"
+        null -> "queue_rejected"
     }
 
     private fun storageFaultReason(): String =
@@ -166,13 +184,27 @@ open class CirqaContinuousRecordingService : Service() {
      * immediately in-process and persists it asynchronously; failure to save a database row is never represented as
      * a successful event. Rejected reading count is kept separately for the user-visible warning.
      */
-    private fun reportStorageFault(reason: String, cause: String, droppedReadings: Int) {
+    private fun reportStorageFault(
+        reason: String,
+        cause: String,
+        droppedReadings: Int,
+        queueDepthAtFailure: Int? = null,
+        queueCapacity: Int? = null,
+    ) {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val failedGeneration = recordingGeneration
         // This barrier is set before posting cancellable main-thread work. A mode transition can remove handler
         // callbacks while draining the writer, but can no longer erase the recovery decision itself.
         RecorderStorageRecoveryGate.require(prefs)
-        RecorderStorageFaultStore.record(prefs, reason, cause, failedGeneration, droppedReadings)
+        RecorderStorageFaultStore.record(
+            prefs,
+            reason,
+            cause,
+            failedGeneration,
+            droppedReadings,
+            queueDepthAtFailure = queueDepthAtFailure,
+            queueCapacity = queueCapacity,
+        )
         if (storageStopPosted.compareAndSet(false, true)) {
             handler.post {
                 // A user may explicitly start a fresh run while this failure notification is queued.

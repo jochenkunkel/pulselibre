@@ -154,4 +154,55 @@ class CirqaRecorderControlsViewTest {
         }
     }
 
+    @Test fun queueRejectionWarningDistinguishesCapacityFromClosedQueue() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = CirqaRecorderControlsView(context, {}, {})
+            val faultView = view.findViewWithTag<TextView>("cirqa_recorder_storage_fault")
+            val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date(1_700_000_000_000L))
+
+            view.showStorageFault(
+                RecorderStorageFault(
+                    active = true,
+                    failedWrites = 2,
+                    droppedReadings = 1,
+                    reason = "storage_write_failed",
+                    cause = "queue_capacity_exceeded",
+                    atMs = 1_700_000_000_000L,
+                    recordingGeneration = "current",
+                    queueDepthAtFailure = 64,
+                    queueCapacity = 64,
+                ),
+                currentGeneration = "current",
+                running = false,
+            )
+            assertTrue(faultView.text.toString().contains(
+                context.getString(R.string.main_rec_storage_cause_queue_full, 64, 64),
+            ))
+
+            view.showStorageFault(
+                RecorderStorageFault(
+                    active = true,
+                    failedWrites = 2,
+                    droppedReadings = 1,
+                    reason = "storage_write_failed",
+                    cause = "queue_closed",
+                    atMs = 1_700_000_000_000L,
+                    recordingGeneration = "current",
+                    queueDepthAtFailure = 3,
+                    queueCapacity = 64,
+                ),
+                currentGeneration = "current",
+                running = false,
+            )
+            assertTrue(faultView.text.toString().contains(
+                context.getString(R.string.main_rec_storage_cause_queue_closed, 3),
+            ))
+            assertFalse(faultView.text.toString().contains(
+                context.getString(R.string.main_rec_storage_cause_queue_full, 64, 64),
+            ))
+            assertTrue(faultView.text.toString().contains(time))
+        }
+    }
+
 }

@@ -213,7 +213,9 @@ class CirqaRecorderQueueIntegrationTest {
             assertTrue("the out-of-band fault survives queue drain",
                 RecorderStorageFaultStore.read(prefs).failedWrites >= 1)
             assertEquals("admission failure is diagnosed without exposing payloads",
-                "queue_capacity_or_closed", RecorderStorageFaultStore.read(prefs).cause)
+                "queue_capacity_exceeded", RecorderStorageFaultStore.read(prefs).cause)
+            assertEquals(2, RecorderStorageFaultStore.read(prefs).queueDepthAtFailure)
+            assertEquals(2, RecorderStorageFaultStore.read(prefs).queueCapacity)
             assertTrue("all admitted writes still drain",
                 await(2_000) { queue.snapshot().inFlight == 0 && queue.snapshot().persisted >= 2L })
             assertTrue("restore lease releases after accepted writes drain",
@@ -638,6 +640,49 @@ class CirqaRecorderQueueIntegrationTest {
         assertEquals("new run gets its own timestamp", 30L, nextGeneration.atMs)
         assertEquals("counters remain cumulative until explicit acknowledgement", 3, nextGeneration.failedWrites)
         assertEquals("new failure belongs to its actual run", "generation-b", nextGeneration.recordingGeneration)
+    }
+
+    @Test
+    fun queueRejectionSnapshotPersistsFirstDepthAndIsClearedWithAcknowledgement() {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        RecorderStorageFaultStore.acknowledge(prefs)
+        try {
+            val first = RecorderStorageFaultStore.record(
+                prefs,
+                reason = "storage_write_failed",
+                cause = "queue_capacity_exceeded",
+                recordingGeneration = "generation-a",
+                droppedReadings = 1,
+                atMs = 10L,
+                queueDepthAtFailure = 64,
+                queueCapacity = 64,
+            )
+            assertEquals(64, first.queueDepthAtFailure)
+            assertEquals(64, first.queueCapacity)
+
+            val repeated = RecorderStorageFaultStore.record(
+                prefs,
+                reason = "storage_drain_failed",
+                cause = "queue_closed",
+                recordingGeneration = "generation-a",
+                droppedReadings = 0,
+                atMs = 20L,
+                queueDepthAtFailure = 2,
+                queueCapacity = 64,
+            )
+            assertEquals("first rejection cause is stable within a generation", "queue_capacity_exceeded", repeated.cause)
+            assertEquals("first queue depth remains attached to its cause", 64, repeated.queueDepthAtFailure)
+            assertEquals(64, repeated.queueCapacity)
+            assertEquals(64, RecorderStorageFaultStore.read(prefs).queueDepthAtFailure)
+
+            RecorderStorageFaultStore.acknowledge(prefs)
+            val cleared = RecorderStorageFaultStore.read(prefs)
+            assertFalse(cleared.active)
+            assertEquals(null, cleared.queueDepthAtFailure)
+            assertEquals(null, cleared.queueCapacity)
+        } finally {
+            RecorderStorageFaultStore.acknowledge(prefs)
+        }
     }
 
     @Test

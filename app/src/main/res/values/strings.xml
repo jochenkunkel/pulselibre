@@ -216,6 +216,10 @@
     <string name="main_rec_storage_fault_previous_stopped">A previous recording session had local write failures at %4$s. Recording is currently off; the reason this later session ended is not known here. Since the warning was last acknowledged: %1$d write failure(s); %2$d reading(s) were not saved. Cause: %3$s.</string>
     <string name="main_rec_storage_time_unknown">unknown time</string>
     <string name="main_rec_storage_cause_queue">write queue full or closed</string>
+    <string name="main_rec_storage_cause_queue_full">write queue reached capacity (%1$d/%2$d tasks in flight)</string>
+    <string name="main_rec_storage_cause_queue_full_unknown">write queue reached capacity (depth unavailable)</string>
+    <string name="main_rec_storage_cause_queue_closed">write queue was closed (%1$d accepted task(s) still pending)</string>
+    <string name="main_rec_storage_cause_queue_closed_unknown">write queue was closed (pending depth unavailable)</string>
     <string name="main_rec_storage_cause_executor">writer executor rejected a task</string>
     <string name="main_rec_storage_cause_busy">SQLite remained locked after bounded retries</string>
     <string name="main_rec_storage_cause_full">SQLite reported insufficient storage</string>
