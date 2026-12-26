@@ -122,7 +122,7 @@ class GamificationG87InstrumentedTest {
         val languages = mapOf(
             "de" to Locale.GERMAN,
             "en" to Locale.ENGLISH,
-            "es" to Locale("es"),
+            "es" to Locale.forLanguageTag("es"),
             "fr" to Locale.FRENCH,
         )
         val anchor = LocalDate.of(2026, 12, 26)
