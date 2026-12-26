@@ -337,17 +337,17 @@ class L3Wave16gReviewInstrumentedTest {
             val delivered = AtomicInteger(0)
             val thrown = try { canonical.closeWhenQuiescent { delivered.incrementAndGet() }; null }
             catch (t: Throwable) { t }
-            println("L3_16G_V3 thrown=$thrown state=${recorder.technicalDiagnostics().state} " +
-                "terminal=${recorder.terminalFailureOrNull()?.javaClass?.name} delivered=${delivered.get()}")
-            assertTrue("delegate exception must propagate", thrown === primary)
-            assertEquals("callback must have been delivered", 1, delivered.get())
-            assertEquals("delegate exception after callback must still leave recorder FAILED",
-                "FAILED", recorder.technicalDiagnostics().state)
             val fresh = FakeSession(WearableIdentity("l3w16g-v3-after"))
             val freshCanonical = recorder.openSession(registry(fresh), fresh.identity) as CanonicalWearableSession
             freshCanonical.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
             fresh.emitLive("l3w16g-v3-after")
-            println("L3_16G_V3 afterFailureRow=${rowCount(context, "l3w16g-v3-after")}")
+            println("L3_16G_V3 thrown=$thrown state=${recorder.technicalDiagnostics().state} " +
+                "terminal=${recorder.terminalFailureOrNull()?.javaClass?.name} delivered=${delivered.get()} " +
+                "afterFailureRow=${rowCount(context, "l3w16g-v3-after")}")
+            assertTrue("delegate exception must propagate", thrown === primary)
+            assertEquals("callback must have been delivered", 1, delivered.get())
+            assertEquals("delegate exception after callback must still leave recorder FAILED",
+                "FAILED", recorder.technicalDiagnostics().state)
             assertEquals("no write may succeed after delegate close failure", 0L, rowCount(context, "l3w16g-v3-after"))
         } finally { context.cleanup() }
     }
@@ -609,9 +609,9 @@ class L3Wave16gReviewInstrumentedTest {
             assertEquals(0L, rowCount(context, "rc-1") + rowCount(context, "rc-2"))
             CirqaDatabase(context).use { it.writableDatabase.execSQL("DROP TRIGGER l3w16g2_deferred_failure") }
             assertTrue(store.appendAtomic(listOf(record("rc-3", 3_000L))).committed)
-            assertEquals(2, closes.get())
             assertEquals(1L, rowCount(context, "rc-3"))
             store.close()
+            assertEquals(2, closes.get())
         } finally { context.cleanup() }
     }
 
