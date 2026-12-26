@@ -874,10 +874,12 @@ object PersonalSettings {
             saveButton.setOnClickListener {
                 fun intValue(v: EditText, min: Int, max: Int): Boolean =
                     v.text.isBlank() || v.text.toString().toIntOrNull()?.let { it in min..max } == true
+                fun stepGoalValue(v: EditText): Boolean =
+                    v.text.isBlank() || de.pulselibre.localStepGoal(v.text.toString()) != null
                 fun decimalValue(v: EditText, min: Double, max: Double): Boolean =
                     v.text.isBlank() || v.text.toString().replace(',', '.').toDoubleOrNull()?.let { it in min..max } == true
                 if (!intValue(height, 50, 250) || !decimalValue(weight, 15.0, 400.0) ||
-                    !intValue(stepGoal, 100, 100000) || !decimalValue(sleepGoal, 1.0, 16.0) ||
+                    !stepGoalValue(stepGoal) || !decimalValue(sleepGoal, 1.0, 16.0) ||
                     !intValue(resting, 25, 220) ||
                     !intValue(energyDeficit, EnergyLevelForecast.MIN_DEFICIT_KCAL, EnergyLevelForecast.MAX_DEFICIT_KCAL) ||
                     !intValue(energyIntake, 800, 8_000) ||

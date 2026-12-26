@@ -82,7 +82,13 @@ internal object StepGoalSettings {
         return prefs(context).edit().putInt(KEY_CAP, cap).commit()
     }
 
-    fun clear(context: Context): Boolean = prefs(context).edit().clear().commit()
+    /**
+     * Clears the historical goals and cap, but records the explicit "migrated, empty" history marker so a still
+     * present profile value is not retroactively migrated again until a new forward goal is recorded.
+     */
+    fun clear(context: Context): Boolean = prefs(context).edit().clear()
+        .putString(KEY_HISTORY, ProfileStepGoalHistory.EMPTY.encode())
+        .commit()
 
     /**
      * Effective daily goal for a local [day]: historical own profile goal if one applied that day, else the historical

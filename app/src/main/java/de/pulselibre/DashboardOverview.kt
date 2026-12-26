@@ -74,7 +74,14 @@ internal fun stepGoalStatus(steps: DashboardMetric, goal: DashboardMetric): Stri
 }
 
 /** The user's own step goal from the settings (100..100000) or null; invalid input is ignored, never repaired. */
-internal fun localStepGoal(raw: String?): Int? = raw?.trim()?.toIntOrNull()?.takeIf { it in 100..100_000 }
+private val GROUPED_STEP_GOAL = Regex("[1-9][0-9]{0,2}(\\.[0-9]{3})+")
+
+internal fun localStepGoal(raw: String?): Int? {
+    val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    // Older profile values / German display notation may contain dot thousands separators (e.g. "13.500").
+    val normalized = if (GROUPED_STEP_GOAL.matches(text)) text.replace(".", "") else text
+    return normalized.toIntOrNull()?.takeIf { it in 100..100_000 }
+}
 
 /**
  * Goal used by charts: the user's own goal wins over the device goal (#265). Without an own goal the dynamic

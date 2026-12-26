@@ -52,6 +52,15 @@ class DashboardOverviewTest {
         assertEquals(other, out[0])
     }
 
+    @Test fun groupedGermanStepGoalIsParsedInsteadOfClearingTheOwnGoal() {
+        val device = DashboardMetric("Schrittziel", "9330", "Gerät")
+        val out = applyLocalStepGoal(listOf(device), "13.500")
+        assertEquals("13500", out.single { it.title == "Schrittziel" }.value)
+        assertEquals(13_500L, effectiveStepGoal("13.500", 9330L, 12_000))
+        assertEquals(12_500L, effectiveStepGoal("12.500", 9330L, 12_000))
+        assertNull(localStepGoal("13.5"))
+    }
+
     @Test fun localStepGoalIsAddedWhenDeviceSentNone() {
         val out = applyLocalStepGoal(emptyList(), "5000")
         assertEquals("5000", out.single().value)
