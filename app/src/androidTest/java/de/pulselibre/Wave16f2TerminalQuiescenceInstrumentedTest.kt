@@ -264,9 +264,17 @@ class Wave16f2TerminalQuiescenceInstrumentedTest {
 
             val s2 = FakeSession(WearableIdentity("w16f2-q4-default-2"))
             val c2 = recorder.openSession(registry(s2), s2.identity) as CanonicalWearableSession
-            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
-            s2.emit(live = true, sampleId = "q4-default-after-failure")
+            assertTrue("post-failure open must be rejected", c2.isRejected)
+            assertTrue(c2.terminalFailureOrNull() === primary)
+            val rejected = ArrayList<WearableEvent>()
+            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { rejected += it })
+            assertTrue("quarantine must not start delegate collection", s2.liveListener == null)
+            assertTrue(rejected.any {
+                it is WearableEvent.Failed && it.operation == WearableOperation.FULL_RECORDING &&
+                    it.failure.safeMessage.startsWith("canonical_recorder_terminal_failure")
+            })
             c2.close()
+            assertEquals("rejected close must not invoke delegate", 0, s2.closeCalls.get())
             assertEquals(0L, rowCount(context, "q4-default-after-failure"))
             assertEquals(1L, totalRows(context))
             assertTrue("no fresh owned store may be opened after terminal failure",
@@ -302,9 +310,16 @@ class Wave16f2TerminalQuiescenceInstrumentedTest {
             val s2 = FakeSession(WearableIdentity("w16f2-q4-ext-2"))
             val c2 = recorder.openSession(registry(s2), s2.identity) as CanonicalWearableSession
             assertNotNull(c2)
-            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
-            s2.emit(live = true, sampleId = "q4-ext-after-failure")
+            assertTrue("post-failure open must be rejected", c2.isRejected)
+            val rejected = ArrayList<WearableEvent>()
+            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { rejected += it })
+            assertTrue("quarantine must not start delegate collection", s2.liveListener == null)
+            assertTrue(rejected.any {
+                it is WearableEvent.Failed && it.operation == WearableOperation.FULL_RECORDING &&
+                    it.failure.safeMessage.startsWith("canonical_recorder_terminal_failure")
+            })
             c2.close()
+            assertEquals("rejected close must not invoke delegate", 0, s2.closeCalls.get())
             assertEquals("terminal FAILED must reject new writes even though external ports stay usable",
                 1, live.liveRecords.size)
             assertEquals(listOf("q4-ext-before"), live.liveRecords.map { it.sampleId })
@@ -347,9 +362,16 @@ class Wave16f2TerminalQuiescenceInstrumentedTest {
             recorder.close()
             val s2 = FakeSession(WearableIdentity("w16f2-q4-mixed-2"))
             val c2 = recorder.openSession(registry(s2), s2.identity) as CanonicalWearableSession
-            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
-            s2.emit(live = true, sampleId = "q4-mixed-live-after")
+            assertTrue("post-failure open must be rejected", c2.isRejected)
+            val rejectedMixed = ArrayList<WearableEvent>()
+            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { rejectedMixed += it })
+            assertTrue("quarantine must not start delegate collection", s2.liveListener == null)
+            assertTrue(rejectedMixed.any {
+                it is WearableEvent.Failed && it.operation == WearableOperation.FULL_RECORDING &&
+                    it.failure.safeMessage.startsWith("canonical_recorder_terminal_failure")
+            })
             c2.close()
+            assertEquals("rejected close must not invoke delegate", 0, s2.closeCalls.get())
             assertEquals(1, externalLive.liveRecords.size)
             assertEquals(1L, rowCount(context, "q4-mixed-hist-before"))
             assertEquals(0L, rowCount(context, "q4-mixed-live-after"))
@@ -385,9 +407,16 @@ class Wave16f2TerminalQuiescenceInstrumentedTest {
             recorder.close()
             val s2 = FakeSession(WearableIdentity("w16f2-q4-combined-after"))
             val c2 = recorder.openSession(registry(s2), s2.identity) as CanonicalWearableSession
-            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
-            s2.emit(live = true, sampleId = "q4-combined-after")
+            assertTrue("post-failure open must be rejected", c2.isRejected)
+            val rejectedCombined = ArrayList<WearableEvent>()
+            c2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { rejectedCombined += it })
+            assertTrue("quarantine must not start delegate collection", s2.liveListener == null)
+            assertTrue(rejectedCombined.any {
+                it is WearableEvent.Failed && it.operation == WearableOperation.FULL_RECORDING &&
+                    it.failure.safeMessage.startsWith("canonical_recorder_terminal_failure")
+            })
             c2.close()
+            assertEquals("rejected close must not invoke delegate", 0, s2.closeCalls.get())
             assertEquals(0L, rowCount(context, "q4-combined-after"))
             assertTrue(liveField.get(recorder) === failingStore)
         } finally { context.cleanup() }
@@ -418,9 +447,12 @@ class Wave16f2TerminalQuiescenceInstrumentedTest {
 
             s1.emit(live = true, sampleId = "q4-multi-1-after-failure")
             assertEquals(0L, rowCount(context, "q4-multi-1-after-failure"))
-            val quarantine = recorder.openSession(registry(FakeSession(WearableIdentity("w16f2-q4-multi-new"))),
+            val multiNewSession = FakeSession(WearableIdentity("w16f2-q4-multi-new"))
+            val quarantine = recorder.openSession(registry(multiNewSession),
                 WearableIdentity("w16f2-q4-multi-new")) as CanonicalWearableSession
+            assertTrue("post-failure open must be rejected", quarantine.isRejected)
             quarantine.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            assertTrue("quarantine must not start delegate collection", multiNewSession.liveListener == null)
             assertEquals("quarantined wrapper must not be counted as active session",
                 1, recorder.technicalDiagnostics().activeSessions)
             recorder.close() // terminal no-op while another session still active
@@ -473,9 +505,16 @@ class Wave16f2TerminalQuiescenceInstrumentedTest {
                 assertEquals("FAILED", recorder.technicalDiagnostics().state)
                 val s3 = FakeSession(WearableIdentity("w16f2-q4-concurrent-after-$iteration"))
                 val c3 = recorder.openSession(registry(s3), s3.identity) as CanonicalWearableSession
-                c3.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
-                s3.emit(live = true, sampleId = "q4-concur-after-$iteration")
+                assertTrue("post-failure open must be rejected", c3.isRejected)
+                val rejectedConcurrent = ArrayList<WearableEvent>()
+                c3.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { rejectedConcurrent += it })
+                assertTrue("quarantine must not start delegate collection", s3.liveListener == null)
+                assertTrue(rejectedConcurrent.any {
+                    it is WearableEvent.Failed && it.operation == WearableOperation.FULL_RECORDING &&
+                        it.failure.safeMessage.startsWith("canonical_recorder_terminal_failure")
+                })
                 c3.close()
+                assertEquals("rejected close must not invoke delegate", 0, s3.closeCalls.get())
                 assertEquals(0L, rowCount(context, "q4-concur-after-$iteration"))
             }
         } finally { context.cleanup() }

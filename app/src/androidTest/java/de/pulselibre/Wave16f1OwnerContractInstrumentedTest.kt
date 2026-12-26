@@ -383,8 +383,17 @@ class Wave16f1OwnerContractInstrumentedTest {
             // another still-active session cannot admit a new write; external ports stay caller-owned/open.
             assertEquals("FAILED", recorder.technicalDiagnostics().state)
             assertTrue(recorder.terminalFailureOrNull() === delegateFailure)
-            c1.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
-            s1.emit(live = true, sampleId = "external-fail-reuse")
+            val rejectedEvents = ArrayList<WearableEvent>()
+            c1.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { rejectedEvents += it })
+            assertTrue("terminal FAILED must reject new collection start without delegate call",
+                s1.liveListener == null)
+            assertTrue("rejected active session start must be visible as typed failure",
+                rejectedEvents.any {
+                    it is WearableEvent.Failed && it.operation == WearableOperation.FULL_RECORDING &&
+                        it.failure.safeMessage.startsWith("canonical_session_inactive") ||
+                        (it is WearableEvent.Failed && it.operation == WearableOperation.FULL_RECORDING &&
+                            it.failure.safeMessage.startsWith("canonical_recorder_terminal_failure"))
+                })
             assertEquals("terminal FAILED must reject new writes from another active session",
                 emptyList<String>(), live.liveRecords.map { it.sampleId })
             c1.close()

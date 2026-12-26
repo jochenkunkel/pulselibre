@@ -258,11 +258,20 @@ class Wave16f1LifecycleContractInstrumentedTest {
             recorder.close() // terminal no-op
             val session2 = FakeSession(WearableIdentity("l3w16c-q2"))
             val canonical2 = recorder.openSession(registry(session2), session2.identity) as CanonicalWearableSession
-            canonical2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
-            session2.emit(live = true, sampleId = "q2-after-failed-quiescence")
+            assertTrue("post-failure open must be an explicit rejected wrapper", canonical2.isRejected)
+            assertTrue(canonical2.terminalFailureOrNull() === thrown)
+            val rejectedEvents = ArrayList<WearableEvent>()
+            canonical2.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { rejectedEvents += it })
+            assertTrue("quarantine must not start delegate collection", session2.liveListener == null)
+            assertTrue("quarantine start must be explicitly rejected with typed failure",
+                rejectedEvents.any {
+                    it is WearableEvent.Failed && it.operation == WearableOperation.FULL_RECORDING &&
+                        it.failure.safeMessage.startsWith("canonical_recorder_terminal_failure")
+                })
+            canonical2.close()
+            assertEquals("rejected close must not invoke delegate close", 0, session2.closeCalls.get())
             assertEquals("terminal FAILED must reject new writes even with usable external ports",
                 emptyList<String>(), live.liveRecords.map { it.sampleId })
-            canonical2.close()
             recorder.close()
             println("W16F1_QUIESCENT_THROW liveClose=${live.closeCount.get()} liveClosed=${live.closed} " +
                 "historyClose=${history.closeCount.get()} historyClosed=${history.closed}")
