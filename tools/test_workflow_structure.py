@@ -144,6 +144,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.L3Wave16eAcceptanceSuccessorInstrumentedTest",
                 "de.pulselibre.L3Wave16gReviewSuccessorInstrumentedTest",
                 "de.pulselibre.Wave16iFinalAcceptanceInstrumentedTest",
+                "de.pulselibre.Wave16i1LifecycleWatchpointsInstrumentedTest",
             ],
         )
 
