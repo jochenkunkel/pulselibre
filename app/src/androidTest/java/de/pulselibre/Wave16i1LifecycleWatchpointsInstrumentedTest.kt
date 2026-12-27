@@ -789,7 +789,7 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
                 }
             }
             assertTrue("callback must be accepted and wait on admitted write",
-                waitForSessionFlag(session, "quiescenceCallbackSeen") { it == true })
+                waitForSessionFlag(session, "quiescenceCallbackSeen", predicate = { it == true }))
             assertEquals(QuiescenceCloseState.AWAITING_QUIESCENCE, session.quiescenceState)
             assertEquals(0, delivered.get())
             assertFalse("closer waits for delegate close call", closerFuture.isDone)
@@ -797,7 +797,7 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
 
             delegate.throwGate.countDown()
             assertTrue("delegate failure must be registered before callback continues",
-                waitForSessionFlag(session, "quiescenceDelegateFailed") { it != null })
+                waitForSessionFlag(session, "quiescenceDelegateFailed", predicate = { it != null }))
             assertFalse("failure release must still wait for admitted write", closerFuture.isDone)
             assertTrue("accepted callback must still wait for write drain", delegate.callbackThread?.isAlive == true)
             assertEquals("user callback not delivered before admitted write drains", 0, delivered.get())
@@ -878,7 +878,7 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
 
             val callbackFuture = executor.submit { delegate.invokeDeferred() }
             assertTrue("callback admitted and waiting on admitted write",
-                waitForSessionFlag(session, "quiescenceCallbackSeen") { it == true })
+                waitForSessionFlag(session, "quiescenceCallbackSeen", predicate = { it == true }))
             assertEquals(0, recorder.technicalDiagnostics().pendingQuiescenceCloses)
             clock.addAndGet(1_001L)
             scheduler.fireDue()
