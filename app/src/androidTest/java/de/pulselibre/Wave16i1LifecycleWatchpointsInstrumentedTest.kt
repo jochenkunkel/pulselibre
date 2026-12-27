@@ -197,6 +197,8 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
     }
 
     private enum class QuiescentMode { SYNC, DEFER, ASYNC_THEN_THROW, DEFER_THEN_THROW }
+    private enum class W4PauseAt { SELECTION, OPEN }
+    private enum class W4Transition { FAILED, CLOSE_REQUESTED }
 
     private class ProbeSession(
         override val identity: WearableIdentity,
@@ -647,6 +649,124 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
         }
     }
 
+    @Test fun w4TerminalAndExplicitCloseDuringAdapterSelectionOrOpenNeverPublishUsableSession() {
+        for (pauseAt in W4PauseAt.values()) {
+            for (transition in W4Transition.values()) {
+                val context = isolated("w4-admission-${pauseAt.name.lowercase()}-${transition.name.lowercase()}")
+                val externalLive = TrackingPort()
+                val primary = IllegalStateException("w16i1a-w4-terminal")
+                val entered = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                val late = ProbeSession(WearableIdentity("w16i1a-${pauseAt.name}-${transition.name}"))
+                val openCalls = AtomicInteger(0)
+                val supportsCalls = AtomicInteger(0)
+                val adapter = object : WearableAdapter {
+                    override val id = "w16i1a-gated-${pauseAt.name}-${transition.name}"
+                    override fun supports(identity: WearableIdentity): Boolean {
+                        supportsCalls.incrementAndGet()
+                        if (pauseAt == W4PauseAt.SELECTION) {
+                            entered.countDown()
+                            if (!release.await(10, TimeUnit.SECONDS)) {
+                                throw AssertionError("W4 selection barrier timed out")
+                            }
+                        }
+                        return true
+                    }
+                    override fun profile(identity: WearableIdentity) = late.profile
+                    override fun openSession(identity: WearableIdentity): WearableSession {
+                        openCalls.incrementAndGet()
+                        if (pauseAt == W4PauseAt.OPEN) {
+                            entered.countDown()
+                            if (!release.await(10, TimeUnit.SECONDS)) {
+                                throw AssertionError("W4 adapter-open barrier timed out")
+                            }
+                        }
+                        return late
+                    }
+                }
+                val executor = Executors.newSingleThreadExecutor()
+                try {
+                    val recorder = WearableCanonicalRecorder(context, livePort = externalLive)
+                    val ownedHistory = recorderField(recorder, "historyPort") as DatabaseCanonicalObservationStore
+                    var failing: CanonicalWearableSession? = null
+                    if (transition == W4Transition.FAILED) {
+                        val existing = ProbeSession(
+                            WearableIdentity("w16i1a-w4-failing-${pauseAt.name}"),
+                            closeFailure = primary,
+                        )
+                        failing = recorder.openSession(registryFor(existing), existing.identity) as CanonicalWearableSession
+                    }
+
+                    val openFuture = executor.submit<WearableSession?> {
+                        recorder.openSession(WearableAdapterRegistry(listOf(adapter)), late.identity)
+                    }
+                    assertTrue("$pauseAt must be reached before transition", entered.await(5, TimeUnit.SECONDS))
+                    if (transition == W4Transition.FAILED) {
+                        val thrown = try {
+                            failing!!.close()
+                            null
+                        } catch (t: Throwable) {
+                            t
+                        }
+                        assertSame(primary, thrown)
+                        assertEquals("FAILED", recorder.technicalDiagnostics().state)
+                    } else {
+                        recorder.close()
+                        assertEquals("CLOSE_REQUESTED", recorder.technicalDiagnostics().state)
+                    }
+                    assertEquals("owned history store stays open until admission abort", 0,
+                        ownedHistory.helperCloseRequestedCount)
+                    assertEquals("external live port remains caller-owned", 0, externalLive.closeCount.get())
+
+                    release.countDown()
+                    val publishedOrThrown = try {
+                        openFuture.get(10, TimeUnit.SECONDS)
+                    } catch (e: ExecutionException) {
+                        e.cause
+                    }
+                    assertEquals("adapter selected once", 1, supportsCalls.get())
+                    assertEquals(
+                        "admitted selection can finish, but no usable session may be published after transition",
+                        1, openCalls.get(),
+                    )
+                    assertEquals("late adapter session gets exactly one cleanup attempt", 1, late.closeCalls.get())
+                    assertEquals(0, late.startCalls.get())
+                    assertEquals(0, late.syncCalls.get())
+                    assertEquals(0, late.bindCalls.get())
+                    assertEquals(0, late.metadataCalls.get())
+                    assertEquals(0, late.endCalls.get())
+                    assertEquals(0, recorder.technicalDiagnostics().activeSessions)
+                    assertEquals("owned default history store cleaned exactly once", 1,
+                        ownedHistory.helperCloseRequestedCount)
+                    assertEquals(CanonicalObservationStoreLifecycle.State.CLOSED, ownedHistory.helperState)
+                    assertEquals("caller-owned external port remains open", 0, externalLive.closeCount.get())
+
+                    if (transition == W4Transition.FAILED) {
+                        val rejected = publishedOrThrown as CanonicalWearableSession
+                        assertTrue(rejected.isRejected)
+                        assertSame(primary, rejected.terminalFailureOrNull())
+                        assertEquals("FAILED", recorder.technicalDiagnostics().state)
+                        rejected.close()
+                        assertEquals(1, late.closeCalls.get())
+                    } else {
+                        assertTrue("explicit close rejects in-flight open: $publishedOrThrown",
+                            publishedOrThrown is IllegalStateException)
+                        assertEquals("CLOSED", recorder.technicalDiagnostics().state)
+                        assertNull(recorder.terminalFailureOrNull())
+                    }
+                    println("W16I1A_W4 pause=$pauseAt transition=$transition supports=${supportsCalls.get()} " +
+                        "adapterOpens=${openCalls.get()} lateClose=${late.closeCalls.get()} ownedClose=1 externalClose=0 " +
+                        "publishedUsable=false final=${recorder.technicalDiagnostics().state}")
+                } finally {
+                    release.countDown()
+                    executor.shutdownNow()
+                    executor.awaitTermination(5, TimeUnit.SECONDS)
+                    context.cleanup()
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------
     // W5 - reentrant external quiescence callback
     // ---------------------------------------------------------------------------------------------
@@ -747,6 +867,82 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             println("W16I1_W5 callback=recorder.close+openSession delivered=1 stateInside=${recorderStateInside.get()} " +
                 "finalRecorder=${recorder.technicalDiagnostics().state} ownedCloseRequested=${oldLive.helperCloseRequestedCount}")
         } finally {
+            executor.shutdownNow()
+            executor.awaitTermination(5, TimeUnit.SECONDS)
+            context.cleanup()
+        }
+    }
+
+    @Test fun w5ReentrantQuiescenceCallbackWaitsForAdmittedWriteThenClosesWithoutDoubleRelease() {
+        val context = isolated("w5-write-reentrant")
+        val executor = Executors.newFixedThreadPool(2)
+        val live = BlockingOwnedPort()
+        val history = TrackingPort(live = false)
+        val delegate = ProbeSession(
+            WearableIdentity("w16i1a-w5-write"),
+            quiescentMode = QuiescentMode.DEFER,
+        )
+        val fresh = ProbeSession(WearableIdentity("w16i1a-w5-write-reopen"))
+        val freshAdapter = ProbeAdapter { fresh }
+        try {
+            val recorder = WearableCanonicalRecorder(context, livePort = live, historyPort = history)
+            val session = recorder.openSession(registryFor(delegate), delegate.identity) as CanonicalWearableSession
+            session.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            val writeFuture = executor.submit { delegate.emitLive("w16i1a-w5-admitted-row") }
+            assertTrue("admitted write reaches blocking port", live.writeEntered.await(5, TimeUnit.SECONDS))
+            assertEquals(1, recorder.technicalDiagnostics().inFlightOperations)
+
+            val delivered = AtomicInteger(0)
+            val nestedCallback = AtomicInteger(0)
+            val callbackState = AtomicReference<QuiescenceCloseState?>()
+            val callbackActive = AtomicInteger(-1)
+            val reopenFailure = AtomicReference<Throwable?>()
+            session.closeWhenQuiescent {
+                delivered.incrementAndGet()
+                callbackState.set(session.quiescenceState)
+                callbackActive.set(recorder.technicalDiagnostics().activeSessions)
+                session.close()
+                session.closeWhenQuiescent { nestedCallback.incrementAndGet() }
+                recorder.close()
+                reopenFailure.set(try {
+                    recorder.openSession(WearableAdapterRegistry(listOf(freshAdapter)), fresh.identity)
+                    null
+                } catch (t: Throwable) {
+                    t
+                })
+            }
+            val callbackFuture = executor.submit { delegate.invokeDeferred() }
+            assertTrue("delegate callback is admitted while write remains in flight",
+                waitForSessionFlag(session, "quiescenceCallbackSeen", predicate = { it == true }))
+            assertEquals(0, delivered.get())
+            assertFalse("callback thread waits for admitted write drain", callbackFuture.isDone)
+            assertEquals(0, live.closeCount.get())
+
+            live.writeRelease.countDown()
+            writeFuture.get(10, TimeUnit.SECONDS)
+            callbackFuture.get(10, TimeUnit.SECONDS)
+
+            assertEquals(listOf("w16i1a-w5-admitted-row"), live.records.map { it.sampleId })
+            assertEquals(1, delivered.get())
+            assertEquals(0, nestedCallback.get())
+            assertEquals(QuiescenceCloseState.AWAITING_QUIESCENCE, callbackState.get())
+            assertEquals(1, callbackActive.get())
+            assertTrue(reopenFailure.get() is IllegalStateException)
+            assertEquals(0, freshAdapter.openCalls.get())
+            assertEquals(QuiescenceCloseState.COMPLETED, session.quiescenceState)
+            assertEquals("CLOSED", recorder.technicalDiagnostics().state)
+            assertEquals(0, recorder.technicalDiagnostics().activeSessions)
+            assertEquals(0, recorder.technicalDiagnostics().inFlightOperations)
+            assertEquals(0, recorder.technicalDiagnostics().pendingQuiescenceCloses)
+            assertEquals(1L, recorder.technicalDiagnostics().generationOrdinal)
+            assertEquals(0, delegate.closeCalls.get())
+            assertEquals("external live port remains caller-owned", 0, live.closeCount.get())
+            assertEquals("external history port remains caller-owned", 0, history.closeCount.get())
+            println("W16I1A_W5 admittedWrite=${live.records.size} callback=${delivered.get()} " +
+                "nested=${nestedCallback.get()} activeInCallback=${callbackActive.get()} " +
+                "reopenRejected=${reopenFailure.get() is IllegalStateException} final=${recorder.technicalDiagnostics().state}")
+        } finally {
+            live.writeRelease.countDown()
             executor.shutdownNow()
             executor.awaitTermination(5, TimeUnit.SECONDS)
             context.cleanup()
@@ -1139,7 +1335,7 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
     // W8 - cleanup error while abandoning an admitted adapter open
     // ---------------------------------------------------------------------------------------------
 
-    @Test fun w8AbandonedAdmissionCleanupFailureLeavesRecorderReusable() {
+    @Test fun w8CleanupFailureDuringAbortedAdmissionMustNotReopen() {
         val context = isolated("w8-close")
         val executor = Executors.newFixedThreadPool(2)
         val cleanupFailure = IllegalStateException("w16i1-w8-cleanup-failure")
@@ -1187,9 +1383,13 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
                 "adapterCloseCalls=${opened.closeCalls.get()} reusableAfterCleanupFailure=$reused " +
                 "nextAdapterOpenCalls=${nextAdapter.openCalls.get()} finalState=${recorder.technicalDiagnostics().state}")
 
-            assertEquals("current behavior: cleanup failure only reaches caller", "CLOSED", stateAfterFailure)
-            assertNull("current behavior: recorder has no terminal failure", terminalAfterFailure)
-            assertTrue("current behavior: recorder admits a new session after failed cleanup", reused)
+            assertEquals("recorder reports CLOSED after explicit close", "CLOSED", stateAfterFailure)
+            assertNull("explicit close path does not currently retain cleanup failure as terminal", terminalAfterFailure)
+            assertFalse(
+                "W8 contract: uncertain adapter cleanup must fail closed instead of admitting a new session",
+                reused,
+            )
+            assertEquals("W8 contract: no adapter reopen after uncertain cleanup", 0, nextAdapter.openCalls.get())
         } finally {
             release.countDown()
             executor.shutdownNow()
@@ -1213,8 +1413,9 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             late
         }
         try {
-            val recorder = WearableCanonicalRecorder(context)
-            val oldLive = recorderField(recorder, "livePort") as DatabaseCanonicalObservationStore
+            val externalLive = TrackingPort()
+            val recorder = WearableCanonicalRecorder(context, livePort = externalLive)
+            val oldHistory = recorderField(recorder, "historyPort") as DatabaseCanonicalObservationStore
             val failingWrapper = recorder.openSession(registryFor(failing), failing.identity) as CanonicalWearableSession
             val openFuture = executor.submit<CanonicalWearableSession?> {
                 recorder.openSession(WearableAdapterRegistry(listOf(adapter)), late.identity)
@@ -1227,7 +1428,8 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             }
             assertSame(primary, thrown)
             assertEquals("FAILED", recorder.technicalDiagnostics().state)
-            assertEquals("owned store waits while late admission active", 0, oldLive.helperCloseRequestedCount)
+            assertEquals("owned history store waits while late admission active", 0,
+                oldHistory.helperCloseRequestedCount)
             release.countDown()
             val abandoned = openFuture.get(10, TimeUnit.SECONDS) as CanonicalWearableSession
             assertTrue("terminal abort returns explicit rejected wrapper", abandoned.isRejected)
@@ -1238,7 +1440,9 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             assertEquals("FAILED", recorder.technicalDiagnostics().state)
             assertSame(primary, recorder.terminalFailureOrNull())
             assertEquals(0, recorder.technicalDiagnostics().activeSessions)
-            assertEquals(1, oldLive.helperCloseRequestedCount)
+            assertEquals("default history port closes once after late admission exits", 1,
+                oldHistory.helperCloseRequestedCount)
+            assertEquals("caller-owned external port remains open", 0, externalLive.closeCount.get())
 
             val fresh = ProbeSession(WearableIdentity("w8-terminal-new"))
             val freshAdapter = ProbeAdapter { fresh }
@@ -1249,6 +1453,7 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             assertSame(primary, rejected.terminalFailureOrNull())
             assertEquals(0, freshAdapter.openCalls.get())
             assertEquals(0, fresh.closeCalls.get())
+            assertEquals("no external port close even after terminal cleanup failure", 0, externalLive.closeCount.get())
             println("W16I1_W8 terminalAbortedAdmission primaryPreserved=true " +
                 "cleanupSuppressed=${primary.suppressed.any { it === cleanupFailure }} state=FAILED reuseRejected=true")
         } finally {
