@@ -4,6 +4,7 @@ import android.content.Context
 import de.pulselibre.R
 import de.pulselibre.activities.SportCatalog
 import java.text.NumberFormat
+import java.text.ParsePosition
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -34,6 +35,22 @@ internal object GamificationFormatting {
 
     fun integer(context: Context, value: Long): String =
         NumberFormat.getIntegerInstance(locale(context)).format(value)
+
+    /** Parses exactly the localized number shown by this app context, including locale grouping spaces. */
+    fun parseNumber(context: Context, raw: String): Double? {
+        val text = raw.trim { it.isWhitespace() || it == '\u00a0' || it == '\u202f' }
+        if (text.isEmpty()) return null
+        val position = ParsePosition(0)
+        val parsed = NumberFormat.getNumberInstance(locale(context)).parse(text, position) ?: return null
+        if (position.errorIndex >= 0 || position.index != text.length) return null
+        return parsed.toDouble().takeIf(Double::isFinite)
+    }
+
+    fun parseInteger(context: Context, raw: String): Int? {
+        val parsed = parseNumber(context, raw) ?: return null
+        if (parsed % 1.0 != 0.0 || parsed < Int.MIN_VALUE || parsed > Int.MAX_VALUE) return null
+        return parsed.toInt()
+    }
 
     fun tierLabel(context: Context, tier: MedalTier): String? = when (tier) {
         MedalTier.GOLD -> context.getString(R.string.gm_medal_gold)

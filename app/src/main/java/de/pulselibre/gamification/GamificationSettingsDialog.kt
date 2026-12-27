@@ -71,14 +71,17 @@ object GamificationSettingsDialog {
         layout.addView(modeSpinner, ui.fullWidth(top = 2))
         val fixedStepsField = ui.inputField(
             context.getString(R.string.gm_settings_fixed_steps),
-            ((stepsCurrent.stepRule as? StepGoalRule.Fixed)?.steps ?: 12_000).toString(),
+            GamificationFormatting.integer(
+                context,
+                ((stepsCurrent.stepRule as? StepGoalRule.Fixed)?.steps ?: 12_000).toLong(),
+            ),
         ).also { it.second.tag = "settings_gm_fixed_steps" }
         val sharedCap = de.pulselibre.StepGoalSettings.dynamicCap(context)
         // The normal dynamic-goal cap is an independent setting; it stays visible and editable even when the
         // streak uses a fixed goal, and never replaces the device-provided goal itself.
         val dynamicCapField = ui.inputField(
             context.getString(R.string.gm_settings_dynamic_cap),
-            sharedCap.toString(),
+            GamificationFormatting.integer(context, sharedCap.toLong()),
         ).also { it.second.tag = "settings_gm_dynamic_cap" }
         layout.addView(fixedStepsField.first, ui.fullWidth(top = 4))
         layout.addView(dynamicCapField.first, ui.fullWidth(top = 4))
@@ -140,10 +143,10 @@ object GamificationSettingsDialog {
         }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val fixedSteps = fixedStepsField.second.text.toString().trim().toIntOrNull()
-                val dynamicCap = dynamicCapField.second.text.toString().trim().toIntOrNull()
-                val kcal = kcalField.second.text.toString().trim().replace(',', '.').toDoubleOrNull()
-                val minutes = minutesField.second.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                val fixedSteps = GamificationFormatting.parseInteger(context, fixedStepsField.second.text.toString())
+                val dynamicCap = GamificationFormatting.parseInteger(context, dynamicCapField.second.text.toString())
+                val kcal = GamificationFormatting.parseNumber(context, kcalField.second.text.toString())
+                val minutes = GamificationFormatting.parseNumber(context, minutesField.second.text.toString())
                 val dynamicMode = modeSpinner.selectedItemPosition == 1
                 if (dynamicCap?.let { it in 100..100_000 } != true) {
                     ui.toast(context.getString(R.string.gm_settings_invalid, context.getString(R.string.gm_settings_dynamic_cap))); return@setOnClickListener
