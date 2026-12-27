@@ -55,6 +55,17 @@ class StepGoalSettingsInstrumentedTest {
         assertNull(StepGoalSettings.ownGoal(context, today, today))
     }
 
+    @Test fun localizedProfileGoalMigrationParsesGroupedValueWithoutRewritingRawPreference() {
+        val profile = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
+        assertTrue(profile.edit().putString("step_goal", "13.500").commit())
+
+        assertEquals(
+            listOf(ProfileStepGoalEntry(today, 13_500)),
+            StepGoalSettings.history(context, today).entries,
+        )
+        assertEquals("13.500", profile.getString("step_goal", null))
+    }
+
     @Test fun dynamicCapMigratesFromGamificationStateAndRoundTripsThroughBackup() {
         val store = GamificationStore(context)
         assertTrue(store.save(GamificationState(

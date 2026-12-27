@@ -156,6 +156,44 @@ class GamificationG810Q2InstrumentedTest {
     }
 
     @Test
+    fun eightConcurrentIndependentControllerSavesPreserveEveryAcceptedRule() {
+        val count = 8
+        val ready = CountDownLatch(count)
+        val start = CountDownLatch(1)
+        val outcomes = arrayOfNulls<GamificationOutcome<GamificationState>>(count)
+        val controllers = (0 until count).map {
+            GamificationController(store, FakeGamificationReadPort(), { zone }, { now })
+        }
+        val rules = (0 until count).map { index ->
+            ChallengeRule(
+                ruleId = "g89-concurrent-$index",
+                category = "synthetic independent concurrency",
+                title = "Concurrent rule $index",
+                description = "Every accepted write must survive the shared store lock",
+                period = PeriodSpec.day(),
+                goals = listOf(GoalSpec("steps-$index", GoalKind.STEPS, 10_000.0)),
+            )
+        }
+        val writers = controllers.mapIndexed { index, controller ->
+            Thread {
+                ready.countDown()
+                check(start.await(5, TimeUnit.SECONDS))
+                outcomes[index] = controller.saveCustomRule(rules[index])
+            }
+        }
+
+        writers.forEach(Thread::start)
+        assertTrue("writers did not rendezvous", ready.await(5, TimeUnit.SECONDS))
+        start.countDown()
+        writers.forEach { it.join(5_000) }
+
+        assertTrue("a writer did not finish", writers.none { it.isAlive })
+        assertTrue("every independent save must succeed", outcomes.all { it is GamificationOutcome.Success })
+        val persisted = (store.load() as GamificationStore.Load.Loaded).state
+        assertEquals(rules.map { it.ruleId }.toSet(), persisted.customRules.map { it.ruleId }.toSet())
+    }
+
+    @Test
     fun backupExportSnapshotsGamificationAndCanonicalCapBeforeConcurrentWrites() {
         assertTrue(store.save(GamificationState.newInstall(day, 10_000)))
         assertTrue(de.pulselibre.StepGoalSettings.saveDynamicCap(context, 10_000))
