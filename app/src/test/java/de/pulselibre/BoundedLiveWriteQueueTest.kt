@@ -71,6 +71,9 @@ class BoundedLiveWriteQueueTest {
             assertEquals(3L, snapshot.finished)
             assertEquals(3L, snapshot.persisted)
             assertEquals(0L, snapshot.failed)
+            assertEquals(3L, snapshot.admitted)
+            assertEquals(0L, snapshot.admissionRejected)
+            assertEquals(0L, snapshot.executorRejected)
             assertTrue(snapshot.totalTaskLatencyMs >= snapshot.maxTaskLatencyMs)
             assertTrue(snapshot.totalQueueWaitMs >= snapshot.maxQueueWaitMs)
             assertTrue(snapshot.totalExecutionMs >= snapshot.maxExecutionMs)
@@ -105,6 +108,57 @@ class BoundedLiveWriteQueueTest {
     }
 
     @Test
+    fun snapshotSeparatesCallbackDurationAndCountsCallbackFailuresWithoutChangingWriteOutcome() {
+        val executor = DirectExecutor()
+        val clock = AtomicLong(0L)
+        val queue = BoundedLiveWriteQueue(
+            executor = executor,
+            capacity = 2,
+            nanoTime = { clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(1)) },
+        )
+        try {
+            assertTrue(queue.submit(onComplete = { throw IllegalStateException("synthetic callback failure") }) {
+                LiveWriteOutcome.PERSISTED
+            }.accepted)
+            assertTrue(queue.submit { LiveWriteOutcome.NOT_PERSISTED }.accepted)
+
+            val snapshot = queue.snapshot()
+            assertEquals(2L, snapshot.admitted)
+            assertEquals(2L, snapshot.finished)
+            assertEquals(1L, snapshot.persisted)
+            assertEquals(1L, snapshot.failed)
+            assertEquals(2L, snapshot.totalCallbackMs)
+            assertEquals(1L, snapshot.maxCallbackMs)
+            assertEquals(1L, snapshot.callbackFailures)
+        } finally {
+            queue.shutdown()
+        }
+    }
+
+    @Test
+    fun storeMetricsAreAggregatedSeparatelyWithoutChangingQueueOutcomes() {
+        val queue = BoundedLiveWriteQueue(executor = DirectExecutor(), capacity = 1)
+        try {
+            assertTrue(queue.submit { LiveWriteOutcome.PERSISTED }.accepted)
+            queue.recordStoreMetrics(
+                sqliteCallNs = TimeUnit.MILLISECONDS.toNanos(48),
+                busyRetryWaitNs = TimeUnit.MILLISECONDS.toNanos(225),
+                retries = 2,
+            )
+
+            val snapshot = queue.snapshot()
+            assertEquals(1L, snapshot.persisted)
+            assertEquals(48L, snapshot.totalStoreCallMs)
+            assertEquals(48L, snapshot.maxStoreCallMs)
+            assertEquals(225L, snapshot.totalBusyRetryWaitMs)
+            assertEquals(225L, snapshot.maxBusyRetryWaitMs)
+            assertEquals(2L, snapshot.busyRetries)
+        } finally {
+            queue.shutdown()
+        }
+    }
+
+    @Test
     fun capacityIncludesActiveAndWaitingTasksAndRejectsWithoutBlocking() {
         val executor = Executors.newFixedThreadPool(3)
         val queue = BoundedLiveWriteQueue(executor = executor, capacity = 2)
@@ -133,6 +187,9 @@ class BoundedLiveWriteQueueTest {
             assertEquals(2, queue.snapshot().inFlight)
             assertEquals(2, queue.snapshot().peakInFlight)
             assertEquals(1L, queue.snapshot().rejected)
+            assertEquals(2L, queue.snapshot().admitted)
+            assertEquals(1L, queue.snapshot().admissionRejected)
+            assertEquals(0L, queue.snapshot().executorRejected)
             assertTrue("admission blocked caller for ${elapsedMs}ms", elapsedMs < 100)
             release.countDown()
             assertTrue(secondDone.await(2, TimeUnit.SECONDS))
@@ -251,6 +308,9 @@ class BoundedLiveWriteQueueTest {
             assertEquals(LiveWriteTaskResult.REJECTED, secondResult.get())
             assertEquals(1L, queue.snapshot().persisted)
             assertEquals(1L, queue.snapshot().rejected)
+            assertEquals(2L, queue.snapshot().admitted)
+            assertEquals(0L, queue.snapshot().admissionRejected)
+            assertEquals(1L, queue.snapshot().executorRejected)
             assertEquals(0, queue.snapshot().inFlight)
         } finally {
             release.countDown()

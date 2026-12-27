@@ -166,9 +166,32 @@ class CirqaRecorderControlsView(
                 whenText,
             )
         }
-        if (message != lastStorageFaultText) {
-            lastStorageFaultText = message
-            storageFaultLabel.text = message
+        val diagnostics = fault.queueDiagnostics?.let { queue ->
+            context.getString(
+                R.string.main_rec_storage_queue_diagnostics,
+                queue.inFlight,
+                fault.queueCapacity?.toString() ?: context.getString(R.string.main_rec_storage_unknown_value),
+                queue.peakInFlight,
+                queue.oldestAgeMs?.toString() ?: context.getString(R.string.main_rec_storage_unknown_value),
+                queue.admitted,
+                queue.persisted,
+                queue.failed,
+                queue.admissionRejected,
+                queue.executorRejected,
+                queue.maxQueueWaitMs,
+                queue.maxExecutionMs,
+                queue.maxCallbackMs,
+                queue.maxStoreCallMs,
+                queue.busyRetries,
+                queue.totalBusyRetryWaitMs,
+                queue.maxBusyRetryWaitMs,
+                queue.callbackFailures,
+            )
+        }
+        val visibleMessage = if (diagnostics == null) message else "$message\n$diagnostics"
+        if (visibleMessage != lastStorageFaultText) {
+            lastStorageFaultText = visibleMessage
+            storageFaultLabel.text = visibleMessage
             storageFaultLabel.visibility = View.VISIBLE
             storageFaultAcknowledge.visibility = View.VISIBLE
         }

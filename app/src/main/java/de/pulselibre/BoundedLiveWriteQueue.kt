@@ -78,6 +78,23 @@ internal class BoundedLiveWriteQueue(
         val maxExecutionMs: Long,
         /** Admission or executor scheduling rejections; never counted as persisted. */
         val rejected: Long,
+        /** Work items accepted into this queue, including any rejected by its backing executor. */
+        val admitted: Long,
+        /** Admission rejections caused by capacity or shutdown. */
+        val admissionRejected: Long,
+        /** Work items admitted to this queue but rejected by its backing executor. */
+        val executorRejected: Long,
+        /** Callback time is separate from task execution and can delay the next FIFO task. */
+        val totalCallbackMs: Long,
+        val maxCallbackMs: Long,
+        val callbackFailures: Long,
+        /** Time spent in the event-line store call, separated from queue wait and callback work. */
+        val totalStoreCallMs: Long,
+        val maxStoreCallMs: Long,
+        /** Known SQLite BUSY retry delay, measured inside CirqaLocalLog. */
+        val totalBusyRetryWaitMs: Long,
+        val maxBusyRetryWaitMs: Long,
+        val busyRetries: Long,
     )
 
     private data class PendingTask(
@@ -95,12 +112,23 @@ internal class BoundedLiveWriteQueue(
     private val persisted = AtomicLong(0)
     private val failed = AtomicLong(0)
     private val rejected = AtomicLong(0)
+    private val admitted = AtomicLong(0)
+    private val admissionRejected = AtomicLong(0)
+    private val executorRejected = AtomicLong(0)
     private val totalTaskLatencyNs = AtomicLong(0)
     private val maxTaskLatencyNs = AtomicLong(0)
     private val totalQueueWaitNs = AtomicLong(0)
     private val maxQueueWaitNs = AtomicLong(0)
     private val totalExecutionNs = AtomicLong(0)
     private val maxExecutionNs = AtomicLong(0)
+    private val totalCallbackNs = AtomicLong(0)
+    private val maxCallbackNs = AtomicLong(0)
+    private val callbackFailures = AtomicLong(0)
+    private val totalStoreCallNs = AtomicLong(0)
+    private val maxStoreCallNs = AtomicLong(0)
+    private val totalBusyRetryWaitNs = AtomicLong(0)
+    private val maxBusyRetryWaitNs = AtomicLong(0)
+    private val busyRetries = AtomicLong(0)
     private val peakInFlight = java.util.concurrent.atomic.AtomicInteger(0)
     private val shutdownCallbacks = ArrayList<() -> Unit>()
     private var inFlight = 0
@@ -124,6 +152,7 @@ internal class BoundedLiveWriteQueue(
             peakInFlight.accumulateAndGet(inFlight) { current, value -> maxOf(current, value) }
             acceptedAtNs[id] = submittedAt
             pending.addLast(queuedTask)
+            admitted.incrementAndGet()
             if (!taskRunning) {
                 taskRunning = true
                 first = pending.removeFirst()
@@ -156,7 +185,29 @@ internal class BoundedLiveWriteQueue(
             totalExecutionMs = TimeUnit.NANOSECONDS.toMillis(totalExecutionNs.get()),
             maxExecutionMs = TimeUnit.NANOSECONDS.toMillis(maxExecutionNs.get()),
             rejected = rejected.get(),
+            admitted = admitted.get(),
+            admissionRejected = admissionRejected.get(),
+            executorRejected = executorRejected.get(),
+            totalCallbackMs = TimeUnit.NANOSECONDS.toMillis(totalCallbackNs.get()),
+            maxCallbackMs = TimeUnit.NANOSECONDS.toMillis(maxCallbackNs.get()),
+            callbackFailures = callbackFailures.get(),
+            totalStoreCallMs = TimeUnit.NANOSECONDS.toMillis(totalStoreCallNs.get()),
+            maxStoreCallMs = TimeUnit.NANOSECONDS.toMillis(maxStoreCallNs.get()),
+            totalBusyRetryWaitMs = TimeUnit.NANOSECONDS.toMillis(totalBusyRetryWaitNs.get()),
+            maxBusyRetryWaitMs = TimeUnit.NANOSECONDS.toMillis(maxBusyRetryWaitNs.get()),
+            busyRetries = busyRetries.get(),
         )
+    }
+
+    /** Aggregate payload-free metrics from the backing store without adding a database or queue lock. */
+    fun recordStoreMetrics(sqliteCallNs: Long, busyRetryWaitNs: Long, retries: Int) {
+        val callNs = sqliteCallNs.coerceAtLeast(0L)
+        val retryWaitNs = busyRetryWaitNs.coerceAtLeast(0L)
+        totalStoreCallNs.addAndGet(callNs)
+        maxStoreCallNs.accumulateAndGet(callNs) { current, value -> maxOf(current, value) }
+        totalBusyRetryWaitNs.addAndGet(retryWaitNs)
+        maxBusyRetryWaitNs.accumulateAndGet(retryWaitNs) { current, value -> maxOf(current, value) }
+        busyRetries.addAndGet(retries.coerceAtLeast(0).toLong())
     }
 
     fun shutdown(onDrained: () -> Unit = {}) {
@@ -196,6 +247,7 @@ internal class BoundedLiveWriteQueue(
                 return firstScheduled
             } catch (_: RejectedExecutionException) {
                 rejected.incrementAndGet()
+                executorRejected.incrementAndGet()
                 if (firstAttempt) firstScheduled = false
                 current = complete(task, LiveWriteTaskResult.REJECTED)
             } finally {
@@ -268,10 +320,16 @@ internal class BoundedLiveWriteQueue(
     }
 
     private fun safelyNotify(callback: (LiveWriteTaskResult) -> Unit, result: LiveWriteTaskResult) {
+        val startedAtNs = nanoTime()
         try {
             callback(result)
         } catch (_: Throwable) {
+            callbackFailures.incrementAndGet()
             // A reporting callback must not kill the serial writer or prevent queue drain.
+        } finally {
+            val durationNs = (nanoTime() - startedAtNs).coerceAtLeast(0L)
+            totalCallbackNs.addAndGet(durationNs)
+            maxCallbackNs.accumulateAndGet(durationNs) { current, value -> maxOf(current, value) }
         }
     }
 
@@ -287,6 +345,7 @@ internal class BoundedLiveWriteQueue(
 
     private fun reject(reason: AdmissionRejection, inFlightAtRejection: Int): SubmitResult {
         val count = rejected.incrementAndGet()
+        admissionRejected.incrementAndGet()
         return SubmitResult(
             accepted = false,
             rejectedCount = count,

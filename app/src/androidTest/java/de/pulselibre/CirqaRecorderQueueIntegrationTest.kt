@@ -216,6 +216,12 @@ class CirqaRecorderQueueIntegrationTest {
                 "queue_capacity_exceeded", RecorderStorageFaultStore.read(prefs).cause)
             assertEquals(2, RecorderStorageFaultStore.read(prefs).queueDepthAtFailure)
             assertEquals(2, RecorderStorageFaultStore.read(prefs).queueCapacity)
+            val queueDiagnostics = requireNotNull(RecorderStorageFaultStore.read(prefs).queueDiagnostics)
+            assertEquals("queue tasks remain distinct from readings rejected by the recorder", 2L, queueDiagnostics.admitted)
+            assertEquals(2, queueDiagnostics.inFlight)
+            assertEquals(2, queueDiagnostics.peakInFlight)
+            assertEquals(1L, queueDiagnostics.admissionRejected)
+            assertEquals(0L, queueDiagnostics.executorRejected)
             assertTrue("all admitted writes still drain",
                 await(2_000) { queue.snapshot().inFlight == 0 && queue.snapshot().persisted >= 2L })
             assertTrue("restore lease releases after accepted writes drain",
@@ -656,9 +662,38 @@ class CirqaRecorderQueueIntegrationTest {
                 atMs = 10L,
                 queueDepthAtFailure = 64,
                 queueCapacity = 64,
+                queueDiagnostics = RecorderQueueDiagnostics(
+                    inFlight = 64,
+                    peakInFlight = 64,
+                    oldestAgeMs = 1_500,
+                    admitted = 70,
+                    finished = 6,
+                    persisted = 4,
+                    failed = 2,
+                    admissionRejected = 4,
+                    executorRejected = 0,
+                    maxTaskLatencyMs = 1_700,
+                    totalQueueWaitMs = 5_000,
+                    maxQueueWaitMs = 1_400,
+                    totalExecutionMs = 1_000,
+                    maxExecutionMs = 500,
+                    totalCallbackMs = 40,
+                    maxCallbackMs = 12,
+                    callbackFailures = 1,
+                    totalStoreCallMs = 60,
+                    maxStoreCallMs = 30,
+                    totalBusyRetryWaitMs = 500,
+                    maxBusyRetryWaitMs = 250,
+                    busyRetries = 2,
+                ),
             )
             assertEquals(64, first.queueDepthAtFailure)
             assertEquals(64, first.queueCapacity)
+            assertEquals(1, first.droppedReadings)
+            assertEquals(70L, first.queueDiagnostics?.admitted)
+            assertEquals(1_500L, first.queueDiagnostics?.oldestAgeMs)
+            assertEquals(12L, first.queueDiagnostics?.maxCallbackMs)
+            assertEquals(1L, first.queueDiagnostics?.callbackFailures)
 
             val repeated = RecorderStorageFaultStore.record(
                 prefs,
@@ -673,6 +708,8 @@ class CirqaRecorderQueueIntegrationTest {
             assertEquals("first rejection cause is stable within a generation", "queue_capacity_exceeded", repeated.cause)
             assertEquals("first queue depth remains attached to its cause", 64, repeated.queueDepthAtFailure)
             assertEquals(64, repeated.queueCapacity)
+            assertEquals("the original failure snapshot is retained within a generation", 70L,
+                repeated.queueDiagnostics?.admitted)
             assertEquals(64, RecorderStorageFaultStore.read(prefs).queueDepthAtFailure)
 
             RecorderStorageFaultStore.acknowledge(prefs)
@@ -680,6 +717,7 @@ class CirqaRecorderQueueIntegrationTest {
             assertFalse(cleared.active)
             assertEquals(null, cleared.queueDepthAtFailure)
             assertEquals(null, cleared.queueCapacity)
+            assertEquals(null, cleared.queueDiagnostics)
         } finally {
             RecorderStorageFaultStore.acknowledge(prefs)
         }

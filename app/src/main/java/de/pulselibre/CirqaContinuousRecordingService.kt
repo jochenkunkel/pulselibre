@@ -204,6 +204,7 @@ open class CirqaContinuousRecordingService : Service() {
             droppedReadings,
             queueDepthAtFailure = queueDepthAtFailure,
             queueCapacity = queueCapacity,
+            queueDiagnostics = RecorderQueueDiagnostics.from(writer.snapshot()),
         )
         if (storageStopPosted.compareAndSet(false, true)) {
             handler.post {
@@ -278,16 +279,26 @@ open class CirqaContinuousRecordingService : Service() {
 
     private fun createRecorderLog(): CirqaLocalLog {
         val factory = logFactory
-        if (factory != null) {
+        val created = if (factory != null) {
             ownedLineStore = null
             ownedLogClosed = false
-            return factory(this)
+            factory(this)
+        } else {
+            val store = recorderStoreFactoryForTest?.invoke(this) ?: CirqaDatabaseEventLineStore(this)
+            ownedLineStore = store
+            ownedLogClosed = false
+            recorderLineStoreObserverForTest?.invoke(store)
+            CirqaLocalLog(store)
         }
-        val store = recorderStoreFactoryForTest?.invoke(this) ?: CirqaDatabaseEventLineStore(this)
-        ownedLineStore = store
-        ownedLogClosed = false
-        recorderLineStoreObserverForTest?.invoke(store)
-        return CirqaLocalLog(store)
+        val priorObserver = created.onAppendMetrics
+        created.onAppendMetrics = { metrics ->
+            try {
+                priorObserver?.invoke(metrics)
+            } finally {
+                writer.recordStoreMetrics(metrics.sqliteCallNs, metrics.busyRetryWaitNs, metrics.busyRetries)
+            }
+        }
+        return created
     }
 
     /** Called only after the queue drained (or on destroy after shutdown); never releases a helper under an append. */
