@@ -708,7 +708,7 @@ class Wave16iFinalAcceptanceInstrumentedTest {
             assertEquals(QuiescenceCloseState.AWAITING_QUIESCENCE, canonical.quiescenceState)
             assertEquals(1, recorder.technicalDiagnostics().pendingQuiescenceCloses)
             assertEquals(0, delivered.get())
-            assertNull("no completed proof before callback arrives", canonical.quiescenceState.takeIf {
+            assertNull("no COMPLETED before timeout while callback absent", canonical.quiescenceState.takeIf {
                 it == QuiescenceCloseState.COMPLETED
             })
             clock.addAndGet(102L)
@@ -730,8 +730,10 @@ class Wave16iFinalAcceptanceInstrumentedTest {
             assertEquals(1, delivered.get())
             assertEquals(1, WearableCanonicalDiagnostics.read(context).counts["quiescence_duplicate_callback"])
             assertEquals(0, external.closeCount.get())
+            assertEquals(1, external.liveRecords.size)
+            val direct = external.appendOne(record("p2-q-after"))
+            assertTrue(direct is CanonicalObservationWriteOutcome.Inserted)
             assertEquals(2, external.liveRecords.size)
-            external.appendOne(record("p2-q-after")) as CanonicalObservationWriteOutcome.Inserted
             println("W16I_P2_QUIESCE timeoutDiagnostic=1 lateCallback=1 duplicateCallback=1 " +
                 "state=${canonical.quiescenceState} delivered=${delivered.get()} externalCloses=${external.closeCount.get()}")
         } finally {
