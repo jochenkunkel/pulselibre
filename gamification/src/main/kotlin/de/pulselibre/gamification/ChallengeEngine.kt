@@ -24,6 +24,26 @@ data class ActivityRecord(
     val elapsedSeconds: Double? = null,
 )
 
+private sealed interface ActivityIdentity
+private data class CompleteSourceIdentity(val deviceId: String, val recordId: String) : ActivityIdentity
+private data class IncompleteSourceIdentity(
+    val deviceId: String,
+    val recordId: String,
+    val startedAtMs: Long,
+    val sportId: Int,
+    val durationSeconds: Double?,
+    val elapsedSeconds: Double?,
+    val distanceMeters: Double?,
+) : ActivityIdentity
+private data class PhysicalActivityIdentity(
+    val deviceId: String,
+    val startedAtMs: Long,
+    val sportId: Int,
+    val durationSeconds: Double?,
+    val elapsedSeconds: Double?,
+    val distanceMeters: Double?,
+)
+
 /** Daily step counter for one local calendar day. [steps] null means unknown, never zero. */
 data class DailyStepRecord(val day: LocalDate, val steps: Long?)
 
@@ -272,42 +292,78 @@ object ChallengeEngine {
                 (a.distanceMeters == null || (a.distanceMeters.isFinite() && a.distanceMeters >= 0.0))
         }
         val grouped = valid.groupBy { a ->
-            if (a.sourceDeviceId.isNotBlank() || a.sourceRecordId.isNotBlank()) {
-                "source|${a.sourceDeviceId}|${a.sourceRecordId}"
+            if (a.sourceDeviceId.isNotBlank() && a.sourceRecordId.isNotBlank()) {
+                CompleteSourceIdentity(a.sourceDeviceId, a.sourceRecordId)
             } else {
-                "legacy|${a.startedAtMs}|${a.sportId}|${a.durationSeconds}|${a.elapsedSeconds}|${a.distanceMeters}"
+                // Incomplete source identity cannot identify every record for a device. Use only a stable
+                // fingerprint of the information actually present; never a process/random surrogate.
+                IncompleteSourceIdentity(
+                    a.sourceDeviceId,
+                    a.sourceRecordId,
+                    a.startedAtMs,
+                    a.sportId,
+                    a.durationSeconds,
+                    a.elapsedSeconds,
+                    a.distanceMeters,
+                )
             }
         }
-        val onePerSource = grouped.values.map { group ->
-            val ordered = group.sortedWith(
-                compareBy<ActivityRecord> { it.sourceDeviceId }
-                    .thenBy { it.sourceRecordId }
-                    .thenBy { it.startedAtMs }
-                    .thenBy { it.sportId }
-                    .thenBy { it.durationSeconds ?: Double.MAX_VALUE }
-            )
-            val first = ordered.first()
-            first.copy(
-                durationSeconds = ordered.firstNotNullOfOrNull { it.durationSeconds },
-                elapsedSeconds = ordered.firstNotNullOfOrNull { it.elapsedSeconds },
-                distanceMeters = ordered.firstNotNullOfOrNull { it.distanceMeters },
-            )
+        val onePerSource = grouped.values.flatMap { group ->
+            val ordered = group.sortedWith(activityOrder)
+            // Same source identity with contradictory record contents is not safe to merge. Keep deterministic
+            // distinct records so one activity's measurements can never be borrowed by another.
+            val hasConflict = ordered.indices.any { left ->
+                (left + 1 until ordered.size).any { right ->
+                    sourceRecordsConflict(ordered[left], ordered[right])
+                }
+            }
+            if (hasConflict) {
+                ordered.distinct()
+            } else {
+                val first = ordered.first()
+                listOf(first.copy(
+                    durationSeconds = ordered.firstNotNullOfOrNull { it.durationSeconds },
+                    elapsedSeconds = ordered.firstNotNullOfOrNull { it.elapsedSeconds },
+                    distanceMeters = ordered.firstNotNullOfOrNull { it.distanceMeters },
+                ))
+            }
         }
         // The same physical activity imported from an overlapping/re-encoded FIT file has a different source file
         // hash/record id but the same device and exactly the same content. One device cannot record two distinct
         // sessions starting at the same instant; different devices or differing values stay distinct (no guessing).
         val onePerPhysicalActivity = onePerSource.groupBy { a ->
-            "content|${a.sourceDeviceId}|${a.startedAtMs}|${a.sportId}|${a.durationSeconds}|${a.elapsedSeconds}|${a.distanceMeters}"
+            PhysicalActivityIdentity(
+                a.sourceDeviceId,
+                a.startedAtMs,
+                a.sportId,
+                a.durationSeconds,
+                a.elapsedSeconds,
+                a.distanceMeters,
+            )
         }.values.map { group ->
-            group.sortedWith(
-                compareBy<ActivityRecord> { it.sourceDeviceId }
-                    .thenBy { it.sourceRecordId }
-                    .thenBy { it.startedAtMs }
-            ).first()
+            group.sortedWith(activityOrder).first()
         }
         return onePerPhysicalActivity.sortedWith(compareBy<ActivityRecord> { it.startedAtMs }
             .thenBy { it.sportId }.thenBy { it.sourceDeviceId }.thenBy { it.sourceRecordId })
     }
+
+    private val activityOrder = compareBy<ActivityRecord> { it.sourceDeviceId }
+        .thenBy { it.sourceRecordId }
+        .thenBy { it.startedAtMs }
+        .thenBy { it.sportId }
+        .thenBy { it.durationSeconds }
+        .thenBy { it.elapsedSeconds }
+        .thenBy { it.distanceMeters }
+
+    private fun sourceRecordsConflict(left: ActivityRecord, right: ActivityRecord): Boolean =
+        left.startedAtMs != right.startedAtMs ||
+            left.sportId != right.sportId ||
+            (left.durationSeconds != null && right.durationSeconds != null &&
+                left.durationSeconds != right.durationSeconds) ||
+            (left.elapsedSeconds != null && right.elapsedSeconds != null &&
+                left.elapsedSeconds != right.elapsedSeconds) ||
+            (left.distanceMeters != null && right.distanceMeters != null &&
+                left.distanceMeters != right.distanceMeters)
 
     /** True when [activity] started and (if its span is known) ended no later than [nowEpochMs]. */
     private fun completesAt(activity: ActivityRecord, nowEpochMs: Long): Boolean {
