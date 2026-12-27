@@ -3,6 +3,8 @@ package de.pulselibre.gamification
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.pulselibre.CirqaDatabase
+import de.pulselibre.CirqaLocalLog
 import de.pulselibre.MonitoringDailyTotals
 import de.pulselibre.SpO2DisplaySettings
 import de.pulselibre.TrendCardReadPort
@@ -104,5 +106,24 @@ class GamificationReadPortMappingInstrumentedTest {
         assertEquals(15_000, own.effectiveDailyStepGoals[today])
         assertEquals(15_000, own.effectiveDailyStepGoals[today.minusDays(1)])
         assertTrue(dayStart > 0)
+    }
+
+    @Test fun streakReadUsesRawSourcesWithoutRefreshingUnusedUnifiedProjection() {
+        val day = LocalDate.now(zone)
+        assertTrue(CirqaLocalLog(context).append("reading", mapOf(
+            "service" to 7,
+            "steps" to 1_234,
+        )))
+
+        val data = DatabaseGamificationReadPort(context).read(day, day, zone)
+
+        assertEquals(1_234.0, data.dailySteps[day]!!, 0.0)
+        CirqaDatabase(context).use { helper ->
+            val projectionExists = helper.readableDatabase.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'",
+                null,
+            ).use { it.moveToFirst() }
+            assertFalse("streak source reads do not need the unused derived projection", projectionExists)
+        }
     }
 }

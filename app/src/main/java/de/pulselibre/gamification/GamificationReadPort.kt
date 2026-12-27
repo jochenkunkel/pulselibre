@@ -41,8 +41,8 @@ internal fun interface GamificationReadPort {
  */
 internal class DatabaseGamificationReadPort(
     private val context: Context,
-    private val activitiesPort: ActivitiesReadPort = DatabaseActivitiesReadPort(context),
-    private val trendPort: TrendCardReadPort = DatabaseTrendCardReadPort(context),
+    private val activitiesPort: ActivitiesReadPort = DatabaseActivitiesReadPort(context, refreshProjection = null),
+    private val trendPort: TrendCardReadPort = DatabaseTrendCardReadPort(context, includeBandStressProjection = false),
     private val localStepGoalRaw: () -> String? = {
         context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).getString("step_goal", null)
     },

@@ -31,13 +31,14 @@ internal fun interface ActivitiesReadPort {
 internal class DatabaseActivitiesReadPort(
     context: Context,
     private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
-    private val refreshProjection: (SQLiteDatabase) -> Unit = { UnifiedMeasurements(it).refresh() }
+    private val refreshProjection: ((SQLiteDatabase) -> Unit)? = { UnifiedMeasurements(it).refresh() }
 ) : ActivitiesReadPort {
     private val contextRef = context
 
     override fun read(excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot = helperFactory(contextRef).use { db ->
-        // Preserve the best-effort projection refresh: a busy writer must not hide committed activities.
-        refreshBestEffort { refreshProjection(db.writableDatabase) }
+        // Some callers only need session rows from observations and exclude all profiles. They can opt out of
+        // refreshing the derived unified projection, which those reads do not consume.
+        refreshProjection?.let { refresh -> refreshBestEffort { refresh(db.writableDatabase) } }
         val sessions = readBandSessions(db.readableDatabase)
         val profiles = sessions.filterNot(excluded).associate { session ->
             val heart = readMetricOrEmpty(db.readableDatabase, session, "bpm", "heart_rate", 30.0, 240.0, oxygen = false)

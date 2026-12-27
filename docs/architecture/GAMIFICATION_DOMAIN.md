@@ -70,10 +70,12 @@ Zielhistorie, rückwirkender Auswertung, Meilensteinen und Gerätewechsel ab.
   setzt ihn auf Standardwerte zurück. Gespeichert werden nur Nutzerentscheidungen/Konfiguration (instanzlierte
   Snapshots, eigene Vorlagen, Zielhistorie, Pausen); Fortschritt, Medaillen und Serien werden immer neu aus
   Quellendaten berechnet. Beschädigte Zustände werden als Fehler gemeldet, nie still auf Null zurückgesetzt.
-- **Datenanbindung:** `DatabaseGamificationReadPort` nutzt `ActivitiesReadPort` (ohne Profilabfragen) für
-  Band-Aktivitäten inkl. manueller Sportklassifikation, ausgeblendeter/kurzer Filterung sowie `TrendCardReadPort`
-  (inkl. Geräteauswahl und bestehender Tagesaggregationen) für Schritte, aktive kcal, Bewegungsminuten und
-  Geräte-Schrittzielhistorie. Keine SQL-Abfrage aus UI/ViewModel; keine zweite Sporterkennung/Energieformel.
+- **Datenanbindung:** `DatabaseGamificationReadPort` nutzt `ActivitiesReadPort` (ohne Profilabfragen oder
+  Unified-Projection-Refresh) für Band-Aktivitäten inkl. manueller Sportklassifikation, ausgeblendeter/kurzer
+  Filterung sowie `TrendCardReadPort` (inkl. Geräteauswahl und bestehender Tagesaggregationen) für Schritte, aktive
+  kcal, Bewegungsminuten und Geräte-Schrittzielhistorie. Die Erfolgsserien-Auswertung verwendet keine Stressreihe;
+  deren separate Unified-Projection wird in diesem Pfad daher nicht aktualisiert. Keine SQL-Abfrage aus UI/ViewModel;
+  keine zweite Sporterkennung/Energieformel.
 - **Produktive UI:** eigenständige `ChallengesActivity` (Übersicht, Vorschläge, 120er-Katalog mit Capability-
   Gating, Konfigurator mit UND-Teilzielen, Vorlagen, Medaillenübersicht) und `StreakDetailActivity` (Serien,
   Tageszustände, Abzeichen, Pause, Teilen). Auf der Startseite erscheint unter Stress/Energielevel die kompakte

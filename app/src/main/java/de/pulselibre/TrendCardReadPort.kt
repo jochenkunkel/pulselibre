@@ -38,6 +38,7 @@ internal fun interface TrendCardReadPort {
 internal class DatabaseTrendCardReadPort(
     private val context: Context,
     private val selectionProvider: (Context) -> CanonicalDeviceSelection = { MeasurementDeviceSelectionStore.read(it) },
+    private val includeBandStressProjection: Boolean = true,
     private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
 ) : TrendCardReadPort {
     override fun read(request: TrendCardReadRequest): TrendCardReadResult = helperFactory(context).use { helper ->
@@ -85,11 +86,13 @@ internal class DatabaseTrendCardReadPort(
             request.completeDaysEnd, request.stepsWithTodayEnd
         )
 
-        val stress = try {
-            UnifiedMeasurements(helper.writableDatabase).also { it.refreshForRead() }
-                .points(MeasurementOrigin.BAND, "stress", request.bandWeekStartMs, request.bandWeekEndMs)
-                .map { it.measuredAtMs to it.value }
-        } catch (_: Exception) { emptyList() }
+        val stress = if (includeBandStressProjection) {
+            try {
+                UnifiedMeasurements(helper.writableDatabase).also { it.refreshForRead() }
+                    .points(MeasurementOrigin.BAND, "stress", request.bandWeekStartMs, request.bandWeekEndMs)
+                    .map { it.measuredAtMs to it.value }
+            } catch (_: Exception) { emptyList() }
+        } else emptyList()
         val activeCalories = try {
             // Existing counter rule includes a record stamped exactly at today's midnight as the prior day's close.
             MonitoringDailyTotals.readActiveCalories(helper.readableDatabase, request.bandWeekStartMs, request.bandWeekEndMs)
