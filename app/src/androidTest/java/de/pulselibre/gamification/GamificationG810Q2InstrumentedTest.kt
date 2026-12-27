@@ -3,6 +3,7 @@ package de.pulselibre.gamification
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.pulselibre.AppSettingsBackup
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -152,5 +153,60 @@ class GamificationG810Q2InstrumentedTest {
         persisted = (store.load() as GamificationStore.Load.Loaded).state
         assertEquals(false, persisted.preferences.gamificationEnabled)
         assertEquals(false, persisted.preferences.showOnHome)
+    }
+
+    @Test
+    fun backupExportSnapshotsGamificationAndCanonicalCapBeforeConcurrentWrites() {
+        assertTrue(store.save(GamificationState.newInstall(day, 10_000)))
+        assertTrue(de.pulselibre.StepGoalSettings.saveDynamicCap(context, 10_000))
+
+        val emitted = CountDownLatch(1)
+        val resumeExport = CountDownLatch(1)
+        val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val exportFailure = AtomicReference<Throwable?>(null)
+        val exporter = Thread {
+            try {
+                AppSettingsBackup.export(context) { line ->
+                    lines += line
+                    if (org.json.JSONObject(line).optString("store") == GamificationStore.STORE &&
+                        emitted.count == 1L
+                    ) {
+                        emitted.countDown()
+                        check(resumeExport.await(5, TimeUnit.SECONDS))
+                    }
+                }
+            } catch (failure: Throwable) {
+                exportFailure.set(failure)
+            }
+        }
+        exporter.start()
+        assertTrue("export did not reach gamification entry", emitted.await(5, TimeUnit.SECONDS))
+
+        val newerRule = ChallengeRule(
+            ruleId = "g810-export-newer",
+            category = "synthetic backup race",
+            title = "newer",
+            description = "must not leak into the earlier backup snapshot",
+            period = PeriodSpec.day(),
+            goals = listOf(GoalSpec("steps", GoalKind.STEPS, 10_000.0)),
+        )
+        val writer = GamificationController(store, FakeGamificationReadPort(), { zone }, { now })
+        assertTrue(writer.saveCustomRule(newerRule) is GamificationOutcome.Success)
+        assertTrue(de.pulselibre.StepGoalSettings.saveDynamicCap(context, 12_000))
+
+        resumeExport.countDown()
+        exporter.join(5_000)
+        assertTrue("export did not finish", !exporter.isAlive)
+        assertEquals(null, exportFailure.get())
+
+        val restoredContext = GamificationTestContext(base)
+        try {
+            AppSettingsBackup.restore(restoredContext, AppSettingsBackup.validateAll(lines.asSequence()))
+            val restored = (GamificationStore(restoredContext).load() as GamificationStore.Load.Loaded).state
+            assertTrue(restored.customRules.isEmpty())
+            assertEquals(10_000, de.pulselibre.StepGoalSettings.dynamicCap(restoredContext))
+        } finally {
+            restoredContext.clear()
+        }
     }
 }
