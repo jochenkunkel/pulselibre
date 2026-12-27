@@ -215,6 +215,7 @@
     <string name="main_rec_storage_fault_previous">Une session précédente a subi des erreurs d’écriture locales à %4$s. Cette session est en cours ; cela ne confirme pas l’enregistrement de ses dernières mesures. Depuis le dernier accusé : %1$d échec(s) d’écriture ; %2$d mesure(s) non enregistrée(s). Cause : %3$s.</string>
     <string name="main_rec_storage_fault_previous_stopped">Une session précédente a subi des erreurs d’écriture locales à %4$s. L’enregistrement est actuellement arrêté ; la raison de l’arrêt de cette session ultérieure n’est pas connue. Depuis le dernier accusé : %1$d échec(s) d’écriture ; %2$d mesure(s) non enregistrée(s). Cause : %3$s.</string>
     <string name="main_rec_storage_time_unknown">heure inconnue</string>
+    <string name="main_rec_storage_later_failure">Échec ultérieur à %1$s : %2$s ; %3$d mesure(s) non enregistrée(s).</string>
     <string name="main_rec_storage_cause_queue">file d’écriture pleine ou fermée</string>
     <string name="main_rec_storage_cause_queue_full">capacité de la file d’écriture atteinte (%1$d/%2$d tâches en cours ou en attente)</string>
     <string name="main_rec_storage_cause_queue_full_unknown">capacité de la file d’écriture atteinte (profondeur indisponible)</string>
@@ -2111,6 +2112,6 @@
     <string name="gm_custom_repeat">Récurrent (3 périodes)</string>
     <string name="gm_custom_repeat_note">La répétition crée des instances séparées avec leurs propres périodes ; les résultats antérieurs ne changent pas.</string>
     <string name="gm_custom_repeat_error">Une période personnalisée ne peut pas se répéter automatiquement.</string>
-    <string name="main_rec_storage_queue_diagnostics">File : %1$d active(s)/en attente (limite %2$s, pic %3$d ; tâche la plus ancienne %4$s ms). Tâches admises/enregistrées/échouées : %5$d/%6$d/%7$d. Rejets capacité/exécuteur : %8$d/%9$d. Attente/écriture/callback/stockage max. : %10$d/%11$d/%12$d/%13$d ms. Tentatives SQLite BUSY : %14$d (attente totale %15$d ms, max. %16$d ms) ; erreurs callback : %17$d.</string>
+    <string name="main_rec_storage_queue_diagnostics">Instantané de file à %24$s : %1$d active(s)/en attente (limite %2$s, pic %3$d ; tâche la plus ancienne %4$s ms). Tâches admises/terminées/enregistrées/échouées : %5$d/%6$d/%7$d/%8$d. Rejets capacité/exécuteur : %9$d/%10$d. Phase actuelle %11$s ; âge tâche/phase/callback/stockage : %12$s/%13$s/%14$s/%15$s ms. Attente/écriture/callback/stockage max. : %16$d/%17$d/%18$d/%19$d ms. Tentatives SQLite BUSY : %20$d (attente totale %21$d ms, max. %22$d ms) ; erreurs callback : %23$d.</string>
     <string name="main_rec_storage_unknown_value">inconnu</string>
 </resources>

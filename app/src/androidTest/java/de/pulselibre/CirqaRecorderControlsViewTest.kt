@@ -149,7 +149,7 @@ class CirqaRecorderControlsViewTest {
                 inFlight = 64,
                 peakInFlight = 64,
                 oldestAgeMs = 1_500,
-                admitted = 80,
+                admissionAccepted = 80,
                 finished = 16,
                 persisted = 15,
                 failed = 1,
@@ -193,10 +193,16 @@ class CirqaRecorderControlsViewTest {
                 64,
                 "1500",
                 80L,
+                16L,
                 15L,
                 1L,
                 2L,
                 0L,
+                "IDLE",
+                "unknown",
+                "unknown",
+                "unknown",
+                "unknown",
                 1_400L,
                 500L,
                 12L,
@@ -205,8 +211,10 @@ class CirqaRecorderControlsViewTest {
                 500L,
                 250L,
                 1L,
+                DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(0L)),
             )
-            assertTrue(label.text.toString().contains(expectedQueueLine))
+            assertTrue("expected queue line <$expectedQueueLine> in rendered warning <${label.text}>",
+                label.text.toString().contains(expectedQueueLine))
             assertTrue("the warning keeps the three missed readings count separate from 80 queue tasks",
                 label.text.toString().contains("3 reading(s) were not saved"))
         }

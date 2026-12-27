@@ -215,6 +215,7 @@
     <string name="main_rec_storage_fault_previous">In einer früheren Aufzeichnung traten um %4$s lokale Schreibfehler auf. Diese Aufzeichnung läuft; das bestätigt nicht, dass ihre neuesten Messwerte gespeichert wurden. Seit der letzten Bestätigung: %1$d fehlgeschlagene Schreibvorgänge; %2$d Messwerte nicht gespeichert. Ursache: %3$s.</string>
     <string name="main_rec_storage_fault_previous_stopped">In einer früheren Aufzeichnung traten um %4$s lokale Schreibfehler auf. Die Aufzeichnung ist derzeit aus; der Grund für das Ende dieser späteren Aufzeichnung ist hier nicht bekannt. Seit der letzten Bestätigung: %1$d fehlgeschlagene Schreibvorgänge; %2$d Messwerte nicht gespeichert. Ursache: %3$s.</string>
     <string name="main_rec_storage_time_unknown">Zeit unbekannt</string>
+    <string name="main_rec_storage_later_failure">Späterer Fehler um %1$s: %2$s; %3$d Messwert(e) nicht gespeichert.</string>
     <string name="main_rec_storage_cause_queue">Schreibwarteschlange voll oder geschlossen</string>
     <string name="main_rec_storage_cause_queue_full">Schreibwarteschlange voll (%1$d/%2$d Aufträge aktiv oder wartend)</string>
     <string name="main_rec_storage_cause_queue_full_unknown">Schreibwarteschlange voll (Tiefe nicht verfügbar)</string>
@@ -2095,6 +2096,6 @@
     <string name="gm_custom_repeat">Wiederkehrend (3 Perioden)</string>
     <string name="gm_custom_repeat_note">Wiederholung erzeugt getrennte Instanzen mit eigenen Zeitfenstern; alte Ergebnisse bleiben unverändert.</string>
     <string name="gm_custom_repeat_error">Ein eigener Zeitraum kann nicht automatisch wiederholt werden.</string>
-    <string name="main_rec_storage_queue_diagnostics">Warteschlange: %1$d aktiv/wartend (Limit %2$s, Spitze %3$d; ältester Auftrag %4$s ms). Aufträge angenommen/gespeichert/fehlgeschlagen: %5$d/%6$d/%7$d. Abweisungen durch Limit/Executor: %8$d/%9$d. Maximale Warte-/Schreib-/Callback-/Speicherzeit: %10$d/%11$d/%12$d/%13$d ms. SQLite-BUSY-Wiederholungen: %14$d (gesamt %15$d ms Wartezeit, maximal %16$d ms); Callback-Fehler: %17$d.</string>
+    <string name="main_rec_storage_queue_diagnostics">Queue-Snapshot um %24$s: %1$d aktiv/wartend (Limit %2$s, Spitze %3$d; ältester Auftrag %4$s ms). Aufträge zugelassen/abgeschlossen/gespeichert/fehlgeschlagen: %5$d/%6$d/%7$d/%8$d. Abweisungen durch Limit/Executor: %9$d/%10$d. Aktuelle Phase %11$s; Alter von Auftrag/Phase/Callback/Store: %12$s/%13$s/%14$s/%15$s ms. Maximale Warte-/Schreib-/Callback-/Speicherzeit: %16$d/%17$d/%18$d/%19$d ms. SQLite-BUSY-Wiederholungen: %20$d (gesamt %21$d ms Wartezeit, maximal %22$d ms); Callback-Fehler: %23$d.</string>
     <string name="main_rec_storage_unknown_value">unbekannt</string>
 </resources>

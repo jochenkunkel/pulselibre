@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.SharedPreferences
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -19,6 +20,18 @@ internal data class RecorderStorageFault(
     val queueDepthAtFailure: Int? = null,
     val queueCapacity: Int? = null,
     val queueDiagnostics: RecorderQueueDiagnostics? = null,
+    val eventHistory: List<RecorderFaultEvent> = emptyList(),
+)
+
+/** Small payload-free ring entries preserve later failure causes without changing the stable first-fault fields. */
+internal data class RecorderFaultEvent(
+    val atMs: Long,
+    val reason: String,
+    val cause: String,
+    val droppedReadings: Int,
+    val queueDepthAtFailure: Int?,
+    val queueCapacity: Int?,
+    val queueDiagnostics: RecorderQueueDiagnostics?,
 )
 
 /** Payload-free counters captured once per failure generation; queue tasks and dropped readings stay distinct. */
@@ -26,7 +39,7 @@ internal data class RecorderQueueDiagnostics(
     val inFlight: Int,
     val peakInFlight: Int,
     val oldestAgeMs: Long?,
-    val admitted: Long,
+    val admissionAccepted: Long,
     val finished: Long,
     val persisted: Long,
     val failed: Long,
@@ -45,13 +58,19 @@ internal data class RecorderQueueDiagnostics(
     val totalBusyRetryWaitMs: Long,
     val maxBusyRetryWaitMs: Long,
     val busyRetries: Long,
+    val sampledAtMs: Long = 0L,
+    val phase: BoundedLiveWriteQueue.ProcessingPhase = BoundedLiveWriteQueue.ProcessingPhase.IDLE,
+    val activeTaskAgeMs: Long? = null,
+    val activePhaseMs: Long? = null,
+    val activeCallbackMs: Long? = null,
+    val activeStoreCallMs: Long? = null,
 ) {
     companion object {
         fun from(snapshot: BoundedLiveWriteQueue.Snapshot) = RecorderQueueDiagnostics(
             inFlight = snapshot.inFlight,
             peakInFlight = snapshot.peakInFlight,
             oldestAgeMs = snapshot.oldestAgeMs,
-            admitted = snapshot.admitted,
+            admissionAccepted = snapshot.admissionAccepted,
             finished = snapshot.finished,
             persisted = snapshot.persisted,
             failed = snapshot.failed,
@@ -70,6 +89,12 @@ internal data class RecorderQueueDiagnostics(
             totalBusyRetryWaitMs = snapshot.totalBusyRetryWaitMs,
             maxBusyRetryWaitMs = snapshot.maxBusyRetryWaitMs,
             busyRetries = snapshot.busyRetries,
+            sampledAtMs = System.currentTimeMillis(),
+            phase = snapshot.phase,
+            activeTaskAgeMs = snapshot.activeTaskAgeMs,
+            activePhaseMs = snapshot.activePhaseMs,
+            activeCallbackMs = snapshot.activeCallbackMs,
+            activeStoreCallMs = snapshot.activeStoreCallMs,
         )
     }
 }
@@ -85,6 +110,8 @@ internal object RecorderStorageFaultStore {
     const val KEY_QUEUE_DEPTH = "storage_fault_queue_depth"
     const val KEY_QUEUE_CAPACITY = "storage_fault_queue_capacity"
     private const val KEY_QUEUE_DIAGNOSTICS = "storage_fault_queue_diagnostics"
+    private const val KEY_EVENT_HISTORY = "storage_fault_event_history"
+    const val MAX_EVENT_HISTORY = 3
 
     private val lock = Any()
 
@@ -107,6 +134,17 @@ internal object RecorderStorageFaultStore {
         val dropped = (prefs.getInt(KEY_DROPPED_READINGS, 0).toLong() + droppedReadings)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val diagnostics = if (sameFailureEpisode) readQueueDiagnostics(prefs) else queueDiagnostics
+        val event = RecorderFaultEvent(
+            atMs = atMs,
+            reason = reason,
+            cause = cause,
+            droppedReadings = droppedReadings.coerceAtLeast(0),
+            queueDepthAtFailure = queueDepthAtFailure,
+            queueCapacity = queueCapacity,
+            queueDiagnostics = queueDiagnostics,
+        )
+        val eventHistory = ((if (sameFailureEpisode) readFaultEvents(prefs) else emptyList()) + event)
+            .takeLast(MAX_EVENT_HISTORY)
         val editor = prefs.edit()
             .putBoolean(KEY_ACTIVE, true)
             .putInt(KEY_FAILED_WRITES, writes)
@@ -124,6 +162,7 @@ internal object RecorderStorageFaultStore {
                 if (sameFailureEpisode) prefs.getInt(KEY_QUEUE_CAPACITY, -1) else queueCapacity ?: -1,
             )
         writeQueueDiagnostics(editor, diagnostics)
+        writeFaultEvents(editor, eventHistory)
         editor.apply()
         RecorderStorageFault(
             true,
@@ -136,6 +175,7 @@ internal object RecorderStorageFaultStore {
             if (sameFailureEpisode) prefs.getInt(KEY_QUEUE_DEPTH, -1).takeIf { it >= 0 } else queueDepthAtFailure,
             if (sameFailureEpisode) prefs.getInt(KEY_QUEUE_CAPACITY, -1).takeIf { it >= 0 } else queueCapacity,
             diagnostics,
+            eventHistory,
         )
     }
 
@@ -151,6 +191,7 @@ internal object RecorderStorageFaultStore {
             queueDepthAtFailure = prefs.getInt(KEY_QUEUE_DEPTH, -1).takeIf { it >= 0 },
             queueCapacity = prefs.getInt(KEY_QUEUE_CAPACITY, -1).takeIf { it >= 0 },
             queueDiagnostics = readQueueDiagnostics(prefs),
+            eventHistory = readFaultEvents(prefs),
         )
     }
 
@@ -167,6 +208,7 @@ internal object RecorderStorageFaultStore {
             .remove(KEY_QUEUE_DEPTH)
             .remove(KEY_QUEUE_CAPACITY)
             .remove(KEY_QUEUE_DIAGNOSTICS)
+            .remove(KEY_EVENT_HISTORY)
             .apply()
     }
 
@@ -178,11 +220,14 @@ internal object RecorderStorageFaultStore {
             editor.remove(KEY_QUEUE_DIAGNOSTICS)
             return
         }
-        editor.putString(KEY_QUEUE_DIAGNOSTICS, JSONObject()
+        editor.putString(KEY_QUEUE_DIAGNOSTICS, queueDiagnosticsJson(value).toString())
+    }
+
+    private fun queueDiagnosticsJson(value: RecorderQueueDiagnostics): JSONObject = JSONObject()
             .put("in_flight", value.inFlight)
             .put("peak_in_flight", value.peakInFlight)
             .put("oldest_age_ms", value.oldestAgeMs ?: JSONObject.NULL)
-            .put("admitted", value.admitted)
+            .put("admission_accepted", value.admissionAccepted)
             .put("finished", value.finished)
             .put("persisted", value.persisted)
             .put("failed", value.failed)
@@ -201,17 +246,24 @@ internal object RecorderStorageFaultStore {
             .put("total_busy_retry_wait_ms", value.totalBusyRetryWaitMs)
             .put("max_busy_retry_wait_ms", value.maxBusyRetryWaitMs)
             .put("busy_retries", value.busyRetries)
-            .toString())
-    }
+            .put("sampled_at_ms", value.sampledAtMs)
+            .put("phase", value.phase.name)
+            .put("active_task_age_ms", value.activeTaskAgeMs ?: JSONObject.NULL)
+            .put("active_phase_ms", value.activePhaseMs ?: JSONObject.NULL)
+            .put("active_callback_ms", value.activeCallbackMs ?: JSONObject.NULL)
+            .put("active_store_call_ms", value.activeStoreCallMs ?: JSONObject.NULL)
 
     private fun readQueueDiagnostics(prefs: SharedPreferences): RecorderQueueDiagnostics? {
         val raw = prefs.getString(KEY_QUEUE_DIAGNOSTICS, null) ?: return null
-        return runCatching { JSONObject(raw) }.getOrNull()?.let { json ->
+        return runCatching { JSONObject(raw) }.getOrNull()?.let(::queueDiagnosticsFromJson)
+    }
+
+    private fun queueDiagnosticsFromJson(json: JSONObject): RecorderQueueDiagnostics =
             RecorderQueueDiagnostics(
                 inFlight = json.optInt("in_flight"),
                 peakInFlight = json.optInt("peak_in_flight"),
                 oldestAgeMs = if (json.isNull("oldest_age_ms")) null else json.optLong("oldest_age_ms"),
-                admitted = json.optLong("admitted"),
+                admissionAccepted = json.optLong("admission_accepted"),
                 finished = json.optLong("finished"),
                 persisted = json.optLong("persisted"),
                 failed = json.optLong("failed"),
@@ -230,7 +282,50 @@ internal object RecorderStorageFaultStore {
                 totalBusyRetryWaitMs = json.optLong("total_busy_retry_wait_ms"),
                 maxBusyRetryWaitMs = json.optLong("max_busy_retry_wait_ms"),
                 busyRetries = json.optLong("busy_retries"),
+                sampledAtMs = json.optLong("sampled_at_ms"),
+                phase = runCatching {
+                    BoundedLiveWriteQueue.ProcessingPhase.valueOf(json.optString("phase"))
+                }.getOrDefault(BoundedLiveWriteQueue.ProcessingPhase.IDLE),
+                activeTaskAgeMs = if (json.isNull("active_task_age_ms")) null else json.optLong("active_task_age_ms"),
+                activePhaseMs = if (json.isNull("active_phase_ms")) null else json.optLong("active_phase_ms"),
+                activeCallbackMs = if (json.isNull("active_callback_ms")) null else json.optLong("active_callback_ms"),
+                activeStoreCallMs = if (json.isNull("active_store_call_ms")) null else json.optLong("active_store_call_ms"),
             )
-        }
+
+    private fun writeFaultEvents(editor: SharedPreferences.Editor, events: List<RecorderFaultEvent>) {
+        editor.putString(KEY_EVENT_HISTORY, JSONArray().apply {
+            events.takeLast(MAX_EVENT_HISTORY).forEach { event ->
+                put(JSONObject()
+                    .put("at_ms", event.atMs)
+                    .put("reason", event.reason)
+                    .put("cause", event.cause)
+                    .put("dropped_readings", event.droppedReadings)
+                    .put("queue_depth", event.queueDepthAtFailure ?: JSONObject.NULL)
+                    .put("queue_capacity", event.queueCapacity ?: JSONObject.NULL)
+                    .put("queue_diagnostics", event.queueDiagnostics?.let(::queueDiagnosticsJson) ?: JSONObject.NULL))
+            }
+        }.toString())
+    }
+
+    private fun readFaultEvents(prefs: SharedPreferences): List<RecorderFaultEvent> {
+        val raw = prefs.getString(KEY_EVENT_HISTORY, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until minOf(array.length(), MAX_EVENT_HISTORY)).mapNotNull { index ->
+                runCatching {
+                    val json = array.getJSONObject(index)
+                    val diagnosticValue = json.opt("queue_diagnostics")
+                    RecorderFaultEvent(
+                        atMs = json.getLong("at_ms"),
+                        reason = json.getString("reason"),
+                        cause = json.getString("cause"),
+                        droppedReadings = json.optInt("dropped_readings").coerceAtLeast(0),
+                        queueDepthAtFailure = if (json.isNull("queue_depth")) null else json.optInt("queue_depth"),
+                        queueCapacity = if (json.isNull("queue_capacity")) null else json.optInt("queue_capacity"),
+                        queueDiagnostics = if (diagnosticValue is JSONObject) queueDiagnosticsFromJson(diagnosticValue) else null,
+                    )
+                }.getOrNull()
+            }
+        }.getOrDefault(emptyList())
     }
 }

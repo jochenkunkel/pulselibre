@@ -81,7 +81,8 @@ class GenericDeviceUiIntegrationInstrumentedTest {
         }
         for (d in 1L..7L) {
             val date = today.minusDays(d)
-            val noon = date.atTime(LocalTime.NOON).atZone(zone).toInstant().toEpochMilli()
+            // Keep every prior-day row strictly inside the rolling now-minus-seven-days query window.
+            val noon = date.atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
             val morning = date.atTime(6, 0).atZone(zone).toInstant().toEpochMilli()
             records += rec(alpha, "steps", noon, 4_000.0 + d * 100.0, "steps", "a-steps-$d")
             records += rec(alpha, "resting_heart_rate", morning, 55.0 + (d % 4), "bpm", "a-rest-$d")

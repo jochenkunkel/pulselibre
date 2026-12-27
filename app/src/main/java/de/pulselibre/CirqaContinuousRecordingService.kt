@@ -111,12 +111,18 @@ open class CirqaContinuousRecordingService : Service() {
     private fun write(type: String, fields: Map<String, Any?> = emptyMap()) {
         if (activityWatchOnly && type != "band_activity") return
         val l = log
-        val result = writer.submit(onComplete = { completion ->
+        val activeWriter = writer
+        val result = activeWriter.submit(onComplete = { completion ->
             if (completion != LiveWriteTaskResult.PERSISTED) {
                 reportStorageFault(storageFaultReason(), storageFailureCause(completion, l), droppedReadings = 0)
             }
         }) {
-            if (l.append(type, fields)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+            activeWriter.beginStoreCall()
+            try {
+                if (l.append(type, fields)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+            } finally {
+                activeWriter.endStoreCall()
+            }
         }
         if (!result.accepted && !result.completionReported) {
             reportStorageFault(
@@ -138,7 +144,8 @@ open class CirqaContinuousRecordingService : Service() {
     ) {
         val l = log
         val generation = recordingGeneration
-        val result = writer.submit(onComplete = { completion ->
+        val activeWriter = writer
+        val result = activeWriter.submit(onComplete = { completion ->
             if (completion == LiveWriteTaskResult.PERSISTED) {
                 if (updateFreshness && recordingGeneration == generation) {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -150,7 +157,12 @@ open class CirqaContinuousRecordingService : Service() {
                 reportStorageFault(storageFaultReason(), storageFailureCause(completion, l), droppedReadings = 1)
             }
         }) {
-            if (l.reading(service, reading)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+            activeWriter.beginStoreCall()
+            try {
+                if (l.reading(service, reading)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+            } finally {
+                activeWriter.endStoreCall()
+            }
         }
         if (!result.accepted && !result.completionReported) {
             reportStorageFault(
