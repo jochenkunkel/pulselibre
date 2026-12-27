@@ -760,4 +760,57 @@ class Wave16h1OutcomeIntegrityInstrumentedTest {
             context.cleanup()
         }
     }
+
+    @Test fun appendOneRollbackAndHelperCloseFailuresRemainUncertainAndObservable() {
+        val context = isolated("w3-append-one-rollback-helper-close")
+        val helperCloseCalls = AtomicInteger(0)
+        try {
+            installProvenanceInsertFailure(context, "w3-append-one-rollback")
+            val rollbackStore = DatabaseCanonicalObservationStore(context)
+            injectRollbackFailureAfterActualRollback()
+            val rollback = rollbackStore.appendOne(
+                record("w3-append-one-rollback", 10_000L)
+                    .copy(provenance = provenance(GenericObservationSourceKind.LIVE)),
+            ) as CanonicalObservationWriteOutcome.PersistenceUncertain
+            assertEquals(0, rollback.index)
+            assertEquals("w3-append-one-rollback", rollback.record?.sampleId)
+            assertEquals("rollback_failure", rollback.reason)
+            assertEquals("insert_provenance", rollback.causeOperation)
+            assertEquals(0L, observationCount(context))
+            WearableCanonicalDiagnostics.recordLiveOutcome(context, rollback)
+            assertEquals(1, WearableCanonicalDiagnostics.read(context).counts["live_persistence_uncertain"])
+            rollbackStore.close()
+            DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = null
+
+            installDeferredCommitFailure(context)
+            val helperCloseFailure = IllegalStateException("synthetic appendOne helper-close failure")
+            val closeStore = DatabaseCanonicalObservationStore(context, helperCloser = { db ->
+                helperCloseCalls.incrementAndGet()
+                db.close()
+                throw helperCloseFailure
+            })
+            val closeOutcome = closeStore.appendOne(
+                record("w3-append-one-helper-close", 11_000L)
+                    .copy(provenance = provenance(GenericObservationSourceKind.LIVE)),
+            ) as CanonicalObservationWriteOutcome.PersistenceUncertain
+            assertEquals(0, closeOutcome.index)
+            assertEquals("w3-append-one-helper-close", closeOutcome.record?.sampleId)
+            assertEquals("helper_close_failure", closeOutcome.reason)
+            assertEquals("commit", closeOutcome.causeOperation)
+            assertEquals(1, helperCloseCalls.get())
+            assertEquals(0L, observationCount(context))
+            WearableCanonicalDiagnostics.recordLiveOutcome(context, closeOutcome)
+            assertEquals(2, WearableCanonicalDiagnostics.read(context).counts["live_persistence_uncertain"])
+            try {
+                closeStore.close()
+            } catch (_: Throwable) {
+                // The injected helper-close failure is already the outcome under test.
+            }
+        } finally {
+            DatabaseCanonicalObservationStore.endTransactionForTest = null
+            DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = null
+            WearableCanonicalDiagnostics.clear(context)
+            context.cleanup()
+        }
+    }
 }
