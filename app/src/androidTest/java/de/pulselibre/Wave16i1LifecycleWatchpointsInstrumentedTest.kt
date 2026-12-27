@@ -934,7 +934,8 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             assertEquals(0, recorder.technicalDiagnostics().activeSessions)
             assertEquals(0, recorder.technicalDiagnostics().inFlightOperations)
             assertEquals(0, recorder.technicalDiagnostics().pendingQuiescenceCloses)
-            assertEquals(1L, recorder.technicalDiagnostics().generationOrdinal)
+            assertEquals("explicit recorder close rotates the generation exactly once", 2L,
+                recorder.technicalDiagnostics().generationOrdinal)
             assertEquals(0, delegate.closeCalls.get())
             assertEquals("external live port remains caller-owned", 0, live.closeCount.get())
             assertEquals("external history port remains caller-owned", 0, history.closeCount.get())
@@ -1348,8 +1349,8 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             opened
         }
         try {
-            val recorder = WearableCanonicalRecorder(context)
-            val oldLive = recorderField(recorder, "livePort") as DatabaseCanonicalObservationStore
+            val externalLive = TrackingPort()
+            val recorder = WearableCanonicalRecorder(context, livePort = externalLive)
             val oldHistory = recorderField(recorder, "historyPort") as DatabaseCanonicalObservationStore
             val openFuture = executor.submit<CanonicalWearableSession?> {
                 recorder.openSession(WearableAdapterRegistry(listOf(adapter)), opened.identity)
@@ -1357,15 +1358,16 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             assertTrue("adapter.openSession must be in flight", entered.await(5, TimeUnit.SECONDS))
             recorder.close()
             assertEquals("CLOSE_REQUESTED", recorder.technicalDiagnostics().state)
-            assertEquals("owned live store waits for admission abort", 0, oldLive.helperCloseRequestedCount)
+            assertEquals("owned history store waits for admission abort", 0, oldHistory.helperCloseRequestedCount)
+            assertEquals("external live port remains caller-owned", 0, externalLive.closeCount.get())
             release.countDown()
             val thrown = failureOf(openFuture)
             assertTrue("open throws closing with cleanup failure cause", thrown is IllegalStateException)
             assertSame("adapter cleanup failure preserved as cause", cleanupFailure, thrown?.cause)
             assertEquals("adapter close attempted exactly once", 1, opened.closeCalls.get())
             assertEquals("no active session remains", 0, recorder.technicalDiagnostics().activeSessions)
-            assertEquals("owned live store closed once", 1, oldLive.helperCloseRequestedCount)
             assertEquals("owned history store close requested once", 1, oldHistory.helperCloseRequestedCount)
+            assertEquals("external live port not closed by recorder", 0, externalLive.closeCount.get())
             val stateAfterFailure = recorder.technicalDiagnostics().state
             val terminalAfterFailure = recorder.terminalFailureOrNull()
 
@@ -1390,6 +1392,7 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
                 reused,
             )
             assertEquals("W8 contract: no adapter reopen after uncertain cleanup", 0, nextAdapter.openCalls.get())
+            assertEquals("external port remains caller-owned after cleanup exception", 0, externalLive.closeCount.get())
         } finally {
             release.countDown()
             executor.shutdownNow()
