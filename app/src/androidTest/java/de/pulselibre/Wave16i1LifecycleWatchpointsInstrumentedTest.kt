@@ -1176,7 +1176,7 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             val next = ProbeSession(WearableIdentity("w8-next-session"))
             val nextAdapter = ProbeAdapter { next }
             val nextWrapper = try {
-                recorder.openSession(WearableAdapterRegistry(listOf(nextAdapter)), next.identity) as? CanonicalWearableSession
+                recorder.openSession(WearableAdapterRegistry(listOf(nextAdapter)), next.identity)
             } catch (t: Throwable) {
                 null
             }
