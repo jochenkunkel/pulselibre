@@ -72,30 +72,58 @@ internal class GamificationController(
     private fun today(zone: ZoneId = zone(), nowMs: Long = now()): LocalDate =
         Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
 
-    fun loadState(): GamificationOutcome<GamificationState> = store.withLock {
+    fun loadState(): GamificationOutcome<GamificationState> {
         val state = when (val loaded = store.load()) {
             is GamificationStore.Load.Empty -> {
-                val fresh = freshState()
-                if (!store.save(fresh)) {
-                    return@withLock GamificationOutcome.Error("Gamification-Zustand konnte nicht initialisiert werden")
+                when (val initialized = store.withLock {
+                    when (val current = store.load()) {
+                        is GamificationStore.Load.Loaded -> GamificationOutcome.Success(current.state)
+                        is GamificationStore.Load.Corrupt ->
+                            GamificationOutcome.Error("Gamification-Zustand ist beschädigt: ${current.reason}")
+                        GamificationStore.Load.Empty -> {
+                            val fresh = freshState()
+                            if (store.save(fresh)) GamificationOutcome.Success(fresh)
+                            else GamificationOutcome.Error("Gamification-Zustand konnte nicht initialisiert werden")
+                        }
+                    }
+                }) {
+                    is GamificationOutcome.Error -> return initialized
+                    is GamificationOutcome.Success -> initialized.value
                 }
-                fresh
             }
             is GamificationStore.Load.Loaded -> loaded.state
             is GamificationStore.Load.Corrupt ->
-                return@withLock GamificationOutcome.Error("Gamification-Zustand ist beschädigt: ${loaded.reason}")
+                return GamificationOutcome.Error("Gamification-Zustand ist beschädigt: ${loaded.reason}")
         }
         // The normal dynamic-goal cap lives in the shared step_goals store. Reconcile a stale/mismatched mirror
-        // from legacy backups or interrupted older saves deterministically towards that canonical value.
+        // from legacy backups or interrupted older saves deterministically towards that canonical value. The
+        // potentially intercepted provider read is outside the store lock. Before writing, reload under the lock
+        // so a newer controller/restore state is reconciled instead of overwritten by this stale snapshot.
         val cap = dynamicCapProvider?.invoke()
         if (cap != null && state.preferences.stepDynamicCap != cap) {
-            val reconciled = state.copy(preferences = state.preferences.copy(stepDynamicCap = cap))
-            if (!store.save(reconciled)) {
-                return@withLock GamificationOutcome.Error("Dynamisches Schrittziel konnte nicht abgeglichen werden")
+            return store.withLock {
+                val latest = when (val current = store.load()) {
+                    is GamificationStore.Load.Loaded -> current.state
+                    is GamificationStore.Load.Empty -> {
+                        val fresh = freshState()
+                        if (!store.save(fresh)) {
+                            return@withLock GamificationOutcome.Error("Gamification-Zustand konnte nicht initialisiert werden")
+                        }
+                        fresh
+                    }
+                    is GamificationStore.Load.Corrupt ->
+                        return@withLock GamificationOutcome.Error("Gamification-Zustand ist beschädigt: ${current.reason}")
+                }
+                val currentCap = dynamicCapProvider.invoke()
+                val reconciled = if (latest.preferences.stepDynamicCap == currentCap) latest
+                else latest.copy(preferences = latest.preferences.copy(stepDynamicCap = currentCap))
+                if (reconciled != latest && !store.save(reconciled)) {
+                    return@withLock GamificationOutcome.Error("Dynamisches Schrittziel konnte nicht abgeglichen werden")
+                }
+                GamificationOutcome.Success(reconciled)
             }
-            return@withLock GamificationOutcome.Success(reconciled)
         }
-        GamificationOutcome.Success(state)
+        return GamificationOutcome.Success(state)
     }
 
     private fun freshState(): GamificationState =

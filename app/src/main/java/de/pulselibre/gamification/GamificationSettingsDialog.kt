@@ -158,52 +158,61 @@ object GamificationSettingsDialog {
                     ui.toast(context.getString(R.string.gm_settings_invalid, context.getString(R.string.gm_metric_active_minutes))); return@setOnClickListener
                 }
                 val resolvedCap = requireNotNull(dynamicCap)
-                val previousCap = sharedCap
-                if (!de.pulselibre.StepGoalSettings.saveDynamicCap(context, resolvedCap)) {
-                    ui.toast(context.getString(R.string.gm_settings_invalid, "dynamic_cap"))
-                    return@setOnClickListener
-                }
-                val outcome = controller.updatePreferences { old ->
-                    var updated = old.copy(
-                        gamificationEnabled = gamificationSwitch.isChecked,
-                        challengesEnabled = challengesSwitch.isChecked,
-                        streaksEnabled = streaksSwitch.isChecked,
-                        showOnHome = homeSwitch.isChecked,
-                        stepDynamicCap = resolvedCap,
-                    )
-                    fun applyGoal(metric: StreakMetric, enabled: Boolean, chosen: StreakGoalSettings) {
-                        if (!enabled) {
-                            updated = updated.disableMetric(metric)
-                            return
-                        }
-                        val wasEnabled = metric in old.enabledMetrics
-                        val effectiveFrom = if (wasEnabled) today.plusDays(1) else today
-                        val history = updated.histories[metric]
-                        val current = history?.resolveForEvaluation(effectiveFrom)
-                        val newHistory = when {
-                            history == null -> StreakGoalHistory(listOf(GoalHistoryEntry(effectiveFrom, chosen)))
-                            current == chosen -> history
-                            history.entries.any { it.effectiveFrom == effectiveFrom } ->
-                                StreakGoalHistory(history.entries.map { if (it.effectiveFrom == effectiveFrom) GoalHistoryEntry(effectiveFrom, chosen) else it })
-                            else -> StreakGoalHistory(history.entries + GoalHistoryEntry(effectiveFrom, chosen))
-                        }
-                        updated = updated.copy(histories = updated.histories + (metric to newHistory), enabledMetrics = updated.enabledMetrics + metric)
+                val outcome = GamificationStore.withGlobalLock {
+                    val previousCap = de.pulselibre.StepGoalSettings.dynamicCap(context)
+                    if (!de.pulselibre.StepGoalSettings.saveDynamicCap(context, resolvedCap)) {
+                        return@withGlobalLock GamificationOutcome.Error("Dynamische Schrittziel-Obergrenze konnte nicht gespeichert werden")
                     }
-                    applyGoal(
-                        StreakMetric.STEPS, stepsSwitch.isChecked,
-                        if (dynamicMode) StreakGoalSettings.stepsDynamic(resolvedCap) else StreakGoalSettings.stepsFixed(fixedSteps ?: 12_000),
-                    )
-                    applyGoal(
-                        StreakMetric.ACTIVE_CALORIES_KCAL, kcalSwitch.isChecked,
-                        StreakGoalSettings.activeCalories(kcal ?: 500.0),
-                    )
-                    applyGoal(
-                        StreakMetric.ACTIVE_MINUTES, minutesSwitch.isChecked,
-                        StreakGoalSettings.activeMinutes(minutes ?: 30.0),
-                    )
-                    // Energy-level streak stays disabled while no reliable historical evaluation exists.
-                    updated = updated.disableMetric(StreakMetric.ENERGY_LEVEL)
-                    updated
+                    val updatedOutcome = controller.updatePreferences { old ->
+                        var updated = old.copy(
+                            gamificationEnabled = gamificationSwitch.isChecked,
+                            challengesEnabled = challengesSwitch.isChecked,
+                            streaksEnabled = streaksSwitch.isChecked,
+                            showOnHome = homeSwitch.isChecked,
+                            stepDynamicCap = resolvedCap,
+                        )
+                        fun applyGoal(metric: StreakMetric, enabled: Boolean, chosen: StreakGoalSettings) {
+                            if (!enabled) {
+                                updated = updated.disableMetric(metric)
+                                return
+                            }
+                            val wasEnabled = metric in old.enabledMetrics
+                            val effectiveFrom = if (wasEnabled) today.plusDays(1) else today
+                            val history = updated.histories[metric]
+                            val current = history?.resolveForEvaluation(effectiveFrom)
+                            val newHistory = when {
+                                history == null -> StreakGoalHistory(listOf(GoalHistoryEntry(effectiveFrom, chosen)))
+                                current == chosen -> history
+                                history.entries.any { it.effectiveFrom == effectiveFrom } ->
+                                    StreakGoalHistory(history.entries.map { if (it.effectiveFrom == effectiveFrom) GoalHistoryEntry(effectiveFrom, chosen) else it })
+                                else -> StreakGoalHistory(history.entries + GoalHistoryEntry(effectiveFrom, chosen))
+                            }
+                            updated = updated.copy(histories = updated.histories + (metric to newHistory), enabledMetrics = updated.enabledMetrics + metric)
+                        }
+                        applyGoal(
+                            StreakMetric.STEPS, stepsSwitch.isChecked,
+                            if (dynamicMode) StreakGoalSettings.stepsDynamic(resolvedCap) else StreakGoalSettings.stepsFixed(fixedSteps ?: 12_000),
+                        )
+                        applyGoal(
+                            StreakMetric.ACTIVE_CALORIES_KCAL, kcalSwitch.isChecked,
+                            StreakGoalSettings.activeCalories(kcal ?: 500.0),
+                        )
+                        applyGoal(
+                            StreakMetric.ACTIVE_MINUTES, minutesSwitch.isChecked,
+                            StreakGoalSettings.activeMinutes(minutes ?: 30.0),
+                        )
+                        // Energy-level streak stays disabled while no reliable historical evaluation exists.
+                        updated = updated.disableMetric(StreakMetric.ENERGY_LEVEL)
+                        updated
+                    }
+                    if (updatedOutcome is GamificationOutcome.Error &&
+                        !de.pulselibre.StepGoalSettings.saveDynamicCap(context, previousCap)
+                    ) {
+                        return@withGlobalLock GamificationOutcome.Error(
+                            "Gamification-Einstellungen konnten nicht gespeichert und das Schrittziel nicht zurückgesetzt werden"
+                        )
+                    }
+                    updatedOutcome
                 }
                 when (outcome) {
                     is GamificationOutcome.Success -> {
@@ -212,8 +221,6 @@ object GamificationSettingsDialog {
                         dialog.dismiss()
                     }
                     is GamificationOutcome.Error -> {
-                        // Roll back the shared normal cap if the gamification state could not be committed.
-                        de.pulselibre.StepGoalSettings.saveDynamicCap(context, previousCap)
                         ui.toast(context.getString(R.string.gm_settings_invalid, outcome.message))
                     }
                 }

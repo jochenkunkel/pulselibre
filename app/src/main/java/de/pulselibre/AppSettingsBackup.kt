@@ -127,12 +127,19 @@ internal object AppSettingsBackup {
     }
 
     fun export(context: Context, emit: (String) -> Unit) {
-        // Rewrite pre-v2 raw activity keys first so existing settings stay backed up without loosening validation.
-        ActivityKeys.migrateLegacyPreferences(context)
+        // Take one coherent snapshot across Gamification and its canonical step-goal settings. Serialization and
+        // downstream file/network adapters (the emit callback) run after releasing the shared state lock.
+        val snapshot = de.pulselibre.gamification.GamificationStore.withGlobalLock {
+            // Rewrite pre-v2 raw activity keys first so existing settings stay backed up without loosening validation.
+            ActivityKeys.migrateLegacyPreferences(context)
+            STORES.associateWith { store ->
+                context.getSharedPreferences(store, Context.MODE_PRIVATE).all.toSortedMap()
+            }
+        }
         var records = 0
         var bytes = 0L
         for (store in STORES) {
-            context.getSharedPreferences(store, Context.MODE_PRIVATE).all.toSortedMap().forEach { (key, value) ->
+            snapshot.getValue(store).forEach { (key, value) ->
                 if (EXCLUDED_KEYS[store]?.contains(key) == true) return@forEach
                 if (RETIRED_KEYS[store]?.containsKey(key) == true) return@forEach
                 if (!isPortableKey(store, key)) throw ExportException(ExportFailure.INVALID_VALUE, store, key)
@@ -245,8 +252,8 @@ internal object AppSettingsBackup {
     fun restore(context: Context, values: List<Value>, stores: List<String> = STORES) {
         values.forEach(::validateValue)
         require(stores.all { it in STORES })
-        for (store in stores) {
-            val applyStore = {
+        de.pulselibre.gamification.GamificationStore.withGlobalLock {
+            for (store in stores) {
                 val preferences = context.getSharedPreferences(store, Context.MODE_PRIVATE)
                 val localValues = preferences.all.filterKeys { EXCLUDED_KEYS[store]?.contains(it) == true }
                 val edit = preferences.edit().clear()
@@ -270,9 +277,6 @@ internal object AppSettingsBackup {
                 }
                 check(edit.commit()) { "Einstellungen konnten nicht gespeichert werden ($store)" }
             }
-            if (store == de.pulselibre.gamification.GamificationStore.STORE) {
-                de.pulselibre.gamification.GamificationStore.withGlobalLock { applyStore() }
-            } else applyStore()
         }
     }
 
