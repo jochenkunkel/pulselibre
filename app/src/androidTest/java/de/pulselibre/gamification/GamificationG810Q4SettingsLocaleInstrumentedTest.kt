@@ -103,10 +103,18 @@ class GamificationG810Q4SettingsLocaleInstrumentedTest {
                                 GamificationFormatting.number(dialog.context, 1_250.5),
                                 calories.text.toString(),
                             )
+                            assertTrue(
+                                "$tag calories field must permit localized decimal input",
+                                calories.inputType and android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL != 0,
+                            )
                             assertEquals(
                                 "$tag active minutes, open $openIndex",
                                 GamificationFormatting.number(dialog.context, 1_250.5),
                                 minutes.text.toString(),
+                            )
+                            assertTrue(
+                                "$tag minutes field must permit localized decimal input",
+                                minutes.inputType and android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL != 0,
                             )
                             if (tag == "fr") {
                                 assertTrue(

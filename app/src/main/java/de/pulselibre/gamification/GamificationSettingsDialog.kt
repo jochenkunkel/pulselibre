@@ -100,14 +100,22 @@ object GamificationSettingsDialog {
         val kcalCurrent = prefs.histories[StreakMetric.ACTIVE_CALORIES_KCAL]?.resolveForEvaluation(today)?.fixedTarget ?: 500.0
         val kcalSwitch = ui.switchRow(context.getString(R.string.gm_metric_active_calories), StreakMetric.ACTIVE_CALORIES_KCAL in prefs.enabledMetrics, "settings_gm_kcal_enabled")
         layout.addView(kcalSwitch, ui.fullWidth(top = 8))
-        val kcalField = ui.inputField(context.getString(R.string.gm_settings_calories_goal), GamificationFormatting.number(context, kcalCurrent))
+        val kcalField = ui.inputField(
+            context.getString(R.string.gm_settings_calories_goal),
+            GamificationFormatting.number(context, kcalCurrent),
+            decimal = true,
+        )
         layout.addView(kcalField.first, ui.fullWidth(top = 4))
 
         // Active minutes streak
         val minutesCurrent = prefs.histories[StreakMetric.ACTIVE_MINUTES]?.resolveForEvaluation(today)?.fixedTarget ?: 30.0
         val minutesSwitch = ui.switchRow(context.getString(R.string.gm_metric_active_minutes), StreakMetric.ACTIVE_MINUTES in prefs.enabledMetrics, "settings_gm_minutes_enabled")
         layout.addView(minutesSwitch, ui.fullWidth(top = 8))
-        val minutesField = ui.inputField(context.getString(R.string.gm_settings_minutes_goal), GamificationFormatting.number(context, minutesCurrent))
+        val minutesField = ui.inputField(
+            context.getString(R.string.gm_settings_minutes_goal),
+            GamificationFormatting.number(context, minutesCurrent),
+            decimal = true,
+        )
         layout.addView(minutesField.first, ui.fullWidth(top = 4))
 
         // Energy level: transparently unavailable (no new formula / no reliable historical evaluation)
