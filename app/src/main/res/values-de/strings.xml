@@ -2095,4 +2095,6 @@
     <string name="gm_custom_repeat">Wiederkehrend (3 Perioden)</string>
     <string name="gm_custom_repeat_note">Wiederholung erzeugt getrennte Instanzen mit eigenen Zeitfenstern; alte Ergebnisse bleiben unverändert.</string>
     <string name="gm_custom_repeat_error">Ein eigener Zeitraum kann nicht automatisch wiederholt werden.</string>
+    <string name="main_rec_storage_queue_diagnostics">Warteschlange: %1$d aktiv/wartend (Limit %2$s, Spitze %3$d; ältester Auftrag %4$s ms). Aufträge angenommen/gespeichert/fehlgeschlagen: %5$d/%6$d/%7$d. Abweisungen durch Limit/Executor: %8$d/%9$d. Maximale Warte-/Schreib-/Callback-/Speicherzeit: %10$d/%11$d/%12$d/%13$d ms. SQLite-BUSY-Wiederholungen: %14$d (gesamt %15$d ms Wartezeit, maximal %16$d ms); Callback-Fehler: %17$d.</string>
+    <string name="main_rec_storage_unknown_value">unbekannt</string>
 </resources>

@@ -2107,4 +2107,6 @@
     <string name="gm_custom_repeat">Recurrente (3 periodos)</string>
     <string name="gm_custom_repeat_note">La repetición crea instancias separadas con sus propios periodos; los resultados anteriores no cambian.</string>
     <string name="gm_custom_repeat_error">Un periodo propio no puede repetirse automáticamente.</string>
+    <string name="main_rec_storage_queue_diagnostics">Cola: %1$d activa(s)/en espera (límite %2$s, máximo %3$d; tarea más antigua %4$s ms). Tareas admitidas/guardadas/fallidas: %5$d/%6$d/%7$d. Rechazos por capacidad/ejecutor: %8$d/%9$d. Espera/escritura/callback/almacenamiento máximo: %10$d/%11$d/%12$d/%13$d ms. Reintentos SQLite BUSY: %14$d (espera total %15$d ms, máximo %16$d ms); errores de callback: %17$d.</string>
+    <string name="main_rec_storage_unknown_value">desconocido</string>
 </resources>

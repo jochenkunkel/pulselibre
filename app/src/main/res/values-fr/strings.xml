@@ -2111,4 +2111,6 @@
     <string name="gm_custom_repeat">Récurrent (3 périodes)</string>
     <string name="gm_custom_repeat_note">La répétition crée des instances séparées avec leurs propres périodes ; les résultats antérieurs ne changent pas.</string>
     <string name="gm_custom_repeat_error">Une période personnalisée ne peut pas se répéter automatiquement.</string>
+    <string name="main_rec_storage_queue_diagnostics">File : %1$d active(s)/en attente (limite %2$s, pic %3$d ; tâche la plus ancienne %4$s ms). Tâches admises/enregistrées/échouées : %5$d/%6$d/%7$d. Rejets capacité/exécuteur : %8$d/%9$d. Attente/écriture/callback/stockage max. : %10$d/%11$d/%12$d/%13$d ms. Tentatives SQLite BUSY : %14$d (attente totale %15$d ms, max. %16$d ms) ; erreurs callback : %17$d.</string>
+    <string name="main_rec_storage_unknown_value">inconnu</string>
 </resources>
