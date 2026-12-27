@@ -12,7 +12,8 @@ Produktivumschaltung, keine Release-Freigabe.
 | 16G-Review-Referenz | `59ab32b1703377c5c488f4c90962aefe63eb313d` | Archivreferenz 16G (`L3Wave16gReviewInstrumentedTest` SHA `81b0f1c5…`) |
 | Merge PR A #1423 | `979297aa5248e8d62901bcd939805e3b73350f2d` | Terminale Session-Admission/Quarantäne/P3-16G-5 |
 | Finaler Code-/Test-Main (Merge PR B #1424) | `a83ffd94d71647b806d1847cb2c17a2c01e330a0` | Tree identisch zu `edb9fbc4`; Basis Q5/Q6/Q7 |
-| Finaler Main inkl. Handoff-Doku (PR C) | Merge-SHA dieses PR (im Abschlussbericht Research #31) | Code-/Testtree identisch zu `a83ffd94` |
+| Merge PR C #1425 (Handoff-Doku) | `c3e1833c288c47b7607fc4c1cd29875e23276ab9` | Head `1b01a5ce`; Code-/Testtree identisch zu `a83ffd94` |
+| Finaler Main inkl. Doku-Nachtrag (PR D) | Merge-SHA dieses PR (Research #31) | Code-/Testtree weiterhin identisch zu `a83ffd94`; finaler FULL auf D-Merge in Research #31 |
 
 ## 2. PRs, Commits und Test-only-Branches
 
@@ -27,7 +28,11 @@ Produktivumschaltung, keine Release-Freigabe.
   - Targeted API-35 `Wave16h2QuiescenceLifecycleInstrumentedTest` `52026179624`: **11/0/0/0** (Head `edb9fbc4`);
     zusätzlich 6 aktive Lifecycle-Suiten gezielt auf `edb9fbc4`: `lc` 16/0, `owner` 10/0, `terminal` 14/0, `gen` 4/0,
     `reentrant` 14/0, `race` 15/0 (jeweils 0 Errors/Skips).
-- **PR C** (`server/wave16h2-c-handoff`): dieses Handoff (`docs/architecture/WAVE16H2_HANDOFF_16I.md`).
+- **PR C #1425** (`server/wave16h2-c-handoff`, Head `1b01a5ce2c97004c39e72db2f73b9aaa0b897260` → Merge
+  `c3e1833c288c47b7607fc4c1cd29875e23276ab9`): Handoff `docs/architecture/WAVE16H2_HANDOFF_16I.md`; Checks
+  Build/Unit/Lint/APK, Dependency-Review, Graph success; Emulator skipped (docs-only, erwartet).
+- **PR D** (`server/wave16h2-d-addendum`): Doku-Nachtrag mit Q5-Zusatzbelegen (OutcomeIntegrity/Store/MixedLoad),
+  Dependency-Main-Nachweis und Abschlussstatus; keine Code-/Teständerung.
 - Test-only (nicht für Merge): `server/w16h2-q0-orig16g` @ `346ef019`; `server/w16h2-orig16g` @ `e40e8ac6`,
   `server/w16h2-orig16e` @ `2589360d`, `server/w16h2-orig16c` @ `5954c6d4`; `server/w16h2-bench-final` @ `d3480b3e`,
   `server/w16h2-bench-base` @ `29dedd15`; `server/w16h2-check-{lc,owner,terminal,gen,reentrant,race}` @ `edb9fbc4`.
@@ -241,10 +246,17 @@ TIMED_OUT nach endgültigem COMPLETED/FAILED, keine überholte Callback-Wirkung)
   `Wave16f1ReentrantLifecycle` 14/14 (`52026260769`); `Wave16dLifecycleRace` 15/15 (`52026263753`).
   `Wave16h2TerminalAdmission` 5/5 (`52024157431`, `fd121af9`, Source identisch `2c29b1c9`); `Wave16h2QuiescenceLifecycle`
   11/11 (`52026179624`, `edb9fbc4`).
-- **16H.1 / Store / MixedLoad Regressionen auf Tree `a83ffd94`:** OutcomeIntegrity/Store/MixedLoad pending targeted
-  bzw. finaler FULL; JVM-/Build-Unit-Tests in jedem PR-/Target-Run grün.
-- **Finaler API-35-FULL auf finalem Main:** PENDING_FINAL_FULL (erwartet 803 Tests = 787 Bestand + 5 A + 11 B,
-  0 Failures/0 Errors, 6 bekannte Bestandsskips; Run-ID/XML/Artefakt im Abschlussbericht Research #31).
+- **16H.1 / Store / MixedLoad Regressionen auf Tree `a83ffd94` (`c3e1833c` Doku-Tree identisch):**
+  `Wave16h1OutcomeIntegrityInstrumentedTest` Run `52031940353` **13/0/0/0** (Artefakt `17945246365`);
+  `CanonicalObservationStoreInstrumentedTest` Run `52031943101` **23/0/0/0** (Artefakt `17944597354`);
+  `WriteGateMixedLoadInstrumentedTest` Run `52031945623` **4/0/0/0** (Artefakt `17944982881`). JVM-/Build-Unit-Tests
+  in jedem PR-/Target-Run grün (inkl. #1423/#1424/#1425 Build-Jobs).
+- **API-35-FULL auf `c3e1833c` (C-Merge, Code-/Testtree = final):** Run **`52032660450`** (Build/Unit/Lint/APK
+  success; Emulator success) XML **803 Tests / 0 Failures / 0 Errors / 6 bekannte Bestandsskips** (erwartet 787
+  Bestand + 5 A + 11 B), Artefakt `pulselibre-instrumentation-coverage` **`17945888333`**; weitere Artefakte
+  `pulselibre-combined-jacoco` `17946625918`, `pulselibre-jvm-jacoco` `17945243021`,
+  `pulselibre-signed-release-update-apk` `17944604130`. Finaler FULL auf exakt finalem D-Merge (Doku-only, gleicher
+  Code-/Testtree) mit Run-ID/XML/Artefakt im Abschlussbericht Research #31.
 
 ## 12. Q6 – Performance- und Ressourcenmessungen (3 Wiederholungen)
 
@@ -290,8 +302,12 @@ TIMED_OUT nach endgültigem COMPLETED/FAILED, keine überholte Callback-Wirkung)
 
 ## 14. Q7 – Finale Pflichtchecks
 
-- Finaler API-35-FULL auf exakt finalem Main: PENDING_FINAL_CHECKS.
-- Dependency Submission auf finalem Main: PENDING_DEP.
+- Finaler API-35-FULL auf exakt finalem Main: C-FULL `52032660450` auf `c3e1833c` **803/0/0/6** (Artefakt
+  `17945888333`); finaler FULL auf D-Merge (Doku-only-Nachtrag, gleicher Code-/Testtree) in Research #31 mit
+  Run-ID/XML/Artefakt.
+- Dependency Submission auf finalem Main: Main-Dispatch **`52033122411`** auf exakt `c3e1833c` (Head-SHA
+  `c3e1833c288c47b7607fc4c1cd29875e23276ab9`) **success**; PR-Dependency-Reviews/Graph für A/B/C grün; D-Doku-Nachtrag
+  auf gleichem Code-/Testtree.
 - Python `python3 -m unittest discover -s tools -p 'test_*.py'`: **183 Tests OK** auf C-Branch/`a83ffd94`-Tree;
   Workflow-Struktur 14/14 OK; `python3 tools/public_boundary_check.py`: **PASS**.
 - 6 bekannte Bestandsskips unverändert: `CirqaRecordingServiceLifecycleTest.startWithoutUsableBluetoothDoesNotStayRunning`,
