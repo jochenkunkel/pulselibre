@@ -100,14 +100,16 @@ class ChallengeE88RegressionTest {
         assertTrue(afterEnd.goals.single().satisfied)
     }
 
-    @Test fun activityStartingExactlyAtEvaluationStillCountsAsBefore() {
+    @Test fun activityStartingExactlyAtEvaluationIsNotCompletedYet() {
         val eval = ChallengeEngine.evaluate(
             snapshot(countRule(1)),
             ChallengeData(listOf(activity("band-a", "now", at(12), moving = 600.0, elapsed = 600.0))),
             at(12),
         )
-        assertEquals(1.0, eval.goals.single().current, 0.0)
-        assertTrue(eval.goals.single().satisfied)
+        assertEquals(0.0, eval.goals.single().current, 0.0)
+        assertFalse(eval.goals.single().satisfied)
+        assertEquals(ChallengeStatus.IN_PROGRESS, eval.status)
+        assertEquals(MedalTier.NONE, eval.medal)
     }
 
     @Test fun futureDatedActivityNeverCounts() {

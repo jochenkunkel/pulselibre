@@ -365,10 +365,9 @@ object ChallengeEngine {
             (left.distanceMeters != null && right.distanceMeters != null &&
                 left.distanceMeters != right.distanceMeters)
 
-    /** True when [activity] started and (if its span is known) ended no later than [nowEpochMs]. */
+    /** True only when the activity's known session span ended no later than [nowEpochMs]. */
     private fun completesAt(activity: ActivityRecord, nowEpochMs: Long): Boolean {
         if (activity.startedAtMs > nowEpochMs) return false
-        if (activity.startedAtMs == nowEpochMs) return true
         val spanMs = listOfNotNull(
             activity.durationSeconds?.takeIf { it.isFinite() && it > 0.0 }?.times(1000.0),
             activity.elapsedSeconds?.takeIf { it.isFinite() && it > 0.0 }?.times(1000.0),

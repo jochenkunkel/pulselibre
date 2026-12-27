@@ -244,8 +244,10 @@ class ChallengeG82RegressionTest {
 
         val exactNow = activity(monday, SportIds.RUNNING, hour = 12, record = "now")
         val atNow = ChallengeEngine.evaluate(snap, ChallengeData(listOf(past, exactNow)), nowMondayNoon)
-        assertEquals(2.0, atNow.goals.single().current, 0.0)
-        assertEquals(ChallengeStatus.REACHED, atNow.status)
+        // The second run has positive duration but has not ended at its exact start timestamp.
+        assertEquals(1.0, atNow.goals.single().current, 0.0)
+        assertEquals(ChallengeStatus.IN_PROGRESS, atNow.status)
+        assertEquals(1, atNow.countedActivities)
 
         val afterFuture = ChallengeEngine.evaluate(snap, ChallengeData(listOf(past, future)), nowIn(monday.plusDays(1), 9))
         assertEquals(2.0, afterFuture.goals.single().current, 0.0)

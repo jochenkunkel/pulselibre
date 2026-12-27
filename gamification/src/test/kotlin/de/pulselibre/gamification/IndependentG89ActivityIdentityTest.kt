@@ -108,16 +108,85 @@ class IndependentG89ActivityIdentityTest {
     }
 
     @Test
-    fun positiveDurationActivityAtExactStartTimeIsEvaluated() {
+    fun positiveDurationActivityIsNotCompletedAtItsExactStartTime() {
         val zone = ZoneId.of("UTC")
         val day = LocalDate.of(2026, 12, 27)
-        val rule = ChallengeCatalog.byNumber(11)!!.rule
+        val rule = activityCountRule("g810-exact-start")
         val snapshot = (ChallengeSnapshots.accept(rule, day, zone, 1_000L, "g89-exact-start") as AcceptanceResult.Accepted).snapshot
         val start = snapshot.startEpochMs + 1_000L
         val activity = ActivityRecord("device-a", "record-at-start", SportIds.RUNNING, start, 1.0, 100.0, 1.0)
 
         val result = ChallengeEngine.evaluate(snapshot, ChallengeData(listOf(activity)), start)
 
-        assertEquals(1.0, result.goals.single().current, 0.0)
+        assertEquals(0.0, result.goals.single().current, 0.0)
+        assertEquals(MedalTier.NONE, result.medal)
     }
+
+    @Test
+    fun knownMovingAndElapsedSpansRequireCompletionAtTheLaterBoundary() {
+        val zone = ZoneId.of("UTC")
+        val day = LocalDate.of(2026, 12, 27)
+        val rule = activityCountRule("g810-boundaries")
+        val snapshot = (ChallengeSnapshots.accept(rule, day, zone, 1_000L, "g810-boundaries") as AcceptanceResult.Accepted).snapshot
+        val start = snapshot.startEpochMs + 1_000L
+        val activity = ActivityRecord(
+            "device-a", "record-boundaries", SportIds.RUNNING, start,
+            durationSeconds = 2.0, distanceMeters = 100.0, elapsedSeconds = 4.0,
+        )
+        fun countAt(now: Long) =
+            ChallengeEngine.evaluate(snapshot, ChallengeData(listOf(activity)), now).goals.single().current
+
+        assertEquals(0.0, countAt(start - 1), 0.0)
+        assertEquals(0.0, countAt(start), 0.0)
+        assertEquals(0.0, countAt(start + 2_000), 0.0)
+        assertEquals(0.0, countAt(start + 3_999), 0.0)
+        assertEquals(1.0, countAt(start + 4_000), 0.0)
+        assertEquals(1.0, countAt(start + 4_001), 0.0)
+
+        val evaluationAtEnd = ChallengeEngine.evaluate(
+            snapshot,
+            ChallengeData(listOf(activity)),
+            start + 4_000,
+        )
+        assertEquals(ChallengeStatus.REACHED, evaluationAtEnd.status)
+        assertEquals(MedalTier.BRONZE, evaluationAtEnd.medal)
+    }
+
+    @Test
+    fun missingMovingDurationUsesKnownElapsedSpanAndMissingAllDurationStaysUncounted() {
+        val zone = ZoneId.of("UTC")
+        val day = LocalDate.of(2026, 12, 27)
+        val rule = activityCountRule("g810-missing-span")
+        val snapshot = (ChallengeSnapshots.accept(rule, day, zone, 1_000L, "g810-missing-span") as AcceptanceResult.Accepted).snapshot
+        val start = snapshot.startEpochMs + 1_000L
+        val elapsedOnly = ActivityRecord(
+            "device-a", "elapsed-only", SportIds.RUNNING, start,
+            durationSeconds = null, distanceMeters = 100.0, elapsedSeconds = 4.0,
+        )
+        fun countAt(activity: ActivityRecord, now: Long) =
+            ChallengeEngine.evaluate(snapshot, ChallengeData(listOf(activity)), now).goals.single().current
+
+        assertEquals(0.0, countAt(elapsedOnly, start + 3_999), 0.0)
+        assertEquals(1.0, countAt(elapsedOnly, start + 4_000), 0.0)
+        assertEquals(
+            0.0,
+            countAt(elapsedOnly.copy(sourceRecordId = "future"), start - 1),
+            0.0,
+        )
+        assertEquals(
+            0.0,
+            countAt(elapsedOnly.copy(durationSeconds = null, elapsedSeconds = null), start + 60_000),
+            0.0,
+        )
+    }
+
+    private fun activityCountRule(id: String) = ChallengeRule(
+        ruleId = id,
+        category = "synthetic completion",
+        title = "Completed runs",
+        description = "count only after known session completion",
+        period = PeriodSpec.month(),
+        goals = listOf(GoalSpec("runs", GoalKind.ACTIVITY_COUNT, 1.0, sports = setOf(SportIds.RUNNING))),
+        medals = MedalSpec(1.0, 1.25, 1.5),
+    )
 }
