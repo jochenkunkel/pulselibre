@@ -224,7 +224,7 @@ class Wave16iFinalAcceptanceInstrumentedTest {
             val eventTime = 1_800_000_000_000L
             liveListener!!.onEvent(WearableEvent.Measurement(WearableObservation(
                 metricId = metric,
-                value = WearableValue.Integer(value),
+                value = WearableValue.Integer(value.toLong()),
                 unit = unit,
                 measuredAtEpochMillis = eventTime,
                 receivedAtEpochMillis = eventTime + 100L,
