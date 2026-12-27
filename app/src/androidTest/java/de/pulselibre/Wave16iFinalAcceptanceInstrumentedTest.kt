@@ -339,6 +339,85 @@ class Wave16iFinalAcceptanceInstrumentedTest {
         assertTrue(produced.hasConsistentResultPartition)
     }
 
+    @Test fun w1CountPartitionsDoNotBindOutcomeIdentityOrOrderButRealProducerPreservesInputPartition() {
+        val a = record("w1-identity-a")
+        val b = record("w1-identity-b", at = a.measuredAtEpochMillis + 1_000L)
+        val duplicateInsteadOfB = CanonicalObservationWriteReport(
+            outcomes = listOf(
+                CanonicalObservationWriteOutcome.Inserted(a),
+                CanonicalObservationWriteOutcome.Inserted(a.copy()),
+            ),
+            committed = true,
+            submittedRecordCount = 2,
+        )
+        val swapped = CanonicalObservationWriteReport(
+            outcomes = listOf(
+                CanonicalObservationWriteOutcome.Inserted(b),
+                CanonicalObservationWriteOutcome.Inserted(a),
+            ),
+            committed = true,
+            submittedRecordCount = 2,
+        )
+        assertTrue(duplicateInsteadOfB.hasCompleteRecordPartition)
+        assertTrue(duplicateInsteadOfB.hasConsistentResultPartition)
+        assertEquals(2, duplicateInsteadOfB.submittedRecordCount)
+        assertEquals(1, duplicateInsteadOfB.outcomes.mapNotNull { it.record?.sampleId }.toSet().size)
+        assertTrue("outcome identity order is not represented in report contract", swapped.hasCompleteRecordPartition)
+        assertTrue(swapped.hasConsistentResultPartition)
+        assertEquals(listOf("w1-identity-b", "w1-identity-a"), swapped.outcomes.map { it.record?.sampleId })
+
+        val technicalWithoutRecord = CanonicalObservationWriteReport(
+            outcomes = listOf(
+                CanonicalObservationWriteOutcome.RolledBack(0, a, "storage_failure"),
+                CanonicalObservationWriteOutcome.RolledBack(1, b, "storage_failure"),
+                CanonicalObservationWriteOutcome.StorageFailure(
+                    null, "rollback_failure", category = CanonicalWriteFailureCategory.TRANSACTION,
+                ),
+                CanonicalObservationWriteOutcome.StorageFailure(
+                    null, "helper_close_failure", category = CanonicalWriteFailureCategory.HELPER_LIFECYCLE,
+                ),
+            ),
+            committed = false,
+            submittedRecordCount = 2,
+        )
+        assertTrue(technicalWithoutRecord.hasCompleteRecordPartition)
+        assertTrue(technicalWithoutRecord.hasConsistentResultPartition)
+        assertEquals(2, technicalWithoutRecord.recordOutcomeCount)
+        assertEquals(2, technicalWithoutRecord.technicalFailures.size)
+        assertEquals(0, technicalWithoutRecord.unaccountedRecordCount)
+
+        val context = isolated("w1-real-mixed")
+        try {
+            val store = DatabaseCanonicalObservationStore(context)
+            try {
+                val existing = record("w1-real-existing", at = a.measuredAtEpochMillis + 2_000L)
+                assertTrue(store.appendAtomic(listOf(existing)).committed)
+                val inputs = listOf(
+                    record("w1-real-new", at = a.measuredAtEpochMillis + 3_000L),
+                    existing.copy(),
+                    existing.copy(value = existing.value + 1.0),
+                    record("w1-real-invalid", at = a.measuredAtEpochMillis + 4_000L).copy(metric = " "),
+                )
+                val result = store.appendAtomic(inputs)
+                assertFalse(result.committed)
+                assertTrue(result.hasCompleteRecordPartition)
+                assertTrue(result.hasConsistentResultPartition)
+                assertEquals(inputs.size, result.submittedRecordCount)
+                assertEquals(inputs.map { it.sampleId }, result.outcomes.mapNotNull { it.record?.sampleId })
+                assertEquals(1, result.rolledBackCount)
+                assertEquals(1, result.identicalDuplicateCount)
+                assertEquals(1, result.conflictCount)
+                assertEquals(1, result.invalidCount)
+                assertEquals(0, result.unaccountedRecordCount)
+                assertEquals(0L, rowCount(context, "w1-real-new"))
+            } finally {
+                store.close()
+            }
+        } finally {
+            context.cleanup()
+        }
+    }
+
     // W2: classify() returns a planning report typed as the same result type; the diagnostics consumer accepts it.
     @Test fun w2PlanningReportIsIndistinguishableFromResultAtConsumerBoundary() {
         val context = isolated("w2")
@@ -367,6 +446,56 @@ class Wave16iFinalAcceptanceInstrumentedTest {
                 store.close()
             }
         } finally {
+            WearableCanonicalDiagnostics.clear(context)
+            context.cleanup()
+        }
+    }
+
+    @Test fun w2PlanningReportCanCrossInjectedHistoryPortConsumerButNoDatabaseWriteOccurred() {
+        val context = isolated("w2-history-consumer")
+        val observerEvents = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
+        val forwarded = CopyOnWriteArrayList<WearableEvent>()
+        val port = TrackingPort()
+        val recorder = WearableCanonicalRecorder(context, livePort = port, historyPort = port)
+        try {
+            WearableCanonicalDiagnostics.clear(context)
+            val delegate = ReviewSession(WearableIdentity("w2-history-plan-device"))
+            val canonical = recorder.openSession(
+                registry(CountingAdapter(delegate)), delegate.identity,
+            ) { observerEvents += it } as CanonicalWearableSession
+            canonical.syncHistory(WearableSyncReason.MANUAL, WearableEventListener { forwarded += it })
+            val listener = delegate.historyListener!!
+            listener.onEvent(WearableEvent.Measurement(WearableObservation(
+                metricId = "heart_rate",
+                value = WearableValue.Integer(73L),
+                unit = "bpm",
+                measuredAtEpochMillis = 1_800_000_000_500L,
+                receivedAtEpochMillis = 1_800_000_000_600L,
+                provenance = WearableProvenance(
+                    delegate.identity.id, "w16i-plan-protocol", "w16i-plan-1", "w2-history-plan",
+                    vendor = "w16i-plan-vendor",
+                    sourceKind = GenericObservationSourceKind.HISTORY,
+                    qualityCode = "UNATTESTED",
+                    timeBasis = "TEST",
+                ),
+            )))
+            listener.onEvent(WearableEvent.Completed(WearableOperation.HISTORICAL_SYNC))
+
+            val historyEvent = observerEvents.filterIsInstance<CanonicalWearableWriteEvent.History>().single()
+            assertTrue("the injected port returned classify(), not a DB result", historyEvent.report.committed)
+            assertTrue(historyEvent.report.hasConsistentResultPartition)
+            assertEquals(1, historyEvent.report.persistedCount)
+            assertTrue(forwarded.any {
+                it is WearableEvent.Completed && it.operation == WearableOperation.HISTORICAL_SYNC
+            })
+            assertEquals(1, WearableCanonicalDiagnostics.read(context).counts["history_committed"])
+            assertEquals("the report consumer did not verify physical persistence", 0L, rowCount(context, "w2-history-plan"))
+            println("W16I1B_W2 injectedPlanningReportAccepted=true observerHistory=${historyEvent.report.committed} " +
+                "forwardedCompleted=${forwarded.any { it is WearableEvent.Completed }} rows=" +
+                rowCount(context, "w2-history-plan"))
+            canonical.close()
+        } finally {
+            try { recorder.close() } catch (_: Throwable) { }
             WearableCanonicalDiagnostics.clear(context)
             context.cleanup()
         }
@@ -423,6 +552,147 @@ class Wave16iFinalAcceptanceInstrumentedTest {
         } finally {
             DatabaseCanonicalObservationStore.endTransactionForTest = null
             try { recorder.close() } catch (_: Throwable) { }
+            WearableCanonicalDiagnostics.clear(context)
+            context.cleanup()
+        }
+    }
+
+    private fun installDeferredCommitFailure(context: Context, label: String) {
+        val safe = label.map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
+        CirqaDatabase(context).use { helper ->
+            helper.writableDatabase.execSQL("CREATE TABLE w16i1b_${safe}_parent(id INTEGER PRIMARY KEY)")
+            helper.writableDatabase.execSQL(
+                """CREATE TABLE w16i1b_${safe}_child(pid INTEGER NOT NULL,
+                   FOREIGN KEY(pid) REFERENCES w16i1b_${safe}_parent(id) DEFERRABLE INITIALLY DEFERRED)"""
+            )
+            helper.writableDatabase.execSQL(
+                """CREATE TRIGGER w16i1b_${safe}_deferred_failure AFTER INSERT ON observations
+                   BEGIN INSERT INTO w16i1b_${safe}_child(pid) VALUES (NEW.measured_at_ms); END"""
+            )
+        }
+    }
+
+    @Test fun w3AppendOneRealCommitFailureReachesGenericLiveObserverAndDiagnostics() {
+        val context = isolated("w3-real-commit")
+        val observerEvents = CopyOnWriteArrayList<CanonicalWearableWriteEvent>()
+        val recorder = WearableCanonicalRecorder(context)
+        try {
+            WearableCanonicalDiagnostics.clear(context)
+            installDeferredCommitFailure(context, "live_commit")
+            val delegate = ReviewSession(WearableIdentity("w3-real-commit-device"))
+            val wrapped = recorder.openSession(
+                registry(CountingAdapter(delegate)), delegate.identity,
+            ) { observerEvents += it } as CanonicalWearableSession
+            wrapped.startCollection(WearableCollectionMode.FULL_RECORDING, WearableEventListener { })
+            delegate.emitLive("w3-real-commit")
+
+            val event = observerEvents.filterIsInstance<CanonicalWearableWriteEvent.Live>().single()
+            val outcome = event.outcome as CanonicalObservationWriteOutcome.StorageFailure
+            assertNull(outcome.index)
+            assertNull(outcome.record)
+            assertEquals("commit", outcome.operation)
+            assertEquals(CanonicalWriteFailureCategory.TRANSACTION, outcome.category)
+            assertEquals("w3-real-commit", event.record.sampleId)
+            assertEquals(0L, rowCount(context, "w3-real-commit"))
+            val snapshot = WearableCanonicalDiagnostics.read(context)
+            assertEquals(1, snapshot.counts["live_storage_failure"])
+            assertEquals(0, snapshot.counts["live_persistence_uncertain"])
+            assertEquals(0, snapshot.counts["live_inserted"])
+            println("W16I1B_W3_REAL_COMMIT outcome=${outcome.operation}/${outcome.category} " +
+                "observerRecord=${event.record.sampleId} diagStorage=${snapshot.counts["live_storage_failure"]} " +
+                "rows=${rowCount(context, "w3-real-commit")}")
+            wrapped.close()
+        } finally {
+            try { recorder.close() } catch (_: Throwable) { }
+            WearableCanonicalDiagnostics.clear(context)
+            context.cleanup()
+        }
+    }
+
+    @Test fun w3AppendOneBeginTransactionFailureIsReportedAsTransactionNotInsert() {
+        val context = isolated("w3-begin-transaction")
+        val pool = Executors.newSingleThreadExecutor()
+        val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        val blocker = try {
+            CirqaDatabase(context).use { it.writableDatabase.execSQL("CREATE TABLE w16i1b_begin_lock(id INTEGER PRIMARY KEY)") }
+            SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+        } catch (failure: Throwable) {
+            pool.shutdownNow()
+            context.cleanup()
+            throw failure
+        }
+        val store = DatabaseCanonicalObservationStore(context)
+        try {
+            blocker.beginTransaction()
+            blocker.execSQL("INSERT INTO w16i1b_begin_lock(id) VALUES(1)")
+            val future = pool.submit<CanonicalObservationWriteOutcome> {
+                store.appendOne(record("w3-begin-lock").copy(provenance = provenance(GenericObservationSourceKind.LIVE)))
+            }
+            val outcome = future.get(30, TimeUnit.SECONDS)
+            val failure = outcome as CanonicalObservationWriteOutcome.StorageFailure
+            println("W16I1B_W3_BEGIN operation=${failure.operation} category=${failure.category} " +
+                "index=${failure.index} record=${failure.record?.sampleId}")
+            assertEquals("begin_transaction", failure.operation)
+            assertNull("transaction-open failure must not masquerade as an indexed record insert", failure.index)
+            assertNull(failure.record)
+            assertEquals(CanonicalWriteFailureCategory.TRANSACTION, failure.category)
+            assertEquals(0L, rowCount(context, "w3-begin-lock"))
+        } finally {
+            try { if (blocker.inTransaction()) blocker.endTransaction() } catch (_: Throwable) { }
+            blocker.close()
+            try { store.close() } catch (_: Throwable) { }
+            pool.shutdownNow()
+            context.cleanup()
+        }
+    }
+
+    @Test fun w3AppendOneRollbackFailureRemainsUncertainAndHelperCloseFailureRemainsTechnical() {
+        val context = isolated("w3-rollback-helper")
+        val closes = AtomicInteger(0)
+        try {
+            installProvenanceInsertFailure(context, "w3-rollback")
+            val rollbackStore = DatabaseCanonicalObservationStore(context)
+            DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = { db ->
+                db.endTransaction()
+                throw SQLiteException("synthetic rollback report failure after real SQLite rollback")
+            }
+            val rollback = rollbackStore.appendOne(
+                record("w3-rollback").copy(provenance = provenance(GenericObservationSourceKind.LIVE))
+            )
+            val uncertain = rollback as CanonicalObservationWriteOutcome.PersistenceUncertain
+            assertEquals("w3-rollback", uncertain.record?.sampleId)
+            assertEquals("rollback_failure", uncertain.reason)
+            assertEquals("insert_provenance", uncertain.causeOperation)
+            assertEquals(0L, rowCount(context, "w3-rollback"))
+            WearableCanonicalDiagnostics.recordLiveOutcome(context, uncertain)
+            assertEquals(1, WearableCanonicalDiagnostics.read(context).counts["live_persistence_uncertain"])
+            rollbackStore.close()
+            DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = null
+
+            installDeferredCommitFailure(context, "helper_close")
+            val closeFailure = IllegalStateException("synthetic helper close failed after commit exception")
+            val closeStore = DatabaseCanonicalObservationStore(context, helperCloser = { helper ->
+                closes.incrementAndGet()
+                helper.close()
+                throw closeFailure
+            })
+            val closeOutcome = closeStore.appendOne(
+                record("w3-helper-close", at = 1_800_000_001_000L)
+                    .copy(provenance = provenance(GenericObservationSourceKind.LIVE))
+            )
+            val closeUncertain = closeOutcome as CanonicalObservationWriteOutcome.PersistenceUncertain
+            assertEquals("w3-helper-close", closeUncertain.record?.sampleId)
+            assertEquals("helper_close_failure", closeUncertain.reason)
+            assertEquals("commit", closeUncertain.causeOperation)
+            assertEquals(1, closes.get())
+            assertEquals(0L, rowCount(context, "w3-helper-close"))
+            WearableCanonicalDiagnostics.recordLiveOutcome(context, closeUncertain)
+            assertEquals(2, WearableCanonicalDiagnostics.read(context).counts["live_persistence_uncertain"])
+            println("W16I1B_W3 rollback=${uncertain.reason}/${uncertain.causeOperation} " +
+                "helperClose=${closeUncertain.reason}/${closeUncertain.causeOperation} closeCalls=${closes.get()}")
+            closeStore.close()
+        } finally {
+            DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = null
             WearableCanonicalDiagnostics.clear(context)
             context.cleanup()
         }
