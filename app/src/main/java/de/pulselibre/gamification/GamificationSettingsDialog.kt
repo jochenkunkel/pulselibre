@@ -104,7 +104,7 @@ object GamificationSettingsDialog {
             context.getString(R.string.gm_settings_calories_goal),
             GamificationFormatting.number(context, kcalCurrent),
             decimal = true,
-        )
+        ).also { it.second.tag = "settings_gm_calories_goal" }
         layout.addView(kcalField.first, ui.fullWidth(top = 4))
 
         // Active minutes streak
@@ -115,7 +115,7 @@ object GamificationSettingsDialog {
             context.getString(R.string.gm_settings_minutes_goal),
             GamificationFormatting.number(context, minutesCurrent),
             decimal = true,
-        )
+        ).also { it.second.tag = "settings_gm_minutes_goal" }
         layout.addView(minutesField.first, ui.fullWidth(top = 4))
 
         // Energy level: transparently unavailable (no new formula / no reliable historical evaluation)

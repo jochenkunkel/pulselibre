@@ -307,8 +307,11 @@ class GamificationControllerInstrumentedTest {
         prefs.edit().putString(GamificationStore.key(0), "{broken").commit()
         assertTrue(controller.loadState() is GamificationOutcome.Error)
         assertTrue(controller.loadDashboard() is GamificationOutcome.Error)
-        assertTrue(controller.resetAll() is GamificationOutcome.Success)
-        assertTrue(store.load() is GamificationStore.Load.Empty)
+        val reset = controller.resetAll() as GamificationOutcome.Success
+        val resetLoaded = store.load() as GamificationStore.Load.Loaded
+        assertEquals(reset.value, resetLoaded.state)
+        assertEquals(today, resetLoaded.state.preferences.historyFor(StreakMetric.STEPS).entries
+            .single { it.origin == GoalHistoryOrigin.INSTALLATION_DEFAULT }.effectiveFrom)
 
         // Disabled gamification still loads state without inventing progress (goal explicitly recorded for both days).
         assertTrue(controller.configureStreakGoal(
