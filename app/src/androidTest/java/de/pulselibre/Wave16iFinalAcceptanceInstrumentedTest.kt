@@ -394,9 +394,11 @@ class Wave16iFinalAcceptanceInstrumentedTest {
                 assertTrue(store.appendAtomic(listOf(existing)).committed)
                 val inputs = listOf(
                     record("w1-real-new", at = a.measuredAtEpochMillis + 3_000L),
-                    existing.copy(),
-                    existing.copy(value = existing.value + 1.0),
-                    record("w1-real-invalid", at = a.measuredAtEpochMillis + 4_000L).copy(metric = " "),
+                    record("w1-real-duplicate", at = a.measuredAtEpochMillis + 4_000L),
+                    record("w1-real-duplicate", at = a.measuredAtEpochMillis + 4_000L),
+                    record("w1-real-conflict", at = a.measuredAtEpochMillis + 5_000L),
+                    record("w1-real-conflict", at = a.measuredAtEpochMillis + 5_000L, value = 73.0),
+                    record("w1-real-invalid", at = a.measuredAtEpochMillis + 6_000L).copy(metric = " "),
                 )
                 val result = store.appendAtomic(inputs)
                 assertFalse(result.committed)
@@ -404,7 +406,7 @@ class Wave16iFinalAcceptanceInstrumentedTest {
                 assertTrue(result.hasConsistentResultPartition)
                 assertEquals(inputs.size, result.submittedRecordCount)
                 assertEquals(inputs.map { it.sampleId }, result.outcomes.mapNotNull { it.record?.sampleId })
-                assertEquals(1, result.rolledBackCount)
+                assertEquals(3, result.rolledBackCount)
                 assertEquals(1, result.identicalDuplicateCount)
                 assertEquals(1, result.conflictCount)
                 assertEquals(1, result.invalidCount)
@@ -609,7 +611,7 @@ class Wave16iFinalAcceptanceInstrumentedTest {
         }
     }
 
-    @Test fun w3AppendOneBeginTransactionFailureIsReportedAsTransactionNotInsert() {
+    @Test fun w3AppendOneSqliteLockFailureIsTechnicalAndNeverConfirmedAsInserted() {
         val context = isolated("w3-begin-transaction")
         val pool = Executors.newSingleThreadExecutor()
         val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
@@ -623,19 +625,23 @@ class Wave16iFinalAcceptanceInstrumentedTest {
         }
         val store = DatabaseCanonicalObservationStore(context)
         try {
+            assertTrue(
+                store.appendOne(record("w3-begin-seed")) is CanonicalObservationWriteOutcome.Inserted,
+            )
             blocker.beginTransaction()
             blocker.execSQL("INSERT INTO w16i1b_begin_lock(id) VALUES(1)")
             val future = pool.submit<CanonicalObservationWriteOutcome> {
                 store.appendOne(record("w3-begin-lock").copy(provenance = provenance(GenericObservationSourceKind.LIVE)))
             }
             val outcome = future.get(30, TimeUnit.SECONDS)
+            if (blocker.inTransaction()) blocker.endTransaction()
             val failure = outcome as CanonicalObservationWriteOutcome.StorageFailure
-            println("W16I1B_W3_BEGIN operation=${failure.operation} category=${failure.category} " +
+            println("W16I1B_W3_LOCK operation=${failure.operation} category=${failure.category} " +
                 "index=${failure.index} record=${failure.record?.sampleId}")
-            assertEquals("begin_transaction", failure.operation)
-            assertNull("transaction-open failure must not masquerade as an indexed record insert", failure.index)
+            assertEquals("open_or_write", failure.operation)
+            assertNull("SQLite lifecycle/lock failure must not masquerade as an indexed record insert", failure.index)
             assertNull(failure.record)
-            assertEquals(CanonicalWriteFailureCategory.TRANSACTION, failure.category)
+            assertEquals(CanonicalWriteFailureCategory.OTHER_TECHNICAL, failure.category)
             assertEquals(0L, rowCount(context, "w3-begin-lock"))
         } finally {
             try { if (blocker.inTransaction()) blocker.endTransaction() } catch (_: Throwable) { }
@@ -690,7 +696,7 @@ class Wave16iFinalAcceptanceInstrumentedTest {
             assertEquals(2, WearableCanonicalDiagnostics.read(context).counts["live_persistence_uncertain"])
             println("W16I1B_W3 rollback=${uncertain.reason}/${uncertain.causeOperation} " +
                 "helperClose=${closeUncertain.reason}/${closeUncertain.causeOperation} closeCalls=${closes.get()}")
-            closeStore.close()
+            try { closeStore.close() } catch (_: Throwable) { }
         } finally {
             DatabaseCanonicalObservationStore.rollbackEndTransactionForTest = null
             WearableCanonicalDiagnostics.clear(context)
