@@ -20,6 +20,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import de.pulselibre.AppPalette
 import de.pulselibre.StepGoalSettings
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -235,6 +236,40 @@ class GamificationScreenshotsInstrumentedTest {
         assertTrue("four-digit streak must be formatted in the app language", content1000.heroNumber == NumberFormat.getIntegerInstance(Locale.GERMAN).format(1000))
         savePng("share_streak_1000_days.png", renderOnMain { GamificationShareImage.renderStreak(deContext, content1000) })
 
+        val observations2001 = (0 until 2001).map { offset ->
+            StreakObservation(today.minusDays(offset.toLong()), 12_000.0, DayCompleteness.COMPLETE, "shot", "m$offset")
+        }
+        val eval2001 = StreakEngine.evaluate(history, StreakData(observations2001), today)
+        val content2001 = GamificationFormatting.streakShareContent(deContext, eval2001, history)
+        assertEquals(NumberFormat.getIntegerInstance(Locale.GERMAN).format(2001), content2001.heroNumber)
+        savePng("share_streak_2001_days.png", renderOnMain { GamificationShareImage.renderStreak(deContext, content2001) })
+
+        val retroactive = StreakEngine.evaluate(history, StreakData(observations370), today, retroactiveFixedGoal = 12_000.0)
+        val retroactiveContent = GamificationFormatting.streakShareContent(deContext, retroactive, history)
+        assertTrue("retroactive share must carry an explicit qualifier", !retroactiveContent.qualifierText.isNullOrBlank())
+        savePng("share_streak_retroactive_370_days.png", renderOnMain {
+            GamificationShareImage.renderStreak(deContext, retroactiveContent)
+        })
+
+        val paused = StreakEngine.evaluate(history, StreakData(observations370), today, pauseDates = setOf(today.minusDays(20)))
+        val pausedContent = GamificationFormatting.streakShareContent(deContext, paused, history)
+        assertTrue("pause must be disclosed in the share card", !pausedContent.qualifierText.isNullOrBlank())
+        savePng("share_streak_with_pause.png", renderOnMain {
+            GamificationShareImage.renderStreak(deContext, pausedContent)
+        })
+
+        val unknownEvaluation = StreakEngine.evaluate(
+            history,
+            StreakData(listOf(StreakObservation(today, 20_000.0, DayCompleteness.UNKNOWN, "shot", "unknown"))),
+            today,
+        )
+        val unknownContent = GamificationFormatting.streakShareContent(deContext, unknownEvaluation, history)
+        assertEquals(NumberFormat.getIntegerInstance(Locale.GERMAN).format(0), unknownContent.heroNumber)
+        assertTrue("unknown measurement must not be shared as an achieved record", !unknownContent.qualifierText.isNullOrBlank())
+        savePng("share_streak_unknown_measurement.png", renderOnMain {
+            GamificationShareImage.renderStreak(deContext, unknownContent)
+        })
+
         // Long localized challenge title in the selected app language (French), independent of system locale.
         val frenchConfig = Configuration(base.resources.configuration).apply { setLocale(Locale.FRENCH) }
         val frContext = base.createConfigurationContext(frenchConfig)
@@ -383,6 +418,7 @@ class GamificationScreenshotsInstrumentedTest {
         uiMode: Int? = null,
         fontScale: Float = 1f,
         days: Int = 370,
+        contentWidthDp: Int? = null,
     ) {
         val ctx = GamificationTestContext(base)
         try {
@@ -406,7 +442,11 @@ class GamificationScreenshotsInstrumentedTest {
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     }
                     val card = StreakSummaryView(viewContext, controller)
-                    container.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    container.addView(card, FrameLayout.LayoutParams(
+                        contentWidthDp?.let { (it * viewContext.resources.displayMetrics.density).toInt() }
+                            ?: ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply {
                         leftMargin = (16 * viewContext.resources.displayMetrics.density).toInt()
                         rightMargin = (16 * viewContext.resources.displayMetrics.density).toInt()
                         topMargin = (16 * viewContext.resources.displayMetrics.density).toInt()
@@ -551,6 +591,7 @@ class GamificationScreenshotsInstrumentedTest {
         saveHomeStreakScreenshot("screen_home_streak_card_light.png", language = "de", uiMode = Configuration.UI_MODE_NIGHT_NO, days = 370)
         saveHomeStreakScreenshot("screen_home_streak_card_dark.png", language = "de", uiMode = Configuration.UI_MODE_NIGHT_YES, days = 370)
         saveHomeStreakScreenshot("screen_home_streak_card_large_font.png", language = "de", fontScale = 1.35f, days = 370)
+        saveHomeStreakScreenshot("screen_home_streak_card_small_display.png", language = "de", contentWidthDp = 288, days = 370)
         saveHomeStreakScreenshot("screen_home_streak_card_four_digits.png", language = "de", days = 1000)
         saveSettingsScreenshot("screen_settings_dynamic_cap_fixed_goal.png")
         val files = screenshotDir().listFiles { file -> file.name.endsWith(".png") }.orEmpty().map { it.name }.sorted()
@@ -567,6 +608,7 @@ class GamificationScreenshotsInstrumentedTest {
             "screen_home_streak_card_light.png",
             "screen_home_streak_card_dark.png",
             "screen_home_streak_card_large_font.png",
+            "screen_home_streak_card_small_display.png",
             "screen_home_streak_card_four_digits.png",
             "screen_settings_dynamic_cap_fixed_goal.png",
             "share_challenge_bronze_combined.png",
@@ -575,6 +617,10 @@ class GamificationScreenshotsInstrumentedTest {
             "share_challenge_long_title_fr.png",
             "share_streak_370_days.png",
             "share_streak_1000_days.png",
+            "share_streak_2001_days.png",
+            "share_streak_retroactive_370_days.png",
+            "share_streak_with_pause.png",
+            "share_streak_unknown_measurement.png",
             "share_streak_historical_record_730_days.png",
             "share_streak_milestone_365_days.png",
             "share_streak_milestone_730_days.png",
@@ -582,7 +628,7 @@ class GamificationScreenshotsInstrumentedTest {
         assertTrue("missing screenshots: ${expected - files.toSet()}", files.containsAll(expected))
         File(screenshotDir(), "manifest.txt").writeText(
             buildString {
-                appendLine("G8.8 synthetic acceptance screenshots (API-35 emulator)")
+                appendLine("G8.10 synthetic acceptance screenshots (API-35 emulator)")
                 appendLine("light/dark/font-scale/languages are synthetic app-language checks; no health or hardware claim")
                 expected.forEach { appendLine("$it") }
             }

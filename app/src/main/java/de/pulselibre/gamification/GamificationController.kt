@@ -315,9 +315,16 @@ internal class GamificationController(
                 ChallengeData(
                     activities = zoneSource.activities,
                     dailySteps = zoneSource.dailySteps.map { (day, daily) ->
-                        day to DailyStepRecord(day, daily.value?.let { kotlin.math.round(it).toLong() })
+                        day to DailyStepRecord(
+                            day,
+                            daily.value?.let { kotlin.math.round(it).toLong() },
+                            daily.completeness,
+                        )
                     }.toMap(),
                     dailyActiveCalories = zoneSource.dailyActiveCalories.mapValues { (_, daily) -> daily.value },
+                    dailyActiveCaloriesCompleteness = zoneSource.dailyActiveCalories.mapValues { (_, daily) ->
+                        daily.completeness
+                    },
                 )
             }
             state.instances.map { instance ->

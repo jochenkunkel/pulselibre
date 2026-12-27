@@ -44,8 +44,18 @@ private data class PhysicalActivityIdentity(
     val distanceMeters: Double?,
 )
 
-/** Daily step counter for one local calendar day. [steps] null means unknown, never zero. */
-data class DailyStepRecord(val day: LocalDate, val steps: Long?)
+/** Daily step counter for one local calendar day. Null means unknown, never zero. */
+data class DailyStepRecord(
+    val day: LocalDate,
+    val steps: Long?,
+    val completeness: DayCompleteness = if (steps == null) DayCompleteness.UNKNOWN else DayCompleteness.COMPLETE,
+)
+
+/** Daily value plus the source evidence needed to distinguish a lower bound from a completed observation. */
+data class ChallengeDailyValue(
+    val value: Double?,
+    val completeness: DayCompleteness,
+)
 
 /**
  * Daily active calories from the validated monitoring counter (FIT 55/19), keyed by local day in the snapshot's
@@ -58,6 +68,8 @@ data class ChallengeData(
     val activities: List<ActivityRecord> = emptyList(),
     val dailySteps: Map<LocalDate, DailyStepRecord> = emptyMap(),
     val dailyActiveCalories: DailyActiveCalories = emptyMap(),
+    /** Completeness for daily active-calorie values; omitted legacy entries with values remain complete. */
+    val dailyActiveCaloriesCompleteness: Map<LocalDate, DayCompleteness> = emptyMap(),
 ) {
     companion object {
         val EMPTY = ChallengeData()
@@ -173,8 +185,8 @@ data class ChallengeEvaluation(
 /** Normalised challenge inputs reusable across all instances of one zone/read pass (avoids repeated sorting). */
 class PreparedChallengeData internal constructor(
     internal val activities: List<ActivityRecord>,
-    internal val dailySteps: Map<LocalDate, Long?>,
-    internal val dailyActiveCalories: DailyActiveCalories,
+    internal val dailySteps: Map<LocalDate, ChallengeDailyValue>,
+    internal val dailyActiveCalories: Map<LocalDate, ChallengeDailyValue>,
 )
 
 /**
@@ -191,9 +203,18 @@ object ChallengeEngine {
         // started in the past but whose reported end lies in the future is still running and is not a completed
         // activity yet; an activity starting exactly at the evaluation instant remains valid for count goals.
         val clean = normaliseActivities(data.activities).filter { completesAt(it, nowEpochMs) }
-        val steps = normaliseSteps(data.dailySteps)
-        val activeCalories = data.dailyActiveCalories.mapValues { (_, value) ->
-            value?.takeIf { it.isFinite() && it >= 0.0 }
+        val steps = data.dailySteps.mapValues { (_, record) ->
+            ChallengeDailyValue(
+                record.steps?.takeIf { it >= 0L }?.toDouble(),
+                record.completeness,
+            )
+        }
+        val activeCalories = data.dailyActiveCalories.mapValues { (day, value) ->
+            ChallengeDailyValue(
+                value?.takeIf { it.isFinite() && it >= 0.0 },
+                data.dailyActiveCaloriesCompleteness[day]
+                    ?: if (value == null) DayCompleteness.UNKNOWN else DayCompleteness.COMPLETE,
+            )
         }
         return PreparedChallengeData(clean, steps, activeCalories)
     }
@@ -375,14 +396,11 @@ object ChallengeEngine {
         return activity.startedAtMs.toDouble() + spanMs <= nowEpochMs.toDouble()
     }
 
-    internal fun normaliseSteps(dailySteps: Map<LocalDate, DailyStepRecord>): Map<LocalDate, Long?> =
-        dailySteps.mapValues { (_, record) -> record.steps?.takeIf { it >= 0L } }
-
     private fun evaluateGoal(
         goal: GoalSpec,
         activities: List<ActivityRecord>,
-        dailySteps: Map<LocalDate, Long?>,
-        dailyActiveCalories: DailyActiveCalories,
+        dailySteps: Map<LocalDate, ChallengeDailyValue>,
+        dailyActiveCalories: Map<LocalDate, ChallengeDailyValue>,
         window: CalendarWindow,
         zone: ZoneId,
         today: LocalDate,
@@ -433,30 +451,54 @@ object ChallengeEngine {
             }
             GoalKind.ACTIVE_CALORIES_KCAL -> {
                 var sum = 0.0
-                var unknown = false
+                var missingOrUnknown = false
+                var partial = false
                 val elapsedEndExclusive = if (window.endExclusive.isBefore(today.plusDays(1))) {
                     window.endExclusive
                 } else today.plusDays(1)
                 var day = window.start
                 while (day.isBefore(elapsedEndExclusive)) {
-                    val value = dailyActiveCalories[day]
-                    if (value == null) unknown = true else sum += value
+                    val daily = dailyActiveCalories[day]
+                    val value = daily?.value?.takeIf {
+                        daily.completeness == DayCompleteness.COMPLETE ||
+                            daily.completeness == DayCompleteness.PARTIAL
+                    }
+                    if (value == null) missingOrUnknown = true else {
+                        sum += value
+                        if (daily.completeness == DayCompleteness.PARTIAL) partial = true
+                    }
                     day = day.plusDays(1)
                 }
-                result(sum, unknown, qualifyingCount = 0)
+                result(
+                    sum,
+                    missingOrUnknown || (partial && sum + EPSILON < goal.target),
+                    qualifyingCount = 0,
+                )
             }
             GoalKind.STEPS -> {
-                var sum = 0L
-                var unknown = false
+                var sum = 0.0
+                var missingOrUnknown = false
+                var partial = false
                 // Only elapsed local days (including the running current day) may contribute; future days never count.
                 val elapsedEndExclusive = if (window.endExclusive.isBefore(today.plusDays(1))) window.endExclusive else today.plusDays(1)
                 var day = window.start
                 while (day.isBefore(elapsedEndExclusive)) {
-                    val value = dailySteps[day]
-                    if (value == null) unknown = true else sum += value
+                    val daily = dailySteps[day]
+                    val value = daily?.value?.takeIf {
+                        daily.completeness == DayCompleteness.COMPLETE ||
+                            daily.completeness == DayCompleteness.PARTIAL
+                    }
+                    if (value == null) missingOrUnknown = true else {
+                        sum += value
+                        if (daily.completeness == DayCompleteness.PARTIAL) partial = true
+                    }
                     day = day.plusDays(1)
                 }
-                result(sum.toDouble(), unknown, qualifyingCount = 0)
+                result(
+                    sum,
+                    missingOrUnknown || (partial && sum + EPSILON < goal.target),
+                    qualifyingCount = 0,
+                )
             }
             GoalKind.DISTINCT_SPORTS -> {
                 val known = qualifying.map { it.sportId }.filter { it != SportIds.GENERIC }.toSet()

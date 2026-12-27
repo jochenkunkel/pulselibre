@@ -439,7 +439,12 @@ object StreakEngine {
         if (goal == null || !goal.isFinite() || goal <= 0.0) {
             return EvaluatedDay(day, DayState.UNKNOWN, daily?.value, null, hasData, "kein belastbares Tagesziel", completeness, null)
         }
-        val value = daily?.value?.takeIf { it.isFinite() && it >= 0.0 }
+        // UNKNOWN/MISSING values are not admissible evidence even if an upstream adapter retained a number for
+        // diagnostics. PARTIAL is a trustworthy lower bound: it can prove success above the goal, but not failure.
+        val value = daily?.value?.takeIf {
+            it.isFinite() && it >= 0.0 &&
+                (completeness == DayCompleteness.COMPLETE || completeness == DayCompleteness.PARTIAL)
+        }
         if (value == null) {
             val state = when {
                 day != today -> DayState.UNKNOWN

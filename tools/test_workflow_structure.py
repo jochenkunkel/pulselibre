@@ -151,6 +151,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.gamification.GamificationG810Q1InstrumentedTest",
                 "de.pulselibre.gamification.GamificationG810Q2InstrumentedTest",
                 "de.pulselibre.gamification.GamificationG810Q4SettingsLocaleInstrumentedTest",
+                "de.pulselibre.gamification.GamificationG810Q7InstrumentedTest",
             ],
         )
 

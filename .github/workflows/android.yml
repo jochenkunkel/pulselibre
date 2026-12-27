@@ -129,6 +129,7 @@ on:
           - de.pulselibre.gamification.GamificationG810Q1InstrumentedTest
           - de.pulselibre.gamification.GamificationG810Q2InstrumentedTest
           - de.pulselibre.gamification.GamificationG810Q4SettingsLocaleInstrumentedTest
+          - de.pulselibre.gamification.GamificationG810Q7InstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
