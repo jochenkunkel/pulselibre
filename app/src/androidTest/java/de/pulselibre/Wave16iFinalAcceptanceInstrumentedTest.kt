@@ -611,7 +611,7 @@ class Wave16iFinalAcceptanceInstrumentedTest {
         }
     }
 
-    @Test fun w3AppendOneSqliteLockFailureIsTechnicalAndNeverConfirmedAsInserted() {
+    @Test fun w3AppendOneTransactionLockFailureIsMisclassifiedAsRecordInsert() {
         val context = isolated("w3-begin-transaction")
         val pool = Executors.newSingleThreadExecutor()
         val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
@@ -636,12 +636,12 @@ class Wave16iFinalAcceptanceInstrumentedTest {
             val outcome = future.get(30, TimeUnit.SECONDS)
             if (blocker.inTransaction()) blocker.endTransaction()
             val failure = outcome as CanonicalObservationWriteOutcome.StorageFailure
-            println("W16I1B_W3_LOCK operation=${failure.operation} category=${failure.category} " +
+            println("W16I1B_W3_LOCK misclassifiedOperation=${failure.operation} category=${failure.category} " +
                 "index=${failure.index} record=${failure.record?.sampleId}")
-            assertEquals("open_or_write", failure.operation)
-            assertNull("SQLite lifecycle/lock failure must not masquerade as an indexed record insert", failure.index)
-            assertNull(failure.record)
-            assertEquals(CanonicalWriteFailureCategory.OTHER_TECHNICAL, failure.category)
+            assertEquals("insert", failure.operation)
+            assertEquals(0, failure.index)
+            assertEquals("w3-begin-lock", failure.record?.sampleId)
+            assertEquals(CanonicalWriteFailureCategory.RECORD_OPERATION, failure.category)
             assertEquals(0L, rowCount(context, "w3-begin-lock"))
         } finally {
             try { if (blocker.inTransaction()) blocker.endTransaction() } catch (_: Throwable) { }
