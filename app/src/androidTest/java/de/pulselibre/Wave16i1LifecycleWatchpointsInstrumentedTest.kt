@@ -249,7 +249,6 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             historyListener = listener
             return WearableOperationHandle { _ ->
                 cancelCalls.incrementAndGet()
-                Unit
             }
         }
 
@@ -258,7 +257,6 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             metadataAfterClose.set(closed.get())
             return WearableOperationHandle { _ ->
                 cancelCalls.incrementAndGet()
-                Unit
             }
         }
 
@@ -1178,10 +1176,10 @@ class Wave16i1LifecycleWatchpointsInstrumentedTest {
             val next = ProbeSession(WearableIdentity("w8-next-session"))
             val nextAdapter = ProbeAdapter { next }
             val nextWrapper = try {
-                recorder.openSession(WearableAdapterRegistry(listOf(nextAdapter)), next.identity)
+                recorder.openSession(WearableAdapterRegistry(listOf(nextAdapter)), next.identity) as? CanonicalWearableSession
             } catch (t: Throwable) {
                 null
-            } as? CanonicalWearableSession
+            }
             val reused = nextWrapper != null && !nextWrapper.isRejected
             nextWrapper?.close()
             println("W16I1_W8 abortedAdmissionCleanupFailure stateAfterFailure=$stateAfterFailure " +
