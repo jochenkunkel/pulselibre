@@ -119,6 +119,9 @@ on:
           - de.pulselibre.Wave16h1OutcomeIntegrityInstrumentedTest
           - de.pulselibre.Wave16h2TerminalAdmissionInstrumentedTest
           - de.pulselibre.Wave16h2QuiescenceLifecycleInstrumentedTest
+          - de.pulselibre.L3Wave16eAcceptanceSuccessorInstrumentedTest
+          - de.pulselibre.L3Wave16gReviewSuccessorInstrumentedTest
+          - de.pulselibre.Wave16iFinalAcceptanceInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
