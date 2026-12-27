@@ -72,22 +72,30 @@ internal class GamificationController(
     private fun today(zone: ZoneId = zone(), nowMs: Long = now()): LocalDate =
         Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
 
-    fun loadState(): GamificationOutcome<GamificationState> {
+    fun loadState(): GamificationOutcome<GamificationState> = store.withLock {
         val state = when (val loaded = store.load()) {
-            is GamificationStore.Load.Empty -> freshState()
+            is GamificationStore.Load.Empty -> {
+                val fresh = freshState()
+                if (!store.save(fresh)) {
+                    return@withLock GamificationOutcome.Error("Gamification-Zustand konnte nicht initialisiert werden")
+                }
+                fresh
+            }
             is GamificationStore.Load.Loaded -> loaded.state
             is GamificationStore.Load.Corrupt ->
-                return GamificationOutcome.Error("Gamification-Zustand ist beschädigt: ${loaded.reason}")
+                return@withLock GamificationOutcome.Error("Gamification-Zustand ist beschädigt: ${loaded.reason}")
         }
         // The normal dynamic-goal cap lives in the shared step_goals store. Reconcile a stale/mismatched mirror
         // from legacy backups or interrupted older saves deterministically towards that canonical value.
         val cap = dynamicCapProvider?.invoke()
         if (cap != null && state.preferences.stepDynamicCap != cap) {
             val reconciled = state.copy(preferences = state.preferences.copy(stepDynamicCap = cap))
-            store.save(reconciled)
-            return GamificationOutcome.Success(reconciled)
+            if (!store.save(reconciled)) {
+                return@withLock GamificationOutcome.Error("Dynamisches Schrittziel konnte nicht abgeglichen werden")
+            }
+            return@withLock GamificationOutcome.Success(reconciled)
         }
-        return GamificationOutcome.Success(state)
+        GamificationOutcome.Success(state)
     }
 
     private fun freshState(): GamificationState =
@@ -545,8 +553,9 @@ internal class GamificationController(
     }
 
     fun resetAll(): GamificationOutcome<GamificationState> = store.withLock {
-        if (!store.clear()) GamificationOutcome.Error("Zurücksetzen fehlgeschlagen")
-        else GamificationOutcome.Success(freshState())
+        val fresh = freshState()
+        if (!store.save(fresh)) GamificationOutcome.Error("Zurücksetzen fehlgeschlagen")
+        else GamificationOutcome.Success(fresh)
     }
 
     private fun uniqueInstanceId(base: String, used: MutableSet<String>): String {

@@ -97,7 +97,7 @@ class GamificationControllerInstrumentedTest {
         // Unsupported template is rejected without mutation.
         val unsupported = controller.acceptRule(ChallengeCatalog.byNumber(51)!!.rule)
         assertTrue(unsupported is GamificationOutcome.Error)
-        assertTrue((store.load() as GamificationStore.Load.Empty) === store.load())
+        assertTrue(store.load() is GamificationStore.Load.Loaded)
 
         val rule = ChallengeCatalog.byNumber(91)!!.rule
         val first = controller.acceptRule(rule)
