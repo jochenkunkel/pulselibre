@@ -192,3 +192,51 @@ keine Hardware-, Energie-, Medizin- oder Produktionsdatenaussage).
   Lease/Recovery bleiben offen bzw. gesperrt; Tickets wurden nicht geschlossen.
 - Nächster Besitzer: unabhängige Welle 16K. Für den Handoff-PR selbst ist der Merge-SHA im
   Research-#31-Abschlussbericht nachzutragen; der Code-/Testtree bleibt `b07fe86f`.
+
+## 7. Nachtrag 2026-12-28 – Abschluss Welle 16 innerhalb Option A
+
+- **Unabhängige W16K-Abnahme:** ACCEPTED ausschließlich innerhalb **Option A/no-cutover** für die
+  geprüfte W16J-Basis `e1d8293167f1a3d541156004f4ddc2b3167a94be` (Code-/Testtree
+  `b07fe86f31823d3407b0f0f61acaa62882a3ed08`) und den Review-Head
+  `906a539833bbce326ff99a7646f5e9ed9dfe08cc`; Research #31 `8152493286`. **Der Owner hat den
+  Abschluss von Welle 16 innerhalb Option A freigegeben.**
+- **Abschließender Live-Main:** `9f1c49f7b32258bc36c75ff8bd8a3dac636371e5` (Merge PR #1431;
+  alle W16J-relevanten Dateien gegenüber `e1d82931` unverändert; #1431 war nicht Teil der
+  W16K-Abnahme).
+- **Finaler Main-API-35-FULL `52313589152`** auf exakt `9f1c49f7`: `completed/success`; Jobs
+  Build/Unit/Lint/APK `161790050886` und API-35 `161793790771`; XML **880/0/0/6** (205 Suites,
+  Timestamp `2026-12-28T14:44:37`); Instrumentierungsartefakt `18058718222`, Combined-JaCoCo
+  `18059586798`, JVM-JaCoCo `18057986636`, signiertes Release-Update-APK `18058406793`.
+  `RecorderProcessCrashInstrumentedTest` **5/0/0/0** (8,1 s), inklusive der zuvor fehlgeschlagenen
+  Methode. Die 6 Skips sind unverändert die bestehenden 1× Bluetooth-, 2× private-S10- und
+  3× opt-in-Benchmark-Skips.
+- **Gamification-Integration:** Main-QUICK `52285283073` und Dependency Submission `52285283087`
+  auf exakt `9f1c49f7` erfolgreich.
+- **Erster FULL `52308008054` auf demselben SHA:** Build/Unit/Lint/APK success, Emulator failure;
+  XML **880/1/0/6**. Einzige Failure:
+  `RecorderProcessCrashInstrumentedTest.closeFailurePersistsRecoveryDiagnosticAndBlocksAutomaticStartAcrossProcessRestart`
+  (`Crash-test child did not publish its atomic PID marker within 30s`, Testzeit 30,026 s; Artefakt
+  `18056738648`). Die Produktassertionen des Close-Failure-Falls kamen nicht zur Ausführung.
+  - **Logcat/Testablauf:** Teststart 14:09:15.178; im 30-s-Fenster kein `Zygote`-Fork und kein
+    Kindprozessstart; Timeout 14:09:45.202. Der verspätete Kindprozess `4050` erschien 14:09:45.214
+    (12 ms nach Timeout) und lehnte den Auftrag ab, weil der Test-Finally-Root bereits bereinigt
+    war. Der vorherige Test hatte 16,020 s auf seinen Kindprozessstart gewartet. Dieselbe
+    Timeout-Signatur ist historisch für einen anderen Stand in FULL `51600615396` (24.12.2026)
+    belegt (`RecorderProcessCrash` ebenfalls 1 Failure mit demselben Atomic-PID-Marker-Timeout).
+  - **Einordnung:** kein Produktfehler; der Befund liegt im Debug-Test-Harness/Emulator vor dem
+    Start des isolierten Crash-Test-Prozesses. Die tiefere Ursache der Android-Prozessstart-Latenz
+    ist aus den vorhandenen Artefakten (keine `system_server`/AMS-Logs) nicht abschließend belegt;
+    daher wird der Lauf nicht pauschal als „Flake“ abgetan. Es gab keinen Code-/Testdelta zwischen
+    `52308008054` und `52313589152`.
+- **Gezielte Wiederholungen auf exakt `9f1c49f7`:** `52342660385` success, XML **5/0/0/0**,
+  Artefakt `18070187081`; `52343730850` success, XML **5/0/0/0**, Artefakt `18069733491`.
+- **Ergebnis:** **Welle 16 ist innerhalb Option A abgeschlossen.** Keine Produkt-/Testcodeänderung
+  war für den Abschluss erforderlich; die bestehende Crash-Test-Sicherheitsprüfung bleibt
+  unverändert (keine neuen Skips, keine abgeschwächten Assertions). Restrisiko: Der Emulator-
+  Harness-Test setzt für den Kindprozessstart 30 s an; wiederholte SIGKILL-/Prozessstart-Zyklen
+  können in seltenen Emulatorläufen länger dauern. Eine spätere separate Harness-Härtung wäre
+  möglich, ist aber nicht Teil dieses Abschlusses.
+- **Grenzen unverändert:** Option A/no-cutover bleibt bestehen; keine produktive CIRQA-Umschaltung,
+  Welle 17, Schema-/Backup-v22-/Lease-/Recovery-/Hardware-/Release-Aktion. D1–D8 inklusive
+  D6-Sichtbarkeit, #1341 (Feld-/Release-Blocker), #1204, AP06.07/S8 und alle Tickets bleiben offen
+  bzw. gesperrt.
