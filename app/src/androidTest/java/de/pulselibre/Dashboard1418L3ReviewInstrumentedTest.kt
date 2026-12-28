@@ -115,6 +115,45 @@ class Dashboard1418L3ReviewInstrumentedTest {
     }
 
     @Test
+    fun selectedDeviceStatValuesDoNotComeFromUnrelatedR1Events() {
+        val ctx = isolated("device-source-stat")
+        val now = Instant.now()
+        val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            assertTrue(MeasurementDeviceSelectionStore.select(ctx, "band-A"))
+            CirqaDatabase(ctx).use { db ->
+                val stamp = now.minusSeconds(120)
+                val line = """{"schema":1,"type":"reading","received_at_utc":"$stamp","service":6,"bpm":90}"""
+                assertTrue(db.insertLine(line))
+            }
+            ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
+                val view = DashboardOverviewView(ctx)
+                val metric = DashboardMetric(
+                    "Herzfrequenz", "65 bpm", "Quelle: FIT · Gerät: band-A · Qualität: UNATTESTED", now,
+                )
+                scenario.onActivity { activity ->
+                    val frame = FrameLayout(activity)
+                    frame.addView(view)
+                    activity.setContentView(frame)
+                    view.render(listOf(metric))
+                }
+                waitForTag(view, "tile_today_stats_Herzfrequenz")
+                val all = descendants(view).flatMap { v ->
+                    listOfNotNull((v as? TextView)?.text?.toString(), v.contentDescription?.toString())
+                }.joinToString(" | ")
+                assertFalse(
+                    "selected canonical-device metric (65 bpm) must not display stats computed from another R1 event (90 bpm): $all",
+                    all.contains("90"),
+                )
+            }
+        } finally {
+            prefs.edit().clear().commit()
+            ctx.cleanup()
+        }
+    }
+
+    @Test
     fun qualityAndSourceHintRemainVisibleWhenSourcesOptionIsNotEnabled() {
         val ctx = isolated("quality-hint")
         val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
