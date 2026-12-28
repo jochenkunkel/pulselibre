@@ -101,6 +101,9 @@ class Wave16kW3RollbackAndHelperCloseFailureInstrumentedTest {
             assertEquals("insert_provenance", uncertain.causeOperation)
             assertEquals(sampleId, uncertain.record?.sampleId)
             assertEquals(CanonicalObservationStoreLifecycle.State.FAILED, store.helperState)
+            val afterFailure = store.appendOne(observation.copy(sampleId = "$sampleId-after-failure"))
+            assertTrue(afterFailure is CanonicalObservationWriteOutcome.StorageFailure)
+            assertEquals("closed", (afterFailure as CanonicalObservationWriteOutcome.StorageFailure).operation)
             CirqaDatabase(context).use { helper ->
                 helper.readableDatabase.rawQuery(
                     "SELECT COUNT(*) FROM observations WHERE sample_id = ?", arrayOf(sampleId),
