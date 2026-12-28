@@ -95,6 +95,11 @@ Local export and backup of your data (choose a range, export) as well as notes o
 - **Appearance:** System/Light/Dark.
 - **Delete profile** removes only the profile entries (not the measurement data and not the SpO₂ settings) and asks for two confirmations.
 
+
+## Success streaks and challenges
+
+On **Overview** below stress/energy level you find your success streak and the challenge entry. Before accepting a challenge, all goals, units, minimum requirements, the time window and every medal threshold are shown in full. Streak details include the complete history with start/end dates, current and longest streak; personal records and earned badges can be shared separately. Details and limits: [Erfolgsserien und Challenges (German)](GAMIFICATION.md).
+
 ## 4. Notes
 - **Dark/light, large text, TalkBack:** the app follows the system; status bar icons adapt to the theme. TalkBack is implemented as a goal but has not yet been checked in a complete run on a device.
 - **Bluetooth permission** ("Nearby devices") and notifications are needed for recording. Without them the app shows "Bluetooth permission missing".

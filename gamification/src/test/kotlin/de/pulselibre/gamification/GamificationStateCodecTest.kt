@@ -65,7 +65,7 @@ class GamificationStateCodecTest {
     }
 
     private fun snapshotOf(rule: ChallengeRule): ChallengeSnapshot =
-        ChallengeSnapshot("custom-instance", 1, rule, CalendarWindow(today, today.plusDays(10)), zone.id, 2_000L)
+        ChallengeSnapshot("custom-instance", rule.schemaVersion, rule, CalendarWindow(today, today.plusDays(10)), zone.id, 2_000L)
 
     @Test fun roundTripPreservesAllFields() {
         val state = sampleState()
@@ -87,7 +87,7 @@ class GamificationStateCodecTest {
         }
         assertTrue(failsWith("not json"))
         assertTrue(failsWith("{}", "schemaVersion"))
-        assertTrue(failsWith(encoded.replace("\"schemaVersion\":1", "\"schemaVersion\":2")))
+        assertTrue(failsWith(encoded.replaceFirst("\"schemaVersion\":3", "\"schemaVersion\":99")))
         assertTrue(failsWith(encoded.dropLast(1)))
         assertTrue(failsWith(encoded.replace("\"instances\":[", "\"instances\":[{},", ignoreCase = false)))
         assertTrue(failsWith(encoded.replace("\"kind\":\"MONTH\"", "\"kind\":\"FORTNIGHT\"")))
@@ -106,7 +106,8 @@ class GamificationStateCodecTest {
             val day = today.plusDays(offset.toLong())
             ActivityRecord("d", "h$offset", SportIds.HIKING, day.atStartOfDay(zone).toInstant().toEpochMilli() + 7_200_000L, 3600.0)
         }
-        val evaluation = ChallengeEngine.evaluate(instance.snapshot, ChallengeData(runs + hikes), instance.snapshot.startEpochMs + 1L)
+        val evaluationNow = today.plusDays(3).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val evaluation = ChallengeEngine.evaluate(instance.snapshot, ChallengeData(runs + hikes), evaluationNow)
         assertEquals(ChallengeStatus.REACHED, evaluation.status)
         assertTrue(evaluation.medal != MedalTier.NONE)
 
@@ -119,6 +120,7 @@ class GamificationStateCodecTest {
                 mapOf(today.minusDays(1) to 12_000.0, today to 12_000.0),
                 today,
                 dynamicStepGoals = mapOf(today.minusDays(1) to 11_000, today to 11_000),
+                completeness = mapOf(today.minusDays(1) to DayCompleteness.COMPLETE, today to DayCompleteness.PARTIAL),
             ),
             today,
             pauseDates = prefs.pauseDates,
@@ -135,11 +137,14 @@ class GamificationStateCodecTest {
         assertEquals(state, decoded)
         assertTrue(decoded.instances.isEmpty())
         assertTrue(decoded.customRules.isEmpty())
-        assertEquals(setOf(StreakMetric.STEPS), decoded.preferences.enabledMetrics)
+        // A bare domain default does not invent any enabled metric or dated goal history; the app controller
+        // initializes a fresh installation with an explicit install-day default (G8.8-D).
+        assertTrue(decoded.preferences.enabledMetrics.isEmpty())
+        assertTrue(decoded.preferences.histories.isEmpty())
         assertTrue(decoded.preferences.streaksEnabled)
         assertTrue(decoded.preferences.challengesEnabled)
         assertFalse(decoded.preferences.pauseDates.isNotEmpty())
-        assertEquals(12_000, (decoded.preferences.historyFor(StreakMetric.STEPS).entries.last().settings.stepRule as StepGoalRule.Fixed).steps)
+        assertEquals(12_000, (StreakPreferences.defaultHistory(StreakMetric.STEPS).entries.last().settings.stepRule as StepGoalRule.Fixed).steps)
     }
 }
 

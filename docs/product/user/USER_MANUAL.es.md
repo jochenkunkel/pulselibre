@@ -91,6 +91,11 @@ Exportación y copia de seguridad locales (elige un intervalo y exporta), ademá
 - **Apariencia:** Sistema / Claro / Oscuro.
 - **Eliminar perfil** borra solo los datos del perfil (no las mediciones ni los ajustes de SpO₂) y solicita dos confirmaciones.
 
+
+## Rachas de éxito y retos
+
+En **Vista general**, bajo estrés/nivel de energía, encontrarás tu racha de éxito y el acceso a retos. Antes de aceptar un reto se muestran completos todos los objetivos, unidades, requisitos mínimos, la ventana temporal y todos los umbrales de medalla. El detalle de la racha incluye el historial completo con fechas de inicio/fin, racha actual y más larga; los récords y las insignias conseguidas se pueden compartir por separado. Detalles y límites: [Erfolgsserien und Challenges (alemán)](GAMIFICATION.md).
+
 ## 4. Notas
 - **Modo oscuro/claro, texto grande, TalkBack:** la aplicación sigue la configuración del sistema; los iconos de la barra de estado se adaptan al tema. La compatibilidad con TalkBack es un objetivo, pero todavía no se ha comprobado completamente en un dispositivo.
 - Los permisos de **Bluetooth** («Dispositivos cercanos») y notificaciones son necesarios para registrar datos. Sin ellos aparece «Falta el permiso de Bluetooth».

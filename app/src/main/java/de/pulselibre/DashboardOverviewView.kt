@@ -84,7 +84,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         lastMetrics = allMetrics; lastActivity = activity
         removeAllViews()
         val metrics = applyLocalStepGoal(allMetrics,
-            context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).getString("step_goal", null))
+            context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).getString("step_goal", null),
+            StepGoalSettings.dynamicCap(context))
         stepGoal = metrics.firstOrNull { it.title == "Schrittziel" }?.value?.toIntOrNull()
         val overview = dashboardOverview(metrics)
         val keys = DashboardLayout.defaultKeys(overview.details.map { it.title })

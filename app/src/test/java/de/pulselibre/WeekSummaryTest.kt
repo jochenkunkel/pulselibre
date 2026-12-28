@@ -132,3 +132,21 @@ class WeekSummaryActiveMinutesTest {
         org.junit.Assert.assertTrue(active.isEmpty())
     }
 }
+
+class WeekSummaryHistoricalGoalTest {
+    private val today = LocalDate.of(2026, 11, 20)
+    private fun d(back: Long) = today.minusDays(back)
+    @org.junit.Test fun dailyGoalResolverDoesNotApplyOneCurrentGoalToAllDaysAndReportsVaryingGoals() {
+        val steps = mapOf(d(1) to 12_000.0, d(2) to 11_000.0, d(3) to 16_000.0, d(4) to 20_000.0)
+        val goals = mapOf(d(1) to 12_000, d(2) to 12_000, d(3) to 15_000)
+        val result = WeekSummary.build(steps, emptyMap(), today, null, stepGoalForDay = { goals[it] }, format = { Math.round(it).toString() })
+        val detail = result.rows[0].detail!!
+        org.junit.Assert.assertTrue(detail, detail.contains("Jeweiliges Tagesziel erreicht an 2 von 3 Tagen mit Daten."))
+        // No own goal history -> no statement, missing goal days are not counted as failures.
+        val none = WeekSummary.build(steps, emptyMap(), today, null, stepGoalForDay = { null }, format = { Math.round(it).toString() })
+        org.junit.Assert.assertNull(none.rows[0].detail)
+        val constant = WeekSummary.build(mapOf(d(1) to 8100.0, d(2) to 8099.0), emptyMap(), today, null,
+            stepGoalForDay = { 8100 }, format = { Math.round(it).toString() })
+        org.junit.Assert.assertEquals("Ziel (8100) erreicht an 1 von 2 Tagen mit Daten.", constant.rows[0].detail)
+    }
+}

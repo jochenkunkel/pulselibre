@@ -736,7 +736,7 @@ class WriteGateMixedLoadInstrumentedTest {
             val read = readExecutor.submit<Long> {
                 readStarted.countDown()
                 val started = System.nanoTime()
-                DatabaseGamificationReadPort(context).read(day, day, ZoneOffset.UTC)
+                DatabaseGamificationReadPort(context).read(day, day, ZoneOffset.UTC, day, day)
                 (System.nanoTime() - started) / 1_000_000L
             }
             assertTrue("success-series read did not start", readStarted.await(5, TimeUnit.SECONDS))

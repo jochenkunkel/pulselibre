@@ -221,9 +221,11 @@ internal class TrendCardView(
 
     /** Last 7 complete days (#265): per-row coverage, averages only over days with data, no score. */
     private fun addWeekSummary(d: Data) {
-        val goal = context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
-            .getString("step_goal", null)?.trim()?.toIntOrNull()?.takeIf { it in 100..100_000 }
-        val week = WeekSummary.build(d.stepsDaily, d.restDaily, d.today, goal, d.stressDaily, d.activeKcalDaily, d.intensityDaily) { v ->
+        val goalHistory = StepGoalSettings.history(context, d.today)
+        val week = WeekSummary.build(
+            d.stepsDaily, d.restDaily, d.today, null, d.stressDaily, d.activeKcalDaily, d.intensityDaily,
+            stepGoalForDay = { day -> goalHistory.resolve(day) },
+        ) { v ->
             NumberFormat.getIntegerInstance(context.displayLocale()).format(Math.round(v))
         }
         val box = LinearLayout(context).apply { orientation = VERTICAL; tag = "week_summary"; setPadding(0, dp(8), 0, dp(4)) }
@@ -344,12 +346,13 @@ internal class TrendCardView(
             androidx.appcompat.app.AlertDialog.Builder(context).setTitle(context.getString(R.string.tr_day_detail))
                 .setMessage(DomainText.tr(context, ActivityAtlas.describe(cell))).setPositiveButton(context.getString(R.string.action_close), null).show()
         }
-        val ownGoal = localStepGoal(context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).getString("step_goal", null))
+        val goalHistory = StepGoalSettings.history(context, d.today)
         val regularity = TextView(context).apply { textSize = 11f; setTextColor(palette.ink); setPadding(0, 0, 0, dp(6)); tag = "activity_atlas_goal" }
         fun refresh() {
             val m = ActivityAtlas.build(d.stepsWithToday.ifEmpty { d.stepsDaily }, d.today, atlasWindow)
             atlas.show(m); summary.text = DomainText.tr(context, m.summary())
-            val line = ownGoal?.let { GoalRegularity.build(d.stepsDaily, d.today, atlasWindow, it).text() }
+            val line = if (goalHistory.entries.isEmpty()) null
+                else GoalRegularity.build(d.stepsDaily, d.today, atlasWindow) { day -> goalHistory.resolve(day) }.text()
             regularity.text = line?.let { DomainText.tr(context, it) } ?: ""; regularity.visibility = if (line == null) View.GONE else View.VISIBLE
         }
         box.addView(summary)

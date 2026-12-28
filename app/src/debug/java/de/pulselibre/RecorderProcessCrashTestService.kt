@@ -12,16 +12,19 @@ import android.os.IBinder
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import android.util.Xml
 import androidx.core.content.ContextCompat
 import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import org.xmlpull.v1.XmlPullParser
 
 /**
  * Debug-only child process used by API tests to SIGKILL the real recorder at controlled write/fault boundaries.
@@ -119,6 +122,26 @@ class RecorderProcessCrashTestService : Service() {
 
     private fun namespacedPrefs(namespace: String, name: String) =
         getSharedPreferences(RecorderCrashTestIsolation.prefsName(namespace, name), MODE_PRIVATE)
+
+    private fun readPrefsFromDisk(namespace: String, name: String): Map<String, String> {
+        val prefsName = RecorderCrashTestIsolation.prefsName(namespace, name)
+        val file = File(dataDir, "shared_prefs/$prefsName.xml")
+        if (!file.isFile) return emptyMap()
+        val values = mutableMapOf<String, String>()
+        val parser = Xml.newPullParser()
+        FileInputStream(file).use { input ->
+            parser.setInput(input, null)
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG) {
+                    val key = parser.getAttributeValue(null, "name")
+                    if (key != null) values[key] = parser.getAttributeValue(null, "value") ?: parser.nextText()
+                }
+                event = parser.next()
+            }
+        }
+        return values
+    }
 
     private fun runQueueKill(signals: File, runToken: String, namespace: String) {
         val dbName = RecorderCrashTestIsolation.databaseName(namespace)
@@ -337,17 +360,17 @@ class RecorderProcessCrashTestService : Service() {
         val deadline = SystemClock.elapsedRealtime() + 10_000
         var recorded = false
         while (SystemClock.elapsedRealtime() < deadline) {
+            val durablePrefs = readPrefsFromDisk(namespace, CirqaContinuousRecordingService.PREFS)
             if (File(signals, "close_attempted").isFile &&
-                RecorderStorageRecoveryGate.isRequired(prefs) &&
-                RecorderStorageRecoveryGate.diagnosticCode(prefs) ==
+                durablePrefs[RecorderStorageRecoveryGate.KEY_REQUIRED] == "true" &&
+                durablePrefs[RecorderStorageRecoveryGate.KEY_DIAGNOSTIC_CODE] ==
                 RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED &&
-                prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false)) {
+                durablePrefs[CirqaContinuousRecordingService.KEY_STOP_REQUESTED] == "true") {
                 publishMarker(
                     signals,
                     "close_failure_recorded",
-                    "$runToken|diagnostic=${RecorderStorageRecoveryGate.diagnosticCode(prefs)}|running=${
-                        prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true)
-                    }|db=$dbName",
+                    "$runToken|durable=true|diagnostic=${durablePrefs[RecorderStorageRecoveryGate.KEY_DIAGNOSTIC_CODE]}|" +
+                        "running=${durablePrefs[CirqaContinuousRecordingService.KEY_RUNNING]}|db=$dbName",
                 )
                 recorded = true
                 break
@@ -355,9 +378,14 @@ class RecorderProcessCrashTestService : Service() {
             Thread.sleep(25)
         }
         check(recorded) {
-            "Close failure did not persist recovery gate/diagnostic: gate=${
-                RecorderStorageRecoveryGate.isRequired(prefs)
-            } code=${RecorderStorageRecoveryGate.diagnosticCode(prefs)}"
+            val durablePrefs = readPrefsFromDisk(namespace, CirqaContinuousRecordingService.PREFS)
+            "Close failure diagnostic was not durable on disk: " +
+                "inProcessGate=${RecorderStorageRecoveryGate.isRequired(prefs)} " +
+                "inProcessCode=${RecorderStorageRecoveryGate.diagnosticCode(prefs)} " +
+                "diskGate=${durablePrefs[RecorderStorageRecoveryGate.KEY_REQUIRED]} " +
+                "diskCode=${durablePrefs[RecorderStorageRecoveryGate.KEY_DIAGNOSTIC_CODE]} " +
+                "diskSessionOpen=${durablePrefs[RecorderStorageRecoveryGate.KEY_SESSION_OPEN]} " +
+                "stopRequested=${durablePrefs[CirqaContinuousRecordingService.KEY_STOP_REQUESTED]}"
         }
         CountDownLatch(1).await(2, TimeUnit.MINUTES)
     }
