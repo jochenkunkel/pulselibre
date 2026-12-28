@@ -215,9 +215,10 @@ internal class DatabaseCanonicalObservationStore(
                                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
                         )
                         var inTransaction = false
-                        var operation = "insert"
+                        var operation = "begin_transaction"
                         try {
                             if (provenance == null) {
+                                operation = "insert"
                                 bindObservation(insertObservation, observation)
                                 if (insertObservation.executeInsert() == -1L) {
                                     racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(
@@ -230,6 +231,7 @@ internal class DatabaseCanonicalObservationStore(
                                 // Generic live write stays one-record confirmed, but observation+provenance commit together.
                                 db.beginTransaction()
                                 inTransaction = true
+                                operation = "insert"
                                 bindObservation(insertObservation, observation)
                                 if (insertObservation.executeInsert() == -1L) {
                                     racedOutcome = CanonicalObservationWriteOutcome.StorageFailure(
@@ -314,9 +316,18 @@ internal class DatabaseCanonicalObservationStore(
                         )
                     }
                     bodyFailure?.let {
-                        return@withCoordinatedSqliteWrite CanonicalObservationWriteOutcome.StorageFailure(
-                            0, failedOperation ?: "write", record = observation,
-                        )
+                        val operation = failedOperation ?: "write"
+                        return@withCoordinatedSqliteWrite if (operation == "begin_transaction") {
+                            CanonicalObservationWriteOutcome.StorageFailure(
+                                null,
+                                operation,
+                                category = CanonicalWriteFailureCategory.TRANSACTION,
+                            )
+                        } else {
+                            CanonicalObservationWriteOutcome.StorageFailure(
+                                0, operation, record = observation,
+                            )
+                        }
                     }
                     racedOutcome?.let { return@withCoordinatedSqliteWrite it }
                     if (inserted) CanonicalObservationWriteOutcome.Inserted(observation)
