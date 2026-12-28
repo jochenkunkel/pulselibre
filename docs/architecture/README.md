@@ -66,6 +66,7 @@ getrennten, kleinen Schritten untersucht.
 
 `CirqaMlHandshakeProbe` bleibt der serialisierte Besitzer einer GATT-Sitzung. Er prüft die Freigabebedingungen der Requests, verarbeitet Callback-Reihenfolgen und steuert Transfer und verifizierten Import. Transport-Queue, Schreibbeobachtung, lokale FIT-Dateispeicherung und Berichtformatierung sind getrennt. Weitere Aufteilungen erfolgen entlang dieser Zustandsübergänge und erhalten deren Reihenfolge.
 
+- [Modulare Übersichtskacheln und Tagesstatistiken](DASHBOARD_TILES.md)
 - [Schematischer Ablauf historischer Gerätedaten](diagrams/README.md)
 - [BLE-Verbindungsstack: Synchronisierung, Aktivitätswache und Live-Daten](diagrams/ble-connection-stack.md)
 - [Diagramm-Assets](assets/)

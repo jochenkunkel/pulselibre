@@ -17,6 +17,7 @@ import java.text.NumberFormat
 import java.util.Locale
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -88,11 +89,13 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             StepGoalSettings.dynamicCap(context))
         stepGoal = metrics.firstOrNull { it.title == "Schrittziel" }?.value?.toIntOrNull()
         val overview = dashboardOverview(metrics)
-        val keys = DashboardLayout.defaultKeys(overview.details.map { it.title })
-        val entries = DashboardLayout.resolve(DashboardLayout.decode(displayPrefs.getString(LAYOUT_KEY, null)), keys)
+        val keys = DashboardTileCatalog.defaultKeys(overview)
+        val entries = DashboardTilePreferences.readLayout(context, keys)
+        val storedConfigs = DashboardTilePreferences.readConfigs(context)
+        val configs = keys.associateWith { DashboardTilePreferences.featuresFor(storedConfigs, it) }
         addBandActivityBanner()
-        if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity) else renderCustom(overview, activity, entries)
-        addCustomizeButton(entries)
+        if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity, configs) else renderCustom(overview, activity, entries, configs)
+        addCustomizeButton(entries, storedConfigs)
     }
 
     /** #737: while the band reports an unfinished activity it holds its files back; say so above the tiles. */
@@ -107,26 +110,44 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
     }
 
-    private fun renderDefault(overview: DashboardOverview, activity: StepActivityEstimate) {
+    private fun features(configs: Map<String, Set<DashboardTileFeature>>, id: String): Set<DashboardTileFeature> =
+        configs[id] ?: DashboardTileCatalog.defaultFeatures(id)
+
+    private fun renderDefault(
+        overview: DashboardOverview,
+        activity: StepActivityEstimate,
+        configs: Map<String, Set<DashboardTileFeature>>,
+    ) {
         addCardPair(overview.vitalSigns) { metric ->
-            if (metric.title == "Herzfrequenz") pulseCard(metric, activity)
-            else metricCard(metric, palette.oxygen)
+            val cfg = metric.title.takeIf { it == "Herzfrequenz" }?.let { features(configs, DashboardLayout.HEART) }
+                ?: features(configs, DashboardLayout.SPO2)
+            if (metric.title == "Herzfrequenz") pulseCard(metric, activity, cfg)
+            else metricCard(metric, palette.oxygen, cfg)
         }
         addView(sleepCard(overview.sleep),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         addNightOxygenCard()
         addHrvCard()
         // #812: no "Heute auf einen Blick" / "Tagesstand" / "Weitere Gesundheitswerte" headings (the tiles say it)
-        addView(stepCard(overview.steps, overview.stepGoal),
+        addView(stepCard(overview.steps, overview.stepGoal, features(configs, DashboardLayout.STEPS)),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         overview.details.chunked(2).forEach { pair ->
-            addCardPair(pair) { metric -> metricCard(metric, ink) }
+            addCardPair(pair) { metric ->
+                val id = DashboardTileCatalog.idForTitle(metric.title)
+                val cfg = if (id != null) features(configs, id) else emptySet()
+                metricCard(metric, ink, cfg)
+            }
         }
     }
 
     /** User layout (#267): favourites first under "Im Fokus", hidden tiles omitted, half-width tiles pair up. */
-    private fun renderCustom(overview: DashboardOverview, activity: StepActivityEstimate, entries: List<DashboardLayout.Entry>) {
-        val byKey = (overview.vitalSigns + overview.details).associateBy { it.title }
+    private fun renderCustom(
+        overview: DashboardOverview,
+        activity: StepActivityEstimate,
+        entries: List<DashboardLayout.Entry>,
+        configs: Map<String, Set<DashboardTileFeature>>,
+    ) {
+        val byKey = (overview.vitalSigns + overview.details).associateBy { DashboardTileCatalog.idForTitle(it.title) ?: it.title }
         val order = DashboardLayout.displayOrder(entries)
         if (order.isEmpty()) {
             addView(label(context.getString(R.string.ov_all_hidden), 13f, muted).apply {
@@ -141,12 +162,15 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     key == DashboardLayout.SLEEP -> addView(sleepCard(overview.sleep), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                     key == DashboardLayout.NIGHT -> addNightOxygenCard()
                     key == DashboardLayout.HRV -> addHrvCard()
-                    key == DashboardLayout.STEPS -> addView(stepCard(overview.steps, overview.stepGoal), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                    key == DashboardLayout.STEPS -> addView(stepCard(overview.steps, overview.stepGoal, features(configs, DashboardLayout.STEPS)),
+                        LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                     else -> addCardPair(row.mapNotNull { byKey[it] }) { metric ->
+                        val id = DashboardTileCatalog.idForTitle(metric.title)
+                        val cfg = if (id != null) features(configs, id) else emptySet()
                         when (metric.title) {
-                            DashboardLayout.HEART -> pulseCard(metric, activity)
-                            DashboardLayout.SPO2 -> metricCard(metric, palette.oxygen)
-                            else -> metricCard(metric, ink)
+                            "Herzfrequenz" -> pulseCard(metric, activity, cfg)
+                            "Sauerstoffsättigung · SpO₂" -> metricCard(metric, palette.oxygen, cfg)
+                            else -> metricCard(metric, ink, cfg)
                         }
                     }
                 }
@@ -161,7 +185,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         } else renderRows(order)
     }
 
-    private fun addCustomizeButton(entries: List<DashboardLayout.Entry>) {
+    private fun addCustomizeButton(entries: List<DashboardLayout.Entry>, configs: Map<String, Set<DashboardTileFeature>>) {
         addView(label(context.getString(R.string.ov_customize), 13f, palette.accent, true).apply {
             tag = "dashboard_customize"
             gravity = Gravity.CENTER
@@ -169,24 +193,30 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             isClickable = true; isFocusable = true
             contentDescription = context.getString(R.string.ov_customize_cd)
             setOnClickListener {
+                var pendingEntries = entries
                 showDashboardCustomize(context, entries,
-                    onSave = { saved ->
-                        displayPrefs.edit().putString(LAYOUT_KEY, DashboardLayout.encode(saved)).apply()
+                    onSave = { saved -> pendingEntries = saved },
+                    onReset = {
+                        DashboardTilePreferences.resetAll(context)
                         render(lastMetrics, lastActivity)
                     },
-                    onReset = {
-                        displayPrefs.edit().remove(LAYOUT_KEY).apply()
+                    initialConfigs = configs,
+                    onSaveConfigs = { savedConfigs ->
+                        DashboardTilePreferences.save(context, pendingEntries, savedConfigs)
                         render(lastMetrics, lastActivity)
                     })
             }
         }, LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(8) })
     }
 
-    private fun stepCard(steps: DashboardMetric, goal: DashboardMetric): View {
+    private fun stepCard(steps: DashboardMetric, goal: DashboardMetric, config: Set<DashboardTileFeature>): View {
         val integers = NumberFormat.getIntegerInstance(context.displayLocale())
         val count = steps.value.toLongOrNull()?.takeIf { it >= 0 }
         val target = goal.value.toLongOrNull()?.takeIf { it > 0 }
         val progress = stepGoalProgress(steps, goal)
+        val showScale = DashboardTileFeature.SCALE in config
+        val showGoal = DashboardTileFeature.GOAL in config
+        val showGoalProgress = DashboardTileFeature.GOAL_PROGRESS in config
         val metric = steps.copy(title = "Schritte heute",
             value = count?.let { context.getString(R.string.ov_steps_count, integers.format(it)) } ?: MetricText.NO_DATA)
         return card(metric).apply {
@@ -215,7 +245,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             // big number with a smaller unit, thin goal bar, goal line.
             val titleRow = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             titleRow.addView(header(metric), LayoutParams(0, -2, 1f))
-            val percentText = progress?.let {
+            val percentText = progress?.takeIf { showScale }?.let {
                 "≈ " + NumberFormat.getNumberInstance(context.displayLocale()).apply { maximumFractionDigits = 0 }.format(it) + " %"
             }
             if (percentText != null) titleRow.addView(label(percentText, 13f, if (palette.dark) 0xFF0E3B33.toInt() else 0xFF0E5A49.toInt(), true).apply {
@@ -236,12 +266,14 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             content.addView(label("", 22f, ink, true).apply { text = big; tag = "dashboard_step_value" },
                 LayoutParams(-1, -2).apply { topMargin = dp(10) })
             val targetSource = context.getString(if (goal.note == LOCAL_STEP_GOAL_NOTE) R.string.ov_step_goal_own else R.string.ov_step_goal_device)
-            val reached = stepGoalStatus(steps, goal)?.let { DomainText.tr(context, it) }
-            val targetText = target?.let { context.getString(R.string.ov_step_target, targetSource, integers.format(it)) + (reached?.let { r -> " · $r" } ?: "") }
-                ?: context.getString(R.string.ov_step_target_none)
-            contentDescription = "${MetricText.title(context, metric.title)}. ${MetricText.value(context, metric.value)}. $targetText."
+            val reached = stepGoalStatus(steps, goal)?.takeIf { showGoalProgress }?.let { DomainText.tr(context, it) }
+            val targetText = if (!showGoal) null else target?.let {
+                context.getString(R.string.ov_step_target, targetSource, integers.format(it)) + (reached?.let { r -> " · $r" } ?: "")
+            } ?: context.getString(R.string.ov_step_target_none)
+            contentDescription = "${MetricText.title(context, metric.title)}. ${MetricText.value(context, metric.value)}." +
+                (targetText?.let { " $it." } ?: "")
             baseDescription = contentDescription.toString()
-            if (progress != null) {
+            if (showScale && progress != null) {
                 val percentValue = progress
                 val percent = NumberFormat.getNumberInstance(context.displayLocale()).apply {
                     maximumFractionDigits = 1
@@ -256,9 +288,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LayoutParams(-1, dp(10)).apply { topMargin = dp(10) })
             }
-            content.addView(label(targetText, 13f, muted), LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            if (targetText != null) content.addView(label(targetText, 13f, muted), LayoutParams(-1, -2).apply { topMargin = dp(6) })
             content.addView(trendNote, LayoutParams(-1, -2).apply { topMargin = dp(4) })
             if (cachedStepSeries != null) showSteps(cachedStepSeries)
+            attachInsights(this, metric, palette.indicator, config, DashboardMeasurement.STEPS, includeDayCourse = false)
         }
     }
 
@@ -284,7 +317,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }.start()
     }
 
-    private fun pulseCard(metric: DashboardMetric, activity: StepActivityEstimate): MetricCard {
+    private fun pulseCard(metric: DashboardMetric, activity: StepActivityEstimate, config: Set<DashboardTileFeature>): MetricCard {
         val model = HeartRateGaugeModel.from(metric)
         val previous = lastPulse
         lastPulse = model
@@ -304,7 +337,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             card.content.addView(label(context.getString(R.string.wear_no_pulse_hint, last), 12f, palette.pulse).apply { tag = "pulse_not_worn" },
                 LayoutParams(-1, -2).apply { topMargin = dp(2) })
         }
-        attachInsights(card, metric.copy(title = DashboardMeasurement.PULSE.title), card.content.let { palette.pulse })
+        attachInsights(card, metric.copy(title = DashboardMeasurement.PULSE.title), palette.pulse, config)
         if (previous?.bpm != null && model.bpm != null && previous.bpm != model.bpm) {
             gauge.post { if (gauge.isAttachedToWindow) gauge.show(model, activity, previous.fraction) }
         }
@@ -492,6 +525,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         private const val LAYOUT_KEY = "layout_v1"
         const val INSIGHT_CACHE_MS = 60_000L
         val insightCache = java.util.concurrent.ConcurrentHashMap<String, Pair<TileInsight, Long>>()
+        val statsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<DashboardTileStatistics, Long>>()
         const val STEP_CACHE_MS = 60_000L
         @Volatile var cachedStepSeries: StepIntervals.Series? = null
         @Volatile var cachedStepAt = 0L
@@ -540,7 +574,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         addView(row, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
     }
 
-    private fun metricCard(metric: DashboardMetric, accent: Int) = card(metric).apply {
+    private fun metricCard(metric: DashboardMetric, accent: Int, config: Set<DashboardTileFeature> = emptySet()) = card(metric).apply {
         content.addView(header(metric))
         if (metric.title == "Sauerstoffsättigung · SpO₂") {
             val percent = Regex("^[0-9]+(?= %$)").find(metric.value)?.value?.toIntOrNull()
@@ -561,84 +595,250 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }
         val profile = MetricReferenceProfile.forMetric(metric, stepGoal)
         val value = Regex("-?[0-9]+") .find(metric.value)?.value?.toIntOrNull()
-        if (profile != null && value != null) {
+        if (DashboardTileFeature.SCALE in config && profile != null && value != null) {
             content.addView(MetricReferenceScaleView(context, profile, value, accent, ink, muted,
                 palette.track, palette.muted), LayoutParams(-1, dp(40)).apply { topMargin = dp(8) })
         }
-        attachInsights(this, metric, accent)
+        attachInsights(this, metric, accent, config)
     }
 
-    /** Extra information under the value: today's range, 24 h sparkline, 7-day same-time average (loaded in the background). */
-    private fun attachInsights(card: MetricCard, metric: DashboardMetric, accent: Int) {
-        val measurement = DashboardMeasurement.entries.firstOrNull { it.title == metric.title } ?: return
+    /** Shared statistics/options renderer for every numeric tile; data is read off the UI thread and cached briefly. */
+    private fun attachInsights(
+        card: MetricCard,
+        metric: DashboardMetric,
+        accent: Int,
+        config: Set<DashboardTileFeature> = emptySet(),
+        measurementOverride: DashboardMeasurement? = null,
+        includeDayCourse: Boolean = true,
+    ) {
+        val measurement = measurementOverride ?: DashboardMeasurement.entries.firstOrNull { it.title == metric.title } ?: return
+        val descriptor = DashboardTileCatalog.descriptor(DashboardTileCatalog.idFor(measurement)) ?: return
+        if (descriptor.kind != DashboardTileKind.GAUGE && descriptor.kind != DashboardTileKind.CUMULATIVE) return
+        val requestedConfig = descriptor.sanitize(config)
         val box = LinearLayout(context).apply { orientation = VERTICAL; visibility = View.GONE; tag = "tile_insights_${metric.title}" }
         card.content.addView(box, LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        fun render(i: TileInsight) {
-            box.removeAllViews()
-            if (i.count == 0 && i.fit == null && i.bandDay == null) { box.visibility = View.GONE; return }
-            val unit = if (measurement.unit.startsWith("Geräteskala")) "" else measurement.unit
-            val nf = TileInsightCalc
-            val range = when {
-                i.cumulative -> context.getString(R.string.ov_today_value, nf.format(i.current ?: 0.0, unit))
-                i.min == i.max -> context.getString(R.string.ov_today_single, nf.format(i.average ?: 0.0, unit), valuesText(i.count))
-                else -> context.getString(R.string.ov_today_range, nf.format(i.average ?: 0.0, ""), nf.format(i.min ?: 0.0, ""), nf.format(i.max ?: 0.0, "")) +
-                    if (unit.isBlank()) "" else " $unit"
-            }
-            if (i.count > 0 && !i.cumulative) box.addView(label(range, 11f, muted), LayoutParams(-1, -2))   // counters: the big value already says it
-            // a line needs at least two hours with data; otherwise it would only be an empty axis
-            if (i.count > 0 && i.hourly.count { it != null } >= 2) box.addView(SparkView(context, accent, palette.track, unit).apply {
-                show(i.hourly, java.time.LocalTime.now().hour)
-            }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
-            // #334: band history (FIT) has its own line and sparkline; its clock is the band's measurement time.
-            i.fit?.let { fit ->
-                val dayLabel = if (fit.date == java.time.LocalDate.now()) context.getString(R.string.ov_today_word) else fit.date.format(java.time.format.DateTimeFormatter.ofPattern(context.shortDatePattern(false), context.displayLocale()))
-                val text = context.getString(R.string.ov_band_history, dayLabel, nf.format(fit.average, ""), nf.format(fit.min, ""), nf.format(fit.max, ""), unit, valuesText(fit.count))
-                box.addView(label(text, 11f, muted).apply { tag = "tile_fit_${metric.title}" },
-                    LayoutParams(-1, -2).apply { topMargin = dp(if (i.count > 0) 8 else 0) })
-                if (fit.hourly.count { it != null } >= 2) box.addView(SparkView(context, accent, palette.track, unit).apply {
-                    alpha = 0.7f; tag = "tile_fit_spark_${metric.title}"; show(fit.hourly, java.time.LocalTime.now().hour)
-                }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
-            }
-            // #329: band daily total of active calories (sum over activity types, midnight reset proven on the S10)
-            i.bandDay?.let { d ->
-                val at = i.bandDayLatestMs?.let { java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(Instant.ofEpochMilli(it)) } ?: "–"
-                box.addView(label(context.getString(R.string.ov_band_active_kcal, nf.format(d.total, ""), at), 11f, muted).apply { tag = "tile_band_day_${metric.title}" },
-                    LayoutParams(-1, -2).apply { topMargin = dp(if (i.count > 0) 8 else 0) })
-            }
-            i.bands?.let { (hi, mid, lo) ->
-                box.addView(object : View(context) {
-                    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-                    private val r = android.graphics.RectF()
-                    override fun onDraw(c: Canvas) {
-                        val w = width.toFloat(); var x = 0f
-                        listOf(hi to palette.indicator, mid to palette.oxygen, lo to Color.rgb(205, 57, 65)).forEach { (share, col) ->
-                            if (share <= 0.0) return@forEach
-                            val seg = (share / 100.0).toFloat() * w
-                            p.color = col; p.alpha = 200; r.set(x, 0f, x + seg, height.toFloat()); c.drawRoundRect(r, height / 2f, height / 2f, p); x += seg
-                        }
-                    }
-                }.apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
-                    LayoutParams(-1, dp(7)).apply { topMargin = dp(8) })
-                box.addView(label(context.getString(R.string.ov_spo2_bands, hi.toInt(), mid.toInt(), lo.toInt()), 10f, muted),
-                    LayoutParams(-1, -2).apply { topMargin = dp(3) })
-            }
-            if (i.count == 0) { box.visibility = View.VISIBLE; return }   // only band history today: no live week comparison
-            val week = i.weekAtThisTime
-            val delta = i.deltaToWeek
-            val deltaText = delta?.let { d -> "  ${if (d > 0.05) "▲" else if (d < -0.05) "▼" else "●"} ${if (d > 0) "+" else ""}${nf.format(d, "")}" } ?: ""
-            val weekText = if (week == null) context.getString(R.string.ov_week_pending, i.weekDays, TileInsightCalc.MIN_WEEK_DAYS)
-                else context.getString(R.string.ov_week_now, nf.format(week, unit)) + deltaText
-            box.addView(label(weekText, 11f, if (week == null) muted else ink, week != null).apply { if (week != null) contentDescription = context.getString(R.string.ov_week_now_cd, nf.format(week, unit) + deltaText) },
-                LayoutParams(-1, -2).apply { topMargin = dp(6) })
-            box.visibility = View.VISIBLE
+        val unit = if (measurement.unit.startsWith("Geräteskala")) "" else measurement.unit
+        val cumulative = descriptor.kind == DashboardTileKind.CUMULATIVE
+        fun number(value: Double): String = DashboardStatFormat.value(context, value, "")
+        fun text(stat: DashboardStatValue): String = stat.value?.let { DashboardStatFormat.value(context, it, unit) }
+            ?: context.getString(R.string.dash_unavailable)
+        fun addLine(value: String, tagName: String, color: Int = muted, bold: Boolean = false) {
+            box.addView(label(value, 11f, color, bold).apply { tag = tagName }, LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
-        val key = metric.title
-        insightCache[key]?.takeIf { System.currentTimeMillis() - it.second < INSIGHT_CACHE_MS }?.let { render(it.first); return }
+        fun render(stats: DashboardTileStatistics) {
+            box.removeAllViews()
+            var any = false
+            if (descriptor.kind == DashboardTileKind.GAUGE) {
+                val selected = listOf(
+                    DashboardTileFeature.TODAY_MIN to stats.todayMin,
+                    DashboardTileFeature.TODAY_AVG to stats.todayAverage,
+                    DashboardTileFeature.TODAY_MAX to stats.todayMax,
+                ).filter { it.first in requestedConfig }
+                if (selected.isNotEmpty()) {
+                    val row = LinearLayout(context).apply {
+                        orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        tag = "tile_today_stats_${metric.title}"
+                    }
+                    row.addView(label(context.getString(R.string.dashboard_today_label), 11f, muted, true),
+                        LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                    selected.forEach { (feature, stat) ->
+                        val cell = LinearLayout(context).apply {
+                            orientation = VERTICAL; gravity = Gravity.CENTER
+                            tag = "tile_today_${feature.key}_${metric.title}"
+                        }
+                        val field = when (feature) {
+                            DashboardTileFeature.TODAY_MIN -> R.string.dash_stat_min
+                            DashboardTileFeature.TODAY_AVG -> R.string.dash_stat_avg
+                            else -> R.string.dash_stat_max
+                        }
+                        cell.addView(label(context.getString(field), 9f, muted), LayoutParams(-1, -2))
+                        cell.addView(label(text(stat), 11f, ink, true), LayoutParams(-1, -2))
+                        row.addView(cell, LayoutParams(0, -2, 1f))
+                    }
+                    box.addView(row, LayoutParams(-1, -2))
+                    any = true
+                }
+            }
+            // The day course is mandatory and therefore never removed by configuration.
+            if (includeDayCourse && stats.hourly.count { it != null } >= 2) {
+                box.addView(SparkView(context, accent, palette.track, unit).apply {
+                    tag = "tile_day_course_${metric.title}"
+                    show(stats.hourly, java.time.LocalTime.now().hour)
+                }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+                any = true
+            }
+            fun periodLine(feature: DashboardTileFeature, stat: DashboardStatValue, window: String, field: String, daily: Boolean) {
+                if (feature !in requestedConfig) return
+                val res = when {
+                    daily && field == "min" && window == "7" -> R.string.dash_week_min_daily_value
+                    daily && field == "avg" && window == "7" -> R.string.dash_week_avg_daily_value
+                    daily && field == "max" && window == "7" -> R.string.dash_week_max_daily_value
+                    daily && field == "min" && window == "30" -> R.string.dash_month_min_daily_value
+                    daily && field == "avg" && window == "30" -> R.string.dash_month_avg_daily_value
+                    daily && field == "max" && window == "30" -> R.string.dash_month_max_daily_value
+                    field == "min" && window == "7" -> R.string.dash_week_min_value
+                    field == "avg" && window == "7" -> R.string.dash_week_avg_value
+                    field == "max" && window == "7" -> R.string.dash_week_max_value
+                    field == "min" -> R.string.dash_month_min_value
+                    field == "avg" -> R.string.dash_month_avg_value
+                    else -> R.string.dash_month_max_value
+                }
+                addLine(context.getString(res, text(stat)), "tile_${feature.key}_${metric.title}")
+                any = true
+            }
+            periodLine(DashboardTileFeature.WEEK_MIN, stats.week.min, "7", "min", cumulative)
+            periodLine(DashboardTileFeature.WEEK_AVG, stats.week.average, "7", "avg", cumulative)
+            periodLine(DashboardTileFeature.WEEK_MAX, stats.week.max, "7", "max", cumulative)
+            periodLine(DashboardTileFeature.MONTH_MIN, stats.month.min, "30", "min", cumulative)
+            periodLine(DashboardTileFeature.MONTH_AVG, stats.month.average, "30", "avg", cumulative)
+            periodLine(DashboardTileFeature.MONTH_MAX, stats.month.max, "30", "max", cumulative)
+
+            if (DashboardTileFeature.PREVIOUS_PERIOD in requestedConfig) {
+                val prev = stats.previousPeriod.previousAverage
+                addLine(
+                    if (prev.available) context.getString(R.string.dash_previous_period_value, text(prev))
+                    else context.getString(R.string.dash_previous_period_missing),
+                    "tile_previous_period_${metric.title}",
+                )
+                any = true
+            }
+            if (DashboardTileFeature.TREND in requestedConfig) {
+                val delta = stats.previousPeriod.delta
+                val trend = stats.previousPeriod.trend
+                val line = if (delta.available && trend != null) {
+                    val deltaText = (if (delta.value!! > 0) "+" else "") + text(delta)
+                    context.getString(when (trend) {
+                        DashboardTrend.UP -> R.string.dash_trend_up
+                        DashboardTrend.DOWN -> R.string.dash_trend_down
+                        DashboardTrend.STABLE -> R.string.dash_trend_stable
+                    }, deltaText)
+                } else context.getString(R.string.dash_trend_unavailable)
+                addLine(line, "tile_trend_${metric.title}")
+                any = true
+            }
+            if (DashboardTileFeature.LAST_UPDATED in requestedConfig) {
+                val at = stats.lastUpdated
+                val line = if (at == null) context.getString(R.string.dash_last_updated_missing)
+                else {
+                    val pattern = android.text.format.DateFormat.getBestDateTimePattern(context.displayLocale(), "yMdHm")
+                    val fmt = java.time.format.DateTimeFormatter.ofPattern(pattern, context.displayLocale()).withZone(ZoneId.systemDefault())
+                    context.getString(R.string.dash_last_updated_value, fmt.format(at))
+                }
+                addLine(line, "tile_last_updated_${metric.title}")
+                any = true
+            }
+            if (DashboardTileFeature.VALUE_COUNT in requestedConfig) {
+                addLine(context.getString(R.string.dash_value_count_value, stats.todayCount), "tile_value_count_${metric.title}")
+                any = true
+            }
+            if (DashboardTileFeature.COVERAGE in requestedConfig) {
+                val coverage = stats.coveragePercent
+                val line = if (coverage != null) {
+                    context.getString(R.string.dash_coverage_value, NumberFormat.getNumberInstance(context.displayLocale()).apply {
+                        minimumFractionDigits = 0; maximumFractionDigits = 0
+                    }.format(coverage))
+                } else context.getString(R.string.dash_coverage_unavailable)
+                addLine(line, "tile_coverage_${metric.title}")
+                any = true
+            }
+            if (DashboardTileFeature.SOURCES in requestedConfig) {
+                val note = stats.sourcesNote?.takeIf { it.isNotBlank() } ?: context.getString(R.string.dash_unavailable)
+                addLine(context.getString(R.string.dash_sources_value, note), "tile_sources_${metric.title}")
+                any = true
+            }
+            if (DashboardTileFeature.WEEK_SAME_TIME in requestedConfig) {
+                val week = stats.weekSameTimeAverage
+                val delta = stats.weekSameTimeDelta
+                val deltaText = delta?.let { d ->
+                    "  ${if (d > 0.05) "▲" else if (d < -0.05) "▼" else "●"} ${if (d > 0) "+" else ""}${number(d)}"
+                } ?: ""
+                val weekText = if (week == null) context.getString(R.string.ov_week_pending, stats.weekSameTimeDays, TileInsightCalc.MIN_WEEK_DAYS)
+                    else context.getString(R.string.ov_week_now, DashboardStatFormat.value(context, week, unit)) + deltaText
+                addLine(weekText, "tile_week_same_time_${metric.title}", if (week == null) muted else ink, week != null)
+                any = true
+            }
+            if (DashboardTileFeature.BAND_HISTORY in requestedConfig) {
+                stats.fit?.let { fit ->
+                    val dayLabel = if (fit.date == java.time.LocalDate.now()) context.getString(R.string.ov_today_word)
+                        else fit.date.format(java.time.format.DateTimeFormatter.ofPattern(context.shortDatePattern(false), context.displayLocale()))
+                    val fitText = context.getString(R.string.ov_band_history, dayLabel, number(fit.average), number(fit.min), number(fit.max), unit, valuesText(fit.count))
+                    box.addView(label(fitText, 11f, muted).apply { tag = "tile_fit_${metric.title}" },
+                        LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                    if (fit.hourly.count { it != null } >= 2) box.addView(SparkView(context, accent, palette.track, unit).apply {
+                        alpha = 0.7f; tag = "tile_fit_spark_${metric.title}"; show(fit.hourly, java.time.LocalTime.now().hour)
+                    }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+                    any = true
+                }
+            }
+            if (DashboardTileFeature.BAND_DAY_TOTAL in requestedConfig) {
+                stats.bandDay?.let { d ->
+                    val at = stats.bandDayLatestMs?.let {
+                        java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))
+                    } ?: "–"
+                    box.addView(label(context.getString(R.string.ov_band_active_kcal, number(d.total), at), 11f, muted).apply {
+                        tag = "tile_band_day_${metric.title}"
+                    }, LayoutParams(-1, -2).apply { topMargin = dp(if (stats.todayCount > 0) 8 else 0) })
+                    any = true
+                }
+            }
+            if (DashboardTileFeature.SPO2_BANDS in requestedConfig) {
+                stats.spo2Bands?.let { (hi, mid, lo) ->
+                    box.addView(object : View(context) {
+                        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                        private val r = android.graphics.RectF()
+                        override fun onDraw(c: Canvas) {
+                            val w = width.toFloat(); var x = 0f
+                            listOf(hi to palette.indicator, mid to palette.oxygen, lo to Color.rgb(205, 57, 65)).forEach { (share, col) ->
+                                if (share <= 0.0) return@forEach
+                                val seg = (share / 100.0).toFloat() * w
+                                p.color = col; p.alpha = 200; r.set(x, 0f, x + seg, height.toFloat())
+                                c.drawRoundRect(r, height / 2f, height / 2f, p); x += seg
+                            }
+                        }
+                    }.apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+                        LayoutParams(-1, dp(7)).apply { topMargin = dp(8) })
+                    box.addView(label(context.getString(R.string.ov_spo2_bands, hi.toInt(), mid.toInt(), lo.toInt()), 10f, muted),
+                        LayoutParams(-1, -2).apply { topMargin = dp(3) })
+                    any = true
+                }
+            }
+            box.visibility = if (any) View.VISIBLE else View.GONE
+        }
+        val receivedAt = metric.receivedAt
+        val note = metric.note
+        val key = "${descriptor.id}:${java.time.LocalDate.now()}:${receivedAt?.toEpochMilli() ?: 0L}"
+        statsCache[key]?.takeIf { System.currentTimeMillis() - it.second < INSIGHT_CACHE_MS }?.let { render(it.first); return }
+        val app = context.applicationContext
         Thread {
-            val insight = try { TileInsightReader(context.applicationContext).read(measurement, java.time.ZoneId.systemDefault(), java.time.Instant.now()) }
-                catch (_: Exception) { null }
-            if (insight != null) insightCache[key] = insight to System.currentTimeMillis()
-            if (insight != null) post { if (isAttachedToWindow) render(insight) }
+            val zone = ZoneId.systemDefault()
+            val now = Instant.now()
+            val day = DashboardDay(LocalDate.ofEpochDay(now.atZone(zone).toLocalDate().toEpochDay()), zone)
+            val insight = try { TileInsightReader(app).read(measurement, zone, now) } catch (_: Exception) { null }
+            if (insight != null) {
+                val needsPeriod = requestedConfig.any {
+                    it == DashboardTileFeature.WEEK_MIN || it == DashboardTileFeature.WEEK_AVG ||
+                        it == DashboardTileFeature.WEEK_MAX || it == DashboardTileFeature.MONTH_MIN ||
+                        it == DashboardTileFeature.MONTH_AVG || it == DashboardTileFeature.MONTH_MAX ||
+                        it == DashboardTileFeature.PREVIOUS_PERIOD || it == DashboardTileFeature.TREND
+                }
+                val daily = if (needsPeriod) try {
+                    DashboardPeriodReader(app).read(measurement, zone, day.date, 60, now)
+                } catch (_: Exception) { emptyMap() } else emptyMap()
+                val goalValue = if (measurement == DashboardMeasurement.STEPS) stepGoal?.toLong() else null
+                val progress = if (measurement == DashboardMeasurement.STEPS && goalValue != null && goalValue > 0 && insight.current != null) {
+                    100.0 * insight.current / goalValue
+                } else null
+                val stats = DashboardStatisticsCalculator.summarize(
+                    descriptor, insight, daily, day.date,
+                    goal = goalValue,
+                    goalProgress = progress,
+                    goalReached = progress?.let { it >= 100.0 },
+                    lastUpdated = receivedAt,
+                    sourcesNote = note,
+                )
+                statsCache[key] = stats to System.currentTimeMillis()
+                post { if (isAttachedToWindow) render(stats) }
+            }
         }.start()
     }
 
