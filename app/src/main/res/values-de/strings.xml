@@ -215,6 +215,7 @@
     <string name="main_rec_storage_fault_previous">In einer früheren Aufzeichnung traten um %4$s lokale Schreibfehler auf. Diese Aufzeichnung läuft; das bestätigt nicht, dass ihre neuesten Messwerte gespeichert wurden. Seit der letzten Bestätigung: %1$d fehlgeschlagene Schreibvorgänge; %2$d Messwerte nicht gespeichert. Ursache: %3$s.</string>
     <string name="main_rec_storage_fault_previous_stopped">In einer früheren Aufzeichnung traten um %4$s lokale Schreibfehler auf. Die Aufzeichnung ist derzeit aus; der Grund für das Ende dieser späteren Aufzeichnung ist hier nicht bekannt. Seit der letzten Bestätigung: %1$d fehlgeschlagene Schreibvorgänge; %2$d Messwerte nicht gespeichert. Ursache: %3$s.</string>
     <string name="main_rec_storage_time_unknown">Zeit unbekannt</string>
+    <string name="main_rec_storage_later_failure">Späterer Fehler um %1$s: %2$s; %3$d Messwert(e) nicht gespeichert.</string>
     <string name="main_rec_storage_cause_queue">Schreibwarteschlange voll oder geschlossen</string>
     <string name="main_rec_storage_cause_queue_full">Schreibwarteschlange voll (%1$d/%2$d Aufträge aktiv oder wartend)</string>
     <string name="main_rec_storage_cause_queue_full_unknown">Schreibwarteschlange voll (Tiefe nicht verfügbar)</string>
