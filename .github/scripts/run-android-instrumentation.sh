@@ -5,6 +5,15 @@ scope="${CI_SCOPE:-}"
 instrumentation_class="${INSTRUMENTATION_CLASS:-ALL}"
 history_benchmark="${RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK:-false}"
 
+capture_measurement_log() {
+  mkdir -p app/build/reports/androidTests/connected/debug
+  adb logcat -d -v threadtime -s \
+    W16K_BENCH:I RecorderR1Benchmark:I System.out:I RecorderWriteBenchmark:I \
+    RecorderBatchingBenchmark:I RecorderPipelineBenchmark:I HistoryPerformanceTest:I \
+    PulseLibreBench:I \
+    >app/build/reports/androidTests/connected/debug/w16k-measurements.log || true
+}
+
 if [[ "$instrumentation_class" != "ALL" ]]; then
   if [[ "$scope" != "QUICK" ]]; then
     echo "::error::A targeted instrumentation class requires QUICK scope; it cannot claim FULL/RELEASE validation."
@@ -33,14 +42,13 @@ if [[ "$instrumentation_class" != "ALL" ]]; then
   fi
   bash .github/scripts/require-emulator-serial.sh
   gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+  set +e
   gradle :app:connectedDebugAndroidTest --stacktrace \
     "-Pandroid.testInstrumentationRunnerArguments.class=$instrumentation_class"
-  if [[ "$instrumentation_class" == "de.pulselibre.L3Wave16cLive10kBenchmarkInstrumentedTest" ]]; then
-    mkdir -p app/build/reports/androidTests/connected/debug
-    adb logcat -d -s W16K_BENCH:I \
-      >app/build/reports/androidTests/connected/debug/w16k-benchmark.log
-  fi
-  exit 0
+  test_status=$?
+  set -e
+  capture_measurement_log
+  exit "$test_status"
 fi
 
 if [[ "$scope" != "FULL" ]]; then
@@ -48,10 +56,14 @@ if [[ "$scope" != "FULL" ]]; then
   exit 1
 fi
 
+set +e
 bash tools/ci/run-ci.sh emulator --scope FULL
-mkdir -p app/build/reports/androidTests/connected/debug
-adb logcat -d -s W16K_BENCH:I \
-  >app/build/reports/androidTests/connected/debug/w16k-benchmark.log
+test_status=$?
+set -e
+capture_measurement_log
+if [[ "$test_status" -ne 0 ]]; then
+  exit "$test_status"
+fi
 
 if [[ "$history_benchmark" == "true" ]]; then
   gradle :app:connectedDebugAndroidTest --stacktrace \
