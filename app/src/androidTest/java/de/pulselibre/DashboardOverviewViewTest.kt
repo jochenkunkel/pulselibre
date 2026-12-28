@@ -358,6 +358,58 @@ class DashboardOverviewViewTest {
         assertFalse(DashboardTileFeature.SPO2_BANDS in steps)
     }
 
+    @Test fun customizePresetsResetTileAndHideOptionalControlsUpdateSelections() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var savedConfigs: Map<String, Set<DashboardTileFeature>>? = null
+        var savedEntries: List<DashboardLayout.Entry>? = null
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        val initial = listOf(
+            DashboardLayout.Entry(DashboardTileCatalog.HEART, visible = false),
+            DashboardLayout.Entry(DashboardTileCatalog.STEPS, visible = false),
+        )
+        androidx.test.core.app.ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                dialog = showDashboardCustomize(
+                    activity, initial, onSave = { savedEntries = it }, onReset = {},
+                    onSaveConfigs = { savedConfigs = it },
+                    initialConfigs = mapOf(
+                        DashboardTileCatalog.HEART to DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.HEART),
+                        DashboardTileCatalog.STEPS to DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.STEPS),
+                    ),
+                )
+            }
+            val decor = requireNotNull(dialog.window).decorView
+            scenario.onActivity { decor.findViewWithTag<View>("customize_preset_detail")!!.performClick() }
+            scenario.onActivity {
+                decor.findViewWithTag<View>("customize_toggle_${DashboardTileCatalog.HEART}")!!.performClick()
+            }
+            scenario.onActivity {
+                val weekMin = decor.findViewWithTag<android.widget.CheckBox>("customize_feature_${DashboardTileCatalog.HEART}_week_min")
+                assertTrue("detail preset must enable week minimum", weekMin!!.isChecked)
+                decor.findViewWithTag<View>("customize_reset_${DashboardTileCatalog.HEART}")!!.performClick()
+            }
+            scenario.onActivity {
+                val weekMin = decor.findViewWithTag<android.widget.CheckBox>("customize_feature_${DashboardTileCatalog.HEART}_week_min")
+                val todayMin = decor.findViewWithTag<android.widget.CheckBox>("customize_feature_${DashboardTileCatalog.HEART}_today_min")
+                assertFalse("tile reset restores default without week minimum", weekMin!!.isChecked)
+                assertTrue("tile reset keeps default today minimum", todayMin!!.isChecked)
+                decor.findViewWithTag<View>("customize_preset_all")!!.performClick()
+            }
+            scenario.onActivity {
+                assertTrue("show all makes hidden tiles visible", decor.findViewWithTag<android.widget.CheckBox>("customize_visible_${DashboardTileCatalog.HEART}")!!.isChecked)
+                decor.findViewWithTag<View>("customize_preset_optional_hidden")!!.performClick()
+            }
+            scenario.onActivity {
+                dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+        }
+        assertTrue(savedEntries!!.all { it.visible })
+        val configs = requireNotNull(savedConfigs)
+        assertTrue(configs[DashboardTileCatalog.HEART].isNullOrEmpty())
+        assertTrue(configs[DashboardTileCatalog.STEPS].isNullOrEmpty())
+    }
+
     @Test fun layoutAndTileConfigMigrateSurviveBackupRestoreAndReset() {
         val base = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
         val wrapper = object : android.content.ContextWrapper(base) {
