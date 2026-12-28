@@ -640,16 +640,53 @@ class CirqaRecorderQueueIntegrationTest {
         assertEquals("later causes remain inspectable", listOf("sqlite_full", "queue_capacity_or_closed"),
             repeated.eventHistory.map { it.cause })
 
+        RecorderStorageFaultStore.record(
+            prefs, "storage_drain_failed", "sqlite_io", "generation-a", droppedReadings = 0, atMs = 25L,
+        )
+        val ringFull = RecorderStorageFaultStore.record(
+            prefs, "storage_write_failed", "store_returned_false", "generation-a",
+            droppedReadings = 1, atMs = 28L,
+        )
+        assertEquals("the stable first cause survives a full event ring", "sqlite_full", ringFull.cause)
+        assertEquals("ring keeps the first event and the latest later events",
+            listOf("sqlite_full", "sqlite_io", "store_returned_false"),
+            ringFull.eventHistory.map { it.cause })
+
         val nextGeneration = RecorderStorageFaultStore.record(
             prefs, "storage_write_failed", "sqlite_busy_exhausted", "generation-b",
             droppedReadings = 1, atMs = 30L,
         )
         assertEquals("new run gets its own cause", "sqlite_busy_exhausted", nextGeneration.cause)
         assertEquals("new run gets its own timestamp", 30L, nextGeneration.atMs)
-        assertEquals("counters remain cumulative until explicit acknowledgement", 3, nextGeneration.failedWrites)
+        assertEquals("counters remain cumulative until explicit acknowledgement", 5, nextGeneration.failedWrites)
         assertEquals("new failure belongs to its actual run", "generation-b", nextGeneration.recordingGeneration)
         assertEquals("new generation starts a fresh event history", listOf("sqlite_busy_exhausted"),
             nextGeneration.eventHistory.map { it.cause })
+    }
+
+    @Test
+    fun activeFaultRecordedBeforeEventHistoryKeepsFirstCauseAndShowsLaterEvents() {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        RecorderStorageFaultStore.acknowledge(prefs)
+        try {
+            assertTrue(prefs.edit()
+                .putBoolean(RecorderStorageFaultStore.KEY_ACTIVE, true)
+                .putInt(RecorderStorageFaultStore.KEY_FAILED_WRITES, 1)
+                .putInt(RecorderStorageFaultStore.KEY_DROPPED_READINGS, 1)
+                .putString(RecorderStorageFaultStore.KEY_REASON, "storage_write_failed")
+                .putString(RecorderStorageFaultStore.KEY_CAUSE, "sqlite_full")
+                .putLong(RecorderStorageFaultStore.KEY_AT_MS, 10L)
+                .putString(RecorderStorageFaultStore.KEY_GENERATION, "generation-a")
+                .commit())
+            val later = RecorderStorageFaultStore.record(
+                prefs, "storage_drain_failed", "queue_closed", "generation-a", droppedReadings = 1, atMs = 20L,
+            )
+            assertEquals("legacy first cause stays primary", "sqlite_full", later.cause)
+            assertEquals("later event is visible alongside the anchored legacy first event",
+                listOf("sqlite_full", "queue_closed"), later.eventHistory.map { it.cause })
+        } finally {
+            RecorderStorageFaultStore.acknowledge(prefs)
+        }
     }
 
     @Test

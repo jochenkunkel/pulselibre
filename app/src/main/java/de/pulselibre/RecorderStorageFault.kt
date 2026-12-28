@@ -143,8 +143,29 @@ internal object RecorderStorageFaultStore {
             queueCapacity = queueCapacity,
             queueDiagnostics = queueDiagnostics,
         )
-        val eventHistory = ((if (sameFailureEpisode) readFaultEvents(prefs) else emptyList()) + event)
-            .takeLast(MAX_EVENT_HISTORY)
+        val previousEvents = if (sameFailureEpisode) readFaultEvents(prefs) else emptyList()
+        // Keep the first event anchored even if an active fault predates event-history persistence.
+        val historyPrefix = when {
+            previousEvents.isNotEmpty() -> previousEvents
+            sameFailureEpisode -> listOf(
+                RecorderFaultEvent(
+                    atMs = prefs.getLong(KEY_AT_MS, atMs),
+                    reason = prefs.getString(KEY_REASON, reason) ?: reason,
+                    cause = prefs.getString(KEY_CAUSE, cause) ?: cause,
+                    droppedReadings = prefs.getInt(KEY_DROPPED_READINGS, 0).coerceAtLeast(0),
+                    queueDepthAtFailure = prefs.getInt(KEY_QUEUE_DEPTH, -1).takeIf { it >= 0 },
+                    queueCapacity = prefs.getInt(KEY_QUEUE_CAPACITY, -1).takeIf { it >= 0 },
+                    queueDiagnostics = readQueueDiagnostics(prefs),
+                )
+            )
+            else -> emptyList()
+        }
+        val allEvents = historyPrefix + event
+        val eventHistory = if (allEvents.size <= MAX_EVENT_HISTORY) {
+            allEvents
+        } else {
+            listOf(allEvents.first()) + allEvents.drop(1).takeLast(MAX_EVENT_HISTORY - 1)
+        }
         val editor = prefs.edit()
             .putBoolean(KEY_ACTIVE, true)
             .putInt(KEY_FAILED_WRITES, writes)

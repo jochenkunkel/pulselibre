@@ -169,14 +169,8 @@ class RecorderProcessCrashInstrumentedTest {
             childPid = -1
 
             val persisted = readPrefsFromDisk(namespace)
-            val durableRecoveryRequired = persisted[RecorderStorageRecoveryGate.KEY_REQUIRED] == "true"
-            val durableUnclosedSession = persisted[RecorderStorageRecoveryGate.KEY_SESSION_OPEN] == "true" &&
-                !persisted[RecorderStorageRecoveryGate.KEY_SESSION_PROCESS].isNullOrBlank()
-            assertTrue(
-                "recovery interlock must be durable through either its explicit gate or the pre-persisted " +
-                    "unclosed-session marker",
-                durableRecoveryRequired || durableUnclosedSession,
-            )
+            assertEquals("recovery interlock must be durably persisted before process death",
+                "true", persisted[RecorderStorageRecoveryGate.KEY_REQUIRED])
             val lastReading = persisted[CirqaContinuousRecordingService.KEY_LAST_READING_MS]
             assertTrue("failed reading must not advance persisted freshness",
                 lastReading == null || lastReading.toLongOrNull() == 0L)
