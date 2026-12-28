@@ -697,10 +697,28 @@ class PersonalSettingsDialogTest {
                 val alphaRadio = awaitDeviceView(dialog, "settings_device_option_$alpha") as android.widget.RadioButton
                 val betaRadio = awaitDeviceView(dialog, "settings_device_option_$beta") as android.widget.RadioButton
                 val firstContext = contextRef.get()!!
-                val clickStart = android.os.SystemClock.elapsedRealtime()
-                instrumentation.runOnMainSync { alphaRadio.performClick() }
-                val clickMs = android.os.SystemClock.elapsedRealtime() - clickStart
-                assertTrue("radio click must enqueue commit off UI thread (took ${clickMs}ms)", clickMs < 500L)
+                val clickDurationNs = AtomicReference<Long>()
+                val mainDispatchWaitNs = AtomicReference<Long>()
+                val dispatchStartNs = android.os.SystemClock.elapsedRealtimeNanos()
+                instrumentation.runOnMainSync {
+                    val clickStartNs = android.os.SystemClock.elapsedRealtimeNanos()
+                    mainDispatchWaitNs.set(clickStartNs - dispatchStartNs)
+                    alphaRadio.performClick()
+                    clickDurationNs.set(android.os.SystemClock.elapsedRealtimeNanos() - clickStartNs)
+                }
+                val totalDispatchMs = TimeUnit.NANOSECONDS.toMillis(
+                    android.os.SystemClock.elapsedRealtimeNanos() - dispatchStartNs,
+                )
+                val mainWaitMs = TimeUnit.NANOSECONDS.toMillis(checkNotNull(mainDispatchWaitNs.get()))
+                val clickHandlerMs = TimeUnit.NANOSECONDS.toMillis(checkNotNull(clickDurationNs.get()))
+                println(
+                    "PERSONAL_SETTINGS_CLICK mainDispatchWaitMs=$mainWaitMs handlerMs=$clickHandlerMs " +
+                        "totalDispatchMs=$totalDispatchMs",
+                )
+                assertTrue(
+                    "radio click handler must enqueue commit off UI thread (took ${clickHandlerMs}ms)",
+                    clickHandlerMs < 500L,
+                )
                 assertTrue("selection commit must reach worker", firstContext.blockEntered!!.await(2, TimeUnit.SECONDS))
                 instrumentation.runOnMainSync {
                     val status = dialog.window!!.decorView

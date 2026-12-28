@@ -72,9 +72,26 @@ class RecorderQueueStabilitySoakInstrumentedTest {
 
     @Test
     fun queueReachesCapacityAfter63SecondsAndExplicitlyRejectsTheNextOneHertzOffer() {
+        runQueueCapacityBoundary(rateHz = 1)
+    }
+
+    @Test
+    fun queueCapacityBoundaryAtFiveAndTenHertzMatchesCalculatedFillTime() {
+        runQueueCapacityBoundary(rateHz = 5)
+        runQueueCapacityBoundary(rateHz = 10)
+    }
+
+    @Test
+    fun queueReachesCapacityAfter3Point15SecondsAndExplicitlyRejectsTheNext20HzOffer() {
+        runQueueCapacityBoundary(rateHz = 20)
+    }
+
+    private fun runQueueCapacityBoundary(rateHz: Int) {
+        require(rateHz in setOf(1, 5, 10, 20))
         val base = ApplicationProvider.getApplicationContext<Context>()
-        val root = Files.createTempDirectory(base.cacheDir.toPath(), "recorder-boundary-").toFile()
-        val context = IsolatedContext(base, root, "recorder-boundary-${System.nanoTime()}")
+        val suffix = "${rateHz}hz-${System.nanoTime()}"
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "recorder-boundary-$suffix-").toFile()
+        val context = IsolatedContext(base, root, "recorder-boundary-$suffix")
         val store = CirqaDatabaseEventLineStore(context)
         val log = CirqaLocalLog(store)
         val writer = Executors.newSingleThreadExecutor()
@@ -84,16 +101,16 @@ class RecorderQueueStabilitySoakInstrumentedTest {
         val drained = CountDownLatch(1)
         val acceptedOutcomes = AtomicInteger()
         val failedOutcomes = AtomicInteger()
-        val startedAtMs = SystemClock.elapsedRealtime()
+        val intervalMs = 1_000L / rateHz
         try {
             val initial = queue.submit(onComplete = { result ->
                 if (result == LiveWriteTaskResult.PERSISTED) acceptedOutcomes.incrementAndGet()
                 else failedOutcomes.incrementAndGet()
             }) {
-                queue.beginStoreCall()
                 writerStarted.countDown()
+                check(releaseWriter.await(75, TimeUnit.SECONDS)) { "boundary writer was not released" }
+                queue.beginStoreCall()
                 try {
-                    check(releaseWriter.await(75, TimeUnit.SECONDS)) { "boundary writer was not released" }
                     if (log.append("reading", mapOf("service" to 6, "bpm" to 70, "sequence" to 0, "synthetic" to true)))
                         LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
                 } finally {
@@ -103,12 +120,13 @@ class RecorderQueueStabilitySoakInstrumentedTest {
             assertTrue(initial.accepted)
             assertTrue("first writer did not enter the controlled SQLite-call boundary",
                 writerStarted.await(5, TimeUnit.SECONDS))
+            val firstOfferAtMs = SystemClock.elapsedRealtime()
 
-            // The first task occupies one of 64 slots. One arrival per second fills the remaining 63 slots at t=63s.
+            // The blocked writer uses one slot; 63 queued arrivals fill the rest at 63/rate seconds.
             for (sequence in 1..63) {
-                val target = startedAtMs + sequence * 1_000L
+                val target = firstOfferAtMs + sequence * intervalMs
                 while (SystemClock.elapsedRealtime() < target) {
-                    SystemClock.sleep((target - SystemClock.elapsedRealtime()).coerceAtMost(25L))
+                    SystemClock.sleep((target - SystemClock.elapsedRealtime()).coerceAtMost(10L))
                 }
                 val result = queue.submit(onComplete = { outcome ->
                     if (outcome == LiveWriteTaskResult.PERSISTED) acceptedOutcomes.incrementAndGet()
@@ -118,15 +136,22 @@ class RecorderQueueStabilitySoakInstrumentedTest {
                             "service" to 6, "bpm" to 70 + sequence % 20, "sequence" to sequence, "synthetic" to true,
                         ))) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
                 }
-                assertTrue("one-Hz offer $sequence must be accepted before capacity is reached", result.accepted)
+                assertTrue("${rateHz}-Hz offer $sequence must be accepted before capacity is reached", result.accepted)
             }
             val full = queue.snapshot()
             assertEquals(64, full.inFlight)
             assertEquals(BoundedLiveWriteQueue.ProcessingPhase.WRITER, full.phase)
-            assertNotNull("blocked storage call must have a live age", full.activeStoreCallMs)
-            assertTrue("active store age must be visible", (full.activeStoreCallMs ?: 0L) >= 60_000L)
-            assertTrue("oldest accepted task age must include the blocked writer", (full.oldestAgeMs ?: 0L) >= 60_000L)
+            assertEquals("a writer waiting before SQLite must not appear as an active store call", null, full.activeStoreCallMs)
+            val expectedFullMs = 63L * intervalMs
+            assertTrue("active writer age must reach the calculated $expectedFullMs-ms boundary",
+                (full.activePhaseMs ?: 0L) >= expectedFullMs - 250L)
+            assertTrue("oldest accepted task age must include the blocked writer",
+                (full.oldestAgeMs ?: 0L) >= expectedFullMs - 250L)
 
+            val nextOfferAtMs = firstOfferAtMs + 64L * intervalMs
+            while (SystemClock.elapsedRealtime() < nextOfferAtMs) {
+                SystemClock.sleep((nextOfferAtMs - SystemClock.elapsedRealtime()).coerceAtMost(10L))
+            }
             val rejectedAt = SystemClock.elapsedRealtime()
             val rejected = queue.submit(onComplete = { failedOutcomes.incrementAndGet() }) {
                 if (log.append("reading", mapOf("service" to 6, "bpm" to 71, "sequence" to 64, "synthetic" to true)))
@@ -136,9 +161,10 @@ class RecorderQueueStabilitySoakInstrumentedTest {
             assertEquals(64, rejected.inFlightAtRejection)
             assertEquals(64, rejected.capacityAtRejection)
             assertEquals(BoundedLiveWriteQueue.AdmissionRejection.QUEUE_FULL, rejected.admissionRejection)
-            val blockedMs = rejectedAt - startedAtMs
-            assertTrue("first reject should occur near the calculated 64-second boundary: ${blockedMs}ms",
-                blockedMs in 63_000L..70_000L)
+            val blockedMs = rejectedAt - firstOfferAtMs
+            val expectedRejectMs = 64L * intervalMs
+            assertTrue("$rateHz-Hz first rejection should occur near ${expectedRejectMs}ms, got ${blockedMs}ms",
+                blockedMs in expectedRejectMs..(expectedRejectMs + 2_000L))
 
             releaseWriter.countDown()
             queue.shutdown { drained.countDown() }
@@ -160,10 +186,12 @@ class RecorderQueueStabilitySoakInstrumentedTest {
                 })
             }
             println(
-                "RECORDER_BOUNDARY rateHz=1.0 capacity=64 blockedMs=$blockedMs accepted=64 rejected=1 " +
+                "RECORDER_BOUNDARY rateHz=$rateHz capacity=64 expectedRejectMs=$expectedRejectMs " +
+                    "blockedMs=$blockedMs accepted=64 rejected=1 " +
                     "persisted=64 failed=0 duplicates=0 peakQueue=${queue.snapshot().peakInFlight} " +
-                    "phase=${full.phase} activeStoreMs=${full.activeStoreCallMs} oldestAgeMs=${full.oldestAgeMs} " +
-                    "scope=synthetic_sqlite",
+                    "phase=${full.phase} activeWriterMs=${full.activePhaseMs} activeStoreMs=${full.activeStoreCallMs} " +
+                    "oldestAgeMs=${full.oldestAgeMs} " +
+                    "scope=synthetic_blocked_writer",
             )
         } finally {
             releaseWriter.countDown()
@@ -177,11 +205,14 @@ class RecorderQueueStabilitySoakInstrumentedTest {
 
     @Test
     fun thirtyMinuteOneHertzSyntheticRecorderSoakWithParallelProductReadsAndMaintenance() {
-        val enabled = InstrumentationRegistry.getArguments().getString("runRecorderThirtyMinuteSoak") == "true"
-        assumeTrue("manual 30-minute acceptance run requires -e runRecorderThirtyMinuteSoak true", enabled)
+        val arguments = InstrumentationRegistry.getArguments()
+        val enabled = arguments.getString("runRecorderThirtyMinuteSoak") == "true"
+        assumeTrue("manual soak acceptance run requires -e runRecorderThirtyMinuteSoak true", enabled)
+        val durationMinutes = arguments.getString("recorderSoakDurationMinutes")?.toLongOrNull() ?: 30L
+        require(durationMinutes in 30L..60L) { "recorderSoakDurationMinutes must be between 30 and 60" }
 
         val base = ApplicationProvider.getApplicationContext<Context>()
-        val root = Files.createTempDirectory(base.cacheDir.toPath(), "recorder-30m-soak-").toFile()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "recorder-${durationMinutes}m-soak-").toFile()
         val context = IsolatedContext(base, root, "recorder-soak-${System.nanoTime()}")
         val store = CirqaDatabaseEventLineStore(context)
         val log = CirqaLocalLog(store)
@@ -197,6 +228,7 @@ class RecorderQueueStabilitySoakInstrumentedTest {
         val activityReads = AtomicInteger()
         val trendReads = AtomicInteger()
         val maintenanceRuns = AtomicInteger()
+        val backupRuns = AtomicInteger()
         val backupBytes = AtomicLong()
         val compactions = AtomicInteger()
         val readErrors = java.util.concurrent.ConcurrentLinkedQueue<String>()
@@ -250,6 +282,7 @@ class RecorderQueueStabilitySoakInstrumentedTest {
                 val archive = ByteArrayOutputStream()
                 DatabaseBackup.write(context, archive)
                 backupBytes.addAndGet(archive.size().toLong())
+                backupRuns.incrementAndGet()
                 maintenanceRuns.incrementAndGet()
             } catch (failure: Throwable) {
                 maintenanceErrors.add("backup_${failure.javaClass.simpleName}")
@@ -267,7 +300,7 @@ class RecorderQueueStabilitySoakInstrumentedTest {
             }
         }, 10, 10, TimeUnit.MINUTES)
 
-        val durationMs = TimeUnit.MINUTES.toMillis(30)
+        val durationMs = TimeUnit.MINUTES.toMillis(durationMinutes)
         val startedAt = SystemClock.elapsedRealtime()
         val elapsedSamples = java.util.concurrent.ConcurrentLinkedQueue<Long>()
         try {
@@ -344,8 +377,10 @@ class RecorderQueueStabilitySoakInstrumentedTest {
             val measuredRate = sequence / elapsedSeconds
             val p50OfferMs = percentileMs(elapsedSamples.toList(), 0.50)
             val p95OfferMs = percentileMs(elapsedSamples.toList(), 0.95)
-            assertTrue("soak must cover at least 30 minutes", elapsedSeconds >= 1_800.0)
-            assertTrue("one-Hz producer must create at least 1,795 readings (got $sequence)", sequence >= 1_795)
+            assertTrue("soak must cover at least $durationMinutes minutes", elapsedSeconds >= durationMinutes * 60.0)
+            val expectedOffers = durationMinutes * 60L
+            assertTrue("one-Hz producer must create at least ${expectedOffers - 5} readings (got $sequence)",
+                sequence >= expectedOffers - 5)
             assertEquals(sequence, accepted.get())
             assertEquals("normal baseline must not reject offers", 0, rejected.get())
             assertEquals(accepted.get(), persisted.get())
@@ -356,16 +391,17 @@ class RecorderQueueStabilitySoakInstrumentedTest {
             assertEquals((0 until sequence).toList(), sequences.sorted())
             assertEquals(accepted.get().toLong(), finalSnapshot.persisted)
             assertEquals(0, finalSnapshot.inFlight)
-            assertEquals("UI/streak controller must run throughout", true, streakReads.get() >= 350)
-            assertTrue("activity read port must run repeatedly", activityReads.get() >= 50)
-            assertTrue("trend read port must run repeatedly", trendReads.get() >= 50)
-            assertTrue("periodic backups must run", maintenanceRuns.get() >= 5)
+            assertTrue("UI/streak controller must run throughout", streakReads.get() >= durationMinutes * 12 - 10)
+            assertTrue("activity read port must run repeatedly", activityReads.get() >= durationMinutes * 2 - 10)
+            assertTrue("trend read port must run repeatedly", trendReads.get() >= durationMinutes * 2 - 10)
+            assertTrue("periodic backups must run throughout", backupRuns.get() >= durationMinutes / 5 - 1)
+            assertTrue("periodic compaction must run throughout", compactions.get() >= durationMinutes / 10 - 1)
             assertTrue("backup output must be non-empty", backupBytes.get() > 0L)
             assertTrue("reader errors: $readErrors", readErrors.isEmpty())
             assertTrue("maintenance errors: $maintenanceErrors", maintenanceErrors.isEmpty())
 
             println(
-                "RECORDER_30M_SOAK durationMs=${SystemClock.elapsedRealtime() - startedAt} " +
+                "RECORDER_${durationMinutes}M_SOAK durationMs=${SystemClock.elapsedRealtime() - startedAt} " +
                     "offered=$sequence accepted=${accepted.get()} rejected=${rejected.get()} " +
                     "completed=${completed.get()} persisted=${persisted.get()} failed=${failures.get()} " +
                     "dbRows=${rows.size} duplicates=${rows.size - sequences.toSet().size} " +
@@ -375,7 +411,8 @@ class RecorderQueueStabilitySoakInstrumentedTest {
                     "sqliteBusyRetries=${finalSnapshot.busyRetries} busyRetryWaitMs=${finalSnapshot.totalBusyRetryWaitMs} " +
                     "maxPssKb=${maxPssKb.get()} maxJavaHeapBytes=${maxJavaHeapBytes.get()} " +
                     "streakReads=${streakReads.get()} activityReads=${activityReads.get()} trendReads=${trendReads.get()} " +
-                    "maintenanceRuns=${maintenanceRuns.get()} compactions=${compactions.get()} backupBytes=${backupBytes.get()} " +
+                    "maintenanceRuns=${maintenanceRuns.get()} backupRuns=${backupRuns.get()} " +
+                    "compactions=${compactions.get()} backupBytes=${backupBytes.get()} " +
                     "offerMsP50=$p50OfferMs offerMsP95=$p95OfferMs scope=synthetic_emulator_only",
             )
         } finally {
