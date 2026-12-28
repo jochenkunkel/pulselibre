@@ -154,7 +154,7 @@ class Dashboard1418L3ReviewInstrumentedTest {
     }
 
     @Test
-    fun qualityAndSourceHintRemainVisibleWhenSourcesOptionIsNotEnabled() {
+    fun unvalidatedQualityIndicatorRemainsVisibleWithSourcesOptionDisabled() {
         val ctx = isolated("quality-hint")
         val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
@@ -166,14 +166,16 @@ class Dashboard1418L3ReviewInstrumentedTest {
                     val frame = FrameLayout(activity)
                     frame.addView(view)
                     activity.setContentView(frame)
-                    view.render(listOf(DashboardMetric("Herzfrequenz", "70 bpm", note, Instant.now())))
+                    view.render(listOf(DashboardMetric("Stress (Geräteskala)", "34 / 100", note, Instant.now())))
                 }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 val all = descendants(view).flatMap { v ->
                     listOfNotNull((v as? TextView)?.text?.toString(), v.contentDescription?.toString())
                 }.joinToString(" | ")
-                assertTrue("mandatory quality/source hint must remain visible with SOURCES hidden; got: $all",
-                    all.contains("UNATTESTED"))
+                val expectedSuffix = ctx.getString(R.string.uv_suffix).trim()
+                assertTrue("mandatory unvalidated marker must remain visible with SOURCES hidden; expected '$expectedSuffix' in: $all",
+                    all.contains(expectedSuffix))
+                assertFalse("optional SOURCES line must not be shown when disabled", all.contains("Qualität: UNATTESTED"))
             }
         } finally {
             prefs.edit().clear().commit()
