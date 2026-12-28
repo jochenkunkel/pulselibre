@@ -248,57 +248,64 @@ class DashboardOverviewViewTest {
     }
 
     @Test fun gaugeTilesShowTodayRowAndCumulativeCountersNeverGetCounterMinAverageMax() {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val ctx = context(1f, 400)
-            val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
-            val oldLayout = prefs.getString(DashboardTilePreferences.LAYOUT_KEY, null)
-            val oldConfig = prefs.getString(DashboardTilePreferences.CONFIG_KEY, null)
-            try {
-                prefs.edit().remove(DashboardTilePreferences.LAYOUT_KEY).remove(DashboardTilePreferences.CONFIG_KEY).commit()
-                val view = DashboardOverviewView(ctx)
-                view.render(listOf(
-                    DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test"),
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = context(1f, 400)
+        val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+        val oldLayout = prefs.getString(DashboardTilePreferences.LAYOUT_KEY, null)
+        val oldConfig = prefs.getString(DashboardTilePreferences.CONFIG_KEY, null)
+        val metrics = listOf(
+            DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test"),
+            DashboardMetric("Schritte (Tageszähler)", "136", "Quelle: Test"),
+            DashboardMetric("Schrittziel", "9330", ""),
+        )
+        try {
+            prefs.edit().remove(DashboardTilePreferences.LAYOUT_KEY).remove(DashboardTilePreferences.CONFIG_KEY).commit()
+            lateinit var view: DashboardOverviewView
+            instrumentation.runOnMainSync {
+                view = DashboardOverviewView(ctx)
+                view.render(metrics)
+            }
+            val row = waitForTag(view, "tile_today_stats_Herzfrequenz")
+            val labels = descendants(row).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+            assertTrue(labels.toString(), ctx.getString(R.string.dashboard_today_label) in labels)
+            assertTrue(labels.contains(ctx.getString(R.string.dash_stat_min)))
+            assertTrue(labels.contains(ctx.getString(R.string.dash_stat_avg)))
+            assertTrue(labels.contains(ctx.getString(R.string.dash_stat_max)))
+            assertNull("cumulative step counter must not expose raw min/avg/max", view.findViewWithTag<View>("tile_today_stats_Schritte heute"))
+
+            // Hiding all optional displays removes the row without affecting the visible current value or day course.
+            prefs.edit().putString(DashboardTilePreferences.CONFIG_KEY, DashboardTileCatalog.encodeConfigs(mapOf(
+                DashboardTileCatalog.HEART to emptySet(),
+            ))).commit()
+            lateinit var hidden: DashboardOverviewView
+            instrumentation.runOnMainSync {
+                hidden = DashboardOverviewView(ctx)
+                hidden.render(metrics)
+            }
+            instrumentation.waitForIdleSync()
+            assertNull(hidden.findViewWithTag<View>("tile_today_stats_Herzfrequenz"))
+            assertNotNull(hidden.findViewWithTag<View>("dashboard_metric_Herzfrequenz"))
+
+            // Per-tile scale/progress option can be disabled for steps without losing the day counter.
+            prefs.edit().putString(DashboardTilePreferences.CONFIG_KEY, DashboardTileCatalog.encodeConfigs(mapOf(
+                DashboardTileCatalog.STEPS to setOf(DashboardTileFeature.GOAL),
+            ))).commit()
+            lateinit var noScale: DashboardOverviewView
+            instrumentation.runOnMainSync {
+                noScale = DashboardOverviewView(ctx)
+                noScale.render(listOf(
                     DashboardMetric("Schritte (Tageszähler)", "136", "Quelle: Test"),
                     DashboardMetric("Schrittziel", "9330", ""),
                 ))
-                val row = waitForTag(view, "tile_today_stats_Herzfrequenz")
-                val labels = descendants(row).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
-                assertTrue(labels.toString(), ctx.getString(R.string.dashboard_today_label) in labels)
-                assertTrue(labels.contains(ctx.getString(R.string.dash_stat_min)))
-                assertTrue(labels.contains(ctx.getString(R.string.dash_stat_avg)))
-                assertTrue(labels.contains(ctx.getString(R.string.dash_stat_max)))
-                assertNull("cumulative step counter must not expose raw min/avg/max", view.findViewWithTag<View>("tile_today_stats_Schritte heute"))
-
-                // Hiding all optional displays removes the row without affecting the visible current value or day course.
-                prefs.edit().putString(DashboardTilePreferences.CONFIG_KEY, DashboardTileCatalog.encodeConfigs(mapOf(
-                    DashboardTileCatalog.HEART to emptySet(),
-                ))).commit()
-                val hidden = DashboardOverviewView(ctx).apply { render(listOf(
-                    DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test"),
-                    DashboardMetric("Schritte (Tageszähler)", "136", "Quelle: Test"),
-                    DashboardMetric("Schrittziel", "9330", ""),
-                )) }
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                assertNull(hidden.findViewWithTag<View>("tile_today_stats_Herzfrequenz"))
-                assertNotNull(hidden.findViewWithTag<View>("dashboard_metric_Herzfrequenz"))
-
-                // Per-tile scale/progress option can be disabled for steps without losing the day counter.
-                prefs.edit().putString(DashboardTilePreferences.CONFIG_KEY, DashboardTileCatalog.encodeConfigs(mapOf(
-                    DashboardTileCatalog.STEPS to setOf(DashboardTileFeature.GOAL),
-                ))).commit()
-                val noScale = DashboardOverviewView(ctx).apply { render(listOf(
-                    DashboardMetric("Schritte (Tageszähler)", "136", "Quelle: Test"),
-                    DashboardMetric("Schrittziel", "9330", ""),
-                )) }
-                assertNotNull(noScale.findViewWithTag<View>("dashboard_metric_Schritte heute"))
-                assertNull(noScale.findViewWithTag<View>("dashboard_step_progress"))
-                assertTrue(descendants(noScale).filterIsInstance<android.widget.TextView>().any { it.text.toString().contains("9.330") })
-            } finally {
-                prefs.edit().apply {
-                    if (oldLayout == null) remove(DashboardTilePreferences.LAYOUT_KEY) else putString(DashboardTilePreferences.LAYOUT_KEY, oldLayout)
-                    if (oldConfig == null) remove(DashboardTilePreferences.CONFIG_KEY) else putString(DashboardTilePreferences.CONFIG_KEY, oldConfig)
-                }.commit()
             }
+            assertNotNull(noScale.findViewWithTag<View>("dashboard_metric_Schritte heute"))
+            assertNull(noScale.findViewWithTag<View>("dashboard_step_progress"))
+            assertTrue(descendants(noScale).filterIsInstance<android.widget.TextView>().any { it.text.toString().contains("9.330") })
+        } finally {
+            prefs.edit().apply {
+                if (oldLayout == null) remove(DashboardTilePreferences.LAYOUT_KEY) else putString(DashboardTilePreferences.LAYOUT_KEY, oldLayout)
+                if (oldConfig == null) remove(DashboardTilePreferences.CONFIG_KEY) else putString(DashboardTilePreferences.CONFIG_KEY, oldConfig)
+            }.commit()
         }
     }
 
