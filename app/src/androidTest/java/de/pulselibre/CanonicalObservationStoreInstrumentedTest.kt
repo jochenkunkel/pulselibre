@@ -580,7 +580,7 @@ class CanonicalObservationStoreInstrumentedTest {
             "fit-device", "heart_rate", 1_500L, 99.0, "bpm", "generic-in-window", 1_600L,
             provenance(GenericObservationSourceKind.HISTORY),
         )
-        assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(listOf(generic)).committed)
+        assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(generic)) }.committed)
         val typed = FitHistoryReader(DatabaseFitHistoryReadPort(context))
             .readTyped(Instant.ofEpochMilli(1_000L), Instant.ofEpochMilli(3_000L))
         println("L3_FIT_TYPED sampleIds=${typed.observations.map { it.sampleId }} sources=${typed.observations.map { it.source }}")

@@ -141,6 +141,85 @@ class CirqaRecorderControlsViewTest {
         assertEquals(1, acknowledged)
     }
 
+    @Test fun storageFaultShowsQueueTasksSeparatelyFromDroppedReadings() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = CirqaRecorderControlsView(context, {}, {})
+            val label = view.findViewWithTag<TextView>("cirqa_recorder_storage_fault")
+            val diagnostics = RecorderQueueDiagnostics(
+                inFlight = 64,
+                peakInFlight = 64,
+                oldestAgeMs = 1_500,
+                admissionAccepted = 80,
+                finished = 16,
+                persisted = 15,
+                failed = 1,
+                admissionRejected = 2,
+                executorRejected = 0,
+                maxTaskLatencyMs = 1_700,
+                totalQueueWaitMs = 5_000,
+                maxQueueWaitMs = 1_400,
+                totalExecutionMs = 1_000,
+                maxExecutionMs = 500,
+                totalCallbackMs = 40,
+                maxCallbackMs = 12,
+                callbackFailures = 1,
+                totalStoreCallMs = 60,
+                maxStoreCallMs = 30,
+                totalBusyRetryWaitMs = 500,
+                maxBusyRetryWaitMs = 250,
+                busyRetries = 2,
+            )
+            view.showStorageFault(
+                RecorderStorageFault(
+                    active = true,
+                    failedWrites = 2,
+                    droppedReadings = 3,
+                    reason = "storage_write_failed",
+                    cause = "queue_capacity_exceeded",
+                    atMs = 1_700_000_000_000L,
+                    recordingGeneration = "generation-a",
+                    queueDepthAtFailure = 64,
+                    queueCapacity = 64,
+                    queueDiagnostics = diagnostics,
+                ),
+                currentGeneration = "generation-a",
+                running = false,
+            )
+
+            val expectedQueueLine = context.getString(
+                R.string.main_rec_storage_queue_diagnostics,
+                64,
+                "64",
+                64,
+                "1500",
+                80L,
+                16L,
+                15L,
+                1L,
+                2L,
+                0L,
+                "IDLE",
+                "unknown",
+                "unknown",
+                "unknown",
+                "unknown",
+                1_400L,
+                500L,
+                12L,
+                30L,
+                2L,
+                500L,
+                250L,
+                1L,
+                DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(0L)),
+            )
+            assertTrue("expected queue line <$expectedQueueLine> in rendered warning <${label.text}>",
+                label.text.toString().contains(expectedQueueLine))
+            assertTrue("the warning keeps the three missed readings count separate from 80 queue tasks",
+                label.text.toString().contains("3 reading(s) were not saved"))
+        }
+    }
+
     @Test fun persistentCloseFailureRecoveryHintShowsStableDiagnosticCodeUntilCleared() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val view = CirqaRecorderControlsView(context, {}, {})

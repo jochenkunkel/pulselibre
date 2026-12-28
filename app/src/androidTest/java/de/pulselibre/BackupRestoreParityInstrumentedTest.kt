@@ -528,7 +528,7 @@ class BackupRestoreParityInstrumentedTest {
             val records = (alphaEvents + betaEvents).filterIsInstance<WearableEvent.Measurement>()
                 .mapNotNull { it.observation.toCanonicalObservationRecord() }
             assertEquals(23, records.size)
-            val initialImport = DatabaseCanonicalObservationStore(source).appendAtomic(records)
+            val initialImport = DatabaseCanonicalObservationStore(source).use { it.appendAtomic(records) }
             assertTrue(initialImport.committed)
             assertEquals(23, initialImport.persistedCount)
             val start = Instant.ofEpochMilli(VirtualWearableAdapter.BASE_MS - 1_000L)
@@ -575,12 +575,12 @@ class BackupRestoreParityInstrumentedTest {
             val afterBetaSignals = HistoricalObservationSportSignalsReadPort(restoredRepository, de.pulselibre.activities.SportSignalDeviceSelection.Single(VirtualWearableAdapter.BETA_ID)).read(window)
             assertEquals(beforeAlphaSignals, afterAlphaSignals)
             assertEquals(beforeBetaSignals, afterBetaSignals)
-            val repeated = DatabaseCanonicalObservationStore(restarted).appendAtomic(records)
+            val repeated = DatabaseCanonicalObservationStore(restarted).use { it.appendAtomic(records) }
             assertTrue(repeated.committed)
             assertEquals("idempotent re-import after fresh instances sees existing rows", 0, repeated.persistedCount)
             assertEquals(23, repeated.identicalDuplicateCount)
             val conflicting = records.first().copy(value = records.first().value + 1.0)
-            val conflictImport = DatabaseCanonicalObservationStore(restarted).appendAtomic(listOf(conflicting))
+            val conflictImport = DatabaseCanonicalObservationStore(restarted).use { it.appendAtomic(listOf(conflicting)) }
             assertFalse(conflictImport.committed)
             assertEquals(0, conflictImport.persistedCount)
             assertEquals(1, conflictImport.conflictCount)

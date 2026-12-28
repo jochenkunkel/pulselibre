@@ -71,6 +71,9 @@ class BoundedLiveWriteQueueTest {
             assertEquals(3L, snapshot.finished)
             assertEquals(3L, snapshot.persisted)
             assertEquals(0L, snapshot.failed)
+            assertEquals(3L, snapshot.admissionAccepted)
+            assertEquals(0L, snapshot.admissionRejected)
+            assertEquals(0L, snapshot.executorRejected)
             assertTrue(snapshot.totalTaskLatencyMs >= snapshot.maxTaskLatencyMs)
             assertTrue(snapshot.totalQueueWaitMs >= snapshot.maxQueueWaitMs)
             assertTrue(snapshot.totalExecutionMs >= snapshot.maxExecutionMs)
@@ -105,6 +108,188 @@ class BoundedLiveWriteQueueTest {
     }
 
     @Test
+    fun snapshotSeparatesCallbackDurationAndCountsCallbackFailuresWithoutChangingWriteOutcome() {
+        val executor = DirectExecutor()
+        val clock = AtomicLong(0L)
+        val queue = BoundedLiveWriteQueue(
+            executor = executor,
+            capacity = 2,
+            nanoTime = { clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(1)) },
+        )
+        try {
+            assertTrue(queue.submit(onComplete = { throw IllegalStateException("synthetic callback failure") }) {
+                LiveWriteOutcome.PERSISTED
+            }.accepted)
+            assertTrue(queue.submit { LiveWriteOutcome.NOT_PERSISTED }.accepted)
+
+            val snapshot = queue.snapshot()
+            assertEquals(2L, snapshot.admissionAccepted)
+            assertEquals(2L, snapshot.finished)
+            assertEquals(1L, snapshot.persisted)
+            assertEquals(1L, snapshot.failed)
+            assertEquals(2L, snapshot.totalCallbackMs)
+            assertEquals(1L, snapshot.maxCallbackMs)
+            assertEquals(1L, snapshot.callbackFailures)
+        } finally {
+            queue.shutdown()
+        }
+    }
+
+    @Test
+    fun snapshotKeepsBlockedCompletionCallbackInFlightAndReportsItsLiveAge() {
+        val executor = Executors.newSingleThreadExecutor()
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 2)
+        val callbackStarted = CountDownLatch(1)
+        val callbackRelease = CountDownLatch(1)
+        val secondCompleted = CountDownLatch(1)
+        try {
+            assertTrue(queue.submit(onComplete = {
+                callbackStarted.countDown()
+                callbackRelease.await()
+            }) { LiveWriteOutcome.PERSISTED }.accepted)
+            assertTrue("completion callback did not start", callbackStarted.await(2, TimeUnit.SECONDS))
+            assertTrue(queue.submit { secondCompleted.countDown(); LiveWriteOutcome.PERSISTED }.accepted)
+            Thread.sleep(15)
+
+            val duringCallback = queue.snapshot()
+            assertEquals(2, duringCallback.inFlight)
+            assertEquals(BoundedLiveWriteQueue.ProcessingPhase.CALLBACK, duringCallback.phase)
+            assertTrue("oldest accepted task must include the blocked callback", (duringCallback.oldestAgeMs ?: 0L) > 0L)
+            assertTrue("active callback duration must be visible", (duringCallback.activeCallbackMs ?: 0L) > 0L)
+            assertTrue("active task age must be visible", (duringCallback.activeTaskAgeMs ?: 0L) > 0L)
+
+            val rejected = queue.submit { LiveWriteOutcome.PERSISTED }
+            assertFalse(rejected.accepted)
+            assertEquals("admission depth is captured exactly at rejection", 2, rejected.inFlightAtRejection)
+            assertEquals(2, queue.snapshot().inFlight)
+
+            callbackRelease.countDown()
+            assertTrue("queued work should run after the callback returns", secondCompleted.await(2, TimeUnit.SECONDS))
+            queue.shutdown()
+            assertTrue(executor.awaitTermination(2, TimeUnit.SECONDS))
+            val final = queue.snapshot()
+            assertEquals(2L, final.admissionAccepted)
+            assertEquals(2L, final.finished)
+            assertEquals(2L, final.persisted)
+            assertEquals(1L, final.admissionRejected)
+            assertEquals(final.admissionAccepted, final.finished + final.executorRejected)
+            assertEquals(final.rejected, final.admissionRejected + final.executorRejected)
+            assertEquals(final.finished, final.persisted + final.failed)
+        } finally {
+            callbackRelease.countDown()
+            queue.shutdown()
+            executor.awaitTermination(2, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun callbackStallsFrom100msTo15sRemainVisibleAndCapacityBoundaryIsQuantifiable() {
+        val capacity = 64
+        val expectedMaximumArrivalRates = mapOf(100L to 630.0, 500L to 126.0, 1_000L to 63.0, 5_000L to 12.6, 15_000L to 4.2)
+        for ((stallMs, maxRateDuringStall) in expectedMaximumArrivalRates) {
+            val executor = Executors.newSingleThreadExecutor()
+            val queue = BoundedLiveWriteQueue(executor = executor, capacity = capacity)
+            val callbackStarted = CountDownLatch(1)
+            val callbackRelease = CountDownLatch(1)
+            val drainReached = CountDownLatch(1)
+            try {
+                assertTrue(queue.submit(onComplete = {
+                    callbackStarted.countDown()
+                    callbackRelease.await()
+                }) { LiveWriteOutcome.PERSISTED }.accepted)
+                assertTrue("callback did not block for ${stallMs}ms case", callbackStarted.await(2, TimeUnit.SECONDS))
+                Thread.sleep(stallMs)
+                val live = queue.snapshot()
+                assertEquals("callback phase for ${stallMs}ms case", BoundedLiveWriteQueue.ProcessingPhase.CALLBACK, live.phase)
+                assertTrue("live callback time missing for ${stallMs}ms case: ${live.activeCallbackMs}",
+                    (live.activeCallbackMs ?: 0L) >= stallMs * 0.8)
+                assertEquals("accepted callback remains capacity-accounted", 1, live.inFlight)
+
+                val available = capacity - live.inFlight
+                repeat(available) {
+                    assertTrue("available capacity should accept task for ${stallMs}ms case",
+                        queue.submit { drainReached.countDown(); LiveWriteOutcome.PERSISTED }.accepted)
+                }
+                val rejected = queue.submit { LiveWriteOutcome.PERSISTED }
+                assertFalse("next task must be explicitly rejected at the bound", rejected.accepted)
+                assertEquals(capacity, rejected.inFlightAtRejection)
+                assertEquals(maxRateDuringStall, (capacity - 1) / (stallMs / 1_000.0), 0.001)
+
+                callbackRelease.countDown()
+                assertTrue("accepted queued work must drain", drainReached.await(5, TimeUnit.SECONDS))
+                queue.shutdown()
+                assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS))
+                assertEquals(capacity.toLong(), queue.snapshot().persisted)
+                assertEquals(1L, queue.snapshot().admissionRejected)
+            } finally {
+                callbackRelease.countDown()
+                queue.shutdown()
+                executor.awaitTermination(5, TimeUnit.SECONDS)
+            }
+        }
+    }
+
+    @Test
+    fun snapshotReportsActiveWriterAndStoreCallBeforeTheyFinish() {
+        val executor = Executors.newSingleThreadExecutor()
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 1)
+        val storeStarted = CountDownLatch(1)
+        val storeRelease = CountDownLatch(1)
+        try {
+            assertTrue(queue.submit {
+                queue.beginStoreCall()
+                storeStarted.countDown()
+                try {
+                    storeRelease.await()
+                } finally {
+                    queue.endStoreCall()
+                }
+                LiveWriteOutcome.PERSISTED
+            }.accepted)
+            assertTrue("synthetic store call did not start", storeStarted.await(2, TimeUnit.SECONDS))
+            Thread.sleep(25)
+
+            val duringWriter = queue.snapshot()
+            assertEquals(BoundedLiveWriteQueue.ProcessingPhase.WRITER, duringWriter.phase)
+            assertTrue("running writer duration must be visible", (duringWriter.activePhaseMs ?: 0L) >= 20L)
+            assertTrue("active store call duration must be visible", (duringWriter.activeStoreCallMs ?: 0L) >= 20L)
+            assertEquals(0L, duringWriter.maxExecutionMs)
+
+            storeRelease.countDown()
+            queue.shutdown()
+            assertTrue(executor.awaitTermination(2, TimeUnit.SECONDS))
+            assertTrue(queue.snapshot().maxExecutionMs >= 20L)
+        } finally {
+            storeRelease.countDown()
+            queue.shutdown()
+            executor.awaitTermination(2, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun storeMetricsAreAggregatedSeparatelyWithoutChangingQueueOutcomes() {
+        val queue = BoundedLiveWriteQueue(executor = DirectExecutor(), capacity = 1)
+        try {
+            assertTrue(queue.submit { LiveWriteOutcome.PERSISTED }.accepted)
+            queue.recordStoreMetrics(
+                sqliteCallNs = TimeUnit.MILLISECONDS.toNanos(48),
+                busyRetryWaitNs = TimeUnit.MILLISECONDS.toNanos(225),
+                retries = 2,
+            )
+
+            val snapshot = queue.snapshot()
+            assertEquals(1L, snapshot.persisted)
+            assertEquals(48L, snapshot.totalStoreCallMs)
+            assertEquals(48L, snapshot.maxStoreCallMs)
+            assertEquals(225L, snapshot.totalBusyRetryWaitMs)
+            assertEquals(225L, snapshot.maxBusyRetryWaitMs)
+            assertEquals(2L, snapshot.busyRetries)
+        } finally {
+            queue.shutdown()
+        }
+    }
+
+    @Test
     fun capacityIncludesActiveAndWaitingTasksAndRejectsWithoutBlocking() {
         val executor = Executors.newFixedThreadPool(3)
         val queue = BoundedLiveWriteQueue(executor = executor, capacity = 2)
@@ -133,6 +318,9 @@ class BoundedLiveWriteQueueTest {
             assertEquals(2, queue.snapshot().inFlight)
             assertEquals(2, queue.snapshot().peakInFlight)
             assertEquals(1L, queue.snapshot().rejected)
+            assertEquals(2L, queue.snapshot().admissionAccepted)
+            assertEquals(1L, queue.snapshot().admissionRejected)
+            assertEquals(0L, queue.snapshot().executorRejected)
             assertTrue("admission blocked caller for ${elapsedMs}ms", elapsedMs < 100)
             release.countDown()
             assertTrue(secondDone.await(2, TimeUnit.SECONDS))
@@ -251,6 +439,9 @@ class BoundedLiveWriteQueueTest {
             assertEquals(LiveWriteTaskResult.REJECTED, secondResult.get())
             assertEquals(1L, queue.snapshot().persisted)
             assertEquals(1L, queue.snapshot().rejected)
+            assertEquals(2L, queue.snapshot().admissionAccepted)
+            assertEquals(0L, queue.snapshot().admissionRejected)
+            assertEquals(1L, queue.snapshot().executorRejected)
             assertEquals(0, queue.snapshot().inFlight)
         } finally {
             release.countDown()
@@ -300,12 +491,17 @@ class BoundedLiveWriteQueueTest {
 
         assertFalse(result.accepted)
         assertTrue(result.completionReported)
+        assertTrue("executor rejection happens after bounded admission", result.admittedToQueue)
+        assertTrue(result.executorRejected)
         assertEquals(1L, result.rejectedCount)
         assertEquals(0, snapshot.inFlight)
         assertEquals(0L, snapshot.finished)
         assertEquals(0L, snapshot.persisted)
         assertEquals(0L, snapshot.failed)
         assertEquals(1L, snapshot.rejected)
+        assertEquals(1L, snapshot.admissionAccepted)
+        assertEquals(0L, snapshot.admissionRejected)
+        assertEquals(1L, snapshot.executorRejected)
     }
 
     @Test

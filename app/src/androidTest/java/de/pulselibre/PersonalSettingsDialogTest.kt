@@ -25,6 +25,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Test
@@ -101,20 +102,24 @@ class PersonalSettingsDialogTest {
 
     /** Regression (#169): deleting the profile must not wipe SpO2 thresholds / validation gate in the same store. */
     @Test fun deletingTheProfileKeepsSpo2SettingsInTheSameStore() {
-        SpO2DisplaySettings.save(instrumentation.targetContext, SpO2DisplaySettings(96, 91))
-        prefs.edit().putString("display_name", "Testperson").commit()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { PersonalSettings.show(it) }
-            val settings = DialogTestSupport.awaitDialog("Profil löschen …")
-            DialogTestSupport.clickText(settings, "Profil löschen …")
-            DialogTestSupport.clickButton(DialogTestSupport.awaitDialog("Profil löschen?"), AlertDialog.BUTTON_POSITIVE)
-            DialogTestSupport.clickButton(DialogTestSupport.awaitDialog("Wirklich endgültig löschen?"), AlertDialog.BUTTON_POSITIVE)
-            Thread.sleep(500)
-            assertEquals(null, prefs.getString("display_name", null))
-            assertEquals(96, prefs.getInt("spo2_display_green_from", -1))
-            assertEquals(91, prefs.getInt("spo2_display_red_below", -1))
+        try {
+            SpO2DisplaySettings.save(instrumentation.targetContext, SpO2DisplaySettings(96, 91))
+            prefs.edit().putString("display_name", "Testperson").commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { PersonalSettings.show(it) }
+                val settings = DialogTestSupport.awaitDialog("Profil löschen …")
+                DialogTestSupport.clickText(settings, "Profil löschen …")
+                DialogTestSupport.clickButton(DialogTestSupport.awaitDialog("Profil löschen?"), AlertDialog.BUTTON_POSITIVE)
+                val finalConfirmation = DialogTestSupport.awaitDialog("Wirklich endgültig löschen?")
+                DialogTestSupport.clickButtonAndAwaitDismissed(finalConfirmation, AlertDialog.BUTTON_POSITIVE)
+                assertNull("profile deletion must clear the display name", prefs.getString("display_name", null))
+                assertEquals(96, prefs.getInt("spo2_display_green_from", -1))
+                assertEquals(91, prefs.getInt("spo2_display_red_below", -1))
+            }
+        } finally {
+            prefs.edit().remove("display_name").remove("spo2_display_green_from")
+                .remove("spo2_display_red_below").commit()
         }
-        prefs.edit().remove("spo2_display_green_from").remove("spo2_display_red_below").commit()
     }
 
     /** Regression: SpO2 scale keys are stored as Int; opening Config after saving them crashed (ClassCastException). */
@@ -162,10 +167,10 @@ class PersonalSettingsDialogTest {
         val registry = WearableAdapterRegistry(listOf(adapter))
         // Stored canonical device without registered adapter: must be visible and honestly marked stored-only.
         val seq = System.nanoTime()
-        assertEquals(1, DatabaseCanonicalObservationStore(context).appendAtomic(listOf(
+        assertEquals(1, DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(
             CanonicalObservationRecord(storedOnlyId, "heart_rate", System.currentTimeMillis() - 60_000L,
                 71.0, "bpm", "ui-device-$seq", System.currentTimeMillis() - 59_000L)
-        )).persistedCount)
+        )) }.persistedCount)
         assertTrue(MeasurementDeviceSelectionStore.clear(context))
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -285,9 +290,9 @@ class PersonalSettingsDialogTest {
             val storedId = "q5-stored-${System.nanoTime()}"
             val registeredOnlyId = "q5-registered-${System.nanoTime()}"
             val staleId = "q5-stale-${System.nanoTime()}"
-            assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(listOf(
+            assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(
                 CanonicalObservationRecord(storedId, "heart_rate", now - 2_000L, 71.0, "bpm", "q5-s1", now)
-            )).committed)
+            )) }.committed)
 
             // Stored device with a registered adapter that is not found by discovery: availability stays UNKNOWN.
             val profile = WearableProfile("q5-registered-adapter", setOf(WearableTransport.SYNTHETIC),
@@ -411,6 +416,8 @@ class PersonalSettingsDialogTest {
     @Test fun deviceDirectoryLoadsAsynchronouslyAndShowsDiscoveryFailureWithoutClaimingAbsence() {
         val context = instrumentation.targetContext
         val discoveredId = "q5-async-${System.nanoTime()}"
+        val discoveryEntered = CountDownLatch(1)
+        val releaseDiscovery = CountDownLatch(1)
         val profile = WearableProfile("q5-slow", setOf(WearableTransport.SYNTHETIC), setOf(WearableCapability.LIVE_METRICS))
         val slowAdapter = object : WearableAdapter, WearableDiscovery {
             override val id = "q5-slow"
@@ -418,7 +425,8 @@ class PersonalSettingsDialogTest {
             override fun profile(identity: WearableIdentity) = profile
             override fun openSession(identity: WearableIdentity): WearableSession = error("unused")
             override fun discover(): List<WearableDiscoveredDevice> {
-                Thread.sleep(2_000)
+                discoveryEntered.countDown()
+                check(releaseDiscovery.await(10, TimeUnit.SECONDS)) { "test did not release controlled discovery" }
                 return listOf(WearableDiscoveredDevice(WearableIdentity(discoveredId), profile, available = true))
             }
         }
@@ -432,11 +440,13 @@ class PersonalSettingsDialogTest {
                 }
                 val dialog = DialogTestSupport.awaitDialog("Messgerät")
                 assertTrue("settings dialog must not block on slow discovery (took ${showDurationMs}ms)", showDurationMs < 1_200L)
+                assertTrue("discovery worker did not reach its deterministic hold", discoveryEntered.await(3, TimeUnit.SECONDS))
                 instrumentation.runOnMainSync {
                     val status = dialog.window!!.decorView
                         .findViewWithTag<android.widget.TextView>("settings_device_directory_status")
                     assertEquals(status!!.context.getString(R.string.device_selection_loading), status.text.toString())
                 }
+                releaseDiscovery.countDown()
                 val discovered = awaitDeviceView(dialog, "settings_device_option_$discoveredId") as android.widget.RadioButton
                 assertTrue(discovered.text.toString().contains(discovered.context.getString(R.string.device_selection_discovered_available)))
                 instrumentation.runOnMainSync { dialog.dismiss() }
@@ -470,6 +480,7 @@ class PersonalSettingsDialogTest {
                 instrumentation.runOnMainSync { failedDialog.dismiss() }
             }
         } finally {
+            releaseDiscovery.countDown()
             MeasurementDeviceSelectionStore.clear(context)
         }
     }
@@ -608,15 +619,34 @@ class PersonalSettingsDialogTest {
             assertTrue("first commit must reach worker", entered.await(2, TimeUnit.SECONDS))
             val laterTokens = ArrayList<Long>()
             val submitStart = android.os.SystemClock.elapsedRealtime()
+            val mainDispatchWaitNs = AtomicLong(0L)
+            val submitHandlerNs = AtomicLong(0L)
             for (i in 2..5) {
                 val tokenRef = AtomicReference<Long>()
+                val dispatchStartNs = System.nanoTime()
+                val handlerStartNs = AtomicLong(0L)
+                val handlerEndNs = AtomicLong(0L)
                 instrumentation.runOnMainSync {
+                    handlerStartNs.set(System.nanoTime())
                     tokenRef.set(MeasurementDeviceSelectionStore.submitAsync(context, "w16a-rapid-$i", ::callback))
+                    handlerEndNs.set(System.nanoTime())
                 }
+                mainDispatchWaitNs.addAndGet(handlerStartNs.get() - dispatchStartNs)
+                submitHandlerNs.addAndGet(handlerEndNs.get() - handlerStartNs.get())
                 laterTokens += tokenRef.get()
             }
             val submitMs = android.os.SystemClock.elapsedRealtime() - submitStart
-            assertTrue("selection submit must not block UI thread while commit is held (took ${submitMs}ms)", submitMs < 500L)
+            val mainDispatchWaitMs = TimeUnit.NANOSECONDS.toMillis(mainDispatchWaitNs.get())
+            val submitHandlerMs = TimeUnit.NANOSECONDS.toMillis(submitHandlerNs.get())
+            println(
+                "MAIN_DISPATCH_PROFILE rapidSubmits=4 totalMs=$submitMs " +
+                    "mainDispatchWaitMs=$mainDispatchWaitMs handlerMs=$submitHandlerMs scope=held_preference_commit",
+            )
+            assertTrue(
+                "selection submit must not block UI thread while commit is held " +
+                    "(total=${submitMs}ms mainDispatchWait=${mainDispatchWaitMs}ms handler=${submitHandlerMs}ms)",
+                submitMs < 500L,
+            )
             assertEquals("no success callback may precede the persisted commit", 0, results.count { !it.stale && it.success == true })
             release.countDown()
             assertTrue("all callbacks must arrive", callbackLatch.await(8, TimeUnit.SECONDS))
@@ -697,10 +727,28 @@ class PersonalSettingsDialogTest {
                 val alphaRadio = awaitDeviceView(dialog, "settings_device_option_$alpha") as android.widget.RadioButton
                 val betaRadio = awaitDeviceView(dialog, "settings_device_option_$beta") as android.widget.RadioButton
                 val firstContext = contextRef.get()!!
-                val clickStart = android.os.SystemClock.elapsedRealtime()
-                instrumentation.runOnMainSync { alphaRadio.performClick() }
-                val clickMs = android.os.SystemClock.elapsedRealtime() - clickStart
-                assertTrue("radio click must enqueue commit off UI thread (took ${clickMs}ms)", clickMs < 500L)
+                val clickDurationNs = AtomicReference<Long>()
+                val mainDispatchWaitNs = AtomicReference<Long>()
+                val dispatchStartNs = android.os.SystemClock.elapsedRealtimeNanos()
+                instrumentation.runOnMainSync {
+                    val clickStartNs = android.os.SystemClock.elapsedRealtimeNanos()
+                    mainDispatchWaitNs.set(clickStartNs - dispatchStartNs)
+                    alphaRadio.performClick()
+                    clickDurationNs.set(android.os.SystemClock.elapsedRealtimeNanos() - clickStartNs)
+                }
+                val totalDispatchMs = TimeUnit.NANOSECONDS.toMillis(
+                    android.os.SystemClock.elapsedRealtimeNanos() - dispatchStartNs,
+                )
+                val mainWaitMs = TimeUnit.NANOSECONDS.toMillis(checkNotNull(mainDispatchWaitNs.get()))
+                val clickHandlerMs = TimeUnit.NANOSECONDS.toMillis(checkNotNull(clickDurationNs.get()))
+                println(
+                    "PERSONAL_SETTINGS_CLICK mainDispatchWaitMs=$mainWaitMs handlerMs=$clickHandlerMs " +
+                        "totalDispatchMs=$totalDispatchMs",
+                )
+                assertTrue(
+                    "radio click handler must enqueue commit off UI thread (took ${clickHandlerMs}ms)",
+                    clickHandlerMs < 500L,
+                )
                 assertTrue("selection commit must reach worker", firstContext.blockEntered!!.await(2, TimeUnit.SECONDS))
                 instrumentation.runOnMainSync {
                     val status = dialog.window!!.decorView

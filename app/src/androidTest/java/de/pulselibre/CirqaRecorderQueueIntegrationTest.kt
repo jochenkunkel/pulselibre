@@ -216,6 +216,12 @@ class CirqaRecorderQueueIntegrationTest {
                 "queue_capacity_exceeded", RecorderStorageFaultStore.read(prefs).cause)
             assertEquals(2, RecorderStorageFaultStore.read(prefs).queueDepthAtFailure)
             assertEquals(2, RecorderStorageFaultStore.read(prefs).queueCapacity)
+            val queueDiagnostics = requireNotNull(RecorderStorageFaultStore.read(prefs).queueDiagnostics)
+            assertEquals("queue tasks remain distinct from readings rejected by the recorder", 2L, queueDiagnostics.admissionAccepted)
+            assertEquals(2, queueDiagnostics.inFlight)
+            assertEquals(2, queueDiagnostics.peakInFlight)
+            assertEquals(1L, queueDiagnostics.admissionRejected)
+            assertEquals(0L, queueDiagnostics.executorRejected)
             assertTrue("all admitted writes still drain",
                 await(2_000) { queue.snapshot().inFlight == 0 && queue.snapshot().persisted >= 2L })
             assertTrue("restore lease releases after accepted writes drain",
@@ -631,6 +637,20 @@ class CirqaRecorderQueueIntegrationTest {
         assertEquals("first failure timestamp remains attached to its cause", 10L, repeated.atMs)
         assertEquals(2, repeated.failedWrites)
         assertEquals(2, repeated.droppedReadings)
+        assertEquals("later causes remain inspectable", listOf("sqlite_full", "queue_capacity_or_closed"),
+            repeated.eventHistory.map { it.cause })
+
+        RecorderStorageFaultStore.record(
+            prefs, "storage_drain_failed", "sqlite_io", "generation-a", droppedReadings = 0, atMs = 25L,
+        )
+        val ringFull = RecorderStorageFaultStore.record(
+            prefs, "storage_write_failed", "store_returned_false", "generation-a",
+            droppedReadings = 1, atMs = 28L,
+        )
+        assertEquals("the stable first cause survives a full event ring", "sqlite_full", ringFull.cause)
+        assertEquals("ring keeps the first event and the latest later events",
+            listOf("sqlite_full", "sqlite_io", "store_returned_false"),
+            ringFull.eventHistory.map { it.cause })
 
         val nextGeneration = RecorderStorageFaultStore.record(
             prefs, "storage_write_failed", "sqlite_busy_exhausted", "generation-b",
@@ -638,8 +658,35 @@ class CirqaRecorderQueueIntegrationTest {
         )
         assertEquals("new run gets its own cause", "sqlite_busy_exhausted", nextGeneration.cause)
         assertEquals("new run gets its own timestamp", 30L, nextGeneration.atMs)
-        assertEquals("counters remain cumulative until explicit acknowledgement", 3, nextGeneration.failedWrites)
+        assertEquals("counters remain cumulative until explicit acknowledgement", 5, nextGeneration.failedWrites)
         assertEquals("new failure belongs to its actual run", "generation-b", nextGeneration.recordingGeneration)
+        assertEquals("new generation starts a fresh event history", listOf("sqlite_busy_exhausted"),
+            nextGeneration.eventHistory.map { it.cause })
+    }
+
+    @Test
+    fun activeFaultRecordedBeforeEventHistoryKeepsFirstCauseAndShowsLaterEvents() {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        RecorderStorageFaultStore.acknowledge(prefs)
+        try {
+            assertTrue(prefs.edit()
+                .putBoolean(RecorderStorageFaultStore.KEY_ACTIVE, true)
+                .putInt(RecorderStorageFaultStore.KEY_FAILED_WRITES, 1)
+                .putInt(RecorderStorageFaultStore.KEY_DROPPED_READINGS, 1)
+                .putString(RecorderStorageFaultStore.KEY_REASON, "storage_write_failed")
+                .putString(RecorderStorageFaultStore.KEY_CAUSE, "sqlite_full")
+                .putLong(RecorderStorageFaultStore.KEY_AT_MS, 10L)
+                .putString(RecorderStorageFaultStore.KEY_GENERATION, "generation-a")
+                .commit())
+            val later = RecorderStorageFaultStore.record(
+                prefs, "storage_drain_failed", "queue_closed", "generation-a", droppedReadings = 1, atMs = 20L,
+            )
+            assertEquals("legacy first cause stays primary", "sqlite_full", later.cause)
+            assertEquals("later event is visible alongside the anchored legacy first event",
+                listOf("sqlite_full", "queue_closed"), later.eventHistory.map { it.cause })
+        } finally {
+            RecorderStorageFaultStore.acknowledge(prefs)
+        }
     }
 
     @Test
@@ -656,9 +703,40 @@ class CirqaRecorderQueueIntegrationTest {
                 atMs = 10L,
                 queueDepthAtFailure = 64,
                 queueCapacity = 64,
+                queueDiagnostics = RecorderQueueDiagnostics(
+                    inFlight = 64,
+                    peakInFlight = 64,
+                    oldestAgeMs = 1_500,
+                    admissionAccepted = 70,
+                    finished = 6,
+                    persisted = 4,
+                    failed = 2,
+                    admissionRejected = 4,
+                    executorRejected = 0,
+                    maxTaskLatencyMs = 1_700,
+                    totalQueueWaitMs = 5_000,
+                    maxQueueWaitMs = 1_400,
+                    totalExecutionMs = 1_000,
+                    maxExecutionMs = 500,
+                    totalCallbackMs = 40,
+                    maxCallbackMs = 12,
+                    callbackFailures = 1,
+                    totalStoreCallMs = 60,
+                    maxStoreCallMs = 30,
+                    totalBusyRetryWaitMs = 500,
+                    maxBusyRetryWaitMs = 250,
+                    busyRetries = 2,
+                ),
             )
             assertEquals(64, first.queueDepthAtFailure)
             assertEquals(64, first.queueCapacity)
+            assertEquals(1, first.droppedReadings)
+            assertEquals(70L, first.queueDiagnostics?.admissionAccepted)
+            assertEquals(1_500L, first.queueDiagnostics?.oldestAgeMs)
+            assertEquals(12L, first.queueDiagnostics?.maxCallbackMs)
+            assertEquals(1L, first.queueDiagnostics?.callbackFailures)
+            assertEquals("first persisted event round trips", listOf("queue_capacity_exceeded"),
+                RecorderStorageFaultStore.read(prefs).eventHistory.map { it.cause })
 
             val repeated = RecorderStorageFaultStore.record(
                 prefs,
@@ -673,6 +751,10 @@ class CirqaRecorderQueueIntegrationTest {
             assertEquals("first rejection cause is stable within a generation", "queue_capacity_exceeded", repeated.cause)
             assertEquals("first queue depth remains attached to its cause", 64, repeated.queueDepthAtFailure)
             assertEquals(64, repeated.queueCapacity)
+            assertEquals("the original failure snapshot is retained within a generation", 70L,
+                repeated.queueDiagnostics?.admissionAccepted)
+            assertEquals("later event is persisted without changing the first-cause fields",
+                listOf("queue_capacity_exceeded", "queue_closed"), repeated.eventHistory.map { it.cause })
             assertEquals(64, RecorderStorageFaultStore.read(prefs).queueDepthAtFailure)
 
             RecorderStorageFaultStore.acknowledge(prefs)
@@ -680,6 +762,7 @@ class CirqaRecorderQueueIntegrationTest {
             assertFalse(cleared.active)
             assertEquals(null, cleared.queueDepthAtFailure)
             assertEquals(null, cleared.queueCapacity)
+            assertEquals(null, cleared.queueDiagnostics)
         } finally {
             RecorderStorageFaultStore.acknowledge(prefs)
         }

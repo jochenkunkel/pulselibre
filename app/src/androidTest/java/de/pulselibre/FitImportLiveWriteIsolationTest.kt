@@ -459,9 +459,9 @@ class FitImportLiveWriteIsolationTest {
             }
         }
         try {
-            DatabaseCanonicalObservationStore(context).appendAtomic(listOf(
+            DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(
                 CanonicalObservationRecord("read-only-device", "heart_rate", 1_000L, 70.0, "bpm", "read-only-sample", 1_100L)
-            ))
+            )) }
             CirqaDatabase(context).use { database ->
                 database.ensureHistoricalStoreCopied()
                 val db = database.writableDatabase
