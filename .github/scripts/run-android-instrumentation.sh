@@ -7,6 +7,7 @@ history_benchmark="${RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK:-false}"
 
 GAMIFICATION_SCREENSHOT_PUBLIC_DIR="/sdcard/Download/PulseLibreGamificationScreenshots"
 DASHBOARD_REVIEW_SCREENSHOT_DIR="dashboard_review_screenshots"
+DASHBOARD_REVIEW_PUBLIC_DIR="/sdcard/Download/PulseLibreDashboardReviewScreenshots"
 
 pull_dashboard_review_screenshots() {
   command -v adb >/dev/null 2>&1 || return 0
@@ -14,9 +15,14 @@ pull_dashboard_review_screenshots() {
   local tmp
   mkdir -p "$out"
   tmp="$(mktemp -d)"
-  if adb exec-out run-as de.pulselibre sh -c "cd files && tar -cf - $DASHBOARD_REVIEW_SCREENSHOT_DIR" 2>/dev/null \
+  if adb pull "$DASHBOARD_REVIEW_PUBLIC_DIR/." "$out/" >/dev/null 2>&1 \
+      && compgen -G "$out/*.png" >/dev/null 2>&1; then
+    rm -rf "$tmp"
+    return 0
+  fi
+  if adb exec-out run-as de.pulselibre sh -c 'cd files && tar -cf - dashboard_review_screenshots' 2>/dev/null \
       | tar -xf - -C "$tmp" 2>/dev/null; then
-    cp "$tmp/$DASHBOARD_REVIEW_SCREENSHOT_DIR/"* "$out/" 2>/dev/null || true
+    cp "$tmp/dashboard_review_screenshots/"* "$out/" 2>/dev/null || true
   fi
   if ! compgen -G "$out/*.png" >/dev/null 2>&1; then
     local names
@@ -96,7 +102,7 @@ if [[ "$instrumentation_class" != "ALL" ]]; then
   fi
   bash .github/scripts/require-emulator-serial.sh
   if command -v adb >/dev/null 2>&1; then
-    adb shell rm -rf "$GAMIFICATION_SCREENSHOT_PUBLIC_DIR" >/dev/null 2>&1 || true
+    adb shell rm -rf "$GAMIFICATION_SCREENSHOT_PUBLIC_DIR" "$DASHBOARD_REVIEW_PUBLIC_DIR" >/dev/null 2>&1 || true
   fi
   gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
   gradle :app:connectedDebugAndroidTest --stacktrace \
@@ -112,7 +118,7 @@ if [[ "$scope" != "FULL" ]]; then
 fi
 
 if command -v adb >/dev/null 2>&1; then
-  adb shell rm -rf "$GAMIFICATION_SCREENSHOT_PUBLIC_DIR" >/dev/null 2>&1 || true
+  adb shell rm -rf "$GAMIFICATION_SCREENSHOT_PUBLIC_DIR" "$DASHBOARD_REVIEW_PUBLIC_DIR" >/dev/null 2>&1 || true
 fi
 bash tools/ci/run-ci.sh emulator --scope FULL
 pull_gamification_screenshots

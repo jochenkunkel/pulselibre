@@ -115,6 +115,89 @@ class Dashboard1418L3ReviewInstrumentedTest {
     }
 
     @Test
+    fun qualityAndSourceHintRemainVisibleWhenSourcesOptionIsNotEnabled() {
+        val ctx = isolated("quality-hint")
+        val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val note = "Quelle: IMPORT · Gerät: synthetic · Qualität: UNATTESTED"
+        try {
+            ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
+                val view = DashboardOverviewView(ctx)
+                scenario.onActivity { activity ->
+                    val frame = FrameLayout(activity)
+                    frame.addView(view)
+                    activity.setContentView(frame)
+                    view.render(listOf(DashboardMetric("Herzfrequenz", "70 bpm", note, Instant.now())))
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                val all = descendants(view).flatMap { v ->
+                    listOfNotNull((v as? TextView)?.text?.toString(), v.contentDescription?.toString())
+                }.joinToString(" | ")
+                assertTrue("mandatory quality/source hint must remain visible with SOURCES hidden; got: $all",
+                    all.contains("UNATTESTED"))
+            }
+        } finally {
+            prefs.edit().clear().commit()
+            ctx.cleanup()
+        }
+    }
+
+    @Test
+    fun periodReaderDeduplicatesExactLiveAndFitDuplicatesAndReactsToLaterImport() {
+        val ctx = isolated("period-reader")
+        val zone = ZoneId.of("Europe/Berlin")
+        val day = LocalDate.of(2026, 12, 25)
+        val today = day.plusDays(1)
+        val now = today.atTime(12, 0).atZone(zone).toInstant()
+        val t = day.atTime(10, 0).atZone(zone).toInstant()
+        var fitRows = emptyList<ProjectionPoint>()
+        val fitPort = object : FitHistoryReadPort {
+            override fun read(request: FitHistorySeriesReadRequest): FitHistoryWindowSnapshot =
+                FitHistoryWindowSnapshot(fitRows, true, false, null, emptyMap(), 0)
+            override fun latest(request: FitHistoryLatestRequest): Instant? = null
+        }
+        val dailyPort = DailyValueReadPort { _, _, _ -> listOf(t to 70.0) }
+        val reader = DashboardPeriodReader(ctx, dailyPort) { FitHistoryReader(fitPort) }
+        try {
+            assertEquals(70.0, reader.read(DashboardMeasurement.PULSE, zone, today, 2, now)[day]!!, 0.0)
+            // Later FIT import delivers the same instant/value plus a distinct later reading; exact duplicate counts once.
+            fitRows = listOf(
+                ProjectionPoint(t.toEpochMilli(), 70.0, "bpm"),
+                ProjectionPoint(t.plusSeconds(600).toEpochMilli(), 80.0, "bpm"),
+            )
+            assertEquals(75.0, reader.read(DashboardMeasurement.PULSE, zone, today, 2, now)[day]!!, 0.0)
+        } finally {
+            ctx.cleanup()
+        }
+    }
+
+    @Test
+    fun periodReaderDoesNotDoubleCountSameLiveFitValueAtDifferentClockTimestamps() {
+        val ctx = isolated("period-reader-clock")
+        val zone = ZoneId.of("Europe/Berlin")
+        val day = LocalDate.of(2026, 12, 25)
+        val today = day.plusDays(1)
+        val now = today.atTime(12, 0).atZone(zone).toInstant()
+        val liveAt = day.atTime(10, 0).atZone(zone).toInstant()
+        val fitAt = liveAt.plusSeconds(300) // same physical value, band measurement clock vs phone reception clock
+        val fitPort = object : FitHistoryReadPort {
+            override fun read(request: FitHistorySeriesReadRequest): FitHistoryWindowSnapshot =
+                FitHistoryWindowSnapshot(listOf(ProjectionPoint(fitAt.toEpochMilli(), 70.0, "bpm")), true, false, null, emptyMap(), 0)
+            override fun latest(request: FitHistoryLatestRequest): Instant? = null
+        }
+        val dailyPort = DailyValueReadPort { _, _, _ ->
+            listOf(liveAt to 70.0, liveAt.plusSeconds(600) to 80.0)
+        }
+        try {
+            val value = DashboardPeriodReader(ctx, dailyPort) { FitHistoryReader(fitPort) }
+                .read(DashboardMeasurement.PULSE, zone, today, 2, now)[day]
+            assertEquals("same physical reading in live and FIT must count once", 75.0, value!!, 0.0)
+        } finally {
+            ctx.cleanup()
+        }
+    }
+
+    @Test
     fun legacyConfigSurvivesMigrationBackupRestoreAndSimulatedRestartWithMultipleTiles() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "dash1418-review-legacy-").toFile()

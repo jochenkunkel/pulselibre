@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
@@ -8,6 +9,9 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -20,6 +24,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.Instant
 import java.util.Locale
+import org.junit.Before
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,6 +68,32 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
 
     private val base = ApplicationProvider.getApplicationContext<Context>()
     private val screenshotDir = File(base.filesDir, "dashboard_review_screenshots").apply { mkdirs() }
+    private val publicRelativePath = Environment.DIRECTORY_DOWNLOADS + "/PulseLibreDashboardReviewScreenshots"
+
+    @Before fun cleanPublicDir() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        try {
+            base.contentResolver.delete(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                arrayOf("$publicRelativePath/%"),
+            )
+        } catch (_: Exception) { }
+    }
+
+    private fun publishPublicCopy(name: String, file: File) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val mime = if (name.endsWith(".png")) "image/png" else "text/plain"
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, publicRelativePath)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = base.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
+        base.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+        base.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+    }
 
     private fun syntheticMetrics(now: Instant): List<DashboardMetric> {
         val values = mapOf(
@@ -165,6 +196,7 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
                 assertTrue("PNG screenshot not written: ${file.absolutePath}", file.length() > 1_000)
                 assertTrue("PNG signature missing", file.readBytes().take(4).toByteArray()
                     .contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)))
+                publishPublicCopy(name, file)
                 println("REVIEW_SCREENSHOT name=$name locale=$locale night=$night fontScale=$fontScale widthDp=$widthDp detail=$detail bytes=${file.length()}")
             }
         } finally {
@@ -180,7 +212,8 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
         capture("03_narrow_large_font_de_light.png", "de", night = false, fontScale = 2f, widthDp = 320, detail = true)
         capture("04_normal_de_dark.png", "de", night = true, fontScale = 1f, widthDp = 360, detail = false)
         capture("05_configured_detail_fr_light.png", "fr", night = false, fontScale = 1f, widthDp = 360, detail = true)
-        File(screenshotDir, "manifest.txt").writeText(
+        val manifest = File(screenshotDir, "manifest.txt")
+        manifest.writeText(
             "Synthetic #1418 dashboard review screenshots\n" +
                 "01 normal DE light default options\n" +
                 "02 configured detail DE light (all supported options on representative tiles)\n" +
@@ -188,5 +221,6 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
                 "04 normal DE dark\n" +
                 "05 configured detail FR light\n",
         )
+        publishPublicCopy("manifest.txt", manifest)
     }
 }
