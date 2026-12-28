@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dashboard_today_label">Aujourd’hui</string>
+    <string name="dash_stat_min">Min</string>
+    <string name="dash_stat_avg">Moy</string>
+    <string name="dash_stat_max">Max</string>
+    <string name="dash_unavailable">Non disponible</string>
+    <string name="dash_unit_steps">pas</string>
+
+    <string name="dash_feature_today_min">Minimum du jour</string>
+    <string name="dash_feature_today_avg">Moyenne du jour</string>
+    <string name="dash_feature_today_max">Maximum du jour</string>
+    <string name="dash_feature_scale">Échelle / barre de progression</string>
+    <string name="dash_feature_week_min">Minimum des 7 derniers jours</string>
+    <string name="dash_feature_week_avg">Moyenne des 7 derniers jours</string>
+    <string name="dash_feature_week_max">Maximum des 7 derniers jours</string>
+    <string name="dash_feature_month_min">Minimum des 30 derniers jours</string>
+    <string name="dash_feature_month_avg">Moyenne des 30 derniers jours</string>
+    <string name="dash_feature_month_max">Maximum des 30 derniers jours</string>
+    <string name="dash_feature_previous_period">Comparaison à la période précédente</string>
+    <string name="dash_feature_trend">Indicateur de tendance</string>
+    <string name="dash_feature_last_updated">Dernière mise à jour</string>
+    <string name="dash_feature_value_count">Nombre de mesures</string>
+    <string name="dash_feature_coverage">Couverture des données</string>
+    <string name="dash_feature_sources">Détails de la source</string>
+    <string name="dash_feature_goal">Valeur cible</string>
+    <string name="dash_feature_goal_progress">Atteinte de l’objectif</string>
+    <string name="dash_feature_week_same_time">Moyenne sur 7 jours à cette heure</string>
+    <string name="dash_feature_band_history">Historique du bracelet (FIT)</string>
+    <string name="dash_feature_band_day_total">Total calorique quotidien du bracelet</string>
+    <string name="dash_feature_spo2_bands">Tranches en pourcentage de SpO₂</string>
+
+    <string name="dash_week_min_value">Min 7 jours : %1$s</string>
+    <string name="dash_week_avg_value">Moy 7 jours : %1$s</string>
+    <string name="dash_week_max_value">Max 7 jours : %1$s</string>
+    <string name="dash_month_min_value">Min 30 jours : %1$s</string>
+    <string name="dash_month_avg_value">Moy 30 jours : %1$s</string>
+    <string name="dash_month_max_value">Max 30 jours : %1$s</string>
+    <string name="dash_week_min_daily_value">Min 7 jours total quotidien : %1$s</string>
+    <string name="dash_week_avg_daily_value">Moy 7 jours total quotidien : %1$s</string>
+    <string name="dash_week_max_daily_value">Max 7 jours total quotidien : %1$s</string>
+    <string name="dash_month_min_daily_value">Min 30 jours total quotidien : %1$s</string>
+    <string name="dash_month_avg_daily_value">Moy 30 jours total quotidien : %1$s</string>
+    <string name="dash_month_max_daily_value">Max 30 jours total quotidien : %1$s</string>
+    <string name="dash_previous_period_value">Période précédente Moy : %1$s</string>
+    <string name="dash_previous_period_missing">Période précédente : non disponible</string>
+    <string name="dash_trend_up">▲ Tendance en hausse (%1$s)</string>
+    <string name="dash_trend_down">▼ Tendance en baisse (%1$s)</string>
+    <string name="dash_trend_stable">● Tendance stable (%1$s)</string>
+    <string name="dash_trend_unavailable">Tendance : non disponible</string>
+    <string name="dash_last_updated_value">Dernière mise à jour : %1$s</string>
+    <string name="dash_last_updated_missing">Dernière mise à jour : non disponible</string>
+    <string name="dash_value_count_value">Mesures aujourd’hui : %1$d</string>
+    <string name="dash_coverage_value">Couverture des données : %1$s %%</string>
+    <string name="dash_coverage_unavailable">Couverture des données : non disponible</string>
+    <string name="dash_sources_value">Source : %1$s</string>
+    <string name="dash_goal_progress_value">≈ %1$s %% de l’objectif</string>
+
+    <string name="dash_config_expand">Configurer les affichages</string>
+    <string name="dash_config_collapse">Masquer les options d’affichage</string>
+    <string name="dash_config_toggle_cd">Afficher ou masquer les options d’affichage pour %1$s</string>
+    <string name="dash_config_no_options">Cette tuile ne propose pas de statistiques optionnelles supplémentaires.</string>
+    <string name="dash_config_reset_tile">Réinitialiser la tuile</string>
+    <string name="dash_config_reset_tile_cd">Réinitialiser les options d’affichage de %1$s</string>
+    <string name="dash_config_apply_compatible">Appliquer aux tuiles compatibles</string>
+    <string name="dash_config_apply_cd">Appliquer les réglages de %1$s aux tuiles compatibles</string>
+    <string name="dash_config_show_all">Tout afficher</string>
+    <string name="dash_config_compact">Compacte</string>
+    <string name="dash_config_standard">Standard</string>
+    <string name="dash_config_detail">Détaillée</string>
+    <string name="dash_config_hide_optional">Masquer les éléments optionnels</string>
+    <string name="dash_config_presets_label">Vue de la tuile</string>
+    <string name="dash_config_feature_cd">Afficher %1$s pour %2$s</string>
+</resources>

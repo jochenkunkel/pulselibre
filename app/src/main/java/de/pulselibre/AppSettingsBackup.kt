@@ -43,7 +43,7 @@ internal object AppSettingsBackup {
         "app_appearance" to setOf("theme", "language"),
         "activity_detection" to setOf("rest_below", "sport_above", "window_minutes", "detect_when_app_not_visible"),
         "recording_settings" to setOf("auto_start_on_app_launch"),
-        "dashboard_display" to setOf("layout_v1"),
+        "dashboard_display" to setOf("layout_v1", "tile_config_v1"),
         "position_tracking" to setOf("enabled"),
         "sport_recognition" to setOf("learning_enabled"),
         // SAF grants and managed document IDs are device-local and never portable.
@@ -66,7 +66,7 @@ internal object AppSettingsBackup {
         "activity_detection" to mapOf("rest_below" to "int", "sport_above" to "int", "window_minutes" to "int",
             "detect_when_app_not_visible" to "boolean"),
         "recording_settings" to mapOf("auto_start_on_app_launch" to "boolean"),
-        "dashboard_display" to mapOf("layout_v1" to "string"),
+        "dashboard_display" to mapOf("layout_v1" to "string", "tile_config_v1" to "string"),
         "history_charts" to mapOf("history_layout_v1" to "string"),
         "position_tracking" to mapOf("enabled" to "boolean"),
         "sport_recognition" to mapOf("learning_enabled" to "boolean"),

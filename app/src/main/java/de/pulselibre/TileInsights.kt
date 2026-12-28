@@ -26,7 +26,10 @@ internal data class TileInsight(
     val fit: FitDaySummary? = null,
     /** Active calories only: band daily total (#329), shown only when every counter rose monotonically that day. */
     val bandDay: MonitoringDailyTotals.DayTotal? = null,
-    val bandDayLatestMs: Long? = null
+    val bandDayLatestMs: Long? = null,
+    /** Data coverage of the local day window (observed minute buckets / available minute buckets up to now). */
+    val minutesObserved: Int = 0,
+    val availableMinutes: Int = 0,
 ) {
     val deltaToWeek: Double? get() = if (current != null && weekAtThisTime != null) current - weekAtThisTime else null
 }
@@ -59,7 +62,7 @@ internal object TileInsightCalc {
     const val MIN_WEEK_DAYS = 3
 
     fun summarize(metric: DashboardMeasurement, points: List<DayObservation>, day: DashboardDay, now: Instant,
-                  weekValues: List<Double>): TileInsight {
+                  weekValues: List<Double>, minutesObserved: Int = 0, availableMinutes: Int = 0): TileInsight {
         val cumulative = metric in CUMULATIVE
         val valid = points.filter { day.includes(it.time, now) }.sortedBy { it.time }
         val values = valid.map { it.value.toDouble() }
@@ -74,7 +77,8 @@ internal object TileInsightCalc {
         val week = if (weekValues.size >= MIN_WEEK_DAYS) weekValues.average() else null
         return TileInsight(metric, cumulative, values.size, values.lastOrNull(), values.minOrNull(), values.maxOrNull(),
             if (values.isEmpty()) null else if (cumulative) values.last() else values.average(),
-            hourly.toList(), week, weekValues.size, bands)
+            hourly.toList(), week, weekValues.size, bands,
+            minutesObserved = minutesObserved, availableMinutes = availableMinutes)
     }
 
     /** Whole local days before [today] (1..[days]) with the time-of-day window around [now]. */
@@ -100,7 +104,8 @@ internal class TileInsightReader(
 ) {
     fun read(metric: DashboardMeasurement, zone: ZoneId, now: Instant): TileInsight {
         val day = DashboardDay(LocalDate.ofEpochDay(now.atZone(zone).toLocalDate().toEpochDay()), zone)
-        val today = DashboardDayReader(context).read(metric, day, now).points
+        val todaySeries = DashboardDayReader(context).read(metric, day, now)
+        val today = todaySeries.points
         val cumulative = metric in TileInsightCalc.CUMULATIVE
         val weekValues = weekTimeReadPort.read(
             TileWeekTimeReadRequest(metric, cumulative, TileInsightCalc.pastWindows(now, zone))
@@ -141,7 +146,9 @@ internal class TileInsightReader(
             bandDay = active.dayTotal
             bandLatest = active.latestMs
         }
-        return TileInsightCalc.summarize(metric, TileInsightCalc.merge(today, todaysBand), day, now, weekValues)
-            .copy(fit = fit?.takeIf { todaysBand.isEmpty() }, bandDay = bandDay, bandDayLatestMs = bandLatest)
+        return TileInsightCalc.summarize(
+            metric, TileInsightCalc.merge(today, todaysBand), day, now, weekValues,
+            minutesObserved = todaySeries.minutesObserved, availableMinutes = todaySeries.availableMinutes,
+        ).copy(fit = fit?.takeIf { todaysBand.isEmpty() }, bandDay = bandDay, bandDayLatestMs = bandLatest)
     }
 }
