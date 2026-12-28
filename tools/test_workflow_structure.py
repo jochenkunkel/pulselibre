@@ -141,6 +141,9 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.Wave16h1OutcomeIntegrityInstrumentedTest",
                 "de.pulselibre.Wave16h2TerminalAdmissionInstrumentedTest",
                 "de.pulselibre.Wave16h2QuiescenceLifecycleInstrumentedTest",
+                "de.pulselibre.Wave16jW3TransactionFailureClassificationInstrumentedTest",
+                "de.pulselibre.Wave16jW8CleanupFailClosedInstrumentedTest",
+                "de.pulselibre.Wave16kW3RollbackAndHelperCloseFailureInstrumentedTest",
             ],
         )
 
