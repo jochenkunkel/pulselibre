@@ -258,7 +258,8 @@ internal object DashboardTileCatalog {
     /** Tolerant text format: malformed records are ignored, unknown features are dropped, duplicate IDs keep the first. */
     fun encodeConfigs(configs: Map<String, Set<DashboardTileFeature>>): String {
         val out = StringBuilder()
-        for ((id, features) in configs.toSortedMap()) {
+        for ((rawId, features) in configs.toSortedMap()) {
+            val id = stableTileId(rawId)
             if (!validId(id)) continue
             if (out.isNotEmpty()) out.append(RECORD)
             out.append(id).append(FIELD)
@@ -274,7 +275,8 @@ internal object DashboardTileCatalog {
             if (part.isEmpty()) continue
             val split = part.split(FIELD, limit = 2)
             if (split.size != 2) continue
-            val id = split[0]
+            // Accept legacy title keys in the stored format as well as stable IDs; normalize before sanitizing.
+            val id = stableTileId(split[0])
             if (!validId(id) || id in out) continue
             val features = split[1].split(',').mapNotNull { token ->
                 token.trim().takeIf { it.isNotEmpty() }?.let(DashboardTileFeature::byKeyOrNull)

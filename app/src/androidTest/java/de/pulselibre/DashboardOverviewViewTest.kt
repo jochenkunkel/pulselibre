@@ -425,10 +425,8 @@ class DashboardOverviewViewTest {
                     DashboardLayout.Entry("Herzfrequenz", visible = false, favorite = true),
                     DashboardLayout.Entry("Atemfrequenz"),
                 )))
-                .putString(DashboardTilePreferences.CONFIG_KEY, DashboardTileCatalog.encodeConfigs(mapOf(
-                    "Herzfrequenz" to setOf(DashboardTileFeature.WEEK_AVG),
-                    DashboardTileCatalog.STEPS to setOf(DashboardTileFeature.GOAL, DashboardTileFeature.WEEK_MIN),
-                )))
+                .putString(DashboardTilePreferences.CONFIG_KEY,
+                    "Herzfrequenz\u001eweek_avg\u001fmetric_steps\u001egoal,week_min")
                 .commit()
             val keys = DashboardTileCatalog.defaultKeys(dashboardOverview(listOf(
                 DashboardMetric("Herzfrequenz", "70 bpm", ""),
