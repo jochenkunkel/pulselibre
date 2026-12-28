@@ -191,6 +191,9 @@ class AndroidWorkflowTest(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_gradle.chmod(0o755)
+            fake_adb = temp_path / "adb"
+            fake_adb.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            fake_adb.chmod(0o755)
             options = workflow_triggers(self.workflow)["workflow_dispatch"]["inputs"]["instrumentation_class"]["options"]
             test_classes = [item for item in options if item != "ALL"]
             self.assertIn("de.pulselibre.DatabaseSqliteDiagnosticsReadPortTest", test_classes)

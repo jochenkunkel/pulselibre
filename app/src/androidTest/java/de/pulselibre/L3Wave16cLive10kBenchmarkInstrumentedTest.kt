@@ -7,6 +7,7 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.os.Debug
 import android.os.Process
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -201,7 +202,7 @@ class L3Wave16cLive10kBenchmarkInstrumentedTest {
 
     private fun log(mode: String, size: Int, r: Result) {
         val f = { v: Double -> "%.2f".format(Locale.ROOT, v) }
-        println(
+        val line =
             "L3_16C_LIVE10K mode=$mode size=$size opens=${r.opens} closes=${r.closes} " +
                 "totalMs=${f(r.totalMs)} obsPerSec=${f(r.obsPerSec)} " +
                 "p50Ms=${f(r.p50Ms)} p95Ms=${f(r.p95Ms)} p99Ms=${f(r.p99Ms)} maxMs=${f(r.maxMs)} " +
@@ -211,7 +212,8 @@ class L3Wave16cLive10kBenchmarkInstrumentedTest {
                 "retainedBytes=${r.retainedBytes} peakDeltaBytes=${r.peakDeltaBytes} " +
                 "gcCount=${r.gcCount} gcMs=${r.gcMs} cpuMs=${r.cpuMs} " +
                 "scope=synthetic_sqlite_emulator_no_hardware_no_energy"
-        )
+        Log.i("W16K_BENCH", line)
+        println(line)
     }
 
     @Test fun compares10kSingleLiveWritesOldVsOwnerHelper() {

@@ -35,6 +35,11 @@ if [[ "$instrumentation_class" != "ALL" ]]; then
   gradle :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
   gradle :app:connectedDebugAndroidTest --stacktrace \
     "-Pandroid.testInstrumentationRunnerArguments.class=$instrumentation_class"
+  if [[ "$instrumentation_class" == "de.pulselibre.L3Wave16cLive10kBenchmarkInstrumentedTest" ]]; then
+    mkdir -p app/build/reports/androidTests/connected/debug
+    adb logcat -d -s W16K_BENCH:I \
+      >app/build/reports/androidTests/connected/debug/w16k-benchmark.log
+  fi
   exit 0
 fi
 
@@ -44,6 +49,9 @@ if [[ "$scope" != "FULL" ]]; then
 fi
 
 bash tools/ci/run-ci.sh emulator --scope FULL
+mkdir -p app/build/reports/androidTests/connected/debug
+adb logcat -d -s W16K_BENCH:I \
+  >app/build/reports/androidTests/connected/debug/w16k-benchmark.log
 
 if [[ "$history_benchmark" == "true" ]]; then
   gradle :app:connectedDebugAndroidTest --stacktrace \
