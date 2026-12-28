@@ -62,7 +62,7 @@ dependencies {
     implementation(project(":wearable-android"))
     implementation(project(":wearable-cirqa-android"))
     implementation(project(":gamification"))
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     // #919: durable, deferrable daily backups across process restarts and device reboots.
     implementation("androidx.work:work-runtime:2.12.0")
