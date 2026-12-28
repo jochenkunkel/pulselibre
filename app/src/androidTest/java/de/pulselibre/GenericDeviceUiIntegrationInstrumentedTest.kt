@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -79,14 +80,18 @@ class GenericDeviceUiIntegrationInstrumentedTest {
         listOf(-8L, -7L, -6L, -5L).forEachIndexed { i, hours ->
             records += rec(alpha, "sleep_level", nowMs + hours * 3_600_000L, (i + 1).toDouble(), "profile_code", "a-sleep-$i")
         }
+        val rollingWeekStartMs = nowMs - 7L * dayMs
+        fun priorDayTimestamp(date: LocalDate, localHour: Int): Long =
+            date.atTime(localHour, 0).atZone(zone).toInstant().toEpochMilli()
+                .coerceAtLeast(rollingWeekStartMs + 60_000L)
         for (d in 1L..7L) {
             val date = today.minusDays(d)
-            // Keep every prior-day row strictly inside the rolling now-minus-seven-days query window.
-            val noon = date.atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
-            val morning = date.atTime(6, 0).atZone(zone).toInstant().toEpochMilli()
-            records += rec(alpha, "steps", noon, 4_000.0 + d * 100.0, "steps", "a-steps-$d")
+            // Clamp into the rolling now-minus-seven-days query window for every local timezone.
+            val afternoon = priorDayTimestamp(date, 14)
+            val morning = priorDayTimestamp(date, 6)
+            records += rec(alpha, "steps", afternoon, 4_000.0 + d * 100.0, "steps", "a-steps-$d")
             records += rec(alpha, "resting_heart_rate", morning, 55.0 + (d % 4), "bpm", "a-rest-$d")
-            records += rec(alpha, "active_calories", noon, 250.0 + d * 10.0, "kcal", "a-energy-day-$d")
+            records += rec(alpha, "active_calories", afternoon, 250.0 + d * 10.0, "kcal", "a-energy-day-$d")
         }
         assertEquals(records.size, DatabaseCanonicalObservationStore(context).use { it.appendAtomic(records) }.persistedCount)
         putPrefs(context, SpO2DisplaySettings.STORE) {

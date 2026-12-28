@@ -16,10 +16,11 @@ positive persistence result; queue diagnostics do not change acknowledgements, r
 
 Completion callbacks run serially with queue work, so their duration is measured separately from task execution. A
 callback failure is counted but does not change the writer task's persistence result or stop queue draining. The first
-fault and queue snapshot remain stable within a recording generation. A separate local ring retains up to three
-payload-free fault events (time, cause, dropped-reading count, rejection depth, and that event's queue snapshot), so later
-failures remain visible. A new generation starts a new ring; explicit acknowledgement clears both. Preferences use
-`apply()`, which is not a synchronous durability guarantee.
+fault and queue snapshot remain stable within a recording generation. A separate local ring keeps the first event and
+the most recent later events up to three payload-free entries total (time, cause, dropped-reading count, rejection
+depth, and that event's queue snapshot), so later failures remain visible without displacing the first event. A new
+generation starts a new ring; explicit acknowledgement clears both. Preferences use `apply()`, which is not a synchronous
+durability guarantee.
 
 The queue monitor protects both counters and live depth/phase during each sample. `admissionAccepted` counts tasks admitted
 to the bounded queue, including a task later rejected by the backing executor; it differs from `accepted` in that edge
