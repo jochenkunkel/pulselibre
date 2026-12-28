@@ -178,4 +178,95 @@ class GamificationG810Q4SettingsLocaleInstrumentedTest {
         }
         assertTrue("fixture preferences must be restored", edit.commit())
     }
+
+    private fun unchangedSavePreservesHistory(
+        metric: StreakMetric,
+        todayGoal: StreakGoalSettings,
+        futureGoal: StreakGoalSettings,
+    ) {
+        val stepGoals = base.getSharedPreferences(StepGoalSettings.STORE, Context.MODE_PRIVATE)
+        val oldStepGoals = stepGoals.all.toMap()
+        val isolated = GamificationTestContext(base)
+        try {
+            assertTrue(StepGoalSettings.saveDynamicCap(base, 12_000))
+            val store = GamificationStore(isolated)
+            var preferences = GamificationState.newInstall(today, 12_000).preferences
+            preferences = preferences
+                .withGoalChange(metric, today.minusDays(5), todayGoal)
+                .withGoalChange(metric, today, todayGoal)
+                .withGoalChange(metric, today.plusDays(1), futureGoal)
+            assertTrue(store.save(GamificationState(preferences = preferences)))
+            val beforeEntries = preferences.historyFor(metric).entries
+            val controller = GamificationController(
+                store = store,
+                readPort = FakeGamificationReadPort(),
+                zoneProvider = { zone },
+                nowProvider = { today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli() },
+                dynamicCapProvider = { StepGoalSettings.dynamicCap(base) },
+            )
+            GamificationSettingsDialog.controllerFactoryForTest = { controller }
+            val scenario = ActivityScenario.launch(ChallengesActivity::class.java)
+            try {
+                var shown: androidx.appcompat.app.AlertDialog? = null
+                scenario.onActivity { activity -> shown = GamificationSettingsDialog.show(activity) }
+                val dialog = requireNotNull(shown)
+                scenario.onActivity {
+                    dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+                }
+                val saved = (controller.loadState() as GamificationOutcome.Success).value.preferences
+                val history = saved.historyFor(metric)
+                assertEquals("$metric unchanged save must preserve the exact history entries", beforeEntries, history.entries)
+                assertEquals("$metric today goal", todayGoal, history.resolveForEvaluation(today))
+                assertEquals("$metric tomorrow goal", futureGoal, history.resolveForEvaluation(today.plusDays(1)))
+                assertEquals("$metric historical goal", todayGoal, history.resolveForEvaluation(today.minusDays(5)))
+            } finally {
+                scenario.close()
+            }
+        } finally {
+            GamificationSettingsDialog.controllerFactoryForTest = null
+            isolated.clear()
+            restorePreferences(stepGoals, oldStepGoals)
+        }
+    }
+
+    @Test
+    fun pendingTomorrowStepGoalSurvivesUnchangedSave() {
+        unchangedSavePreservesHistory(
+            StreakMetric.STEPS,
+            StreakGoalSettings.stepsFixed(12_000),
+            StreakGoalSettings.stepsFixed(10_000),
+        )
+    }
+
+    @Test
+    fun pendingTomorrowCalorieGoalSurvivesUnchangedSave() {
+        unchangedSavePreservesHistory(
+            StreakMetric.ACTIVE_CALORIES_KCAL,
+            StreakGoalSettings.activeCalories(500.0),
+            StreakGoalSettings.activeCalories(400.0),
+        )
+    }
+
+    @Test
+    fun pendingTomorrowMinuteGoalSurvivesUnchangedSave() {
+        unchangedSavePreservesHistory(
+            StreakMetric.ACTIVE_MINUTES,
+            StreakGoalSettings.activeMinutes(30.0),
+            StreakGoalSettings.activeMinutes(45.0),
+        )
+    }
+
+    @Test
+    fun fractionalCaloriesAndMinutesDoNotRoundOnUnchangedSave() {
+        unchangedSavePreservesHistory(
+            StreakMetric.ACTIVE_CALORIES_KCAL,
+            StreakGoalSettings.activeCalories(640.25),
+            StreakGoalSettings.activeCalories(610.75),
+        )
+        unchangedSavePreservesHistory(
+            StreakMetric.ACTIVE_MINUTES,
+            StreakGoalSettings.activeMinutes(30.25),
+            StreakGoalSettings.activeMinutes(20.75),
+        )
+    }
 }

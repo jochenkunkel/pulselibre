@@ -33,6 +33,13 @@ internal object GamificationFormatting {
             minimumFractionDigits = 0
         }.format(value)
 
+    /** Editable localized number preserving the stored fractional value instead of rounding it for display. */
+    fun editableNumber(context: Context, value: Double): String =
+        NumberFormat.getNumberInstance(locale(context)).apply {
+            maximumFractionDigits = 20
+            minimumFractionDigits = 0
+        }.format(java.math.BigDecimal.valueOf(value))
+
     fun integer(context: Context, value: Long): String =
         NumberFormat.getIntegerInstance(locale(context)).format(value)
 

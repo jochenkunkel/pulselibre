@@ -10,6 +10,7 @@ import de.pulselibre.activities.ActivitiesReadSnapshot
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -170,5 +171,50 @@ class GamificationG810Q7InstrumentedTest {
         assertEquals(ChallengeStatus.REACHED, result.status)
         assertEquals(12_000.0, result.goals.single().current, 0.0)
         assertEquals(MedalTier.BRONZE, result.medal)
+    }
+
+    private fun insertObservation(metric: String, atMs: Long, value: Double, sampleId: String) {
+        CirqaDatabase(context).use { db ->
+            db.writableDatabase.compileStatement(
+                """INSERT OR REPLACE INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                   VALUES('g811f-band', ?, ?, ?, 'min', ?, ?)"""
+            ).apply {
+                bindString(1, metric)
+                bindLong(2, atMs)
+                bindDouble(3, value)
+                bindString(4, sampleId)
+                bindLong(5, atMs)
+                executeInsert()
+            }
+        }
+    }
+
+    @Test
+    fun realSqliteConflictingMidnightMinutesMakePreviousDayUnknown() {
+        val yesterday = today.minusDays(1)
+        val modAt = yesterday.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+        val vigAt = yesterday.atTime(11, 0).atZone(zone).toInstant().toEpochMilli()
+        val close = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        insertObservation("moderate_activity_minutes", modAt, 30.0, "mod-day")
+        insertObservation("vigorous_activity_minutes", vigAt, 20.0, "vig-day")
+        insertObservation("moderate_activity_minutes", close, 0.0, "mod-close-a")
+        insertObservation("moderate_activity_minutes", close, 45.0, "mod-close-b")
+        insertObservation("vigorous_activity_minutes", close, 0.0, "vig-close")
+        val emptyActivities = ActivitiesReadPort { _ ->
+            ActivitiesReadSnapshot(emptyList(), emptyMap(), emptyMap())
+        }
+        val realPort = DatabaseGamificationReadPort(
+            context,
+            activitiesPort = emptyActivities,
+            trendPort = DatabaseTrendCardReadPort(context),
+        )
+        val data = realPort.readFor(GamificationReadSpec(
+            from = yesterday, to = today, zone = zone, today = today, deviceToday = today,
+            includeActivities = false, includeSteps = false, includeStepGoals = false,
+            includeActiveCalories = false, includeActiveMinutes = true, nowEpochMs = now,
+        ))
+        val day = data.dailyActiveMinutes.getValue(yesterday)
+        assertNull(day.value)
+        assertEquals(DayCompleteness.UNKNOWN, day.completeness)
     }
 }

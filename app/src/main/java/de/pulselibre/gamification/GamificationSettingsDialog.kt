@@ -102,7 +102,7 @@ object GamificationSettingsDialog {
         layout.addView(kcalSwitch, ui.fullWidth(top = 8))
         val kcalField = ui.inputField(
             context.getString(R.string.gm_settings_calories_goal),
-            GamificationFormatting.number(context, kcalCurrent),
+            GamificationFormatting.editableNumber(context, kcalCurrent),
             decimal = true,
         ).also { it.second.tag = "settings_gm_calories_goal" }
         layout.addView(kcalField.first, ui.fullWidth(top = 4))
@@ -113,7 +113,7 @@ object GamificationSettingsDialog {
         layout.addView(minutesSwitch, ui.fullWidth(top = 8))
         val minutesField = ui.inputField(
             context.getString(R.string.gm_settings_minutes_goal),
-            GamificationFormatting.number(context, minutesCurrent),
+            GamificationFormatting.editableNumber(context, minutesCurrent),
             decimal = true,
         ).also { it.second.tag = "settings_gm_minutes_goal" }
         layout.addView(minutesField.first, ui.fullWidth(top = 4))
@@ -188,8 +188,15 @@ object GamificationSettingsDialog {
                                 return
                             }
                             val wasEnabled = metric in old.enabledMetrics
-                            val effectiveFrom = if (wasEnabled) today.plusDays(1) else today
                             val history = updated.histories[metric]
+                            // The dialog shows today's effective goal. Saving it unchanged must not rewrite a goal
+                            // already scheduled for tomorrow or a later date: only an actual change creates or
+                            // replaces the forward entry.
+                            if (wasEnabled && history?.resolveForEvaluation(today) == chosen) {
+                                updated = updated.copy(enabledMetrics = updated.enabledMetrics + metric)
+                                return
+                            }
+                            val effectiveFrom = if (wasEnabled) today.plusDays(1) else today
                             val current = history?.resolveForEvaluation(effectiveFrom)
                             val newHistory = when {
                                 history == null -> StreakGoalHistory(listOf(GoalHistoryEntry(effectiveFrom, chosen)))

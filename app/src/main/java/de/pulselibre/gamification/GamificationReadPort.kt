@@ -166,10 +166,10 @@ internal class DatabaseGamificationReadPort(
             )
         } else emptyMap()
         val dailyActiveCalories = if (spec.includeActiveCalories) {
-            activeCaloriesByDay(trend.activeCalories, from, to, today, zone, spec.nowEpochMs)
+            activeCaloriesByDay(trend.activeCalories, from, to, today, zone, spec.nowEpochMs, spec.deviceZone)
         } else emptyMap()
         val dailyActiveMinutes = if (spec.includeActiveMinutes) {
-            activeMinutesByDay(trend.moderateMinutes, trend.vigorousMinutes, from, to, today, zone, spec.nowEpochMs)
+            activeMinutesByDay(trend.moderateMinutes, trend.vigorousMinutes, from, to, today, zone, spec.nowEpochMs, spec.deviceZone)
         } else emptyMap()
 
         val dailyStepGoals = if (spec.includeStepGoals) {
@@ -279,23 +279,48 @@ internal class DatabaseGamificationReadPort(
             today: LocalDate,
             zone: ZoneId,
             nowEpochMs: Long = Long.MAX_VALUE,
+            deviceZone: ZoneId = zone,
         ): Map<LocalDate, GamificationDailyValue> {
             // Future-dated counter samples (clock skew/pre-filled data) never contribute to the current day.
             val observed = samples.filter { it.timeMs <= nowEpochMs }
+            val valid = observed.filter { it.value.isFinite() && it.value >= 0.0 }
+            val aligned = zone == deviceZone
+            // A day with conflicting values at the same timestamp/type — or whose local-midnight reset/start
+            // evidence itself is conflicting — never becomes a lower bound or a completed measurement. Identical
+            // repeated rows remain legitimate same-value duplicates.
+            val conflictingDays = valid
+                .groupBy { MonitoringDailyTotals.dayOf(it.timeMs, zone) }
+                .filterValues { daySamples ->
+                    daySamples.groupBy { it.timeMs to it.activityType }.values.any { same ->
+                        same.map { it.value }.distinct().size > 1
+                    }
+                }.keys.toSet()
+            val conflictingStartDays = valid
+                .filter { Instant.ofEpochMilli(it.timeMs).atZone(zone).toLocalTime() == java.time.LocalTime.MIDNIGHT }
+                .groupBy { it.timeMs }
+                .filterValues { atMidnight ->
+                    atMidnight.groupBy { it.activityType }.values.any { same ->
+                        same.map { it.value }.distinct().size > 1
+                    }
+                }.keys.map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }.toSet()
             val totals = MonitoringDailyTotals.totals(observed, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
             // Missing days stay absent; only measured days inside the requested bounds are materialised.
             for (day in totals.keys.filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }) {
                 val total = totals.getValue(day)
                 result[day] = when {
-                    !total.monotonic -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
+                    !total.monotonic || day in conflictingDays || day in conflictingStartDays || !aligned ->
+                        GamificationDailyValue(null, DayCompleteness.UNKNOWN)
                     // A cumulative counter reset at the device's local midnight proves the requested day's start
                     // only when the closing record at this day's local midnight is present. Otherwise timestamp
                     // conversion alone must not assign the whole counter to a frozen challenge calendar day.
                     day == today ->
                         if (total.startClosed) GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
                         else GamificationDailyValue(null, DayCompleteness.UNKNOWN)
-                    total.closed -> GamificationDailyValue(total.total, DayCompleteness.COMPLETE)
+                    // Historical completeness needs both the start boundary and the local-midnight closing record;
+                    // a closing value alone can still contain carry-over from another device-local day.
+                    total.closed && total.startClosed ->
+                        GamificationDailyValue(total.total, DayCompleteness.COMPLETE)
                     total.startClosed -> GamificationDailyValue(total.total, DayCompleteness.PARTIAL)
                     else -> GamificationDailyValue(null, DayCompleteness.UNKNOWN)
                 }
@@ -311,19 +336,32 @@ internal class DatabaseGamificationReadPort(
             today: LocalDate,
             zone: ZoneId,
             nowEpochMs: Long = Long.MAX_VALUE,
+            deviceZone: ZoneId = zone,
         ): Map<LocalDate, GamificationDailyValue> {
             fun validRows(rows: List<Pair<Long, Double>>) =
                 rows.filter { it.first <= nowEpochMs && it.second.isFinite() && it.second >= 0.0 }
             fun byDay(rows: List<Pair<Long, Double>>): Map<LocalDate, List<Pair<Long, Double>>> =
                 rows.groupBy { Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate() }
-            fun closedDays(rows: List<Pair<Long, Double>>): Set<LocalDate> = rows
-                .mapNotNull { (ms, _) ->
+            fun closingConflictDays(rows: List<Pair<Long, Double>>): Set<LocalDate> =
+                rows.groupBy { it.first }
+                    .filterValues { same -> same.map { it.second }.distinct().size > 1 }
+                    .keys.mapNotNull { ms ->
+                        val local = Instant.ofEpochMilli(ms).atZone(zone)
+                        if (local.toLocalTime() == java.time.LocalTime.MIDNIGHT) local.toLocalDate().minusDays(1) else null
+                    }.toSet()
+            fun closedDays(rows: List<Pair<Long, Double>>): Set<LocalDate> {
+                val byTimestamp = rows.groupBy { it.first }
+                return rows.mapNotNull { (ms, _) ->
                     val local = Instant.ofEpochMilli(ms).atZone(zone)
-                    if (local.toLocalTime() == java.time.LocalTime.MIDNIGHT) local.toLocalDate().minusDays(1) else null
+                    if (local.toLocalTime() == java.time.LocalTime.MIDNIGHT &&
+                        byTimestamp[ms].orEmpty().map { it.second }.distinct().size == 1
+                    ) local.toLocalDate().minusDays(1) else null
                 }.toSet()
+            }
             fun conflicting(rows: List<Pair<Long, Double>>): Boolean =
                 rows.groupBy { it.first }.values.any { same -> same.map { it.second }.distinct().size > 1 }
 
+            val aligned = zone == deviceZone
             val moderateRows = validRows(moderate)
             val vigorousRows = validRows(vigorous)
             val values = WeekSummary.activeMinutesDaily(moderateRows, vigorousRows, zone)
@@ -331,6 +369,7 @@ internal class DatabaseGamificationReadPort(
             val vigByDay = byDay(vigorousRows)
             val modClosed = closedDays(moderateRows)
             val vigClosed = closedDays(vigorousRows)
+            val closureConflicts = closingConflictDays(moderateRows) + closingConflictDays(vigorousRows)
             val presentDays = (modByDay.keys + vigByDay.keys)
                 .filter { !it.isBefore(from) && !it.isAfter(to) && !it.isAfter(today) }
                 .toSet()
@@ -340,13 +379,14 @@ internal class DatabaseGamificationReadPort(
                 val vig = vigByDay[day].orEmpty()
                 val value = values[day]
                 result[day] = when {
-                    value == null || conflicting(mod) || conflicting(vig) ->
+                    value == null || conflicting(mod) || conflicting(vig) || day in closureConflicts ->
                         GamificationDailyValue(null, DayCompleteness.UNKNOWN)
                     day == today -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
                     // Both moderate and vigorous counters must be available and both must have the band's local
-                    // midnight closing record. A day with only one counter is partial (a lower bound), never a
-                    // completed day and never a proven failure.
-                    mod.isNotEmpty() && vig.isNotEmpty() && day in modClosed && day in vigClosed ->
+                    // midnight closing record in the same device/challenge timezone. A day with only one counter,
+                    // a cross-zone day, or conflicting closing records is partial/unknown, never a completed day.
+                    aligned && mod.isNotEmpty() && vig.isNotEmpty() &&
+                        day in modClosed && day in vigClosed ->
                         GamificationDailyValue(value, DayCompleteness.COMPLETE)
                     else -> GamificationDailyValue(value, DayCompleteness.PARTIAL)
                 }

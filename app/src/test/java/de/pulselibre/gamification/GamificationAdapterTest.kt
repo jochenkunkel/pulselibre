@@ -83,9 +83,11 @@ class GamificationAdapterTest {
     }
 
     @Test fun activeCaloriesUseRequestedZoneAndMidnightClosingRecordAcrossDst() {
+        // A start-boundary record at 29 March 00:00 Berlin (28 March 23:00 UTC) and the closing record at
+        // 30 March 00:00 Berlin (29 March 22:00 CEST) prove the complete Berlin-local day across spring-forward.
         val samples = listOf(
+            MonitoringDailyTotals.Sample(Instant.parse("2026-03-28T23:00:00Z").toEpochMilli(), 0, 10.0),
             MonitoringDailyTotals.Sample(Instant.parse("2026-03-29T02:30:00Z").toEpochMilli(), 0, 200.0),
-            // 30 March 00:00 Berlin (CEST, UTC+2) closes 29 March and belongs to 29 March.
             MonitoringDailyTotals.Sample(Instant.parse("2026-03-29T22:00:00Z").toEpochMilli(), 0, 500.0),
         )
         val berlin = DatabaseGamificationReadPort.activeCaloriesByDay(
@@ -94,12 +96,19 @@ class GamificationAdapterTest {
         )
         assertEquals(500.0, berlin.getValue(LocalDate.of(2026, 3, 29)).value!!, 0.0)
         assertEquals(DayCompleteness.COMPLETE, berlin.getValue(LocalDate.of(2026, 3, 29)).completeness)
+        // A closing record alone without a reliable start boundary is not a completed day.
+        val noStart = DatabaseGamificationReadPort.activeCaloriesByDay(
+            samples.drop(1), LocalDate.of(2026, 3, 28), LocalDate.of(2026, 3, 30),
+            today = LocalDate.of(2026, 3, 30), zone = zone,
+        )
+        assertNull(noStart.getValue(LocalDate.of(2026, 3, 29)).value)
+        assertEquals(DayCompleteness.UNKNOWN, noStart.getValue(LocalDate.of(2026, 3, 29)).completeness)
         // The same counter samples in New York are not NY-local days: the 22:00 UTC closing record is 18:00 in
         // New York and belongs to a Berlin-local midnight cycle. Timestamp conversion alone must not assign the
         // whole cumulative day counter to a frozen NY calendar day, so those days stay UNKNOWN.
         val ny = DatabaseGamificationReadPort.activeCaloriesByDay(
             samples, LocalDate.of(2026, 3, 28), LocalDate.of(2026, 3, 30),
-            today = LocalDate.of(2026, 3, 30), zone = ZoneId.of("America/New_York"),
+            today = LocalDate.of(2026, 3, 30), zone = ZoneId.of("America/New_York"), deviceZone = zone,
         )
         assertNull(ny.getValue(LocalDate.of(2026, 3, 29)).value)
         assertNull(ny.getValue(LocalDate.of(2026, 3, 28)).value)
