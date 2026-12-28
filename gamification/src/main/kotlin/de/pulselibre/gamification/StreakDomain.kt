@@ -69,7 +69,20 @@ data class StreakGoalSettings(
     }
 }
 
-data class GoalHistoryEntry(val effectiveFrom: LocalDate, val settings: StreakGoalSettings)
+enum class GoalHistoryOrigin {
+    /** Explicitly configured/recorded user goal change (or an explicit API choice). */
+    RECORDED,
+    /** Built-in default created when a new installation first initializes, valid from that install day. */
+    INSTALLATION_DEFAULT,
+    /** Synthetic pre-G8.8 default entry (effective 1970-01-01) preserved losslessly but never evaluated as history. */
+    LEGACY_DEFAULT_1970,
+}
+
+data class GoalHistoryEntry(
+    val effectiveFrom: LocalDate,
+    val settings: StreakGoalSettings,
+    val origin: GoalHistoryOrigin = GoalHistoryOrigin.RECORDED,
+)
 
 /**
  * Local goal history: a change is valid from its effective date forward only. Earlier days keep the goal that was
@@ -83,8 +96,68 @@ class StreakGoalHistory(entries: List<GoalHistoryEntry>) {
         }
     }
 
-    fun resolve(day: LocalDate): StreakGoalSettings? =
-        entries.lastOrNull { !it.effectiveFrom.isAfter(day) }?.settings
+    /** Raw lookup (all retained entries, including a preserved legacy marker); use [resolveForEvaluation] for history. */
+    fun resolve(day: LocalDate): StreakGoalSettings? = entryFor(day)?.settings
+
+    private fun entryFor(day: LocalDate): GoalHistoryEntry? {
+        var low = 0
+        var high = entries.size - 1
+        var found = -1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (!entries[mid].effectiveFrom.isAfter(day)) {
+                found = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return if (found >= 0) entries[found] else null
+    }
+
+    /**
+     * Evaluation lookup: legacy synthetic 1970 defaults are preserved in the history for migration transparency
+     * but never claim a historical goal. A recorded user goal always takes precedence over an installation default
+     * (even when the recorded change is backdated before the default anchor); an anchored installation default only
+     * applies while no recorded change is effective yet.
+     */
+    fun resolveForEvaluation(day: LocalDate): StreakGoalSettings? =
+        entryForEvaluation(day)?.settings
+
+    /** Actual documented timeline, excluding legacy markers and installation defaults superseded by a recorded goal. */
+    fun effectiveTimeline(): List<GoalHistoryEntry> {
+        val recorded = entries.filter { it.origin == GoalHistoryOrigin.RECORDED }
+        return entries.filter { entry ->
+            when (entry.origin) {
+                GoalHistoryOrigin.LEGACY_DEFAULT_1970 -> false
+                GoalHistoryOrigin.RECORDED -> true
+                GoalHistoryOrigin.INSTALLATION_DEFAULT ->
+                    recorded.none { !it.effectiveFrom.isAfter(entry.effectiveFrom) }
+            }
+        }
+    }
+
+    private fun entryForEvaluation(day: LocalDate): GoalHistoryEntry? {
+        val recorded = latestOnOrBefore(day) { it.origin == GoalHistoryOrigin.RECORDED }
+        if (recorded != null) return recorded
+        return latestOnOrBefore(day) { it.origin == GoalHistoryOrigin.INSTALLATION_DEFAULT }
+    }
+
+    private fun latestOnOrBefore(day: LocalDate, predicate: (GoalHistoryEntry) -> Boolean): GoalHistoryEntry? {
+        var low = 0
+        var high = entries.size - 1
+        var found = -1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (!entries[mid].effectiveFrom.isAfter(day)) {
+                if (predicate(entries[mid])) found = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return if (found >= 0) entries[found] else null
+    }
 
     override fun equals(other: Any?): Boolean = other is StreakGoalHistory && entries == other.entries
     override fun hashCode(): Int = entries.hashCode()
@@ -94,26 +167,77 @@ class StreakGoalHistory(entries: List<GoalHistoryEntry>) {
         val existing = entries.indexOfFirst { it.effectiveFrom == effectiveFrom }
         if (existing >= 0) {
             require(entries[existing].settings == settings) { "goal for $effectiveFrom already exists" }
+            if (entries[existing].origin == GoalHistoryOrigin.LEGACY_DEFAULT_1970) {
+                val updated = entries.toMutableList()
+                updated[existing] = entries[existing].copy(origin = GoalHistoryOrigin.RECORDED)
+                return StreakGoalHistory(updated)
+            }
             return this
         }
-        return StreakGoalHistory(entries + GoalHistoryEntry(effectiveFrom, settings))
+        return StreakGoalHistory(entries + GoalHistoryEntry(effectiveFrom, settings, GoalHistoryOrigin.RECORDED))
     }
 
     companion object {
-        fun of(settings: StreakGoalSettings, effectiveFrom: LocalDate = LocalDate.of(1970, 1, 1)) =
-            StreakGoalHistory(listOf(GoalHistoryEntry(effectiveFrom, settings)))
+        fun of(
+            settings: StreakGoalSettings,
+            effectiveFrom: LocalDate = LocalDate.of(1970, 1, 1),
+            origin: GoalHistoryOrigin = GoalHistoryOrigin.RECORDED,
+        ) = StreakGoalHistory(listOf(GoalHistoryEntry(effectiveFrom, settings, origin)))
     }
 }
 
+enum class StepGoalSource { PROFILE_OWN, DEVICE_DYNAMIC }
+
+data class EffectiveDailyStepGoal(val steps: Int, val source: StepGoalSource)
+
 object StepGoalPolicy {
     /**
-     * Caps the existing dynamic step goal at the configured upper bound. Null/invalid input stays null (unknown),
-     * never zero; an explicit fixed streak goal is independent and handled by the engine.
+     * Caps the existing dynamic device step goal at the configured upper bound. Null/invalid input stays null
+     * (unknown), never zero; an explicit fixed streak goal is independent and handled by the engine.
      */
     fun cappedDynamicGoal(rawDynamicGoal: Int?, capSteps: Int?): Int? {
         val raw = rawDynamicGoal?.takeIf { it > 0 } ?: return null
         val cap = capSteps?.takeIf { it in StepGoalRule.MIN_STEPS..StepGoalRule.MAX_STEPS } ?: return raw
         return minOf(raw, cap)
+    }
+
+    /**
+     * Resolves the effective daily step goal with the existing product priority: a valid own profile goal wins
+     * over the device-provided dynamic goal (and is not altered by the dynamic cap). Without an own goal the device
+     * dynamic goal is bounded by [capSteps]. Missing/invalid information stays null, never zero.
+     */
+    fun effectiveDailyStepGoal(
+        profileOwnSteps: Int?,
+        deviceDynamicSteps: Int?,
+        capSteps: Int?,
+    ): EffectiveDailyStepGoal? {
+        val own = profileOwnSteps?.takeIf { it in StepGoalRule.MIN_STEPS..StepGoalRule.MAX_STEPS }
+        if (own != null) return EffectiveDailyStepGoal(own, StepGoalSource.PROFILE_OWN)
+        val device = deviceDynamicSteps?.takeIf { it > 0 } ?: return null
+        val cap = capSteps?.takeIf { it in StepGoalRule.MIN_STEPS..StepGoalRule.MAX_STEPS }
+        return EffectiveDailyStepGoal(if (cap != null) minOf(device, cap) else device, StepGoalSource.DEVICE_DYNAMIC)
+    }
+}
+
+/**
+ * Validation and semantic boundary for explicitly chosen retroactive fixed streak goals. Such a goal is a
+ * personal what-if evaluation over historical data; it is never written into the real goal history and never
+ * invents historical dynamic targets.
+ */
+object RetroactiveGoalPolicy {
+    fun isValid(metric: StreakMetric, target: Double): Boolean {
+        if (!target.isFinite()) return false
+        return when (metric) {
+            StreakMetric.STEPS -> target == kotlin.math.floor(target) &&
+                target >= StepGoalRule.MIN_STEPS && target <= StepGoalRule.MAX_STEPS
+            StreakMetric.ACTIVE_CALORIES_KCAL -> target >= 50.0 && target <= 20_000.0
+            StreakMetric.ACTIVE_MINUTES -> target >= 5.0 && target <= 1_440.0
+            StreakMetric.ENERGY_LEVEL -> false
+        }
+    }
+
+    fun requireValid(metric: StreakMetric, target: Double) {
+        require(isValid(metric, target)) { "invalid retroactive fixed goal for $metric" }
     }
 }
 
@@ -137,9 +261,14 @@ data class StreakData(
     val energyLevelTargets: Map<LocalDate, Double> = emptyMap(),
     /** True only when a reliable historical energy-level evaluation path exists. */
     val energyGoalSupported: Boolean = false,
+    /** Historical own profile step goals effective on each day (never filled with today's value retroactively). */
+    val profileStepGoals: Map<LocalDate, Int> = emptyMap(),
 )
 
 enum class DayState { REACHED, NOT_REACHED, OPEN, UNKNOWN, PAUSED }
+
+/** Explicit provenance of the goal used for a day: real forward history or a chosen retroactive what-if goal. */
+enum class StreakGoalSource { HISTORICAL_ACTUAL, RETROACTIVE_FIXED }
 
 data class EvaluatedDay(
     val day: LocalDate,
@@ -148,6 +277,8 @@ data class EvaluatedDay(
     val goal: Double?,
     val hasData: Boolean,
     val detail: String? = null,
+    val completeness: DayCompleteness = DayCompleteness.UNKNOWN,
+    val goalSource: StreakGoalSource? = null,
 )
 
 /** Consecutive successful days; paused days are neutral and explicitly distinguished from an unbroken run. */
@@ -162,7 +293,13 @@ data class StreakRun(
     val containsPause: Boolean get() = pausedDays.isNotEmpty()
 }
 
-data class StreakMilestone(val days: Int, val achieved: Boolean, val firstAchievedOn: LocalDate?)
+data class StreakMilestone(
+    val days: Int,
+    val achieved: Boolean,
+    val firstAchievedOn: LocalDate?,
+    /** True when this badge comes from an explicitly chosen retroactive fixed-goal evaluation. */
+    val retroactive: Boolean = false,
+)
 
 enum class StreakStatus { REACHED_TODAY, PENDING_TODAY, IN_PROGRESS, PAUSED_TODAY, UNKNOWN_DATA, EMPTY }
 
@@ -186,6 +323,8 @@ data class StreakEvaluation(
     val needsSync: Boolean,
     val blockedByUnknownDate: LocalDate?,
     val retroactive: Boolean,
+    /** The explicitly chosen fixed goal used for this retroactive evaluation; null for historical evaluation. */
+    val retroactiveFixedGoal: Double? = null,
 )
 
 object StreakEngine {
@@ -207,22 +346,27 @@ object StreakEngine {
         require(retroactiveFixedGoal == null || (retroactiveFixedGoal.isFinite() && retroactiveFixedGoal > 0.0)) {
             "retroactive fixed goal must be positive"
         }
-        val metric = settings.resolve(today)?.metric
+        val metric = settings.resolveForEvaluation(today)?.metric
+            ?: settings.entries.lastOrNull { it.origin != GoalHistoryOrigin.LEGACY_DEFAULT_1970 }?.settings?.metric
             ?: settings.entries.last().settings.metric
+        if (retroactiveFixedGoal != null) RetroactiveGoalPolicy.requireValid(metric, retroactiveFixedGoal)
         val observationsByDay = normaliseDaily(data.observations)
         val earliest = observationsByDay.keys.minOrNull()
             ?: pauseDates.minOrNull()
             ?: today
         val startScan = minOf(earliest, today)
-        val days = ArrayList<EvaluatedDay>()
+        val days = ArrayList<EvaluatedDay>((kotlin.math.max(0, today.toEpochDay() - startScan.toEpochDay()) + 1).toInt())
         var day = startScan
         while (!day.isAfter(today)) {
-            days += evaluateDay(day, today, metric, settings, data, observationsByDay, pauseDates, retroactiveFixedGoal)
+            val daySettings = settings.resolveForEvaluation(day)
+            days += evaluateDay(day, today, metric, daySettings, data, observationsByDay, pauseDates, retroactiveFixedGoal)
             day = day.plusDays(1)
         }
         val byDay = days.associateBy { it.day }
         val runs = buildRuns(days)
-        val longestRun = runs.sortedWith(compareByDescending<StreakRun> { it.length }.thenBy { it.start }).firstOrNull()
+        val longestRun = runs.maxWithOrNull(
+            compareBy<StreakRun> { it.length }.thenByDescending { it.start }
+        )
         val current = currentStreak(today, byDay, runs)
 
         val todayEval = byDay[today] ?: EvaluatedDay(today, DayState.OPEN, null, null, false)
@@ -231,10 +375,18 @@ object StreakEngine {
         val provisional = unknownToday || blocked != null || (todayEval.state == DayState.OPEN && todayEval.value == null)
         val longest = longestRun?.length ?: 0
         val next = MILESTONES.firstOrNull { it > maxOf(longest, current.length) }
-        val milestones = MILESTONES.map { threshold ->
-            val firstRun = runs.filter { it.length >= threshold }.minByOrNull { it.start }
-            val achievedOn = firstRun?.successfulDays?.getOrNull(threshold - 1)
-            StreakMilestone(threshold, achievedOn != null, achievedOn)
+        val firstMilestoneDates = arrayOfNulls<LocalDate>(MILESTONES.size)
+        for (run in runs) {
+            for (index in MILESTONES.indices) {
+                val threshold = MILESTONES[index]
+                if (firstMilestoneDates[index] == null && run.length >= threshold) {
+                    firstMilestoneDates[index] = run.successfulDays.getOrNull(threshold - 1)
+                }
+            }
+        }
+        val milestones = MILESTONES.mapIndexed { index, threshold ->
+            val achievedOn = firstMilestoneDates[index]
+            StreakMilestone(threshold, achievedOn != null, achievedOn, retroactive = retroactiveFixedGoal != null)
         }
         return StreakEvaluation(
             metric = metric,
@@ -256,6 +408,7 @@ object StreakEngine {
             needsSync = unknownToday || blocked != null,
             blockedByUnknownDate = blocked,
             retroactive = retroactiveFixedGoal != null,
+            retroactiveFixedGoal = retroactiveFixedGoal,
         )
     }
 
@@ -263,52 +416,66 @@ object StreakEngine {
         day: LocalDate,
         today: LocalDate,
         metric: StreakMetric,
-        history: StreakGoalHistory,
+        settings: StreakGoalSettings?,
         data: StreakData,
         observations: Map<LocalDate, DailyValue>,
         pauseDates: Set<LocalDate>,
         retroactiveFixedGoal: Double?,
     ): EvaluatedDay {
         val daily = observations[day]
-        val hasData = daily?.value != null && daily.completeness != DayCompleteness.UNKNOWN &&
-            daily.completeness != DayCompleteness.MISSING
+        val completeness = daily?.completeness ?: DayCompleteness.MISSING
+        val hasData = daily?.value != null && completeness != DayCompleteness.UNKNOWN &&
+            completeness != DayCompleteness.MISSING
+        val goal = resolveGoal(metric, settings, day, data, retroactiveFixedGoal)
+        val goalSource = when {
+            goal == null || !goal.isFinite() || goal <= 0.0 -> null
+            retroactiveFixedGoal != null -> StreakGoalSource.RETROACTIVE_FIXED
+            else -> StreakGoalSource.HISTORICAL_ACTUAL
+        }
         if (day in pauseDates) {
-            return EvaluatedDay(day, DayState.PAUSED, daily?.value, resolveGoal(metric, history.resolve(day), day, data, retroactiveFixedGoal), hasData,
-                "freiwillige Erholungspause")
+            return EvaluatedDay(day, DayState.PAUSED, daily?.value, goal, hasData,
+                "freiwillige Erholungspause", completeness, goalSource)
         }
-        val goal = resolveGoal(metric, history.resolve(day), day, data, retroactiveFixedGoal)
         if (goal == null || !goal.isFinite() || goal <= 0.0) {
-            return EvaluatedDay(day, DayState.UNKNOWN, daily?.value, null, hasData, "kein belastbares Tagesziel")
+            return EvaluatedDay(day, DayState.UNKNOWN, daily?.value, null, hasData, "kein belastbares Tagesziel", completeness, null)
         }
-        val value = daily?.value?.takeIf { it.isFinite() && it >= 0.0 }
+        // UNKNOWN/MISSING values are not admissible evidence even if an upstream adapter retained a number for
+        // diagnostics. PARTIAL is a trustworthy lower bound: it can prove success above the goal, but not failure.
+        val value = daily?.value?.takeIf {
+            it.isFinite() && it >= 0.0 &&
+                (completeness == DayCompleteness.COMPLETE || completeness == DayCompleteness.PARTIAL)
+        }
         if (value == null) {
             val state = when {
                 day != today -> DayState.UNKNOWN
-                daily != null && daily.completeness == DayCompleteness.UNKNOWN -> DayState.UNKNOWN
+                daily != null && completeness == DayCompleteness.UNKNOWN -> DayState.UNKNOWN
                 else -> DayState.OPEN
             }
             val detail = when {
                 daily?.conflict == true -> "widersprüchliche Gerätewerte"
+                completeness == DayCompleteness.MISSING -> if (day == today) "laufender Tag ohne Messwerte" else "fehlende Tagesdaten"
+                completeness == DayCompleteness.PARTIAL -> "unvollständige Tagesdaten"
+                completeness == DayCompleteness.UNKNOWN -> "unbekannte Tagesdaten"
                 day == today && state == DayState.OPEN -> "laufender Tag ohne Messwerte"
                 else -> "keine belastbaren Tageswerte"
             }
-            return EvaluatedDay(day, state, null, goal, false, detail)
+            return EvaluatedDay(day, state, null, goal, false, detail, completeness, goalSource)
         }
         val reached = value + EPSILON >= goal
-        val completeness = daily.completeness
         val state = when {
             reached -> DayState.REACHED
             day == today -> if (completeness == DayCompleteness.UNKNOWN) DayState.UNKNOWN else DayState.OPEN
             completeness == DayCompleteness.COMPLETE -> DayState.NOT_REACHED
-            else -> DayState.UNKNOWN // partial/unknown past day below goal: not a proven failure and not success
+            else -> DayState.UNKNOWN // partial/unknown/missing past day below goal: not a proven failure and not success
         }
         val detail = when {
-            completeness == DayCompleteness.COMPLETE -> null
             daily.conflict -> "widersprüchliche Gerätewerte"
             completeness == DayCompleteness.PARTIAL -> "unvollständige Tagesdaten"
-            else -> "unbekannte Tagesdaten"
+            completeness == DayCompleteness.MISSING -> "fehlende Tagesdaten"
+            completeness == DayCompleteness.UNKNOWN -> "unbekannte Tagesdaten"
+            else -> null
         }
-        return EvaluatedDay(day, state, value, goal, true, detail)
+        return EvaluatedDay(day, state, value, goal, true, detail, completeness, goalSource)
     }
 
     private fun resolveGoal(
@@ -323,7 +490,11 @@ object StreakEngine {
         return when (metric) {
             StreakMetric.STEPS -> when (val rule = settings.stepRule) {
                 is StepGoalRule.Fixed -> rule.steps.toDouble()
-                is StepGoalRule.DynamicEffective -> StepGoalPolicy.cappedDynamicGoal(data.dynamicStepGoals[day], rule.capSteps)?.toDouble()
+                is StepGoalRule.DynamicEffective -> StepGoalPolicy.effectiveDailyStepGoal(
+                    profileOwnSteps = data.profileStepGoals[day],
+                    deviceDynamicSteps = data.dynamicStepGoals[day],
+                    capSteps = rule.capSteps,
+                )?.steps?.toDouble()
                 null -> null
             }
             StreakMetric.ACTIVE_CALORIES_KCAL, StreakMetric.ACTIVE_MINUTES -> settings.fixedTarget
@@ -346,22 +517,28 @@ object StreakEngine {
     internal fun normaliseDaily(observations: List<StreakObservation>): Map<LocalDate, DailyValue> {
         val deduped = HashMap<String, StreakObservation>()
         observations.forEach { o ->
-            val key = if (o.sourceRecordId.isNotBlank()) "${o.sourceDeviceId}|${o.sourceRecordId}"
+            // The local day is part of the dedup key: a per-day source record id reused on another day is a
+            // distinct day observation, never dropped as a duplicate.
+            val key = if (o.sourceRecordId.isNotBlank()) "${o.day}|${o.sourceDeviceId}|${o.sourceRecordId}"
             else "${o.day}|${o.sourceDeviceId}|${o.value}|${o.completeness}"
             deduped.putIfAbsent(key, o)
         }
         return deduped.values.groupBy { it.day }.mapValues { (_, rows) ->
-            val completeValues = rows.filter { it.completeness == DayCompleteness.COMPLETE }
-                .mapNotNull { it.value?.takeIf { v -> v.isFinite() && v >= 0.0 } }
-                .distinct()
+            val completeRows = rows.filter { it.completeness == DayCompleteness.COMPLETE }
+            val completeValues = completeRows.mapNotNull { it.value?.takeIf { v -> v.isFinite() && v >= 0.0 } }.distinct()
             when {
                 completeValues.size == 1 -> DailyValue(completeValues.single(), DayCompleteness.COMPLETE)
                 completeValues.size > 1 -> DailyValue(null, DayCompleteness.UNKNOWN, conflict = true)
+                completeRows.isNotEmpty() -> DailyValue(null, DayCompleteness.UNKNOWN)
                 else -> {
                     val partial = rows.filter { it.completeness == DayCompleteness.PARTIAL }
                         .mapNotNull { it.value?.takeIf { v -> v.isFinite() && v >= 0.0 } }
-                    if (partial.isNotEmpty()) DailyValue(partial.max(), DayCompleteness.PARTIAL)
-                    else DailyValue(null, DayCompleteness.UNKNOWN)
+                    when {
+                        partial.isNotEmpty() -> DailyValue(partial.max(), DayCompleteness.PARTIAL)
+                        rows.any { it.completeness == DayCompleteness.UNKNOWN } -> DailyValue(null, DayCompleteness.UNKNOWN)
+                        rows.all { it.completeness == DayCompleteness.MISSING } -> DailyValue(null, DayCompleteness.MISSING)
+                        else -> DailyValue(null, DayCompleteness.UNKNOWN)
+                    }
                 }
             }
         }
@@ -372,8 +549,12 @@ object StreakEngine {
         var start: LocalDate? = null
         var successful = ArrayList<LocalDate>()
         var paused = ArrayList<LocalDate>()
-        fun flush(end: LocalDate) {
-            if (successful.isNotEmpty()) runs += StreakRun(start!!, end, successful.size, successful.toList(), paused.toList())
+        fun flush() {
+            if (successful.isNotEmpty()) {
+                // A run spans its successful days; trailing voluntary pauses are listed separately but never extend
+                // the reported run end date (mirrors the current-run construction in currentStreak).
+                runs += StreakRun(start!!, successful.last(), successful.size, successful.toList(), paused.toList())
+            }
             start = null
             successful = ArrayList()
             paused = ArrayList()
@@ -385,10 +566,10 @@ object StreakEngine {
             } else if (d.state == DayState.PAUSED) {
                 if (start != null) paused += d.day
             } else {
-                if (start != null) flush(d.day.minusDays(1))
+                if (start != null) flush()
             }
         }
-        if (start != null) flush(days.last().day)
+        if (start != null) flush()
         return runs
     }
 

@@ -72,4 +72,139 @@ class ActivityProfileMetricTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun readBandSessionsKeepsDistinctSameStartDevicesMovingTimeAndTotalCalories() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "activities-identity-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            CirqaDatabase(context).use { helper ->
+                val db = helper.writableDatabase
+                UnifiedMeasurements(db).ensureSchema()
+                val start = 1_800_000L
+                fun insert(device: String, metric: String, value: Double) {
+                    db.execSQL(
+                        "INSERT INTO observations(device_id,metric,measured_at_ms,value,unit) VALUES(?,'" + metric + "',?,?,'')",
+                        arrayOf(device, start.toString(), value.toString())
+                    )
+                }
+                insert("band-a", "activity_duration", 1_800.0)
+                insert("band-a", "activity_moving_time", 1_200.0)
+                insert("band-a", "activity_timer_time", 1_500.0)
+                insert("band-a", "activity_calories", 300.0)
+                insert("band-a", "activity_sport", 1.0)
+                insert("band-b", "activity_duration", 2_400.0)
+                insert("band-b", "activity_moving_time", 2_000.0)
+                insert("band-b", "activity_calories", 450.0)
+                insert("band-b", "activity_sport", 1.0)
+            }
+            val port = DatabaseActivitiesReadPort(
+                context,
+                helperFactory = { dbContext -> CirqaDatabase(dbContext) },
+                refreshProjection = {},
+            )
+            val snapshot = port.read { false }
+            assertEquals(2, snapshot.sessions.size)
+            assertEquals(setOf("band-a", "band-b"), snapshot.sessions.map { it.sourceDeviceId }.toSet())
+            val a = snapshot.sessions.first { it.sourceDeviceId == "band-a" }
+            val b = snapshot.sessions.first { it.sourceDeviceId == "band-b" }
+            assertEquals(1_800.0, a.durationSeconds, 0.0)
+            assertEquals(1_200.0, a.movingSeconds!!, 0.0)
+            assertEquals(1_500.0, a.timerSeconds!!, 0.0)
+            assertEquals(300.0, a.calories!!, 0.0)
+            assertEquals(2_400.0, b.durationSeconds, 0.0)
+            assertEquals(2_000.0, b.movingSeconds!!, 0.0)
+            assertEquals(450.0, b.calories!!, 0.0)
+            assertEquals(setOf(a.sessionKey, b.sessionKey), snapshot.profilesBySessionKey.keys)
+            assertEquals(setOf(a.sessionKey, b.sessionKey), snapshot.sessions.map { it.sessionKey }.toSet())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun readBandSessionsGroupsSameDeviceSameStartBySourceProvenance() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "activities-provenance-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            CirqaDatabase(context).use { helper ->
+                val db = helper.writableDatabase
+                val start = 1_810_000L
+                val shaA = "a".repeat(64)
+                val shaB = "b".repeat(64)
+                fun source(sha: String) {
+                    db.execSQL(
+                        "INSERT INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,100,?,0,'test-decoder','test-profile')",
+                        arrayOf(sha, "$sha.fit")
+                    )
+                }
+                fun field(sha: String, metric: String, value: Double, sample: String, ordinal: Int) {
+                    db.execSQL(
+                        "INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) VALUES('band',?,?,?,'s',?)",
+                        arrayOf(metric, start.toString(), value.toString(), sample)
+                    )
+                    db.execSQL(
+                        "INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version) VALUES(?,'band',?,?,?,?,18,7,'PROFILE_VALID','test-decoder')",
+                        arrayOf(sample, metric, start.toString(), sha, ordinal.toString())
+                    )
+                }
+                source(shaA)
+                source(shaB)
+                field(shaA, "activity_duration", 1_800.0, "a-duration", 2)
+                field(shaA, "activity_sport", 1.0, "a-sport", 2)
+                field(shaB, "activity_duration", 2_400.0, "b-duration", 3)
+                field(shaB, "activity_sport", 2.0, "b-sport", 3)
+                val sessions = DatabaseActivitiesReadPort.readBandSessions(db)
+                assertEquals(2, sessions.size)
+                assertEquals(setOf("$shaA:2", "$shaB:3"), sessions.map { it.sourceRecordId }.toSet())
+                assertEquals(setOf(1_800.0, 2_400.0), sessions.map { it.durationSeconds }.toSet())
+                assertEquals(setOf(1, 2), sessions.map { it.sport }.toSet())
+                assertEquals(2, sessions.map { it.sessionKey }.toSet().size)
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun sameStartSessionsKeepTheirOwnDeviceLapsAndProfileSamples() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "activities-laps-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            val start = 1_820_000L
+            val shaA = "a".repeat(64)
+            val shaB = "b".repeat(64)
+            CirqaDatabase(context).use { helper ->
+                val db = helper.writableDatabase
+                UnifiedMeasurements(db).ensureSchema()
+                db.execSQL("INSERT INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,100,?,0,'test','test')", arrayOf(shaA, "$shaA.fit"))
+                db.execSQL("INSERT INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,100,?,0,'test','test')", arrayOf(shaB, "$shaB.fit"))
+                fun field(device: String, sha: String, metric: String, value: Double, at: Long, sample: String) {
+                    db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) VALUES(?,?,?,?,'',?)", arrayOf(device, metric, at.toString(), value.toString(), sample))
+                    db.execSQL("INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version) VALUES(?,?,?,?,?,?,18,7,'PROFILE_VALID','test')", arrayOf(sample, device, metric, at.toString(), sha, "18"))
+                }
+                field("band-a", shaA, "activity_duration", 1_800.0, start, "a-dur")
+                field("band-a", shaA, "activity_sport", 1.0, start, "a-sport")
+                field("band-a", shaA, "lap_distance", 1_000.0, start + 60_000, "a-lap")
+                field("band-b", shaB, "activity_duration", 2_400.0, start, "b-dur")
+                field("band-b", shaB, "activity_sport", 2.0, start, "b-sport")
+                field("band-b", shaB, "lap_distance", 2_000.0, start + 60_000, "b-lap")
+                db.execSQL("INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,fit_message) VALUES('band','band-a','heart_rate',?,120,'bpm',20)", arrayOf((start + 30_000).toString()))
+                db.execSQL("INSERT INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,fit_message) VALUES('band','band-b','heart_rate',?,150,'bpm',20)", arrayOf((start + 30_000).toString()))
+            }
+            val snapshot = DatabaseActivitiesReadPort(
+                context,
+                helperFactory = { CirqaDatabase(it) },
+                refreshProjection = {},
+            ).read { false }
+            val a = snapshot.sessions.first { it.sourceDeviceId == "band-a" }
+            val b = snapshot.sessions.first { it.sourceDeviceId == "band-b" }
+            assertEquals(listOf(1_000.0), a.laps.map { it.values["lap_distance"] })
+            assertEquals(listOf(2_000.0), b.laps.map { it.values["lap_distance"] })
+            assertEquals(listOf(120.0), snapshot.profilesBySessionKey.getValue(a.sessionKey).heart.map { it.value })
+            assertEquals(listOf(150.0), snapshot.profilesBySessionKey.getValue(b.sessionKey).heart.map { it.value })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

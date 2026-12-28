@@ -82,13 +82,19 @@ internal class GamificationUi(private val context: Context) {
             if (tagName != null) tag = tagName
         }
 
-    fun inputField(label: String, value: String, numeric: Boolean = true): Pair<LinearLayout, android.widget.EditText> {
+    fun inputField(
+        label: String,
+        value: String,
+        numeric: Boolean = true,
+        decimal: Boolean = false,
+    ): Pair<LinearLayout, android.widget.EditText> {
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         box.addView(text(label, 12f, palette.muted))
         val edit = android.widget.EditText(context).apply {
             setSingleLine(true)
             inputType = if (numeric) {
-                android.text.InputType.TYPE_CLASS_NUMBER
+                android.text.InputType.TYPE_CLASS_NUMBER or
+                    (if (decimal) android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL else 0)
             } else {
                 android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             }

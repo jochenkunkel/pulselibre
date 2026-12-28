@@ -117,8 +117,19 @@ on:
           - de.pulselibre.Wave16f1ReentrantLifecycleInstrumentedTest
           - de.pulselibre.Wave16dDiagnosticsPersistenceInstrumentedTest
           - de.pulselibre.Wave16h1OutcomeIntegrityInstrumentedTest
+          - de.pulselibre.gamification.GamificationG85BenchmarkInstrumentedTest
+          - de.pulselibre.gamification.GamificationG85InstrumentedTest
+          - de.pulselibre.gamification.GamificationG86InstrumentedTest
+          - de.pulselibre.gamification.GamificationScreenshotsInstrumentedTest
+          - de.pulselibre.gamification.GamificationG87InstrumentedTest
+          - de.pulselibre.ActivityKeyBackupInstrumentedTest
+          - de.pulselibre.gamification.GamificationG88InstrumentedTest
           - de.pulselibre.Wave16h2TerminalAdmissionInstrumentedTest
           - de.pulselibre.Wave16h2QuiescenceLifecycleInstrumentedTest
+          - de.pulselibre.gamification.GamificationG810Q1InstrumentedTest
+          - de.pulselibre.gamification.GamificationG810Q2InstrumentedTest
+          - de.pulselibre.gamification.GamificationG810Q4SettingsLocaleInstrumentedTest
+          - de.pulselibre.gamification.GamificationG810Q7InstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
@@ -352,6 +363,7 @@ jobs:
             app/build/reports/coverage/
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+            app/build/reports/gamification-screenshots/
           if-no-files-found: warn
           retention-days: 7
       - name: Upload combined JVM/emulator coverage (#6)

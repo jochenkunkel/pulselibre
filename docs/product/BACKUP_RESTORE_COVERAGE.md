@@ -12,15 +12,25 @@ Backups use the versioned archive and per-entry manifest checksums implemented b
 | `recording_settings` | Automatic recording on app launch | Exact key; transient recorder state is excluded. |
 | `dashboard_display` | Overview tile order, visibility and favourites | `layout_v1` string. |
 | `history_charts` | History tile layout and per-metric expanded state | `history_layout_v1` and `expanded_*` keys. |
-| `activity_types` | User-selected sport for each saved activity | `band:<id>` / `gps:<id>` keys. |
-| `activity_hidden` | User-hidden activities | `band:<id>` / `gps:<id>` keys. |
-| `activity_saved` | Saved activity snapshots | `band:<id>` / `gps:<id>` keys and existing validated string payloads. |
-| `activity_places_v2` | Optional cached place labels associated with an activity | `band:<id>` / `gps:<id>` keys; values remain subject to the archive's normal size and checksum validation. |
-| `activity_groups`, `analysis_groups`, `device_groups` | User-facing section expanded/collapsed state | Bounded preference keys; these stores contain presentation state only. |
-| `activity_multi_profile` | Selected metric series in an activity chart | Per-activity `StringSet`; set values are sorted in the archive and restored to the same activity key. |
+| `activity_types` | User-selected sport for each saved activity | Versioned activity key contract: legacy `band:<startMs>` / `gps:<startMs>`, or compact provenance key `band:v2:<startMs>:<20-char token>`. |
+| `activity_hidden` | User-hidden activities | Same versioned activity key contract. |
+| `activity_saved` | Saved activity snapshots | Same versioned activity key contract and existing validated string payloads. |
+| `activity_places_v2` | Optional cached place labels associated with an activity | Same versioned activity key contract; values remain subject to the archive's normal size and checksum validation. |
+| `activity_groups`, `analysis_groups`, `device_groups` | User-facing section expanded/collapsed state | Bounded preference keys; these stores contain presentation state only. Activity fold keys use the compact activity key so every derived key stays within 64 characters. |
+| `activity_multi_profile` | Selected metric series in an activity chart | Per-activity `StringSet` under the versioned activity key; set values are sorted in the archive and restored to the same activity key. |
 | `position_tracking` | Whether to record GPS during a band activity | Only `enabled` is portable. `active_session` and background-permission prompt state remain device-local and are preserved on the current device during settings-only restore. |
 | `sport_recognition` | Whether learning is enabled | Only `learning_enabled` is portable. Runtime/session keys are excluded. |
 | `daily_backup` | Daily local backup enabled state, destination URI, local time, retention mode and count | These user choices are portable. Persisted SAF grants and managed/pending document URIs, run status, and schedule timestamps are device-local and excluded; after restore, scheduling resumes only if the destination grant is still valid. |
+
+## Activity key contract (G8.8-A)
+
+Activity-bound preferences use a versioned, bounded key contract (`de.pulselibre.activities.ActivityKeys`):
+
+- **v1 legacy:** `band:<startMs>` for sessions without provenance and for forward-only lookup of pre-G8.3 settings; `gps:<startMs>` for phone-only tracks. Both remain portable.
+- **v2 compact provenance:** `band:v2:<startMs>:<token>` where `<token>` is the unpadded base64url encoding of the first 120 bits (15 bytes) of SHA-256 over a domain-separated, length-prefixed tuple of version, start time, source device id and source record id. The token is 20 characters, so the key is at most 45 characters and derived fold keys (`activity_elevation_` prefix) stay within the existing 64-character limit.
+- Two activities with the same start time on different devices or from different FIT source records receive different keys; the raw device id and SHA-256 are not exposed in preference keys. Legacy keys remain valid fallback aliases.
+- The pre-v2 raw key `band:<startMs>:<sourceDeviceId>:<sourceRecordId>` is **not** a portable backup key. Before export, `ActivityKeys.migrateLegacyPreferences` rewrites existing local raw keys in `activity_types`, `activity_hidden`, `activity_saved`, `activity_places_v2`, `activity_multi_profile` and the derived fold keys in `activity_groups` to the canonical v2 key without changing values (an already existing canonical value wins). The migration is idempotent and also runs when the activities view is opened; the learned Sport Intelligence model rewrites stored example keys on load/restore.
+- Backup parsing accepts exactly the three portable forms above per activity store and still rejects raw, oversized, malformed, wrong-version or manipulated keys before any restore begins.
 
 ## File-backed learning data
 

@@ -49,6 +49,7 @@ object SportRecognizer {
             if (persisted == null) return@synchronized null
             // Normalize supported older on-disk model versions to the current wire version in the backup.
             val loaded = SportRecognition.Learner().also { SportRecognition.load(source.toPath(), it) }
+            migrateModelKeys(loaded)
             encodeCurrentModel(c, loaded)
         } else {
             encodeCurrentModel(c, current)
@@ -87,6 +88,7 @@ object SportRecognizer {
         try {
             java.nio.file.Files.write(temp, bytes)
             val restored = SportRecognition.Learner().also { SportRecognition.load(temp, it) }
+            if (migrateModelKeys(restored)) SportRecognition.save(temp, restored)
             java.nio.file.Files.move(temp, destination.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             learner = restored
@@ -95,13 +97,40 @@ object SportRecognizer {
 
     @WorkerThread
     private fun model(c: Context): SportRecognition.Learner = synchronized(io) {
-        learner ?: SportRecognition.Learner().also { l ->
-            val f = file(c)
-            // a corrupt or unsupported file leaves an empty in-memory model; the file is only replaced by the next confirmation
-            if (f.isFile) try { SportRecognition.load(f.toPath(), l) } catch (_: Exception) {}
-            learner = l
+        learner?.let { return@synchronized it }
+        val loaded = SportRecognition.Learner()
+        val f = file(c)
+        // a corrupt or unsupported file leaves an empty in-memory model; the file is only replaced by the next confirmation
+        if (f.isFile) try { SportRecognition.load(f.toPath(), loaded) } catch (_: Exception) {}
+        if (migrateModelKeys(loaded)) {
+            try { SportRecognition.save(f.toPath(), loaded) } catch (_: Exception) {}
         }
+        learner = loaded
+        loaded
     }
+
+    /**
+     * Rewrites pre-v2 raw activity keys stored inside personal training examples to the canonical key contract.
+     * Returns true only when the learner was changed and restored successfully.
+     */
+    private fun migrateModelKeys(model: SportRecognition.Learner): Boolean = try {
+        val snapshot = model.snapshot()
+        val migrated = LinkedHashMap<String, SportRecognition.Example>()
+        var changed = false
+        for (example in snapshot) {
+            val target = ActivityKeys.migrateModelKey(example.key)
+            if (target != example.key) changed = true
+            val canonical = target == example.key
+            val previous = migrated[target]
+            if (previous == null || canonical) {
+                migrated[target] = if (canonical) example else SportRecognition.Example(target, example.sport, example.vector)
+            }
+        }
+        if (!changed) false else {
+            model.restore(migrated.values.toList())
+            true
+        }
+    } catch (_: Exception) { false }
 
     @WorkerThread
     private fun persist(c: Context) = synchronized(io) {

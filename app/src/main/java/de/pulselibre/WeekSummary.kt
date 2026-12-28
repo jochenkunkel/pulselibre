@@ -40,6 +40,7 @@ internal object WeekSummary {
     fun build(stepsDaily: Map<LocalDate, Double>, restDaily: Map<LocalDate, Double>, today: LocalDate,
               stepGoal: Int?, stressDaily: Map<LocalDate, Double> = emptyMap(),
               activeKcalDaily: Map<LocalDate, Double> = emptyMap(), intensityDaily: Map<LocalDate, Double> = emptyMap(),
+              stepGoalForDay: ((LocalDate) -> Int?)? = null,
               format: (Double) -> String): Result {
         val days = (1..DAYS).map { today.minusDays(it.toLong()) }
         fun valid(m: Map<LocalDate, Double>) = days.mapNotNull { d -> m[d]?.takeIf { it.isFinite() && it >= 0.0 } }
@@ -48,7 +49,19 @@ internal object WeekSummary {
         val stress = valid(stressDaily).filter { it in 1.0..100.0 }
         val kcal = valid(activeKcalDaily)
         val intensity = valid(intensityDaily)
-        val goalDetail = stepGoal?.takeIf { it > 0 && steps.isNotEmpty() }?.let { goal ->
+        val goalDetail = if (stepGoalForDay != null) {
+            val evaluated = days.mapNotNull { day ->
+                val value = stepsDaily[day]?.takeIf { it.isFinite() && it >= 0.0 } ?: return@mapNotNull null
+                val goal = stepGoalForDay(day)?.takeIf { it > 0 } ?: return@mapNotNull null
+                value to goal
+            }
+            val goals = evaluated.map { it.second }.distinct()
+            when {
+                evaluated.isEmpty() -> null
+                goals.size == 1 -> "Ziel (${goals.single()}) erreicht an ${evaluated.count { it.first >= it.second }} von ${evaluated.size} Tagen mit Daten."
+                else -> "Jeweiliges Tagesziel erreicht an ${evaluated.count { it.first >= it.second }} von ${evaluated.size} Tagen mit Daten."
+            }
+        } else stepGoal?.takeIf { it > 0 && steps.isNotEmpty() }?.let { goal ->
             "Ziel ($goal) erreicht an ${steps.count { it >= goal }} von ${steps.size} Tagen mit Daten."
         }
         return Result(listOf(
