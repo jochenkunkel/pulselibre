@@ -6,6 +6,35 @@ instrumentation_class="${INSTRUMENTATION_CLASS:-ALL}"
 history_benchmark="${RUN_HISTORY_SUMMARY_LOOKUP_BENCHMARK:-false}"
 
 GAMIFICATION_SCREENSHOT_PUBLIC_DIR="/sdcard/Download/PulseLibreGamificationScreenshots"
+DASHBOARD_REVIEW_SCREENSHOT_DIR="dashboard_review_screenshots"
+
+pull_dashboard_review_screenshots() {
+  [[ "${GITHUB_ACTIONS:-}" == "true" ]] || return 0
+  local out="app/build/reports/dashboard-review-screenshots"
+  local tmp
+  mkdir -p "$out"
+  tmp="$(mktemp -d)"
+  if adb exec-out run-as de.pulselibre sh -c "cd files && tar -cf - $DASHBOARD_REVIEW_SCREENSHOT_DIR" 2>/dev/null \
+      | tar -xf - -C "$tmp" 2>/dev/null; then
+    cp "$tmp/$DASHBOARD_REVIEW_SCREENSHOT_DIR/"* "$out/" 2>/dev/null || true
+  fi
+  if ! compgen -G "$out/*.png" >/dev/null 2>&1; then
+    local names
+    names="$(adb shell run-as de.pulselibre ls "files/$DASHBOARD_REVIEW_SCREENSHOT_DIR" 2>/dev/null | tr -d '\r' || true)"
+    if [[ -n "$names" ]]; then
+      while IFS= read -r name; do
+        [[ "$name" == *.png || "$name" == manifest.txt ]] || continue
+        adb exec-out run-as de.pulselibre cat "files/$DASHBOARD_REVIEW_SCREENSHOT_DIR/$name" > "$out/$name" 2>/dev/null || true
+      done <<< "$names"
+    fi
+  fi
+  rm -rf "$tmp"
+  if [[ "$instrumentation_class" == *Dashboard1418L3ReviewScreenshotInstrumentedTest* ]] \
+      && ! compgen -G "$out/*.png" >/dev/null 2>&1; then
+    echo "::error::Dashboard review screenshot export found no PNG files in app files/$DASHBOARD_REVIEW_SCREENSHOT_DIR"
+    return 1
+  fi
+}
 
 pull_gamification_screenshots() {
   local out="app/build/reports/gamification-screenshots"
@@ -50,7 +79,7 @@ if [[ "$instrumentation_class" != "ALL" ]]; then
     exit 1
   fi
   case "$instrumentation_class" in
-    de.pulselibre.RecorderDashboardPipelineInstrumentedTest|de.pulselibre.CirqaRecorderQueueIntegrationTest|de.pulselibre.CirqaRecorderControlsViewTest|de.pulselibre.MainDashboardPollingControllerTest|de.pulselibre.FitImportLiveWriteIsolationTest|de.pulselibre.WriteGateMixedLoadInstrumentedTest|de.pulselibre.RecorderWriteEfficiencyInstrumentedTest|de.pulselibre.RecorderHelperReuseBenchmarkInstrumentedTest|de.pulselibre.RecorderProcessCrashInstrumentedTest|de.pulselibre.ActivityProfileMetricTest|de.pulselibre.DatabaseDayTimelineStripsReadPortTest|de.pulselibre.DatabaseDeviceBatteryReadPortTest|de.pulselibre.DatabaseBandProjectionReadPortTest|de.pulselibre.DatabaseCommunicationTraceReadPortTest|de.pulselibre.DatabaseTileActiveCaloriesReadPortTest|de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest|de.pulselibre.DatabaseFitSourceShaReadPortTest|de.pulselibre.DatabaseFitStorageSizesReadPortTest|de.pulselibre.DatabaseBandSleepAssessmentReadPortTest|de.pulselibre.CirqaDashboardReaderTest|de.pulselibre.DatabaseUnknownFieldsInventoryReadPortTest|de.pulselibre.activities.DatabaseSportRecognitionSignalsReadPortTest|de.pulselibre.DatabaseSleepStageReadPortTest|de.pulselibre.DatabaseDashboardSummaryReadPortTest|de.pulselibre.DatabaseHistoryReadPortTest|de.pulselibre.DatabaseDashboardPollingReadPortTest|de.pulselibre.DatabaseFitHistoryReadPortTest|de.pulselibre.DatabaseWearableStatusReadPortTest|de.pulselibre.DatabaseSqliteDiagnosticsReadPortTest|de.pulselibre.HistoricalObservationRepositoryTest|de.pulselibre.CanonicalObservationStoreInstrumentedTest|de.pulselibre.VirtualTrackerEndToEndInstrumentedTest|de.pulselibre.VirtualTrackerUiPathInstrumentedTest|de.pulselibre.GenericObservationProvenanceInstrumentedTest|de.pulselibre.GenericObservationProvenanceMeasurementInstrumentedTest|de.pulselibre.GenericDeviceUiIntegrationInstrumentedTest|de.pulselibre.TrendCardRetentionMeasurementInstrumentedTest|de.pulselibre.BackupRestoreParityInstrumentedTest|de.pulselibre.FitHistoryTypedPagerMeasurementInstrumentedTest|de.pulselibre.PersonalSettingsDialogTest|de.pulselibre.DashboardOverviewViewTest|de.pulselibre.WearableCanonicalIntegrationInstrumentedTest|de.pulselibre.WearableProductiveEndToEndInstrumentedTest|de.pulselibre.Wave16aDiagnosticsInstrumentedTest|de.pulselibre.Wave16aHistoryPerformanceInstrumentedTest|de.pulselibre.Wave16aLockMatrixInstrumentedTest|de.pulselibre.Wave16bCanonicalStoreLifecycleInstrumentedTest|de.pulselibre.Wave16bCanonicalStoreBenchmarkInstrumentedTest|de.pulselibre.Wave16bShadowParityInstrumentedTest|de.pulselibre.L3Wave16cLive10kBenchmarkInstrumentedTest|de.pulselibre.Wave16dMappingReaderContractInstrumentedTest|de.pulselibre.L3Wave16cExtendedShadowParityInstrumentedTest|de.pulselibre.Wave16dDashboardDayBoundaryInstrumentedTest|de.pulselibre.Wave16f1LifecycleContractInstrumentedTest|de.pulselibre.Wave16f1OwnerContractInstrumentedTest|de.pulselibre.Wave16f2GenerationRetentionInstrumentedTest|de.pulselibre.Wave16f2TerminalQuiescenceInstrumentedTest|de.pulselibre.Wave16f3OutcomeDiagnosticsInstrumentedTest|de.pulselibre.Wave16f4ReaderContractMatrixInstrumentedTest|de.pulselibre.Wave16dLifecycleRaceInstrumentedTest|de.pulselibre.Wave16f1ReentrantLifecycleInstrumentedTest|de.pulselibre.Wave16dDiagnosticsPersistenceInstrumentedTest|de.pulselibre.Wave16h1OutcomeIntegrityInstrumentedTest|de.pulselibre.gamification.GamificationG85BenchmarkInstrumentedTest|de.pulselibre.gamification.GamificationG85InstrumentedTest|de.pulselibre.gamification.GamificationG86InstrumentedTest|de.pulselibre.gamification.GamificationScreenshotsInstrumentedTest|de.pulselibre.gamification.GamificationG87InstrumentedTest|de.pulselibre.ActivityKeyBackupInstrumentedTest|de.pulselibre.gamification.GamificationG88InstrumentedTest|de.pulselibre.Wave16h2TerminalAdmissionInstrumentedTest|de.pulselibre.Wave16h2QuiescenceLifecycleInstrumentedTest|de.pulselibre.gamification.GamificationG810Q1InstrumentedTest|de.pulselibre.gamification.GamificationG810Q2InstrumentedTest|de.pulselibre.gamification.GamificationG810Q4SettingsLocaleInstrumentedTest|de.pulselibre.gamification.GamificationG810Q7InstrumentedTest) ;;
+    de.pulselibre.RecorderDashboardPipelineInstrumentedTest|de.pulselibre.CirqaRecorderQueueIntegrationTest|de.pulselibre.CirqaRecorderControlsViewTest|de.pulselibre.MainDashboardPollingControllerTest|de.pulselibre.FitImportLiveWriteIsolationTest|de.pulselibre.WriteGateMixedLoadInstrumentedTest|de.pulselibre.RecorderWriteEfficiencyInstrumentedTest|de.pulselibre.RecorderHelperReuseBenchmarkInstrumentedTest|de.pulselibre.RecorderProcessCrashInstrumentedTest|de.pulselibre.ActivityProfileMetricTest|de.pulselibre.DatabaseDayTimelineStripsReadPortTest|de.pulselibre.DatabaseDeviceBatteryReadPortTest|de.pulselibre.DatabaseBandProjectionReadPortTest|de.pulselibre.DatabaseCommunicationTraceReadPortTest|de.pulselibre.DatabaseTileActiveCaloriesReadPortTest|de.pulselibre.DatabaseHrvSummaryProjectionReadPortTest|de.pulselibre.DatabaseFitSourceShaReadPortTest|de.pulselibre.DatabaseFitStorageSizesReadPortTest|de.pulselibre.DatabaseBandSleepAssessmentReadPortTest|de.pulselibre.CirqaDashboardReaderTest|de.pulselibre.DatabaseUnknownFieldsInventoryReadPortTest|de.pulselibre.activities.DatabaseSportRecognitionSignalsReadPortTest|de.pulselibre.DatabaseSleepStageReadPortTest|de.pulselibre.DatabaseDashboardSummaryReadPortTest|de.pulselibre.DatabaseHistoryReadPortTest|de.pulselibre.DatabaseDashboardPollingReadPortTest|de.pulselibre.DatabaseFitHistoryReadPortTest|de.pulselibre.DatabaseWearableStatusReadPortTest|de.pulselibre.DatabaseSqliteDiagnosticsReadPortTest|de.pulselibre.HistoricalObservationRepositoryTest|de.pulselibre.CanonicalObservationStoreInstrumentedTest|de.pulselibre.VirtualTrackerEndToEndInstrumentedTest|de.pulselibre.VirtualTrackerUiPathInstrumentedTest|de.pulselibre.GenericObservationProvenanceInstrumentedTest|de.pulselibre.GenericObservationProvenanceMeasurementInstrumentedTest|de.pulselibre.GenericDeviceUiIntegrationInstrumentedTest|de.pulselibre.TrendCardRetentionMeasurementInstrumentedTest|de.pulselibre.BackupRestoreParityInstrumentedTest|de.pulselibre.FitHistoryTypedPagerMeasurementInstrumentedTest|de.pulselibre.PersonalSettingsDialogTest|de.pulselibre.DashboardOverviewViewTest|de.pulselibre.WearableCanonicalIntegrationInstrumentedTest|de.pulselibre.WearableProductiveEndToEndInstrumentedTest|de.pulselibre.Wave16aDiagnosticsInstrumentedTest|de.pulselibre.Wave16aHistoryPerformanceInstrumentedTest|de.pulselibre.Wave16aLockMatrixInstrumentedTest|de.pulselibre.Wave16bCanonicalStoreLifecycleInstrumentedTest|de.pulselibre.Wave16bCanonicalStoreBenchmarkInstrumentedTest|de.pulselibre.Wave16bShadowParityInstrumentedTest|de.pulselibre.L3Wave16cLive10kBenchmarkInstrumentedTest|de.pulselibre.Wave16dMappingReaderContractInstrumentedTest|de.pulselibre.L3Wave16cExtendedShadowParityInstrumentedTest|de.pulselibre.Wave16dDashboardDayBoundaryInstrumentedTest|de.pulselibre.Wave16f1LifecycleContractInstrumentedTest|de.pulselibre.Wave16f1OwnerContractInstrumentedTest|de.pulselibre.Wave16f2GenerationRetentionInstrumentedTest|de.pulselibre.Wave16f2TerminalQuiescenceInstrumentedTest|de.pulselibre.Wave16f3OutcomeDiagnosticsInstrumentedTest|de.pulselibre.Wave16f4ReaderContractMatrixInstrumentedTest|de.pulselibre.Wave16dLifecycleRaceInstrumentedTest|de.pulselibre.Wave16f1ReentrantLifecycleInstrumentedTest|de.pulselibre.Wave16dDiagnosticsPersistenceInstrumentedTest|de.pulselibre.Wave16h1OutcomeIntegrityInstrumentedTest|de.pulselibre.gamification.GamificationG85BenchmarkInstrumentedTest|de.pulselibre.gamification.GamificationG85InstrumentedTest|de.pulselibre.gamification.GamificationG86InstrumentedTest|de.pulselibre.gamification.GamificationScreenshotsInstrumentedTest|de.pulselibre.gamification.GamificationG87InstrumentedTest|de.pulselibre.ActivityKeyBackupInstrumentedTest|de.pulselibre.gamification.GamificationG88InstrumentedTest|de.pulselibre.Wave16h2TerminalAdmissionInstrumentedTest|de.pulselibre.Wave16h2QuiescenceLifecycleInstrumentedTest|de.pulselibre.gamification.GamificationG810Q1InstrumentedTest|de.pulselibre.gamification.GamificationG810Q2InstrumentedTest|de.pulselibre.gamification.GamificationG810Q4SettingsLocaleInstrumentedTest|de.pulselibre.gamification.GamificationG810Q7InstrumentedTest|de.pulselibre.Dashboard1418L3ReviewInstrumentedTest|de.pulselibre.Dashboard1418L3ReviewScreenshotInstrumentedTest) ;;
     *)
       exit 1
       ;;
@@ -73,6 +102,7 @@ if [[ "$instrumentation_class" != "ALL" ]]; then
   gradle :app:connectedDebugAndroidTest --stacktrace \
     "-Pandroid.testInstrumentationRunnerArguments.class=$instrumentation_class"
   pull_gamification_screenshots
+  pull_dashboard_review_screenshots
   exit 0
 fi
 
@@ -86,6 +116,7 @@ if command -v adb >/dev/null 2>&1; then
 fi
 bash tools/ci/run-ci.sh emulator --scope FULL
 pull_gamification_screenshots
+pull_dashboard_review_screenshots
 
 if [[ "$history_benchmark" == "true" ]]; then
   gradle :app:connectedDebugAndroidTest --stacktrace \

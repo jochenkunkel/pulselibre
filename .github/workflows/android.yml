@@ -130,6 +130,8 @@ on:
           - de.pulselibre.gamification.GamificationG810Q2InstrumentedTest
           - de.pulselibre.gamification.GamificationG810Q4SettingsLocaleInstrumentedTest
           - de.pulselibre.gamification.GamificationG810Q7InstrumentedTest
+          - de.pulselibre.Dashboard1418L3ReviewInstrumentedTest
+          - de.pulselibre.Dashboard1418L3ReviewScreenshotInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
@@ -364,6 +366,7 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/reports/gamification-screenshots/
+            app/build/reports/dashboard-review-screenshots/
           if-no-files-found: warn
           retention-days: 7
       - name: Upload combined JVM/emulator coverage (#6)
