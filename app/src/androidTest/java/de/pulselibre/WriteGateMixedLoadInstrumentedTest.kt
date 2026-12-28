@@ -191,7 +191,7 @@ class WriteGateMixedLoadInstrumentedTest {
                 database.ensureHistoricalStoreCopied()
             }
             // Seed old synthetic sleep rows for the concurrent retention pass.
-            val seedReport = DatabaseCanonicalObservationStore(context).appendAtomic(oldSleep)
+            val seedReport = DatabaseCanonicalObservationStore(context).use { it.appendAtomic(oldSleep) }
             assertTrue("seed old sleep rows must be committed", seedReport.committed)
             assertEquals(oldSleep.size, seedReport.persistedCount)
 
@@ -227,6 +227,7 @@ class WriteGateMixedLoadInstrumentedTest {
                     assertTrue(second.identicalDuplicateCount == 1)
                 } finally {
                     DatabaseCanonicalObservationStore.beforeCommitForTest = null
+                    store.close()
                 }
                 intArrayOf(committedTotal, duplicateTotal)
             }
@@ -473,23 +474,27 @@ class WriteGateMixedLoadInstrumentedTest {
                 historyRecord(90, 2, 2_001_000L),
             )
             val store = DatabaseCanonicalObservationStore(context)
-            val future = waiter.submit<CanonicalObservationWriteReport> {
-                store.appendAtomic(records, cancelled = { cancelled.get() })
-            }
-            // Cancel while the caller is waiting for the fair write gate; no rows may be persisted or confirmed.
-            Thread.sleep(100)
-            cancelled.set(true)
-            releaseGate.countDown()
-            val report = future.get(10, TimeUnit.SECONDS)
-            assertFalse("cancelled waiting import must not be committed", report.committed)
-            assertTrue(report.cancelled)
-            assertEquals(0, report.persistedCount)
-            assertEquals(0, report.insertedCount)
-            assertEquals(records.size, report.rolledBackCount)
-            CirqaDatabase(context).use { database ->
-                assertEquals(0L, database.readableDatabase.rawQuery(
-                    "SELECT COUNT(*) FROM observations WHERE sample_id LIKE 'mixed-history-90-%'", null
-                ).use { it.moveToFirst(); it.getLong(0) })
+            try {
+                val future = waiter.submit<CanonicalObservationWriteReport> {
+                    store.appendAtomic(records, cancelled = { cancelled.get() })
+                }
+                // Cancel while the caller is waiting for the fair write gate; no rows may be persisted or confirmed.
+                Thread.sleep(100)
+                cancelled.set(true)
+                releaseGate.countDown()
+                val report = future.get(10, TimeUnit.SECONDS)
+                assertFalse("cancelled waiting import must not be committed", report.committed)
+                assertTrue(report.cancelled)
+                assertEquals(0, report.persistedCount)
+                assertEquals(0, report.insertedCount)
+                assertEquals(records.size, report.rolledBackCount)
+                CirqaDatabase(context).use { database ->
+                    assertEquals(0L, database.readableDatabase.rawQuery(
+                        "SELECT COUNT(*) FROM observations WHERE sample_id LIKE 'mixed-history-90-%'", null
+                    ).use { it.moveToFirst(); it.getLong(0) })
+                }
+            } finally {
+                store.close()
             }
         } finally {
             releaseGate.countDown()
@@ -541,7 +546,7 @@ class WriteGateMixedLoadInstrumentedTest {
                             qualityCode = "UNATTESTED", timeBasis = "DEVICE_CLOCK", schemaVersion = 1,
                         ))
                 }
-                val report = DatabaseCanonicalObservationStore(context).appendAtomic(records)
+                val report = DatabaseCanonicalObservationStore(context).use { it.appendAtomic(records) }
                 assertTrue("synthetic background history import must commit", report.committed)
                 longArrayOf(report.persistedCount.toLong(), (System.nanoTime() - started) / 1_000_000L)
             }
@@ -641,12 +646,6 @@ class WriteGateMixedLoadInstrumentedTest {
                     "busyRetryWaitMs=${snapshot.totalBusyRetryWaitMs} activePhase=${snapshot.phase} " +
                     "activePhaseMs=${snapshot.activePhaseMs} scope=synthetic_20hz_burst_with_import_and_backup",
             )
-            assertTrue(
-                "existing mixed-load peak queue must stay at or below 8 (peak=${snapshot.peakInFlight}, " +
-                    "maxQueueWaitMs=${snapshot.maxQueueWaitMs}, maxExecutionMs=${snapshot.maxExecutionMs}, " +
-                    "maxCallbackMs=${snapshot.maxCallbackMs})",
-                snapshot.peakInFlight <= 8,
-            )
             assertEquals(offersTotal.toLong(), snapshot.persisted)
             CirqaDatabase(context).use { db ->
                 assertEquals(offersTotal.toLong(), db.eventCount())
@@ -661,6 +660,14 @@ class WriteGateMixedLoadInstrumentedTest {
                     it.moveToFirst(); it.getString(0)
                 })
             }
+            assertTrue(
+                "existing mixed-load peak queue must stay at or below 8 (peak=${snapshot.peakInFlight}, " +
+                    "maxQueueWaitMs=${snapshot.maxQueueWaitMs}, maxExecutionMs=${snapshot.maxExecutionMs}, " +
+                    "maxStoreCallMs=${snapshot.maxStoreCallMs}, maxCallbackMs=${snapshot.maxCallbackMs}, " +
+                    "historyGateWaitMs=$gateWaitMs, historyGateHoldMs=$gateHoldMs, " +
+                    "backupSnapshotMs=$backupSnapshotMs, backupArchiveMs=$backupArchiveMs, backupMs=$backupMs)",
+                snapshot.peakInFlight <= 8,
+            )
             val waits = waitSamplesNs.toList()
             val writes = writeSamplesNs.toList()
             assertEquals(offersTotal, waits.size)
@@ -720,7 +727,7 @@ class WriteGateMixedLoadInstrumentedTest {
             val seed = (0 until 5_000).map { index ->
                 historyRecord(201, index, now - 5L * 24L * 60L * 60L * 1_000L + index * 1_000L)
             }
-            val seedReport = DatabaseCanonicalObservationStore(context).appendAtomic(seed)
+            val seedReport = DatabaseCanonicalObservationStore(context).use { it.appendAtomic(seed) }
             assertTrue("isolated canonical seed must commit", seedReport.committed)
             assertEquals(5_000, seedReport.persistedCount)
 

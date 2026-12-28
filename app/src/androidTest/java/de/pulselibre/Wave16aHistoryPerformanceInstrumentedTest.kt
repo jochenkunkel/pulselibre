@@ -289,7 +289,7 @@ class Wave16aHistoryPerformanceInstrumentedTest {
             }
             val historyStarted = System.nanoTime()
             val historyFuture = historyExecutor.submit<CanonicalObservationWriteReport> {
-                DatabaseCanonicalObservationStore(context).appendAtomic(records)
+                DatabaseCanonicalObservationStore(context).use { it.appendAtomic(records) }
             }
             assertTrue("large history must reach held commit boundary", paused.await(30, TimeUnit.SECONDS))
             try {

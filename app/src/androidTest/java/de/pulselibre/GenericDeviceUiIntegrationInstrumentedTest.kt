@@ -88,7 +88,7 @@ class GenericDeviceUiIntegrationInstrumentedTest {
             records += rec(alpha, "resting_heart_rate", morning, 55.0 + (d % 4), "bpm", "a-rest-$d")
             records += rec(alpha, "active_calories", noon, 250.0 + d * 10.0, "kcal", "a-energy-day-$d")
         }
-        assertEquals(records.size, DatabaseCanonicalObservationStore(context).appendAtomic(records).persistedCount)
+        assertEquals(records.size, DatabaseCanonicalObservationStore(context).use { it.appendAtomic(records) }.persistedCount)
         putPrefs(context, SpO2DisplaySettings.STORE) {
             putString("age_years", "30")
             putString("height_cm", "175")
@@ -306,7 +306,7 @@ class GenericDeviceUiIntegrationInstrumentedTest {
                     prov.copy(sourceKind = GenericObservationSourceKind.LIVE),
                 ),
             )
-            assertTrue(DatabaseCanonicalObservationStore(source).appendAtomic(records).committed)
+            assertTrue(DatabaseCanonicalObservationStore(source).use { it.appendAtomic(records) }.committed)
             assertTrue(MeasurementDeviceSelectionStore.select(source, alpha))
 
             fun assertVisible(context: Context) {
