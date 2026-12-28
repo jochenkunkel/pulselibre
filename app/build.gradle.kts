@@ -67,7 +67,7 @@ dependencies {
     // #919: durable, deferrable daily backups across process restarts and device reboots.
     implementation("androidx.work:work-runtime:2.12.0")
     // #792: map of the activities tab (BSD-2-Clause); the only internet use, see docs/product/MAP_INTERNET_EXCEPTION.md
-    implementation("org.maplibre.gl:android-sdk:13.8.0")
+    implementation("org.maplibre.gl:android-sdk:13.8.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation(testFixtures(project(":wearable-core")))
     androidTestImplementation(testFixtures(project(":wearable-core")))
