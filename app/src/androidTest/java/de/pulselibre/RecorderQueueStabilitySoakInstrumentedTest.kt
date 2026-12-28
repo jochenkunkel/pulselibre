@@ -279,7 +279,8 @@ class RecorderQueueStabilitySoakInstrumentedTest {
                     SystemClock.sleep((targetAt - SystemClock.elapsedRealtime()).coerceAtMost(25L))
                 }
                 val submittedAt = System.nanoTime()
-                val (service, fields) = syntheticReading(sequence)
+                val submittedSequence = sequence
+                val (service, fields) = syntheticReading(submittedSequence)
                 val result = queue.submit(onComplete = { outcome ->
                     completed.incrementAndGet()
                     if (outcome == LiveWriteTaskResult.PERSISTED) persisted.incrementAndGet()
@@ -289,7 +290,7 @@ class RecorderQueueStabilitySoakInstrumentedTest {
                     try {
                         if (log.append("reading", fields + mapOf(
                                 "service" to service,
-                                "sequence" to sequence,
+                                "sequence" to submittedSequence,
                                 "synthetic" to true,
                                 "soak_profile" to "one_hz_cycling_nine_services",
                             ))) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
