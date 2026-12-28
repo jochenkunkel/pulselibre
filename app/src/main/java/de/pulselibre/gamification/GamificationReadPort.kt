@@ -288,21 +288,20 @@ internal class DatabaseGamificationReadPort(
             // A day with conflicting values at the same timestamp/type — or whose local-midnight reset/start
             // evidence itself is conflicting — never becomes a lower bound or a completed measurement. Identical
             // repeated rows remain legitimate same-value duplicates.
-            val conflictingDays = valid
-                .groupBy { MonitoringDailyTotals.dayOf(it.timeMs, zone) }
-                .filterValues { daySamples ->
-                    daySamples.groupBy { it.timeMs to it.activityType }.values.any { same ->
-                        same.map { it.value }.distinct().size > 1
+            val seenAtTimestamp = HashMap<Long, HashMap<Int, Double>>()
+            val conflictingDays = HashSet<LocalDate>()
+            val conflictingStartDays = HashSet<LocalDate>()
+            for (sample in valid) {
+                val perType = seenAtTimestamp.getOrPut(sample.timeMs) { HashMap() }
+                val previous = perType.put(sample.activityType, sample.value)
+                if (previous != null && previous != sample.value) {
+                    conflictingDays += MonitoringDailyTotals.dayOf(sample.timeMs, zone)
+                    val local = Instant.ofEpochMilli(sample.timeMs).atZone(zone)
+                    if (local.toLocalTime() == java.time.LocalTime.MIDNIGHT) {
+                        conflictingStartDays += local.toLocalDate()
                     }
-                }.keys.toSet()
-            val conflictingStartDays = valid
-                .filter { Instant.ofEpochMilli(it.timeMs).atZone(zone).toLocalTime() == java.time.LocalTime.MIDNIGHT }
-                .groupBy { it.timeMs }
-                .filterValues { atMidnight ->
-                    atMidnight.groupBy { it.activityType }.values.any { same ->
-                        same.map { it.value }.distinct().size > 1
-                    }
-                }.keys.map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }.toSet()
+                }
+            }
             val totals = MonitoringDailyTotals.totals(observed, zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)
             val result = LinkedHashMap<LocalDate, GamificationDailyValue>()
             // Missing days stay absent; only measured days inside the requested bounds are materialised.
