@@ -38,8 +38,18 @@ class StreakSummaryViewInstrumentedTest {
     private fun steps(days: Int = 370) = (0 until days).associate { offset ->
         today.minusDays(offset.toLong()) to 12_000.0 as Double?
     }
-    private fun data(steps: Map<LocalDate, Double?>) = GamificationSourceData(
-        activities = emptyList(), dailySteps = steps, dailyActiveCalories = emptyMap(), dailyActiveMinutes = emptyMap(), effectiveDailyStepGoals = emptyMap()
+    private fun data(steps: Map<LocalDate, Double?>): GamificationSourceData = GamificationSourceData(
+        activities = emptyList(),
+        dailySteps = steps.mapValues { (day, value) ->
+            GamificationDailyValue(
+                value,
+                when {
+                    value == null -> DayCompleteness.UNKNOWN
+                    day == today -> DayCompleteness.PARTIAL
+                    else -> DayCompleteness.COMPLETE
+                },
+            )
+        },
     )
 
     private fun waitFor(timeoutMs: Long = 8_000, condition: () -> Boolean) {
@@ -53,6 +63,9 @@ class StreakSummaryViewInstrumentedTest {
 
     @Test fun rendersVerified370DayStreakAndUnknownDayProvisionalState() {
         port.data = data(steps())
+        assertTrue(controller().configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
         val view = AtomicReference<StreakSummaryView>()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             view.set(StreakSummaryView(base, controller()))
@@ -71,11 +84,11 @@ class StreakSummaryViewInstrumentedTest {
             val number = v.findViewWithTag<android.widget.TextView>("streak_summary_number").text.toString()
             assertEquals("370", number)
             val goal = v.findViewWithTag<android.widget.TextView>("streak_summary_goal").text.toString()
-            assertTrue(goal.contains(GamificationFormatting.integer(12_000)))
+            assertTrue(goal.contains(GamificationFormatting.integer(base, 12_000)))
             val todayText = v.findViewWithTag<android.widget.TextView>("streak_summary_today").text.toString()
             assertEquals(base.getString(R.string.gm_streak_today_reached), todayText)
             val record = v.findViewWithTag<android.widget.TextView>("streak_summary_record").text.toString()
-            assertTrue(record.contains(GamificationFormatting.integer(370)))
+            assertTrue(record.contains(GamificationFormatting.integer(base, 370)))
             val badge = v.findViewWithTag<android.widget.TextView>("streak_summary_badge").text.toString()
             assertTrue(badge.contains("500"))
             assertTrue(v.findViewWithTag<android.view.View>("streak_summary_share") is android.widget.Button)
@@ -145,4 +158,33 @@ class StreakSummaryViewInstrumentedTest {
             assertFalse(view.get().findViewWithTag<android.widget.TextView>("streak_summary_number")?.text?.toString() == "0")
         }
     }
+    @Test fun showsExplicitRetroactiveFixedGoalAndMarksEvaluation() {
+        port.data = data((0 until 10).associate { offset -> today.minusDays(offset.toLong()) to 10_000.0 as Double? })
+        val primary = controller()
+        assertTrue(primary.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(15_000), effectiveFrom = today.minusDays(100)
+        ) is GamificationOutcome.Success)
+        assertTrue(primary.setRetroactiveFixedGoal(StreakMetric.STEPS, 10_000.0) is GamificationOutcome.Success)
+        val view = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view.set(StreakSummaryView(base, controller()))
+            view.get().refresh()
+        }
+        waitFor {
+            var text = ""
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                text = view.get().findViewWithTag<android.widget.TextView>("streak_summary_number")?.text?.toString().orEmpty()
+            }
+            text == "10"
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val v = view.get()
+            val goal = v.findViewWithTag<android.widget.TextView>("streak_summary_goal").text.toString()
+            assertTrue(goal.contains(GamificationFormatting.goalDisplay(base, StreakMetric.STEPS, 10_000.0)))
+            val note = v.findViewWithTag<android.widget.TextView>("streak_summary_provisional")
+            assertEquals(android.view.View.VISIBLE, note.visibility)
+            assertEquals(base.getString(R.string.gm_streak_retroactive), note.text.toString())
+        }
+    }
+
 }

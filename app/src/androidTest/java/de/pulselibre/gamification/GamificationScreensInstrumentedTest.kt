@@ -55,6 +55,7 @@ class GamificationScreensInstrumentedTest {
         ActivityScenario.launch(StreakDetailActivity::class.java).use { scenario ->
             assertTrue("streak detail header must be present", waitForTag(scenario, "streak_back"))
             assertTrue("settings must be reachable", waitForTag(scenario, "streak_settings"))
+            assertTrue("explicit retroactive evaluation entry must be reachable", waitForTag(scenario, "streak_retroactive_steps", timeoutMs = 15_000))
             scenario.onActivity { activity ->
                 findTag(activity.window.decorView, "streak_settings")!!.performClick()
             }

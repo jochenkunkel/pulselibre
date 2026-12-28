@@ -125,3 +125,73 @@ class GamificationSharePlannerTest {
         assertTrue(oneDayPlan.usesLongestRecord)
     }
 }
+
+class GamificationSharePlannerG86Test {
+    private val today = LocalDate.of(2026, 12, 25)
+    private val history = StreakGoalHistory.of(StreakGoalSettings.stepsFixed(12_000), today.minusDays(2000))
+
+    private fun eval(observations: List<StreakObservation>) =
+        StreakEngine.evaluate(history, StreakData(observations), today)
+
+    private fun run(startOffset: Int, days: Int, value: Double = 12_000.0) =
+        (0 until days).map { offset ->
+            StreakObservation(today.minusDays(startOffset.toLong() - offset), value, DayCompleteness.COMPLETE, "d", "r$startOffset-$offset")
+        }
+
+    @Test fun forcedHistoricalRecordUsesLongestRunInsteadOfCurrentRun() {
+        val current = (0 until 30).map { offset ->
+            StreakObservation(today.minusDays(offset.toLong()), 12_000.0, DayCompleteness.COMPLETE, "d", "c$offset")
+        }
+        val old = (0 until 100).map { offset ->
+            val end = today.minusDays(200)
+            StreakObservation(end.minusDays(offset.toLong()), 12_000.0, DayCompleteness.COMPLETE, "d", "o$offset")
+        }
+        val evaluation = eval(current + old)
+        assertEquals(30, evaluation.currentStreak)
+        assertEquals(100, evaluation.longestStreak)
+        val normal = GamificationSharePlanner.planStreak(evaluation, history)
+        assertEquals(30, normal.days)
+        assertEquals(false, normal.usesLongestRecord)
+        val record = GamificationSharePlanner.planStreak(evaluation, history, forceHistoricalRecord = true)
+        assertEquals(100, record.days)
+        assertEquals(true, record.usesLongestRecord)
+        assertEquals(evaluation.longestRun!!.start, record.runStart)
+        assertEquals(evaluation.longestRun.endInclusive, record.runEnd)
+        assertEquals(true, record.unbrokenFixedGoal)
+    }
+
+    @Test fun milestonePlanUsesItsAchievementRunAndDate() {
+        val oldRunStart = today.minusDays(500)
+        val oldRun = (0 until 80).map { offset ->
+            StreakObservation(oldRunStart.plusDays(offset.toLong()), 12_000.0, DayCompleteness.COMPLETE, "d", "o$offset")
+        }
+        val current = (0 until 20).map { offset ->
+            StreakObservation(today.minusDays(offset.toLong()), 12_000.0, DayCompleteness.COMPLETE, "d", "c$offset")
+        }
+        val evaluation = eval(oldRun + current)
+        assertEquals(80, evaluation.longestStreak)
+        val badge = evaluation.milestones.first { it.days == 30 }
+        assertTrue(badge.achieved)
+        val plan = GamificationSharePlanner.planMilestone(evaluation, history, badge)!!
+        assertEquals(30, plan.milestoneDays)
+        assertEquals(oldRunStart.plusDays(29), plan.achievedOn)
+        assertEquals(oldRunStart, plan.runStart)
+        assertEquals(oldRunStart.plusDays(79), plan.runEnd)
+        assertEquals(80, plan.record)
+        val unachieved = evaluation.milestones.first { it.days == 100 }
+        assertEquals(null, GamificationSharePlanner.planMilestone(evaluation, history, unachieved))
+    }
+
+    @Test fun milestonePlanCarriesRetroactiveAndPauseQualifiers() {
+        val days = (0 until 10).map { offset ->
+            StreakObservation(today.minusDays(offset.toLong()), 12_000.0, DayCompleteness.COMPLETE, "d", "r$offset")
+        }
+        val retro = StreakEngine.evaluate(history, StreakData(days), today, retroactiveFixedGoal = 12_000.0)
+        val badge = retro.milestones.first { it.days == 7 }
+        val plan = GamificationSharePlanner.planMilestone(retro, history, badge)!!
+        assertTrue(plan.retroactive)
+        val paused = StreakEngine.evaluate(history, StreakData(days), today, pauseDates = setOf(today.minusDays(8)))
+        val pausedPlan = GamificationSharePlanner.planMilestone(paused, history, paused.milestones.first { it.days == 7 })!!
+        assertTrue(pausedPlan.containsPause)
+    }
+}

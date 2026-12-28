@@ -26,4 +26,21 @@ class BandLapsTest {
         assertEquals("lap_elapsed_time", de.pulselibre.FitHistoricalObservations.Metric.LAP_ELAPSED_TIME.name.lowercase())
         assertEquals("lap_distance", de.pulselibre.FitHistoricalObservations.Metric.LAP_DISTANCE.name.lowercase())
     }
+
+    @Test fun lapsWithDifferentDeviceOrFileProvenanceNeverAttachToAnotherSession() {
+        val shaA = "a".repeat(64)
+        val shaB = "b".repeat(64)
+        val a = BandSession(startMs = 0, durationSeconds = 600.0, sourceDeviceId = "band-a", sourceRecordId = "$shaA:18")
+        val b = BandSession(startMs = 0, durationSeconds = 600.0, sourceDeviceId = "band-b", sourceRecordId = "$shaB:18")
+        val c = BandSession(startMs = 0, durationSeconds = 600.0, sourceDeviceId = "band-a", sourceRecordId = "$shaB:19")
+        val laps = listOf(
+            BandLap(60_000, mapOf("lap_distance" to 1_000.0), deviceId = "band-a", sourceSha256 = shaA),
+            BandLap(60_000, mapOf("lap_distance" to 2_000.0), deviceId = "band-b", sourceSha256 = shaB),
+            BandLap(60_000, mapOf("lap_distance" to 3_000.0), deviceId = "band-a", sourceSha256 = shaB),
+        )
+        val out = BandLaps.assign(listOf(a, b, c), laps)
+        assertEquals(listOf(1_000.0), out[0].laps.single().values.values.toList())
+        assertEquals(listOf(2_000.0), out[1].laps.single().values.values.toList())
+        assertEquals(listOf(3_000.0), out[2].laps.single().values.values.toList())
+    }
 }

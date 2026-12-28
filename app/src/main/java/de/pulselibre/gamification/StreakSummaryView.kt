@@ -12,7 +12,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import de.pulselibre.DesignTokens
 import de.pulselibre.R
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -24,9 +26,10 @@ internal class StreakSummaryView @JvmOverloads constructor(
     injectedController: GamificationController? = null,
 ) : LinearLayout(context) {
     private val controller = injectedController ?: GamificationController(context.applicationContext)
-    private val executor = Executors.newSingleThreadExecutor()
+    private var executor: ExecutorService? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val loading = AtomicBoolean(false)
+    private val pending = AtomicBoolean(false)
     private val generation = java.util.concurrent.atomic.AtomicInteger(0)
 
     private val titleRow: LinearLayout
@@ -182,6 +185,9 @@ internal class StreakSummaryView @JvmOverloads constructor(
         includeFontPadding = false
     }
 
+    private fun ensureExecutor(): ExecutorService =
+        executor ?: Executors.newSingleThreadExecutor().also { executor = it }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         refresh()
@@ -193,27 +199,46 @@ internal class StreakSummaryView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        // The view can be detached temporarily (layout/tab changes) and attached again. Never leave a permanently
+        // shut-down executor behind: cancel this generation and create a fresh executor on the next refresh/attach.
         generation.incrementAndGet()
-        executor.shutdownNow()
+        loading.set(false)
+        pending.set(false)
+        mainHandler.removeCallbacksAndMessages(null)
+        executor?.shutdownNow()
+        executor = null
         super.onDetachedFromWindow()
     }
 
     fun refresh() {
-        if (executor.isShutdown) return
-        if (!loading.compareAndSet(false, true)) return
+        if (!loading.compareAndSet(false, true)) {
+            // Do not drop a data-change refresh while a load is in flight; replay it after the current result.
+            pending.set(true)
+            return
+        }
+        scheduleLoad()
+    }
+
+    private fun scheduleLoad() {
         val gen = generation.incrementAndGet()
-        executor.execute {
-            val result = runCatching { controller.loadDashboard() }
-            mainHandler.post {
-                loading.set(false)
-                if (gen != generation.get()) return@post
-                result.getOrNull()?.let { outcome ->
-                    when (outcome) {
-                        is GamificationOutcome.Success -> render(outcome.value)
-                        is GamificationOutcome.Error -> renderError(outcome.message)
-                    }
-                } ?: renderError(context.getString(R.string.gm_unknown_error))
+        val target = ensureExecutor()
+        try {
+            target.execute {
+                val result = runCatching { controller.loadHomeStreak() }
+                mainHandler.post {
+                    if (gen != generation.get()) return@post
+                    loading.set(false)
+                    result.getOrNull()?.let { outcome ->
+                        when (outcome) {
+                            is GamificationOutcome.Success -> render(outcome.value)
+                            is GamificationOutcome.Error -> renderError(outcome.message)
+                        }
+                    } ?: renderError(context.getString(R.string.gm_unknown_error))
+                    if (pending.getAndSet(false)) refresh()
+                }
             }
+        } catch (_: RejectedExecutionException) {
+            loading.set(false)
         }
     }
 
@@ -250,16 +275,19 @@ internal class StreakSummaryView @JvmOverloads constructor(
         val metric = primary.metric
         val current = evaluation.currentStreak
         val displayDays = if (current > 0) current else evaluation.longestStreak
-        bigNumber.text = displayDays.toString()
+        bigNumber.text = GamificationFormatting.integer(context, displayDays.toLong())
         bigUnit.text = if (current == 0 && evaluation.longestStreak > 0) {
             context.getString(R.string.gm_streak_headline_record)
         } else {
             context.getString(R.string.gm_streak_days)
         }
         val history = value.state.preferences.historyFor(metric)
-        val goalLine = when (metric) {
-            StreakMetric.STEPS -> when (val rule = history.resolve(value.today)?.stepRule) {
-                is StepGoalRule.Fixed -> context.getString(R.string.gm_streak_goal, GamificationFormatting.integer(rule.steps.toLong()))
+        val goalLine = when {
+            evaluation.retroactive -> evaluation.todayGoal?.let {
+                context.getString(R.string.gm_streak_goal, GamificationFormatting.goalDisplay(context, metric, it))
+            } ?: context.getString(R.string.gm_streak_goal, "–")
+            metric == StreakMetric.STEPS -> when (val rule = history.resolveForEvaluation(value.today)?.stepRule) {
+                is StepGoalRule.Fixed -> context.getString(R.string.gm_streak_goal, GamificationFormatting.integer(context, rule.steps.toLong()))
                 is StepGoalRule.DynamicEffective -> evaluation.todayGoal?.let {
                     context.getString(R.string.gm_streak_goal, GamificationFormatting.goalDisplay(context, metric, it))
                 } ?: context.getString(R.string.gm_streak_goal, "–")
@@ -293,18 +321,24 @@ internal class StreakSummaryView @JvmOverloads constructor(
                     DayState.NOT_REACHED -> palette.pulse
                     else -> heroSecondary
                 })
-                contentDescription = "${GamificationFormatting.formatDate(day)}: ${dayStateLabel(state)}"
+                contentDescription = "${GamificationFormatting.formatDate(context, day)}: ${dayStateLabel(state)}"
                 layoutParams = LayoutParams(0, -2, 1f)
             }
             daysRow.addView(dot)
         }
         recordText.text = context.getString(R.string.gm_streak_record, evaluation.longestStreak)
         badgeText.text = evaluation.nextMilestone?.let { context.getString(R.string.gm_streak_next_badge, it) }
-            ?: evaluation.milestones.lastOrNull { it.achieved }?.let { context.getString(R.string.gm_streak_badge_earned, it.days, it.firstAchievedOn?.let(GamificationFormatting::formatDate) ?: "–") }
+            ?: evaluation.milestones.lastOrNull { it.achieved }?.let { milestone ->
+                val date = milestone.firstAchievedOn?.let({ day -> GamificationFormatting.formatDate(context, day) }) ?: "–"
+                if (milestone.retroactive) context.getString(R.string.gm_streak_badge_retroactive_earned, milestone.days, date)
+                else context.getString(R.string.gm_streak_badge_earned, milestone.days, date)
+            }
             ?: ""
         provisionalText.text = when {
-            evaluation.needsSync || evaluation.provisional -> context.getString(R.string.gm_streak_provisional)
+            evaluation.retroactive && (evaluation.needsSync || evaluation.provisional) ->
+                context.getString(R.string.gm_streak_retroactive) + " · " + context.getString(R.string.gm_streak_provisional)
             evaluation.retroactive -> context.getString(R.string.gm_streak_retroactive)
+            evaluation.needsSync || evaluation.provisional -> context.getString(R.string.gm_streak_provisional)
             else -> ""
         }
         provisionalText.visibility = if (provisionalText.text.isNullOrBlank()) GONE else VISIBLE

@@ -32,16 +32,22 @@ object PlaceNameLookup {
         runCatching { JSONObject(s).let { Place(it.optString("area").ifEmpty { null }, it.optString("from").ifEmpty { null }, it.optString("to").ifEmpty { null }) } }.getOrNull()
     }
 
+    fun cached(context: Context, keys: List<String>): Place? = keys.firstNotNullOfOrNull { cached(context, it) }
+
     /** Cached place or a lookup; null when switched off, without a track or without network. */
     @WorkerThread
-    fun resolve(context: Context, key: String, points: List<PositionPoint>): Place? {
+    fun resolve(context: Context, key: String, points: List<PositionPoint>): Place? = resolve(context, listOf(key), points)
+
+    @WorkerThread
+    fun resolve(context: Context, keys: List<String>, points: List<PositionPoint>): Place? {
+        require(keys.isNotEmpty())
         if (!isEnabled(context) || points.size < 2) return null
-        cached(context, key)?.let { return it }
+        cached(context, keys)?.let { return it }
         val sorted = points.sortedBy { it.timeMs }
         val probes = listOf(0.0, 0.25, 0.5, 0.75, 1.0).map { sorted[((sorted.size - 1) * it).toInt()] }
         val answers = probes.mapIndexed { i, p -> if (i > 0) Thread.sleep(1100); query(context, p) ?: return null }
         val place = combine(answers)
-        cache(context).edit().putString(key, JSONObject().put("area", place.area.orEmpty()).put("from", place.from.orEmpty()).put("to", place.to.orEmpty()).toString()).apply()
+        cache(context).edit().putString(keys.first(), JSONObject().put("area", place.area.orEmpty()).put("from", place.from.orEmpty()).put("to", place.to.orEmpty()).toString()).apply()
         return place
     }
 
