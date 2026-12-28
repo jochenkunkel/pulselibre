@@ -23,6 +23,7 @@ import de.pulselibre.gamification.ChallengesActivity
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import org.junit.Before
 import org.junit.Assert.assertTrue
@@ -138,6 +139,59 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
         return ScreenshotContext(localized, root, "dash1418shot-${System.nanoTime()}")
     }
 
+    /** Synthetic seed for today and 16 past local days so configured stats render in the screenshots. */
+    private fun seedSyntheticEvents(ctx: ScreenshotContext, now: Instant) {
+        val zone = ZoneId.systemDefault()
+        val today = now.atZone(zone).toLocalDate()
+        val todayStartMs = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val elapsedMs = (now.toEpochMilli() - todayStartMs).coerceAtLeast(120_000L)
+        fun line(service: Int, key: String, value: Long, at: Instant) =
+            """{"schema":1,"type":"reading","received_at_utc":"$at","service":$service,"$key":$value}"""
+        fun todayAt(fraction: Double): Instant = Instant.ofEpochMilli(todayStartMs + (elapsedMs * fraction).toLong())
+        fun pastAt(daysAgo: Long, hour: Long): Instant =
+            today.minusDays(daysAgo).atStartOfDay(zone).plusHours(hour).toInstant()
+        val gauges = listOf(
+            Triple(6, "bpm", listOf(64L, 72L, 80L, 70L)),
+            Triple(6, "resting_bpm", listOf(56L, 58L, 61L, 58L)),
+            Triple(19, "spo2_percent", listOf(96L, 97L, 98L, 97L)),
+            Triple(12, "rr_ms", listOf(820L, 850L, 880L, 850L)),
+            Triple(13, "stress", listOf(28L, 34L, 40L, 34L)),
+            Triple(20, "body_battery", listOf(66L, 72L, 78L, 71L)),
+            Triple(21, "breaths_per_min", listOf(12L, 14L, 16L, 14L)),
+        )
+        val todayCounters = listOf(
+            Triple(7, "steps", listOf(1200L, 2600L, 4100L, 5432L)),
+            Triple(8, "total", listOf(300L, 700L, 1200L, 1850L)),
+            Triple(8, "active", listOf(90L, 260L, 450L, 640L)),
+            Triple(10, "moderate", listOf(5L, 11L, 17L, 23L)),
+            Triple(10, "vigorous", listOf(1L, 4L, 6L, 8L)),
+        )
+        val lines = ArrayList<String>()
+        for ((service, key, values) in gauges) {
+            values.subList(0, 3).forEachIndexed { index, value ->
+                lines += line(service, key, value, todayAt(0.2 + index * 0.28))
+            }
+            for (offset in 1L..16L) {
+                val value = values[3] + ((offset % 5) - 2)
+                lines += line(service, key, value, pastAt(offset, 10))
+            }
+        }
+        for ((service, key, values) in todayCounters) {
+            values.forEachIndexed { index, value ->
+                lines += line(service, key, value, todayAt(0.12 + index * 0.24))
+            }
+            for (offset in 1L..16L) {
+                val value = values.last() * (5 + offset % 4) / 10
+                lines += line(service, key, value, pastAt(offset, 18))
+            }
+        }
+        lines += line(7, "goal", 10000L, todayAt(0.5))
+        lines += line(7, "goal", 10000L, pastAt(1, 12))
+        CirqaDatabase(ctx).use { db ->
+            lines.forEach { check(db.insertLine(it)) }
+        }
+    }
+
     private fun writeConfiguredOverrides(ctx: ScreenshotContext, detail: Boolean) {
         val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
@@ -161,7 +215,9 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
     private fun capture(name: String, locale: String, night: Boolean, fontScale: Float, widthDp: Int, detail: Boolean) {
         val ctx = configuredContext(locale, night, fontScale, widthDp, name)
         writeConfiguredOverrides(ctx, detail)
-        val metrics = syntheticMetrics(Instant.now())
+        val now = Instant.now()
+        seedSyntheticEvents(ctx, now)
+        val metrics = syntheticMetrics(now)
         try {
             ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
                 val view = DashboardOverviewView(ctx)
@@ -175,8 +231,19 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
                     view.setBackgroundColor(AppPalette.of(ctx).background)
                     view.render(metrics)
                 }
-                // Let background tile/stat/diagnostic readers finish; screenshots are synthetic and non-attached reads are empty.
-                Thread.sleep(900)
+                val instrumentation = InstrumentationRegistry.getInstrumentation()
+                val deadline = System.currentTimeMillis() + 15_000L
+                while (System.currentTimeMillis() < deadline) {
+                    var ready = false
+                    instrumentation.runOnMainSync {
+                        ready = view.findViewWithTag<View>("tile_today_stats_Herzfrequenz") != null &&
+                            view.findViewWithTag<View>("tile_week_avg_Herzfrequenz")?.visibility == View.VISIBLE
+                    }
+                    if (detail && ready) break
+                    if (!detail && view.findViewWithTag<View>("tile_today_stats_Herzfrequenz") != null) break
+                    Thread.sleep(50)
+                }
+                Thread.sleep(250)
                 var bitmap: Bitmap? = null
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
                     val density = ctx.resources.displayMetrics.density
