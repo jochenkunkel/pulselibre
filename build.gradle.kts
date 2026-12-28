@@ -21,7 +21,5 @@ buildscript {
         }
     }
 }
-plugins {
-    id("com.android.application") version "9.5.3" apply false
-    id("com.android.library") version "9.5.3" apply false
-}
+// Android plugins are loaded from this constrained buildscript classpath by the subprojects.
+// Do not request a second, separately resolved AGP classpath through the plugins DSL here.

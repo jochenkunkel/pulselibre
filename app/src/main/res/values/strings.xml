@@ -214,7 +214,10 @@
     <string name="main_rec_storage_fault_current">A local write failure was detected in this recording session at %4$s; stopping/recovery may be in progress. Since the warning was last acknowledged: %1$d write failure(s); %2$d reading(s) were not saved. Cause: %3$s.</string>
     <string name="main_rec_storage_fault_previous">A previous recording session had local write failures at %4$s. This recording session is running; this does not confirm that its latest readings were saved. Since the warning was last acknowledged: %1$d write failure(s); %2$d reading(s) were not saved. Cause: %3$s.</string>
     <string name="main_rec_storage_fault_previous_stopped">A previous recording session had local write failures at %4$s. Recording is currently off; the reason this later session ended is not known here. Since the warning was last acknowledged: %1$d write failure(s); %2$d reading(s) were not saved. Cause: %3$s.</string>
+    <string name="main_rec_storage_queue_diagnostics">Queue snapshot at %24$s: %1$d active/waiting (limit %2$s, peak %3$d; oldest task %4$s ms). Tasks admitted/finished/persisted/failed: %5$d/%6$d/%7$d/%8$d. Admission/executor rejects: %9$d/%10$d. Current phase %11$s; task/phase/callback/store age: %12$s/%13$s/%14$s/%15$s ms. Maximum queue wait/write/callback/store: %16$d/%17$d/%18$d/%19$d ms. SQLite BUSY retries: %20$d (wait %21$d ms total, %22$d ms max); callback errors: %23$d.</string>
+    <string name="main_rec_storage_unknown_value">unknown</string>
     <string name="main_rec_storage_time_unknown">unknown time</string>
+    <string name="main_rec_storage_later_failure">Later failure at %1$s: %2$s; %3$d reading(s) not saved.</string>
     <string name="main_rec_storage_cause_queue">write queue full or closed</string>
     <string name="main_rec_storage_cause_queue_full">write queue reached capacity (%1$d/%2$d tasks in flight)</string>
     <string name="main_rec_storage_cause_queue_full_unknown">write queue reached capacity (depth unavailable)</string>

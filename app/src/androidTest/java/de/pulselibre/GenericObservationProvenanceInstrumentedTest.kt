@@ -206,9 +206,9 @@ class GenericObservationProvenanceInstrumentedTest {
                 assertTrue(db.rawQuery("PRAGMA foreign_key_check", null).use { !it.moveToFirst() })
             }
         }
-        val report = DatabaseCanonicalObservationStore(context).appendAtomic(
+        val report = DatabaseCanonicalObservationStore(context).use { it.appendAtomic(
             listOf(record("new-s2", 2_000L, device = "legacy-device"))
-        )
+        ) }
         assertTrue(report.committed && report.persistedCount == 1)
         assertEquals(1, count(context, "generic_observation_provenance"))
     }
@@ -314,7 +314,7 @@ class GenericObservationProvenanceInstrumentedTest {
             val modelBytes = File(source.noBackupFilesDir, "sport_model_v5.bin").readBytes()
             val withProv = record("with-prov", 10_000L, prov = provenance(GenericObservationSourceKind.HISTORY))
             val withoutProv = record("without-prov", 20_000L, metric = "steps", value = 55.0, unit = "count", prov = null)
-            assertTrue(DatabaseCanonicalObservationStore(source).appendAtomic(listOf(withProv, withoutProv)).committed)
+            assertTrue(DatabaseCanonicalObservationStore(source).use { it.appendAtomic(listOf(withProv, withoutProv)) }.committed)
 
             val archive = ByteArrayOutputStream().also { DatabaseBackup.write(source, it) }.toByteArray()
             DatabaseBackup.prepareRestore(target, ByteArrayInputStream(archive)).use { plan ->
@@ -386,9 +386,9 @@ class GenericObservationProvenanceInstrumentedTest {
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "s2-backup-orphan-").toFile()
         val context = IsolatedContext(base, root)
         try {
-            assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(
+            assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(
                 listOf(record("existing", 5_000L))
-            ).committed)
+            ) }.committed)
             val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
             val entryName = "canonical_generic_observation_provenance.jsonl"
             val badLine = """{"device_id":"s2-device","metric":"heart_rate","measured_at_ms":9999,"sample_id":"missing","vendor":"acme-test","protocol":"acme-protocol-v2","decoder_version":"decoder-9","source_kind":"HISTORY","quality_code":"UNATTESTED","time_basis":"DEVICE_CLOCK","schema_version":1}"""
@@ -1057,10 +1057,10 @@ class GenericObservationProvenanceInstrumentedTest {
     @Test fun backupVersions21And22PreserveNullAndLiteralProtocolWithoutRewriting() = withContext { base, context ->
         val literal = provenance(GenericObservationSourceKind.HISTORY).copy(protocol = "null")
         val unknown = provenance(GenericObservationSourceKind.HISTORY).copy(protocol = null)
-        assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(listOf(
+        assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(
             record("literal-null-protocol", 10_000L, prov = literal),
             record("json-null-protocol", 20_000L, prov = unknown),
-        )).committed)
+        )) }.committed)
         val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
         val entryName = "canonical_generic_observation_provenance.jsonl"
         val entryText = java.util.zip.ZipInputStream(ByteArrayInputStream(archive)).use { zip ->
@@ -1100,9 +1100,9 @@ class GenericObservationProvenanceInstrumentedTest {
     }
 
     @Test fun backupV22RejectsDerivedEntryOrChecksumTamperingBeforeRestore() = withContext { base, context ->
-        assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(listOf(
+        assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(
             record("tamper", 10_000L, prov = provenance(GenericObservationSourceKind.HISTORY).copy(protocol = null))
-        )).committed)
+        )) }.committed)
         val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
         val entryName = "canonical_generic_observation_provenance.jsonl"
         // Checksum tamper: entry bytes differ from manifest digest.
@@ -1190,9 +1190,9 @@ class GenericObservationProvenanceInstrumentedTest {
             tasks.forEach { it.get(30, TimeUnit.SECONDS) }
         } finally { pool.shutdownNow() }
         failWith(failure.get())
-        assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(
+        assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(
             listOf(record("concurrent-fresh", 40_000L))
-        ).committed)
+        ) }.committed)
         assertEquals(1, count(context, "generic_observation_provenance"))
     }
 
@@ -1467,9 +1467,9 @@ class GenericObservationProvenanceInstrumentedTest {
         val source = IsolatedContext(base, sourceRoot, "q4s-${System.nanoTime()}")
         val target = IsolatedContext(base, targetRoot, "q4t-${System.nanoTime()}")
         try {
-            assertTrue(DatabaseCanonicalObservationStore(source).appendAtomic(
+            assertTrue(DatabaseCanonicalObservationStore(source).use { it.appendAtomic(
                 listOf(record("unicode-backup-1", 10_000L))
-            ).committed)
+            ) }.committed)
             val archive = ByteArrayOutputStream().also { DatabaseBackup.write(source, it) }.toByteArray()
             val entryName = "canonical_generic_observation_provenance.jsonl"
             val mutated = rewriteZip(archive) { entries ->

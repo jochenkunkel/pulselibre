@@ -53,6 +53,31 @@ internal object DialogTestSupport {
     }
 
     fun clickButton(d: AlertDialog, which: Int) {
-        instrumentation.runOnMainSync { d.getButton(which).performClick() }
+        var clicked = false
+        instrumentation.runOnMainSync { clicked = d.getButton(which).performClick() }
+        if (!clicked) throw AssertionError("AlertDialog button $which did not dispatch a click")
+    }
+
+    fun clickButtonAndAwaitDismissed(d: AlertDialog, which: Int, timeoutMs: Long = 5_000) {
+        val decor = d.window?.decorView ?: throw AssertionError("AlertDialog has no decor view")
+        val detached = java.util.concurrent.CountDownLatch(1)
+        val listener = object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: android.view.View) = Unit
+            override fun onViewDetachedFromWindow(view: android.view.View) {
+                view.removeOnAttachStateChangeListener(this)
+                detached.countDown()
+            }
+        }
+        var clicked = false
+        instrumentation.runOnMainSync {
+            decor.addOnAttachStateChangeListener(listener)
+            clicked = d.getButton(which).performClick()
+        }
+        if (!clicked) {
+            instrumentation.runOnMainSync { decor.removeOnAttachStateChangeListener(listener) }
+            throw AssertionError("AlertDialog button $which did not dispatch a click")
+        }
+        val dismissed = detached.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!dismissed) throw AssertionError("AlertDialog remained visible for ${timeoutMs}ms after its button click")
     }
 }

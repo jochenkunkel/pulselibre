@@ -359,6 +359,7 @@ internal class DatabaseCanonicalObservationStore(
         return try {
             val report = lifecycle.withOpenStore {
                 try {
+                    phaseObserver?.invoke(AtomicWritePhase.GATE_REQUESTED)
                     withCoordinatedSqliteWrite {
                         gateAcquired = true
                         phaseObserver?.invoke(AtomicWritePhase.GATE_ACQUIRED)
@@ -734,7 +735,7 @@ internal class DatabaseCanonicalObservationStore(
         if (received == null) statement.bindNull(7) else statement.bindLong(7, received)
     }
 
-    internal enum class AtomicWritePhase { PREPARED, GATE_ACQUIRED, GATE_RELEASED }
+    internal enum class AtomicWritePhase { PREPARED, GATE_REQUESTED, GATE_ACQUIRED, GATE_RELEASED }
 
     internal companion object {
         /** Deterministic measurement seam around the atomic write gate; production leaves this null. */

@@ -168,6 +168,7 @@ class Wave16aHistoryPerformanceInstrumentedTest {
             forceGc()
             val retainedBuffer = usedHeap() - baseline
             val preparedNs = AtomicLong(0L)
+            val gateRequestedNs = AtomicLong(0L)
             val gateAcquiredNs = AtomicLong(0L)
             val gateReleasedNs = AtomicLong(0L)
             val beforeCommitNs = AtomicLong(0L)
@@ -176,6 +177,7 @@ class Wave16aHistoryPerformanceInstrumentedTest {
             DatabaseCanonicalObservationStore.atomicWritePhaseForTest = { phase ->
                 when (phase) {
                     DatabaseCanonicalObservationStore.AtomicWritePhase.PREPARED -> preparedNs.set(System.nanoTime())
+                    DatabaseCanonicalObservationStore.AtomicWritePhase.GATE_REQUESTED -> gateRequestedNs.set(System.nanoTime())
                     DatabaseCanonicalObservationStore.AtomicWritePhase.GATE_ACQUIRED -> gateAcquiredNs.set(System.nanoTime())
                     DatabaseCanonicalObservationStore.AtomicWritePhase.GATE_RELEASED -> gateReleasedNs.set(System.nanoTime())
                 }
@@ -213,7 +215,8 @@ class Wave16aHistoryPerformanceInstrumentedTest {
                     "W16A_HISTORY_PROFILE size=$size rep=$repetition " +
                         "completeMs=${fmt(commitEnd - commitStart)} emitMs=${"%.1f".format(Locale.ROOT, emitMs)} " +
                         "preparedBeforeGateMs=${fmt(preparedNs.get() - commitStart)} " +
-                        "gateWaitMs=${fmt(gateAcquiredNs.get() - preparedNs.get())} " +
+                        "helperOpenMs=${fmt(gateRequestedNs.get() - preparedNs.get())} " +
+                        "gateWaitMs=${fmt(gateAcquiredNs.get() - gateRequestedNs.get())} " +
                         "gateHeldMs=${fmt(gateReleasedNs.get() - gateAcquiredNs.get())} " +
                         "preCommitInsideGateMs=${fmt(beforeCommitNs.get() - gateAcquiredNs.get())} " +
                         "commitPhaseMs=${fmt(commitDone - beforeCommitNs.get())} " +
@@ -286,7 +289,7 @@ class Wave16aHistoryPerformanceInstrumentedTest {
             }
             val historyStarted = System.nanoTime()
             val historyFuture = historyExecutor.submit<CanonicalObservationWriteReport> {
-                DatabaseCanonicalObservationStore(context).appendAtomic(records)
+                DatabaseCanonicalObservationStore(context).use { it.appendAtomic(records) }
             }
             assertTrue("large history must reach held commit boundary", paused.await(30, TimeUnit.SECONDS))
             try {

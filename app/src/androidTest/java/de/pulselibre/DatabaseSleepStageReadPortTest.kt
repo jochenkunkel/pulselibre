@@ -94,7 +94,7 @@ class DatabaseSleepStageReadPortTest {
                     ),
                 ),
             )
-            assertEquals(2, DatabaseCanonicalObservationStore(context).appendAtomic(records).persistedCount)
+            assertEquals(2, DatabaseCanonicalObservationStore(context).use { it.appendAtomic(records) }.persistedCount)
             MeasurementDeviceSelectionStore.clear(context)
             assertTrue(MeasurementDeviceSelectionStore.select(context, device))
             try {

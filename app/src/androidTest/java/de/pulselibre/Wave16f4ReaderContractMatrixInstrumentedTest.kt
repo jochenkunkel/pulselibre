@@ -168,11 +168,11 @@ class Wave16f4ReaderContractMatrixInstrumentedTest {
 
             // Canonical selected-device path: real store + production trend reader for the same reset sequence.
             val device = "w16f4-reset-device"
-            assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(listOf(
+            assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(
                 record(device, "steps", t8000, 8000.0, "steps", "steps-8000"),
                 record(device, "steps", t200, 200.0, "steps", "steps-200"),
                 record(device, "steps", t500, 500.0, "steps", "steps-500"),
-            )).committed)
+            )) }.committed)
             assertTrue(MeasurementDeviceSelectionStore.select(context, device))
             val canonicalTrend = DatabaseTrendCardReadPort(context).read(TrendCardReadRequest(
                 historyStart = date.minusDays(7).atStartOfDay(zone).toInstant(),
@@ -319,10 +319,10 @@ class Wave16f4ReaderContractMatrixInstrumentedTest {
             val atA = Instant.parse("2026-10-25T00:30:00Z") // Berlin 02:30 CEST on fall-back day; NY Oct 24 20:30 EDT
             val atB = Instant.parse("2026-10-25T23:30:00Z") // Berlin Oct 26 00:30 CET; NY Oct 25 19:30 EDT
             val device = "w16f4-timezone-device"
-            assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(listOf(
+            assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(
                 record(device, "steps", atA.toEpochMilli(), 1000.0, "steps", "tz-a"),
                 record(device, "steps", atB.toEpochMilli(), 2000.0, "steps", "tz-b"),
-            )).committed)
+            )) }.committed)
             assertTrue(MeasurementDeviceSelectionStore.select(context, device))
             TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
             val request = TrendCardReadRequest(

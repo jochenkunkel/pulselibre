@@ -166,9 +166,49 @@ class CirqaRecorderControlsView(
                 whenText,
             )
         }
-        if (message != lastStorageFaultText) {
-            lastStorageFaultText = message
-            storageFaultLabel.text = message
+        val diagnostics = fault.queueDiagnostics?.let { queue ->
+            context.getString(
+                R.string.main_rec_storage_queue_diagnostics,
+                queue.inFlight,
+                fault.queueCapacity?.toString() ?: context.getString(R.string.main_rec_storage_unknown_value),
+                queue.peakInFlight,
+                queue.oldestAgeMs?.toString() ?: context.getString(R.string.main_rec_storage_unknown_value),
+                queue.admissionAccepted,
+                queue.finished,
+                queue.persisted,
+                queue.failed,
+                queue.admissionRejected,
+                queue.executorRejected,
+                queue.phase.name,
+                queue.activeTaskAgeMs?.toString() ?: context.getString(R.string.main_rec_storage_unknown_value),
+                queue.activePhaseMs?.toString() ?: context.getString(R.string.main_rec_storage_unknown_value),
+                queue.activeCallbackMs?.toString() ?: context.getString(R.string.main_rec_storage_unknown_value),
+                queue.activeStoreCallMs?.toString() ?: context.getString(R.string.main_rec_storage_unknown_value),
+                queue.maxQueueWaitMs,
+                queue.maxExecutionMs,
+                queue.maxCallbackMs,
+                queue.maxStoreCallMs,
+                queue.busyRetries,
+                queue.totalBusyRetryWaitMs,
+                queue.maxBusyRetryWaitMs,
+                queue.callbackFailures,
+                DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(queue.sampledAtMs)),
+            )
+        }
+        val laterFailures = fault.eventHistory.drop(1).takeLast(2).joinToString("\n") { event ->
+            val eventTime = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(event.atMs))
+            context.getString(
+                R.string.main_rec_storage_later_failure,
+                eventTime,
+                causeText(event.cause, event.queueDepthAtFailure, event.queueCapacity),
+                event.droppedReadings,
+            )
+        }
+        val visibleMessage = listOfNotNull(message, laterFailures.takeIf { it.isNotEmpty() }, diagnostics)
+            .joinToString("\n")
+        if (visibleMessage != lastStorageFaultText) {
+            lastStorageFaultText = visibleMessage
+            storageFaultLabel.text = visibleMessage
             storageFaultLabel.visibility = View.VISIBLE
             storageFaultAcknowledge.visibility = View.VISIBLE
         }
@@ -188,17 +228,21 @@ class CirqaRecorderControlsView(
     }
 
     private fun causeText(fault: RecorderStorageFault): String = when (fault.cause) {
-        "queue_capacity_exceeded" -> if (fault.queueDepthAtFailure != null && fault.queueCapacity != null) {
+        else -> causeText(fault.cause, fault.queueDepthAtFailure, fault.queueCapacity)
+    }
+
+    private fun causeText(cause: String?, depth: Int?, capacity: Int?): String = when (cause) {
+        "queue_capacity_exceeded" -> if (depth != null && capacity != null) {
             context.getString(
                 R.string.main_rec_storage_cause_queue_full,
-                fault.queueDepthAtFailure,
-                fault.queueCapacity,
+                depth,
+                capacity,
             )
         } else context.getString(R.string.main_rec_storage_cause_queue_full_unknown)
-        "queue_closed" -> fault.queueDepthAtFailure?.let {
+        "queue_closed" -> depth?.let {
             context.getString(R.string.main_rec_storage_cause_queue_closed, it)
         } ?: context.getString(R.string.main_rec_storage_cause_queue_closed_unknown)
-        else -> context.getString(causeLabel(fault.cause))
+        else -> context.getString(causeLabel(cause))
     }
 
     private fun showState(text: String, icon: PlIcon) {

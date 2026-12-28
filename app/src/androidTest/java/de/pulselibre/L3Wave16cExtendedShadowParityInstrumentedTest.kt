@@ -392,9 +392,9 @@ class L3Wave16cExtendedShadowParityInstrumentedTest {
                 )
             }
             val prov = GenericObservationProvenance(sourceKind = GenericObservationSourceKind.LIVE, protocol = "garmin-realtime")
-            assertTrue(DatabaseCanonicalObservationStore(context).appendAtomic(listOf(
+            assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(
                 CanonicalObservationRecord("fit-shadow-device", "heart_rate", baseMs + 60_000L, 77.0, "bpm", "generic-shadow-1", baseMs + 60_100L, prov)
-            )).committed)
+            )) }.committed)
             val repo = HistoricalObservationRepository(context)
             val page = repo.read(HistoricalObservationQuery(
                 Instant.ofEpochMilli(baseMs - 1), Instant.ofEpochMilli(baseMs + 120_000L), metric = "heart_rate", limit = 100
