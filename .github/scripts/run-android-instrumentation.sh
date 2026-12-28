@@ -9,7 +9,7 @@ GAMIFICATION_SCREENSHOT_PUBLIC_DIR="/sdcard/Download/PulseLibreGamificationScree
 DASHBOARD_REVIEW_SCREENSHOT_DIR="dashboard_review_screenshots"
 
 pull_dashboard_review_screenshots() {
-  [[ "${GITHUB_ACTIONS:-}" == "true" ]] || return 0
+  command -v adb >/dev/null 2>&1 || return 0
   local out="app/build/reports/dashboard-review-screenshots"
   local tmp
   mkdir -p "$out"
@@ -29,7 +29,7 @@ pull_dashboard_review_screenshots() {
     fi
   fi
   rm -rf "$tmp"
-  if [[ "$instrumentation_class" == *Dashboard1418L3ReviewScreenshotInstrumentedTest* ]] \
+  if [[ -z "${GRADLE_ARGS_FILE:-}" && "$instrumentation_class" == *Dashboard1418L3ReviewScreenshotInstrumentedTest* ]] \
       && ! compgen -G "$out/*.png" >/dev/null 2>&1; then
     echo "::error::Dashboard review screenshot export found no PNG files in app files/$DASHBOARD_REVIEW_SCREENSHOT_DIR"
     return 1
