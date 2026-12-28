@@ -269,7 +269,7 @@ class GamificationReadPortMappingInstrumentedTest {
 
         val data = DatabaseGamificationReadPort(context).read(day, day, zone, day, day)
 
-        assertEquals(1_234.0, data.dailySteps[day]!!, 0.0)
+        assertEquals(1_234.0, data.dailySteps[day]!!.value!!, 0.0)
         CirqaDatabase(context).use { helper ->
             val projectionExists = helper.readableDatabase.rawQuery(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'",
