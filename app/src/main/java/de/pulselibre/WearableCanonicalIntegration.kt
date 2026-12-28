@@ -322,13 +322,32 @@ internal class WearableCanonicalRecorder(
         return SessionAdmissionOutcome.Admitted(token)
     }
 
-    /** Cancels an admitted but never published session-open attempt without leaking activeSessions or resources. */
-    private fun abortSessionAdmission(token: CanonicalSessionToken): SessionAdmissionAbort = lock.withLock {
+    /**
+     * Cancels an admitted but never published session-open attempt without leaking activeSessions or resources.
+     * Failure while closing a late adapter session is terminal: its outcome is uncertain, so this recorder cannot
+     * rotate/reopen owned ports. If another terminal failure already exists, preserve it and suppress this cleanup
+     * failure.
+     */
+    private fun abortSessionAdmission(
+        token: CanonicalSessionToken,
+        admissionCleanupFailure: Throwable? = null,
+    ): SessionAdmissionAbort = lock.withLock {
         val wasClosing = explicitCloseRequested || state == RecorderState.CLOSE_REQUESTED || closeAllWhenIdle
         if (!token.released) {
             token.active = false
             token.released = true
             if (activeSessions > 0) activeSessions--
+        }
+        if (admissionCleanupFailure != null) {
+            val existingFailure = closeFailure
+            if (existingFailure == null) {
+                closeFailure = admissionCleanupFailure
+                state = RecorderState.FAILED
+            } else if (existingFailure !== admissionCleanupFailure) {
+                try { existingFailure.addSuppressed(admissionCleanupFailure) } catch (_: Throwable) { }
+            }
+            explicitCloseRequested = false
+            closeAllWhenIdle = false
         }
         var cleanupFailure: Throwable? = null
         if (activeSessions == 0) {
@@ -594,9 +613,12 @@ internal class WearableCanonicalRecorder(
             } catch (t: Throwable) {
                 closeFailure = t
             }
-            val abort = abortSessionAdmission(token)
+            val abort = abortSessionAdmission(token, closeFailure)
             val terminal = abort.terminalFailure
             if (terminal != null) {
+                if (terminal === closeFailure) {
+                    throw IllegalStateException("canonical recorder close failed", terminal)
+                }
                 if (closeFailure != null && closeFailure !== terminal) {
                     try { terminal.addSuppressed(closeFailure) } catch (_: Throwable) { }
                 }
