@@ -474,7 +474,12 @@ internal object ActivityMigration {
             } catch (_: Exception) { "-" }
             val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
                 FROM observations WHERE ${attributablePredicate()}""")
-            val bandUnified = q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
+            val hasUnified = try {
+                db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
+                    .use { it.moveToFirst() }
+            } catch (_: Exception) { false }
+            val bandUnified = if (!hasUnified) "0:0:0.0:0.0"
+            else q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
                 FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""")
             val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
                 FROM observations a JOIN observations o
