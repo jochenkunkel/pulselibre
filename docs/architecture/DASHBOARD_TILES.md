@@ -144,7 +144,8 @@ Spalten, damit Werte weder überlappen noch mitten im Wort umbrechen.
 Konfigurierte dynamische Zeilen (Pflicht-Tagesverlauf, Bandhistorie,
 Band-Tageswert, SpO₂-Bänder) werden während des asynchronen Reads mit
 Geometrie repräsentativer Endtexte inklusive Einheit/Suffix reserviert und
-danach mit gemessener Mindesthöhe in derselben oder kleinerer Höhe gerendert,
+danach mit der größten gemessenen Platzhalterhöhe als Mindesthöhe in derselben
+oder kleinerer Höhe gerendert,
 sodass reale FIT-/Stundendaten und lange Einheiten die Kachelhöhe nicht
 nachträglich verändern. Fehlende dynamische Optionen zeigen kein nacktes
 unbenanntes „Nicht verfügbar“, sondern das Optionslabel mit „Nicht verfügbar“

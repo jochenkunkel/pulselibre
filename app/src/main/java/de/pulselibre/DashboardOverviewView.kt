@@ -774,8 +774,11 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val box = LinearLayout(context).apply { orientation = VERTICAL; visibility = View.GONE; tag = "tile_insights_${metric.title}" }
         card.content.addView(box, LayoutParams(-1, -2).apply { topMargin = dp(8) })
         var reservedHeight = 0
+        var measuringPlaceholder = true
         box.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
-            if (reservedHeight == 0) reservedHeight = (bottom - top).coerceAtLeast(0)
+            // N4/N10: keep the largest observed placeholder height (e.g. when re-measured at a narrower test width)
+            // so the final content can never reduce or exceed the reserved async geometry.
+            if (measuringPlaceholder) reservedHeight = maxOf(reservedHeight, (bottom - top).coerceAtLeast(0))
         }
         val unit = if (measurement.unit.startsWith("Geräteskala")) "" else measurement.unit
         val cumulative = descriptor.kind == DashboardTileKind.CUMULATIVE
@@ -786,6 +789,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             box.addView(label(value, 11f, color, bold).apply { tag = tagName }, LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
         fun render(stats: DashboardTileStatistics) {
+            measuringPlaceholder = false
             box.removeAllViews()
             box.minimumHeight = 0
             var any = false
