@@ -23,6 +23,21 @@ Bandsitzungen verknüpft. Telefon-Spuren speichern zusätzlich die im Export-/Ge
 verfügbaren Gesundheitsreihen, damit Karten-/GeoJSON-Exporte auch nach einer Hauptdatenbereinigung
 vollständig aus der Aktivitätsdatenbank bedient werden können.
 
+Für FIT-attribuierte Sitzungen (SHA-256 bekannt) übernimmt die Migration alle Beobachtungen dieser
+Quelldatei und Geräte-SHA-Bindung. Für Legacy-Sitzungen ohne FIT-Herkunft werden ausschließlich fachlich
+zugeordnete Zeitreihen desselben Geräts im Aktivitätsfenster übernommen: Aktivitäts-/Rundenwerte sowie
+die Serien `bpm`, `heart_rate`, `spo2`, `spo2_percent`, `steps`, `active_calories`, `calories`,
+`total_calories`, `speed`, `distance`, `active_time`, `cadence`, `power`, `altitude`, `stress`,
+`respiration`, `hrv` und `rr_ms` aus `observations` (ohne FIT-Provenienz) und `unified_measurements`
+(Origin `band`). Aktivitätszusammenfassungen werden nur am exakten Start/Gerät der Sitzung zugeordnet,
+Runden im Sitzungsfenster inklusive 5 s Endtoleranz. Fremde Geräte, fremde Provenienzquellen und Werte
+außerhalb des Fensters werden nie übernommen. Überlappt eine Legacy-Zeitreihe mehrere Sitzungen desselben
+Geräts, wird sie nicht einer der beiden zugeschlagen; die betroffenen Sitzungen tragen den Zusatz
+`ambiguous_series` im `completeness_reason` und bleiben als `PARTIAL` sichtbar. Die Quelldaten bleiben
+unverändert. Ein wiederholbarer Nachtrag erfolgt über die versionierte Legacysignatur (`v2`): bereits
+migrierte Archive mit alter Signatur werden idempotent per Upsert ergänzt, soweit Quelldaten noch
+vorhanden sind; gelöschte Quellen werden weder erfunden noch aus dem Archiv entfernt.
+
 Status und Ehrlichkeit:
 
 - FIT-Quellen mit nachgewiesener Identität = `COMPLETE`; Altbestände ohne FIT-Herkunft = `PARTIAL`
@@ -47,17 +62,26 @@ Status und Ehrlichkeit:
    bisherigen `DatabaseActivitiesReadPort`/`PositionTrackStore`-Pfad (sicherer Fallback) und zeigt den
    Status an. Nach `COMPLETE` lesen Liste, Detail, Diagramme, Karte sowie Gesundheits-/Trackexporte aus
    `ActivityRepository` (Aktivitätsdatenbank).
-4. Spätere Importe/Korrekturen: Die Legacysignatur umfasst Aktivitäts-/Rundenwerte, FIT-Provenienz,
-   Gesundheitswerte in Aktivitätsfenstern und GPS-Spuren (inkl. Gesundheitsfenster). Ändert sie sich,
-   wird begrenzt synchronisiert; währenddessen bleiben bereits gesicherte Einträge sichtbar und
+4. Spätere Importe/Korrekturen: Die Legacysignatur umfasst Aktivitäts-/Runden-/Serienwerte in
+   `observations` und `unified_measurements` (`band`), FIT-Provenienz, Gesundheitswerte in
+   Aktivitätsfenstern und GPS-Spuren (inkl. Gesundheitsfenster). Eine nicht existierende und eine leere
+   `position_tracks.db` sind dieselbe Signatur (`s=0:0:0.0:0.0,p=0:0.0:0.0:0.0`); die Migration legt
+   keine leere Track-Datenbank an, sodass der erste Load nach erfolgreicher Migration keinen unnötigen
+   Neuaufbau auslöst. Echte spätere Track-/Quelldatenänderungen ändern die Signatur weiterhin. Ändert
+   sie sich, wird begrenzt synchronisiert; währenddessen bleiben bereits gesicherte Einträge sichtbar und
    neue/geänderte Legacy-Einträge werden ergänzt. Nach Hauptdatenbereinigung bleiben archivierte
    Aktivitäten mit allen gesicherten Reihen/Punkten lesbar.
 
 ## Backup, Restore, Reset
 
 - Backup-Format **v23** enthält zusätzlich `activity_database.jsonl` (strikt validierte JSONL-Zeilen für
-  alle Tabellen, Größen-/Duplikat-/Referenzprüfung, Summenlimit). v20–v22 bleiben lesbar; `prepareRestore`
-  prüft die versionsabhängige Eintragsliste.
+  alle Tabellen, Größen-/Duplikat-/Referenzprüfung, Summenlimit). `prepareRestore` prüft vor jeder
+  Datenmutation alle Pflichtfelder, Typen und Referenzen je Zeilenart, einschließlich `source_device`,
+  `source_record`, `source_sha256`, `completeness`, State-Feldern (`status`, `phase`, Cursor, Zähler,
+  Signatur) und Preference-Feldern (`hidden` Bool, `sport` nullable Ganzzahl, JSON-Texte nullable). v20–v22
+  bleiben lesbar; `prepareRestore` prüft die versionsabhängige Eintragsliste. Die Kompatibilität wird mit
+  den vorhandenen echten Altbuild-Fixtures (`wave15b1_v20_backup.b64`, `wave15b1_v21_backup.b64`) sowie
+  einer ausdrücklich synthetisch aus v21 abgeleiteten v22-Variante (nur Manifestversion geändert) geprüft.
 - Restore v23 stellt die Aktivitätsdatenbank transaktional wieder her und gleicht die gespiegelten
   Präferenzen anschließend an die tatsächlich wirksamen Legacy-Einstellungen ab (auch bei
   `includeSettings = false`). Restore ≤ v22 leert die Aktivitätsdatenbank und lässt die wiederhergestellten

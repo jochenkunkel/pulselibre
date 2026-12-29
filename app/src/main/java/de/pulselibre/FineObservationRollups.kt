@@ -297,8 +297,10 @@ object FineObservationRollups {
     fun verifyActive(db: SQLiteDatabase, zone: ZoneId, fromMs: Long, toMs: Long,
                      completeBeforeMs: Long, policy: Map<Resolution, Retention>,
                      nowMs: Long, live: Boolean = false): List<String> {
-        require(fromMs >= 0 && toMs >= fromMs)
+        require(fromMs >= 0 && toMs >= 0)
         ensureSchema(db, live)
+        // A protected safe cutoff can lie before the first live day: the range is empty, nothing to verify.
+        if (toMs <= fromMs) return emptyList()
         val table = if (live) LIVE_TABLE else FineObservationRollups.TABLE
         val cutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
         val bad = mutableListOf<String>()
