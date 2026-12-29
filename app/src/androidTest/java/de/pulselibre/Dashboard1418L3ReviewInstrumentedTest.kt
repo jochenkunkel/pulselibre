@@ -142,9 +142,11 @@ class Dashboard1418L3ReviewInstrumentedTest {
                 val all = descendants(view).flatMap { v ->
                     listOfNotNull((v as? TextView)?.text?.toString(), v.contentDescription?.toString())
                 }.joinToString(" | ")
+                // T90 is an unrelated night-oxygen label and contains "90"; the probe must assert the
+                // unrelated heart-rate measurement value (90 bpm), not an arbitrary substring.
                 assertFalse(
                     "selected canonical-device metric (65 bpm) must not display stats computed from another R1 event (90 bpm): $all",
-                    all.contains("90"),
+                    all.contains("90 bpm"),
                 )
             }
         } finally {

@@ -162,9 +162,8 @@ internal class DatabaseDashboardTileBatchReadPort(
         val dailyPort = DailyValueReadPort { metric, start, end ->
             DatabaseDailyValueReadPort.readEvents(db, metric, start, end)
         }
-        val fitFactory: (Context) -> FitHistoryReader = {
-            FitHistoryReader(DatabaseFitHistoryReadPort(context, sharedHelper = helper))
-        }
+        val sharedFitPort = DatabaseFitHistoryReadPort(context, sharedHelper = helper)
+        val fitFactory: (Context) -> FitHistoryReader = { FitHistoryReader(sharedFitPort) }
         val selection: CanonicalDeviceSelection = CanonicalDeviceSelection.CirqaDefault
         val periodReader = DashboardPeriodReader(context, dailyPort, { selection }, fitFactory)
         val insightReader = TileInsightReader(

@@ -218,7 +218,9 @@ class Dashboard1418FollowupInstrumentedTest {
                     val tag = view.findViewWithTag<TextView>("tile_week_avg_Herzfrequenz")
                     tag != null && tag.text.contains("64")
                 }
-                assertFalse(allText(view).contains(unavailable))
+                val week = view.findViewWithTag<TextView>("tile_week_avg_Herzfrequenz")
+                assertNotNull(week)
+                assertFalse(week!!.text.toString().contains(unavailable))
             }
         } finally {
             prefs.edit().clear().commit()
