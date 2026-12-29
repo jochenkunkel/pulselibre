@@ -73,4 +73,9 @@ Status und Ehrlichkeit:
 - Bereits vor diesem Feature verdichtete oder gelöschte Quellreihen können nicht rekonstruiert werden;
   solche Bestände bleiben als `PARTIAL` erkennbar.
 - Die Performance-Messung ist ein synthetischer Instrumentierungstest (30 Aktivitäten mit Profilen,
-  Runden und 20 GPS-Punkten je Spur); die konkreten Laufzeiten werden im Testlog ausgegeben.
+  Runden und 20 GPS-Punkten je Spur; 3 Durchläufe, Minimum). Gemessen auf dem API-35-Emulator
+  (`ActivityDatabaseInstrumentedTest`, Lauf `52453631270`): Listen-/Detail-Gesamtladung Legacy
+  `16.094 ms` vs. Aktivitätsdatenbank `10.947 ms`; einzelne 20-Punkt-Spur Legacy `0.638 ms`
+  vs. Archiv `1.235 ms` (absolute Differenz < 1 ms, feste Query-Kosten; Testgrenze 5 ms).
+  Die Werte werden im Log als `ACTIVITY_DB_PERF` ausgegeben und sind keine Aussage über reale
+  Geräte-Hardware oder große Produktionsbestände.
