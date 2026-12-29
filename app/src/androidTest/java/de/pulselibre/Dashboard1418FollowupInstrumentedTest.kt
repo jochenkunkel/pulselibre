@@ -68,7 +68,10 @@ class Dashboard1418FollowupInstrumentedTest {
         val raw = ApplicationProvider.getApplicationContext<Context>()
         val base = if (configuration != null) raw.createConfigurationContext(configuration) else raw
         val root = Files.createTempDirectory(raw.cacheDir.toPath(), "dash1418-follow-$label-").toFile()
-        return IsolatedContext(base, root, "dash1418follow-${System.nanoTime()}")
+        val ctx = IsolatedContext(base, root, "dash1418follow-${System.nanoTime()}")
+        // Create the fresh schema before parallel readers start; otherwise multiple first-open helpers can race.
+        CirqaDatabase(ctx).use { it.readableDatabase }
+        return ctx
     }
 
     private fun descendants(view: View): List<View> = listOf(view) +

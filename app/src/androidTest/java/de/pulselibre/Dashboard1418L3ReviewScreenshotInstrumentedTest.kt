@@ -224,7 +224,7 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
         val ctx = configuredContext(locale, night, fontScale, widthDp, name)
         writeConfiguredOverrides(ctx, detail)
         val now = Instant.now()
-        if (seedData) seedSyntheticEvents(ctx, now)
+        if (seedData) seedSyntheticEvents(ctx, now) else CirqaDatabase(ctx).use { it.readableDatabase }
         val metrics = syntheticMetrics(now)
         try {
             ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
