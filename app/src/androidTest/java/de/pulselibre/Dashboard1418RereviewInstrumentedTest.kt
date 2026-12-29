@@ -260,7 +260,7 @@ class Dashboard1418RereviewInstrumentedTest {
                 }
                 waitForTag(view, "tile_week_avg_Ruhepuls")
                 waitForTag(view, "tile_week_avg_Schritte heute")
-                val rhrToday = view.findViewWithTag<View>("tile_today_avg_Ruhepuls")!!
+                val rhrToday = view.findViewWithTag<View>("tile_today_today_avg_Ruhepuls")!!
                 val rhrAvgA = view.findViewWithTag<TextView>("tile_week_avg_Ruhepuls")!!.text.toString()
                 val stepsAvgA = view.findViewWithTag<TextView>("tile_week_avg_Schritte heute")!!.text.toString()
                 assertTrue("band-A RHR today median 60: ${allText(rhrToday)}", allText(rhrToday).contains("60"))
@@ -280,7 +280,7 @@ class Dashboard1418RereviewInstrumentedTest {
                     ))
                 }
                 waitUntil(message = "band-B stats did not replace band-A stats") {
-                    val today = view.findViewWithTag<View>("tile_today_avg_Ruhepuls")
+                    val today = view.findViewWithTag<View>("tile_today_today_avg_Ruhepuls")
                     val week = view.findViewWithTag<TextView>("tile_week_avg_Ruhepuls")
                     val steps = view.findViewWithTag<TextView>("tile_week_avg_Schritte heute")
                     today != null && week != null && steps != null &&
@@ -836,12 +836,17 @@ class Dashboard1418RereviewInstrumentedTest {
             assertTrue(DashboardTilePreferences.save(ctx, migratedLayout, migratedConfig))
             // apply() persistence: wait for the disk XML to contain the migrated stable config.
             val diskPref = File(base.dataDir, "shared_prefs/${ctx.prefix}_${ctx.root.name}_${DashboardTilePreferences.STORE}.xml")
+            fun diskText(): String = if (diskPref.isFile) runCatching { diskPref.readText() }.getOrDefault("") else ""
             val deadline = System.currentTimeMillis() + 3_000L
-            while (System.currentTimeMillis() < deadline && (!diskPref.isFile || !diskPref.readText().contains("tile_config_v1"))) {
+            while (System.currentTimeMillis() < deadline &&
+                !(diskText().contains("tile_config_v1") && diskText().contains("metric_pulse"))) {
                 Thread.sleep(50)
             }
-            assertTrue("apply() did not persist tile_config_v1 to disk: ${diskPref.absolutePath}", diskPref.isFile)
-            assertTrue("disk prefs missing migrated stable id", diskPref.readText().contains("metric_pulse"))
+            val persisted = diskText()
+            assertTrue("apply() did not persist tile_config_v1 to disk: ${diskPref.absolutePath}, content=$persisted",
+                diskPref.isFile && persisted.contains("tile_config_v1"))
+            assertTrue("disk prefs missing migrated stable id: ${diskPref.absolutePath}, content=$persisted",
+                persisted.contains("metric_pulse"))
 
             val bytes = ByteArrayOutputStream().use { out ->
                 DatabaseBackup.write(ctx, out)
