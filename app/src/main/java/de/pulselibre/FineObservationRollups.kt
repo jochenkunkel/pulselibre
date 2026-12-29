@@ -3,6 +3,7 @@ package de.pulselibre
 import android.database.sqlite.SQLiteDatabase
 import de.pulselibre.datenaggregation.AggregationEngine
 import de.pulselibre.datenaggregation.Resolution
+import de.pulselibre.datenaggregation.Retention
 import de.pulselibre.datenaggregation.Sample
 import java.time.Instant
 import java.time.ZoneId
@@ -255,6 +256,118 @@ object FineObservationRollups {
         return removed
     }
 
+    private fun loadSamples(db: SQLiteDatabase, fromMs: Long, toMs: Long,
+                            live: Boolean): HashMap<Triple<String, String, String>, MutableList<Sample>> {
+        val data = HashMap<Triple<String, String, String>, MutableList<Sample>>()
+        if (toMs <= fromMs) return data
+        // Cumulative counters retain raw statistics for auditability; consumers
+        // must use last_value rather than value_sum/value_count for counters.
+        if (live) {
+            // Use the same live projection and semantic HRV conversion as
+            // the coarse adapter; FIT and live series never share a table.
+            val rows = LiveRollups.dayRows(db, fromMs, toMs)
+            for ((key, values) in LiveRollups.series(rows)) {
+                data[Triple(LiveReadingFields.DEVICE_ID, key.first, key.second)] = values
+                    .filter { it.value.isFinite() }.map { Sample(Instant.ofEpochMilli(it.ms), it.value, it.sampleId) }.toMutableList()
+            }
+        } else {
+            val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
+            db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value, sample_id
+                FROM observations WHERE metric IN ($metrics)
+                AND measured_at_ms >= ? AND measured_at_ms < ?""",
+                arrayOf(fromMs.toString(), toMs.toString())).use { c ->
+                while (c.moveToNext()) {
+                    val value = c.getDouble(4)
+                    if (value.isFinite()) {
+                        val key = Triple(c.getString(0), c.getString(1), c.getString(2))
+                        data.getOrPut(key) { mutableListOf() } +=
+                            Sample(Instant.ofEpochMilli(c.getLong(3)), value, c.getString(5))
+                    }
+                }
+            }
+        }
+        return data
+    }
+
+    /**
+     * Read-only proof that every enabled, still-retained fine bucket for the raw range
+     * [fromMs, toMs) exists and matches its raw source. Used before raw thinning: a
+     * missing, stale or extra bucket blocks the deletion instead of silently losing it.
+     */
+    fun verifyActive(db: SQLiteDatabase, zone: ZoneId, fromMs: Long, toMs: Long,
+                     completeBeforeMs: Long, policy: Map<Resolution, Retention>,
+                     nowMs: Long, live: Boolean = false): List<String> {
+        require(fromMs >= 0 && toMs >= fromMs)
+        ensureSchema(db, live)
+        val table = if (live) LIVE_TABLE else FineObservationRollups.TABLE
+        val cutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
+        val bad = mutableListOf<String>()
+        var day = ObservationRollups.bucketStart(fromMs, 24, zone)
+        while (day < toMs) {
+            val dayEnd = ObservationRollups.bucketEnd(day, 24, zone)
+            val completeEnd = minOf(dayEnd, completeBeforeMs)
+            val earliest = maxOf(day, cutoff)
+            val activeTiers = policy.filter { (tier, rule) ->
+                val keepFor = rule.keepFor
+                (tier == Resolution.FIVE_MINUTES || tier == Resolution.FIFTEEN_MINUTES) &&
+                    rule.enabled && (keepFor == null || dayEnd > nowMs - keepFor.toMillis())
+            }.keys
+            if (activeTiers.isNotEmpty()) {
+                val data = if (earliest < completeEnd) loadSamples(db, earliest, completeEnd, live) else emptyMap()
+                for (tier in activeTiers) {
+                    val expected = LinkedHashMap<Pair<Triple<String, String, String>, Pair<Long, Long>>, de.pulselibre.datenaggregation.Bucket>()
+                    val firstCompleteStart = AggregationEngine.bounds(
+                        Instant.ofEpochMilli(earliest), tier, zone
+                    ).let { (start, end) ->
+                        if (start.toEpochMilli() == earliest) earliest else end.toEpochMilli()
+                    }
+                    for ((key, samples) in data) {
+                        for (bucket in AggregationEngine.aggregate(samples, tier, zone, Instant.ofEpochMilli(completeEnd))) {
+                            if (bucket.start.toEpochMilli() < firstCompleteStart ||
+                                bucket.end.toEpochMilli() > completeEnd) continue
+                            expected[Triple(key.first, key.second, key.third) to (bucket.start.toEpochMilli() to bucket.end.toEpochMilli())] = bucket
+                        }
+                    }
+                    val stored = LinkedHashMap<Pair<Triple<String, String, String>, Pair<Long, Long>>, de.pulselibre.datenaggregation.Bucket>()
+                    db.rawQuery("""SELECT device_id,metric,unit,bucket_start_ms,bucket_end_ms,
+                        value_count,value_sum,value_min,value_max,last_ms,last_value,aggregation_version
+                        FROM $table WHERE tier_minutes=? AND bucket_start_ms>=? AND bucket_start_ms<?
+                        ORDER BY device_id,metric,unit,bucket_start_ms""",
+                        arrayOf(tier.minutes.toString(), day.toString(), dayEnd.toString())).use { c ->
+                        while (c.moveToNext()) {
+                            val key = Triple(c.getString(0), c.getString(1), c.getString(2))
+                            val start = c.getLong(3); val end = c.getLong(4)
+                            if (c.getInt(11) != VERSION) {
+                                bad += "${key.second}/${tier.minutes}m@$start:version"
+                                continue
+                            }
+                            stored[key to (start to end)] = de.pulselibre.datenaggregation.Bucket(
+                                Instant.ofEpochMilli(start), Instant.ofEpochMilli(end), c.getLong(5),
+                                c.getDouble(6), c.getDouble(7), c.getDouble(8),
+                                Instant.ofEpochMilli(c.getLong(9)), c.getDouble(10)
+                            )
+                        }
+                    }
+                    for ((id, e) in expected) {
+                        val s = stored[id]
+                        val ok = s != null && s.count == e.count &&
+                            s.minimum == e.minimum && s.maximum == e.maximum &&
+                            s.lastTime == e.lastTime && s.lastValue == e.lastValue &&
+                            kotlin.math.abs(s.sum - e.sum) <= 1e-6 * maxOf(1.0, kotlin.math.abs(e.sum))
+                        if (!ok) bad += "${id.first.second}/${tier.minutes}m@${id.second.first}"
+                    }
+                    for ((id, s) in stored) {
+                        if (id !in expected) {
+                            bad += "${id.first.second}/${tier.minutes}m@${id.second.first}:orphan"
+                        }
+                    }
+                }
+            }
+            day = dayEnd
+        }
+        return bad
+    }
+
     /**
      * Rebuild completed buckets in [fromMs, toMs) using current raw observations.
      * Caller controls scheduling, cancellation, and retention. In particular,
@@ -275,33 +388,7 @@ object FineObservationRollups {
         db.beginTransaction()
         try {
             val earliestBucketStart = maxOf(fromMs, if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db))
-            val data = HashMap<Triple<String, String, String>, MutableList<Sample>>()
-            // Cumulative counters retain raw statistics for auditability; consumers
-            // must use last_value rather than value_sum/value_count for counters.
-            if (live) {
-                // Use the same live projection and semantic HRV conversion as
-                // the coarse adapter; FIT and live series never share a table.
-                val rows = LiveRollups.dayRows(db, earliestBucketStart, toMs)
-                for ((key, values) in LiveRollups.series(rows)) {
-                    data[Triple(LiveReadingFields.DEVICE_ID, key.first, key.second)] = values
-                        .filter { it.value.isFinite() }.map { Sample(Instant.ofEpochMilli(it.ms), it.value, it.sampleId) }.toMutableList()
-                }
-            } else {
-                val metrics = ObservationRollups.KINDS.keys.joinToString(",") { "'$it'" }
-                db.rawQuery("""SELECT device_id, metric, unit, measured_at_ms, value, sample_id
-            FROM observations WHERE metric IN ($metrics)
-            AND measured_at_ms >= ? AND measured_at_ms < ?""",
-                arrayOf(earliestBucketStart.toString(), toMs.toString())).use { c ->
-                while (c.moveToNext()) {
-                    val value = c.getDouble(4)
-                    if (value.isFinite()) {
-                        val key = Triple(c.getString(0), c.getString(1), c.getString(2))
-                        data.getOrPut(key) { mutableListOf() } +=
-                            Sample(Instant.ofEpochMilli(c.getLong(3)), value, c.getString(5))
-                    }
-                }
-            }
-            }
+            val data = loadSamples(db, earliestBucketStart, toMs, live)
             var written = 0
             for (tier in tiers) {
                 val minutes = tier.minutes

@@ -270,9 +270,9 @@ class ExportActivity : AppCompatActivity() {
 
     private fun pickPositionTrack() {
         val tracks = try {
-            de.pulselibre.positiontracking.PositionTrackStore(this).use { store ->
-                store.sessions().filter { it.endMs != null }.map { it to store.pointCount(it.id) }
-            }
+            de.pulselibre.activities.ActivityRepository.positionTracks(this)
+                .filter { it.endMs != null }
+                .map { it to de.pulselibre.activities.ActivityRepository.points(this, it.id).size }
         } catch (_: Exception) { emptyList() }
         if (tracks.isEmpty()) {
             android.widget.Toast.makeText(this, R.string.pos_export_none, android.widget.Toast.LENGTH_SHORT).show()
@@ -300,9 +300,8 @@ class ExportActivity : AppCompatActivity() {
         val id = selectedTrackId ?: return
         executor.execute {
             val ok = try {
-                val (session, points) = de.pulselibre.positiontracking.PositionTrackStore(this).use { store ->
-                    store.sessions().first { it.id == id } to store.points(id)
-                }
+                val session = de.pulselibre.activities.ActivityRepository.positionTracks(this).first { it.id == id }
+                val points = de.pulselibre.activities.ActivityRepository.points(this, id)
                 val health = de.pulselibre.positiontracking.PositionTrackHealthReader(this).read(session)
                 val json = de.pulselibre.positiontracking.PositionGeoJson.export(session, points, health)
                 contentResolver.openOutputStream(uri, "wt")?.use {

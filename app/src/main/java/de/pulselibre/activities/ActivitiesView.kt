@@ -28,7 +28,6 @@ import java.time.format.DateTimeFormatter
  * its values and the offline track view. The activity type can be set by the user and is kept separately from the data.
  */
 class ActivitiesView(context: Context) : LinearLayout(context) {
-    private val readPort: ActivitiesReadPort = DatabaseActivitiesReadPort(context)
     private val palette = AppPalette.of(context)
     private val main = Handler(Looper.getMainLooper())
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
@@ -58,6 +57,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     /** Activities whose deletion is still running; deletion can wait minutes on a busy database (S10, 05.12.). */
     private val deleting = mutableSetOf<String>()
 
+    private data class LoadedPage(val items: List<Loaded>, val storage: ActivityLoadResult)
+
     /** Reads in the background; the tab never blocks on the database. */
     fun refresh() {
         val gen = ++generation
@@ -68,25 +69,23 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 catch (e: Exception) { Result.failure(e) }
             main.post {
                 if (gen != generation || !isShown) return@post
-                loaded.fold({ render(it) }, { renderLoadError(it) })
+                loaded.fold({ render(it.items, it.storage) }, { renderLoadError(it) })
             }
         }.start()
     }
 
-    private fun load(): List<Loaded> {
-        val snapshot = readPort.read { ActivityHiddenStore.isHidden(context, it) }
-        PositionTrackStore(context).use { store ->
-            val tracks = store.sessions()
-            return ActivityCatalog.merge(snapshot.sessions, tracks, System.currentTimeMillis())
-                .filterNot { ActivityHiddenStore.isHidden(context, it.preferenceKeys) }.map { e ->
-                val pts = e.track?.let { store.points(it.id) }.orEmpty()
-                val profiles = e.band?.let {
-                    snapshot.profilesBySessionKey[it.sessionKey] ?: snapshot.profilesBySessionStart[it.startMs]
-                } ?: ActivityProfileSamples()
-                Loaded(e, pts, ActivityTypeSuggestion.suggest(pts), ActivityProfiles.pace(pts), ActivityProfiles.elevation(pts),
-                    profiles.heart, profiles.oxygen)
-            }
+    private fun load(): LoadedPage {
+        val result = ActivityRepository.load(context)
+        val filtered = result.entries.filterNot { ActivityHiddenStore.isHidden(context, it.preferenceKeys) }
+        val loaded = filtered.map { e ->
+            val pts = result.pointsByKey[e.key].orEmpty()
+            val profiles = e.band?.let {
+                result.profilesByKey[it.sessionKey] ?: result.profilesByKey[it.startMs.toString()]
+            } ?: ActivityProfileSamples()
+            Loaded(e, pts, ActivityTypeSuggestion.suggest(pts), ActivityProfiles.pace(pts), ActivityProfiles.elevation(pts),
+                profiles.heart, profiles.oxygen)
         }
+        return LoadedPage(loaded, result)
     }
 
     /**
@@ -122,9 +121,20 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     /** Short activities stay hidden until the user asks for them; the choice lasts while the view lives. */
     private var showShort = false
 
-    private fun render(all: List<Loaded>) {
+    private fun render(all: List<Loaded>, storage: ActivityLoadResult? = null) {
         releaseMaps()
         list.removeAllViews()
+        storage?.let { result ->
+            val status = when {
+                result.migration.failed -> context.getString(R.string.act_db_failed)
+                !result.migration.complete -> context.getString(R.string.act_db_migrating)
+                result.incompleteKeys.isNotEmpty() -> context.getString(R.string.act_db_incomplete, result.incompleteKeys.size)
+                else -> null
+            }
+            if (status != null) list.addView(TextView(context).apply {
+                text = status; textSize = 12f; setTextColor(palette.muted); setPadding(0, dp(2), 0, dp(8)); tag = "activities_storage_status"
+            })
+        }
         val shortCount = all.count { ActivityCatalog.isShort(it.entry) }
         val items = if (showShort) all else all.filterNot { ActivityCatalog.isShort(it.entry) }
         if (shortCount > 0) list.addView(TextView(context).apply {
@@ -132,7 +142,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 else context.resources.getQuantityString(R.plurals.act_short_hidden, shortCount, shortCount)
             textSize = 13f; setTextColor(palette.accent); tag = "activities_short_toggle"
             setPadding(0, 8, 0, 8)
-            setOnClickListener { showShort = !showShort; render(all) }
+            setOnClickListener { showShort = !showShort; render(all, storage) }
         })
         if (items.isEmpty()) {
             list.addView(TextView(context).apply { text = context.getString(R.string.act_empty); textSize = 14f; setTextColor(palette.muted) })
@@ -428,7 +438,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 reasons[id]?.let { r -> addView(TextView(context).apply { text = r; textSize = 12f; setTextColor(palette.muted) }) }
             }, LayoutParams(0, -2, 1f))
             setOnClickListener {
-                ActivityTypeStore.set(context, item.entry.key, id); dialog.dismiss(); refresh()
+                ActivityTypeStore.set(context, item.entry.key, id); ActivityMigration.syncPreferences(context); dialog.dismiss(); refresh()
                 // explicit manual choice = the only training signal (no-op while learning is off)
                 Thread { SportRecognizer.confirm(context, item.entry.key, id, vector) }.start()
             }
@@ -527,6 +537,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val existingSavedKey = savedKey(e)
         if (existingSavedKey != null) {
             ActivitySavedStore.unsave(context, e.preferenceKeys)
+            ActivityMigration.syncPreferences(context)
             android.widget.Toast.makeText(context, R.string.act_unsaved_toast, android.widget.Toast.LENGTH_SHORT).show()
         } else {
             val json = org.json.JSONObject().put("startMs", e.startMs).put("endMs", e.endMs ?: org.json.JSONObject.NULL)
@@ -540,6 +551,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 .put("trackPoints", item.points.size)
                 .put("savedAtMs", System.currentTimeMillis())
             ActivitySavedStore.save(context, e.key, json.toString())
+            ActivityMigration.syncPreferences(context)
             android.widget.Toast.makeText(context, R.string.act_saved_toast, android.widget.Toast.LENGTH_SHORT).show()
         }
         refresh()
@@ -615,6 +627,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             }
             try {
                 e.track?.let { t -> PositionTrackStore(context).use { it.deleteSession(t.id) } }
+                ActivityRepository.delete(context, e)
             } catch (_: Exception) {
                 main.post { deleting -= e.key; android.widget.Toast.makeText(context, R.string.act_delete_track_failed, android.widget.Toast.LENGTH_LONG).show(); refresh() }
                 return@Thread

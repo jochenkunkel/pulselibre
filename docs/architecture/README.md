@@ -51,6 +51,7 @@ getrennten, kleinen Schritten untersucht.
 - Health-Daten für GeoJSON-Trackexport: `positiontracking.PositionTrackHealthReader` liest nur den Zeitbereich um den ausgewählten Track; `PositionTrackHealthProjector` filtert gültige Werte, dedupliziert und sortiert die Reihen für den Export. Der app-eigene Speicherzugriff bleibt im Reader, UI und Dokumentziel bleiben in `ExportActivity`.
 - Science-Reihen: `HistoricalObservationQueryPort.scienceProjection` liefert typisierte Bereichs-/Quellfilter, SQLite-Bucketaggregate, ausgewählte Rollups und begrenzte Status-/Fehlerpunkte; `ScienceSeriesLoader` bildet daraus Analysepunkte, `HistoricalObservationRepository` kapselt SQLite und `ScienceDashboardView` übernimmt nur Refresh-Ergebnis, Fehlerstatus und Darstellung.
 - Recorder-Queue-Diagnostik: `BoundedLiveWriteQueue` misst Queue-Tiefe, Auftragsalter, Queue-/Store-/SQLite-BUSY-Wartezeiten, Writer-/Completion-Callback-Laufzeiten und getrennte Rejection-Klassen; der erste Recorder-Fehler der Generation hält einen payloadfreien Snapshot in der bestehenden Warnung fest. Details: [Recorder Queue Diagnostics](RECORDER_QUEUE_DIAGNOSTICS.md).
+- Retention-Sicherheit: `AggregationMaintenance` verifiziert vor jeder Rohdatenlöschung alle aktiv aufbewahrten Fein- und Grobaggregate, schützt Aktivitäts-/GPS-/Schlaf-/unbekannte Daten und setzt begrenzte Backfill-Läufe dauerhaft fort. Details: [Retention Safety Contract](RETENTION_SAFETY_CONTRACT.md).
 - Band-Aktivität und Handy-GPS: `positiontracking.PositionTrackFollowPolicy` entscheidet, ob ein Track gestartet, nach fehlender Berechtigung gefragt, gestoppt oder unverändert gelassen wird; Berechtigungsdialog und Dienstaufrufe bleiben in `MainActivity`.
 - FIT-Feldinventar: `fit.FitUnknownFieldClassifier` kapselt die wertfreie Klassifikation unbekannter oder inkompatibel typisierter Definitionen; die FIT-Byte-Erfassung und die gespeicherten Zähler bleiben im `FitHistoricalObservations`-Decoder.
 - FIT-Profilfeld-Registry: `fit.FitProfileFieldRegistry` verwaltet skalare Garmin-Feldnamen, Metrics, skalierungsbehaftete Record-/Monitoring-Zuordnungen und Null-/Statusregeln; FIT-Definitionen, Bytes und Import bleiben im Decoder.
@@ -60,6 +61,8 @@ getrennten, kleinen Schritten untersucht.
 - Legacy-Historienbericht: `ble.report.CirqaLegacyHistoryDownloadReportBuilder` formatiert validierte Download-Zähler und die bestehenden Sicherheits-/Limit-Aussagen; Auswahl, CRC-Prüfung, Speicherung und GATT-Ablauf bleiben bei `CirqaMlHandshakeProbe`.
 - Echtzeit-Diagnosebericht: `ble.report.CirqaRealtimeSummaryBuilder` formatiert bereits erfasste Herzfrequenz-, Schritt-, Discovery- und GATT-Trace-Werte; Erfassung, Protokollablauf und Transport bleiben bei `CirqaMlHandshakeProbe`.
 - Legacy-FIT-Dateispeicherung: `ble.storage.CirqaLegacyFitFileStore` schreibt verifizierte Dateien synchron in eine private Session und verweigert Überschreiben; CRC-Prüfung und nächste GATT-Anforderung bleiben im Probe-Ablauf.
+
+- Separate Aktivitätsdatenbank (#1439): `activities.ActivityDatabase`, `ActivityRepository`, `ActivityMigration`, `ActivityMigrationWork` und `ActivityBackup` speichern Bandaktivitäten, Zeitreihen, Runden, GPS-Spuren, manuelle Metadaten und Migrationsstatus in `pulselibre_activity.db` (Backup v23, Fallback während Migration). Details: [Aktivitätsdatenbank](ACTIVITY_DATABASE.md).
 
 ## Verbleibende Grenzen
 

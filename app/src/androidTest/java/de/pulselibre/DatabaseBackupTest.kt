@@ -854,6 +854,61 @@ class DatabaseBackupTest {
         }.toByteArray()
     }
 
+    @Test fun version22BackupClearsActivityDatabaseAndLeavesMigrationPending() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "backup-v22-activity-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            de.pulselibre.activities.ActivityDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "INSERT OR REPLACE INTO ${de.pulselibre.activities.ActivityDatabase.BAND}" +
+                        "(activity_key,start_ms,duration_s,end_ms,extras_json,source_device,source_record,completeness,updated_at_ms) " +
+                        "VALUES('band:1000',1000,10.0,11000,'{}','','','PARTIAL',1)"
+                )
+            }
+            val current = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val entries = linkedMapOf<String, ByteArray>()
+            java.util.zip.ZipInputStream(ByteArrayInputStream(current)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    entries[entry.name] = zip.readBytes()
+                    zip.closeEntry()
+                }
+            }
+            val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
+            manifest.put("version", 22)
+            manifest.getJSONObject("entries").remove("activity_database.jsonl")
+            entries.remove("activity_database.jsonl")
+            entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
+            val v22 = ByteArrayOutputStream().also { output ->
+                ZipOutputStream(output).use { zip ->
+                    entries.forEach { (name, bytes) ->
+                        zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+                    }
+                }
+            }.toByteArray()
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(v22)).use { plan ->
+                assertEquals(22, plan.version)
+                DatabaseBackup.restore(context, plan)
+            }
+            de.pulselibre.activities.ActivityDatabase(context).use { helper ->
+                val db = helper.readableDatabase
+                val bands = db.rawQuery("SELECT COUNT(*) FROM ${de.pulselibre.activities.ActivityDatabase.BAND}", null)
+                    .use { it.moveToFirst(); it.getLong(0) }
+                assertEquals(0L, bands)
+                db.rawQuery("SELECT status,phase FROM ${de.pulselibre.activities.ActivityDatabase.STATE} WHERE id=1", null)
+                    .use { c ->
+                        assertTrue(c.moveToFirst())
+                        assertEquals("PENDING", c.getString(0))
+                        assertEquals("TRACKS", c.getString(1))
+                    }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun version7BackupRemainsRestorableAfterLiveMetadataSchemaUpgrade() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "backup-v7-compat-").toFile()
@@ -1024,6 +1079,9 @@ class DatabaseBackupTest {
         if (version >= 21) {
             dataEntries += "canonical_generic_observation_provenance.jsonl"
         }
+        if (version >= 23) {
+            dataEntries += "activity_database.jsonl"
+        }
         val emptySha = MessageDigest.getInstance("SHA-256").digest(byteArrayOf())
             .joinToString("") { "%02x".format(it.toInt() and 255) }
         val entries = JSONObject()
@@ -1061,9 +1119,11 @@ class DatabaseBackupTest {
         val metadata = manifest.getJSONObject("entries")
         metadata.remove(AvatarBackup.ENTRY)
         metadata.remove("canonical_generic_observation_provenance.jsonl")
+        metadata.remove("activity_database.jsonl")
         manifest.put("version", 19).put("entries", metadata)
         entries.remove(AvatarBackup.ENTRY)
         entries.remove("canonical_generic_observation_provenance.jsonl")
+        entries.remove("activity_database.jsonl")
         entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
         return ByteArrayOutputStream().also { output ->
             ZipOutputStream(output).use { zip ->

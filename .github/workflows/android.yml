@@ -133,6 +133,8 @@ on:
           - de.pulselibre.Dashboard1418L3ReviewInstrumentedTest
           - de.pulselibre.Dashboard1418L3ReviewScreenshotInstrumentedTest
           - de.pulselibre.Dashboard1418FollowupInstrumentedTest
+          - de.pulselibre.RetentionSafetyInstrumentedTest
+          - de.pulselibre.ActivityDatabaseInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
