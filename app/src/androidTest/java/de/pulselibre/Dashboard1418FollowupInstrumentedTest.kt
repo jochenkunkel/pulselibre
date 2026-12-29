@@ -206,7 +206,8 @@ class Dashboard1418FollowupInstrumentedTest {
                     view.render(listOf(metric))
                 }
                 val first = waitForTag(view, "tile_week_avg_Herzfrequenz") as TextView
-                assertTrue("without history the period value is unavailable: ${first.text}", first.text.contains("Nicht verfügbar"))
+                val unavailable = ctx.getString(R.string.dash_unavailable)
+                assertTrue("without history the period value is unavailable: ${first.text}", first.text.contains(unavailable))
                 // A later import inserts a historical day; same head metric/reception timestamp, no config change.
                 CirqaDatabase(ctx).use { db ->
                     assertTrue(db.insertLine(line(6, "bpm", 64L,
@@ -217,7 +218,7 @@ class Dashboard1418FollowupInstrumentedTest {
                     val tag = view.findViewWithTag<TextView>("tile_week_avg_Herzfrequenz")
                     tag != null && tag.text.contains("64")
                 }
-                assertFalse(allText(view).contains("Nicht verfügbar"))
+                assertFalse(allText(view).contains(unavailable))
             }
         } finally {
             prefs.edit().clear().commit()
