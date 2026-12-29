@@ -413,11 +413,8 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 AggregationMaintenanceDiagnostics.recordBackfillPending(applicationContext, backfillFollowUp)
                 AggregationMaintenanceDiagnostics.finish(applicationContext)
-<<<<<<< HEAD
-                de.pulselibre.activities.ActivityMigrationWork.enqueue(applicationContext, 1_000L)
-=======
                 if (backfillFollowUp) AggregationMaintenanceWork.enqueue(applicationContext, 2_000L)
->>>>>>> origin/main
+                de.pulselibre.activities.ActivityMigrationWork.enqueue(applicationContext, 1_000L)
             }
         }
     }
