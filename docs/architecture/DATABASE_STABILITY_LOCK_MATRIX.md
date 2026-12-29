@@ -80,8 +80,8 @@ explizit protokolliert; aus kleineren Stufen wird keine Garantie für die produk
   XML 3/0/0/0, warme Activity-Liste Median `2,246 ms` vs. Legacy `42,610 ms` (10,3 s Laufzeit inkl. Fixture).
   In der Q2-Stufenmessung (unten) stieg die Kalt-Signatur linear mit der Beobachtungsmenge
   (`5,847 → 35,895 → 107,392 ms` bei 10k/100k/300k), während die warme Signatur bei `0,144–0,185 ms` blieb.
-- **Gemischte Last (`DatabaseStabilityMixedLoadInstrumentedTest`, Lauf `52628693786`, Artefakt `18191760601`,
-  XML 3/0/0/0, 108,2 s inkl. Großen Stufe)**: isolierte 60 Live-Angebote (20 Hz, Queue 64) mit gleichzeitigem
+- **Gemischte Last (`DatabaseStabilityMixedLoadInstrumentedTest`, Lauf `52628693786` auf Branch mit #1460-Cache,
+  Artefakt `18191760601`, XML 3/0/0/0, 108,2 s inkl. Großen Stufe)**: isolierte 60 Live-Angebote (20 Hz, Queue 64) mit gleichzeitigem
   FIT-Commit (120 Beobachtungen), `runPostSyncMaintenance` (Aggregation/Selektiv-Retention), `DatabaseBackup.write`
   und Activity-Lese-/Resync/neuem Track: `accepted=60 rejected=0 persisted=60 failed=0 queuePeak=1`;
   Wartezeit `p50/p95/max = 0,19/0,34/0,66 ms`, Schreibzeit `0,64/2,38/14,47 ms`, Store-Call-Maximum `13 ms`,
@@ -105,7 +105,13 @@ explizit protokolliert; aus kleineren Stufen wird keine Garantie für die produk
   Die größte gemessene Stufe umfasst damit 600.000 Zeilen in ~199 MB Verzeichnisgröße; die produktive
   ~2,9-GB-Datenbank (inkl. ~2,48 Mio. Events) wurde auf dem 6-GB-Emulator/Task-Budget nicht erzeugt und
   nicht extrapoliert. Die 300k-Werte zeigen lineares Kalt-Signaturwachstum, aber stabiles warmes Verhalten
-  und weiterhin <5 ms Live-Append auf synthetischer Datenbank.
+  und weiterhin <5 ms Live-Append auf synthetischer Datenbank. Gegenprobe auf dem PR-#1463-Branch ohne den
+  #1460-Cache (Lauf `52632044315`, Head `772aa2df`, Artefakt `18190564584`, XML 3/0/0/0): warme Signatur
+  `7,973/49,024/137,935 ms` bei 10k/100k/300k (also jeweils volle Neuberechnung), Activity-Load
+  `10,035/51,883/141,254 ms`, Legacy-Liste `10,728/49,915/130,636 ms`, Live-Append `6,446/6,620/6,325 ms`,
+  Mixed-Load `activityLoadMs p50/max=5,21/78,23 ms`, `retentionMs=158`, `backupMs=153`. Damit ist belegt:
+  die Warm-Signatur-Verbesserung stammt aus PR #1460, nicht aus diesem Test-only-PR; empfohlene
+  Integrationsreihenfolge bleibt #1460 vor #1463 (danach Rebase und erneute Q2-Messung).
 - **Bestehende Lockmatrix-Tests**: `Wave16aLockMatrixInstrumentedTest`, `FitImportLiveWriteIsolationTest`,
   `WriteGateMixedLoadInstrumentedTest` und `RecorderHelperReuseBenchmarkInstrumentedTest` decken Gate-/Busy-
   Trennung, Read-only-Lesepfade unter Lock, externe Locks, parallele Reader und WAL-Wachstum ab. Die
