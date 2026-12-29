@@ -29,6 +29,16 @@
     <string name="dash_feature_band_history">Historial de la pulsera (FIT)</string>
     <string name="dash_feature_band_day_total">Total diario de calorías de la pulsera</string>
     <string name="dash_feature_spo2_bands">Bandas porcentuales de SpO₂</string>
+    <string name="dash_feature_sleep_stages">Fases de sueño y detalles</string>
+    <string name="dash_feature_sleep_assessment">Evaluación del sueño y valores nocturnos</string>
+    <string name="dash_feature_night_hours">Horas nocturnas (muestras)</string>
+    <string name="dash_feature_night_coverage">Cobertura</string>
+    <string name="dash_feature_night_t90">T90 (minutos bajo 90 %)</string>
+    <string name="dash_feature_night_odi">ODI3 / ODI4</string>
+    <string name="dash_feature_hrv_last_night">VFC anoche</string>
+    <string name="dash_feature_hrv_weekly">VFC media de 7 días</string>
+    <string name="dash_feature_hrv_balanced">Rango equilibrado</string>
+    <string name="dash_feature_hrv_status">Estado de VFC</string>
 
     <string name="dash_week_min_value">Mín 7 días: %1$s</string>
     <string name="dash_week_avg_value">Ø 7 días: %1$s</string>
@@ -53,6 +63,8 @@
     <string name="dash_value_count_value">Mediciones de hoy: %1$d</string>
     <string name="dash_coverage_value">Cobertura de datos: %1$s %%</string>
     <string name="dash_coverage_unavailable">Cobertura de datos: no disponible</string>
+    <string name="dash_period_coverage_value">Cobertura de periodos: últimos 7 días %1$d/%2$d · últimos 30 días %3$d/%4$d</string>
+    <string name="dash_period_days_suffix"> (%1$d/%2$d días)</string>
     <string name="dash_sources_value">Fuente: %1$s</string>
     <string name="dash_goal_progress_value">≈ %1$s %% del objetivo</string>
 
@@ -64,6 +76,9 @@
     <string name="dash_config_reset_tile_cd">Restablecer opciones de visualización de %1$s</string>
     <string name="dash_config_apply_compatible">Aplicar a tarjetas compatibles</string>
     <string name="dash_config_apply_cd">Aplicar ajustes de %1$s a tarjetas compatibles</string>
+    <string name="dash_config_apply_note">Solo se copian las opciones compartidas; las opciones específicas de cada tarjeta se conservan.</string>
+    <string name="dash_config_apply_confirm">Aplicar a las tarjetas seleccionadas</string>
+    <string name="dash_config_apply_confirm_cd">Aplicar ajustes de %1$s a las tarjetas seleccionadas</string>
     <string name="dash_config_show_all">Mostrar todo</string>
     <string name="dash_config_compact">Compacta</string>
     <string name="dash_config_standard">Estándar</string>

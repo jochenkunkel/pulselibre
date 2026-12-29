@@ -30,6 +30,12 @@ internal data class TileInsight(
     /** Data coverage of the local day window (observed minute buckets / available minute buckets up to now). */
     val minutesObserved: Int = 0,
     val availableMinutes: Int = 0,
+    /**
+     * Display average following the canonical metric rules: time-weighted observed mean for gauges, median for
+     * resting pulse, last counter value for cumulative counters. [average] stays the legacy arithmetic mean for
+     * callers/tests that explicitly compare the old field; new #1418 statistics use this value.
+     */
+    val summaryAverage: Double? = average,
 ) {
     val deltaToWeek: Double? get() = if (current != null && weekAtThisTime != null) current - weekAtThisTime else null
 }
@@ -75,10 +81,15 @@ internal object TileInsightCalc {
             Triple(100.0 * values.count { it >= 95 } / n, 100.0 * values.count { it in 90.0..94.999 } / n, 100.0 * values.count { it < 90 } / n)
         } else null
         val week = if (weekValues.size >= MIN_WEEK_DAYS) weekValues.average() else null
+        val summary = when {
+            values.isEmpty() -> null
+            cumulative -> values.last()
+            else -> DailyAggregation.aggregate(metric, values)
+        }
         return TileInsight(metric, cumulative, values.size, values.lastOrNull(), values.minOrNull(), values.maxOrNull(),
             if (values.isEmpty()) null else if (cumulative) values.last() else values.average(),
             hourly.toList(), week, weekValues.size, bands,
-            minutesObserved = minutesObserved, availableMinutes = availableMinutes)
+            minutesObserved = minutesObserved, availableMinutes = availableMinutes, summaryAverage = summary)
     }
 
     /** Whole local days before [today] (1..[days]) with the time-of-day window around [now]. */
@@ -100,20 +111,32 @@ internal object TileInsightCalc {
 internal class TileInsightReader(
     private val context: Context,
     private val weekTimeReadPort: TileWeekTimeReadPort = DatabaseTileWeekTimeReadPort(context),
-    private val activeCaloriesReadPort: TileActiveCaloriesReadPort = DatabaseTileActiveCaloriesReadPort(context)
+    private val activeCaloriesReadPort: TileActiveCaloriesReadPort = DatabaseTileActiveCaloriesReadPort(context),
+    private val dayReader: DashboardDayReader = DashboardDayReader(context),
+    private val fitReaderFactory: (Context) -> FitHistoryReader = { FitHistoryReader(it) },
+    private val selectionProvider: (Context) -> CanonicalDeviceSelection = { MeasurementDeviceSelectionStore.read(it) },
 ) {
-    fun read(metric: DashboardMeasurement, zone: ZoneId, now: Instant): TileInsight {
+    fun read(
+        metric: DashboardMeasurement,
+        zone: ZoneId,
+        now: Instant,
+        weekValuesOverride: List<Double>? = null,
+    ): TileInsight {
         val day = DashboardDay(LocalDate.ofEpochDay(now.atZone(zone).toLocalDate().toEpochDay()), zone)
-        val todaySeries = DashboardDayReader(context).read(metric, day, now)
+        val selection = selectionProvider(context)
+        if (selection is CanonicalDeviceSelection.Device) {
+            return readCanonical(metric, day, zone, now, selection.deviceId, weekValuesOverride)
+        }
+        val todaySeries = dayReader.read(metric, day, now)
         val today = todaySeries.points
         val cumulative = metric in TileInsightCalc.CUMULATIVE
-        val weekValues = weekTimeReadPort.read(
+        val weekValues = weekValuesOverride ?: weekTimeReadPort.read(
             TileWeekTimeReadRequest(metric, cumulative, TileInsightCalc.pastWindows(now, zone))
         )
         // #1050: every measure with a band (FIT) series gets its band history, not only heart rate.
         val series = BandSeries.of(metric)
         val fit = if (series == null) null else try {
-            val reader = FitHistoryReader(context)
+            val reader = fitReaderFactory(context)
             // Band history is usually older than today: show today's band values, else the newest day that has some (labelled with its date).
             fun summaryFor(fitDay: DashboardDay): FitDaySummary? {
                 val window = reader.read(series, fitDay.start, maxOf(fitDay.start.plusSeconds(1), minOf(fitDay.end, now.plusSeconds(60))))
@@ -133,7 +156,7 @@ internal class TileInsightReader(
         // #763: one series per measure. Today's band values join the live values in the same summary and sparkline;
         // only an older band day (no band values today) stays a separate, dated text line.
         val todaysBand = if (series != null && fit != null && fit.date == day.date) try {
-            FitHistoryReader(context).read(series, day.start, maxOf(day.start.plusSeconds(1), minOf(day.end, now.plusSeconds(60))))
+            fitReaderFactory(context).read(series, day.start, maxOf(day.start.plusSeconds(1), minOf(day.end, now.plusSeconds(60))))
                 .points.map { DayObservation(it.receivedAt, it.value.toLong()) }
         } catch (_: Exception) { emptyList() } else emptyList()
         var bandDay: MonitoringDailyTotals.DayTotal? = null
@@ -150,5 +173,60 @@ internal class TileInsightReader(
             metric, TileInsightCalc.merge(today, todaysBand), day, now, weekValues,
             minutesObserved = todaySeries.minutesObserved, availableMinutes = todaySeries.availableMinutes,
         ).copy(fit = fit?.takeIf { todaysBand.isEmpty() }, bandDay = bandDay, bandDayLatestMs = bandLatest)
+    }
+
+    /**
+     * B3/B6: explicit canonical device selection uses only that device's admitted canonical observations for the
+     * current value, today statistics, week-at-this-time and period reads. R1 events and unfiltered FIT tables are
+     * never mixed into this path.
+     */
+    private fun readCanonical(
+        metric: DashboardMeasurement,
+        day: DashboardDay,
+        zone: ZoneId,
+        now: Instant,
+        deviceId: String,
+        weekValuesOverride: List<Double>?,
+    ): TileInsight {
+        val end = minOf(day.end, now.plusSeconds(60))
+        val todayReadings = DashboardPeriodReader.readCanonicalObservations(
+            context, deviceId, metric, day.start, end,
+        )
+        val today = todayReadings.filter { day.includes(it.first, now) }.map {
+            DayObservation(it.first, Math.round(it.second))
+        }
+        val weekValues = weekValuesOverride ?: run {
+            val windows = TileInsightCalc.pastWindows(now, zone)
+            if (windows.isEmpty()) emptyList()
+            else {
+                val start = windows.minOf { it.first }
+                val finish = windows.maxOf { it.second }
+                val past = DashboardPeriodReader.readCanonicalObservations(context, deviceId, metric, start, finish)
+                weekValuesFor(metric, past, windows)
+            }
+        }
+        val minutes = todayReadings.filter { day.includes(it.first, now) }
+            .map { Duration.between(day.start, it.first).toMinutes() }.distinct().size
+        return TileInsightCalc.summarize(
+            metric, today, day, now, weekValues,
+            minutesObserved = minutes, availableMinutes = day.availableMinutes(now),
+        )
+    }
+
+    companion object {
+        /** Week-at-this-time rule shared by the default window query and precomputed period points. */
+        internal fun weekValuesFor(
+            metric: DashboardMeasurement,
+            points: List<Pair<Instant, Double>>,
+            windows: List<Pair<Instant, Instant>>,
+        ): List<Double> {
+            val cumulative = metric in TileInsightCalc.CUMULATIVE
+            return windows.mapNotNull { (from, to) ->
+                val inWindow = points.filter { it.first >= from && it.first <= to }.sortedBy { it.first }
+                if (inWindow.isEmpty()) null
+                else if (cumulative) inWindow.last().second
+                else inWindow.map { it.second }.average()
+            }
+        }
     }
 }

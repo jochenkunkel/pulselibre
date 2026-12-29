@@ -8,8 +8,10 @@ import java.time.ZoneId
 import java.util.Locale
 
 /**
- * JVM-only microbenchmark for the pure dashboard aggregation layer (#1418). It is not Android UI, frame-timing,
- * database, energy or hardware evidence.
+ * JVM-only orientation microbenchmark for the pure dashboard aggregation layer (#1418). The compared numbers measure
+ * different pure functions on synthetic inputs; they are NOT a before/after comparison of the productive dashboard
+ * path. Android UI, frame timing, SQLite reads, energy and hardware remain out of scope (see B14 evidence note in
+ * docs/architecture/DASHBOARD_TILES.md).
  */
 class DashboardTilePerformanceTest {
     private val zone = ZoneId.of("Europe/Berlin")

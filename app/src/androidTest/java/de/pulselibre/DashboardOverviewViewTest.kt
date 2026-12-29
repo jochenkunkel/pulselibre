@@ -340,6 +340,10 @@ class DashboardOverviewViewTest {
             scenario.onActivity {
                 assertNotNull(decor.findViewWithTag<View>("customize_apply_${DashboardTileCatalog.HEART}"))
                 decor.findViewWithTag<View>("customize_apply_${DashboardTileCatalog.HEART}")!!.performClick()
+                // B10: explicit target selection and confirmation are required before overwriting other tiles.
+                assertNotNull(decor.findViewWithTag<View>("customize_apply_target_${DashboardTileCatalog.HEART}_${DashboardTileCatalog.STEPS}"))
+                assertNotNull(decor.findViewWithTag<View>("customize_apply_confirm_${DashboardTileCatalog.HEART}"))
+                decor.findViewWithTag<View>("customize_apply_confirm_${DashboardTileCatalog.HEART}")!!.performClick()
             }
             scenario.onActivity {
                 assertNotNull("special sleep tile still has an expandable section", decor.findViewWithTag<View>("customize_toggle_${DashboardTileCatalog.SLEEP}"))

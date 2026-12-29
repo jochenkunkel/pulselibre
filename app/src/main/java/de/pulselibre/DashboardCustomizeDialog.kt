@@ -35,6 +35,8 @@ internal fun showDashboardCustomize(
         configs[entry.key] = initialConfigs[entry.key]?.let(descriptor::sanitize) ?: descriptor.defaultFeatures
     }
     val expanded = LinkedHashSet<String>()
+    var applySource: String? = null
+    val applyTargets = LinkedHashSet<String>()
     val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
     list.addView(TextView(context).apply {
         text = note ?: context.getString(R.string.cust_note, context.getString(R.string.ov_in_focus))
@@ -154,15 +156,62 @@ internal fun showDashboardCustomize(
                         actions.addView(small(context.getString(R.string.dash_config_apply_compatible),
                             context.getString(R.string.dash_config_apply_cd, name),
                             tagName = "customize_apply_${e.key}") {
-                            val source = configs[e.key] ?: descriptor.defaultFeatures
-                            entries.forEach { target ->
-                                if (target.key != e.key && DashboardTileCatalog.supportedFeatures(target.key).isNotEmpty()) {
-                                    configs[target.key] = DashboardTileCatalog.copyCompatible(e.key, source, target.key)
-                                }
+                            val candidates = entries.filter {
+                                it.key != e.key && DashboardTileCatalog.supportedFeatures(it.key).isNotEmpty()
+                            }.map { it.key }
+                            if (applySource == e.key) {
+                                applySource = null
+                                applyTargets.clear()
+                            } else {
+                                applySource = e.key
+                                applyTargets.clear()
+                                applyTargets.addAll(candidates)
                             }
                             render()
                         })
                         section.addView(actions)
+                        if (applySource == e.key) {
+                            // B10: explicit target selection + confirmation; target-only options are preserved.
+                            val confirmBox = LinearLayout(context).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setPadding(dp(8), dp(4), dp(8), dp(6))
+                                tag = "customize_apply_box_${e.key}"
+                            }
+                            confirmBox.addView(TextView(context).apply {
+                                text = context.getString(R.string.dash_config_apply_note)
+                                textSize = 11f; setTextColor(palette.muted)
+                            })
+                            val candidates = entries.filter {
+                                it.key != e.key && DashboardTileCatalog.supportedFeatures(it.key).isNotEmpty()
+                            }
+                            candidates.forEach { target ->
+                                confirmBox.addView(CheckBox(context).apply {
+                                    text = DashboardTileCatalog.displayTitle(context, target.key)
+                                    isChecked = target.key in applyTargets
+                                    textSize = 13f; setTextColor(palette.ink)
+                                    tag = "customize_apply_target_${e.key}_${target.key}"
+                                    setOnCheckedChangeListener { _, checked ->
+                                        if (checked) applyTargets += target.key else applyTargets -= target.key
+                                    }
+                                })
+                            }
+                            confirmBox.addView(small(context.getString(R.string.dash_config_apply_confirm),
+                                context.getString(R.string.dash_config_apply_confirm_cd, name),
+                                enabled = applyTargets.isNotEmpty(),
+                                tagName = "customize_apply_confirm_${e.key}") {
+                                val source = configs[e.key] ?: descriptor.defaultFeatures
+                                applyTargets.toList().forEach { targetId ->
+                                    if (targetId == e.key) return@forEach
+                                    if (DashboardTileCatalog.descriptor(targetId) == null) return@forEach
+                                    val existing = configs[targetId] ?: DashboardTileCatalog.defaultFeatures(targetId)
+                                    configs[targetId] = DashboardTileCatalog.applyCompatible(e.key, source, targetId, existing)
+                                }
+                                applySource = null
+                                applyTargets.clear()
+                                render()
+                            })
+                            section.addView(confirmBox)
+                        }
                     }
                     row.addView(section, LinearLayout.LayoutParams(-1, -2))
                 }

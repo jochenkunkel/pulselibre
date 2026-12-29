@@ -31,7 +31,17 @@ internal enum class DashboardTileFeature(val key: String) {
     WEEK_SAME_TIME("week_same_time"),
     BAND_HISTORY("band_history"),
     BAND_DAY_TOTAL("band_day_total"),
-    SPO2_BANDS("spo2_bands");
+    SPO2_BANDS("spo2_bands"),
+    SLEEP_STAGES("sleep_stages"),
+    SLEEP_ASSESSMENT("sleep_assessment"),
+    NIGHT_HOURS("night_hours"),
+    NIGHT_COVERAGE("night_coverage"),
+    NIGHT_T90("night_t90"),
+    NIGHT_ODI("night_odi"),
+    HRV_LAST_NIGHT("hrv_last_night"),
+    HRV_WEEKLY("hrv_weekly"),
+    HRV_BALANCED("hrv_balanced"),
+    HRV_STATUS("hrv_status");
 
     companion object {
         private val byKey = entries.associateBy { it.key }
@@ -109,6 +119,8 @@ internal object DashboardTileCatalog {
                 addAll(gaugeDefaults)
                 if (!supportsScale) remove(DashboardTileFeature.SCALE)
                 if (!band) remove(DashboardTileFeature.BAND_HISTORY)
+                // #1418 B8: the SpO₂ bands existed before this PR and stay visible by default.
+                if (m == DashboardMeasurement.OXYGEN) add(DashboardTileFeature.SPO2_BANDS)
             }
             add(DashboardTileDescriptor(idFor(m), m, DashboardTileKind.GAUGE, supported, supported.intersect(defaults)))
         }
@@ -140,10 +152,21 @@ internal object DashboardTileCatalog {
         }
 
         // Special cards keep their own domain-specific values (stages, duration, score, nightly statistics) instead of
-        // receiving nonsense Min/Ø/Max rows. Their mandatory provenance/quality notes stay outside configuration.
-        add(DashboardTileDescriptor(SLEEP, null, DashboardTileKind.SLEEP, emptySet(), emptySet()))
-        add(DashboardTileDescriptor(NIGHT, null, DashboardTileKind.NIGHT_OXYGEN, emptySet(), emptySet()))
-        add(DashboardTileDescriptor(HRV, null, DashboardTileKind.HRV, emptySet(), emptySet()))
+        // receiving nonsense Min/Ø/Max rows. Their existing additional contents are individually configurable (#1418
+        // B9); mandatory provenance/quality notes and the main value stay outside configuration.
+        val sleepFeatures = setOf(DashboardTileFeature.SLEEP_STAGES, DashboardTileFeature.SLEEP_ASSESSMENT)
+        add(DashboardTileDescriptor(SLEEP, null, DashboardTileKind.SLEEP, sleepFeatures, sleepFeatures))
+        val nightFeatures = setOf(
+            DashboardTileFeature.NIGHT_HOURS, DashboardTileFeature.NIGHT_COVERAGE,
+            DashboardTileFeature.NIGHT_T90, DashboardTileFeature.NIGHT_ODI,
+        )
+        add(DashboardTileDescriptor(NIGHT, null, DashboardTileKind.NIGHT_OXYGEN, nightFeatures, nightFeatures))
+        val hrvFeatures = setOf(
+            DashboardTileFeature.HRV_LAST_NIGHT, DashboardTileFeature.HRV_WEEKLY,
+            DashboardTileFeature.HRV_BALANCED, DashboardTileFeature.HRV_STATUS,
+        )
+        add(DashboardTileDescriptor(HRV, null, DashboardTileKind.HRV, hrvFeatures, hrvFeatures))
+        // Ground Rules only contains its static explanatory headline; no optional data rows exist to switch (B9 inventory).
         add(DashboardTileDescriptor(GROUND_RULES, null, DashboardTileKind.INFORMATIONAL, emptySet(), emptySet()))
     }
 
@@ -182,11 +205,11 @@ internal object DashboardTileCatalog {
         val descriptor = byId[id] ?: return emptySet()
         val all = descriptor.supportedFeatures
         return when (preset) {
-            DashboardTilePreset.COMPACT -> descriptor.sanitize(
-                if (descriptor.kind == DashboardTileKind.GAUGE)
-                    setOf(DashboardTileFeature.TODAY_AVG, DashboardTileFeature.TREND)
-                else setOf(DashboardTileFeature.TREND)
-            )
+            DashboardTilePreset.COMPACT -> when (descriptor.kind) {
+                DashboardTileKind.GAUGE -> descriptor.sanitize(setOf(DashboardTileFeature.TODAY_AVG, DashboardTileFeature.TREND))
+                DashboardTileKind.CUMULATIVE -> descriptor.sanitize(setOf(DashboardTileFeature.TREND))
+                else -> descriptor.defaultFeatures
+            }
             DashboardTilePreset.STANDARD -> descriptor.defaultFeatures
             DashboardTilePreset.DETAIL -> all
             DashboardTilePreset.ALL -> all
@@ -203,6 +226,25 @@ internal object DashboardTileCatalog {
         val target = byId[targetId] ?: return emptySet()
         val source = byId[sourceId] ?: return emptySet()
         return target.sanitize(sourceFeatures.intersect(source.supportedFeatures))
+    }
+
+    /**
+     * #1418 B10: applies the shared (source ∩ target supported) selection to a target while preserving options that
+     * exist only on the target tile (e.g. steps goal/goal progress when copying from pulse).
+     */
+    fun applyCompatible(
+        sourceId: String,
+        sourceFeatures: Set<DashboardTileFeature>,
+        targetId: String,
+        existingTargetFeatures: Set<DashboardTileFeature>,
+    ): Set<DashboardTileFeature> {
+        val target = byId[targetId] ?: return emptySet()
+        val source = byId[sourceId] ?: return emptySet()
+        val shared = source.supportedFeatures.intersect(target.supportedFeatures)
+        val targetOnly = target.supportedFeatures - source.supportedFeatures
+        return target.sanitize(
+            (sourceFeatures.intersect(shared)) + (existingTargetFeatures.intersect(targetOnly))
+        )
     }
 
     fun defaultKeys(overview: DashboardOverview): List<String> {
@@ -252,6 +294,16 @@ internal object DashboardTileCatalog {
             DashboardTileFeature.BAND_HISTORY -> R.string.dash_feature_band_history
             DashboardTileFeature.BAND_DAY_TOTAL -> R.string.dash_feature_band_day_total
             DashboardTileFeature.SPO2_BANDS -> R.string.dash_feature_spo2_bands
+            DashboardTileFeature.SLEEP_STAGES -> R.string.dash_feature_sleep_stages
+            DashboardTileFeature.SLEEP_ASSESSMENT -> R.string.dash_feature_sleep_assessment
+            DashboardTileFeature.NIGHT_HOURS -> R.string.dash_feature_night_hours
+            DashboardTileFeature.NIGHT_COVERAGE -> R.string.dash_feature_night_coverage
+            DashboardTileFeature.NIGHT_T90 -> R.string.dash_feature_night_t90
+            DashboardTileFeature.NIGHT_ODI -> R.string.dash_feature_night_odi
+            DashboardTileFeature.HRV_LAST_NIGHT -> R.string.dash_feature_hrv_last_night
+            DashboardTileFeature.HRV_WEEKLY -> R.string.dash_feature_hrv_weekly
+            DashboardTileFeature.HRV_BALANCED -> R.string.dash_feature_hrv_balanced
+            DashboardTileFeature.HRV_STATUS -> R.string.dash_feature_hrv_status
         }
     )
 

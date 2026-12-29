@@ -497,26 +497,30 @@ object DatabaseBackup {
         includeData: Boolean,
         phaseHook: ((RestorePhase) -> Unit)?
     ) {
-        if (includeData) {
-            progress.update(BackupProgress.Phase.RESTORE, 0, 0)
-            restoreRows(context, plan, payload.rollups)
-            // Best effort: FIT originals of sources deleted after this backup are re-created from the archived,
-            // hash-identical content. Without them, deletion stays fail-closed; the restore itself never depends on it.
-            try { CirqaDatabase(context).use { FitOriginalRecovery.recover(context, it.writableDatabase) } } catch (_: Exception) { }
-            phaseHook?.invoke(RestorePhase.DATABASE)
-            payload.positionTracks?.let { tracks ->
-                progress.update(BackupProgress.Phase.GPS, 0, 0)
-                de.pulselibre.positiontracking.PositionTrackBackup.restore(context, tracks)
+        try {
+            if (includeData) {
+                progress.update(BackupProgress.Phase.RESTORE, 0, 0)
+                restoreRows(context, plan, payload.rollups)
+                // Best effort: FIT originals of sources deleted after this backup are re-created from the archived,
+                // hash-identical content. Without them, deletion stays fail-closed; the restore itself never depends on it.
+                try { CirqaDatabase(context).use { FitOriginalRecovery.recover(context, it.writableDatabase) } } catch (_: Exception) { }
+                phaseHook?.invoke(RestorePhase.DATABASE)
+                payload.positionTracks?.let { tracks ->
+                    progress.update(BackupProgress.Phase.GPS, 0, 0)
+                    de.pulselibre.positiontracking.PositionTrackBackup.restore(context, tracks)
+                }
+                phaseHook?.invoke(RestorePhase.GPS)
             }
-            phaseHook?.invoke(RestorePhase.GPS)
-        }
-        payload.settings?.let { settings ->
-            progress.update(BackupProgress.Phase.SETTINGS, 0, 0)
-            AppSettingsBackup.restore(context, settings,
-                if (plan.version >= 19) AppSettingsBackup.STORES else AppSettingsBackup.LEGACY_STORES)
-            payload.sportModel?.let { SportModelBackup.restore(context, it) }
-            payload.avatar?.let { AvatarBackup.restore(context, it) }
-            phaseHook?.invoke(RestorePhase.SETTINGS)
+            payload.settings?.let { settings ->
+                progress.update(BackupProgress.Phase.SETTINGS, 0, 0)
+                AppSettingsBackup.restore(context, settings,
+                    if (plan.version >= 19) AppSettingsBackup.STORES else AppSettingsBackup.LEGACY_STORES)
+                payload.sportModel?.let { SportModelBackup.restore(context, it) }
+                payload.avatar?.let { AvatarBackup.restore(context, it) }
+                phaseHook?.invoke(RestorePhase.SETTINGS)
+            }
+        } finally {
+            DashboardTileStatisticsCache.invalidate()
         }
     }
 
@@ -745,6 +749,7 @@ object DatabaseBackup {
             // A failed/partial reset must not leave in-memory views pointed at rows that were already replaced.
             TrendCache.invalidate()
             SleepStageInvalidation.invalidate()
+            DashboardTileStatisticsCache.invalidate()
         }
     }
 

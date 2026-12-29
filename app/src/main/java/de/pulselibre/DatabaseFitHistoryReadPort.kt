@@ -11,12 +11,17 @@ import java.time.Instant
  */
 internal class DatabaseFitHistoryReadPort(
     private val context: Context,
-    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) }
+    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
+    /** Shared session for the overview tile batch; null keeps the one-helper-per-call standalone contract. */
+    private val sharedHelper: CirqaDatabase? = null,
 ) : FitHistoryReadPort {
     private val repository = HistoricalObservationRepository(context)
 
+    private inline fun <T> withHelper(block: (CirqaDatabase) -> T): T =
+        if (sharedHelper != null) block(sharedHelper) else helperFactory(context).use(block)
+
     override fun read(request: FitHistorySeriesReadRequest): FitHistoryWindowSnapshot =
-        helperFactory(context).use { helper ->
+        withHelper { helper ->
             helper.ensureHistoricalStoreCopied()
             val unified = UnifiedMeasurements(helper.writableDatabase)
             unified.refreshForRead()
@@ -38,7 +43,7 @@ internal class DatabaseFitHistoryReadPort(
         }
 
     override fun latest(request: FitHistoryLatestRequest): Instant? =
-        helperFactory(context).use { helper ->
+        withHelper { helper ->
             helper.ensureHistoricalStoreCopied()
             latestInSession(helper.readableDatabase, request.metric, request.notAfter)
         }
@@ -49,7 +54,7 @@ internal class DatabaseFitHistoryReadPort(
      * carried through as-is (currently null) and never fabricated.
      */
     override fun readTyped(request: FitHistorySeriesReadRequest): FitHistoryTypedWindowSnapshot =
-        helperFactory(context).use { helper ->
+        withHelper { helper ->
             helper.ensureHistoricalStoreCopied()
             val unified = UnifiedMeasurements(helper.writableDatabase)
             unified.refreshForRead()

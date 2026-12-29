@@ -69,6 +69,16 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private var lastPulse: HeartRateGaugeModel? = null
     private var stepGoal: Int? = null
     private var sleepStageReadPort: SleepStageReadPort = DatabaseSleepStageReadPort(context.applicationContext)
+    /** Test/benchmark seam for the single batched statistics read; production uses the SQLite batch port. */
+    internal var tileBatchReadPort: DashboardTileBatchReadPort? = null
+    private var currentBatch: MutableList<PendingTile>? = null
+    @Volatile private var batchGeneration = 0
+
+    private data class PendingTile(
+        val cacheKey: String,
+        val item: DashboardTileBatchItem,
+        val render: (DashboardTileStatistics) -> Unit,
+    )
 
     init {
         orientation = VERTICAL
@@ -93,9 +103,41 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val entries = DashboardTilePreferences.readLayout(context, keys)
         val storedConfigs = DashboardTilePreferences.readConfigs(context)
         val configs = keys.associateWith { DashboardTilePreferences.featuresFor(storedConfigs, it) }
-        addBandActivityBanner()
-        if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity, configs) else renderCustom(overview, activity, entries, configs)
-        addCustomizeButton(entries, storedConfigs)
+        val pending = ArrayList<PendingTile>()
+        currentBatch = pending
+        try {
+            addBandActivityBanner()
+            if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity, configs)
+            else renderCustom(overview, activity, entries, configs)
+            addCustomizeButton(entries, storedConfigs)
+        } finally {
+            currentBatch = null
+        }
+        flushTileBatch(pending)
+    }
+
+    /** One background thread and one database session for all visible numeric tiles of this render pass (B11). */
+    private fun flushTileBatch(pending: List<PendingTile>) {
+        if (pending.isEmpty()) return
+        val generation = ++batchGeneration
+        val items = pending.map { it.item }
+        val app = context.applicationContext
+        val port = tileBatchReadPort ?: DatabaseDashboardTileBatchReadPort(app)
+        val goal = stepGoal
+        Thread {
+            val zone = ZoneId.systemDefault()
+            val now = Instant.now()
+            val results = try { port.read(items, now, zone, goal) } catch (_: Exception) { emptyList() }
+            val byKey = results.associateBy { it.key }
+            val rendered = pending.mapNotNull { entry ->
+                val stats = byKey[entry.item.key]?.stats ?: return@mapNotNull null
+                DashboardTileStatisticsCache.put(entry.cacheKey, stats)
+                entry to stats
+            }
+            if (rendered.isNotEmpty()) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (generation == batchGeneration) rendered.forEach { (entry, stats) -> entry.render(stats) }
+            }
+        }.start()
     }
 
     /** #737: while the band reports an unfinished activity it holds its files back; say so above the tiles. */
@@ -124,10 +166,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             if (metric.title == "Herzfrequenz") pulseCard(metric, activity, cfg)
             else metricCard(metric, palette.oxygen, cfg)
         }
-        addView(sleepCard(overview.sleep),
+        addView(sleepCard(overview.sleep, features(configs, DashboardLayout.SLEEP)),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        addNightOxygenCard()
-        addHrvCard()
+        addNightOxygenCard(features(configs, DashboardLayout.NIGHT))
+        addHrvCard(features(configs, DashboardLayout.HRV))
         // #812: no "Heute auf einen Blick" / "Tagesstand" / "Weitere Gesundheitswerte" headings (the tiles say it)
         addView(stepCard(overview.steps, overview.stepGoal, features(configs, DashboardLayout.STEPS)),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
@@ -159,9 +201,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             DashboardLayout.rows(part).forEach { row ->
                 val key = row.first()
                 when {
-                    key == DashboardLayout.SLEEP -> addView(sleepCard(overview.sleep), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-                    key == DashboardLayout.NIGHT -> addNightOxygenCard()
-                    key == DashboardLayout.HRV -> addHrvCard()
+                    key == DashboardLayout.SLEEP -> addView(sleepCard(overview.sleep, features(configs, DashboardLayout.SLEEP)),
+                        LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                    key == DashboardLayout.NIGHT -> addNightOxygenCard(features(configs, DashboardLayout.NIGHT))
+                    key == DashboardLayout.HRV -> addHrvCard(features(configs, DashboardLayout.HRV))
                     key == DashboardLayout.STEPS -> addView(stepCard(overview.steps, overview.stepGoal, features(configs, DashboardLayout.STEPS)),
                         LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                     else -> addCardPair(row.mapNotNull { byKey[it] }) { metric ->
@@ -323,9 +366,17 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         lastPulse = model
         val card = card(metric)
         card.content.addView(header(metric))
-        val gauge = HeartRateGaugeView(context)
-        gauge.show(model, activity)
-        card.content.addView(gauge, LayoutParams(-1, -2))
+        val showScale = DashboardTileFeature.SCALE in config
+        val gauge: HeartRateGaugeView? = if (showScale) HeartRateGaugeView(context).apply {
+            show(model, activity)
+            card.content.addView(this, LayoutParams(-1, -2))
+        } else {
+            // #1418 B5: SCALE is a real switch on the pulse tile; when disabled keep the mandatory value only.
+            card.content.addView(label(MetricText.value(context, metric.value), 22f, palette.pulse, true).apply {
+                tag = "metric_value"
+            }, LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            null
+        }
         card.content.addView(label(DomainText.activityCaption(context, activity), 11f, muted),
             LayoutParams(-1, -2).apply { topMargin = dp(2) })
         // #785: counters still arrive but no pulse -> the band is probably not on the wrist
@@ -338,13 +389,13 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 LayoutParams(-1, -2).apply { topMargin = dp(2) })
         }
         attachInsights(card, metric.copy(title = DashboardMeasurement.PULSE.title), palette.pulse, config)
-        if (previous?.bpm != null && model.bpm != null && previous.bpm != model.bpm) {
+        if (gauge != null && previous?.bpm != null && model.bpm != null && previous.bpm != model.bpm) {
             gauge.post { if (gauge.isAttachedToWindow) gauge.show(model, activity, previous.fraction) }
         }
         return card
     }
 
-    private fun addNightOxygenCard() {
+    private fun addNightOxygenCard(config: Set<DashboardTileFeature> = DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.NIGHT)) {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
@@ -372,28 +423,47 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }
         card.addView(titleRow)
         val insightRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = VERTICAL
         }
         val nightReason = label("", 10f, muted)
         fun fill(night: NocturnalOxygen.Summary?) {
             insightRow.removeAllViews()
+            val selected = config.intersect(setOf(
+                DashboardTileFeature.NIGHT_HOURS, DashboardTileFeature.NIGHT_COVERAGE,
+                DashboardTileFeature.NIGHT_T90, DashboardTileFeature.NIGHT_ODI,
+            ))
             if (night == null) {
-                addNightIndicator(insightRow, PlIcon.OXYGEN, "SpO₂", context.getString(R.string.ov_night_loading), palette.muted)
+                insightRow.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
+                if (selected.isNotEmpty()) addIndicatorGrid(insightRow, listOf(
+                    NightIndicatorCell(PlIcon.OXYGEN, "SpO₂", context.getString(R.string.ov_night_loading), palette.muted, null, "night_loading"),
+                ))
                 return
             }
             val nf = java.text.NumberFormat.getNumberInstance(context.displayLocale()).apply { maximumFractionDigits = 1 }
             val notComputable = context.getString(R.string.ov_not_computable)
-            addNightIndicator(insightRow, PlIcon.RECOVERY, context.getString(R.string.ov_night_hours),
+            val cells = ArrayList<NightIndicatorCell>()
+            if (DashboardTileFeature.NIGHT_HOURS in selected) cells += NightIndicatorCell(
+                PlIcon.RECOVERY, context.getString(R.string.ov_night_hours),
                 java.text.NumberFormat.getIntegerInstance(context.displayLocale()).format(night.samples), palette.muted,
-                description = context.getString(R.string.ov_night_samples_cd, night.samples.toString()))
-            addNightIndicator(insightRow, PlIcon.HOURGLASS, context.getString(R.string.ov_night_coverage),
-                night.coveragePercent?.let { "${nf.format(it)} %" } ?: notComputable, palette.muted)
-            addNightIndicator(insightRow, PlIcon.SIGNAL, "T90",
-                if (!night.computable) notComputable else context.getString(R.string.ov_night_minutes, nf.format(night.minutesBelow90)), palette.muted)
-            addNightIndicator(insightRow, PlIcon.BREATHING, "ODI3 / ODI4",
+                context.getString(R.string.ov_night_samples_cd, night.samples.toString()), "night_hours",
+            )
+            if (DashboardTileFeature.NIGHT_COVERAGE in selected) cells += NightIndicatorCell(
+                PlIcon.HOURGLASS, context.getString(R.string.ov_night_coverage),
+                night.coveragePercent?.let { "${nf.format(it)} %" } ?: notComputable, palette.muted, null, "night_coverage",
+            )
+            if (DashboardTileFeature.NIGHT_T90 in selected) cells += NightIndicatorCell(
+                PlIcon.SIGNAL, "T90",
+                if (!night.computable) notComputable else context.getString(R.string.ov_night_minutes, nf.format(night.minutesBelow90)),
+                palette.muted, null, "night_t90",
+            )
+            if (DashboardTileFeature.NIGHT_ODI in selected) cells += NightIndicatorCell(
+                PlIcon.BREATHING, "ODI3 / ODI4",
                 if (!night.computable) notComputable
-                else night.odi3?.let { context.getString(R.string.ov_night_odi_value, nf.format(it), nf.format(night.odi4)) } ?: notComputable, palette.muted)
+                else night.odi3?.let { context.getString(R.string.ov_night_odi_value, nf.format(it), nf.format(night.odi4)) } ?: notComputable,
+                palette.muted, null, "night_odi",
+            )
+            insightRow.visibility = if (cells.isEmpty()) View.GONE else View.VISIBLE
+            addIndicatorGrid(insightRow, cells)
             // The hourglass only belongs to the loading state.
             findViewWithTag<View>("night_status_icon")?.apply { visibility = View.GONE; contentDescription = null }
             if (night.reason != "ok") nightReason.text = DomainText.nightReason(context, night.reason)
@@ -419,7 +489,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
      * night's average, 7-day average, status code name and the balanced baseline range. Band-only and not validated
      * (violet frame like the night tile); nothing is computed. Hidden content is replaced by an honest empty note.
      */
-    private fun addHrvCard() {
+    private fun addHrvCard(config: Set<DashboardTileFeature> = DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.HRV)) {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
@@ -439,10 +509,14 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 DesignTokens.heading(this, DesignTokens.SUB_TITLE_SP, ink)
             }, LayoutParams(0, -2, 1f))
         })
-        val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val row = LinearLayout(context).apply { orientation = VERTICAL }
         val note = label("", 10f, muted).apply { tag = "dashboard_hrv_note" }
         fun fill(s: HrvBandSummary.Summary?) {
             row.removeAllViews()
+            val selected = config.intersect(setOf(
+                DashboardTileFeature.HRV_LAST_NIGHT, DashboardTileFeature.HRV_WEEKLY,
+                DashboardTileFeature.HRV_BALANCED, DashboardTileFeature.HRV_STATUS,
+            ))
             if (s == null) {
                 note.text = context.getString(if (hrvLoaded) R.string.ov_hrv_none else R.string.ov_night_loading)
                 card.contentDescription = context.getString(R.string.ov_hrv_title) + ": " + note.text
@@ -451,12 +525,23 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             val nf = java.text.NumberFormat.getIntegerInstance(context.displayLocale())
             val dash = context.getString(R.string.ov_not_computable)
             fun ms(v: Double?) = v?.let { context.getString(R.string.ov_hrv_ms, nf.format(Math.round(it))) } ?: dash
-            addNightIndicator(row, PlIcon.NIGHT, context.getString(R.string.ov_hrv_last_night), ms(s.lastNightMs), palette.muted)
-            addNightIndicator(row, PlIcon.INFO_TREND, context.getString(R.string.ov_hrv_weekly), ms(s.weeklyMs), palette.muted)
-            addNightIndicator(row, PlIcon.BASELINE, context.getString(R.string.ov_hrv_balanced),
+            val cells = ArrayList<NightIndicatorCell>()
+            if (DashboardTileFeature.HRV_LAST_NIGHT in selected) cells += NightIndicatorCell(
+                PlIcon.NIGHT, context.getString(R.string.ov_hrv_last_night), ms(s.lastNightMs), palette.muted, null, "hrv_last_night",
+            )
+            if (DashboardTileFeature.HRV_WEEKLY in selected) cells += NightIndicatorCell(
+                PlIcon.INFO_TREND, context.getString(R.string.ov_hrv_weekly), ms(s.weeklyMs), palette.muted, null, "hrv_weekly",
+            )
+            if (DashboardTileFeature.HRV_BALANCED in selected) cells += NightIndicatorCell(
+                PlIcon.BASELINE, context.getString(R.string.ov_hrv_balanced),
                 s.balancedRange?.let { (lo, hi) -> context.getString(R.string.ov_hrv_range, nf.format(Math.round(lo)), nf.format(Math.round(hi))) } ?: dash,
-                palette.muted)
-            addNightIndicator(row, PlIcon.INFO_BAND, context.getString(R.string.ov_hrv_status), hrvStatusText(s), palette.muted)
+                palette.muted, null, "hrv_balanced",
+            )
+            if (DashboardTileFeature.HRV_STATUS in selected) cells += NightIndicatorCell(
+                PlIcon.INFO_BAND, context.getString(R.string.ov_hrv_status), hrvStatusText(s), palette.muted, null, "hrv_status",
+            )
+            addIndicatorGrid(row, cells)
+            row.visibility = if (cells.isEmpty()) View.GONE else View.VISIBLE
             val time = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
                 .withLocale(context.displayLocale()).withZone(java.time.ZoneId.systemDefault())
                 .format(java.time.Instant.ofEpochMilli(s.measuredAtMs))
@@ -523,9 +608,6 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         var sleepDetailsExpandedFor: Long? = null
         private const val SLEEP_CACHE_MS = 60_000L
         private const val LAYOUT_KEY = "layout_v1"
-        const val INSIGHT_CACHE_MS = 60_000L
-        val insightCache = java.util.concurrent.ConcurrentHashMap<String, Pair<TileInsight, Long>>()
-        val statsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<DashboardTileStatistics, Long>>()
         const val STEP_CACHE_MS = 60_000L
         @Volatile var cachedStepSeries: StepIntervals.Series? = null
         @Volatile var cachedStepAt = 0L
@@ -541,21 +623,64 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
 
     }
 
-    private fun addNightIndicator(parent: LinearLayout, icon: PlIcon, title: String, value: String, color: Int, description: String? = null) {
-        val cell = LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(4), dp(3), dp(4), dp(3))
-            contentDescription = description ?: "$title: $value"
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            addView(android.widget.ImageView(context).apply {
-                setImageDrawable(PlIcon.drawable(context, icon, 22, color))
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LayoutParams(dp(22), dp(22)))
-            addView(label(title, 11f, muted, true).apply { gravity = Gravity.CENTER }, LayoutParams(-1, -2))
-            addView(label(value, 12f, ink).apply { gravity = Gravity.CENTER }, LayoutParams(-1, -2).apply { topMargin = dp(2) })
+    private data class NightIndicatorCell(
+        val icon: PlIcon,
+        val title: String,
+        val value: String,
+        val color: Int,
+        val description: String?,
+        val tagName: String,
+    )
+
+    /**
+     * #1418 B4: indicators wrap by available width/font scale instead of squeezing four cells into one row, so titles
+     * and values never break mid-word or overlap on 320 dp screens with 2× font. Default 360 dp uses a 2×2 grid.
+     */
+    private fun addIndicatorGrid(parent: LinearLayout, cells: List<NightIndicatorCell>) {
+        if (cells.isEmpty()) return
+        val config = resources.configuration
+        val widthDp = if (config.screenWidthDp > 0) config.screenWidthDp.toFloat()
+            else resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        val columns = when {
+            config.fontScale >= 1.5f || widthDp < 300f -> 1
+            widthDp < 400f -> 2
+            else -> 4
+        }.coerceAtMost(cells.size)
+        cells.chunked(columns).forEach { rowCells ->
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            rowCells.forEach { item ->
+                val cell = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4), dp(3), dp(4), dp(3))
+                    contentDescription = item.description ?: "${item.title}: ${item.value}"
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                    tag = "indicator_${item.tagName}"
+                    addView(android.widget.ImageView(context).apply {
+                        setImageDrawable(PlIcon.drawable(context, item.icon, 22, item.color))
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }, LayoutParams(dp(22), dp(22)))
+                    addView(label(item.title, 11f, muted, true).apply {
+                        gravity = Gravity.CENTER
+                        hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+                        breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+                    }, LayoutParams(-1, -2))
+                    addView(label(item.value, 12f, ink).apply {
+                        gravity = Gravity.CENTER
+                        hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+                        breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+                    }, LayoutParams(-1, -2).apply { topMargin = dp(2) })
+                }
+                row.addView(cell, LayoutParams(0, -2, 1f))
+            }
+            repeat(columns - rowCells.size) {
+                row.addView(View(context), LayoutParams(0, -2, 1f))
+            }
+            parent.addView(row, LayoutParams(-1, -2))
         }
-        parent.addView(cell, LayoutParams(0, -2, 1f))
     }
 
     private fun addCardPair(metrics: List<DashboardMetric>, create: (DashboardMetric) -> View) {
@@ -635,15 +760,17 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     DashboardTileFeature.TODAY_MAX to stats.todayMax,
                 ).filter { it.first in requestedConfig }
                 if (selected.isNotEmpty()) {
+                    // #1418 B4/B15: one full-width line per statistic instead of three squeezed columns. Long
+                    // localized values ("Nicht verfügbar") therefore never overlap or run past the tile edge.
                     val row = LinearLayout(context).apply {
-                        orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        orientation = VERTICAL
                         tag = "tile_today_stats_${metric.title}"
                     }
                     row.addView(label(context.getString(R.string.dashboard_today_label), 11f, muted, true),
-                        LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                        LayoutParams(-1, -2))
                     selected.forEach { (feature, stat) ->
                         val cell = LinearLayout(context).apply {
-                            orientation = VERTICAL; gravity = Gravity.CENTER
+                            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                             tag = "tile_today_${feature.key}_${metric.title}"
                         }
                         val field = when (feature) {
@@ -651,9 +778,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                             DashboardTileFeature.TODAY_AVG -> R.string.dash_stat_avg
                             else -> R.string.dash_stat_max
                         }
-                        cell.addView(label(context.getString(field), 9f, muted), LayoutParams(-1, -2))
-                        cell.addView(label(text(stat), 11f, ink, true), LayoutParams(-1, -2))
-                        row.addView(cell, LayoutParams(0, -2, 1f))
+                        cell.addView(label(context.getString(field), 10f, muted),
+                            LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                        cell.addView(label(text(stat), 11f, ink, true), LayoutParams(0, -2, 1f))
+                        row.addView(cell, LayoutParams(-1, -2).apply { topMargin = dp(2) })
                     }
                     box.addView(row, LayoutParams(-1, -2))
                     any = true
@@ -667,7 +795,14 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
                 any = true
             }
-            fun periodLine(feature: DashboardTileFeature, stat: DashboardStatValue, window: String, field: String, daily: Boolean) {
+            fun periodLine(
+                feature: DashboardTileFeature,
+                stat: DashboardStatValue,
+                window: String,
+                field: String,
+                daily: Boolean,
+                period: DashboardPeriodStats,
+            ) {
                 if (feature !in requestedConfig) return
                 val res = when {
                     daily && field == "min" && window == "7" -> R.string.dash_week_min_daily_value
@@ -683,15 +818,19 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     field == "avg" -> R.string.dash_month_avg_value
                     else -> R.string.dash_month_max_value
                 }
-                addLine(context.getString(res, text(stat)), "tile_${feature.key}_${metric.title}")
+                val base = context.getString(res, text(stat))
+                val line = if (stat.available && period.validDays < period.windowDays) {
+                    base + context.getString(R.string.dash_period_days_suffix, period.validDays, period.windowDays)
+                } else base
+                addLine(line, "tile_${feature.key}_${metric.title}")
                 any = true
             }
-            periodLine(DashboardTileFeature.WEEK_MIN, stats.week.min, "7", "min", cumulative)
-            periodLine(DashboardTileFeature.WEEK_AVG, stats.week.average, "7", "avg", cumulative)
-            periodLine(DashboardTileFeature.WEEK_MAX, stats.week.max, "7", "max", cumulative)
-            periodLine(DashboardTileFeature.MONTH_MIN, stats.month.min, "30", "min", cumulative)
-            periodLine(DashboardTileFeature.MONTH_AVG, stats.month.average, "30", "avg", cumulative)
-            periodLine(DashboardTileFeature.MONTH_MAX, stats.month.max, "30", "max", cumulative)
+            periodLine(DashboardTileFeature.WEEK_MIN, stats.week.min, "7", "min", cumulative, stats.week)
+            periodLine(DashboardTileFeature.WEEK_AVG, stats.week.average, "7", "avg", cumulative, stats.week)
+            periodLine(DashboardTileFeature.WEEK_MAX, stats.week.max, "7", "max", cumulative, stats.week)
+            periodLine(DashboardTileFeature.MONTH_MIN, stats.month.min, "30", "min", cumulative, stats.month)
+            periodLine(DashboardTileFeature.MONTH_AVG, stats.month.average, "30", "avg", cumulative, stats.month)
+            periodLine(DashboardTileFeature.MONTH_MAX, stats.month.max, "30", "max", cumulative, stats.month)
 
             if (DashboardTileFeature.PREVIOUS_PERIOD in requestedConfig) {
                 val prev = stats.previousPeriod.previousAverage
@@ -739,11 +878,20 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     }.format(coverage))
                 } else context.getString(R.string.dash_coverage_unavailable)
                 addLine(line, "tile_coverage_${metric.title}")
+                // B7: period coverage (days with data / window days) is visible, never implied by a bare average.
+                addLine(
+                    context.getString(
+                        R.string.dash_period_coverage_value,
+                        stats.week.validDays, stats.week.windowDays,
+                        stats.month.validDays, stats.month.windowDays,
+                    ),
+                    "tile_period_coverage_${metric.title}",
+                )
                 any = true
             }
             if (DashboardTileFeature.SOURCES in requestedConfig) {
                 val note = stats.sourcesNote?.takeIf { it.isNotBlank() } ?: context.getString(R.string.dash_unavailable)
-                addLine(context.getString(R.string.dash_sources_value, note), "tile_sources_${metric.title}")
+                addLine(sourcesLine(note), "tile_sources_${metric.title}")
                 any = true
             }
             if (DashboardTileFeature.WEEK_SAME_TIME in requestedConfig) {
@@ -795,7 +943,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                                 c.drawRoundRect(r, height / 2f, height / 2f, p); x += seg
                             }
                         }
-                    }.apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+                    }.apply {
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        tag = "tile_spo2_bands_${metric.title}"
+                    },
                         LayoutParams(-1, dp(7)).apply { topMargin = dp(8) })
                     box.addView(label(context.getString(R.string.ov_spo2_bands, hi.toInt(), mid.toInt(), lo.toInt()), 10f, muted),
                         LayoutParams(-1, -2).apply { topMargin = dp(3) })
@@ -805,41 +956,38 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             box.visibility = if (any) View.VISIBLE else View.GONE
         }
         val receivedAt = metric.receivedAt
-        val note = metric.note
-        val key = "${descriptor.id}:${java.time.LocalDate.now()}:${receivedAt?.toEpochMilli() ?: 0L}"
-        statsCache[key]?.takeIf { System.currentTimeMillis() - it.second < INSIGHT_CACHE_MS }?.let { render(it.first); return }
-        val app = context.applicationContext
-        Thread {
-            val zone = ZoneId.systemDefault()
-            val now = Instant.now()
-            val day = DashboardDay(LocalDate.ofEpochDay(now.atZone(zone).toLocalDate().toEpochDay()), zone)
-            val insight = try { TileInsightReader(app).read(measurement, zone, now) } catch (_: Exception) { null }
-            if (insight != null) {
-                val needsPeriod = requestedConfig.any {
-                    it == DashboardTileFeature.WEEK_MIN || it == DashboardTileFeature.WEEK_AVG ||
-                        it == DashboardTileFeature.WEEK_MAX || it == DashboardTileFeature.MONTH_MIN ||
-                        it == DashboardTileFeature.MONTH_AVG || it == DashboardTileFeature.MONTH_MAX ||
-                        it == DashboardTileFeature.PREVIOUS_PERIOD || it == DashboardTileFeature.TREND
+        val cacheKey = dashboardTileCacheKey(
+            context, descriptor.id, java.time.LocalDate.now(), receivedAt, requestedConfig, stepGoal,
+        )
+        DashboardTileStatisticsCache.get(cacheKey)?.let { render(it); return }
+        val item = DashboardTileBatchItem(cacheKey, descriptor, measurement, metric, requestedConfig)
+        val pending = PendingTile(cacheKey, item) { stats -> render(stats) }
+        val batch = currentBatch
+        if (batch != null) {
+            batch += pending
+        } else {
+            // Defensive single-item path if a card is ever built outside render().
+            val app = context.applicationContext
+            val port = tileBatchReadPort ?: DatabaseDashboardTileBatchReadPort(app)
+            Thread {
+                val zone = ZoneId.systemDefault()
+                val now = Instant.now()
+                val stats = try { port.read(listOf(item), now, zone, stepGoal) } catch (_: Exception) { emptyList() }
+                    .firstOrNull { it.key == item.key }?.stats
+                if (stats != null) {
+                    DashboardTileStatisticsCache.put(cacheKey, stats)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { render(stats) }
                 }
-                val daily = if (needsPeriod) try {
-                    DashboardPeriodReader(app).read(measurement, zone, day.date, 60, now)
-                } catch (_: Exception) { emptyMap() } else emptyMap()
-                val goalValue = if (measurement == DashboardMeasurement.STEPS) stepGoal?.toLong() else null
-                val progress = if (measurement == DashboardMeasurement.STEPS && goalValue != null && goalValue > 0 && insight.current != null) {
-                    100.0 * insight.current / goalValue
-                } else null
-                val stats = DashboardStatisticsCalculator.summarize(
-                    descriptor, insight, daily, day.date,
-                    goal = goalValue,
-                    goalProgress = progress,
-                    goalReached = progress?.let { it >= 100.0 },
-                    lastUpdated = receivedAt,
-                    sourcesNote = note,
-                )
-                statsCache[key] = stats to System.currentTimeMillis()
-                post { if (isAttachedToWindow) render(stats) }
-            }
-        }.start()
+            }.start()
+        }
+    }
+
+    /** B12: exactly one localized source prefix even though stored notes may already start with one. */
+    private fun sourcesLine(note: String): String {
+        val cleaned = note.trim().replace(
+            Regex("^(Quelle|Source|Fuente|Origine)\\s*:\\s*", RegexOption.IGNORE_CASE), "",
+        )
+        return context.getString(R.string.dash_sources_value, cleaned)
     }
 
     private fun valuesText(count: Int) = context.getString(if (count == 1) R.string.ov_values_one else R.string.ov_values_many, count)
@@ -847,7 +995,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private fun card(metric: DashboardMetric) = MetricCard(metric)
 
     /** Sleep tile plus the band's sleep stages of the last 24 h (#329, owner 26.11.2026: events only, no duration). */
-    private fun sleepCard(metric: DashboardMetric) = metricCard(metric, violet).apply {
+    private fun sleepCard(
+        metric: DashboardMetric,
+        config: Set<DashboardTileFeature> = DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.SLEEP),
+    ) = metricCard(metric, violet).apply {
         val box = LinearLayout(context).apply { orientation = VERTICAL; visibility = View.GONE; tag = "sleep_band_stages" }
         content.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val app = context.applicationContext
@@ -871,7 +1022,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     context.getString(if (onlyBand) R.string.sleep_band_value else R.string.sleep_stages_value)
                 // the selected night survives the frequent re-renders of the overview
                 var index = nights.indexOfFirst { it.firstMs == selectedSleepNightMs }.takeIf { it >= 0 } ?: nights.lastIndex
-                fun show() { selectedSleepNightMs = nights[index].firstMs; renderNight(box, nights, index) { index = it; show() } }
+                fun show() { selectedSleepNightMs = nights[index].firstMs; renderNight(box, nights, index, config) { index = it; show() } }
                 show()
                 // #762: tapping the sleep tile picks a night by date (the generic day dialog has no sleep data)
                 val zone = ZoneId.systemDefault()
@@ -909,8 +1060,16 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     }
 
     /** One night of band sleep stages with navigation to the neighbouring nights (#762). */
-    private fun renderNight(box: LinearLayout, nights: List<SleepStages.Night>, index: Int, select: (Int) -> Unit) {
+    private fun renderNight(
+        box: LinearLayout,
+        nights: List<SleepStages.Night>,
+        index: Int,
+        config: Set<DashboardTileFeature>,
+        select: (Int) -> Unit,
+    ) {
         box.removeAllViews()
+        val showStages = DashboardTileFeature.SLEEP_STAGES in config
+        val showAssessment = DashboardTileFeature.SLEEP_ASSESSMENT in config
         val night = nights[index]
         val zone = ZoneId.systemDefault()
         val locale = context.resources.configuration.locales[0]
@@ -957,66 +1116,72 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         nav.addView(label(dateText, 13f, ink).apply { tag = "sleep_band_date"; gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         nav.addView(step("›", R.string.sleep_next_night_cd, index + 1, "sleep_next_night"), LinearLayout.LayoutParams(dp(48), dp(48)))
         box.addView(nav)
-        box.addView(label(context.getString(R.string.sleep_band_summary, night.events.size,
-            time.format(Instant.ofEpochMilli(night.firstMs!!)), time.format(Instant.ofEpochMilli(night.lastMs!!))), 12f, muted))
-        box.addView(SleepStageStripView(context, night, palette.track).apply {
-            tag = "sleep_band_strip"
-            contentDescription = context.getString(R.string.sleep_band_cd, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0)
-        }, LinearLayout.LayoutParams(-1, dp(88)).apply { topMargin = dp(4) })
-        // legend uses exactly the chart's colours and order
-        // #1016: two rows of two, each stage followed by its summed duration, so narrow screens never cut text
-        val legend = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; tag = "sleep_band_legend" }
         val durations = SleepStages.durationsMs(night)
         val hasStages = durations.isNotEmpty()
-        var row: LinearLayout? = null
-        SleepStages.LEGEND_ORDER.forEachIndexed { i, code ->
-            if (i % 2 == 0) row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }.also { legend.addView(it) }
-            val cell = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row!!.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
-            val name = context.getString(when (code) { SleepStages.AWAKE -> R.string.sleep_stage_awake; SleepStages.REM -> R.string.sleep_stage_rem
-                SleepStages.LIGHT -> R.string.sleep_stage_light; else -> R.string.sleep_stage_deep })
-            cell.addView(View(context).apply { background = GradientDrawable().apply { setColor(SleepStages.COLORS.getValue(code)); cornerRadius = dp(3).toFloat() } },
-                LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(4); gravity = Gravity.CENTER_VERTICAL })
-            cell.addView(label(name, 12f, ink).apply { tag = "sleep_legend_$code" }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
-            val hours = SleepStages.formatHours(if (hasStages) durations[code] ?: 0L else null, locale)
-            cell.addView(label(hours, 12f, ink, true).apply { tag = "sleep_hours_$code" }, LinearLayout.LayoutParams(-2, -2))
+        if (showStages) {
+            box.addView(label(context.getString(R.string.sleep_band_summary, night.events.size,
+                time.format(Instant.ofEpochMilli(night.firstMs!!)), time.format(Instant.ofEpochMilli(night.lastMs!!))), 12f, muted))
+            box.addView(SleepStageStripView(context, night, palette.track).apply {
+                tag = "sleep_band_strip"
+                contentDescription = context.getString(R.string.sleep_band_cd, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0)
+            }, LinearLayout.LayoutParams(-1, dp(88)).apply { topMargin = dp(4) })
+            // legend uses exactly the chart's colours and order
+            // #1016: two rows of two, each stage followed by its summed duration, so narrow screens never cut text
+            val legend = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; tag = "sleep_band_legend" }
+            var row: LinearLayout? = null
+            SleepStages.LEGEND_ORDER.forEachIndexed { i, code ->
+                if (i % 2 == 0) row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }.also { legend.addView(it) }
+                val cell = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                row!!.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+                val name = context.getString(when (code) { SleepStages.AWAKE -> R.string.sleep_stage_awake; SleepStages.REM -> R.string.sleep_stage_rem
+                    SleepStages.LIGHT -> R.string.sleep_stage_light; else -> R.string.sleep_stage_deep })
+                cell.addView(View(context).apply { background = GradientDrawable().apply { setColor(SleepStages.COLORS.getValue(code)); cornerRadius = dp(3).toFloat() } },
+                    LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(4); gravity = Gravity.CENTER_VERTICAL })
+                cell.addView(label(name, 12f, ink).apply { tag = "sleep_legend_$code" }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                val hours = SleepStages.formatHours(if (hasStages) durations[code] ?: 0L else null, locale)
+                cell.addView(label(hours, 12f, ink, true).apply { tag = "sleep_hours_$code" }, LinearLayout.LayoutParams(-2, -2))
+            }
+            if (hasStages) {
+                val asleep = durations.filterKeys { it != SleepStages.AWAKE }.values.sum()
+                box.addView(label(context.getString(R.string.sleep_band_total, SleepStages.formatHours(asleep, locale)), 12f, ink)
+                    .apply { tag = "sleep_band_total" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            }
+            box.addView(legend, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
-        if (hasStages) {
-            val asleep = durations.filterKeys { it != SleepStages.AWAKE }.values.sum()
-            box.addView(label(context.getString(R.string.sleep_band_total, SleepStages.formatHours(asleep, locale)), 12f, ink)
-                .apply { tag = "sleep_band_total" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        }
-        box.addView(legend, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         // #1029: score and quality stay visible; everything below is folded and opened per night
         val details = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; tag = "sleep_details" }
         val sleepCache = SleepCardCache.snapshot()
         // Band-only assessment/scores are never shown for generic or unknown-origin sleep data.
-        if (bandOnly) BandSleepAssessment.forNight(sleepCache.assessments, night.firstMs, night.lastMs)?.let {
+        if (showAssessment && bandOnly) BandSleepAssessment.forNight(sleepCache.assessments, night.firstMs, night.lastMs)?.let {
             renderAssessment(box, details, it, time, locale, sleepCache)
         }
-        details.addView(label(context.getString(R.string.sleep_band_legend, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0), 11f, muted)
-            .apply { tag = "sleep_band_changes" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        details.addView(label(context.getString(if (bandOnly) R.string.sleep_band_note else R.string.sleep_generic_note),
-            11f, muted).apply { tag = "sleep_band_note" })
-        val expanded = sleepDetailsExpandedFor == night.firstMs
-        details.visibility = if (expanded) View.VISIBLE else View.GONE
-        box.addView(label(context.getString(if (expanded) R.string.sleep_details_hide else R.string.sleep_details_show), 13f, palette.accent, true).apply {
-            tag = "sleep_details_toggle"
-            gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(48)
-            isClickable = true; isFocusable = true
-            accessibilityDelegate = object : View.AccessibilityDelegate() {
-                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.className = android.widget.Button::class.java.name
+        if (showStages) {
+            details.addView(label(context.getString(R.string.sleep_band_legend, c[1] ?: 0, c[2] ?: 0, c[3] ?: 0, c[4] ?: 0, c[0] ?: 0), 11f, muted)
+                .apply { tag = "sleep_band_changes" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            details.addView(label(context.getString(if (bandOnly) R.string.sleep_band_note else R.string.sleep_generic_note),
+                11f, muted).apply { tag = "sleep_band_note" })
+        }
+        if (showStages || showAssessment) {
+            val expanded = sleepDetailsExpandedFor == night.firstMs
+            details.visibility = if (expanded) View.VISIBLE else View.GONE
+            box.addView(label(context.getString(if (expanded) R.string.sleep_details_hide else R.string.sleep_details_show), 13f, palette.accent, true).apply {
+                tag = "sleep_details_toggle"
+                gravity = Gravity.CENTER_VERTICAL
+                minHeight = dp(48)
+                isClickable = true; isFocusable = true
+                accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = android.widget.Button::class.java.name
+                    }
                 }
-            }
-            setOnClickListener {
-                sleepDetailsExpandedFor = if (expanded) null else night.firstMs
-                renderNight(box, nights, index, select)
-            }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        box.addView(details, LinearLayout.LayoutParams(-1, -2))
+                setOnClickListener {
+                    sleepDetailsExpandedFor = if (expanded) null else night.firstMs
+                    renderNight(box, nights, index, config, select)
+                }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            box.addView(details, LinearLayout.LayoutParams(-1, -2))
+        }
     }
 
     /** #1016: the band's own sleep assessment (device values only; no vendor texts, no own estimates). */

@@ -136,7 +136,7 @@ internal object DashboardStatisticsCalculator {
         val avg = when {
             cumulative -> DashboardStatValue.unavailable(DashboardStatReason.CUMULATIVE_COUNTER)
             !gauge -> DashboardStatValue.missing()
-            else -> DashboardStatValue.of(insight.average)
+            else -> DashboardStatValue.of(insight.summaryAverage)
         }
         val max = when {
             cumulative -> DashboardStatValue.unavailable(DashboardStatReason.CUMULATIVE_COUNTER)
@@ -173,7 +173,18 @@ internal object DashboardStatisticsCalculator {
     }
 }
 
-/** Pure transformation from raw local observations to one daily value per local calendar day. */
+/**
+ * Pure transformation from raw local observations to one daily value per local calendar day (#1418).
+ *
+ * Rules (no parallel definition; shared with [DailyAggregation]):
+ * - finite values only, exact `(instant, value)` repeats count once;
+ * - conflicting values at the exact same instant reject only that local day instead of inventing a value;
+ * - resting pulse uses the day median, cumulative counters use the day maximum (counter reset semantics of the
+ *   existing step rule), other gauges use the arithmetic sample mean of the day's accepted observations;
+ * - means are explicitly sample means (not time-weighted): spot readings do not define how long a value persisted,
+ *   and regular device cadences have no hidden weighting; period averages weight each local day equally. Data
+ *   coverage (observed minutes today and days-with-data in a period) is reported separately in the UI.
+ */
 internal object DashboardDailyValues {
     fun summarize(
         points: List<Pair<Instant, Double>>,
@@ -189,26 +200,27 @@ internal object DashboardDailyValues {
             Triple(day, at, value)
         }.distinctBy { it.second to it.third }
         if (valid.isEmpty()) return emptyMap()
-        val cumulative = metric in TileInsightCalc.CUMULATIVE
         return valid.groupBy { it.first }.mapNotNull { (day, rows) ->
             val byTime = rows.groupBy { it.second }.mapValues { (_, same) -> same.map { it.third }.distinct() }
             if (byTime.values.any { it.size > 1 }) return@mapNotNull null
             val ordered = byTime.entries.sortedBy { it.key }.map { it.value.single() }
             if (ordered.isEmpty()) return@mapNotNull null
-            if (cumulative) {
-                if (ordered.zipWithNext().any { (a, b) -> b + 1e-9 < a }) return@mapNotNull null
-                day to ordered.last()
-            } else {
-                day to ordered.average()
-            }
+            day to DailyAggregation.aggregate(metric, ordered)
         }.toMap()
     }
 }
 
-/** One bounded read per metric over the complete-day window; reuses the existing daily-value port and FIT history. */
+/**
+ * One bounded read per metric over the complete-day window; reuses the existing daily-value port and FIT history.
+ * For an explicitly selected canonical device only that device's admitted canonical observations are read (never R1
+ * events or another device's FIT series). On the default CIRQA path live (reception time) and FIT (measurement time)
+ * rows are combined; a cross-source repeat of the same value within [LIVE_FIT_DUPLICATE_WINDOW] counts once so a
+ * delayed or later FIT import cannot double-weight an already received measurement with a clock offset.
+ */
 internal class DashboardPeriodReader(
     private val context: Context,
     private val dailyValueReadPort: DailyValueReadPort = DatabaseDailyValueReadPort(context),
+    private val selectionProvider: (Context) -> CanonicalDeviceSelection = { MeasurementDeviceSelectionStore.read(it) },
     private val fitReaderFactory: (Context) -> FitHistoryReader = { FitHistoryReader(it) },
 ) {
     fun read(
@@ -219,23 +231,101 @@ internal class DashboardPeriodReader(
         now: Instant = Instant.now(),
     ): Map<LocalDate, Double> {
         val startDate = today.minusDays(days.toLong())
+        return DashboardDailyValues.summarize(readPoints(metric, zone, today, days, now), metric, zone, startDate, today)
+    }
+
+    /** Raw bounded observations for the complete-day window (same source/duplicate rules as [read]). */
+    internal fun readPoints(
+        metric: DashboardMeasurement,
+        zone: ZoneId,
+        today: LocalDate,
+        days: Int = 60,
+        now: Instant = Instant.now(),
+    ): List<Pair<Instant, Double>> {
+        val startDate = today.minusDays(days.toLong())
         val start = startDate.atStartOfDay(zone).toInstant()
         val end = minOf(today.atStartOfDay(zone).toInstant(), now)
-        if (!start.isBefore(end)) return emptyMap()
-        val points = ArrayList<Pair<Instant, Double>>()
+        if (!start.isBefore(end)) return emptyList()
+        val selection = selectionProvider(context)
+        if (selection is CanonicalDeviceSelection.Device) {
+            return readCanonicalObservations(context, selection.deviceId, metric, start, end)
+        }
+        val live = ArrayList<Pair<Instant, Double>>()
         try {
-            points += dailyValueReadPort.read(metric, start, end)
+            live += dailyValueReadPort.read(metric, start, end)
         } catch (_: Exception) { /* An unavailable reader stays empty, never invents days. */ }
+        val fit = ArrayList<Pair<Instant, Double>>()
         val series = BandSeries.of(metric)
         if (series != null) {
             try {
                 fitReaderFactory(context).read(series, start, end).points.forEach { point ->
-                    points += point.receivedAt to point.value.toDouble()
+                    fit += point.receivedAt to point.value.toDouble()
                 }
             } catch (_: Exception) { /* Band history is optional; keep valid live rows if it fails. */ }
         }
-        return DashboardDailyValues.summarize(points, metric, zone, startDate, today)
+        return mergeLiveAndFit(live, fit)
     }
+
+    companion object {
+        /** Maximum clock offset treated as the same physical reading across reception and measurement time. */
+        internal val LIVE_FIT_DUPLICATE_WINDOW: Duration = Duration.ofMinutes(5)
+
+        internal fun mergeLiveAndFit(
+            live: List<Pair<Instant, Double>>,
+            fit: List<Pair<Instant, Double>>,
+        ): List<Pair<Instant, Double>> {
+            if (fit.isEmpty()) return live
+            val out = ArrayList<Pair<Instant, Double>>(live.size + fit.size)
+            out += live
+            for (candidate in fit) {
+                val duplicate = live.any { (time, value) ->
+                    value == candidate.second &&
+                        kotlin.math.abs(Duration.between(time, candidate.first).toMillis()) <=
+                        LIVE_FIT_DUPLICATE_WINDOW.toMillis()
+                }
+                if (!duplicate) out += candidate
+            }
+            return out
+        }
+
+        /** Reads admitted canonical observations of one explicitly selected device for [start, end). */
+        internal fun readCanonicalObservations(
+            context: Context,
+            deviceId: String,
+            metric: DashboardMeasurement,
+            startInclusive: Instant,
+            endExclusive: Instant,
+        ): List<Pair<Instant, Double>> {
+            if (!startInclusive.isBefore(endExclusive)) return emptyList()
+            return try {
+                CirqaDatabase(context).use { helper ->
+                    helper.ensureHistoricalStoreCopied()
+                    val reader = CanonicalDeviceObservationReader(context, rejectionObserver = null)
+                    reader.readRange(
+                        helper.readableDatabase, deviceId, metric.canonicalMetricKey(),
+                        startInclusive.toEpochMilli(), endExclusive.toEpochMilli(),
+                    ).map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
+                }
+            } catch (_: Exception) { emptyList() }
+        }
+    }
+}
+
+/** Maps a dashboard measurement to the canonical historical observation metric key (single shared mapping). */
+internal fun DashboardMeasurement.canonicalMetricKey(): String = when (this) {
+    DashboardMeasurement.PULSE -> "heart_rate"
+    DashboardMeasurement.RESTING_PULSE -> "resting_heart_rate"
+    DashboardMeasurement.STEPS -> "steps"
+    DashboardMeasurement.GOAL -> "step_goal"
+    DashboardMeasurement.OXYGEN -> "spo2"
+    DashboardMeasurement.RR -> "rr_ms"
+    DashboardMeasurement.STRESS -> "stress"
+    DashboardMeasurement.BODY_BATTERY -> "body_battery"
+    DashboardMeasurement.RESPIRATION -> "respiration"
+    DashboardMeasurement.CALORIES_TOTAL -> "calories_total"
+    DashboardMeasurement.CALORIES_ACTIVE -> "active_calories"
+    DashboardMeasurement.MODERATE -> "moderate_activity_minutes"
+    DashboardMeasurement.VIGOROUS -> "vigorous_activity_minutes"
 }
 
 internal object DashboardStatFormat {

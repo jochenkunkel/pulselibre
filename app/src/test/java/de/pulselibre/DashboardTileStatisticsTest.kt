@@ -116,22 +116,80 @@ class DashboardTileStatisticsTest {
         assertEquals(15.0, dstDay[spring]!!, 0.0)
     }
 
-    @Test fun dailyValuesRejectConflictingTimestampsAndNonMonotonicCumulativeCounters() {
+    @Test fun dailyValuesRejectConflictingTimestampsAndUseCanonicalCounterMaxAndRestingMedian() {
         val day1 = LocalDate.of(2026, 12, 26)
         val t1 = day1.atTime(8, 0).atZone(zone).toInstant()
         val t2 = day1.atTime(10, 0).atZone(zone).toInstant()
+        val t3 = day1.atTime(12, 0).atZone(zone).toInstant()
         val gaugeConflict = DashboardDailyValues.summarize(
             listOf(t1 to 50.0, t1 to 60.0, t2 to 70.0), DashboardMeasurement.PULSE, zone, day1, day1.plusDays(1)
         )
         assertTrue(day1 !in gaugeConflict)
+        // B1: consistent with DailyAggregation.group(steps=true): a mid-day reset never lowers the day's max.
         val cumulative = DashboardDailyValues.summarize(
-            listOf(t1 to 1000.0, t2 to 500.0), DashboardMeasurement.STEPS, zone, day1, day1.plusDays(1)
+            listOf(t1 to 8000.0, t2 to 200.0, t3 to 500.0), DashboardMeasurement.STEPS, zone, day1, day1.plusDays(1)
         )
-        assertTrue(day1 !in cumulative)
+        assertEquals(8000.0, cumulative[day1]!!, 0.0)
+        assertEquals(
+            DailyAggregation.group(listOf(t1 to 8000.0, t2 to 200.0, t3 to 500.0), zone, steps = true)[day1],
+            cumulative[day1],
+        )
         val validCumulative = DashboardDailyValues.summarize(
             listOf(t1 to 1000.0, t2 to 1500.0, t2 to 1500.0), DashboardMeasurement.STEPS, zone, day1, day1.plusDays(1)
         )
         assertEquals(1500.0, validCumulative[day1]!!, 0.0)
+        // B1: resting pulse follows the existing daily median rule (50/60/100 -> 60), not the sample mean 70.
+        val restingRows = listOf(t1 to 50.0, t2 to 60.0, t3 to 100.0)
+        val resting = DashboardDailyValues.summarize(restingRows, DashboardMeasurement.RESTING_PULSE, zone, day1, day1.plusDays(1))
+        assertEquals(DailyAggregation.group(restingRows, zone, steps = false)[day1], resting[day1])
+        assertEquals(60.0, resting[day1]!!, 0.0)
+        // Today's resting-pulse display average uses the same median rule.
+        val todayInsight = insight(DashboardMeasurement.RESTING_PULSE, listOf(
+            DayObservation(today.atTime(8, 0).atZone(zone).toInstant(), 50),
+            DayObservation(today.atTime(9, 0).atZone(zone).toInstant(), 60),
+            DayObservation(today.atTime(10, 0).atZone(zone).toInstant(), 100),
+        ), week = emptyList())
+        assertEquals(60.0, todayInsight.summaryAverage!!, 0.0)
+    }
+
+    @Test fun irregularCadenceUsesDocumentedSampleMeansEqualDayWeightingAndVisibleCoverage() {
+        // B7: today's gauge mean is the documented sample mean; period mean weights each day with data equally.
+        val d1 = today.minusDays(1)
+        val d2 = today.minusDays(2)
+        val t = d1.atTime(9, 0).atZone(zone).toInstant()
+        val samples = listOf(t to 60.0, t.plusSeconds(60) to 60.0, t.plusSeconds(120) to 60.0) +
+            listOf(
+                today.atTime(8, 0).atZone(zone).toInstant() to 70.0,
+                today.atTime(9, 0).atZone(zone).toInstant() to 90.0,
+            )
+        val daily = DashboardDailyValues.summarize(samples, DashboardMeasurement.PULSE, zone, d2, today)
+        assertEquals(60.0, daily[d1]!!, 0.0)
+        val period = DashboardStatisticsCalculator.period(daily, today, 7)
+        assertEquals(1, period.validDays)
+        assertEquals(1.0 / 7.0, period.coverageFraction!!, 1e-9)
+        assertEquals(60.0, period.average.value!!, 0.0)
+        val descriptor = DashboardTileCatalog.descriptor(DashboardTileCatalog.idFor(DashboardMeasurement.PULSE))!!
+        val insight = insight(DashboardMeasurement.PULSE, listOf(
+            DayObservation(today.atTime(8, 0).atZone(zone).toInstant(), 70),
+            DayObservation(today.atTime(9, 0).atZone(zone).toInstant(), 90),
+        ))
+        val stats = DashboardStatisticsCalculator.summarize(descriptor, insight, daily, today)
+        assertEquals(80.0, stats.todayAverage.value!!, 0.0)
+        assertEquals(60.0, stats.week.average.value!!, 0.0)
+        assertEquals(1, stats.week.validDays)
+        assertEquals(7, stats.week.windowDays)
+    }
+
+    @Test fun liveAndFitSameValueWithinClockWindowCountsOnceButDifferentValuesStay() {
+        val day = LocalDate.of(2026, 12, 25)
+        val liveAt = day.atTime(10, 0).atZone(zone).toInstant()
+        val live = listOf(liveAt to 70.0, liveAt.plusSeconds(600) to 80.0)
+        val fit = listOf(liveAt.plusSeconds(300) to 70.0)
+        val merged = DashboardPeriodReader.mergeLiveAndFit(live, fit)
+        assertEquals(2, merged.size)
+        assertEquals(75.0, merged.map { it.second }.average(), 0.0)
+        // Different value at nearby time is a real second measurement and is kept.
+        assertEquals(3, DashboardPeriodReader.mergeLiveAndFit(live, listOf(liveAt.plusSeconds(300) to 71.0)).size)
     }
 
     @Test fun identicalDuplicatesAndConflictingDuplicateSemanticsStayDeterministic() {

@@ -73,13 +73,25 @@ class DashboardTileContractTest {
 
     private fun DashboardTileCatalog.stepsId() = idFor(DashboardMeasurement.STEPS)
 
-    @Test fun specialCardsHaveNoNumericTodayMinMaxOptions() {
+    @Test fun specialCardsHaveNoNumericTodayMinMaxOptionsButOfferExistingContentSwitches() {
+        val genericOnly = setOf(
+            DashboardTileFeature.TODAY_MIN, DashboardTileFeature.TODAY_AVG, DashboardTileFeature.TODAY_MAX,
+            DashboardTileFeature.WEEK_AVG, DashboardTileFeature.MONTH_AVG, DashboardTileFeature.TREND,
+        )
         for (id in listOf(DashboardTileCatalog.SLEEP, DashboardTileCatalog.NIGHT, DashboardTileCatalog.HRV)) {
             val descriptor = DashboardTileCatalog.descriptor(id)!!
-            assertTrue(descriptor.supportedFeatures.isEmpty())
-            assertTrue(descriptor.defaultFeatures.isEmpty())
-            assertFalse(DashboardTileFeature.TODAY_MIN in descriptor.supportedFeatures)
+            assertTrue(descriptor.supportedFeatures.isNotEmpty())
+            assertEquals(descriptor.supportedFeatures, descriptor.defaultFeatures)
+            assertTrue(descriptor.supportedFeatures.intersect(genericOnly).isEmpty())
         }
+        assertTrue(DashboardTileFeature.SLEEP_STAGES in DashboardTileCatalog.descriptor(DashboardTileCatalog.SLEEP)!!.supportedFeatures)
+        assertTrue(DashboardTileFeature.NIGHT_T90 in DashboardTileCatalog.descriptor(DashboardTileCatalog.NIGHT)!!.supportedFeatures)
+        assertTrue(DashboardTileFeature.HRV_WEEKLY in DashboardTileCatalog.descriptor(DashboardTileCatalog.HRV)!!.supportedFeatures)
+        // Ground Rules has no additional data rows to switch; only its static explanation.
+        assertTrue(DashboardTileCatalog.descriptor(DashboardTileCatalog.GROUND_RULES)!!.supportedFeatures.isEmpty())
+        // B8: existing SpO₂ bands stay visible by default.
+        assertTrue(DashboardTileFeature.SPO2_BANDS in
+            DashboardTileCatalog.descriptor(DashboardTileCatalog.SPO2)!!.defaultFeatures)
     }
 
     @Test fun sanitizeAndCompatibleCopyDropUnsupportedPerTileFeatures() {
@@ -87,12 +99,22 @@ class DashboardTileContractTest {
             DashboardTileFeature.WEEK_AVG, DashboardTileFeature.SPO2_BANDS, DashboardTileFeature.GOAL)
         val pulseId = DashboardTileCatalog.idFor(DashboardMeasurement.PULSE)
         val caloriesId = DashboardTileCatalog.idFor(DashboardMeasurement.CALORIES_ACTIVE)
+        val stepsId = DashboardTileCatalog.idFor(DashboardMeasurement.STEPS)
         assertEquals(setOf(DashboardTileFeature.TODAY_MIN, DashboardTileFeature.TODAY_AVG, DashboardTileFeature.WEEK_AVG),
             DashboardTileCatalog.sanitize(pulseId, source))
         val copied = DashboardTileCatalog.copyCompatible(pulseId, source, caloriesId)
         assertEquals(setOf(DashboardTileFeature.WEEK_AVG), copied)
         assertFalse(DashboardTileFeature.TODAY_MIN in copied)
         assertFalse(DashboardTileFeature.SPO2_BANDS in copied)
+        // B10: copying pulse -> steps keeps existing steps-only options while sharing compatible ones.
+        val applied = DashboardTileCatalog.applyCompatible(
+            pulseId, setOf(DashboardTileFeature.TODAY_AVG, DashboardTileFeature.WEEK_AVG), stepsId,
+            setOf(DashboardTileFeature.GOAL, DashboardTileFeature.GOAL_PROGRESS, DashboardTileFeature.WEEK_MIN),
+        )
+        assertEquals(
+            setOf(DashboardTileFeature.WEEK_AVG, DashboardTileFeature.GOAL, DashboardTileFeature.GOAL_PROGRESS),
+            applied,
+        )
     }
 
     @Test fun presetsAreBoundedBySupportedFeatures() {

@@ -278,6 +278,7 @@ internal object AppSettingsBackup {
                 check(edit.commit()) { "Einstellungen konnten nicht gespeichert werden ($store)" }
             }
         }
+        DashboardTileStatisticsCache.invalidate()
     }
 
     private fun validateValue(value: Value) {

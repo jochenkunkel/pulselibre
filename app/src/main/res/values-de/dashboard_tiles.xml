@@ -29,6 +29,16 @@
     <string name="dash_feature_band_history">Band-Historie (FIT)</string>
     <string name="dash_feature_band_day_total">Band-Tageswert Kalorien</string>
     <string name="dash_feature_spo2_bands">SpO₂-Prozentbänder</string>
+    <string name="dash_feature_sleep_stages">Schlafphasen und Details</string>
+    <string name="dash_feature_sleep_assessment">Schlafbewertung und Nachtwerte</string>
+    <string name="dash_feature_night_hours">Nachtstunden (Messwerte)</string>
+    <string name="dash_feature_night_coverage">Abdeckung</string>
+    <string name="dash_feature_night_t90">T90 (Minuten unter 90 %)</string>
+    <string name="dash_feature_night_odi">ODI3 / ODI4</string>
+    <string name="dash_feature_hrv_last_night">HRV letzte Nacht</string>
+    <string name="dash_feature_hrv_weekly">HRV 7-Tage-Mittel</string>
+    <string name="dash_feature_hrv_balanced">Ausgeglichener Bereich</string>
+    <string name="dash_feature_hrv_status">HRV-Status</string>
 
     <string name="dash_week_min_value">7 Tage Min: %1$s</string>
     <string name="dash_week_avg_value">7 Tage Ø: %1$s</string>
@@ -53,6 +63,8 @@
     <string name="dash_value_count_value">Messwerte heute: %1$d</string>
     <string name="dash_coverage_value">Datenabdeckung: %1$s %%</string>
     <string name="dash_coverage_unavailable">Datenabdeckung: nicht verfügbar</string>
+    <string name="dash_period_coverage_value">Datenabdeckung Perioden: letzte 7 Tage %1$d/%2$d · letzte 30 Tage %3$d/%4$d</string>
+    <string name="dash_period_days_suffix"> (%1$d/%2$d Tage)</string>
     <string name="dash_sources_value">Quelle: %1$s</string>
     <string name="dash_goal_progress_value">≈ %1$s %% des Ziels</string>
 
@@ -64,6 +76,9 @@
     <string name="dash_config_reset_tile_cd">Anzeigeoptionen von %1$s auf Standard zurücksetzen</string>
     <string name="dash_config_apply_compatible">Auf kompatible Kacheln übertragen</string>
     <string name="dash_config_apply_cd">Einstellungen von %1$s auf kompatible Kacheln übertragen</string>
+    <string name="dash_config_apply_note">Nur gemeinsam unterstützte Optionen werden übernommen; kachelspezifische Optionen bleiben erhalten.</string>
+    <string name="dash_config_apply_confirm">Auf ausgewählte Kacheln übernehmen</string>
+    <string name="dash_config_apply_confirm_cd">Einstellungen von %1$s auf die ausgewählten Kacheln übernehmen</string>
     <string name="dash_config_show_all">Alles anzeigen</string>
     <string name="dash_config_compact">Kompakt</string>
     <string name="dash_config_standard">Standard</string>

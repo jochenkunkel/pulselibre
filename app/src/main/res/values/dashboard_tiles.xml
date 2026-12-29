@@ -29,6 +29,16 @@
     <string name="dash_feature_band_history">Band history (FIT)</string>
     <string name="dash_feature_band_day_total">Band daily calorie total</string>
     <string name="dash_feature_spo2_bands">SpO₂ percentage bands</string>
+    <string name="dash_feature_sleep_stages">Sleep stages and details</string>
+    <string name="dash_feature_sleep_assessment">Sleep assessment and night values</string>
+    <string name="dash_feature_night_hours">Night hours (samples)</string>
+    <string name="dash_feature_night_coverage">Coverage</string>
+    <string name="dash_feature_night_t90">T90 (minutes below 90 %)</string>
+    <string name="dash_feature_night_odi">ODI3 / ODI4</string>
+    <string name="dash_feature_hrv_last_night">HRV last night</string>
+    <string name="dash_feature_hrv_weekly">HRV 7-day average</string>
+    <string name="dash_feature_hrv_balanced">Balanced range</string>
+    <string name="dash_feature_hrv_status">HRV status</string>
 
     <string name="dash_week_min_value">7-day min: %1$s</string>
     <string name="dash_week_avg_value">7-day Ø: %1$s</string>
@@ -53,6 +63,8 @@
     <string name="dash_value_count_value">Readings today: %1$d</string>
     <string name="dash_coverage_value">Data coverage: %1$s %%</string>
     <string name="dash_coverage_unavailable">Data coverage: not available</string>
+    <string name="dash_period_coverage_value">Period coverage: last 7 days %1$d/%2$d · last 30 days %3$d/%4$d</string>
+    <string name="dash_period_days_suffix"> (%1$d/%2$d days)</string>
     <string name="dash_sources_value">Source: %1$s</string>
     <string name="dash_goal_progress_value">≈ %1$s %% of goal</string>
 
@@ -64,6 +76,9 @@
     <string name="dash_config_reset_tile_cd">Reset display options for %1$s to defaults</string>
     <string name="dash_config_apply_compatible">Apply to compatible tiles</string>
     <string name="dash_config_apply_cd">Apply settings of %1$s to compatible tiles</string>
+    <string name="dash_config_apply_note">Only shared options are copied; tile-specific options stay unchanged.</string>
+    <string name="dash_config_apply_confirm">Apply to selected tiles</string>
+    <string name="dash_config_apply_confirm_cd">Apply settings of %1$s to the selected tiles</string>
     <string name="dash_config_show_all">Show all</string>
     <string name="dash_config_compact">Compact</string>
     <string name="dash_config_standard">Standard</string>

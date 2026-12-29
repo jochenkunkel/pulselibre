@@ -46,10 +46,12 @@ internal object DashboardTilePreferences {
             sanitized[id] = DashboardTileCatalog.sanitize(id, features)
         }
         val stableEntries = entries.map(DashboardTileCatalog::stableEntry)
-        return context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
             .putString(LAYOUT_KEY, DashboardLayout.encode(stableEntries))
             .putString(CONFIG_KEY, DashboardTileCatalog.encodeConfigs(sanitized))
-            .commit()
+            .apply()
+        DashboardTileStatisticsCache.invalidate()
+        return true
     }
 
     fun saveConfigs(context: Context, configs: Map<String, Set<DashboardTileFeature>>): Boolean {
@@ -58,9 +60,12 @@ internal object DashboardTilePreferences {
             if (DashboardTileCatalog.descriptor(id) == null) continue
             sanitized[id] = DashboardTileCatalog.sanitize(id, features)
         }
-        return context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+        // apply() updates the in-memory prefs synchronously and writes to disk off the UI thread (#1418 B13).
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
             .putString(CONFIG_KEY, DashboardTileCatalog.encodeConfigs(sanitized))
-            .commit()
+            .apply()
+        DashboardTileStatisticsCache.invalidate()
+        return true
     }
 
     /** Resets one tile to its built-in defaults; its visibility/order entry in layout_v1 is untouched. */
@@ -71,9 +76,12 @@ internal object DashboardTilePreferences {
     }
 
     /** Resets the whole start page: layout (order/visibility/favorites) and all tile display options. */
-    fun resetAll(context: Context): Boolean =
+    fun resetAll(context: Context): Boolean {
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
             .remove(LAYOUT_KEY)
             .remove(CONFIG_KEY)
-            .commit()
+            .apply()
+        DashboardTileStatisticsCache.invalidate()
+        return true
+    }
 }

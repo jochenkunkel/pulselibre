@@ -29,6 +29,16 @@
     <string name="dash_feature_band_history">Historique du bracelet (FIT)</string>
     <string name="dash_feature_band_day_total">Total calorique quotidien du bracelet</string>
     <string name="dash_feature_spo2_bands">Tranches en pourcentage de SpO₂</string>
+    <string name="dash_feature_sleep_stages">Phases de sommeil et détails</string>
+    <string name="dash_feature_sleep_assessment">Évaluation du sommeil et valeurs nocturnes</string>
+    <string name="dash_feature_night_hours">Heures nocturnes (échantillons)</string>
+    <string name="dash_feature_night_coverage">Couverture</string>
+    <string name="dash_feature_night_t90">T90 (minutes sous 90 %)</string>
+    <string name="dash_feature_night_odi">ODI3 / ODI4</string>
+    <string name="dash_feature_hrv_last_night">VFC dernière nuit</string>
+    <string name="dash_feature_hrv_weekly">VFC moyenne sur 7 jours</string>
+    <string name="dash_feature_hrv_balanced">Plage équilibrée</string>
+    <string name="dash_feature_hrv_status">Statut VFC</string>
 
     <string name="dash_week_min_value">Min 7 jours : %1$s</string>
     <string name="dash_week_avg_value">Moy 7 jours : %1$s</string>
@@ -53,6 +63,8 @@
     <string name="dash_value_count_value">Mesures aujourd’hui : %1$d</string>
     <string name="dash_coverage_value">Couverture des données : %1$s %%</string>
     <string name="dash_coverage_unavailable">Couverture des données : non disponible</string>
+    <string name="dash_period_coverage_value">Couverture des périodes : 7 derniers jours %1$d/%2$d · 30 derniers jours %3$d/%4$d</string>
+    <string name="dash_period_days_suffix"> (%1$d/%2$d jours)</string>
     <string name="dash_sources_value">Source : %1$s</string>
     <string name="dash_goal_progress_value">≈ %1$s %% de l’objectif</string>
 
@@ -64,6 +76,9 @@
     <string name="dash_config_reset_tile_cd">Réinitialiser les options d’affichage de %1$s</string>
     <string name="dash_config_apply_compatible">Appliquer aux tuiles compatibles</string>
     <string name="dash_config_apply_cd">Appliquer les réglages de %1$s aux tuiles compatibles</string>
+    <string name="dash_config_apply_note">Seules les options communes sont reprises ; les options propres à chaque tuile sont conservées.</string>
+    <string name="dash_config_apply_confirm">Appliquer aux tuiles sélectionnées</string>
+    <string name="dash_config_apply_confirm_cd">Appliquer les réglages de %1$s aux tuiles sélectionnées</string>
     <string name="dash_config_show_all">Tout afficher</string>
     <string name="dash_config_compact">Compacte</string>
     <string name="dash_config_standard">Standard</string>
