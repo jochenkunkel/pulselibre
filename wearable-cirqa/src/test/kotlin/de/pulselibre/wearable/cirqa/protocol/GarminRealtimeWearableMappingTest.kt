@@ -34,4 +34,26 @@ class GarminRealtimeWearableMappingTest {
 
         assertEquals(null, observation.toGarminRealtimeReading())
     }
+
+    @Test fun twoDeviceIdentitiesKeepSeparateProvenanceAndRegistriesDoNotSharePayloads() {
+        val first = GarminRealtime.Reading.HeartRate(72, 54)
+            .toWearableObservation(GarminRealtime.HEART_RATE_SERVICE, 1000L, deviceId = "garmin-device-a")
+        val second = GarminRealtime.Reading.HeartRate(88, null)
+            .toWearableObservation(GarminRealtime.HEART_RATE_SERVICE, 1000L, deviceId = "garmin-device-b")
+        assertEquals("garmin-device-a", first.provenance.deviceId)
+        assertEquals("garmin-device-b", second.provenance.deviceId)
+        assertEquals("garmin-realtime", first.provenance.protocolId)
+
+        val registryA = GarminRealtime.Registry()
+        val registryB = GarminRealtime.Registry()
+        // Same dynamic handle number on two devices may map to different services.
+        assertEquals(true, registryA.register(GarminRealtime.HEART_RATE_SERVICE, 1))
+        assertEquals(true, registryB.register(GarminRealtime.STEPS_SERVICE, 1))
+        val heartPacket = byteArrayOf(1, 0, 72, 54)
+        val stepsPacket = byteArrayOf(1, 10, 0, 0, 0, 100, 0, 0, 0)
+        assertEquals(GarminRealtime.Reading.HeartRate(72, 54), registryA.receive(heartPacket))
+        assertEquals(null, registryA.receive(stepsPacket))
+        assertEquals(GarminRealtime.Reading.Steps(10L, 100L), registryB.receive(stepsPacket))
+        assertEquals(null, registryB.receive(heartPacket))
+    }
 }

@@ -10,20 +10,23 @@ object CirqaWearableProfile {
     const val ADAPTER_ID = "cirqa-garmin-ml"
     const val IDENTITY_ID = "cirqa-primary"
 
-    fun supports(identity: WearableIdentity): Boolean = identity.id == IDENTITY_ID
+    /** Single evidence-backed capability set for the CIRQA/Garmin profile (no FIT-only inference). */
+    val CIRQA_CAPABILITIES: Set<WearableCapability> = setOf(
+        WearableCapability.LIVE_METRICS,
+        WearableCapability.ACTIVITY_DETECTION,
+        WearableCapability.ACTIVITY_CONTROL,
+        WearableCapability.HISTORICAL_SYNC,
+        WearableCapability.DEVICE_METADATA,
+    )
+
+    fun supports(identity: WearableIdentity): Boolean = GarminDeviceSupport.resolve(identity) != null
 
     fun profile(identity: WearableIdentity): WearableProfile {
-        require(supports(identity)) { "Unsupported wearable identity" }
+        val model = requireNotNull(GarminDeviceSupport.resolve(identity)) { "Unsupported wearable identity" }
         return WearableProfile(
             adapterId = ADAPTER_ID,
             transports = setOf(WearableTransport.BLE_GATT),
-            capabilities = setOf(
-                WearableCapability.LIVE_METRICS,
-                WearableCapability.ACTIVITY_DETECTION,
-                WearableCapability.ACTIVITY_CONTROL,
-                WearableCapability.HISTORICAL_SYNC,
-                WearableCapability.DEVICE_METADATA,
-            ),
+            capabilities = model.capabilities,
         )
     }
 }
