@@ -134,6 +134,7 @@ internal object ActivityBackup {
         val out = lines.map(::parse).toList()
         val bands = out.filter { it.getString("kind") == "band" }.mapTo(HashSet()) { it.getString("activity_key") }
         val tracks = out.filter { it.getString("kind") == "track" }.mapTo(HashSet()) { it.getLong("id") }
+        val trackKeys = out.filter { it.getString("kind") == "track" }.mapTo(HashSet()) { it.getString("key") }
         val keys = HashSet<String>()
         for (o in out) {
             val kind = o.getString("kind")
@@ -150,7 +151,7 @@ internal object ActivityBackup {
             }
             require(keys.add(identity)) { "Doppelter Aktivitätseintrag im Backup" }
             when (kind) {
-                "series" -> require(o.getString("activity") in bands) { "Zeitreihe ohne Aktivität im Backup" }
+                "series" -> require(o.getString("activity") in bands || o.getString("activity") in trackKeys) { "Zeitreihe ohne Aktivität im Backup" }
                 "lap" -> require(o.getString("activity") in bands) { "Runde ohne Aktivität im Backup" }
                 "point" -> require(o.getLong("track") in tracks) { "Spurpunkt ohne Spur im Backup" }
             }
