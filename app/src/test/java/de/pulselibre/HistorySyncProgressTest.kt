@@ -66,9 +66,10 @@ class HistorySyncProgressTest {
     @Test fun twoHundredFortyOfTwoHundredFortyOneDoesNotClaimImportOrCompleteRun() {
         // Synthetic regression scenario: "successful" includes FIT files durably queued for
         // later decoding. The displayed file count must not turn one failed pull into a full run.
-        val report = "runDrained=true incompleteReason=none; " +
+        val report = "runDrained=false incompleteReason=file-processing-failed; " +
             "files=[successful=240,notSuccessful=1,selected=241," +
-            "stages=[transferred=241,verified=220,queued=120,sqliteCommitted=80,imported=78]]"
+            "stages=[transferred=241,verified=240,privateStored=240,queued=120," +
+            "decoded=0,sqliteCommitted=0,imported=0,noImportableData=0,failed=1]]"
 
         val progress = HistorySyncProgress.fromReport(report)
 
