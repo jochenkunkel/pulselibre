@@ -188,9 +188,9 @@ class ActivityDatabaseInstrumentedTest {
                 assertEquals(4L, db.count("SELECT COUNT(*) FROM ${ActivityDatabase.POINTS}"))
                 assertTrue(db.count("SELECT COUNT(*) FROM ${ActivityDatabase.LAPS}") >= 2)
                 assertTrue(db.count("SELECT COUNT(*) FROM ${ActivityDatabase.SERIES} WHERE activity_key=?", arrayOf(a.sessionKey)) >= 8)
-                assertEquals(1L, db.count("SELECT COUNT(*) FROM ${ActivityDatabase.PREFS} WHERE activity_key=? AND manual_sport=17", arrayOf(a.sessionKey)))
-                assertEquals(1L, db.count("SELECT COUNT(*) FROM ${ActivityDatabase.PREFS} WHERE activity_key=? AND hidden=1", arrayOf(b.sessionKey)))
-                assertEquals(1L, db.count("SELECT COUNT(*) FROM ${ActivityDatabase.PREFS} WHERE activity_key=? AND saved_json IS NOT NULL", arrayOf(a.sessionKey)))
+                assertEquals(1L, db.count("SELECT COUNT(*) FROM ${ActivityDatabase.PREFERENCES} WHERE activity_key=? AND manual_sport=17", arrayOf(a.sessionKey)))
+                assertEquals(1L, db.count("SELECT COUNT(*) FROM ${ActivityDatabase.PREFERENCES} WHERE activity_key=? AND hidden=1", arrayOf(b.sessionKey)))
+                assertEquals(1L, db.count("SELECT COUNT(*) FROM ${ActivityDatabase.PREFERENCES} WHERE activity_key=? AND saved_json IS NOT NULL", arrayOf(a.sessionKey)))
                 assertNotNull(db.rawQuery("SELECT source_sha256 FROM ${ActivityDatabase.BAND} WHERE source_device='band-a'", null).use {
                     it.moveToFirst(); it.getString(0)
                 })
@@ -285,7 +285,7 @@ class ActivityDatabaseInstrumentedTest {
             ActivityMigration.syncPreferences(context)
             ActivityDatabase(context).use { db ->
                 assertEquals(1L, db.readableDatabase.count(
-                    "SELECT COUNT(*) FROM ${ActivityDatabase.PREFS} WHERE activity_key=? AND manual_sport=2",
+                    "SELECT COUNT(*) FROM ${ActivityDatabase.PREFERENCES} WHERE activity_key=? AND manual_sport=2",
                     arrayOf(aKey)))
             }
             ActivityRepository.delete(context, a)

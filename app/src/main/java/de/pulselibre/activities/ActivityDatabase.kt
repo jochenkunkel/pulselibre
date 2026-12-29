@@ -82,7 +82,7 @@ internal class ActivityDatabase(context: Context) : SQLiteOpenHelper(
             PRIMARY KEY(track_id, time_ms, provider)
         )""")
         db.execSQL("CREATE INDEX ${POINTS}_track_time ON $POINTS(track_id, time_ms)")
-        db.execSQL("""CREATE TABLE $PREFS(
+        db.execSQL("""CREATE TABLE $PREFERENCES(
             activity_key TEXT PRIMARY KEY NOT NULL,
             manual_sport INTEGER,
             hidden INTEGER NOT NULL DEFAULT 0,
@@ -127,7 +127,7 @@ internal class ActivityDatabase(context: Context) : SQLiteOpenHelper(
             db.delete(LAPS, null, null)
             db.delete(TRACKS, null, null)
             db.delete(POINTS, null, null)
-            db.delete(PREFS, null, null)
+            db.delete(PREFERENCES, null, null)
             db.delete(STATE, null, null)
             resetState(db)
             db.setTransactionSuccessful()
@@ -143,7 +143,7 @@ internal class ActivityDatabase(context: Context) : SQLiteOpenHelper(
             db.delete(BAND, "activity_key=?", arrayOf(activityKey))
             db.delete(SERIES, "activity_key=?", arrayOf(activityKey))
             db.delete(LAPS, "activity_key=?", arrayOf(activityKey))
-            db.delete(PREFS, "activity_key=?", arrayOf(activityKey))
+            db.delete(PREFERENCES, "activity_key=?", arrayOf(activityKey))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -170,7 +170,7 @@ internal class ActivityDatabase(context: Context) : SQLiteOpenHelper(
         const val LAPS = "activity_laps"
         const val TRACKS = "activity_tracks"
         const val POINTS = "activity_track_points"
-        const val PREFS = "activity_preferences"
+        const val PREFERENCES = "activity_preferences"
         const val STATE = "activity_migration_state"
     }
 }

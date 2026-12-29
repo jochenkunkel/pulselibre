@@ -765,9 +765,9 @@ internal object ActivityMigration {
             addAll(types.keys); addAll(hidden); addAll(saved.keys); addAll(places.keys); addAll(multi.keys)
         }
         // Manual metadata is mirrored exactly; removed choices must not remain stale in the activity store.
-        db.delete(ActivityDatabase.PREFS, null, null)
+        db.delete(ActivityDatabase.PREFERENCES, null, null)
         for (key in keys) {
-            db.putOrThrow(ActivityDatabase.PREFS) {
+            db.putOrThrow(ActivityDatabase.PREFERENCES) {
                 put("activity_key", key); put("manual_sport", types[key]); put("hidden", if (key in hidden) 1 else 0)
                 put("saved_json", saved[key]); put("places_json", places[key]); put("multi_profile_json", multi[key])
                 put("updated_at_ms", System.currentTimeMillis())

@@ -70,7 +70,7 @@ internal object ActivityBackup {
                 }.toString())
             }
             db.rawQuery("""SELECT activity_key,manual_sport,hidden,saved_json,places_json,multi_profile_json
-                FROM ${ActivityDatabase.PREFS} ORDER BY activity_key""", null).use { c ->
+                FROM ${ActivityDatabase.PREFERENCES} ORDER BY activity_key""", null).use { c ->
                 while (c.moveToNext()) emit(JSONObject().apply {
                     put("kind", "pref"); put("key", c.getString(0))
                     put("sport", if (c.isNull(1)) JSONObject.NULL else c.getInt(1))
@@ -169,7 +169,7 @@ internal object ActivityBackup {
                 db.delete(ActivityDatabase.LAPS, null, null)
                 db.delete(ActivityDatabase.TRACKS, null, null)
                 db.delete(ActivityDatabase.POINTS, null, null)
-                db.delete(ActivityDatabase.PREFS, null, null)
+                db.delete(ActivityDatabase.PREFERENCES, null, null)
                 db.delete(ActivityDatabase.STATE, null, null)
                 for (o in lines) when (o.getString("kind")) {
                     "band" -> db.insertOrThrow(ActivityDatabase.BAND, null, ContentValues().apply {
@@ -209,7 +209,7 @@ internal object ActivityBackup {
                         putNullable("accuracy_m", o.optNullableDouble("acc")); putNullable("altitude_m", o.optNullableDouble("alt"))
                         putNullable("speed_mps", o.optNullableDouble("spd")); putNullable("bearing_deg", o.optNullableDouble("brg"))
                     })
-                    "pref" -> db.insertOrThrow(ActivityDatabase.PREFS, null, ContentValues().apply {
+                    "pref" -> db.insertOrThrow(ActivityDatabase.PREFERENCES, null, ContentValues().apply {
                         put("activity_key", o.getString("key"))
                         if (o.isNull("sport")) putNull("manual_sport") else put("manual_sport", o.getInt("sport"))
                         put("hidden", if (o.getBoolean("hidden")) 1 else 0)
