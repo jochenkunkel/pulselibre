@@ -601,10 +601,10 @@ class ActivityRetentionReviewInstrumentedTest {
             createTrigger(r1, "fail_tracks", ActivityDatabase.TRACKS, "INSERT", "", marker)
             val tracksFailed = ActivityMigration.migrateBatch(r1, 64)
             assertEquals("FAILED", tracksFailed.status)
-            assertNotNull(tracksFailed.lastError)
-            assertTrue(tracksFailed.lastError!!.startsWith("SQLite"))
-            assertFalse("error must not expose trigger message", tracksFailed.lastError!!.contains(marker))
-            assertFalse("error must not expose device identifiers", tracksFailed.lastError!!.contains("CIRQA-REVIEW"))
+            val tracksError = requireNotNull(tracksFailed.lastError)
+            assertTrue(tracksError.startsWith("SQLite"))
+            assertFalse("error must not expose trigger message", tracksError.contains(marker))
+            assertFalse("error must not expose device identifiers", tracksError.contains("CIRQA-REVIEW"))
             ActivityDatabase(r1).use { helper ->
                 val db = helper.readableDatabase
                 assertEquals(0L, db.count("SELECT COUNT(*) FROM ${ActivityDatabase.TRACKS}"))
@@ -636,8 +636,8 @@ class ActivityRetentionReviewInstrumentedTest {
             createTrigger(r2, "fail_series", ActivityDatabase.SERIES, "INSERT", "NEW.metric='heart_rate'", marker2)
             val bandFailed = ActivityMigration.migrateBatch(r2, 1)
             assertEquals("FAILED", bandFailed.status)
-            assertNotNull(bandFailed.lastError)
-            assertFalse("error must not expose trigger message", bandFailed.lastError!!.contains(marker2))
+            val bandError = requireNotNull(bandFailed.lastError)
+            assertFalse("error must not expose trigger message", bandError.contains(marker2))
             // entire failing band transaction rolled back, committed track phase preserved
             ActivityDatabase(r2).use { helper ->
                 val db = helper.readableDatabase
@@ -665,8 +665,8 @@ class ActivityRetentionReviewInstrumentedTest {
             createTrigger(r3, "fail_prefs", ActivityDatabase.PREFERENCES, "INSERT", "", marker3)
             val prefsFailed = ActivityMigration.migrateBatch(r3, 100)
             assertEquals("FAILED", prefsFailed.status)
-            assertNotNull(prefsFailed.lastError)
-            assertFalse(prefsFailed.lastError!!.contains(marker3))
+            val prefsError = requireNotNull(prefsFailed.lastError)
+            assertFalse(prefsError.contains(marker3))
             ActivityDatabase(r3).use { helper ->
                 val db = helper.readableDatabase
                 assertEquals(2L, db.count("SELECT COUNT(*) FROM ${ActivityDatabase.TRACKS}"))
