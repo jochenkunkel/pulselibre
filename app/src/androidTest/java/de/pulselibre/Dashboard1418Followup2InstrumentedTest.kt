@@ -209,6 +209,9 @@ class Dashboard1418Followup2InstrumentedTest {
         lateinit var dialog: androidx.appcompat.app.AlertDialog
         try {
             assertTrue(MeasurementDeviceSelectionStore.select(ctx, "band-A"))
+            // The dialog is shown with the real Activity context in this harness; the selection store reads
+            // applicationContext, so mirror the isolated test selection there and clear it again below.
+            assertTrue(MeasurementDeviceSelectionStore.select(base, "band-A"))
             assertTrue(DashboardTilePreferences.saveConfigs(ctx, mapOf(
                 DashboardTileCatalog.HEART to DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.HEART),
             )))
@@ -255,6 +258,7 @@ class Dashboard1418Followup2InstrumentedTest {
             }
         } finally {
             MeasurementDeviceSelectionStore.clear(ctx)
+            MeasurementDeviceSelectionStore.clear(base)
             prefs.edit().clear().commit()
             DashboardTileStatisticsCache.clearForTest()
             ctx.cleanup()
@@ -336,6 +340,8 @@ class Dashboard1418Followup2InstrumentedTest {
                     val density = ctx.resources.displayMetrics.density
                     val widthPx = (360 * density + 0.5f).toInt()
                     var before = 0
+                    var beforeHeart = 0
+                    var beforeOxy = 0
                     instrumentation().runOnMainSync {
                         view.measure(
                             View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
@@ -343,11 +349,15 @@ class Dashboard1418Followup2InstrumentedTest {
                         )
                         view.layout(0, 0, widthPx, view.measuredHeight.coerceAtLeast(1))
                         before = view.measuredHeight
+                        beforeHeart = view.findViewWithTag<View>("tile_insights_Herzfrequenz")?.height ?: 0
+                        beforeOxy = view.findViewWithTag<View>("tile_insights_Sauerstoffsättigung · SpO₂")?.height ?: 0
                     }
                     release.countDown()
                     waitForTag(view, "tile_today_stats_Herzfrequenz")
                     Thread.sleep(350)
                     var after = 0
+                    var afterHeart = 0
+                    var afterOxy = 0
                     instrumentation().runOnMainSync {
                         view.measure(
                             View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
@@ -355,8 +365,14 @@ class Dashboard1418Followup2InstrumentedTest {
                         )
                         view.layout(0, 0, widthPx, view.measuredHeight.coerceAtLeast(1))
                         after = view.measuredHeight
+                        afterHeart = view.findViewWithTag<View>("tile_insights_Herzfrequenz")?.height ?: 0
+                        afterOxy = view.findViewWithTag<View>("tile_insights_Sauerstoffsättigung · SpO₂")?.height ?: 0
                     }
-                    assertEquals("async dynamic rows must not change dashboard height", before, after)
+                    assertEquals(
+                        "async dynamic rows must not change dashboard height " +
+                            "(heart $beforeHeart->$afterHeart, spo2 $beforeOxy->$afterOxy)",
+                        before, after,
+                    )
                     assertNotNull("populated FIT history row must render", view.findViewWithTag<View>("tile_fit_Herzfrequenz"))
                     assertNotNull("populated SpO2 band row must render", view.findViewWithTag<View>("tile_spo2_bands_Sauerstoffsättigung · SpO₂"))
                 }
