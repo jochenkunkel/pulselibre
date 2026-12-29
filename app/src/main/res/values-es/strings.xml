@@ -2044,6 +2044,7 @@
     <string name="gm_streak_day">día</string>
     <string name="gm_streak_subtitle_steps">Pasos diarios</string>
     <string name="gm_streak_phrase_in_a_row">seguidos</string>
+    <string name="gm_streak_phrase_success_day">día exitoso</string>
     <string name="gm_streak_phrase_success_days">días exitosos</string>
     <string name="gm_streak_phrase_record">mejor marca</string>
     <string name="gm_streak_phrase_paused">con pausa de recuperación</string>

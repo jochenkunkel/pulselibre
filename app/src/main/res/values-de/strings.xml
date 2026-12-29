@@ -2032,6 +2032,7 @@
     <string name="gm_streak_day">Tag</string>
     <string name="gm_streak_subtitle_steps">Tägliche Schritte</string>
     <string name="gm_streak_phrase_in_a_row">in Folge</string>
+    <string name="gm_streak_phrase_success_day">erfolgreicher Tag</string>
     <string name="gm_streak_phrase_success_days">erfolgreiche Tage</string>
     <string name="gm_streak_phrase_record">Bestwert</string>
     <string name="gm_streak_phrase_paused">mit Erholungspause</string>

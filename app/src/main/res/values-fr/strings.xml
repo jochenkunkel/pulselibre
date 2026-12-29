@@ -2048,6 +2048,7 @@
     <string name="gm_streak_day">jour</string>
     <string name="gm_streak_subtitle_steps">Pas quotidiens</string>
     <string name="gm_streak_phrase_in_a_row">d’affilée</string>
+    <string name="gm_streak_phrase_success_day">jour réussi</string>
     <string name="gm_streak_phrase_success_days">jours réussis</string>
     <string name="gm_streak_phrase_record">meilleur record</string>
     <string name="gm_streak_phrase_paused">avec pause de récupération</string>

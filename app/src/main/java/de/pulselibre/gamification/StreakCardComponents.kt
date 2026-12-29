@@ -74,6 +74,7 @@ internal object StreakCardModel {
             evaluation.currentStreak > 0 && plan.unbrokenFixedGoal -> R.string.gm_streak_phrase_in_a_row
             evaluation.currentStreak == 0 && evaluation.longestStreak > 0 -> R.string.gm_streak_phrase_record
             plan.containsPause -> R.string.gm_streak_phrase_paused
+            days == 1 -> R.string.gm_streak_phrase_success_day
             else -> R.string.gm_streak_phrase_success_days
         })
     }

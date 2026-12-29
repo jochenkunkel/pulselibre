@@ -6,7 +6,7 @@
     android:height="200dp"
     android:viewportWidth="320"
     android:viewportHeight="200">
-    <path android:pathData="M20,0 H300 A20,20 0 0 1 320,20 V200 H0 V20 A20,20 0 0 1 20,0 Z">
+    <path android:pathData="M20,0 H300 A20,20 0 0 1 320,20 V180 A20,20 0 0 1 300,200 H20 A20,20 0 0 1 0,180 V20 A20,20 0 0 1 20,0 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
@@ -33,9 +33,9 @@
             <gradient
                 android:type="linear"
                 android:startX="66"
-                android:startY="200"
+                android:startY="112"
                 android:endX="221"
-                android:endY="112">
+                android:endY="200">
                 <item android:offset="0" android:color="#E6D2A9DC"/>
                 <item android:offset="1" android:color="#E67E60A4"/>
             </gradient>

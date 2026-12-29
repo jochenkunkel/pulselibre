@@ -379,6 +379,34 @@ class StreakSummaryViewInstrumentedTest {
         }
     }
 
+    @Test fun newCardUsesSingularSuccessPhraseForRetroactiveOneDay() {
+        port.data = data(mapOf(today to 10_000.0))
+        val retro = controller()
+        assertTrue(retro.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(15_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        assertTrue(retro.setRetroactiveFixedGoal(StreakMetric.STEPS, 10_000.0) is GamificationOutcome.Success)
+        val view = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view.set(StreakSummaryView(base, retro))
+            view.get().refresh()
+        }
+        waitFor {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = view.get().findViewWithTag<TextView>("streak_summary_number")?.text?.toString() == "1"
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val v = view.get()
+            assertEquals(base.getString(R.string.gm_streak_day),
+                v.findViewWithTag<TextView>("streak_summary_unit").text.toString())
+            assertEquals(base.getString(R.string.gm_streak_phrase_success_day),
+                v.findViewWithTag<TextView>("streak_summary_phrase").text.toString())
+        }
+    }
+
     @Test fun newCardUsesSingularDayAndPluralDays() {
         port.data = data(mapOf(today to 13_000.0))
         val one = controller()
