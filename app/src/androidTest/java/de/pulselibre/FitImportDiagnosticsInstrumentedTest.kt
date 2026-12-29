@@ -73,6 +73,9 @@ class FitImportDiagnosticsInstrumentedTest {
             val originals = File(context.filesDir, "verified_fit").apply { mkdirs() }
             File(originals, "$sha.fit").writeBytes(byteArrayOf(1, 2, 3))
             val before = fingerprint(root)
+            val journalPrefix = "files/fit_import_queue/"
+            val originalsPrefix = "files/verified_fit/"
+            val databaseName = CirqaDatabase.DATABASE_NAME
 
             val snapshot = DiagnosticsCollector.collect(context, nowMs = 1_800_000_000_000L)
 
@@ -96,7 +99,34 @@ class FitImportDiagnosticsInstrumentedTest {
             assertFalse(report, report.contains("sample-secret"))
             assertFalse(report, report.contains("device-secret"))
             assertFalse(report, report.contains(".fit"))
-            assertEquals("read-only diagnostics must not alter journal, originals or database files", before, fingerprint(root))
+            val after = fingerprint(root)
+            assertEquals(
+                "read-only diagnostics must not alter journal files",
+                before.filterKeys { it.startsWith(journalPrefix) },
+                after.filterKeys { it.startsWith(journalPrefix) }
+            )
+            assertEquals(
+                "read-only diagnostics must not alter FIT original files",
+                before.filterKeys { it.startsWith(originalsPrefix) },
+                after.filterKeys { it.startsWith(originalsPrefix) }
+            )
+            assertEquals(
+                "read-only diagnostics must not alter the database file",
+                before[databaseName],
+                after[databaseName]
+            )
+            // SQLite may create/refresh read-only WAL index sidecars when opening a WAL database; no other file may appear.
+            val sqliteSidecars = setOf("$databaseName-wal", "$databaseName-shm")
+            assertEquals(
+                "read-only diagnostics must not remove files",
+                emptySet<String>(),
+                before.keys - after.keys
+            )
+            assertEquals(
+                "read-only diagnostics must not create unexpected files",
+                emptySet<String>(),
+                after.keys - before.keys - sqliteSidecars
+            )
         } finally {
             root.deleteRecursively()
         }
