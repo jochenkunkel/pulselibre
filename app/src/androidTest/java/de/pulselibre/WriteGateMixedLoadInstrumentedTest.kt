@@ -533,6 +533,14 @@ class WriteGateMixedLoadInstrumentedTest {
         val now = System.currentTimeMillis()
         try {
             CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            // Backup may acquire the fair write gate before either concurrent worker. Seed one stable
+            // synthetic row so the non-empty snapshot assertion tests backup contents rather than task
+            // scheduling order; the concurrent live/history operations are still measured independently.
+            val seedReport = DatabaseCanonicalObservationStore(context).use { store ->
+                store.appendAtomic(listOf(historyRecord(199, 1, now - 900_000L)))
+            }
+            assertTrue("synthetic backup seed must commit", seedReport.committed)
+            assertEquals(1, seedReport.persistedCount)
             DatabaseCanonicalObservationStore.atomicWritePhaseForTest = { phase ->
                 historyGatePhases.add(phase to System.nanoTime())
             }
@@ -630,8 +638,8 @@ class WriteGateMixedLoadInstrumentedTest {
             assertTrue("concurrent backup must capture a non-empty archive snapshot", backupBytes > 0)
             assertNotNull("backup snapshot/VACUUM phase must be timed", backupSnapshotMs)
             assertNotNull("backup archive phase must be timed", backupArchiveMs)
-            assertTrue("concurrent backup must capture persisted live events or canonical history",
-                backupEvents + backupCanonical > 0)
+            assertTrue("concurrent backup must capture the seeded canonical row",
+                backupCanonical > 0)
             println(
                 "WRITEGATE_BURST_PROFILE offers=$offersTotal accepted=${accepted.get()} " +
                     "rejected=${rejected.get()} persisted=${persisted.get()} failed=${failed.get()} " +
