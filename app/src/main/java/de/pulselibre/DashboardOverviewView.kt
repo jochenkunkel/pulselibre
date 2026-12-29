@@ -958,6 +958,47 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             context, descriptor.id, java.time.LocalDate.now(), receivedAt, requestedConfig, stepGoal,
         )
         DashboardTileStatisticsCache.get(cacheKey)?.let { render(it); return }
+        // Reserve the known static line geometry while the batch read runs. Without this the dashboard
+        // changes scroll height asynchronously when the first stats arrive (visible as layout jump).
+        fun placeholderLine() {
+            box.addView(label(" ", 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }
+        run {
+            var reserved = false
+            if (descriptor.kind == DashboardTileKind.GAUGE) {
+                val selected = listOf(
+                    DashboardTileFeature.TODAY_MIN to DashboardTileFeature.TODAY_MIN,
+                    DashboardTileFeature.TODAY_AVG to DashboardTileFeature.TODAY_AVG,
+                    DashboardTileFeature.TODAY_MAX to DashboardTileFeature.TODAY_MAX,
+                ).filter { it.first in requestedConfig }
+                if (selected.isNotEmpty()) {
+                    val row = LinearLayout(context).apply { orientation = VERTICAL }
+                    row.addView(label(" ", 11f, muted, true), LayoutParams(-1, -2))
+                    selected.forEach {
+                        val cell = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        cell.addView(label(" ", 10f, muted), LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                        cell.addView(label(" ", 11f, ink, true), LayoutParams(0, -2, 1f))
+                        row.addView(cell, LayoutParams(-1, -2).apply { topMargin = dp(2) })
+                    }
+                    box.addView(row, LayoutParams(-1, -2))
+                    reserved = true
+                }
+            }
+            for (feature in listOf(
+                DashboardTileFeature.WEEK_MIN, DashboardTileFeature.WEEK_AVG, DashboardTileFeature.WEEK_MAX,
+                DashboardTileFeature.MONTH_MIN, DashboardTileFeature.MONTH_AVG, DashboardTileFeature.MONTH_MAX,
+                DashboardTileFeature.PREVIOUS_PERIOD, DashboardTileFeature.TREND,
+                DashboardTileFeature.LAST_UPDATED, DashboardTileFeature.VALUE_COUNT,
+            )) {
+                if (feature in requestedConfig) { placeholderLine(); reserved = true }
+            }
+            if (DashboardTileFeature.COVERAGE in requestedConfig) {
+                placeholderLine(); placeholderLine(); reserved = true
+            }
+            if (DashboardTileFeature.SOURCES in requestedConfig) { placeholderLine(); reserved = true }
+            if (DashboardTileFeature.WEEK_SAME_TIME in requestedConfig) { placeholderLine(); reserved = true }
+            if (reserved) box.visibility = View.INVISIBLE
+        }
         val item = DashboardTileBatchItem(cacheKey, descriptor, measurement, metric, requestedConfig)
         val pending = PendingTile(cacheKey, item) { stats -> render(stats) }
         val batch = currentBatch
