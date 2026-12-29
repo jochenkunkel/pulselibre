@@ -28,7 +28,9 @@ internal data class DiagnosticsSnapshot(
     /** Counters-only summary of the approved generic provenance schema migration, or null if not run. */
     val provenanceMigration: String? = null,
     /** Fixed counters-only summary of the productive canonical wearable integration, or null when no event occurred. */
-    val canonicalIntegration: String? = null
+    val canonicalIntegration: String? = null,
+    /** Payload-free current/last-completed recorder queue snapshots; absent values render as unknown. */
+    val recorderQueue: String? = null
 )
 
 internal object DiagnosticsFormat {
@@ -72,6 +74,9 @@ internal object DiagnosticsFormat {
         append("Nur lesende Prüfung; ein Sync wird hier nicht gestartet.")
     }
 
+    fun recorderQueue(s: DiagnosticsSnapshot): String = s.recorderQueue
+        ?: "Recorder-Queue-Diagnostik: UNBEKANNT (kein Snapshot verfügbar)."
+
     /** Text for the explicit, user-initiated export. Preview is shown before sharing; nothing is uploaded automatically. */
     fun exportPackage(s: DiagnosticsSnapshot, createdAt: String): String = buildString {
         appendLine("PulseLibre Diagnosepaket · $createdAt")
@@ -79,6 +84,7 @@ internal object DiagnosticsFormat {
         appendLine()
         appendLine("[App]"); appendLine(app(s)); appendLine()
         appendLine("[Bluetooth]"); appendLine(bluetooth(s)); appendLine()
+        appendLine("[Recorder-Queue]"); appendLine(recorderQueue(s)); appendLine()
         appendLine("[Synchronisation]"); appendLine(sync(s))
     }
 }

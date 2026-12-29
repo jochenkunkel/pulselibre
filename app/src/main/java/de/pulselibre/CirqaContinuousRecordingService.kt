@@ -25,6 +25,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.UUID
 
 /**
@@ -73,6 +76,7 @@ open class CirqaContinuousRecordingService : Service() {
         const val KEY_LAST_READING_ELAPSED_MS = "last_reading_elapsed_ms"
         const val KEY_LIVE_ATTEMPT_STARTED_ELAPSED_MS = "live_attempt_started_elapsed_ms"
         const val KEY_HEARTBEAT_MS = "heartbeat_ms"
+        private const val QUEUE_DIAGNOSTICS_INTERVAL_MS = 15_000L
         private const val CHANNEL = "cirqa_collection"
         private const val ID = 1401
 
@@ -102,6 +106,14 @@ open class CirqaContinuousRecordingService : Service() {
      * the busy handler). The bounded queue serializes writes; storage failures and backpressure stop collection on main.
      */
     private var writer = writerQueueFactory?.invoke() ?: BoundedLiveWriteQueue()
+    /** Queue sampling and preference serialization stay off both the GATT/main thread and the writer executor. */
+    private val diagnosticSampler = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "recorder-diagnostics").apply { isDaemon = true }
+    }
+    private var diagnosticSampleTask: ScheduledFuture<*>? = null
+    @Volatile private var diagnosticsGeneration: String? = null
+    @Volatile private var diagnosticsQueue: BoundedLiveWriteQueue? = null
+    @Volatile private var generationHadStorageFault = false
     private var writerLease: RestoreQuiescenceGate.WriterLease? = null
     private var writerDrainScheduled = false
 
@@ -133,6 +145,34 @@ open class CirqaContinuousRecordingService : Service() {
                 queueCapacity = result.capacityAtRejection,
             )
         }
+    }
+
+    private fun beginRecorderDiagnosticsGeneration(generation: String) {
+        val queue = writer
+        diagnosticsGeneration = generation
+        diagnosticsQueue = queue
+        try {
+            RecorderLiveQueueDiagnosticsStore.begin(this, generation, queue.snapshot())
+        } catch (_: Exception) {
+            // Diagnostic availability must not affect starting a recorder generation.
+        }
+        diagnosticSampleTask?.cancel(false)
+        diagnosticSampleTask = diagnosticSampler.scheduleAtFixedRate({
+            val activeGeneration = diagnosticsGeneration ?: return@scheduleAtFixedRate
+            val activeQueue = diagnosticsQueue ?: return@scheduleAtFixedRate
+            // Stale scheduled work is fenced by the store's generation check. Queue snapshot and
+            // SharedPreferences serialization happen on this dedicated sampler, never the GATT thread.
+            try {
+                RecorderLiveQueueDiagnosticsStore.publish(this, activeGeneration, activeQueue.snapshot())
+            } catch (_: Exception) {
+                // A missing sample remains unknown; recorder writes continue independently.
+            }
+        }, QUEUE_DIAGNOSTICS_INTERVAL_MS, QUEUE_DIAGNOSTICS_INTERVAL_MS, TimeUnit.MILLISECONDS)
+    }
+
+    private fun stopRecorderDiagnosticsSampling() {
+        diagnosticSampleTask?.cancel(false)
+        diagnosticSampleTask = null
     }
 
     private fun writeReading(
@@ -205,6 +245,7 @@ open class CirqaContinuousRecordingService : Service() {
     ) {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val failedGeneration = recordingGeneration
+        generationHadStorageFault = true
         // This barrier is set before posting cancellable main-thread work. A mode transition can remove handler
         // callbacks while draining the writer, but can no longer erase the recovery decision itself.
         RecorderStorageRecoveryGate.require(prefs)
@@ -626,6 +667,8 @@ open class CirqaContinuousRecordingService : Service() {
         sessionStarted = true
         running = true
         recordingGeneration = UUID.randomUUID().toString()
+        generationHadStorageFault = false
+        recordingGeneration?.let(::beginRecorderDiagnosticsGeneration)
         activityWatchOnly = requestedActivityWatchOnly
         visibleRealtimeOnly = requestedVisibleRealtimeOnly
         lastReadingMs = 0L
@@ -831,6 +874,7 @@ open class CirqaContinuousRecordingService : Service() {
         if (running && !activityWatchOnly) write("session_end", mapOf("reason" to reason, "attempts" to attempts, "readings" to readings))
         stopPending = true
         running = false
+        stopRecorderDiagnosticsSampling()
         attemptGate.stop()
         unregisterBluetoothStateReceiver()
         handler.removeCallbacksAndMessages(null)
@@ -863,6 +907,17 @@ open class CirqaContinuousRecordingService : Service() {
             failClosedAfterCloseFailure(failure)
             return
         }
+        val generation = recordingGeneration
+        if (generation != null) {
+            val cleanClose = !generationHadStorageFault
+            try {
+                RecorderLiveQueueDiagnosticsStore.finish(this, generation, writer.snapshot(), cleanClose)
+            } catch (_: Exception) {
+                // Missing terminal diagnostics remain unknown and do not change recorder semantics.
+            }
+        }
+        diagnosticsGeneration = null
+        diagnosticsQueue = null
         val recoveryRequired = RecorderStorageRecoveryGate.isRequired(getSharedPreferences(PREFS, MODE_PRIVATE))
         val explicitRecoveryDrain = pendingExplicitRecovery
         if ((explicitRecoveryDrain ||
@@ -915,6 +970,8 @@ open class CirqaContinuousRecordingService : Service() {
 
     override fun onDestroy() {
         if (running) stopCollection("service_destroyed")
+        stopRecorderDiagnosticsSampling()
+        diagnosticSampler.shutdownNow()
         // Accepted writes drain before the lifecycle-owned helper closes and before any writer lease release.
         writer.shutdown {
             try {

@@ -15,6 +15,7 @@ internal object DiagnosticsCollector {
         WearableCanonicalDiagnostics.flush(context)
         val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
         val flagFresh = RecorderStatus.isRunning(prefs, nowMs)
+        val serviceAlive = AutoStartRecording.isServiceAlive(context)
         val lastReading = prefs.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, -1L).takeIf { it in 0..nowMs }
         val heartbeat = prefs.getLong(CirqaContinuousRecordingService.KEY_HEARTBEAT_MS, -1L).takeIf { it in 0..nowMs }
         val diagnostics = DatabaseSqliteDiagnosticsReadPort(context).read()
@@ -35,7 +36,7 @@ internal object DiagnosticsCollector {
             androidRelease = Build.VERSION.RELEASE, sdkInt = Build.VERSION.SDK_INT, deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
             dbIntegrity = diagnostics.integrity, dbBytes = diagnostics.databaseBytes, tableCounts = diagnostics.tableCounts,
             verifiedFitFiles = fitFiles.size, verifiedFitBytes = fitFiles.sumOf { it.length() },
-            recorderFlagFresh = flagFresh, serviceAlive = AutoStartRecording.isServiceAlive(context),
+            recorderFlagFresh = flagFresh, serviceAlive = serviceAlive,
             lastReadingAgeSeconds = lastReading?.let { (nowMs - it) / 1000 }, heartbeatAgeSeconds = heartbeat?.let { (nowMs - it) / 1000 },
             bluetoothEnabled = bt,
             permissionConnect = Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT),
@@ -44,7 +45,10 @@ internal object DiagnosticsCollector {
             fitInventory = inventory,
             lastStall = DashboardWorkerWatch.lastStall(context),
             provenanceMigration = GenericProvenanceMigrationDiagnostics.summary(context),
-            canonicalIntegration = WearableCanonicalDiagnostics.summary(context)
+            canonicalIntegration = WearableCanonicalDiagnostics.summary(context),
+            recorderQueue = RecorderLiveQueueDiagnosticsFormat.report(
+                RecorderLiveQueueDiagnosticsStore.read(context, recorderServiceAlive = flagFresh && serviceAlive)
+            )
         )
     }
 }
