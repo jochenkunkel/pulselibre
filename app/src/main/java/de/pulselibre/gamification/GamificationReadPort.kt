@@ -12,7 +12,7 @@ import de.pulselibre.activities.ActivitiesReadPort
 import de.pulselibre.activities.ActivityCatalog
 import de.pulselibre.activities.ActivityHiddenStore
 import de.pulselibre.activities.ActivityTypeStore
-import de.pulselibre.activities.DatabaseActivitiesReadPort
+import de.pulselibre.activities.ActivityRepository
 import de.pulselibre.activities.FitSportType
 import java.time.Instant
 import java.time.LocalDate
@@ -87,8 +87,8 @@ internal fun interface GamificationReadPort {
  */
 internal class DatabaseGamificationReadPort(
     private val context: Context,
-    // The raw session table is read here; projection refresh is unnecessary because gamification skips profiles.
-    private val activitiesPort: ActivitiesReadPort = DatabaseActivitiesReadPort(context, refreshProjection = {}),
+    // The activity archive is read after a complete migration (legacy port during migration); profiles are not needed.
+    private val activitiesPort: ActivitiesReadPort = ActivityRepository.SessionReadPort(context),
     private val trendPort: TrendCardReadPort = DatabaseTrendCardReadPort(context),
 ) : GamificationReadPort {
     override fun read(

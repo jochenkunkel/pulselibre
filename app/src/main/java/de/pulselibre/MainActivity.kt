@@ -407,6 +407,7 @@ class MainActivity : AppCompatActivity() {
                 maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
             } finally {
                 AggregationMaintenanceDiagnostics.finish(applicationContext)
+                de.pulselibre.activities.ActivityMigrationWork.enqueue(applicationContext, 1_000L)
             }
         }
     }

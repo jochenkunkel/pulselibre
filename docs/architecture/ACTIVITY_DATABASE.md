@@ -1,0 +1,76 @@
+# Separate Aktivitätsdatenbank (#1439)
+
+Stand: 29.12.2026. Die Aktivitätsdatenbank ist eine zusätzliche, versionierte SQLite-Datei
+`pulselibre_activity.db` (Schema-Version 1). Die Hauptdatenbank und der GPS-Store bleiben Quelle und
+bleiben unverändert; die Aktivitätsdatenbank ist ein dauerhaftes, leseoptimiertes Archiv.
+
+## Daten- und Zuordnungsvertrag
+
+| Tabelle | Inhalt | Stabile Zuordnung |
+| --- | --- | --- |
+| `activity_bands` | FIT-Bandaktivitäten mit Typ/Sport, Start, Ende, Dauer, Status (`completeness`), Metadaten, Gerät/Quelle/SHA-256 | `activity_key` = kanonischer `band:v2:…`-Schlüssel bzw. historischer `band:<start>`-Schlüssel |
+| `activity_series` | Alle tatsächlich vorhandenen und zuordenbaren Zeitreihen (Puls, SpO₂, Schritte/Kalorien, Geschwindigkeit, Strecke, Aktivitäts-/Rundenwerte), Quelle, Gerät, Qualität, Sample-ID, SHA-256 | `(activity_key, metric, unit, measured_at_ms, device_id, sample_id, source)`; Runden zusätzlich in `activity_laps` |
+| `activity_laps` | FIT-Runden mit Geräte-/SHA-Bezug | `(activity_key, at_ms, metric, device_id)` |
+| `activity_tracks` / `activity_track_points` | Handy-GPS-Spuren und Punkte mit Genauigkeit, Höhe, Geschwindigkeit, Kurs; laufende Spuren haben `end_ms = NULL` | `track_id` (stabile Store-ID), `track_key = gps:<start_ms>`; Punkte `(track_id, time_ms, provider)` |
+| `activity_preferences` | Manuelle Änderungen: Sporttyp, ausgeblendet, gespeicherte Analyse, Ortsname, Mehrprofil-Auswahl | `activity_key` (inkl. Präferenz-Aliase gespiegelt aus den Legacy-Stores) |
+| `activity_migration_state` | Phase, Cursor, Zähler, Status, letzter Fehlertyp, Legacysignatur | genau eine Zeile (`id = 1`) |
+
+Zuordnung bei Überlappungen: Band-Sessions werden über ihren kanonischen Quellschlüssel getrennt
+(`start_ms + device_id + source_sha256 + record_ordinal`), nicht über Startzeit allein. Runden werden wie
+bisher nur bei passendem Zeitfenster und passendem Gerät/SHA zugeordnet. Handy-Spuren werden beim Lesen
+über den bestehenden `ActivityCatalog.merge`-Vertrag (≥ 50 % Überlappung der kürzeren Aktivität) mit
+Bandsitzungen verknüpft. Telefon-Spuren speichern zusätzlich die im Export-/Gesundheitsfenster (± 60 s)
+verfügbaren Gesundheitsreihen, damit Karten-/GeoJSON-Exporte auch nach einer Hauptdatenbereinigung
+vollständig aus der Aktivitätsdatenbank bedient werden können.
+
+Status und Ehrlichkeit:
+
+- FIT-Quellen mit nachgewiesener Identität = `COMPLETE`; Altbestände ohne FIT-Herkunft = `PARTIAL`
+  (`legacy_without_fit_provenance`). Laufende Spuren (`end_ms = NULL`) werden als unvollständig markiert.
+- Früher bereits verdichtete oder gelöschte Rohdaten werden nicht erfunden. Es wird nur übernommen, was
+  beim jeweiligen Lauf noch in den Quellen vorhanden ist; die UI zeigt den Migrationsstatus bzw. die Zahl
+  unvollständiger/laufender Einträge an.
+- `activity_series`/`activity_laps` werden nur per Upsert geschrieben; eine spätere Bereinigung der
+  Hauptdaten kann bereits gesicherte Werte nicht mehr entfernen. Explizites Löschen über die UI entfernt
+  die Aktivität (inkl. Präferenzen) aus Archiv und Legacy-Quelle.
+
+## Migration und sicherer Übergang
+
+1. `ActivityMigrationWork` (WorkManager, Storage-Not-Low-Constraint, exponentielles Backoff) und die
+   Import-/Sync-/Startup-Pfade stoßen die Migration an.
+2. Je Batch werden begrenzt (Standard 64 Einträge, maximal 4 Batches pro Worker-Lauf) Spuren
+   (`TRACKS`), Bandaktivitäten inkl. Zeitreihen/Runden (`BANDS`) und manuelle Präferenzen (`PREFS`)
+   transaktional übernommen; Cursor und Phase werden im selben Commit gespeichert. Nach einem
+   Prozessabbruch oder Fehler wird ab dem letzten Commit fortgesetzt. Fehler werden mit
+   `FAILED` + Fehlertyp gespeichert; der Worker versucht es erneut, ohne Altdaten zu löschen.
+3. Solange `status != COMPLETE` oder die Legacysignatur abweicht, liest die Aktivitätsansicht über den
+   bisherigen `DatabaseActivitiesReadPort`/`PositionTrackStore`-Pfad (sicherer Fallback) und zeigt den
+   Status an. Nach `COMPLETE` lesen Liste, Detail, Diagramme, Karte sowie Gesundheits-/Trackexporte aus
+   `ActivityRepository` (Aktivitätsdatenbank).
+4. Spätere Importe/Korrekturen: Die Legacysignatur umfasst Aktivitäts-/Rundenwerte, FIT-Provenienz,
+   Gesundheitswerte in Aktivitätsfenstern und GPS-Spuren (inkl. Gesundheitsfenster). Ändert sie sich,
+   wird begrenzt synchronisiert; währenddessen bleiben bereits gesicherte Einträge sichtbar und
+   neue/geänderte Legacy-Einträge werden ergänzt. Nach Hauptdatenbereinigung bleiben archivierte
+   Aktivitäten mit allen gesicherten Reihen/Punkten lesbar.
+
+## Backup, Restore, Reset
+
+- Backup-Format **v23** enthält zusätzlich `activity_database.jsonl` (strikt validierte JSONL-Zeilen für
+  alle Tabellen, Größen-/Duplikat-/Referenzprüfung, Summenlimit). v20–v22 bleiben lesbar; `prepareRestore`
+  prüft die versionsabhängige Eintragsliste.
+- Restore v23 stellt die Aktivitätsdatenbank transaktional wieder her und gleicht die gespiegelten
+  Präferenzen anschließend an die tatsächlich wirksamen Legacy-Einstellungen ab (auch bei
+  `includeSettings = false`). Restore ≤ v22 leert die Aktivitätsdatenbank und lässt die wiederhergestellten
+  Legacy-Daten die Migration neu aufbauen.
+- Rollback-Snapshot (`DatabaseRestoreJournal`) nutzt denselben v23-Backup-Pfad und enthält damit die
+  Aktivitätsdatenbank. Vollständiger Datenreset (`DatabaseBackup.reset`) leert Hauptdaten, GPS-Store und
+  Aktivitätsdatenbank.
+
+## Grenzen
+
+- Ein grafischer Aktivitätseditor mit manueller Änderung von Anfang/Ende existiert im Produkt noch nicht;
+  das Schema und die Synchronisation sind dafür vorbereitet (Start/Ende/Status in `activity_bands`).
+- Bereits vor diesem Feature verdichtete oder gelöschte Quellreihen können nicht rekonstruiert werden;
+  solche Bestände bleiben als `PARTIAL` erkennbar.
+- Die Performance-Messung ist ein synthetischer Instrumentierungstest (30 Aktivitäten mit Profilen,
+  Runden und 20 GPS-Punkten je Spur); die konkreten Laufzeiten werden im Testlog ausgegeben.

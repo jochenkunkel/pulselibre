@@ -1425,6 +1425,9 @@
     <string name="act_loading">Chargement des activités …</string>
     <string name="act_load_failed">Impossible de charger les activités. Tes données ne sont pas supprimées.\n%1$s</string>
     <string name="act_load_retry">Réessayer</string>
+    <string name="act_db_migrating">L’index des activités est construit en arrière-plan ; les données précédentes restent affichées entre-temps.</string>
+    <string name="act_db_failed">La mise à jour de l’index des activités a échoué ; les données précédentes restent visibles et protégées.</string>
+    <string name="act_db_incomplete">%1$d activité(s) ne contiennent que des données partielles ou en cours.</string>
     <string name="act_type_unknown">Inconnu</string>
     <string name="act_type_walking">Marche</string>
     <string name="act_type_running">Course</string>

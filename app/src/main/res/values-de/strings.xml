@@ -1417,6 +1417,9 @@
     <string name="act_loading">Aktivitäten werden geladen …</string>
     <string name="act_load_failed">Aktivitäten konnten nicht geladen werden. Deine Daten sind nicht gelöscht.\n%1$s</string>
     <string name="act_load_retry">Erneut versuchen</string>
+    <string name="act_db_migrating">Der Aktivitätsindex wird im Hintergrund aufgebaut; bis dahin werden die bisherigen Daten angezeigt.</string>
+    <string name="act_db_failed">Der Aktivitätsindex konnte nicht aktualisiert werden; die bisherigen Daten bleiben sichtbar und geschützt.</string>
+    <string name="act_db_incomplete">%1$d Aktivität(en) enthalten nur unvollständige oder laufende Daten.</string>
     <string name="act_type_unknown">Unbekannt</string>
     <string name="act_type_walking">Gehen</string>
     <string name="act_type_running">Laufen</string>

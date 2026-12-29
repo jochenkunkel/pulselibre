@@ -100,6 +100,7 @@ class FitImportQueueWorker(context: Context, params: WorkerParameters) : Worker(
         if (failure.get() != null) return retryOrFinish()
 
         followUpDelayMs.get()?.let { FitImportQueueWork.enqueue(context, it) }
+        de.pulselibre.activities.ActivityMigrationWork.enqueue(context, 500L)
         return Result.success()
     }
 
