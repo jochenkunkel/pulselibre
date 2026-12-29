@@ -533,6 +533,13 @@ class WriteGateMixedLoadInstrumentedTest {
         val now = System.currentTimeMillis()
         try {
             CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            // A consistent backup may start before either concurrent producer commits. Seed one known row so
+            // the non-empty snapshot assertion does not depend on scheduler timing or a future racing write.
+            val seedReport = DatabaseCanonicalObservationStore(context).use { store ->
+                store.appendAtomic(listOf(historyRecord(199, 0, now - 900_000L)))
+            }
+            assertTrue("synthetic baseline observation must commit before concurrent work", seedReport.committed)
+            assertEquals(1, seedReport.persistedCount)
             DatabaseCanonicalObservationStore.atomicWritePhaseForTest = { phase ->
                 historyGatePhases.add(phase to System.nanoTime())
             }
