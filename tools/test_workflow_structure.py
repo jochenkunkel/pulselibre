@@ -100,6 +100,8 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.activities.DatabaseSportRecognitionSignalsReadPortTest",
                 "de.pulselibre.DatabaseSleepStageReadPortTest",
                 "de.pulselibre.DatabaseSqliteDiagnosticsReadPortTest",
+                "de.pulselibre.FitImportDiagnosticsInstrumentedTest",
+                "de.pulselibre.DiagnosticsSheetTest",
                 "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
                 "de.pulselibre.DatabaseFitHistoryReadPortTest",
                 "de.pulselibre.DatabaseHistoryReadPortTest",
@@ -156,6 +158,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.ActivityDatabaseInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewFixInstrumentedTest",
+                "de.pulselibre.GarminDeviceBoundaryInstrumentedTest",
             ],
         )
 

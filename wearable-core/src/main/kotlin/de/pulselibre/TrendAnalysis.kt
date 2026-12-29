@@ -1,5 +1,6 @@
 package de.pulselibre
 
+import de.pulselibre.datenaggregation.DailySeriesAggregation
 import java.time.LocalDate
 
 /**
@@ -61,10 +62,5 @@ object TrendAnalysis {
         return Result(windowDays, current, baseline, delta, direction, "Median der letzten $windowDays Tage gegen die $windowDays Tage davor.")
     }
 
-    fun median(values: List<Double>): Double {
-        require(values.isNotEmpty())
-        val s = values.sorted()
-        val mid = s.size / 2
-        return if (s.size % 2 == 1) s[mid] else (s[mid - 1] + s[mid]) / 2.0
-    }
+    fun median(values: List<Double>): Double = DailySeriesAggregation.median(values)
 }

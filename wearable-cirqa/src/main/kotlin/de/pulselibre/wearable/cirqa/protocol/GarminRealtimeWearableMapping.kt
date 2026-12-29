@@ -1,6 +1,7 @@
 package de.pulselibre.wearable.cirqa.protocol
 
 import de.pulselibre.GenericObservationSourceKind
+import de.pulselibre.wearable.cirqa.CirqaWearableProfile
 import de.pulselibre.wearable.core.WearableObservation
 import de.pulselibre.wearable.core.WearableProvenance
 import de.pulselibre.wearable.core.WearableValue
@@ -9,7 +10,10 @@ import de.pulselibre.wearable.core.WearableValue
 fun GarminRealtime.Reading.toWearableObservation(
     service: Int,
     receivedAtEpochMillis: Long,
-): WearableObservation = WearableObservation(
+    deviceId: String = CirqaWearableProfile.IDENTITY_ID,
+): WearableObservation {
+    require(deviceId.isNotBlank()) { "Wearable observation requires a non-blank device id" }
+    return WearableObservation(
     metricId = "cirqa.service.$service",
     value = when (this) {
         is GarminRealtime.Reading.HeartRate -> WearableValue.Pair(bpm.toLong(), restingBpm?.toLong() ?: 0L)
@@ -36,11 +40,12 @@ fun GarminRealtime.Reading.toWearableObservation(
     measuredAtEpochMillis = null,
     receivedAtEpochMillis = receivedAtEpochMillis,
     provenance = WearableProvenance(
-        deviceId = "cirqa-primary",
+        deviceId = deviceId,
         protocolId = "garmin-realtime",
         sourceKind = GenericObservationSourceKind.LIVE,
     ),
 )
+}
 
 /** Bridges back only the CIRQA metrics currently accepted by the existing local recorder log. */
 fun WearableObservation.toGarminRealtimeReading(): Pair<Int, GarminRealtime.Reading>? {
