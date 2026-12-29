@@ -1,7 +1,6 @@
 package de.pulselibre.activities
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
@@ -754,10 +753,12 @@ internal object ActivityMigration {
 
     private fun syncPreferencesInTransaction(context: Context, db: SQLiteDatabase) {
         val types = ActivityTypeStore.all(context)
-        val hidden = prefs(context, ActivityKeys.STORE_ACTIVITY_HIDDEN).all.filterValues { it == true }.keys
+        val hidden = context.getSharedPreferences(ActivityKeys.STORE_ACTIVITY_HIDDEN, Context.MODE_PRIVATE).all
+            .filterValues { it == true }.keys
         val saved = ActivitySavedStore.all(context)
-        val places = prefs(context, ActivityKeys.STORE_ACTIVITY_PLACES).all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
-        val multi = prefs(context, ActivityKeys.STORE_ACTIVITY_MULTI_PROFILE).all.mapNotNull { (k, v) ->
+        val places = context.getSharedPreferences(ActivityKeys.STORE_ACTIVITY_PLACES, Context.MODE_PRIVATE).all
+            .mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+        val multi = context.getSharedPreferences(ActivityKeys.STORE_ACTIVITY_MULTI_PROFILE, Context.MODE_PRIVATE).all.mapNotNull { (k, v) ->
             @Suppress("UNCHECKED_CAST") (v as? Set<String>)?.let { k to JSONArray(it.sorted()).toString() }
         }.toMap()
         val keys = LinkedHashSet<String>().apply {
@@ -773,9 +774,6 @@ internal object ActivityMigration {
             }
         }
     }
-
-    private fun prefs(context: Context, name: String): SharedPreferences =
-        context.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     private fun SQLiteDatabase.putOrThrow(table: String, block: android.content.ContentValues.() -> Unit) {
         val values = android.content.ContentValues().apply(block)
