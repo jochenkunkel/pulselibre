@@ -76,7 +76,8 @@ class RetentionSafetyInstrumentedTest {
     private fun dayStart(daysAgo: Long): Long =
         LocalDate.now(zone).minusDays(daysAgo).atStartOfDay(zone).toInstant().toEpochMilli()
 
-    private fun commitFitDays(context: IsolatedContext, sha: String, daysAgo: List<Long>, samplesPerDay: Int = 1) {
+    private fun commitFitDays(context: IsolatedContext, sha: String, daysAgo: List<Long>, samplesPerDay: Int = 1,
+                             requireWritten: Boolean = true) {
         val observations = ArrayList<FitHistoricalObservations.Observation>()
         var ordinal = 1
         for (day in daysAgo) {
@@ -126,7 +127,7 @@ class RetentionSafetyInstrumentedTest {
                     timestampOrigin = FitHistoricalObservations.TimestampOrigin.UNKNOWN,
                 )),
             )
-            assertTrue("synthetic FIT source must commit observations", written > 0)
+            if (requireWritten) assertTrue("synthetic FIT source must commit observations", written > 0)
         }
     }
 
@@ -378,7 +379,7 @@ class RetentionSafetyInstrumentedTest {
                 )
             }
             // Replaying the same source after compaction must not recreate raw rows or alter the frozen certificate.
-            commitFitDays(context, sha, listOf(4), samplesPerDay = 12)
+            commitFitDays(context, sha, listOf(4), samplesPerDay = 12, requireWritten = false)
             assertFalse(AggregationMaintenance.runPostSyncMaintenance(context).failed)
             CirqaDatabase(context).use { db ->
                 val w = db.writableDatabase
