@@ -81,6 +81,7 @@ class ActivityDatabaseInstrumentedTest {
         laps: List<Pair<Long, Double>> = emptyList(),
     ) {
         CirqaDatabase(context).use { helper ->
+            helper.ensureHistoricalStoreCopied()
             val db = helper.writableDatabase
             if (sha != null) {
                 db.execSQL("INSERT OR IGNORE INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
@@ -104,6 +105,7 @@ class ActivityDatabaseInstrumentedTest {
     private fun addProfile(context: Context, device: String, heart: List<Pair<Long, Double>>, oxygen: List<Pair<Long, Double>> = emptyList(),
                            sha: String? = null) {
         CirqaDatabase(context).use { helper ->
+            helper.ensureHistoricalStoreCopied()
             val db = helper.writableDatabase
             UnifiedMeasurements(db).ensureSchema()
             fun add(metric: String, unit: String, t: Long, v: Double, message: Int, suffix: String) {
