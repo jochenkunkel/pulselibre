@@ -508,12 +508,9 @@ internal class DashboardPeriodReader(
                         } else null
                         val chosen = fitDay ?: liveDay
                         if (chosen != null && chosen.first.isFinite()) {
-                            val hasRawInvolved = fitByDayRaw[day]?.isNotEmpty() == true || day in rawPresentDays
-                            if (hasRawInvolved || day !in rawPresentDays) {
-                                values[day] = chosen.first
-                                counts[day] = chosen.second
-                                rollupDays += day
-                            }
+                            values[day] = chosen.first
+                            counts[day] = chosen.second
+                            rollupDays += day
                         }
                     }
                     day = day.plusDays(1)

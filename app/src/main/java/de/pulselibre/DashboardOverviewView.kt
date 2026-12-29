@@ -1031,8 +1031,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         DashboardTileStatisticsCache.get(cacheKey)?.let { render(it); return }
         // Reserve the known static line geometry while the batch read runs. Without this the dashboard
         // changes scroll height asynchronously when the first stats arrive (visible as layout jump).
-        fun placeholderLine() {
-            box.addView(label(" ", 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        fun placeholderLine(text: String = " ") {
+            box.addView(label(text, 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
         run {
             var reserved = false
@@ -1064,7 +1064,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 if (feature in requestedConfig) { placeholderLine(); reserved = true }
             }
             if (DashboardTileFeature.COVERAGE in requestedConfig) {
-                placeholderLine(); placeholderLine(); placeholderLine(); reserved = true
+                placeholderLine(context.getString(R.string.dash_coverage_value, "97"))
+                placeholderLine(context.getString(R.string.dash_period_coverage_value, 7, 7, 30, 30))
+                placeholderLine(context.getString(R.string.dash_period_coverage_single_value, 0, 0))
+                reserved = true
             }
             if (DashboardTileFeature.SOURCES in requestedConfig) { placeholderLine(); reserved = true }
             if (DashboardTileFeature.WEEK_SAME_TIME in requestedConfig) { placeholderLine(); reserved = true }
@@ -1075,17 +1078,27 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 reserved = true
             }
             if (DashboardTileFeature.BAND_HISTORY in requestedConfig && BandSeries.of(measurement) != null) {
-                box.addView(label(" ", 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                // Representative text (same resource/format, dummy digits of typical width) so wrapped label height
+                // matches the populated render and the spark track cannot cause a height jump (N4).
+                val sampleDate = java.time.LocalDate.now().minusDays(1).format(
+                    java.time.format.DateTimeFormatter.ofPattern(context.shortDatePattern(false), context.displayLocale())
+                )
+                val placeholder = context.getString(
+                    R.string.ov_band_history, sampleDate, "00", "00", "00", unit, valuesText(12),
+                )
+                box.addView(label(placeholder, 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 box.addView(View(context), LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
                 reserved = true
             }
             if (DashboardTileFeature.BAND_DAY_TOTAL in requestedConfig && measurement == DashboardMeasurement.CALORIES_ACTIVE) {
-                box.addView(label(" ", 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                val placeholder = context.getString(R.string.ov_band_active_kcal, "000", "00:00")
+                box.addView(label(placeholder, 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 reserved = true
             }
             if (DashboardTileFeature.SPO2_BANDS in requestedConfig && measurement == DashboardMeasurement.OXYGEN) {
+                val placeholder = context.getString(R.string.ov_spo2_bands, 88, 88, 88)
                 box.addView(View(context), LayoutParams(-1, dp(7)).apply { topMargin = dp(8) })
-                box.addView(label(" ", 10f, muted), LayoutParams(-1, -2).apply { topMargin = dp(3) })
+                box.addView(label(placeholder, 10f, muted), LayoutParams(-1, -2).apply { topMargin = dp(3) })
                 reserved = true
             }
             if (reserved) box.visibility = View.INVISIBLE
