@@ -1085,7 +1085,9 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     feature == DashboardTileFeature.MONTH_AVG -> R.string.dash_month_avg_value
                     else -> R.string.dash_month_max_value
                 }
-                return context.getString(res, "00") + context.getString(R.string.dash_period_days_suffix, 30, 30)
+                val placeholderValue = if (unit.isBlank()) "000" else "000 $unit"
+                return context.getString(res, placeholderValue) +
+                    context.getString(R.string.dash_period_days_suffix_single, 30, 30, 88)
             }
             for (feature in listOf(
                 DashboardTileFeature.WEEK_MIN, DashboardTileFeature.WEEK_AVG, DashboardTileFeature.WEEK_MAX,
