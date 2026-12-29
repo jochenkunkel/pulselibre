@@ -764,6 +764,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val requestedConfig = descriptor.sanitize(config)
         val box = LinearLayout(context).apply { orientation = VERTICAL; visibility = View.GONE; tag = "tile_insights_${metric.title}" }
         card.content.addView(box, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        var reservedHeight = 0
+        box.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            if (reservedHeight == 0) reservedHeight = (bottom - top).coerceAtLeast(0)
+        }
         val unit = if (measurement.unit.startsWith("Geräteskala")) "" else measurement.unit
         val cumulative = descriptor.kind == DashboardTileKind.CUMULATIVE
         fun number(value: Double): String = DashboardStatFormat.value(context, value, "")
@@ -774,6 +778,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }
         fun render(stats: DashboardTileStatistics) {
             box.removeAllViews()
+            box.minimumHeight = 0
             var any = false
             if (descriptor.kind == DashboardTileKind.GAUGE) {
                 val selected = listOf(
@@ -1003,7 +1008,17 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     LayoutParams(-1, -2).apply { topMargin = dp(3) })
                 any = true
             }
-            box.visibility = if (any) View.VISIBLE else View.GONE
+            if (any) {
+                // N4: keep the measured placeholder height for populated renders when wrapping differed by a line;
+                // representative placeholder texts already cover missing dynamic rows, so the final height never grows.
+                val hasDynamicData = stats.hourly.any { it != null } || stats.fit != null ||
+                    stats.bandDay != null || stats.spo2Bands != null || stats.todayCount > 0 ||
+                    stats.weekSameTimeAverage != null || stats.week.validDays > 0 || stats.month.validDays > 0
+                if (reservedHeight > 0 && hasDynamicData) box.minimumHeight = reservedHeight
+                box.visibility = View.VISIBLE
+            } else {
+                box.visibility = View.GONE
+            }
         }
         // N3: a failed/empty batch renders an explicit unavailable state instead of staying INVISIBLE with reserved
         // blank rows. Reusing render() keeps the configured layout height with every row saying "Nicht verfügbar".
@@ -1055,22 +1070,55 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     reserved = true
                 }
             }
+            fun periodPlaceholder(feature: DashboardTileFeature): String {
+                val res = when {
+                    cumulative && feature == DashboardTileFeature.WEEK_MIN -> R.string.dash_week_min_daily_value
+                    cumulative && feature == DashboardTileFeature.WEEK_AVG -> R.string.dash_week_avg_daily_value
+                    cumulative && feature == DashboardTileFeature.WEEK_MAX -> R.string.dash_week_max_daily_value
+                    cumulative && feature == DashboardTileFeature.MONTH_MIN -> R.string.dash_month_min_daily_value
+                    cumulative && feature == DashboardTileFeature.MONTH_AVG -> R.string.dash_month_avg_daily_value
+                    cumulative && feature == DashboardTileFeature.MONTH_MAX -> R.string.dash_month_max_daily_value
+                    feature == DashboardTileFeature.WEEK_MIN -> R.string.dash_week_min_value
+                    feature == DashboardTileFeature.WEEK_AVG -> R.string.dash_week_avg_value
+                    feature == DashboardTileFeature.WEEK_MAX -> R.string.dash_week_max_value
+                    feature == DashboardTileFeature.MONTH_MIN -> R.string.dash_month_min_value
+                    feature == DashboardTileFeature.MONTH_AVG -> R.string.dash_month_avg_value
+                    else -> R.string.dash_month_max_value
+                }
+                return context.getString(res, "00") + context.getString(R.string.dash_period_days_suffix, 30, 30)
+            }
             for (feature in listOf(
                 DashboardTileFeature.WEEK_MIN, DashboardTileFeature.WEEK_AVG, DashboardTileFeature.WEEK_MAX,
                 DashboardTileFeature.MONTH_MIN, DashboardTileFeature.MONTH_AVG, DashboardTileFeature.MONTH_MAX,
-                DashboardTileFeature.PREVIOUS_PERIOD, DashboardTileFeature.TREND,
-                DashboardTileFeature.LAST_UPDATED, DashboardTileFeature.VALUE_COUNT,
             )) {
-                if (feature in requestedConfig) { placeholderLine(); reserved = true }
+                if (feature in requestedConfig) { placeholderLine(periodPlaceholder(feature)); reserved = true }
+            }
+            if (DashboardTileFeature.PREVIOUS_PERIOD in requestedConfig) {
+                placeholderLine(context.getString(R.string.dash_previous_period_missing)); reserved = true
+            }
+            if (DashboardTileFeature.TREND in requestedConfig) {
+                placeholderLine(context.getString(R.string.dash_trend_unavailable)); reserved = true
+            }
+            if (DashboardTileFeature.LAST_UPDATED in requestedConfig) {
+                placeholderLine(context.getString(R.string.dash_last_updated_missing)); reserved = true
+            }
+            if (DashboardTileFeature.VALUE_COUNT in requestedConfig) {
+                placeholderLine(context.getString(R.string.dash_value_count_value, 88)); reserved = true
             }
             if (DashboardTileFeature.COVERAGE in requestedConfig) {
-                placeholderLine(context.getString(R.string.dash_coverage_value, "97"))
-                placeholderLine(context.getString(R.string.dash_period_coverage_value, 7, 7, 30, 30))
-                placeholderLine(context.getString(R.string.dash_period_coverage_single_value, 0, 0))
+                placeholderLine(context.getString(R.string.dash_coverage_unavailable))
+                placeholderLine(context.getString(R.string.dash_period_coverage_value, 88, 88, 88, 88))
+                placeholderLine(context.getString(R.string.dash_period_coverage_single_value, 88, 88))
                 reserved = true
             }
-            if (DashboardTileFeature.SOURCES in requestedConfig) { placeholderLine(); reserved = true }
-            if (DashboardTileFeature.WEEK_SAME_TIME in requestedConfig) { placeholderLine(); reserved = true }
+            if (DashboardTileFeature.SOURCES in requestedConfig) {
+                placeholderLine(sourcesLine(metric.note.takeIf { it.isNotBlank() } ?: context.getString(R.string.dash_unavailable)))
+                reserved = true
+            }
+            if (DashboardTileFeature.WEEK_SAME_TIME in requestedConfig) {
+                placeholderLine(context.getString(R.string.ov_week_now, "00") + "  ▲ +00")
+                reserved = true
+            }
             // N4: reserve dynamic option rows with the same geometry as their final render so real FIT/hourly data
             // cannot grow the card after the background batch completes.
             if (includeDayCourse) {
@@ -1084,19 +1132,19 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     java.time.format.DateTimeFormatter.ofPattern(context.shortDatePattern(false), context.displayLocale())
                 )
                 val placeholder = context.getString(
-                    R.string.ov_band_history, sampleDate, "00", "00", "00", unit, valuesText(12),
+                    R.string.ov_band_history, sampleDate, "000", "000", "000", unit, valuesText(100),
                 )
                 box.addView(label(placeholder, 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 box.addView(View(context), LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
                 reserved = true
             }
             if (DashboardTileFeature.BAND_DAY_TOTAL in requestedConfig && measurement == DashboardMeasurement.CALORIES_ACTIVE) {
-                val placeholder = context.getString(R.string.ov_band_active_kcal, "000", "00:00")
+                val placeholder = context.getString(R.string.ov_band_active_kcal, "0000", "00:00")
                 box.addView(label(placeholder, 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 reserved = true
             }
             if (DashboardTileFeature.SPO2_BANDS in requestedConfig && measurement == DashboardMeasurement.OXYGEN) {
-                val placeholder = context.getString(R.string.ov_spo2_bands, 88, 88, 88)
+                val placeholder = context.getString(R.string.ov_spo2_bands, 100, 100, 100)
                 box.addView(View(context), LayoutParams(-1, dp(7)).apply { topMargin = dp(8) })
                 box.addView(label(placeholder, 10f, muted), LayoutParams(-1, -2).apply { topMargin = dp(3) })
                 reserved = true
