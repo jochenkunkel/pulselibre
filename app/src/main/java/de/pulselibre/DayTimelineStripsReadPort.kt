@@ -53,7 +53,7 @@ internal class DatabaseDayTimelineStripsReadPort(
         DayTimelineStripSnapshot(
             sleep = SleepStages.segments(night.events)
                 .filter { it.endMs > request.dayStartMs && it.startMs < request.dayEndMs },
-            activities = readSessions(db.readableDatabase)
+            activities = (de.pulselibre.activities.ActivityRepository.bandSessions(context) ?: readSessions(db.readableDatabase))
                 .filter { it.endMs > request.dayStartMs && it.startMs < request.dayEndMs }
         )
     }

@@ -414,6 +414,7 @@ class MainActivity : AppCompatActivity() {
                 AggregationMaintenanceDiagnostics.recordBackfillPending(applicationContext, backfillFollowUp)
                 AggregationMaintenanceDiagnostics.finish(applicationContext)
                 if (backfillFollowUp) AggregationMaintenanceWork.enqueue(applicationContext, 2_000L)
+                de.pulselibre.activities.ActivityMigrationWork.enqueue(applicationContext, 1_000L)
             }
         }
     }

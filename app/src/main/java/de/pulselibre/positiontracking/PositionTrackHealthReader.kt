@@ -6,7 +6,9 @@ import android.content.Context
 internal class PositionTrackHealthReader(
     private val readPort: PositionTrackHealthReadPort
 ) {
-    constructor(context: Context) : this(DatabasePositionTrackHealthReadPort(context))
+    constructor(context: Context) : this(PositionTrackHealthReadPort { request ->
+        de.pulselibre.activities.ActivityRepository.health(context, request)
+    })
 
     fun read(session: PositionSession): Map<String, List<Pair<Long, Double>>> = try {
         val from = session.startMs - 60_000L

@@ -3990,7 +3990,10 @@ class CirqaMlHandshakeProbe(private val context: Context, private val adapter: B
                 HistorySyncProgress.fromReport(syncFinalReport).stage
             }.getOrDefault(HistorySyncStage.FINISHED_INCOMPLETE)
             emitSyncProgress(terminalProgress)
-            if (syncCompletedFiles > 0) AggregationMaintenance.scheduleAfterSync(context)
+            if (syncCompletedFiles > 0) {
+                AggregationMaintenance.scheduleAfterSync(context)
+                de.pulselibre.activities.ActivityMigrationWork.enqueue(context, 1_000L)
+            }
         }
         legacy5030Only?.let { it.abort(it.token) }
         passive5050Session.stop()

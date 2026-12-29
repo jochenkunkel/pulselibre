@@ -282,10 +282,9 @@ class GenericObservationProvenanceInstrumentedTest {
         }
         val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
         val metadata = manifest.getJSONObject("entries")
-        val removed = "canonical_generic_observation_provenance.jsonl"
-        metadata.remove(removed)
+        val removed = listOf("canonical_generic_observation_provenance.jsonl", "activity_database.jsonl")
+        removed.forEach { metadata.remove(it); entries.remove(it) }
         manifest.put("version", 20).put("entries", metadata)
-        entries.remove(removed)
         entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
         return ByteArrayOutputStream().also { output ->
             ZipOutputStream(output).use { zip ->
@@ -1002,6 +1001,17 @@ class GenericObservationProvenanceInstrumentedTest {
         entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
     }
 
+    /** Converts a current archive into an exact legacy-version archive (v23 added activity_database.jsonl). */
+    private fun asLegacyVersion(archive: ByteArray, version: Int): ByteArray = rewriteZip(archive) { entries ->
+        val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
+        manifest.put("version", version)
+        if (version < 23) {
+            entries.remove("activity_database.jsonl")
+            manifest.getJSONObject("entries").remove("activity_database.jsonl")
+        }
+        entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
+    }
+
     @Test fun backupV22WithNullProtocolIsParseableAndLegacyParserCoercesNullToLiteral() = withContext { _, context ->
         val unknown = provenance(GenericObservationSourceKind.HISTORY, quality = null).copy(protocol = null)
         val item = record("null-protocol-line", 30_000L, prov = unknown)
@@ -1034,10 +1044,10 @@ class GenericObservationProvenanceInstrumentedTest {
         assertTrue("legacy parse would accept the invented literal protocol",
             StoredGenericObservationProvenance(item.deviceId, item.metric, item.measuredAtEpochMillis,
                 item.sampleId, legacyParsed).isValid())
-        // v22 is rejected by old builds by unknown version before any provenance line is parsed or data mutated.
+        // The current version is rejected by old builds by unknown version before any provenance line is parsed or data mutated.
         val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
         DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive)).use { plan ->
-            assertEquals(22, plan.version)
+            assertEquals(BACKUP_VERSION, plan.version)
             assertEquals(1L, plan.genericProvenance)
         }
         val manifest = java.util.zip.ZipInputStream(ByteArrayInputStream(archive)).use { zip ->
@@ -1050,7 +1060,7 @@ class GenericObservationProvenanceInstrumentedTest {
             }
             requireNotNull(found)
         }
-        assertEquals(22, manifest.getInt("version"))
+        assertEquals(BACKUP_VERSION, manifest.getInt("version"))
         assertTrue("old build version whitelist ends at 21", manifest.getInt("version") !in 1..21)
     }
 
@@ -1078,7 +1088,7 @@ class GenericObservationProvenanceInstrumentedTest {
         assertTrue("JSON null must stay JSON null", nullLine.isNull("protocol"))
 
         for (version in listOf(22, 21)) {
-            val versionArchive = if (version == 22) archive else rewriteManifestVersion(archive, 21)
+            val versionArchive = asLegacyVersion(archive, version)
             val targetRoot = Files.createTempDirectory(base.cacheDir.toPath(), "q2-v$version-").toFile()
             val target = IsolatedContext(base, targetRoot, "q2v$version-${System.nanoTime()}")
             try {
@@ -1103,7 +1113,7 @@ class GenericObservationProvenanceInstrumentedTest {
         assertTrue(DatabaseCanonicalObservationStore(context).use { it.appendAtomic(listOf(
             record("tamper", 10_000L, prov = provenance(GenericObservationSourceKind.HISTORY).copy(protocol = null))
         )) }.committed)
-        val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+        val archive = asLegacyVersion(ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray(), 22)
         val entryName = "canonical_generic_observation_provenance.jsonl"
         // Checksum tamper: entry bytes differ from manifest digest.
         val checksumTampered = rewriteZip(archive) { entries ->

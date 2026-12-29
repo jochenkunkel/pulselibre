@@ -62,6 +62,8 @@ getrennten, kleinen Schritten untersucht.
 - Echtzeit-Diagnosebericht: `ble.report.CirqaRealtimeSummaryBuilder` formatiert bereits erfasste Herzfrequenz-, Schritt-, Discovery- und GATT-Trace-Werte; Erfassung, Protokollablauf und Transport bleiben bei `CirqaMlHandshakeProbe`.
 - Legacy-FIT-Dateispeicherung: `ble.storage.CirqaLegacyFitFileStore` schreibt verifizierte Dateien synchron in eine private Session und verweigert Überschreiben; CRC-Prüfung und nächste GATT-Anforderung bleiben im Probe-Ablauf.
 
+- Separate Aktivitätsdatenbank (#1439): `activities.ActivityDatabase`, `ActivityRepository`, `ActivityMigration`, `ActivityMigrationWork` und `ActivityBackup` speichern Bandaktivitäten, Zeitreihen, Runden, GPS-Spuren, manuelle Metadaten und Migrationsstatus in `pulselibre_activity.db` (Backup v23, Fallback während Migration). Details: [Aktivitätsdatenbank](ACTIVITY_DATABASE.md).
+
 ## Verbleibende Grenzen
 
 `MainActivity` besitzt den Android-Lifecycle, setzt die Bildschirmbereiche zusammen und verbindet UI-Callbacks mit App-Aktionen. Die ausgelagerten Builder und Controller halten ihre jeweiligen Darstellungs- und Entscheidungsgrenzen; die Activity führt die Android-Berechtigungsdialoge und langlebigen Serviceaktionen aus.

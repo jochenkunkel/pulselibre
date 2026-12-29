@@ -1,0 +1,818 @@
+package de.pulselibre.activities
+
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
+import de.pulselibre.CirqaDatabase
+import de.pulselibre.UnifiedMeasurements
+import de.pulselibre.positiontracking.DatabasePositionTrackHealthReadPort
+import de.pulselibre.positiontracking.PositionPoint
+import de.pulselibre.positiontracking.PositionSession
+import de.pulselibre.positiontracking.PositionTrackHealthReadRequest
+import de.pulselibre.positiontracking.PositionTrackHealthSample
+import de.pulselibre.positiontracking.PositionTrackStore
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class ActivityMigrationInfo(
+    val status: String,
+    val phase: String,
+    val migratedBands: Int,
+    val migratedTracks: Int,
+    val lastError: String?
+) {
+    val complete: Boolean get() = status == "COMPLETE"
+    val failed: Boolean get() = status == "FAILED"
+    val pending: Boolean get() = status == "PENDING" || status == "RUNNING"
+}
+
+internal data class ActivityLoadResult(
+    val entries: List<ActivityEntry>,
+    val pointsByKey: Map<String, List<PositionPoint>>,
+    val profilesByKey: Map<String, ActivityProfileSamples>,
+    val incompleteKeys: Set<String>,
+    val migration: ActivityMigrationInfo,
+    val fromDatabase: Boolean
+)
+
+/** Reads activity views from the separate activity database; falls back to legacy stores while migration is open. */
+internal object ActivityRepository {
+    fun load(context: Context): ActivityLoadResult {
+        if (context.getDatabasePath(ActivityDatabase.NAME).isFile) {
+            var stale = false
+            try {
+                ActivityDatabase(context).use { helper ->
+                    val db = helper.readableDatabase
+                    val info = ActivityMigration.state(db)
+                    if (info.complete) {
+                        val stored = db.rawQuery("SELECT legacy_signature FROM ${ActivityDatabase.STATE} WHERE id=1", null)
+                            .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+                        if (stored != null && stored == ActivityMigration.legacySignature(context)) {
+                            return readDatabaseFrom(db, info)
+                        }
+                        stale = true
+                    }
+                }
+            } catch (_: Exception) {
+                try { ActivityMigration.markStale(context) } catch (_: Exception) { }
+            }
+            if (stale) {
+                try { ActivityMigration.migrateBatch(context, 128) } catch (_: Exception) { }
+                val status = ActivityMigration.status(context)
+                try {
+                    val stored = readDatabase(context, status)
+                    if (status.complete && !ActivityMigration.isStale(context)) return stored
+                    val legacy = legacyRead(context, status)
+                    try { ActivityMigrationWork.enqueue(context) } catch (_: Exception) { }
+                    return mergeDuringResync(stored, legacy, status)
+                } catch (_: Exception) {
+                    try { ActivityMigration.markStale(context) } catch (_: Exception) { }
+                }
+            }
+        }
+        val status = ActivityMigration.status(context)
+        try { ActivityMigrationWork.enqueue(context) } catch (_: Exception) { }
+        return legacyRead(context, status)
+    }
+
+    private fun mergeDuringResync(
+        stored: ActivityLoadResult,
+        legacy: ActivityLoadResult,
+        migration: ActivityMigrationInfo,
+    ): ActivityLoadResult {
+        val legacyByKey = legacy.entries.associateBy { it.key }
+        val merged = (legacy.entries + stored.entries.filter { it.key !in legacyByKey })
+            .distinctBy { it.key }
+            .sortedWith(compareByDescending<ActivityEntry> { it.startMs }.thenBy { it.key })
+        val points = HashMap<String, List<PositionPoint>>(stored.pointsByKey)
+        points.putAll(legacy.pointsByKey)
+        val profiles = HashMap<String, ActivityProfileSamples>(stored.profilesByKey)
+        profiles.putAll(legacy.profilesByKey)
+        return ActivityLoadResult(
+            entries = merged,
+            pointsByKey = points,
+            profilesByKey = profiles,
+            incompleteKeys = stored.incompleteKeys,
+            migration = migration,
+            fromDatabase = true,
+        )
+    }
+
+    fun rawDatabase(context: Context, block: (SQLiteDatabase) -> Unit) {
+        ActivityDatabase(context).use { block(it.writableDatabase) }
+    }
+
+    private fun readDatabase(context: Context, migration: ActivityMigrationInfo): ActivityLoadResult =
+        ActivityDatabase(context).use { helper -> readDatabaseFrom(helper.readableDatabase, migration) }
+
+    private fun readDatabaseFrom(db: SQLiteDatabase, migration: ActivityMigrationInfo): ActivityLoadResult {
+        val lapGroups = HashMap<String, LinkedHashMap<Triple<Long, String, String?>, LinkedHashMap<String, Double>>>()
+            db.rawQuery("SELECT activity_key,at_ms,metric,value,device_id,source_sha256 FROM ${ActivityDatabase.LAPS} ORDER BY activity_key,at_ms,metric",
+                null).use { c ->
+                while (c.moveToNext()) {
+                    val key = c.getString(0)
+                    val at = c.getLong(1); val device = c.getString(4)
+                    val sha = if (c.isNull(5)) null else c.getString(5)
+                    lapGroups.getOrPut(key) { LinkedHashMap() }
+                        .getOrPut(Triple(at, device, sha)) { LinkedHashMap() }[c.getString(2)] = c.getDouble(3)
+                }
+            }
+            val lapsByKey = lapGroups.mapValues { (_, groups) ->
+                groups.map { (id, values) -> BandLap(id.first, values, id.second, id.third) }
+            }
+            val bands = ArrayList<BandSession>()
+            val incomplete = HashSet<String>()
+            db.rawQuery("""SELECT activity_key,legacy_key,start_ms,duration_s,end_ms,avg_hr,max_hr,calories,sport,distance_m,
+                timer_s,avg_speed_mps,training_effect,moving_s,extras_json,source_device,source_record,source_sha256,
+                completeness FROM ${ActivityDatabase.BAND} ORDER BY start_ms DESC, activity_key""", null).use { c ->
+                while (c.moveToNext()) {
+                    val key = c.getString(0)
+                    val extras = HashMap<String, Double>()
+                    runCatching { JSONObject(c.getString(14)) }.getOrNull()?.let { o ->
+                        for (k in o.keys()) {
+                            val v = o.optDouble(k, Double.NaN)
+                            if (v.isFinite()) extras[k] = v
+                        }
+                    }
+                    var session = BandSession(
+                        startMs = c.getLong(2),
+                        durationSeconds = c.getDouble(3),
+                        avgHeartRate = c.nullableDouble(5),
+                        maxHeartRate = c.nullableDouble(6),
+                        calories = c.nullableDouble(7),
+                        sport = if (c.isNull(8)) null else c.getInt(8),
+                        distanceMeters = c.nullableDouble(9),
+                        timerSeconds = c.nullableDouble(10),
+                        avgSpeedMps = c.nullableDouble(11),
+                        trainingEffect = c.nullableDouble(12),
+                        extras = extras,
+                        sourceDeviceId = c.getString(15),
+                        sourceRecordId = c.getString(16),
+                        movingSeconds = c.nullableDouble(13),
+                    )
+                    session = BandLaps.assign(listOf(session), lapsByKey[key].orEmpty()).single()
+                    bands += session
+                    if (c.getString(18) != "COMPLETE") incomplete += session.sessionKey
+                }
+            }
+            val tracks = ArrayList<PositionSession>()
+            val pointsByTrack = HashMap<Long, MutableList<PositionPoint>>()
+            db.rawQuery("SELECT track_id,start_ms,end_ms,label FROM ${ActivityDatabase.TRACKS} ORDER BY start_ms DESC, track_id",
+                null).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val session = PositionSession(id, c.getLong(1), if (c.isNull(2)) null else c.getLong(2),
+                        if (c.isNull(3)) null else c.getString(3))
+                    tracks += session
+                }
+            }
+            db.rawQuery("""SELECT track_id,time_ms,lat,lon,accuracy_m,provider,altitude_m,speed_mps,bearing_deg
+                FROM ${ActivityDatabase.POINTS} ORDER BY track_id,time_ms,provider""", null).use { c ->
+                while (c.moveToNext()) {
+                    pointsByTrack.getOrPut(c.getLong(0)) { mutableListOf() } += PositionPoint(
+                        c.getLong(1), c.getDouble(2), c.getDouble(3),
+                        c.nullableDouble(4)?.toFloat(), c.getString(5)?.takeIf { it.isNotEmpty() },
+                        c.nullableDouble(6), c.nullableDouble(7)?.toFloat(), c.nullableDouble(8)?.toFloat()
+                    )
+                }
+            }
+            val entries = ActivityCatalog.merge(bands, tracks, System.currentTimeMillis())
+            val partialBands = incomplete.toSet()
+            val resolvedIncomplete = entries.filter { entry ->
+                (entry.band?.let { it.sessionKey in partialBands } == true) || entry.track?.endMs == null
+            }.mapTo(HashSet()) { it.key }
+            incomplete.clear()
+            incomplete += resolvedIncomplete
+            val pointsByKey = HashMap<String, List<PositionPoint>>()
+            for (entry in entries) {
+                pointsByKey[entry.key] = entry.track?.let { pointsByTrack[it.id].orEmpty() }.orEmpty()
+            }
+        val profiles = readProfiles(db, bands)
+        return ActivityLoadResult(entries, pointsByKey, profiles, incomplete, migration, fromDatabase = true)
+    }
+
+    private fun readProfiles(db: SQLiteDatabase, bands: List<BandSession>): Map<String, ActivityProfileSamples> {
+        if (bands.isEmpty()) return emptyMap()
+        data class ProfileRow(val metric: String, val ms: Long, val value: Double, val origin: String)
+        val byKey = HashMap<String, MutableList<ProfileRow>>()
+        db.rawQuery("""SELECT activity_key,metric,measured_at_ms,value,origin FROM ${ActivityDatabase.SERIES}
+            WHERE metric IN ('bpm','heart_rate','spo2','spo2_percent') ORDER BY activity_key,measured_at_ms""", null).use { c ->
+            while (c.moveToNext()) {
+                val value = c.getDouble(3)
+                if (value.isFinite()) byKey.getOrPut(c.getString(0)) { mutableListOf() } +=
+                    ProfileRow(c.getString(1), c.getLong(2), value, c.getString(4) ?: "")
+            }
+        }
+        val heartMetrics = setOf("bpm", "heart_rate")
+        val oxygenMetrics = setOf("spo2", "spo2_percent")
+        fun select(rows: List<ProfileRow>, metrics: Set<String>): List<Pair<Long, Double>> {
+            val unified = rows.filter { it.origin == "unified_band" && it.metric in metrics }
+            val chosen = if (unified.isNotEmpty()) unified else rows.filter { it.metric in metrics }
+            return chosen.map { it.ms to it.value }.distinct().sortedBy { it.first }
+        }
+        val result = HashMap<String, ActivityProfileSamples>()
+        for (session in bands) {
+            val rows = byKey[session.sessionKey].orEmpty()
+            if (rows.isEmpty()) continue
+            val heart = select(rows, heartMetrics)
+            val oxygen = select(rows, oxygenMetrics)
+            if (heart.isEmpty() && oxygen.isEmpty()) continue
+            result[session.sessionKey] = ActivityProfileSamples(
+                heart = ActivityMultiProfile.measurements(heart, session.startMs, session.endMs, 30.0, 240.0),
+                oxygen = ActivityMultiProfile.measurements(oxygen, session.startMs, session.endMs, 1.0, 100.0),
+            )
+        }
+        return result
+    }
+
+    private fun legacyRead(context: Context, migration: ActivityMigrationInfo): ActivityLoadResult {
+        val snapshot = DatabaseActivitiesReadPort(context).read {
+            ActivityHiddenStore.isHidden(context, it.preferenceKeys)
+        }
+        val entries: List<ActivityEntry>
+        val pointsByKey = HashMap<String, List<PositionPoint>>()
+        PositionTrackStore(context).use { store ->
+            val tracks = store.sessions()
+            entries = ActivityCatalog.merge(snapshot.sessions, tracks, System.currentTimeMillis())
+            for (entry in entries) {
+                pointsByKey[entry.key] = entry.track?.let { store.points(it.id) }.orEmpty()
+            }
+        }
+        return ActivityLoadResult(
+            entries = entries,
+            pointsByKey = pointsByKey,
+            profilesByKey = snapshot.profilesBySessionKey,
+            incompleteKeys = emptySet(),
+            migration = migration,
+            fromDatabase = false,
+        )
+    }
+
+    fun delete(context: Context, entry: ActivityEntry) {
+        ActivityDatabase(context).use { helper ->
+            entry.band?.let { helper.deleteActivity(it.sessionKey) }
+            entry.track?.let {
+                helper.deleteTrack(it.id)
+                helper.deleteActivity(ActivityKeys.trackKey(it.startMs))
+            }
+            if (entry.band == null) helper.deleteActivity(entry.key)
+        }
+    }
+
+    /** Synchronizes a stale complete archive in bounded steps; returns the current migration status. */
+    private fun synchronizeIfStale(context: Context): ActivityMigrationInfo {
+        var status = ActivityMigration.status(context)
+        if (status.complete && ActivityMigration.isStale(context)) {
+            try { ActivityMigration.migrateBatch(context, 128) } catch (_: Exception) { }
+            status = ActivityMigration.status(context)
+        }
+        return status
+    }
+
+    fun positionTracks(context: Context): List<PositionSession> {
+        val status = synchronizeIfStale(context)
+        if (status.complete) {
+            try {
+                return readDatabase(context, status).entries.mapNotNull { it.track }.distinctBy { it.id }
+            } catch (_: Exception) { }
+        }
+        return PositionTrackStore(context).use { it.sessions() }
+    }
+
+    fun points(context: Context, trackId: Long): List<PositionPoint> {
+        try {
+            ActivityDatabase(context).use { helper ->
+                val db = helper.readableDatabase
+                if (ActivityMigration.state(db).complete) {
+                    val result = ArrayList<PositionPoint>()
+                    db.rawQuery("""SELECT time_ms,lat,lon,accuracy_m,provider,altitude_m,speed_mps,bearing_deg
+                        FROM ${ActivityDatabase.POINTS} WHERE track_id=? ORDER BY time_ms,provider""", arrayOf(trackId.toString())).use { c ->
+                        while (c.moveToNext()) {
+                            result += PositionPoint(c.getLong(0), c.getDouble(1), c.getDouble(2),
+                                c.nullableDouble(3)?.toFloat(), c.getString(4)?.takeIf { it.isNotEmpty() },
+                                c.nullableDouble(5), c.nullableDouble(6)?.toFloat(), c.nullableDouble(7)?.toFloat())
+                        }
+                    }
+                    return result
+                }
+            }
+        } catch (_: Exception) { }
+        return PositionTrackStore(context).use { it.points(trackId) }
+    }
+
+    fun health(context: Context, request: PositionTrackHealthReadRequest): List<PositionTrackHealthSample> {
+        try {
+            ActivityDatabase(context).use { helper ->
+                val db = helper.readableDatabase
+                if (ActivityMigration.state(db).complete) {
+                    val result = ArrayList<PositionTrackHealthSample>()
+                    db.rawQuery("""SELECT metric,measured_at_ms,value FROM ${ActivityDatabase.SERIES}
+                        WHERE metric IN ('bpm','heart_rate','spo2','spo2_percent') AND measured_at_ms>=? AND measured_at_ms<?
+                        ORDER BY measured_at_ms,metric""",
+                        arrayOf(request.startInclusiveMs.toString(), request.endExclusiveMs.toString())).use { c ->
+                        while (c.moveToNext()) result += PositionTrackHealthSample(c.getString(0), c.getLong(1), c.getDouble(2))
+                    }
+                    return result
+                }
+            }
+        } catch (_: Exception) { }
+        return DatabasePositionTrackHealthReadPort(context).read(request)
+    }
+
+    /** Read-only band-session view for evaluations; null means the archive is not complete and the legacy port must be used. */
+    fun bandSessions(context: Context, startMs: Long? = null, endMs: Long? = null): List<BandSession>? = try {
+        val status = synchronizeIfStale(context)
+        if (!status.complete) null
+        else {
+            ActivityDatabase(context).use { helper ->
+                val where = if (startMs != null && endMs != null) "WHERE start_ms>=? AND start_ms<?" else ""
+                val args = if (startMs != null && endMs != null) arrayOf(startMs.toString(), endMs.toString()) else null
+                helper.readableDatabase.rawQuery("""SELECT activity_key,legacy_key,start_ms,duration_s,end_ms,avg_hr,max_hr,calories,sport,distance_m,
+                    timer_s,avg_speed_mps,training_effect,moving_s,extras_json,source_device,source_record,source_sha256
+                    FROM ${ActivityDatabase.BAND} $where ORDER BY start_ms DESC, activity_key""", args).use { c ->
+                    buildList { while (c.moveToNext()) {
+                        val extras = HashMap<String, Double>()
+                        runCatching { JSONObject(c.getString(14)) }.getOrNull()?.let { o ->
+                            for (k in o.keys()) o.optDouble(k, Double.NaN).takeIf { it.isFinite() }?.let { extras[k] = it }
+                        }
+                        add(BandSession(
+                            startMs = c.getLong(2), durationSeconds = c.getDouble(3),
+                            avgHeartRate = c.nullableDouble(5), maxHeartRate = c.nullableDouble(6),
+                            calories = c.nullableDouble(7), sport = if (c.isNull(8)) null else c.getInt(8),
+                            distanceMeters = c.nullableDouble(9), timerSeconds = c.nullableDouble(10),
+                            avgSpeedMps = c.nullableDouble(11), trainingEffect = c.nullableDouble(12),
+                            movingSeconds = c.nullableDouble(13), extras = extras,
+                            sourceDeviceId = c.getString(15), sourceRecordId = c.getString(16),
+                        ))
+                    } }
+                }
+            }
+        }
+    } catch (_: Exception) { null }
+
+    /** ActivitiesReadPort backed by the activity database after a complete migration, else the legacy reader. */
+    internal class SessionReadPort(private val context: Context) : ActivitiesReadPort {
+        private val legacy = DatabaseActivitiesReadPort(context, refreshProjection = {})
+        override fun read(excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot = readInternal(null, null, excluded)
+        override fun readRange(startMs: Long, endMs: Long, excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot =
+            readInternal(startMs, endMs, excluded)
+        private fun readInternal(startMs: Long?, endMs: Long?, excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot {
+            val sessions = bandSessions(context, startMs, endMs)
+                ?: return if (startMs != null && endMs != null) legacy.readRange(startMs, endMs, excluded) else legacy.read(excluded)
+            return ActivitiesReadSnapshot(sessions = sessions)
+        }
+    }
+}
+
+/** Resumable, idempotent migration from legacy stores into [ActivityDatabase]. */
+internal object ActivityMigration {
+    private const val STATUS_PENDING = "PENDING"
+    private const val STATUS_RUNNING = "RUNNING"
+    private const val STATUS_COMPLETE = "COMPLETE"
+    private const val STATUS_FAILED = "FAILED"
+    private const val PHASE_TRACKS = "TRACKS"
+    private const val PHASE_BANDS = "BANDS"
+    private const val PHASE_PREFS = "PREFS"
+    private const val PHASE_DONE = "DONE"
+
+    fun state(db: SQLiteDatabase): ActivityMigrationInfo {
+        val has = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(ActivityDatabase.STATE))
+            .use { it.moveToFirst() }
+        if (!has) return ActivityMigrationInfo(STATUS_PENDING, PHASE_TRACKS, 0, 0, null)
+        return db.rawQuery("SELECT status,phase,migrated_bands,migrated_tracks,last_error FROM ${ActivityDatabase.STATE} WHERE id=1", null)
+            .use { c ->
+                if (!c.moveToFirst()) ActivityMigrationInfo(STATUS_PENDING, PHASE_TRACKS, 0, 0, null)
+                else ActivityMigrationInfo(c.getString(0), c.getString(1), c.getInt(2), c.getInt(3),
+                    if (c.isNull(4)) null else c.getString(4))
+            }
+    }
+
+    fun status(context: Context): ActivityMigrationInfo {
+        if (!context.getDatabasePath(ActivityDatabase.NAME).isFile) {
+            return ActivityMigrationInfo(STATUS_PENDING, PHASE_TRACKS, 0, 0, null)
+        }
+        return try {
+            ActivityDatabase(context).use { helper -> state(helper.readableDatabase) }
+        } catch (e: Exception) {
+            // A damaged archive must never block the legacy read path.
+            ActivityMigrationInfo(STATUS_FAILED, PHASE_TRACKS, 0, 0, e.javaClass.simpleName)
+        }
+    }
+
+    fun isStale(context: Context): Boolean {
+        if (!context.getDatabasePath(ActivityDatabase.NAME).isFile) return true
+        val stored = try {
+            ActivityDatabase(context).use { helper ->
+                helper.readableDatabase.rawQuery("SELECT legacy_signature FROM ${ActivityDatabase.STATE} WHERE id=1", null).use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+                }
+            }
+        } catch (_: Exception) { null } ?: return true
+        return stored != legacySignature(context)
+    }
+
+    fun markStale(context: Context) {
+        ActivityDatabase(context).use { helper ->
+            val db = helper.writableDatabase
+            db.beginTransaction()
+            try {
+                val signature = legacySignature(context)
+                db.execSQL("INSERT OR REPLACE INTO ${ActivityDatabase.STATE}(id,status,phase,track_cursor_start_ms,track_cursor_id,band_cursor_start_ms,band_cursor_key,migrated_bands,migrated_tracks,last_error,legacy_signature,updated_at_ms) VALUES(1,'PENDING','TRACKS',-1,-1,-1,'',0,0,NULL,?,?)",
+                    arrayOf<Any>(signature, System.currentTimeMillis()))
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+    }
+
+    private data class TrackWindow(val start: Long, val end: Long)
+
+    fun legacySignature(context: Context): String {
+        val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        val track = context.getDatabasePath(PositionTrackStore.NAME)
+        var windows = emptyList<TrackWindow>()
+        fun computeTrack(db: SQLiteDatabase): String {
+            fun q(sql: String): String = try {
+                db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
+            } catch (_: Exception) { "-" }
+            windows = db.rawQuery("""SELECT start_ms,COALESCE(end_ms,(SELECT MAX(time_ms) FROM points WHERE session_id=sessions.id),start_ms)
+                FROM sessions ORDER BY start_ms,id""", null).use { c ->
+                buildList { while (c.moveToNext()) add(TrackWindow(c.getLong(0), c.getLong(1))) }
+            }
+            return "s=" + q("SELECT COUNT(*)||':'||COALESCE(MAX(id),0)||':'||COALESCE(TOTAL(COALESCE(end_ms,0)),0)||':'||COALESCE(TOTAL(length(COALESCE(label,''))),0) FROM sessions") +
+                ",p=" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(lat),0)||':'||COALESCE(TOTAL(lon),0)||':'||COALESCE(TOTAL(time_ms),0) FROM points")
+        }
+        val trackData = if (!track.isFile) "track:absent" else {
+            val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
+            if (raw != null) {
+                try { raw.use { computeTrack(it) } } catch (_: Exception) {
+                    windows = emptyList()
+                    try { PositionTrackStore(context).use { computeTrack(it.readableDatabase) } } catch (_: Exception) { "track:error" }
+                }
+            } else {
+                try { PositionTrackStore(context).use { computeTrack(it.readableDatabase) } } catch (_: Exception) { windows = emptyList(); "track:error" }
+            }
+        }
+        fun computeMain(db: SQLiteDatabase): String {
+            fun q(sql: String, args: Array<String>? = null): String = try {
+                db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
+            } catch (_: Exception) { "-" }
+            val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
+                FROM observations WHERE metric LIKE 'activity\_%' ESCAPE '\' OR metric LIKE 'lap\_%' ESCAPE '\'""")
+            val bandProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(u.value),0)
+                FROM observations a JOIN unified_measurements u
+                  ON u.origin='band' AND u.device_id=a.device_id AND u.display_duplicate=0
+                 AND u.metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                 AND u.measured_at_ms >= a.measured_at_ms
+                 AND u.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
+                WHERE a.metric='activity_duration' AND a.value>0""")
+            val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
+                FROM observations a JOIN observations o
+                  ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                 AND o.measured_at_ms >= a.measured_at_ms
+                 AND o.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
+                WHERE a.metric='activity_duration' AND a.value>0""")
+            val provenance = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
+                COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(length(quality)),0) FROM fit_observation_provenance""")
+            val healthFrom = windows.minOfOrNull { it.start - 60_000L }
+            val healthTo = windows.maxOfOrNull { it.end + 60_000L }
+            val trackHealth = if (healthFrom == null || healthTo == null) "none" else {
+                val metrics = "'bpm','heart_rate','spo2','spo2_percent'"
+                q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics) AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString())) +
+                    "/" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString()))
+            }
+            return listOf("a=$activityObs", "u=$bandProfile", "r=$rawProfile", "p=$provenance", "th=$trackHealth").joinToString(",")
+        }
+        val mainSig = if (!main.isFile) "main:absent" else {
+            val raw = try { SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
+            if (raw != null) {
+                try { raw.use { computeMain(it) } } catch (_: Exception) {
+                    try { CirqaDatabase(context).use { computeMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
+                }
+            } else {
+                try { CirqaDatabase(context).use { computeMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
+            }
+        }
+        return "$mainSig|$trackData"
+    }
+
+    fun migrateAll(context: Context, maxBatches: Int = 10000): ActivityMigrationInfo {
+        var info = status(context)
+        if (info.complete && isStale(context)) markStale(context)
+        var n = 0
+        while (n < maxBatches) {
+            info = migrateBatch(context, 64)
+            if (info.complete || info.failed) return info
+            n++
+        }
+        return info
+    }
+
+    fun migrateBatch(context: Context, maxItems: Int = 64): ActivityMigrationInfo =
+        synchronized(MIGRATION_LOCK) { migrateBatchLocked(context, maxItems) }
+
+    private fun migrateBatchLocked(context: Context, maxItems: Int): ActivityMigrationInfo {
+        require(maxItems > 0)
+        val helper = ActivityDatabase(context)
+        val db = helper.writableDatabase
+        try {
+            var state = readState(db)
+            if (state.status == STATUS_COMPLETE) {
+                if (!isStale(context)) return status(context)
+                markStale(context)
+                state = readState(db)
+            }
+            var signature = state.signature ?: legacySignature(context)
+            var phase = if (state.phase == PHASE_DONE) PHASE_TRACKS else state.phase
+            var trackStart = state.trackStart
+            var trackId = state.trackId
+            var bandStart = state.bandStart
+            var bandKey = state.bandKey
+            var bandsMigrated = state.bands
+            var tracksMigrated = state.tracks
+            var budget = maxItems
+            updateState(db, STATUS_RUNNING, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
+
+            while (budget > 0 && phase != PHASE_DONE) {
+                when (phase) {
+                    PHASE_TRACKS -> {
+                        val (tracks, more) = PositionTrackStore(context).use { store ->
+                            val remaining = store.sessions()
+                                .sortedWith(compareBy<PositionSession> { it.startMs }.thenBy { it.id })
+                                .filter { it.startMs > trackStart || (it.startMs == trackStart && it.id > trackId) }
+                            val selected = remaining.take(budget)
+                            selected.map { it to store.points(it.id) } to (remaining.size > selected.size)
+                        }
+                        CirqaDatabase(context).use { main ->
+                            val mainDb = main.writableDatabase
+                            db.beginTransaction()
+                            try {
+                                for ((session, points) in tracks) {
+                                    db.putOrThrow(ActivityDatabase.TRACKS) {
+                                        put("track_id", session.id); put("track_key", ActivityKeys.trackKey(session.startMs))
+                                        put("start_ms", session.startMs); put("end_ms", session.endMs); put("label", session.label)
+                                        put("updated_at_ms", System.currentTimeMillis())
+                                    }
+                                    for (p in points) {
+                                        db.putOrThrow(ActivityDatabase.POINTS) {
+                                            put("track_id", session.id); put("time_ms", p.timeMs); put("provider", p.provider ?: "")
+                                            put("lat", p.latitude); put("lon", p.longitude)
+                                            put("accuracy_m", p.accuracyMeters?.toDouble()); put("altitude_m", p.altitudeMeters)
+                                            put("speed_mps", p.speedMps?.toDouble()); put("bearing_deg", p.bearingDeg?.toDouble())
+                                        }
+                                    }
+                                    migrateTrackHealth(mainDb, db, session, points)
+                                    tracksMigrated++
+                                }
+                                if (tracks.isNotEmpty()) {
+                                    trackStart = tracks.last().first.startMs; trackId = tracks.last().first.id
+                                }
+                                if (!more) { phase = PHASE_BANDS }
+                                updateState(db, STATUS_RUNNING, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
+                                db.setTransactionSuccessful()
+                            } finally { db.endTransaction() }
+                        }
+                        budget -= tracks.size
+                        if (tracks.isEmpty() && phase == PHASE_TRACKS) { phase = PHASE_BANDS }
+                    }
+                    PHASE_BANDS -> {
+                        val remaining = legacyBands(context).filter {
+                            it.startMs > bandStart || (it.startMs == bandStart && it.sessionKey > bandKey)
+                        }
+                        val bands = remaining.take(budget)
+                        CirqaDatabase(context).use { main ->
+                            val mainDb = main.writableDatabase
+                            db.beginTransaction()
+                            try {
+                                for (session in bands) migrateSession(mainDb, db, session)
+                                if (bands.isNotEmpty()) {
+                                    bandStart = bands.last().startMs; bandKey = bands.last().sessionKey
+                                }
+                                bandsMigrated += bands.size
+                                val more = remaining.size > bands.size
+                                if (!more) { phase = PHASE_PREFS }
+                                updateState(db, STATUS_RUNNING, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
+                                db.setTransactionSuccessful()
+                            } finally { db.endTransaction() }
+                        }
+                        budget -= bands.size
+                        if (bands.isEmpty() && phase == PHASE_BANDS) phase = PHASE_PREFS
+                    }
+                    PHASE_PREFS -> {
+                        db.beginTransaction()
+                        try {
+                            syncPreferencesInTransaction(context, db)
+                            phase = PHASE_DONE
+                            updateState(db, STATUS_COMPLETE, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
+                            db.setTransactionSuccessful()
+                        } finally { db.endTransaction() }
+                        budget = 0
+                    }
+                }
+            }
+            return status(context)
+        } catch (e: Exception) {
+            val site = e.stackTrace.firstOrNull { it.className.startsWith("de.pulselibre.") }
+                ?.let { "@${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }.orEmpty()
+            val message = e.javaClass.simpleName + site
+            try {
+                val state = readState(db)
+                updateState(db, STATUS_FAILED, state.phase, state.trackStart, state.trackId, state.bandStart,
+                    state.bandKey, state.bands, state.tracks, message, state.signature)
+            } catch (_: Exception) { }
+            return status(context)
+        } finally {
+            helper.close()
+        }
+    }
+
+    fun syncPreferences(context: Context) {
+        val lease = de.pulselibre.RestoreQuiescenceGate.beginWriter() ?: return
+        try { syncPreferencesUnlocked(context) } catch (_: Exception) { } finally { lease.release() }
+    }
+
+    /** Caller must already hold the restore quiescence writer lease (or be inside restore). */
+    fun syncPreferencesUnlocked(context: Context) {
+        ActivityDatabase(context).use { helper ->
+            val db = helper.writableDatabase
+            db.beginTransaction()
+            try { syncPreferencesInTransaction(context, db); db.setTransactionSuccessful() }
+            finally { db.endTransaction() }
+        }
+    }
+
+    private data class State(
+        val status: String, val phase: String, val trackStart: Long, val trackId: Long,
+        val bandStart: Long, val bandKey: String, val bands: Int, val tracks: Int,
+        val error: String?, val signature: String?
+    )
+
+    private fun readState(db: SQLiteDatabase): State =
+        db.rawQuery("""SELECT status,phase,track_cursor_start_ms,track_cursor_id,band_cursor_start_ms,
+            band_cursor_key,migrated_bands,migrated_tracks,last_error,legacy_signature
+            FROM ${ActivityDatabase.STATE} WHERE id=1""", null).use { c ->
+            if (!c.moveToFirst()) {
+                State(STATUS_PENDING, PHASE_TRACKS, -1, -1, -1, "", 0, 0, null, null)
+            } else State(c.getString(0), c.getString(1), c.getLong(2), c.getLong(3), c.getLong(4), c.getString(5),
+                c.getInt(6), c.getInt(7), if (c.isNull(8)) null else c.getString(8), if (c.isNull(9)) null else c.getString(9))
+        }
+
+    private fun updateState(db: SQLiteDatabase, status: String, phase: String,
+                            trackStart: Long, trackId: Long, bandStart: Long, bandKey: String,
+                            bands: Int, tracks: Int, error: String?, signature: String?) {
+        db.execSQL("""INSERT OR REPLACE INTO ${ActivityDatabase.STATE}
+            (id,status,phase,track_cursor_start_ms,track_cursor_id,band_cursor_start_ms,band_cursor_key,
+             migrated_bands,migrated_tracks,last_error,legacy_signature,updated_at_ms)
+            VALUES(1,?,?,?,?,?,?,?,?,?,?,?)""",
+            arrayOf<Any?>(status, phase, trackStart, trackId, bandStart, bandKey, bands, tracks, error, signature, System.currentTimeMillis()))
+    }
+
+    private fun legacyBands(context: Context): List<BandSession> =
+        CirqaDatabase(context).use { db ->
+            db.ensureHistoricalStoreCopied()
+            DatabaseActivitiesReadPort.readBandSessions(db.writableDatabase)
+                .sortedWith(compareBy<BandSession> { it.startMs }.thenBy { it.sessionKey })
+        }
+
+    private fun migrateSession(main: SQLiteDatabase, target: SQLiteDatabase, session: BandSession) {
+        val extrasJson = JSONObject().apply { session.extras.forEach { (k, v) -> put(k, v) } }.toString()
+        val sourceSha = session.sourceSha256
+        val complete = sourceSha != null && session.sourceDeviceId.isNotBlank() && session.sourceRecordId.isNotBlank()
+        target.putOrThrow(ActivityDatabase.BAND) {
+            put("activity_key", session.sessionKey); put("legacy_key", session.legacyKey)
+            put("start_ms", session.startMs); put("duration_s", session.durationSeconds); put("end_ms", session.endMs)
+            put("avg_hr", session.avgHeartRate); put("max_hr", session.maxHeartRate); put("calories", session.calories)
+            put("sport", session.sport); put("distance_m", session.distanceMeters); put("timer_s", session.timerSeconds)
+            put("avg_speed_mps", session.avgSpeedMps); put("training_effect", session.trainingEffect)
+            put("moving_s", session.movingSeconds); put("extras_json", extrasJson)
+            put("source_device", session.sourceDeviceId); put("source_record", session.sourceRecordId)
+            put("source_sha256", sourceSha)
+            put("completeness", if (complete) "COMPLETE" else "PARTIAL")
+            put("completeness_reason", if (complete) null else "legacy_without_fit_provenance")
+            put("updated_at_ms", System.currentTimeMillis())
+        }
+
+        fun insertSeries(device: String, metric: String, unit: String, time: Long, value: Double,
+                         source: String, quality: String?, sample: String, sha: String?, origin: String) {
+            if (!value.isFinite()) return
+            // Upsert only: a later main-data cleanup must not erase an already archived series.
+            target.putOrThrow(ActivityDatabase.SERIES) {
+                put("activity_key", session.sessionKey); put("metric", metric); put("unit", unit)
+                put("measured_at_ms", time); put("value", value); put("source", source)
+                put("quality", quality); put("device_id", device); put("sample_id", sample)
+                put("source_sha256", sha); put("origin", origin)
+            }
+            if (metric.startsWith("lap_")) {
+                target.putOrThrow(ActivityDatabase.LAPS) {
+                    put("activity_key", session.sessionKey); put("at_ms", time); put("metric", metric)
+                    put("value", value); put("device_id", device); put("source_sha256", sha)
+                }
+            }
+        }
+
+        if (sourceSha != null) {
+            main.rawQuery("""SELECT o.device_id,o.metric,o.unit,o.measured_at_ms,o.value,o.sample_id,p.quality
+                FROM observations o JOIN fit_observation_provenance p
+                  ON p.device_id=o.device_id AND p.metric=o.metric AND p.measured_at_ms=o.measured_at_ms AND p.sample_id=o.sample_id
+                WHERE p.source_sha256=? AND o.device_id=?""",
+                arrayOf(sourceSha, session.sourceDeviceId)).use { c ->
+                while (c.moveToNext()) insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
+                    c.getLong(3), c.getDouble(4), "FIT", c.getString(6), c.getString(5) ?: "", sourceSha, "observation")
+            }
+        } else {
+            val device = session.sourceDeviceId
+            main.rawQuery("""SELECT o.device_id,o.metric,o.unit,o.measured_at_ms,o.value,o.sample_id,p.quality
+                FROM observations o LEFT JOIN fit_observation_provenance p
+                  ON p.device_id=o.device_id AND p.metric=o.metric AND p.measured_at_ms=o.measured_at_ms AND p.sample_id=o.sample_id
+                WHERE (?='' OR o.device_id=?) AND o.measured_at_ms>=? AND o.measured_at_ms<=?
+                  AND (o.metric LIKE 'activity\_%' ESCAPE '\' OR o.metric LIKE 'lap\_%' ESCAPE '\'
+                       OR o.metric IN ('bpm','heart_rate','spo2','spo2_percent'))""",
+                arrayOf(device, device, session.startMs.toString(), session.endMs.toString())).use { c ->
+                while (c.moveToNext()) insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
+                    c.getLong(3), c.getDouble(4), "OBSERVATION", c.getString(6), c.getString(5) ?: "", null, "observation")
+            }
+        }
+        if (session.sourceDeviceId.isNotBlank()) {
+            try {
+                main.rawQuery("""SELECT device_id,metric,unit,measured_at_ms,value,sample_id FROM unified_measurements
+                    WHERE origin='band' AND device_id=? AND display_duplicate=0
+                      AND metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                      AND measured_at_ms>=? AND measured_at_ms<=? ORDER BY measured_at_ms""",
+                    arrayOf(session.sourceDeviceId, session.startMs.toString(), session.endMs.toString())).use { c ->
+                    while (c.moveToNext()) insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
+                        c.getLong(3), c.getDouble(4), "BAND", null, c.getString(5) ?: "", null, "unified_band")
+                }
+            } catch (_: SQLiteException) { /* restored/legacy store without the projection table */ }
+        }
+    }
+
+    private fun migrateTrackHealth(main: SQLiteDatabase, target: SQLiteDatabase,
+                                   session: PositionSession, points: List<PositionPoint>) {
+        val key = ActivityKeys.trackKey(session.startMs)
+        val end = session.endMs ?: points.maxOfOrNull { it.timeMs } ?: session.startMs
+        val from = session.startMs - 60_000L
+        val to = end + 60_000L
+        fun insertSeries(device: String, metric: String, unit: String, time: Long, value: Double,
+                         source: String, sample: String, origin: String) {
+            if (!value.isFinite()) return
+            target.putOrThrow(ActivityDatabase.SERIES) {
+                put("activity_key", key); put("metric", metric); put("unit", unit)
+                put("measured_at_ms", time); put("value", value); put("source", source)
+                put("device_id", device); put("sample_id", sample); put("origin", origin)
+            }
+        }
+        try {
+            main.rawQuery("""SELECT device_id,metric,unit,measured_at_ms,value,sample_id,origin FROM unified_measurements
+                WHERE display_duplicate=0 AND metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                  AND measured_at_ms>=? AND measured_at_ms<? ORDER BY measured_at_ms,metric,device_id,sample_id""",
+                arrayOf(from.toString(), to.toString())).use { c ->
+                while (c.moveToNext()) insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
+                    c.getLong(3), c.getDouble(4), "UNIFIED_${(c.getString(6) ?: "").uppercase()}",
+                    c.getString(5) ?: "", c.getString(6) ?: "")
+            }
+        } catch (_: SQLiteException) { /* restored/legacy store without the projection table */ }
+        try {
+            main.rawQuery("""SELECT device_id,metric,unit,measured_at_ms,value,sample_id FROM observations
+                WHERE metric IN ('heart_rate','spo2') AND measured_at_ms>=? AND measured_at_ms<? ORDER BY measured_at_ms,metric,device_id,sample_id""",
+                arrayOf(from.toString(), to.toString())).use { c ->
+                while (c.moveToNext()) insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
+                    c.getLong(3), c.getDouble(4), "OBSERVATION", c.getString(5) ?: "", "observation")
+            }
+        } catch (_: SQLiteException) { }
+    }
+
+    private fun syncPreferencesInTransaction(context: Context, db: SQLiteDatabase) {
+        val types = ActivityTypeStore.all(context)
+        val hidden = context.getSharedPreferences(ActivityKeys.STORE_ACTIVITY_HIDDEN, Context.MODE_PRIVATE).all
+            .filterValues { it == true }.keys
+        val saved = ActivitySavedStore.all(context)
+        val places = context.getSharedPreferences(ActivityKeys.STORE_ACTIVITY_PLACES, Context.MODE_PRIVATE).all
+            .mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+        val multi = context.getSharedPreferences(ActivityKeys.STORE_ACTIVITY_MULTI_PROFILE, Context.MODE_PRIVATE).all.mapNotNull { (k, v) ->
+            @Suppress("UNCHECKED_CAST") (v as? Set<String>)?.let { k to JSONArray(it.sorted()).toString() }
+        }.toMap()
+        val keys = LinkedHashSet<String>().apply {
+            addAll(types.keys); addAll(hidden); addAll(saved.keys); addAll(places.keys); addAll(multi.keys)
+        }
+        // Manual metadata is mirrored exactly; removed choices must not remain stale in the activity store.
+        db.delete(ActivityDatabase.PREFERENCES, null, null)
+        for (key in keys) {
+            db.putOrThrow(ActivityDatabase.PREFERENCES) {
+                put("activity_key", key); put("manual_sport", types[key]); put("hidden", if (key in hidden) 1 else 0)
+                put("saved_json", saved[key]); put("places_json", places[key]); put("multi_profile_json", multi[key])
+                put("updated_at_ms", System.currentTimeMillis())
+            }
+        }
+    }
+
+    private fun SQLiteDatabase.putOrThrow(table: String, block: android.content.ContentValues.() -> Unit) {
+        val values = android.content.ContentValues().apply(block)
+        if (insertWithOnConflict(table, null, values, SQLiteDatabase.CONFLICT_REPLACE) == -1L) {
+            throw SQLiteException("Speichern fehlgeschlagen: $table")
+        }
+    }
+
+    private val MIGRATION_LOCK = Any()
+}
+
+private fun Cursor.nullableDouble(index: Int): Double? = if (isNull(index)) null else getDouble(index)

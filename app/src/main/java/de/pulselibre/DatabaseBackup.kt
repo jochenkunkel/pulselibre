@@ -24,7 +24,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 private const val BACKUP_FORMAT = "de.pulselibre.local-database-backup"
-internal const val BACKUP_VERSION = 22 // v22: compatible provenance semantics (nullable protocol); v21 entries are unchanged
+internal const val BACKUP_VERSION = 23 // v23: adds separate activity_database.jsonl; v22 compatibility remains readable
 /**
  * Size limits. Until 25.11.2026 one 128 MiB constant bounded both the ZIP file and the sum of the *uncompressed* JSON
  * lines; real data (all FIT field generations, original files) passed it, every backup failed and left a 0-byte file.
@@ -99,6 +99,8 @@ private val BACKUP_V20_ENTRIES = BACKUP_V19_ENTRIES + AvatarBackup.ENTRY
 private val BACKUP_V21_ENTRIES = BACKUP_V20_ENTRIES + GENERIC_PROVENANCE_ENTRY
 /** v22 keeps the v21 entry set; the version separates old parsers that misinterpret JSON null as literal "null". */
 private val BACKUP_V22_ENTRIES = BACKUP_V21_ENTRIES
+/** v23 adds the separate activity database (#1439). */
+private val BACKUP_V23_ENTRIES = BACKUP_V22_ENTRIES + de.pulselibre.activities.ActivityBackup.ENTRY
 
 data class DatabaseBackupReport(
     val createdAt: String,
@@ -177,7 +179,7 @@ object DatabaseBackup {
     }
     private val archiveExtractor by lazy {
         de.pulselibre.backup.BackupArchiveExtractor(
-            allowedEntries = BACKUP_V22_ENTRIES,
+            allowedEntries = BACKUP_V23_ENTRIES,
             manifestEntry = MANIFEST_ENTRY,
             maxEntryBytes = MAX_ENTRY_BYTES,
             maxUncompressedBytes = MAX_UNCOMPRESSED_BYTES,
@@ -193,7 +195,8 @@ object DatabaseBackup {
         val sportModel: SportModelBackup.Model?,
         val avatar: AvatarBackup.Image?,
         val rollups: List<RollupBackup.Line>,
-        val positionTracks: List<de.pulselibre.positiontracking.PositionTrackBackup.Line>?
+        val positionTracks: List<de.pulselibre.positiontracking.PositionTrackBackup.Line>?,
+        val activityDatabase: List<JSONObject>?
     )
 
     /** Stream a consistent snapshot into a temporary archive, then copy it to the chosen SAF file. */
@@ -284,7 +287,8 @@ object DatabaseBackup {
                 19 -> BACKUP_V19_ENTRIES
                 20 -> BACKUP_V20_ENTRIES
                 21 -> BACKUP_V21_ENTRIES
-                BACKUP_VERSION -> BACKUP_V22_ENTRIES
+                22 -> BACKUP_V22_ENTRIES
+                BACKUP_VERSION -> BACKUP_V23_ENTRIES
                 else -> throw IllegalArgumentException("Backup-Version wird nicht unterstützt")
             }
             require(extracted.keys == dataEntries + MANIFEST_ENTRY) {
@@ -322,6 +326,7 @@ object DatabaseBackup {
                 File(directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY).useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) }
             }
             if (version >= 14) File(directory, RollupBackup.ENTRY).useLines { RollupBackup.validateAll(it) }
+            if (version >= 23) File(directory, de.pulselibre.activities.ActivityBackup.ENTRY).useLines { de.pulselibre.activities.ActivityBackup.validateAll(it) }
             if (version >= 9) {
                 File(directory, DownloadedFileArchive.BACKUP_ENTRY).useLines { lines ->
                     DownloadedFileArchive.consume(lines.map(DownloadedFileArchive::parse))
@@ -486,7 +491,9 @@ object DatabaseBackup {
         rollups = if (includeData && plan.version >= 14) File(plan.directory, RollupBackup.ENTRY)
             .useLines { RollupBackup.validateAll(it) } else emptyList(),
         positionTracks = if (includeData && plan.version >= 13) File(plan.directory, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY)
-            .useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) } else null
+            .useLines { de.pulselibre.positiontracking.PositionTrackBackup.validateAll(it) } else null,
+        activityDatabase = if (includeData && plan.version >= 23) File(plan.directory, de.pulselibre.activities.ActivityBackup.ENTRY)
+            .useLines { de.pulselibre.activities.ActivityBackup.validateAll(it) } else null
     )
 
     private fun applyRestore(
@@ -508,6 +515,15 @@ object DatabaseBackup {
                 progress.update(BackupProgress.Phase.GPS, 0, 0)
                 de.pulselibre.positiontracking.PositionTrackBackup.restore(context, tracks)
             }
+            if (includeData) {
+                if (plan.version >= 23) payload.activityDatabase?.let {
+                    de.pulselibre.activities.ActivityBackup.restore(context, it)
+                } else {
+                    // Pre-v23 backups have no activity database: clear it and let the
+                    // resumable migration rebuild from the restored legacy rows.
+                    de.pulselibre.activities.ActivityDatabase(context).use { it.clearAll() }
+                }
+            }
             phaseHook?.invoke(RestorePhase.GPS)
         }
         payload.settings?.let { settings ->
@@ -517,6 +533,11 @@ object DatabaseBackup {
             payload.sportModel?.let { SportModelBackup.restore(context, it) }
             payload.avatar?.let { AvatarBackup.restore(context, it) }
             phaseHook?.invoke(RestorePhase.SETTINGS)
+        }
+        if (context.getDatabasePath(de.pulselibre.activities.ActivityDatabase.NAME).isFile) {
+            // The legacy stores own the settings backup entry; keep the activity mirror consistent
+            // with the effective preferences (especially when settings were not restored).
+            de.pulselibre.activities.ActivityMigration.syncPreferencesUnlocked(context)
         }
     }
 
@@ -738,6 +759,7 @@ object DatabaseBackup {
             } // #810: a stale cutoff would drop re-imported values
             // GPS tracks are health/activity data too; a full data reset must not leave them behind.
             de.pulselibre.positiontracking.PositionTrackBackup.restore(context, emptyList())
+            de.pulselibre.activities.ActivityDatabase(context).use { it.clearAll() }
             val deletion = OriginalFileDeletion.delete(context.filesDir, ORIGINAL_DIRECTORIES, fileOperations)
             if (!deletion.complete) throw OriginalFileDeletionException(deletion)
             return deletion.deletedFiles
@@ -751,7 +773,7 @@ object DatabaseBackup {
     private fun writeArchive(context: Context, target: File, progress: BackupProgress): DatabaseBackupReport {
         val now = Instant.now().toString()
         val metadata = JSONObject()
-        val entriesTotal = BACKUP_V22_ENTRIES.size
+        val entriesTotal = BACKUP_V23_ENTRIES.size
         var eventCount = 0L
         var readingCount = 0L
         var cursorCount = 0L
@@ -1251,6 +1273,11 @@ object DatabaseBackup {
                     val rollups = writeJsonLines(zip, RollupBackup.ENTRY) { emit -> RollupBackup.export(db, emit) }
                     metadata.put(RollupBackup.ENTRY, entryMetadata(rollups))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
+                    val activityDatabase = writeJsonLines(zip, de.pulselibre.activities.ActivityBackup.ENTRY) { emit ->
+                        de.pulselibre.activities.ActivityBackup.export(context, emit)
+                    }
+                    metadata.put(de.pulselibre.activities.ActivityBackup.ENTRY, entryMetadata(activityDatabase))
+                    progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
                     require(
                         events.bytes + readings.bytes + cursors.bytes + sources.bytes + provenance.bytes +
                             canonicalReadings.bytes + canonicalCursors.bytes + canonicalSources.bytes +
@@ -1260,7 +1287,7 @@ object DatabaseBackup {
                             generationFields.bytes + reviewCandidates.bytes + legacyReviewCandidates.bytes +
                             liveMetadata.bytes + originalFiles.bytes + importRuns.bytes +
                             importErrors.bytes + statusEvents.bytes + settings.bytes + sportModel.bytes + avatar.bytes + tracks.bytes + rollups.bytes +
-                            genericProvenance.bytes <= MAX_UNCOMPRESSED_BYTES
+                            activityDatabase.bytes + genericProvenance.bytes <= MAX_UNCOMPRESSED_BYTES
                     ) {
                         "Lokale Datenbank ist zu groß für ein Backup"
                     }
@@ -1364,6 +1391,7 @@ object DatabaseBackup {
             AppSettingsBackup.ENTRY -> AppSettingsBackup.validateLine(line)
             SportModelBackup.ENTRY -> SportModelBackup.parse(line)
             de.pulselibre.positiontracking.PositionTrackBackup.ENTRY -> de.pulselibre.positiontracking.PositionTrackBackup.parse(line)
+            de.pulselibre.activities.ActivityBackup.ENTRY -> de.pulselibre.activities.ActivityBackup.parse(line)
             RollupBackup.ENTRY -> RollupBackup.parse(line)
             DownloadedFileArchive.BACKUP_ENTRY -> DownloadedFileArchive.parse(line)
         }
