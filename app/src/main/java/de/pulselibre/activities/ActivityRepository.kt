@@ -584,7 +584,9 @@ internal object ActivityMigration {
             }
             return status(context)
         } catch (e: Exception) {
-            val message = e.javaClass.simpleName
+            val site = e.stackTrace.firstOrNull { it.className.startsWith("de.pulselibre.") }
+                ?.let { "@${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }.orEmpty()
+            val message = e.javaClass.simpleName + site
             try {
                 val state = readState(db)
                 updateState(db, STATUS_FAILED, state.phase, state.trackStart, state.trackId, state.bandStart,

@@ -214,7 +214,7 @@ class ActivityDatabaseInstrumentedTest {
             }
             val failed = ActivityMigration.migrateBatch(context, 2)
             assertEquals("FAILED", failed.status)
-            assertEquals("SQLiteException", failed.lastError)
+            assertTrue("unexpected failure: ${failed.lastError}", failed.lastError!!.startsWith("SQLiteException"))
             val fallback = ActivityRepository.load(context)
             assertFalse("failed migration must fall back to legacy data", fallback.fromDatabase)
             assertEquals(2, fallback.entries.size)
