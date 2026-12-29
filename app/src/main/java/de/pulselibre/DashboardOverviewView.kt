@@ -666,12 +666,10 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     addView(label(item.title, 11f, muted, true).apply {
                         gravity = Gravity.CENTER
                         hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
-                        breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
                     }, LayoutParams(-1, -2))
                     addView(label(item.value, 12f, ink).apply {
                         gravity = Gravity.CENTER
                         hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
-                        breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
                     }, LayoutParams(-1, -2).apply { topMargin = dp(2) })
                 }
                 row.addView(cell, LayoutParams(0, -2, 1f))
