@@ -473,12 +473,12 @@ class ActivityDatabaseInstrumentedTest {
                 trackOpen += System.nanoTime() - t1
                 try {
                     activityObs += directSql(main, """SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
-                        FROM observations WHERE metric LIKE 'activity\\_%' ESCAPE '\\' OR metric LIKE 'lap\\_%' ESCAPE '\\'
+                        FROM observations WHERE metric LIKE 'activity\\_%' ESCAPE '\' OR metric LIKE 'lap\\_%' ESCAPE '\'
                         OR metric IN ('bpm','heart_rate','spo2','spo2_percent','steps','active_calories','calories','total_calories',
                         'speed','distance','active_time','cadence','power','altitude','stress','respiration','hrv','rr_ms')""")
                     bandUnified += directSql(main, """SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
-                        FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND (metric LIKE 'activity\\_%' ESCAPE '\\'
-                        OR metric LIKE 'lap\\_%' ESCAPE '\\' OR metric IN ('bpm','heart_rate','spo2','spo2_percent','steps','active_calories',
+                        FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND (metric LIKE 'activity\\_%' ESCAPE '\'
+                        OR metric LIKE 'lap\\_%' ESCAPE '\' OR metric IN ('bpm','heart_rate','spo2','spo2_percent','steps','active_calories',
                         'calories','total_calories','speed','distance','active_time','cadence','power','altitude','stress','respiration','hrv','rr_ms'))""")
                     rawProfile += directSql(main, """SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
                         FROM observations a JOIN observations o
@@ -511,6 +511,78 @@ class ActivityDatabaseInstrumentedTest {
                 summary("trackSigQueries", trackSig))
             assertTrue("probe produced no samples", activityTimes.isNotEmpty())
         } finally { context.clearPreferences(); context.root.deleteRecursively() }
+    }
+
+    @Test
+    fun perfProbeMainDatabaseScale() {
+        for (bulk in listOf(0, 20_000, 100_000)) {
+            val context = isolated()
+            try {
+                val base = 1_804_000_000_000L
+                repeat(30) { i ->
+                    val start = base + i * 3_600_000L
+                    val sha = "%064x".format(i + 1)
+                    addBand(context, "band-$i", start, 1800.0, sha = sha,
+                        extra = mapOf("activity_calories" to 100.0 + i, "activity_distance" to 3000.0 + i * 10.0))
+                    addProfile(context, "band-$i", listOf(start + 60_000L to (100.0 + i % 40)), listOf(start + 120_000L to 97.0), sha = sha)
+                    addTrack(context, start + 10_000L, start + 1_000_000L, points = 20)
+                }
+                if (bulk > 0) {
+                    val sha = "f".repeat(64)
+                    CirqaDatabase(context).use { db ->
+                        db.ensureHistoricalStoreCopied()
+                        val w = db.writableDatabase
+                        w.beginTransaction()
+                        try {
+                            w.execSQL("INSERT OR IGNORE INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
+                                arrayOf<Any>(sha, 100, "verified_fit/$sha.fit", base, "test-decoder", "test-profile"))
+                            var offset = 0
+                            while (offset < bulk) {
+                                val count = minOf(5_000, bulk - offset)
+                                w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                                    INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id)
+                                    SELECT 'scale-device','heart_rate', 1000000 + (i * 1000) + $offset, 70.0, 'bpm', 'scale-' || ($offset + i) FROM seq""")
+                                w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                                    INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version)
+                                    SELECT 'scale-' || ($offset + i),'scale-device','heart_rate', 1000000 + (i * 1000) + $offset, '$sha', i, 20, 3, 'PROFILE_VALID', 'test' FROM seq""")
+                                offset += count
+                            }
+                            w.setTransactionSuccessful()
+                        } finally { w.endTransaction() }
+                    }
+                }
+                assertTrue(ActivityMigration.migrateAll(context).complete)
+                val legacyPort = DatabaseActivitiesReadPort(context, refreshProjection = {})
+                legacyPort.read { false }
+                ActivityRepository.load(context)
+                fun timeLegacy(): Long {
+                    val t0 = System.nanoTime()
+                    val legacy = legacyPort.read { false }
+                    PositionTrackStore(context).use { store ->
+                        val entries = ActivityCatalog.merge(legacy.sessions, store.sessions(), System.currentTimeMillis())
+                        for (entry in entries) entry.track?.let { store.points(it.id) }
+                    }
+                    return System.nanoTime() - t0
+                }
+                val legacyTimes = ArrayList<Long>()
+                val activityTimes = ArrayList<Long>()
+                val signatureTimes = ArrayList<Long>()
+                repeat(7) {
+                    legacyTimes += timeLegacy()
+                    val t1 = System.nanoTime()
+                    assertTrue(ActivityRepository.load(context).fromDatabase)
+                    activityTimes += System.nanoTime() - t1
+                    val t2 = System.nanoTime()
+                    ActivityMigration.legacySignature(context)
+                    signatureTimes += System.nanoTime() - t2
+                }
+                fun ms(v: Long) = "%.3f".format(java.util.Locale.ROOT, v / 1_000_000.0)
+                fun p50(v: List<Long>) = ms(v.sorted()[v.size / 2])
+                val dbSize = CirqaDatabase(context).use { File(it.readableDatabase.path!!).length() }
+                println("ACTIVITY_DB_PERF3 bulkObservations=$bulk dbBytes=$dbSize " +
+                    "legacyListP50=${p50(legacyTimes)} activityLoadP50=${p50(activityTimes)} signatureP50=${p50(signatureTimes)}")
+            } finally { context.clearPreferences(); context.root.deleteRecursively() }
+        }
     }
 
     @Test
