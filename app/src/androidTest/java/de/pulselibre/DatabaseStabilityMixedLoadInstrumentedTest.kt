@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.pulselibre.activities.ActivityDatabase
 import de.pulselibre.activities.ActivityMigration
 import de.pulselibre.activities.ActivityRepository
+import de.pulselibre.activities.DatabaseActivitiesReadPort
 import de.pulselibre.datenaggregation.AggregationPolicy
 import de.pulselibre.positiontracking.PositionPoint
 import de.pulselibre.positiontracking.PositionTrackStore
@@ -400,6 +401,94 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
             liveExecutor.shutdownNow()
             try { liveStore.close() } catch (_: Throwable) { }
             context.cleanup()
+        }
+    }
+
+    @Test
+    fun syntheticStagedMainDatabaseMeasuresStorageAndColdWarmActivityLatency() {
+        val zone = ZoneId.systemDefault()
+        for (bulk in listOf(10_000, 100_000, 300_000)) {
+            val context = isolated()
+            try {
+                val free = try { StatFs(context.filesDir.path).availableBytes } catch (_: Exception) { -1L }
+                assertTrue("insufficient free space for staged synthetic database: $free", free < 0L || free > 512L * 1024L * 1024L)
+                val bandStart = System.currentTimeMillis() - 4_800_000L
+                seedActivityAndTrack(context, bandStart, bandStart + 600_000L)
+                val bulkSha = "c".repeat(64)
+                CirqaDatabase(context).use { db ->
+                    db.ensureHistoricalStoreCopied()
+                    val w = db.writableDatabase
+                    w.beginTransaction()
+                    try {
+                        w.execSQL(
+                            "INSERT OR IGNORE INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
+                            arrayOf<Any>(bulkSha, 4096, "verified_fit/$bulkSha.fit", bandStart, "test-decoder", "test-profile")
+                        )
+                        var offset = 0
+                        while (offset < bulk) {
+                            val count = minOf(5_000, bulk - offset)
+                            w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                                INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id)
+                                SELECT 'scale-device','heart_rate', 1000000 + (i * 1000) + $offset, 70.0, 'bpm', 'scale-' || ($offset + i) FROM seq""")
+                            w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                                INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version)
+                                SELECT 'scale-' || ($offset + i),'scale-device','heart_rate', 1000000 + (i * 1000) + $offset, '$bulkSha', i, 20, 3, 'PROFILE_VALID', 'test' FROM seq""")
+                            offset += count
+                        }
+                        w.setTransactionSuccessful()
+                    } finally {
+                        w.endTransaction()
+                    }
+                }
+                fun ms(ns: Long) = "%.3f".format(java.util.Locale.ROOT, ns / 1_000_000.0)
+                fun p50(values: List<Long>) = ms(values.sorted()[values.size / 2])
+                val coldSignatureStart = System.nanoTime()
+                val coldSignature = ActivityMigration.legacySignature(context)
+                val coldSignatureNs = System.nanoTime() - coldSignatureStart
+                val warmSignature = ArrayList<Long>()
+                repeat(7) {
+                    val t0 = System.nanoTime()
+                    val signature = ActivityMigration.legacySignature(context)
+                    warmSignature += System.nanoTime() - t0
+                    assertEquals(coldSignature, signature)
+                }
+                assertTrue(ActivityMigration.migrateAll(context).complete)
+                val activityLoadTimes = ArrayList<Long>()
+                repeat(7) {
+                    val t0 = System.nanoTime()
+                    val loaded = ActivityRepository.load(context)
+                    activityLoadTimes += System.nanoTime() - t0
+                    assertTrue(loaded.fromDatabase)
+                }
+                val legacyPort = DatabaseActivitiesReadPort(context, refreshProjection = {})
+                val legacyTimes = ArrayList<Long>()
+                repeat(7) {
+                    val t0 = System.nanoTime()
+                    legacyPort.read { false }
+                    legacyTimes += System.nanoTime() - t0
+                }
+                val liveLog = CirqaLocalLog(context)
+                val liveTimes = ArrayList<Long>()
+                repeat(5) { index ->
+                    val t0 = System.nanoTime()
+                    assertTrue(liveLog.append("reading", mapOf("service" to 6, "bpm" to 70 + index, "synthetic" to true)))
+                    liveTimes += System.nanoTime() - t0
+                }
+                val mainDb = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+                val activityDb = context.getDatabasePath(ActivityDatabase.NAME)
+                val freeAfter = try { StatFs(context.filesDir.path).availableBytes } catch (_: Exception) { -1L }
+                println(
+                    "DB_STABILITY_SCALE bulkObservations=$bulk observationsAndProvenance=${bulk * 2} " +
+                        "mainDbBytes=${mainDb.length()} mainWalBytes=${File(mainDb.path + "-wal").length()} " +
+                        "activityDbBytes=${activityDb.length()} dirBytes=${directoryBytes(context.root)} " +
+                        "coldSignatureMs=${ms(coldSignatureNs)} warmSignatureP50Ms=${p50(warmSignature)} " +
+                        "activityLoadP50Ms=${p50(activityLoadTimes)} legacyListP50Ms=${p50(legacyTimes)} " +
+                        "liveAppendP50Ms=${p50(liveTimes)} coldWarmRatio=${"%.1f".format(java.util.Locale.ROOT, coldSignatureNs.toDouble() / (warmSignature.maxOrNull()?.coerceAtLeast(1L) ?: 1L))} " +
+                        "freeBefore=$free freeAfter=$freeAfter zone=$zone scope=synthetic_sqlite_no_hardware"
+                )
+            } finally {
+                context.cleanup()
+            }
         }
     }
 
