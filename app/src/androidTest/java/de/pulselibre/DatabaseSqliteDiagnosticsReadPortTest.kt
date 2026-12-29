@@ -2,12 +2,14 @@ package de.pulselibre
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,6 +75,72 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                 File(context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path).length(),
                 data.databaseBytes
             )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun reportsInconsistentFitReferencesWithoutChangingData() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-anomalies-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            val sha = "b".repeat(64)
+            val missingSha = "c".repeat(64)
+            val dbFile = File(root, CirqaDatabase.DATABASE_NAME)
+            SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+                db.execSQL("CREATE TABLE observations(device_id TEXT, metric TEXT, measured_at_ms INTEGER, sample_id TEXT)")
+                db.execSQL("CREATE TABLE fit_sources(source_sha256 TEXT)")
+                db.execSQL(
+                    "CREATE TABLE fit_observation_provenance(sample_id TEXT, device_id TEXT, metric TEXT, " +
+                        "measured_at_ms INTEGER, source_sha256 TEXT)"
+                )
+                db.execSQL("INSERT INTO observations VALUES('d','heart_rate',1000,'s1')")
+                db.execSQL("INSERT INTO observations VALUES('d','heart_rate',3000,'s3')")
+                db.execSQL("INSERT INTO fit_sources VALUES('$sha')")
+                db.execSQL("INSERT INTO fit_observation_provenance VALUES('s1','d','heart_rate',1000,'$sha')")
+                db.execSQL("INSERT INTO fit_observation_provenance VALUES('s2','d','heart_rate',2000,'$sha')")
+                db.execSQL("INSERT INTO fit_observation_provenance VALUES('s3','d','heart_rate',3000,'$missingSha')")
+            }
+            val before = dbFile.readBytes()
+
+            val data = DatabaseSqliteDiagnosticsReadPort(context).read()
+
+            assertEquals("ok", data.integrity)
+            assertEquals(1L, data.tableCounts["fit_sources"])
+            assertEquals(3L, data.tableCounts["fit_observation_provenance"])
+            assertEquals(2L, data.tableCounts["observations"])
+            assertEquals(setOf(sha), data.sourceHashes)
+            assertEquals(setOf("s1", "s3"), data.sampleIds)
+            assertTrue(data.sourceHashesAvailable)
+            assertTrue(data.databaseAvailable)
+            assertEquals(2L, data.fitReferenceAnomalies)
+            assertTrue(before.contentEquals(dbFile.readBytes()))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun brokenFitColumnsYieldUnknownInsteadOfZeroOrCrash() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-broken-schema-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            val dbFile = File(root, CirqaDatabase.DATABASE_NAME)
+            SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+                db.execSQL("CREATE TABLE observations(device_id TEXT, metric TEXT, measured_at_ms INTEGER, sample_id TEXT)")
+                db.execSQL("CREATE TABLE fit_sources(other_column TEXT)")
+                db.execSQL("CREATE TABLE fit_observation_provenance(sample_id TEXT)")
+            }
+
+            val data = DatabaseSqliteDiagnosticsReadPort(context).read()
+
+            assertEquals("ok", data.integrity)
+            assertEquals(0L, data.tableCounts["fit_sources"])
+            assertEquals(0L, data.tableCounts["fit_observation_provenance"])
+            assertFalse(data.sourceHashesAvailable)
+            assertFalse(data.databaseAvailable)
+            assertNull(data.fitReferenceAnomalies)
         } finally {
             root.deleteRecursively()
         }

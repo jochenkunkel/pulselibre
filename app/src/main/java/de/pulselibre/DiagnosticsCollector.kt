@@ -19,6 +19,12 @@ internal object DiagnosticsCollector {
         val heartbeat = prefs.getLong(CirqaContinuousRecordingService.KEY_HEARTBEAT_MS, -1L).takeIf { it in 0..nowMs }
         val diagnostics = DatabaseSqliteDiagnosticsReadPort(context).read()
         val fitDir = File(context.filesDir, "verified_fit")
+        val importDiagnostics = FitImportDiagnosticsReader.collect(
+            journalDir = File(context.filesDir, "fit_import_queue"),
+            originalsDir = fitDir,
+            database = diagnostics,
+            nowMs = nowMs
+        )
         val inventory = try {
             CirqaFitOfflineInventory.inspect(fitDir, diagnostics.sampleIds, diagnostics.sourceHashes,
                 diagnostics.databaseAvailable).redactedText()
@@ -44,7 +50,9 @@ internal object DiagnosticsCollector {
             fitInventory = inventory,
             lastStall = DashboardWorkerWatch.lastStall(context),
             provenanceMigration = GenericProvenanceMigrationDiagnostics.summary(context),
-            canonicalIntegration = WearableCanonicalDiagnostics.summary(context)
+            canonicalIntegration = WearableCanonicalDiagnostics.summary(context),
+            fitImport = importDiagnostics,
+            capturedAtMs = nowMs
         )
     }
 }
