@@ -571,6 +571,8 @@ object PersonalSettings {
                 "activity-window" -> R.string.aggregation_859_live_activity_blocker
                 "projection-pending" -> R.string.aggregation_859_live_projection_blocker
                 "missing-rollup" -> R.string.aggregation_859_live_coverage_blocker
+                "fine-rollup-coverage" -> R.string.aggregation_859_live_fine_coverage_blocker
+                "no-permanent-tier" -> R.string.aggregation_859_live_permanent_blocker
                 "rollup-verification" -> R.string.aggregation_859_live_verification_blocker
                 "unrepresentable-reading" -> R.string.aggregation_859_live_payload_blocker
                 else -> R.string.aggregation_859_live_no_blocker
@@ -588,6 +590,8 @@ object PersonalSettings {
                     .append(context.getString(R.string.aggregation_859_status_blockers, maintenanceSnapshot.blockers))
                 append("\n").append(context.getString(R.string.aggregation_859_live_summary,
                     maintenanceSnapshot.liveDeleted, maintenanceSnapshot.liveProtectedWindows, liveBlocker))
+                if (maintenanceSnapshot.backfillPending) append("\n")
+                    .append(context.getString(R.string.aggregation_859_backfill_pending))
             }
         }
         layout.addView(TextView(context).apply {
