@@ -514,6 +514,78 @@ class ActivityDatabaseInstrumentedTest {
     }
 
     @Test
+    fun perfProbeArchiveSeriesScale() {
+        for (seriesCount in listOf(10_000, 100_000)) {
+            val context = isolated()
+            try {
+                val signature = ActivityMigration.legacySignature(context)
+                val base = 1_704_000_000_000L
+                ActivityDatabase(context).use { helper ->
+                    val db = helper.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        db.execSQL(
+                            "UPDATE activity_migration_state SET status='COMPLETE',phase='DONE',legacy_signature=?,migrated_bands=100,migrated_tracks=0,updated_at_ms=? WHERE id=1",
+                            arrayOf<Any>(signature, System.currentTimeMillis())
+                        )
+                        val bandInsert = db.compileStatement("""INSERT INTO activity_bands(
+                            activity_key,legacy_key,start_ms,duration_s,end_ms,extras_json,source_device,source_record,
+                            completeness,completeness_reason,updated_at_ms)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?)""")
+                        val perBand = seriesCount / 100
+                        for (i in 0 until 100) {
+                            val key = "scale-band-$i"
+                            val start = base + i * 3_600_000L
+                            bandInsert.clearBindings()
+                            bandInsert.bindString(1, key); bandInsert.bindNull(2); bandInsert.bindLong(3, start)
+                            bandInsert.bindDouble(4, 1800.0); bandInsert.bindLong(5, start + 1_800_000L)
+                            bandInsert.bindString(6, "{}"); bandInsert.bindString(7, "band-scale")
+                            bandInsert.bindString(8, "$i"); bandInsert.bindString(9, "COMPLETE")
+                            bandInsert.bindNull(10); bandInsert.bindLong(11, System.currentTimeMillis())
+                            bandInsert.executeInsert()
+                        }
+                        val seriesInsert = db.compileStatement("""INSERT INTO activity_series(
+                            activity_key,metric,unit,measured_at_ms,value,source,quality,device_id,sample_id,source_sha256,origin)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?)""")
+                        for (i in 0 until 100) {
+                            val key = "scale-band-$i"
+                            for (j in 0 until perBand) {
+                                val metric = if (j % 10 == 0) "heart_rate" else "steps"
+                                seriesInsert.clearBindings()
+                                seriesInsert.bindString(1, key); seriesInsert.bindString(2, metric)
+                                seriesInsert.bindString(3, if (metric == "heart_rate") "bpm" else "count")
+                                seriesInsert.bindLong(4, base + i * 3_600_000L + j * 1_000L)
+                                seriesInsert.bindDouble(5, 70.0 + (j % 20))
+                                seriesInsert.bindString(6, "FIT"); seriesInsert.bindNull(7)
+                                seriesInsert.bindString(8, "band-scale"); seriesInsert.bindString(9, "s-$i-$j")
+                                seriesInsert.bindNull(10); seriesInsert.bindString(11, "observation")
+                                seriesInsert.executeInsert()
+                            }
+                        }
+                        db.setTransactionSuccessful()
+                    } finally { db.endTransaction() }
+                }
+                val times = ArrayList<Long>()
+                repeat(7) {
+                    val t0 = System.nanoTime()
+                    val loaded = ActivityRepository.load(context)
+                    times += System.nanoTime() - t0
+                    assertTrue(loaded.fromDatabase)
+                    assertEquals(100, loaded.entries.size)
+                }
+                val plan = ActivityDatabase(context).use { helper ->
+                    helper.readableDatabase.rawQuery(
+                        "EXPLAIN QUERY PLAN SELECT activity_key,metric,measured_at_ms,value,origin FROM activity_series " +
+                            "WHERE metric IN ('bpm','heart_rate','spo2','spo2_percent') ORDER BY activity_key,measured_at_ms", null
+                    ).use { c -> buildList { while (c.moveToNext()) add(c.getString(3)) } }
+                }
+                val p50 = times.sorted()[times.size / 2] / 1_000_000.0
+                println("ACTIVITY_DB_PERF4 series=$seriesCount activityLoadP50Ms=${"%.3f".format(java.util.Locale.ROOT, p50)} plan=${plan.joinToString(" | ")}")
+            } finally { context.clearPreferences(); context.root.deleteRecursively() }
+        }
+    }
+
+    @Test
     fun perfProbeMainDatabaseScale() {
         for (bulk in listOf(0, 20_000, 100_000)) {
             val context = isolated()
