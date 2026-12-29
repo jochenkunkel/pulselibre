@@ -1143,7 +1143,7 @@ class ActivityRetentionReviewInstrumentedTest {
                 assertEquals("band activity status event itself is preserved", 1L, w.count("SELECT COUNT(*) FROM events WHERE kind='band_activity'"))
                 assertTrue("live cutoff must stop before the protected day", LiveRollups.liveCutoff(w) <= day4Noon)
             }
-            assertEquals(3L, PositionTrackStore(context).use { it.points(trackId) }.size)
+            assertEquals(3, PositionTrackStore(context).use { it.points(trackId) }.size)
             assertEquals(trackPoints, PositionTrackStore(context).use { it.points(trackId) })
             val diag = AggregationMaintenanceDiagnostics.read(context)
             assertTrue("FIT blocker must be visible: ${diag.blockers}", diag.blockers.contains("protected activity window"))
