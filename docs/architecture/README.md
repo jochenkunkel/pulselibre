@@ -78,6 +78,7 @@ getrennten, kleinen Schritten untersucht.
 - [Datenaggregation und Retention](DATENAGGREGATION.md)
 - [Garmin-Gerätegrenze und gemeinsame Tagesaggregationen](GARMIN_DEVICE_BOUNDARY.md)
 - [Read-only FIT-Importdiagnose](FIT_IMPORT_DIAGNOSTICS.md)
+- [Datenbank-Stabilität: Lock- und Ressourcenmatrix](DATABASE_STABILITY_LOCK_MATRIX.md)
 
 Die Dokumentation dieses Ordners beschreibt Produkt- und Softwarestrukturen.
 Forschungsnotizen, Audits und Versuchsbelege werden nicht hier gepflegt.
