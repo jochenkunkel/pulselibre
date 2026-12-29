@@ -45,7 +45,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
     private val heroAccent = DesignTokens.heroAccent(palette.dark)
     private val heroStroke = DesignTokens.heroStroke(palette.dark)
     private val positive = if (palette.dark) DesignTokens.MINT else palette.indicator
-    private val compact = resources.configuration.screenWidthDp < 340 || resources.configuration.fontScale >= 1.3f
+    private var compactLayout: Boolean? = null
 
     private val headerRow: LinearLayout
     private val titleIcon: ImageView
@@ -186,24 +186,9 @@ internal class StreakSummaryView @JvmOverloads constructor(
         ringColumn.addView(ringGoalText, LayoutParams(-1, -2).apply { topMargin = dp(2) })
 
         mainRow = LinearLayout(context).apply {
-            orientation = if (compact) VERTICAL else HORIZONTAL
-            gravity = if (compact) Gravity.START else Gravity.CENTER_VERTICAL
             setPadding(0, dp(10), 0, dp(6))
         }
-        if (compact) {
-            val top = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            top.addView(illustration, LayoutParams(dp(62), dp(42)).apply { marginEnd = dp(10) })
-            top.addView(statusColumn, LayoutParams(0, -2, 1f))
-            mainRow.addView(top, LayoutParams(-1, -2))
-            mainRow.addView(ringColumn, LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        } else {
-            mainRow.addView(illustration, LayoutParams(dp(76), dp(52)).apply { marginEnd = dp(10) })
-            mainRow.addView(statusColumn, LayoutParams(0, -2, 1f))
-            mainRow.addView(ringColumn, LayoutParams(-2, -2).apply { marginStart = dp(8) })
-        }
+        configureMainLayout(useCompactLayout(resources.configuration.screenWidthDp.toFloat()))
         content.addView(mainRow, LayoutParams(-1, -2))
 
         daysRow = LinearLayout(context).apply {
@@ -277,6 +262,40 @@ internal class StreakSummaryView @JvmOverloads constructor(
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    /** Chooses the stacked layout from the card's real width, not only the device configuration. */
+    private fun useCompactLayout(widthDp: Float): Boolean =
+        widthDp < 340f || resources.configuration.fontScale >= 1.3f
+
+    private fun configureMainLayout(compact: Boolean) {
+        if (compactLayout == compact) return
+        compactLayout = compact
+        mainRow.removeAllViews()
+        mainRow.orientation = if (compact) VERTICAL else HORIZONTAL
+        mainRow.gravity = if (compact) Gravity.START else Gravity.CENTER_VERTICAL
+        if (compact) {
+            val top = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(illustration, LayoutParams(dp(62), dp(42)).apply { marginEnd = dp(10) })
+            top.addView(statusColumn, LayoutParams(0, -2, 1f))
+            mainRow.addView(top, LayoutParams(-1, -2))
+            mainRow.addView(ringColumn, LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        } else {
+            mainRow.addView(illustration, LayoutParams(dp(76), dp(52)).apply { marginEnd = dp(10) })
+            mainRow.addView(statusColumn, LayoutParams(0, -2, 1f))
+            mainRow.addView(ringColumn, LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0) {
+            val compact = useCompactLayout(w / resources.displayMetrics.density)
+            if (compact != compactLayout) configureMainLayout(compact)
+        }
+    }
 
     private fun text(value: String, size: Float, color: Int, bold: Boolean = false): TextView = TextView(context).apply {
         text = value
