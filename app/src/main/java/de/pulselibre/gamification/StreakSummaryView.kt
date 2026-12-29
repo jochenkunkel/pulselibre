@@ -270,6 +270,10 @@ internal class StreakSummaryView @JvmOverloads constructor(
     private fun configureMainLayout(compact: Boolean) {
         if (compactLayout == compact) return
         compactLayout = compact
+        // A previous compact layout keeps illustration/status inside a nested row; detach them before re-adding.
+        listOf(illustration, statusColumn, ringColumn).forEach { child ->
+            (child.parent as? android.view.ViewGroup)?.removeView(child)
+        }
         mainRow.removeAllViews()
         mainRow.orientation = if (compact) VERTICAL else HORIZONTAL
         mainRow.gravity = if (compact) Gravity.START else Gravity.CENTER_VERTICAL
