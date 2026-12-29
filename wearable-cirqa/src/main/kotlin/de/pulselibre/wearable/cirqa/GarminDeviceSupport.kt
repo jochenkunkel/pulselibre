@@ -39,13 +39,7 @@ object GarminDeviceSupport {
             acceptedModelHints = setOf("CIRQA"),
             protocols = setOf(PROTOCOL_GARMIN_ML_REALTIME, PROTOCOL_GARMIN_ML_HISTORY),
             liveRealtimeServices = GarminRealtime.SUPPORTED_SERVICES.toSet(),
-            capabilities = setOf(
-                WearableCapability.LIVE_METRICS,
-                WearableCapability.ACTIVITY_DETECTION,
-                WearableCapability.ACTIVITY_CONTROL,
-                WearableCapability.HISTORICAL_SYNC,
-                WearableCapability.DEVICE_METADATA,
-            ),
+            capabilities = CirqaWearableProfile.CIRQA_CAPABILITIES,
         ),
     )
 
