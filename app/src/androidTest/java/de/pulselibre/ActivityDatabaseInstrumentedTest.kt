@@ -379,6 +379,140 @@ class ActivityDatabaseInstrumentedTest {
         } finally { context.clearPreferences(); context.root.deleteRecursively() }
     }
 
+    private fun percentile(samples: List<Long>, fraction: Double): Long {
+        val sorted = samples.sorted()
+        val index = ((sorted.size - 1) * fraction).toInt().coerceIn(0, sorted.lastIndex)
+        return sorted[index]
+    }
+
+    @Test
+    fun perfProbeActivityRepositoryAndLegacyPhases() {
+        val context = isolated()
+        try {
+            val base = 1_804_000_000_000L
+            repeat(30) { i ->
+                val start = base + i * 3_600_000L
+                val sha = "%064x".format(i + 1)
+                addBand(context, "band-$i", start, 1800.0, sha = sha,
+                    extra = mapOf("activity_calories" to 100.0 + i, "activity_distance" to 3000.0 + i * 10.0))
+                addProfile(context, "band-$i", listOf(start + 60_000L to (100.0 + i % 40)), listOf(start + 120_000L to 97.0), sha = sha)
+                addTrack(context, start + 10_000L, start + 1_000_000L, points = 20)
+            }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            val legacyPort = DatabaseActivitiesReadPort(context, refreshProjection = {})
+            legacyPort.read { false }
+            ActivityRepository.load(context)
+
+            fun timeLegacy(): Long {
+                val t0 = System.nanoTime()
+                val legacy = legacyPort.read { false }
+                PositionTrackStore(context).use { store ->
+                    val entries = ActivityCatalog.merge(legacy.sessions, store.sessions(), System.currentTimeMillis())
+                    for (entry in entries) entry.track?.let { store.points(it.id) }
+                }
+                return System.nanoTime() - t0
+            }
+            val legacyTimes = ArrayList<Long>()
+            val activityTimes = ArrayList<Long>()
+            val signatureTimes = ArrayList<Long>()
+            repeat(15) {
+                legacyTimes += timeLegacy()
+                val t1 = System.nanoTime()
+                val stored = ActivityRepository.load(context)
+                assertTrue(stored.fromDatabase)
+                activityTimes += System.nanoTime() - t1
+                val t2 = System.nanoTime()
+                ActivityMigration.legacySignature(context)
+                signatureTimes += System.nanoTime() - t2
+            }
+            val trackId = ActivityRepository.load(context).entries.first().track!!.id
+            val dbPointTimes = ArrayList<Long>()
+            val legacyPointTimes = ArrayList<Long>()
+            repeat(15) {
+                val t0 = System.nanoTime()
+                ActivityRepository.points(context, trackId)
+                dbPointTimes += System.nanoTime() - t0
+                val t1 = System.nanoTime()
+                PositionTrackStore(context).use { it.points(trackId) }
+                legacyPointTimes += System.nanoTime() - t1
+            }
+            fun ms(v: Long) = "%.3f".format(java.util.Locale.ROOT, v / 1_000_000.0)
+            fun summary(label: String, samples: List<Long>) =
+                "$label p50=${ms(percentile(samples, 0.5))} p95=${ms(percentile(samples, 0.95))} " +
+                    "min=${ms(samples.min())} max=${ms(samples.max())}"
+            println("ACTIVITY_DB_PERF2 " + summary("legacyList", legacyTimes) + " " +
+                summary("activityLoad", activityTimes) + " " + summary("signature", signatureTimes))
+            println("ACTIVITY_DB_PERF2 " + summary("dbPoints", dbPointTimes) + " " +
+                summary("legacyPoints", legacyPointTimes))
+
+            // Direct phase breakdown of the legacy source signature on the same fixture.
+            val mainPath = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path
+            val trackPath = context.getDatabasePath(PositionTrackStore.NAME).path
+            fun directSql(db: SQLiteDatabase, sql: String, args: Array<String>? = null): Long {
+                val t0 = System.nanoTime()
+                db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) }
+                return System.nanoTime() - t0
+            }
+            val mainOpen = ArrayList<Long>()
+            val trackOpen = ArrayList<Long>()
+            val activityObs = ArrayList<Long>()
+            val bandUnified = ArrayList<Long>()
+            val rawProfile = ArrayList<Long>()
+            val provenance = ArrayList<Long>()
+            val thUnified = ArrayList<Long>()
+            val thObs = ArrayList<Long>()
+            val trackSig = ArrayList<Long>()
+            val healthFrom = base + 10_000L + 5_000L - 60_000L
+            val healthTo = base + 29 * 3_600_000L + 1_000_000L + 60_000L
+            repeat(10) {
+                val t0 = System.nanoTime()
+                val main = SQLiteDatabase.openDatabase(mainPath, null, SQLiteDatabase.OPEN_READONLY)
+                mainOpen += System.nanoTime() - t0
+                val t1 = System.nanoTime()
+                val track = SQLiteDatabase.openDatabase(trackPath, null, SQLiteDatabase.OPEN_READONLY)
+                trackOpen += System.nanoTime() - t1
+                try {
+                    activityObs += directSql(main, """SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
+                        FROM observations WHERE metric LIKE 'activity\\_%' ESCAPE '\\' OR metric LIKE 'lap\\_%' ESCAPE '\\'
+                        OR metric IN ('bpm','heart_rate','spo2','spo2_percent','steps','active_calories','calories','total_calories',
+                        'speed','distance','active_time','cadence','power','altitude','stress','respiration','hrv','rr_ms')""")
+                    bandUnified += directSql(main, """SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
+                        FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND (metric LIKE 'activity\\_%' ESCAPE '\\'
+                        OR metric LIKE 'lap\\_%' ESCAPE '\\' OR metric IN ('bpm','heart_rate','spo2','spo2_percent','steps','active_calories',
+                        'calories','total_calories','speed','distance','active_time','cadence','power','altitude','stress','respiration','hrv','rr_ms'))""")
+                    rawProfile += directSql(main, """SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
+                        FROM observations a JOIN observations o
+                          ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                         AND o.measured_at_ms >= a.measured_at_ms
+                         AND o.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
+                        WHERE a.metric='activity_duration' AND a.value>0""")
+                    provenance += directSql(main, """SELECT COUNT(*)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
+                        COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(length(quality)),0) FROM fit_observation_provenance""")
+                    thUnified += directSql(main, """SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0)
+                        FROM unified_measurements WHERE display_duplicate=0 AND metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                        AND measured_at_ms>=? AND measured_at_ms<?""", arrayOf(healthFrom.toString(), healthTo.toString()))
+                    thObs += directSql(main, """SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0)
+                        FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms>=? AND measured_at_ms<?""",
+                        arrayOf(healthFrom.toString(), healthTo.toString()))
+                    val t2 = System.nanoTime()
+                    track.rawQuery("""SELECT start_ms,COALESCE(end_ms,(SELECT MAX(time_ms) FROM points WHERE session_id=sessions.id),start_ms)
+                        FROM sessions ORDER BY start_ms,id""", null).use { c -> while (c.moveToNext()) { c.getLong(0); c.getLong(1) } }
+                    track.rawQuery("""SELECT COUNT(*)||':'||COALESCE(MAX(id),0)||':'||COALESCE(TOTAL(COALESCE(end_ms,0)),0)||':'||COALESCE(TOTAL(length(COALESCE(label,''))),0) FROM sessions""", null).use { it.moveToFirst() }
+                    track.rawQuery("""SELECT COUNT(*)||':'||COALESCE(TOTAL(lat),0)||':'||COALESCE(TOTAL(lon),0)||':'||COALESCE(TOTAL(time_ms),0) FROM points""", null).use { it.moveToFirst() }
+                    trackSig += System.nanoTime() - t2
+                } finally {
+                    track.close(); main.close()
+                }
+            }
+            println("ACTIVITY_DB_PERF2 direct " + summary("mainOpen", mainOpen) + " " + summary("trackOpen", trackOpen) + " " +
+                summary("activityObs", activityObs) + " " + summary("bandUnified", bandUnified) + " " +
+                summary("rawProfile", rawProfile) + " " + summary("provenance", provenance) + " " +
+                summary("trackHealthUnified", thUnified) + " " + summary("trackHealthObs", thObs) + " " +
+                summary("trackSigQueries", trackSig))
+            assertTrue("probe produced no samples", activityTimes.isNotEmpty())
+        } finally { context.clearPreferences(); context.root.deleteRecursively() }
+    }
+
     @Test
     fun separateDatabaseListAndDetailReadsStayCorrectAndDoNotRunSlowerOnSyntheticFixture() {
         val context = isolated()
