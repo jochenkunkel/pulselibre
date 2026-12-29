@@ -62,7 +62,11 @@ The settings screen shows these states; failure paths are fail-closed and leave 
 
 - `RetentionSafetyInstrumentedTest`: four-day late FIT import after one-day retention; bounded backfill blocking
   uncovered days and resuming on follow-up; failed aggregation leaving raw rows without a ledger; live fine-coverage
-  blocking and releasing deletion; explicit 24-hour vs. calendar-day distinction across DST.
+  blocking and releasing deletion; explicit 24-hour vs. calendar-day distinction across DST; disabled/expired
+  configured tiers not invented or required while retained stages still prove deletion; crash/restart after failed
+  aggregation retaining raw rows until a successful retry; idempotent full-source replay and a late new source on a
+  frozen day keeping raw rows without double-counted rollups; GPS-activity-window and default sleep-data protection
+  with release of the protected FIT day after explicit track deletion.
 - `ObservationThinningTest`, `FineObservationRollupsTest`, `LiveThinningTest`, `ObservationRollupsJobTest`,
   `LiveRetentionProtectionTest`: existing compaction, replay, restore, protection and rollup verification contracts.
 - Existing full-suite regression and targeted API-35 checks remain the integration gate.

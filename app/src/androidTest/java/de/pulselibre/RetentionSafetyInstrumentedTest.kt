@@ -49,6 +49,7 @@ class RetentionSafetyInstrumentedTest {
         override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?,
                                           errorHandler: android.database.DatabaseErrorHandler?): SQLiteDatabase =
             SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+        fun restarted(): IsolatedContext = IsolatedContext(base, root, prefix)
         fun clearPreferences() {
             synchronized(stores) {
                 stores.forEach { base.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
@@ -75,7 +76,8 @@ class RetentionSafetyInstrumentedTest {
     private fun dayStart(daysAgo: Long): Long =
         LocalDate.now(zone).minusDays(daysAgo).atStartOfDay(zone).toInstant().toEpochMilli()
 
-    private fun commitFitDays(context: IsolatedContext, sha: String, daysAgo: List<Long>, samplesPerDay: Int = 1) {
+    private fun commitFitDays(context: IsolatedContext, sha: String, daysAgo: List<Long>, samplesPerDay: Int = 1,
+                             requireWritten: Boolean = true) {
         val observations = ArrayList<FitHistoricalObservations.Observation>()
         var ordinal = 1
         for (day in daysAgo) {
@@ -125,7 +127,7 @@ class RetentionSafetyInstrumentedTest {
                     timestampOrigin = FitHistoricalObservations.TimestampOrigin.UNKNOWN,
                 )),
             )
-            assertTrue("synthetic FIT source must commit observations", written > 0)
+            if (requireWritten) assertTrue("synthetic FIT source must commit observations", written > 0)
         }
     }
 
@@ -266,6 +268,193 @@ class RetentionSafetyInstrumentedTest {
                 assertEquals(null, allowed.blocker)
                 assertEquals(0L, w.count("SELECT COUNT(*) FROM events WHERE kind='reading'"))
                 assertTrue(w.count("SELECT COUNT(*) FROM ${FineObservationRollups.LIVE_TABLE}") > 0)
+            }
+        } finally {
+            context.clearPreferences(); context.root.deleteRecursively()
+        }
+    }
+
+
+    @Test
+    fun disabledAndExpiredTiersDoNotBlockProvenRetentionAndAreNotInvented() {
+        val context = isolated()
+        try {
+            val tiers = AggregationPolicy.defaults().toMutableMap().apply {
+                put(Resolution.FIVE_MINUTES, de.pulselibre.datenaggregation.Retention(false, java.time.Duration.ofDays(10)))
+                put(Resolution.FIFTEEN_MINUTES, de.pulselibre.datenaggregation.Retention(true, java.time.Duration.ofDays(15)))
+                put(Resolution.HOUR, de.pulselibre.datenaggregation.Retention(true, java.time.Duration.ofDays(1)))
+                put(Resolution.THREE_HOURS, de.pulselibre.datenaggregation.Retention(true, java.time.Duration.ofDays(365)))
+                put(Resolution.DAY, de.pulselibre.datenaggregation.Retention(true, null))
+            }
+            AggregationPreferences.save(context, AggregationPreferences.Settings(1, tiers))
+            val sha = "4".repeat(64)
+            commitFitDays(context, sha, listOf(4, 3, 2, 1), samplesPerDay = 12)
+            val outcome = AggregationMaintenance.runPostSyncMaintenance(context)
+            assertFalse("maintenance failed", outcome.failed)
+            assertFalse("late four-day import must complete bounded backfill", outcome.pendingBackfill)
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("old days must be compacted with disabled 5m and expired 1h tiers",
+                    0L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms < ${dayStart(1)}"))
+                assertEquals("only the three compacted days are ledgered", 36L, w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                assertEquals("disabled 5m tier must not be generated",
+                    0L, w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_minutes=5"))
+                for (day in listOf(4L, 3L, 2L)) {
+                    val start = dayStart(day)
+                    val end = dayStart(day - 1)
+                    assertTrue("required 15m tier missing for day -$day",
+                        w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_minutes=15 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
+                    assertEquals("expired 1h tier must not be required or remain stale for day -$day",
+                        0L, w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=1 AND bucket_start_ms>=$start AND bucket_start_ms<$end"))
+                }
+                for (day in listOf(4L, 3L, 2L, 1L)) {
+                    val start = dayStart(day)
+                    val end = dayStart(day - 1)
+                    assertTrue("retained 3h tier missing for day -$day",
+                        w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=3 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
+                    assertTrue("permanent day tier missing for day -$day",
+                        w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
+                }
+            }
+        } finally {
+            context.clearPreferences(); context.root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun failedAggregationSurvivesRestartWithRawRowsIntactAndRetriesCleanly() {
+        val context = isolated()
+        val restarted = context.restarted()
+        try {
+            AggregationPreferences.save(context, settings(rawDays = 1))
+            val sha = "6".repeat(64)
+            commitFitDays(context, sha, listOf(4), samplesPerDay = 12)
+            CirqaDatabase(context).use { db ->
+                FineObservationRollups.ensureSchema(db.writableDatabase)
+                db.writableDatabase.execSQL("""CREATE TRIGGER fail_fine_restart BEFORE INSERT ON ${FineObservationRollups.TABLE}
+                    BEGIN SELECT RAISE(ABORT, 'synthetic restart aggregation failure'); END""")
+            }
+            val failed = AggregationMaintenance.runPostSyncMaintenance(context)
+            assertTrue("failed aggregation must be reported", failed.failed)
+            CirqaDatabase(restarted).use { db ->
+                val w = db.writableDatabase
+                assertEquals("raw rows must survive failed aggregation and process-style restart",
+                    12L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate'"))
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                w.execSQL("DROP TRIGGER fail_fine_restart")
+            }
+            val retried = AggregationMaintenance.runPostSyncMaintenance(restarted)
+            assertFalse("retry after restart must succeed", retried.failed)
+            assertFalse("retry after restart must finish bounded backfill", retried.pendingBackfill)
+            CirqaDatabase(restarted).use { db ->
+                val w = db.writableDatabase
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate'"))
+                assertEquals(12L, w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                assertTrue(w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate'") > 0)
+                assertTrue(w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24") > 0)
+            }
+        } finally {
+            context.clearPreferences(); restarted.clearPreferences(); context.root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun reimportAndLateNewSourceAfterCompactionKeepRawAndDoNotDoubleCountRollups() {
+        val context = isolated()
+        try {
+            AggregationPreferences.save(context, settings(rawDays = 1))
+            val sha = "7".repeat(64)
+            commitFitDays(context, sha, listOf(4, 3, 2, 1), samplesPerDay = 12)
+            assertFalse(AggregationMaintenance.runPostSyncMaintenance(context).failed)
+            val day4Start = dayStart(4)
+            val day4End = dayStart(3)
+            val before = CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals(36L, w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                Triple(
+                    w.rawQuery("SELECT value_count,value_sum FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24 AND bucket_start_ms=?",
+                        arrayOf(day4Start.toString())).use { c -> c.moveToFirst(); c.getLong(0) to c.getDouble(1) },
+                    w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24 AND bucket_start_ms=$day4Start"),
+                    w.count("SELECT COUNT(*) FROM fit_retention_ledger")
+                )
+            }
+            // Replaying the full same source after compaction must not recreate raw rows or alter the frozen certificate.
+            commitFitDays(context, sha, listOf(4, 3, 2, 1), samplesPerDay = 12, requireWritten = false)
+            assertFalse(AggregationMaintenance.runPostSyncMaintenance(context).failed)
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("replayed source must not recreate raw rows", 0L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms>=$day4Start AND measured_at_ms<$day4End"))
+                assertEquals("rolled-up day must keep its certified count/sum without double counting",
+                    before.first, w.rawQuery("SELECT value_count,value_sum FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24 AND bucket_start_ms=?",
+                        arrayOf(day4Start.toString())).use { c -> c.moveToFirst(); c.getLong(0) to c.getDouble(1) })
+                assertEquals(36L, w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+            }
+            // A genuinely new late source for an already compacted day must remain raw when no merge proof exists.
+            val late = "8".repeat(64)
+            commitFitDays(context, late, listOf(4), samplesPerDay = 12)
+            assertFalse(AggregationMaintenance.runPostSyncMaintenance(context).failed)
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("late new raw rows must remain preserved when the day is already frozen",
+                    12L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms>=$day4Start AND measured_at_ms<$day4End"))
+                assertEquals("late source must not silently add another ledgered copy", 36L,
+                    w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                assertEquals("no duplicate daily rollup may be added", before.second,
+                    w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24 AND bucket_start_ms=$day4Start"))
+                val shown = ObservationRollups.forDisplay(w, day4Start, day4End)
+                    .filter { it.metric == "heart_rate" && it.tierHours == 24 }
+                assertTrue("a bucket with raw rows must not be shown as an overlapping rollup", shown.isEmpty())
+            }
+        } finally {
+            context.clearPreferences(); context.root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun gpsActivityWindowAndSleepDataRemainProtectedDuringLateFitRetention() {
+        val context = isolated()
+        try {
+            AggregationPreferences.save(context, settings(rawDays = 1))
+            val sha = "9".repeat(64)
+            commitFitDays(context, sha, listOf(4, 3, 2, 1), samplesPerDay = 12)
+            val protectedDay = dayStart(4)
+            val trackStart = protectedDay + 12L * 3_600_000L
+            val trackId = de.pulselibre.positiontracking.PositionTrackStore(context).use { store ->
+                val id = store.startSession(trackStart, null)
+                store.add(id, de.pulselibre.positiontracking.PositionPoint(trackStart + 1_000L, 48.0, 11.5, 5f, "gps", 600.0, 1.2f, 45f))
+                store.endSession(id, trackStart + 1_800_000L)
+                id
+            }
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                db.writableDatabase.execSQL(
+                    "INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) VALUES('cirqa-fit','sleep_level',?,1,'profile_code','sleep-retention-protect')",
+                    arrayOf<Any?>(protectedDay + 13L * 3_600_000L)
+                )
+            }
+            val first = AggregationMaintenance.runPostSyncMaintenance(context)
+            assertFalse(first.failed)
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("GPS-overlapping day must keep all raw FIT rows",
+                    12L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms>=$protectedDay AND measured_at_ms<${dayStart(3)}"))
+                assertEquals("unprotected old days may compact", 0L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms>=${dayStart(3)} AND measured_at_ms<${dayStart(1)}"))
+                assertEquals(24L, w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                assertEquals("sleep rows are not FIT monitoring retention candidates", 1L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='sleep_level' AND sample_id='sleep-retention-protect'"))
+            }
+            de.pulselibre.positiontracking.PositionTrackStore(context).use { it.deleteSession(trackId) }
+            val second = AggregationMaintenance.runPostSyncMaintenance(context)
+            assertFalse(second.failed)
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("after GPS protection ends, the proven day can compact", 0L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms>=$protectedDay AND measured_at_ms<${dayStart(3)}"))
+                assertEquals(36L, w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                assertEquals("sleep retention default remains unlimited", 1L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='sleep_level' AND sample_id='sleep-retention-protect'"))
             }
         } finally {
             context.clearPreferences(); context.root.deleteRecursively()
