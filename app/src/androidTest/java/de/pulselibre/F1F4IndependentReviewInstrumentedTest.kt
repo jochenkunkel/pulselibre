@@ -11,6 +11,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import de.pulselibre.activities.ActivityDatabase
 import de.pulselibre.activities.ActivityMigration
 import de.pulselibre.activities.ActivityRepository
+import de.pulselibre.activities.ActivitySavedStore
+import de.pulselibre.activities.ActivityTypeStore
 import de.pulselibre.activities.BandSession
 import de.pulselibre.activities.DatabaseActivitiesReadPort
 import de.pulselibre.datenaggregation.AggregationPolicy
@@ -78,6 +80,7 @@ class F1F4IndependentReviewInstrumentedTest {
     private fun SQLiteDatabase.count(sql: String, args: Array<String>? = null): Long =
         rawQuery(sql, args).use { it.moveToFirst(); it.getLong(0) }
 
+    private fun vstr(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
     private fun dayStart(z: ZoneId, d: LocalDate): Long = d.atStartOfDay(z).toInstant().toEpochMilli()
     private fun dayStart(daysAgo: Long): Long = dayStart(zone, LocalDate.now(zone).minusDays(daysAgo))
     private fun reading(ms: Long, service: Int, field: String, value: Number): String =
@@ -261,12 +264,9 @@ class F1F4IndependentReviewInstrumentedTest {
         addTrack(c, start + 30_000L, start + 900_000L, points = 2)
         assertTrue(ActivityMigration.migrateAll(c).complete)
         val key = bands(c).single().sessionKey
-        ActivityDatabase(c).use { helper ->
-            helper.writableDatabase.execSQL(
-                "INSERT OR REPLACE INTO ${ActivityDatabase.PREFERENCES}(activity_key,manual_sport,hidden,saved_json,places_json,multi_profile_json,updated_at_ms) VALUES(?,9,0,?,NULL,NULL,1)",
-                arrayOf<Any>(key, """{"saved":true}""")
-            )
-        }
+        ActivityTypeStore.set(c, key, 9)
+        ActivitySavedStore.save(c, key, """{"saved":true}""")
+        ActivityMigration.syncPreferencesUnlocked(c)
         return key
     }
 
@@ -300,10 +300,10 @@ class F1F4IndependentReviewInstrumentedTest {
             val rows = seriesRows(c, key)
             for (expected in listOf(2600.0, 185.0, 2.8, 4300.0, 129.0, 88.0, 210.0, 605.0, 22.0, 16.0, 54.0,
                 2700.0, 195.0, 2.9, 4350.0)) {
-                assertTrue("missing expected value $expected in $rows", rows.any { it.contains("|$expected|") })
+                assertTrue("missing expected value $expected in $rows", rows.any { it.contains("|${vstr(expected)}|") })
             }
-            for (forbidden in listOf("9999.0", "5555.0", "8888.0", "7777.0")) {
-                assertFalse("foreign/out-of-window/source row leaked: $forbidden", rows.any { it.contains("|$forbidden|") })
+            for (forbidden in listOf(9999.0, 5555.0, 8888.0, 7777.0)) {
+                assertFalse("foreign/out-of-window/source row leaked: $forbidden", rows.any { it.contains("|${vstr(forbidden)}|") })
             }
             assertTrue("exact device must be attached", rows.all { it.startsWith("IND-A|") })
             assertEquals("legacy_without_fit_provenance", bandReason(c, key))
@@ -327,12 +327,12 @@ class F1F4IndependentReviewInstrumentedTest {
             assertEquals(2, ovBands.size)
             for (b in ovBands) {
                 val rows = seriesRows(overlap, b.sessionKey)
-                assertFalse("ambiguous observation must not be assigned: $rows", rows.any { it.contains("|5000.0|") })
-                assertFalse("ambiguous unified value must not be assigned: $rows", rows.any { it.contains("|177.0|") })
+                assertFalse("ambiguous observation must not be assigned: $rows", rows.any { it.contains("|5000|") })
+                assertFalse("ambiguous unified value must not be assigned: $rows", rows.any { it.contains("|177|") })
                 assertTrue("ambiguous overlap must be visible", bandReason(overlap, b.sessionKey).orEmpty().contains("ambiguous_series"))
             }
             assertTrue("unambiguous value in only one window must be kept",
-                seriesRows(overlap, ovBands.first().sessionKey).any { it.contains("|4100.0|") })
+                seriesRows(overlap, ovBands.first().sessionKey).any { it.contains("|4100|") })
             CirqaDatabase(overlap).use { db ->
                 assertEquals(1L, db.readableDatabase.count("SELECT COUNT(*) FROM observations WHERE sample_id='ov-ambiguous'"))
             }
@@ -346,8 +346,8 @@ class F1F4IndependentReviewInstrumentedTest {
             val y = bands(separate).first { it.sourceDeviceId == "IND-Y" }
             assertEquals("legacy_without_fit_provenance", bandReason(separate, x.sessionKey))
             assertEquals("legacy_without_fit_provenance", bandReason(separate, y.sessionKey))
-            assertTrue(seriesRows(separate, x.sessionKey).any { it.startsWith("IND-X|") && it.contains("|3000.0|") })
-            assertTrue(seriesRows(separate, y.sessionKey).any { it.startsWith("IND-Y|") && it.contains("|4000.0|") })
+            assertTrue(seriesRows(separate, x.sessionKey).any { it.startsWith("IND-X|") && it.contains("|3000|") })
+            assertTrue(seriesRows(separate, y.sessionKey).any { it.startsWith("IND-Y|") && it.contains("|4000|") })
         } finally { cleanup(overlap); cleanup(separate) }
     }
 
@@ -376,9 +376,9 @@ class F1F4IndependentReviewInstrumentedTest {
             assertTrue("load must complete backfill", ActivityMigration.status(c).complete && !ActivityMigration.isStale(c))
             assertTrue(loaded.fromDatabase)
             val rows = seriesRows(c, key)
-            assertTrue("steps backfilled from source", rows.any { it.contains("|steps|") && it.contains("|2500.0|") })
-            assertTrue("active_calories backfilled from source", rows.any { it.contains("|active_calories|") && it.contains("|160.0|") })
-            assertTrue("existing archived heart_rate preserved", rows.any { it.contains("|heart_rate|") && it.contains("|130.0|") })
+            assertTrue("steps backfilled from source: $rows", rows.any { it.contains("|steps|") && it.contains("|2500|") })
+            assertTrue("active_calories backfilled from source: $rows", rows.any { it.contains("|active_calories|") && it.contains("|160|") })
+            assertTrue("existing archived heart_rate preserved: $rows", rows.any { it.contains("|heart_rate|") && it.contains("|130|") })
             assertTrue(ActivityMigration.migrateAll(c).complete)
             assertEquals(rows, seriesRows(c, key))
 
@@ -387,7 +387,7 @@ class F1F4IndependentReviewInstrumentedTest {
             assertTrue(ActivityMigration.isStale(c))
             assertTrue(ActivityMigration.migrateAll(c).complete)
             assertTrue("secured archive row must survive source cleanup",
-                seriesRows(c, key).any { it.contains("|steps|") && it.contains("|2500.0|") })
+                seriesRows(c, key).any { it.contains("|steps|") && it.contains("|2500|") })
 
             addBand(noSrc, "IND-NOSRC", s, 1800.0, sha = null, extra = mapOf("activity_calories" to 70.0))
             assertTrue(ActivityMigration.migrateAll(noSrc).complete)
@@ -470,10 +470,15 @@ class F1F4IndependentReviewInstrumentedTest {
             })
             val sig = stateRow(filled).substringAfterLast("|")
             addUnified(filled, "band", "IND-F2", "steps", "steps", s + 120_000L, 3200.0, "ind-f2-later-unified")
+            val sigAfter = stateRow(filled).substringAfterLast("|")
+            println("IND_F2_SIG before=$sig afterAdd=$sigAfter stale=${ActivityMigration.isStale(filled)}")
             assertTrue("real later unified band series change must be detected", ActivityMigration.isStale(filled))
             assertTrue(ActivityRepository.load(filled).fromDatabase)
+            val endState = stateRow(filled)
+            println("IND_F2_SIG end=$endState stale=${ActivityMigration.isStale(filled)} unifiedRows=" +
+                CirqaDatabase(filled).use { it.readableDatabase.count("SELECT COUNT(*) FROM unified_measurements WHERE origin='band'") })
             assertFalse(ActivityMigration.isStale(filled))
-            assertFalse("signature must change on real source update", sig == stateRow(filled).substringAfterLast("|"))
+            assertFalse("signature must change on real source update", sig == endState.substringAfterLast("|"))
         } finally { listOf(absent, empties, filled).forEach(::cleanup) }
     }
 
