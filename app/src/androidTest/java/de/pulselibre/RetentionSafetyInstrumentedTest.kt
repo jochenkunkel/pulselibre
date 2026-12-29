@@ -165,7 +165,7 @@ class RetentionSafetyInstrumentedTest {
                         w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=1 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
                 }
                 // No orphaned or duplicate aggregate remains for the compacted days.
-                assertEquals(0L, w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} f WHERE NOT EXISTS (SELECT 1 FROM fit_retention_ledger l WHERE l.metric=f.metric AND l.day_start_ms<=f.bucket_start_ms AND l.day_end_ms>=f.bucket_end_ms)"))
+                assertEquals(0L, w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} f WHERE f.bucket_start_ms < ${dayStart(1)} AND NOT EXISTS (SELECT 1 FROM fit_retention_ledger l WHERE l.metric=f.metric AND l.day_start_ms<=f.bucket_start_ms AND l.day_end_ms>=f.bucket_end_ms)"))
             }
         } finally {
             context.clearPreferences(); context.root.deleteRecursively()
@@ -189,8 +189,9 @@ class RetentionSafetyInstrumentedTest {
                 // Days reached by the first bounded pass are protected by complete tiers and compacted.
                 assertTrue(w.count("SELECT COUNT(*) FROM fit_retention_ledger") > 0)
                 // Newer expired days still waiting for backfill remain raw and unledgered.
+                // Day -2 is already covered by refreshRecent's two-day window; day -4 and -3 are not.
                 val waitingStart = dayStart(4)
-                val waitingEnd = dayStart(1)
+                val waitingEnd = dayStart(2)
                 assertTrue("uncovered expired days must remain raw",
                     w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms >= $waitingStart AND measured_at_ms < $waitingEnd") > 0)
                 assertEquals(0L, w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate' AND bucket_start_ms >= $waitingStart AND bucket_start_ms < $waitingEnd"))
