@@ -76,6 +76,29 @@ internal object ActivityRepository {
         return legacyRead(context, status)
     }
 
+    private fun mergeDuringResync(
+        stored: ActivityLoadResult,
+        legacy: ActivityLoadResult,
+        migration: ActivityMigrationInfo,
+    ): ActivityLoadResult {
+        val legacyByKey = legacy.entries.associateBy { it.key }
+        val merged = (legacy.entries + stored.entries.filter { it.key !in legacyByKey })
+            .distinctBy { it.key }
+            .sortedWith(compareByDescending<ActivityEntry> { it.startMs }.thenBy { it.key })
+        val points = HashMap<String, List<PositionPoint>>(stored.pointsByKey)
+        points.putAll(legacy.pointsByKey)
+        val profiles = HashMap<String, ActivityProfileSamples>(stored.profilesByKey)
+        profiles.putAll(legacy.profilesByKey)
+        return ActivityLoadResult(
+            entries = merged,
+            pointsByKey = points,
+            profilesByKey = profiles,
+            incompleteKeys = stored.incompleteKeys,
+            migration = migration,
+            fromDatabase = true,
+        )
+    }
+
     fun rawDatabase(context: Context, block: (SQLiteDatabase) -> Unit) {
         ActivityDatabase(context).use { block(it.writableDatabase) }
     }
