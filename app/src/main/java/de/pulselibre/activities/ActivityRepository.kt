@@ -365,20 +365,31 @@ internal object ActivityMigration {
     private const val PHASE_PREFS = "PREFS"
     private const val PHASE_DONE = "DONE"
 
-    fun status(context: Context): ActivityMigrationInfo = ActivityDatabase(context).use { helper ->
-        val db = helper.readableDatabase
-        val has = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(ActivityDatabase.STATE))
-            .use { it.moveToFirst() }
-        if (!has) return ActivityMigrationInfo(STATUS_PENDING, PHASE_TRACKS, 0, 0, null)
-        db.rawQuery("SELECT status,phase,migrated_bands,migrated_tracks,last_error FROM ${ActivityDatabase.STATE} WHERE id=1", null)
-            .use { c ->
-                if (!c.moveToFirst()) ActivityMigrationInfo(STATUS_PENDING, PHASE_TRACKS, 0, 0, null)
-                else ActivityMigrationInfo(c.getString(0), c.getString(1), c.getInt(2), c.getInt(3),
-                    if (c.isNull(4)) null else c.getString(4))
+    fun status(context: Context): ActivityMigrationInfo {
+        if (!context.getDatabasePath(ActivityDatabase.NAME).isFile) {
+            return ActivityMigrationInfo(STATUS_PENDING, PHASE_TRACKS, 0, 0, null)
+        }
+        return try {
+            ActivityDatabase(context).use { helper ->
+                val db = helper.readableDatabase
+                val has = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(ActivityDatabase.STATE))
+                    .use { it.moveToFirst() }
+                if (!has) return ActivityMigrationInfo(STATUS_PENDING, PHASE_TRACKS, 0, 0, null)
+                db.rawQuery("SELECT status,phase,migrated_bands,migrated_tracks,last_error FROM ${ActivityDatabase.STATE} WHERE id=1", null)
+                    .use { c ->
+                        if (!c.moveToFirst()) ActivityMigrationInfo(STATUS_PENDING, PHASE_TRACKS, 0, 0, null)
+                        else ActivityMigrationInfo(c.getString(0), c.getString(1), c.getInt(2), c.getInt(3),
+                            if (c.isNull(4)) null else c.getString(4))
+                    }
             }
+        } catch (e: Exception) {
+            // A damaged archive must never block the legacy read path.
+            ActivityMigrationInfo(STATUS_FAILED, PHASE_TRACKS, 0, 0, e.javaClass.simpleName)
+        }
     }
 
     fun isStale(context: Context): Boolean {
+        if (!context.getDatabasePath(ActivityDatabase.NAME).isFile) return true
         val stored = try {
             ActivityDatabase(context).use { helper ->
                 helper.readableDatabase.rawQuery("SELECT legacy_signature FROM ${ActivityDatabase.STATE} WHERE id=1", null).use { c ->

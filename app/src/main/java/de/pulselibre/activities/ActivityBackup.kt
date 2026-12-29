@@ -12,6 +12,8 @@ internal object ActivityBackup {
     private val BAND_KEY = Regex("[A-Za-z0-9:_.\\-]{1,128}")
 
     fun export(context: Context, emit: (String) -> Unit) {
+        // Never create the store merely to back it up; an absent archive is an empty PENDING import.
+        if (!context.getDatabasePath(ActivityDatabase.NAME).isFile) return
         ActivityDatabase(context).use { helper ->
             val db = helper.readableDatabase
             db.rawQuery("SELECT * FROM ${ActivityDatabase.BAND} ORDER BY start_ms,activity_key", null).use { c ->
