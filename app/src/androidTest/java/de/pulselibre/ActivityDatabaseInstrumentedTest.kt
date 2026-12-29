@@ -350,8 +350,9 @@ class ActivityDatabaseInstrumentedTest {
             val before = ActivityRepository.load(context)
             assertTrue(before.fromDatabase)
             val archived = before.entries.single { it.band?.sourceDeviceId == "band-a" }
-            val archivedKey = requireNotNull(archived.band).sessionKey
-            assertEquals(250.0, archived.band?.calories ?: -1.0, 0.0)
+            val archivedBand = requireNotNull(archived.band)
+            val archivedKey = archivedBand.sessionKey
+            assertEquals(250.0, archivedBand.calories ?: -1.0, 0.0)
 
             // Simulate later cleanup of the main activity source rows: the secured archive must stay readable.
             CirqaDatabase(context).use { helper ->

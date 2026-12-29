@@ -532,12 +532,12 @@ object DatabaseBackup {
                 if (plan.version >= 19) AppSettingsBackup.STORES else AppSettingsBackup.LEGACY_STORES)
             payload.sportModel?.let { SportModelBackup.restore(context, it) }
             payload.avatar?.let { AvatarBackup.restore(context, it) }
-            if (context.getDatabasePath(de.pulselibre.activities.ActivityDatabase.NAME).isFile) {
-                // The legacy stores own the settings backup entry; keep the activity mirror consistent
-                // with the effective preferences (especially when settings were not restored).
-                de.pulselibre.activities.ActivityMigration.syncPreferencesUnlocked(context)
-            }
             phaseHook?.invoke(RestorePhase.SETTINGS)
+        }
+        if (context.getDatabasePath(de.pulselibre.activities.ActivityDatabase.NAME).isFile) {
+            // The legacy stores own the settings backup entry; keep the activity mirror consistent
+            // with the effective preferences (especially when settings were not restored).
+            de.pulselibre.activities.ActivityMigration.syncPreferencesUnlocked(context)
         }
     }
 

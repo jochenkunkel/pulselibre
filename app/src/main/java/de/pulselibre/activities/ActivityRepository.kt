@@ -409,7 +409,8 @@ internal object ActivityMigration {
         val track = context.getDatabasePath(PositionTrackStore.NAME)
         var windows = emptyList<TrackWindow>()
         val trackData = if (!track.isFile) "track:absent" else runCatching {
-            SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            PositionTrackStore(context).use { store ->
+                val db = store.readableDatabase
                 fun q(sql: String): String = try {
                     db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
                 } catch (_: Exception) { "-" }
@@ -422,23 +423,27 @@ internal object ActivityMigration {
             }
         }.getOrElse { windows = emptyList(); "track:error" }
         val mainSig = if (!main.isFile) "main:absent" else runCatching {
-            SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            CirqaDatabase(context).use { helper ->
+                val db = helper.readableDatabase
                 fun q(sql: String, args: Array<String>? = null): String = try {
                     db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
                 } catch (_: Exception) { "-" }
-                val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MAX(rowid),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)
+                val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
                     FROM observations WHERE metric LIKE 'activity\_%' ESCAPE '\' OR metric LIKE 'lap\_%' ESCAPE '\'""")
-                val bandProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(u.value),0) FROM unified_measurements u
-                    WHERE u.origin='band' AND u.display_duplicate=0 AND u.metric IN ('bpm','heart_rate','spo2','spo2_percent')
-                    AND EXISTS (SELECT 1 FROM observations a WHERE a.metric='activity_duration' AND a.value>0
-                      AND a.device_id=u.device_id AND u.measured_at_ms >= a.measured_at_ms
-                      AND u.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER))""")
-                val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0) FROM observations o
-                    WHERE o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
-                    AND EXISTS (SELECT 1 FROM observations a WHERE a.metric='activity_duration' AND a.value>0
-                      AND a.device_id=o.device_id AND o.measured_at_ms >= a.measured_at_ms
-                      AND o.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER))""")
-                val provenance = q("""SELECT COUNT(*)||':'||COALESCE(MAX(rowid),0)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
+                val bandProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(u.value),0)
+                    FROM observations a JOIN unified_measurements u
+                      ON u.origin='band' AND u.device_id=a.device_id AND u.display_duplicate=0
+                     AND u.metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                     AND u.measured_at_ms >= a.measured_at_ms
+                     AND u.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
+                    WHERE a.metric='activity_duration' AND a.value>0""")
+                val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
+                    FROM observations a JOIN observations o
+                      ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                     AND o.measured_at_ms >= a.measured_at_ms
+                     AND o.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
+                    WHERE a.metric='activity_duration' AND a.value>0""")
+                val provenance = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
                     COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(length(quality)),0) FROM fit_observation_provenance""")
                 val healthFrom = windows.minOfOrNull { it.start - 60_000L }
                 val healthTo = windows.maxOfOrNull { it.end + 60_000L }

@@ -854,6 +854,40 @@ class DatabaseBackupTest {
         }.toByteArray()
     }
 
+    @Test fun version22BackupClearsActivityDatabaseAndLeavesMigrationPending() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "backup-v22-activity-").toFile()
+        val context = isolatedContext(base, root)
+        try {
+            de.pulselibre.activities.ActivityDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "INSERT OR REPLACE INTO ${de.pulselibre.activities.ActivityDatabase.BAND}" +
+                        "(activity_key,start_ms,duration_s,end_ms,extras_json,source_device,source_record,completeness,updated_at_ms) " +
+                        "VALUES('band:1000',1000,10.0,11000,'{}','','','PARTIAL',1)"
+                )
+            }
+            val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(emptyVersionedBackup(22)))
+            plan.use {
+                assertEquals(22, it.version)
+                DatabaseBackup.restore(context, it)
+            }
+            de.pulselibre.activities.ActivityDatabase(context).use { helper ->
+                val db = helper.readableDatabase
+                val bands = db.rawQuery("SELECT COUNT(*) FROM ${de.pulselibre.activities.ActivityDatabase.BAND}", null)
+                    .use { it.moveToFirst(); it.getLong(0) }
+                assertEquals(0L, bands)
+                db.rawQuery("SELECT status,phase FROM ${de.pulselibre.activities.ActivityDatabase.STATE} WHERE id=1", null)
+                    .use { c ->
+                        assertTrue(c.moveToFirst())
+                        assertEquals("PENDING", c.getString(0))
+                        assertEquals("TRACKS", c.getString(1))
+                    }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun version7BackupRemainsRestorableAfterLiveMetadataSchemaUpgrade() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "backup-v7-compat-").toFile()
@@ -1024,6 +1058,9 @@ class DatabaseBackupTest {
         if (version >= 21) {
             dataEntries += "canonical_generic_observation_provenance.jsonl"
         }
+        if (version >= 23) {
+            dataEntries += "activity_database.jsonl"
+        }
         val emptySha = MessageDigest.getInstance("SHA-256").digest(byteArrayOf())
             .joinToString("") { "%02x".format(it.toInt() and 255) }
         val entries = JSONObject()
@@ -1061,9 +1098,11 @@ class DatabaseBackupTest {
         val metadata = manifest.getJSONObject("entries")
         metadata.remove(AvatarBackup.ENTRY)
         metadata.remove("canonical_generic_observation_provenance.jsonl")
+        metadata.remove("activity_database.jsonl")
         manifest.put("version", 19).put("entries", metadata)
         entries.remove(AvatarBackup.ENTRY)
         entries.remove("canonical_generic_observation_provenance.jsonl")
+        entries.remove("activity_database.jsonl")
         entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
         return ByteArrayOutputStream().also { output ->
             ZipOutputStream(output).use { zip ->
