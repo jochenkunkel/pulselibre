@@ -15,7 +15,11 @@ internal object ActivityBackup {
         // Never create the store merely to back it up; an absent archive is an empty PENDING import.
         if (!context.getDatabasePath(ActivityDatabase.NAME).isFile) return
         ActivityDatabase(context).use { helper ->
-            val db = helper.readableDatabase
+            val db = helper.writableDatabase
+            // Consistent snapshot across all tables: a concurrent migration commit must not pair
+            // a COMPLETE state row with only partially exported tables.
+            db.beginTransactionNonExclusive()
+            try {
             db.rawQuery("SELECT * FROM ${ActivityDatabase.BAND} ORDER BY start_ms,activity_key", null).use { c ->
                 while (c.moveToNext()) emit(JSONObject().apply {
                     put("kind", "band")
@@ -87,6 +91,8 @@ internal object ActivityBackup {
                     put("updated", c.getLong(11))
                 }.toString())
             }
+            db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
         }
     }
 
