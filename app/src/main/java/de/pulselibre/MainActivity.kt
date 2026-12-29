@@ -233,6 +233,7 @@ class MainActivity : AppCompatActivity() {
             AggregationMaintenanceDiagnostics.start(applicationContext)
             // #859: name the failing step; the S10 only showed "FIT-inventory (SQLiteDatabaseLockedException)".
             var stage = "FIT-import"
+            var backfillFollowUp = false
             try {
                 val fitRoot = java.io.File(applicationContext.filesDir, "verified_fit")
                 CirqaDatabase(applicationContext).use { database ->
@@ -290,9 +291,10 @@ class MainActivity : AppCompatActivity() {
                         val zone = java.time.ZoneId.systemDefault()
                         FineObservationRollups.refreshRecent(database.writableDatabase, zone, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext))
-                        AggregationMaintenance.runHistoricalPass(applicationContext, database.writableDatabase, zone) {
+                        val fitPass = AggregationMaintenance.runHistoricalPassDetailed(applicationContext, database.writableDatabase, zone) {
                             Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
+                        backfillFollowUp = backfillFollowUp || !fitPass.finished
                         FineObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext).tiers)
                     } catch (e: Exception) { AggregationMaintenanceDiagnostics.recordFailure(applicationContext, "fine-rollups", e) }
@@ -316,9 +318,12 @@ class MainActivity : AppCompatActivity() {
                         }
                         // #859: only FIT all-day monitoring rows and dedicated
                         // resting-pulse fields pass exact proof and tombstoning.
-                        val retentionReport = AggregationMaintenance.applySelectiveRetentionWithReport(
+                        val retentionBatch = AggregationMaintenance.applySelectiveRetentionBatch(
                             database.writableDatabase,retentionZone,retentionNow,aggregationSettings,
-                            protectedIntervals = AggregationMaintenance.protectedGpsIntervals(applicationContext))
+                            protectedIntervals = AggregationMaintenance.protectedLiveActivityIntervals(
+                                applicationContext, database.writableDatabase, retentionZone, retentionNow))
+                        val retentionReport = retentionBatch.report
+                        backfillFollowUp = backfillFollowUp || retentionBatch.pending
                         AggregationMaintenanceDiagnostics.recordSelectiveRetention(applicationContext, retentionReport)
                         // #810 legacy path remains fail-closed for unclassified raw rows.
                         val thinned = ObservationRollups.thin(database.writableDatabase, java.time.ZoneId.systemDefault(),
@@ -340,9 +345,10 @@ class MainActivity : AppCompatActivity() {
                         val now = System.currentTimeMillis()
                         FineObservationRollups.refreshRecent(database.writableDatabase, zone, now,
                             AggregationPreferences.read(applicationContext), live = true)
-                        AggregationMaintenance.runHistoricalPass(applicationContext, database.writableDatabase, zone, now, live = true) {
+                        val livePass = AggregationMaintenance.runHistoricalPassDetailed(applicationContext, database.writableDatabase, zone, now, live = true) {
                             Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                         }
+                        backfillFollowUp = backfillFollowUp || !livePass.finished
                         FineObservationRollups.pruneExpired(database.writableDatabase, now,
                             AggregationPreferences.read(applicationContext).tiers, live = true)
                         LiveRollups.update(database.writableDatabase, java.time.ZoneId.systemDefault(), System.currentTimeMillis(),
@@ -353,10 +359,9 @@ class MainActivity : AppCompatActivity() {
                         // #810 L3: old live readings only with a configured retention (default: keep everything)
                         val liveMaintenanceNow = System.currentTimeMillis()
                         val liveZone = java.time.ZoneId.systemDefault()
-                        val liveReport = LiveRollups.thinWithReport(database.writableDatabase, liveZone,
-                            liveMaintenanceNow, RollupRetentionSettings.retention(applicationContext),
-                            AggregationMaintenance.protectedLiveActivityIntervals(applicationContext,
-                                database.writableDatabase, liveZone, liveMaintenanceNow))
+                        val liveReport = AggregationMaintenance.applyLiveRetentionWithReport(
+                            applicationContext, database.writableDatabase, liveZone, liveMaintenanceNow,
+                            AggregationPreferences.read(applicationContext))
                         AggregationMaintenanceDiagnostics.recordLiveRetention(applicationContext, liveReport)
                         ObservationRollups.pruneExpired(database.writableDatabase, System.currentTimeMillis(),
                             AggregationPreferences.read(applicationContext), live = true)
@@ -406,8 +411,13 @@ class MainActivity : AppCompatActivity() {
                 // #875: the recorder keeps the process alive for days, so "later app entry" must include onResume.
                 maintenanceRetryAtMs = System.currentTimeMillis() + MAINTENANCE_RETRY_MS
             } finally {
+                AggregationMaintenanceDiagnostics.recordBackfillPending(applicationContext, backfillFollowUp)
                 AggregationMaintenanceDiagnostics.finish(applicationContext)
+<<<<<<< HEAD
                 de.pulselibre.activities.ActivityMigrationWork.enqueue(applicationContext, 1_000L)
+=======
+                if (backfillFollowUp) AggregationMaintenanceWork.enqueue(applicationContext, 2_000L)
+>>>>>>> origin/main
             }
         }
     }

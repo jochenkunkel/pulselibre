@@ -1600,7 +1600,7 @@
     <string name="dev_stats_title">Réception et stockage</string>
     <string name="dev_meta_more">Autres valeurs du bracelet (%1$d)</string>
     <string name="rollup_heading">Compactage à long terme</string>
-    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés qu’avec une couverture de remplacement complète. La rétention des données brutes couvre uniquement les valeurs FIT journalières attribuées sans ambiguïté (pouls, pouls au repos, compteurs d’activité, stress, SpO₂, respiration, HRV et écarts de température), avec une couverture complète de chaque niveau activé et conservé. Les fichiers et mesures propres aux activités, les données en direct, de sommeil, GPS et FIT non classées restent protégés.</string>
+    <string name="rollup_info">Choisis les agrégats des mesures FIT et en direct à conserver et leur durée. La désactivation conserve les agrégats existants. Les agrégats expirés ne sont supprimés qu’avec une couverture de remplacement complète. La rétention des données brutes ne supprime que les valeurs FIT journalières attribuées sans ambiguïté (pouls, pouls au repos, compteurs d’activité, stress, SpO₂, respiration, HRV et écarts de température) et les événements de lecture en direct hors fenêtres protégées, et uniquement lorsque tous les niveaux activés et conservés du jour concerné sont complets et vérifiés. Les fichiers et mesures propres aux activités, les données de sommeil, GPS et FIT non classées restent protégés.</string>
     <string name="rollup_unlimited">Sans limite</string>
     <string name="rollup_raw">Conserver les valeurs individuelles</string>
     <string name="rollup_sleep">Conserver le graphique des phases de sommeil</string>
@@ -1610,7 +1610,7 @@
     <string name="rollup_three">Conserver les valeurs de 3 heures</string>
     <string name="rollup_day_note">Les valeurs journalières sont toujours conservées.</string>
     <string name="rollup_confirm_title">Modifier la conservation des données brutes ?</string>
-    <string name="rollup_confirm_msg">Fixer la durée souhaitée à %1$s ? Les mesures brutes seront conservées tant que leur suppression sûre ne sera pas disponible.</string>
+    <string name="rollup_confirm_msg">Fixer la durée souhaitée à %1$s ? Les anciennes mesures brutes ne seront supprimées que par un nettoyage vérifié ; les données protégées d’activité, de sommeil, GPS et inconnues sont conservées, et des agrégats manquants bloquent la suppression jusqu’à leur complétude.</string>
     <string name="rollup_confirm_ok">Enregistrer</string>
     <plurals name="rollup_days">
         <item quantity="one">%d jour</item>
@@ -1770,8 +1770,11 @@
     <string name="aggregation_859_live_activity_blocker">limité pour protéger une fenêtre activité/GPS</string>
     <string name="aggregation_859_live_projection_blocker">en attente de la projection des données en direct</string>
     <string name="aggregation_859_live_coverage_blocker">couverture des agrégats journaliers incomplète</string>
+    <string name="aggregation_859_live_fine_coverage_blocker">agrégats de 5/15 minutes incomplets</string>
+    <string name="aggregation_859_live_permanent_blocker">les agrégats journaliers doivent rester permanents avant le nettoyage des données brutes</string>
     <string name="aggregation_859_live_verification_blocker">échec de vérification des agrégats</string>
     <string name="aggregation_859_live_payload_blocker">une mesure ne peut pas être représentée sans perte</string>
+    <string name="aggregation_859_backfill_pending">L’agrégation historique est encore en attente ; les données brutes concernées restent protégées.</string>
     <string name="ex_restore_avatar_replace">L’avatar enregistré (%1$d octets) remplacera l’avatar actuel.</string>
     <string name="ex_restore_avatar_clear">Cette sauvegarde ne contient aucun avatar ; la restauration supprimera l’avatar actuel.</string>
     <string name="ex_restore_avatar_kept">Cette ancienne sauvegarde ne contient pas d’avatar ; l’avatar actuel sera conservé.</string>

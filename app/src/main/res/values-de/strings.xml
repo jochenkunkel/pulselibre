@@ -1592,7 +1592,7 @@
     <string name="dev_stats_title">Empfang und Speicher</string>
     <string name="dev_meta_more">Weitere Bandwerte (%1$d)</string>
     <string name="rollup_heading">Langzeit-Verdichtung</string>
-    <string name="rollup_info">Wähle, welche Zusammenfassungen von FIT- und Live-Messungen wie lange gespeichert werden. Beim Ausschalten einer Stufe bleiben bestehende Aggregate erhalten. Abgelaufene Aggregate werden nur bei vollständiger Ersatzdeckung entfernt. Rohdaten werden nur für eindeutig zugeordnete FIT-Tageswerte (Puls, Ruhepuls, Aktivitätszähler, Stress, SpO₂, Atmung, HRV und Temperaturabweichung) bereinigt, wenn alle aktiv aufbewahrten Aggregate vollständig belegt sind. Aktivitätsdateien und -messreihen, Live-, Schlaf-, GPS- und nicht zugeordnete FIT-Daten bleiben geschützt.</string>
+    <string name="rollup_info">Wähle, welche Zusammenfassungen von FIT- und Live-Messungen wie lange gespeichert werden. Beim Ausschalten einer Stufe bleiben bestehende Aggregate erhalten. Abgelaufene Aggregate werden nur bei vollständiger Ersatzdeckung entfernt. Rohdaten werden nur für eindeutig zugeordnete FIT-Tageswerte (Puls, Ruhepuls, Aktivitätszähler, Stress, SpO₂, Atmung, HRV und Temperaturabweichung) sowie Live-Messereignisse außerhalb geschützter Zeiträume entfernt, und nur wenn alle aktiv aufbewahrten Stufen für den betroffenen Tag vollständig und geprüft sind. Aktivitätsdateien und -messreihen, Schlaf-, GPS- und nicht zugeordnete FIT-Daten bleiben geschützt.</string>
     <string name="rollup_unlimited">Unbegrenzt</string>
     <string name="rollup_raw">Einzelwerte behalten</string>
     <string name="rollup_sleep">Schlafphasendiagramm speichern</string>
@@ -1602,7 +1602,7 @@
     <string name="rollup_three">3-Stunden-Werte behalten</string>
     <string name="rollup_day_note">Tageswerte bleiben immer erhalten.</string>
     <string name="rollup_confirm_title">Rohdaten-Aufbewahrung ändern?</string>
-    <string name="rollup_confirm_msg">Die gewünschte Aufbewahrung auf %1$s setzen? Rohmessungen bleiben erhalten, bis eine sichere Löschung verfügbar ist.</string>
+    <string name="rollup_confirm_msg">Die gewünschte Aufbewahrung auf %1$s setzen? Ältere Rohmessungen werden nur durch geprüfte Bereinigung entfernt; geschützte Aktivitäts-, Schlaf-, GPS- und unbekannte Daten bleiben erhalten, und fehlende Aggregate blockieren die Löschung bis zu ihrer Vollständigkeit.</string>
     <string name="rollup_confirm_ok">Einstellung speichern</string>
     <plurals name="rollup_days">
         <item quantity="one">%d Tag</item>
@@ -1758,8 +1758,11 @@
     <string name="aggregation_859_live_activity_blocker">zum Schutz eines Aktivitäts-/GPS-Zeitraums begrenzt</string>
     <string name="aggregation_859_live_projection_blocker">wartet auf die Live-Projektion</string>
     <string name="aggregation_859_live_coverage_blocker">Tagesaggregate sind unvollständig</string>
+    <string name="aggregation_859_live_fine_coverage_blocker">5-/15-Minuten-Aggregate sind unvollständig</string>
+    <string name="aggregation_859_live_permanent_blocker">Tagesaggregate müssen vor der Rohdatenbereinigung dauerhaft bleiben</string>
     <string name="aggregation_859_live_verification_blocker">Rollup-Prüfung fehlgeschlagen</string>
     <string name="aggregation_859_live_payload_blocker">eine Messung ist nicht verlustsicher abbildbar</string>
+    <string name="aggregation_859_backfill_pending">Die historische Aggregation läuft noch; betroffene Rohdaten bleiben geschützt.</string>
     <string name="ex_restore_avatar_replace">Das gespeicherte Profilbild (%1$d Byte) ersetzt das aktuelle Bild.</string>
     <string name="ex_restore_avatar_clear">Dieses Backup enthält kein Profilbild; beim Wiederherstellen der Einstellungen wird das aktuelle Bild entfernt.</string>
     <string name="ex_restore_avatar_kept">Dieses ältere Backup enthält keinen Bildeintrag; das aktuelle Profilbild bleibt erhalten.</string>
