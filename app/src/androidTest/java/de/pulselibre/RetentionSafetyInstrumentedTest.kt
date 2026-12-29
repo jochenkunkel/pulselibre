@@ -215,6 +215,7 @@ class RetentionSafetyInstrumentedTest {
             val sha = "3".repeat(64)
             commitFitDays(context, sha, listOf(4), samplesPerDay = 12)
             CirqaDatabase(context).use { db ->
+                FineObservationRollups.ensureSchema(db.writableDatabase)
                 db.writableDatabase.execSQL("""CREATE TRIGGER fail_fine_insert BEFORE INSERT ON ${FineObservationRollups.TABLE}
                     BEGIN SELECT RAISE(ABORT, 'synthetic aggregation failure'); END""")
             }

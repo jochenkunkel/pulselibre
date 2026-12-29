@@ -414,6 +414,8 @@ object AggregationMaintenance {
                     AggregationMaintenanceDiagnostics.recordSelectiveRetention(app, batch.report)
                     pending = pending || batch.pending
                     if (!RestoreQuiescenceGate.isExclusive()) {
+                        // Fresh/restored databases may not have opened the live projection yet.
+                        UnifiedMeasurements(db).refresh()
                         FineObservationRollups.refreshRecent(db, zone, now, settings, live = true)
                         val livePass = runHistoricalPassDetailed(app, db, zone, now, live = true) {
                             Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
