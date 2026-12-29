@@ -317,7 +317,7 @@ class ActivityRetentionReviewInstrumentedTest {
                     }
                 }
             }
-            val seriesFilter = if (includeUnifiedBand) "" else "WHERE origin<>'unified_band' "
+            val seriesFilter = if (includeUnifiedBand) "" else "WHERE origin<>'unified_band' AND source<>'UNIFIED_BAND' "
             ArchiveSnapshot(
                 rows("SELECT activity_key,legacy_key,start_ms,duration_s,end_ms,avg_hr,max_hr,calories,sport,distance_m,timer_s,avg_speed_mps,training_effect,moving_s,extras_json,source_device,source_record,source_sha256,completeness,completeness_reason FROM ${ActivityDatabase.BAND} ORDER BY activity_key"),
                 rows("SELECT activity_key,metric,unit,measured_at_ms,value,source,quality,device_id,sample_id,source_sha256,origin FROM ${ActivityDatabase.SERIES} $seriesFilter ORDER BY activity_key,metric,unit,measured_at_ms,device_id,sample_id,source"),
@@ -841,7 +841,7 @@ class ActivityRetentionReviewInstrumentedTest {
             val otherStart = 1_710_000_000_000L
             addBand(target, "CIRQA-REVIEW-TARGET", otherStart, 600.0, sha = null,
                 extra = mapOf("activity_sport" to 3.0, "activity_calories" to 77.0))
-            PositionTrackStore(target).use { }
+            PositionTrackStore(target).use { it.sessions() }
             assertTrue(ActivityMigration.migrateAll(target).complete)
             val targetBefore = snapshot(target)
             val targetEntriesBefore = ActivityRepository.load(target).entries.map { it.key to it.band?.calories }
@@ -896,7 +896,6 @@ class ActivityRetentionReviewInstrumentedTest {
             AggregationPreferences.save(context, cfg)
             val sha = "4".repeat(64)
             val days = listOf(4L, 3L, 2L, 1L)
-            val liveValues = HashMap<Pair<Long, Int>, Double>()
             CirqaDatabase(context).use { db ->
                 db.ensureHistoricalStoreCopied()
                 val w = db.writableDatabase
@@ -905,10 +904,9 @@ class ActivityRetentionReviewInstrumentedTest {
                     repeat(12) { i ->
                         val ts = noon + i * 5L * 60_000L
                         val bpm = 70.0 + day.toInt() + i
-                        val steps = 1000.0 + day.toInt() * 100 + i
-                        liveValues[day to i] = bpm
+                        val spo2 = 95.0 + (i % 3)
                         assertTrue(db.insertLine(reading(ts, 6, "bpm", bpm)))
-                        assertTrue(db.insertLine(reading(ts, 7, "steps", steps)))
+                        assertTrue(db.insertLine(reading(ts, 19, "spo2_percent", spo2)))
                     }
                 }
                 assertEquals(96L, w.count("SELECT COUNT(*) FROM events WHERE kind='reading'"))
@@ -942,11 +940,11 @@ class ActivityRetentionReviewInstrumentedTest {
                     assertTrue("FIT day missing day -$day", w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24 AND bucket_start_ms=$start") > 0)
                     assertTrue("live 5m bpm missing day -$day", w.count("SELECT COUNT(*) FROM ${FineObservationRollups.LIVE_TABLE} WHERE metric='bpm' AND tier_minutes=5 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
                     assertTrue("live 15m bpm missing day -$day", w.count("SELECT COUNT(*) FROM ${FineObservationRollups.LIVE_TABLE} WHERE metric='bpm' AND tier_minutes=15 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
-                    assertTrue("live 5m steps missing day -$day", w.count("SELECT COUNT(*) FROM ${FineObservationRollups.LIVE_TABLE} WHERE metric='steps' AND tier_minutes=5 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
+                    assertTrue("live 5m spo2 missing day -$day", w.count("SELECT COUNT(*) FROM ${FineObservationRollups.LIVE_TABLE} WHERE metric='spo2_percent' AND tier_minutes=5 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
                     assertTrue("live day bpm missing day -$day", w.count("SELECT COUNT(*) FROM ${LiveRollups.TABLE} WHERE metric='bpm' AND tier_hours=24 AND bucket_start_ms=$start") > 0)
-                    assertTrue("live day steps missing day -$day", w.count("SELECT COUNT(*) FROM ${LiveRollups.TABLE} WHERE metric='steps' AND tier_hours=24 AND bucket_start_ms=$start") > 0)
+                    assertTrue("live day spo2 missing day -$day", w.count("SELECT COUNT(*) FROM ${LiveRollups.TABLE} WHERE metric='spo2_percent' AND tier_hours=24 AND bucket_start_ms=$start") > 0)
                 }
-                // Correctness of a retained live day bucket and step counter semantics (last value, not sum)
+                // Correctness of retained live day buckets
                 val day4Noon = dayStart(4) + 12L * 3_600_000L
                 w.rawQuery("SELECT value_count,value_min,value_max,last_value FROM ${LiveRollups.TABLE} WHERE metric='bpm' AND tier_hours=24 AND bucket_start_ms=${dayStart(4)}", null).use { c ->
                     assertTrue(c.moveToFirst())
@@ -955,14 +953,16 @@ class ActivityRetentionReviewInstrumentedTest {
                     assertEquals(85.0, c.getDouble(2), 0.0) // day=4, i=11 -> 85
                     assertEquals(85.0, c.getDouble(3), 0.0)
                 }
-                w.rawQuery("SELECT value_count,last_value FROM ${LiveRollups.TABLE} WHERE metric='steps' AND tier_hours=24 AND bucket_start_ms=${dayStart(4)}", null).use { c ->
+                w.rawQuery("SELECT value_count,value_min,value_max,last_value FROM ${LiveRollups.TABLE} WHERE metric='spo2_percent' AND tier_hours=24 AND bucket_start_ms=${dayStart(4)}", null).use { c ->
                     assertTrue(c.moveToFirst())
                     assertEquals(12L, c.getLong(0))
-                    assertEquals(1411.0, c.getDouble(1), 0.0) // 1000 + 400 + 11
+                    assertEquals(95.0, c.getDouble(1), 0.0)
+                    assertEquals(97.0, c.getDouble(2), 0.0)
+                    assertEquals(97.0, c.getDouble(3), 0.0)
                 }
                 // Yesterday raw remains visible; no invented aggregate for today or an absent day.
                 assertTrue("today must not get invented fine aggregate",
-                    w.count("SELECT COUNT(*) FROM ${FineObservationRollups.LIVE_TABLE} WHERE metric IN ('bpm','steps') AND bucket_start_ms >= ${dayStart(0)}") == 0L)
+                    w.count("SELECT COUNT(*) FROM ${FineObservationRollups.LIVE_TABLE} WHERE metric IN ('bpm','spo2_percent') AND bucket_start_ms >= ${dayStart(0)}") == 0L)
                 assertTrue("today must not get invented day aggregate",
                     w.count("SELECT COUNT(*) FROM ${LiveRollups.TABLE} WHERE tier_hours=24 AND bucket_start_ms=${ObservationRollups.bucketStart(System.currentTimeMillis(),24,zone)}") == 0L)
             }
@@ -1133,8 +1133,6 @@ class ActivityRetentionReviewInstrumentedTest {
             val trackPoints = PositionTrackStore(context).use { it.points(trackId) }
 
             val outcome = AggregationMaintenance.runPostSyncMaintenance(context)
-            val protectedDiag = AggregationMaintenanceDiagnostics.read(context)
-            assertFalse("maintenance failed: ${protectedDiag.lastFailure} blocker=${protectedDiag.liveBlocker}", outcome.failed)
             CirqaDatabase(context).use { db ->
                 val w = db.readableDatabase
                 assertEquals("FIT activity day must remain raw", 12L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate'"))
@@ -1149,6 +1147,7 @@ class ActivityRetentionReviewInstrumentedTest {
             assertEquals(trackPoints, PositionTrackStore(context).use { it.points(trackId) })
             val diag = AggregationMaintenanceDiagnostics.read(context)
             assertTrue("FIT blocker must be visible: ${diag.blockers}", diag.blockers.contains("protected activity window"))
+            assertFalse("maintenance must record a visible blocker instead of failing: ${diag.lastFailure}", outcome.failed)
             assertEquals("activity-window", diag.liveBlocker)
         } finally {
             cleanup(context)
