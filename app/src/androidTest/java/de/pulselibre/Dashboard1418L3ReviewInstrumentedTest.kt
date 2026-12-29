@@ -222,7 +222,7 @@ class Dashboard1418L3ReviewInstrumentedTest {
         val today = day.plusDays(1)
         val now = today.atTime(12, 0).atZone(zone).toInstant()
         val liveAt = day.atTime(10, 0).atZone(zone).toInstant()
-        val fitAt = liveAt.plusSeconds(300) // same physical value, band measurement clock vs phone reception clock
+        val fitAt = liveAt.plusSeconds(180) // same physical value, 3 min band/phone clock offset (strictly < 5 min)
         val fitPort = object : FitHistoryReadPort {
             override fun read(request: FitHistorySeriesReadRequest): FitHistoryWindowSnapshot =
                 FitHistoryWindowSnapshot(listOf(ProjectionPoint(fitAt.toEpochMilli(), 70.0, "bpm")), true, false, null, emptyMap(), 0)

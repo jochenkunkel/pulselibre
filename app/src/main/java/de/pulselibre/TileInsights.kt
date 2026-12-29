@@ -169,8 +169,14 @@ internal class TileInsightReader(
             bandDay = active.dayTotal
             bandLatest = active.latestMs
         }
+        // B6: today and complete historical days share the same identity/time merge contract (exact repeats and
+        // unambiguous same-day cross-source clock offsets), so a live/FIT duplicate is counted once in both paths.
+        val livePairs = today.map { it.time to it.value.toDouble() }
+        val bandPairs = todaysBand.map { it.time to it.value.toDouble() }
+        val merged = DashboardPeriodReader.mergeLiveAndFit(metric, zone, livePairs, bandPairs)
+            .map { DayObservation(it.first, Math.round(it.second)) }
         return TileInsightCalc.summarize(
-            metric, TileInsightCalc.merge(today, todaysBand), day, now, weekValues,
+            metric, merged, day, now, weekValues,
             minutesObserved = todaySeries.minutesObserved, availableMinutes = todaySeries.availableMinutes,
         ).copy(fit = fit?.takeIf { todaysBand.isEmpty() }, bandDay = bandDay, bandDayLatestMs = bandLatest)
     }
@@ -192,9 +198,9 @@ internal class TileInsightReader(
         val todayReadings = DashboardPeriodReader.readCanonicalObservations(
             context, deviceId, metric, day.start, end,
         )
-        val today = todayReadings.filter { day.includes(it.first, now) }.map {
-            DayObservation(it.first, Math.round(it.second))
-        }
+        val today = DashboardPeriodReader.mergeLiveAndFit(
+            metric, zone, todayReadings.filter { day.includes(it.first, now) }, emptyList(),
+        ).map { DayObservation(it.first, Math.round(it.second)) }
         val weekValues = weekValuesOverride ?: run {
             val windows = TileInsightCalc.pastWindows(now, zone)
             if (windows.isEmpty()) emptyList()

@@ -16,21 +16,30 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal object DashboardTileStatisticsCache {
     private const val TTL_MS = 60_000L
-    private val entries = ConcurrentHashMap<String, Pair<DashboardTileStatistics, Long>>()
+    private data class Entry(val stats: DashboardTileStatistics, val storedAt: Long, val requestSequence: Long)
+    private val entries = ConcurrentHashMap<String, Entry>()
     private val generation = AtomicLong(0)
+    private val requests = AtomicLong(0)
 
     fun currentGeneration(): Long = generation.get()
 
-    fun get(key: String): DashboardTileStatistics? =
-        entries[key]?.takeIf { System.currentTimeMillis() - it.second < TTL_MS }?.first
+    /** N2: process-wide request ordering so an older render/view can never overwrite a newer cached result. */
+    fun nextRequestSequence(): Long = requests.incrementAndGet()
 
-    fun put(key: String, stats: DashboardTileStatistics) {
+    fun get(key: String): DashboardTileStatistics? =
+        entries[key]?.takeIf { System.currentTimeMillis() - it.storedAt < TTL_MS }?.stats
+
+    fun put(key: String, stats: DashboardTileStatistics, requestSequence: Long) {
         if (entries.size > 512) {
             val cutoff = System.currentTimeMillis() - TTL_MS
-            entries.entries.filter { it.value.second < cutoff }.forEach { entries.remove(it.key, it.value) }
+            entries.entries.filter { it.value.storedAt < cutoff }.forEach { entries.remove(it.key, it.value) }
             if (entries.size > 512) entries.clear()
         }
-        entries[key] = stats to System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        entries.compute(key) { _, previous ->
+            if (previous != null && previous.requestSequence > requestSequence) previous
+            else Entry(stats, now, requestSequence)
+        }
     }
 
     /** Global invalidation after data/settings/selection changes; in-flight results also carry the key generation. */
@@ -106,13 +115,19 @@ internal fun dashboardTileCacheKey(
     receivedAt: Instant?,
     config: Set<DashboardTileFeature>,
     stepGoal: Int?,
+    nowMs: Long = System.currentTimeMillis(),
 ): String {
     val app = context.applicationContext
     val featureKey = config.sortedBy { it.ordinal }.joinToString(",") { it.key }
     val selection = MeasurementDeviceSelectionStore.selectedDeviceId(app) ?: "cirqa"
     val dbPath = app.getDatabasePath(CirqaDatabase.DATABASE_NAME).absolutePath
     val updated = receivedAt?.toEpochMilli() ?: 0L
-    return "$dbPath|$descriptorId|$day|$updated|$featureKey|$selection|${stepGoal ?: -1}|${DashboardTileStatisticsCache.currentGeneration()}"
+    // N7: the 30-minute week-at-this-time window depends on the current time of day; a minute bucket bounds reuse
+    // to the same TTL window instead of serving yesterday's 10:00 window all day under an unchanged receivedAt.
+    val timeBucket = if (DashboardTileFeature.WEEK_SAME_TIME in config) {
+        nowMs / 60_000L
+    } else 0L
+    return "$dbPath|$descriptorId|$day|$updated|$featureKey|$selection|${stepGoal ?: -1}|${DashboardTileStatisticsCache.currentGeneration()}|$timeBucket"
 }
 
 /**
@@ -165,31 +180,31 @@ internal class DatabaseDashboardTileBatchReadPort(
         val sharedFitPort = DatabaseFitHistoryReadPort(context, sharedHelper = helper)
         val fitFactory: (Context) -> FitHistoryReader = { FitHistoryReader(sharedFitPort) }
         val selection: CanonicalDeviceSelection = CanonicalDeviceSelection.CirqaDefault
-        val periodReader = DashboardPeriodReader(context, dailyPort, { selection }, fitFactory)
+        val rollupPort = SessionDashboardRollupReadPort(db)
+        val periodReader = DashboardPeriodReader(context, dailyPort, { selection }, rollupPort, fitFactory)
         val insightReader = TileInsightReader(
             context, weekPort, activeCaloriesPort, DashboardDayReader(dayPort), fitFactory,
         ) { selection }
-        val periodPoints = HashMap<DashboardMeasurement, List<Pair<Instant, Double>>>()
+        val periodSeries = HashMap<DashboardMeasurement, DashboardPeriodReader.PeriodSeries>()
         val weekWindows = TileInsightCalc.pastWindows(now, zone)
-        val startDate = day.date.minusDays(60)
         for (item in items) {
             try {
                 val needsPeriod = dashboardTileNeedsPeriod(item.config)
                 val weekRequested = DashboardTileFeature.WEEK_SAME_TIME in item.config
-                val points = if (needsPeriod) periodPoints.getOrPut(item.measurement) {
-                    periodReader.readPoints(item.measurement, zone, day.date, 60, now)
+                val series = if (needsPeriod) periodSeries.getOrPut(item.measurement) {
+                    periodReader.readSeries(item.measurement, zone, day.date, 60, now)
                 } else null
+                val points = series?.rawPoints
                 val weekOverride = when {
                     points != null -> TileInsightReader.weekValuesFor(item.measurement, points, weekWindows)
                     !weekRequested -> emptyList()
                     else -> null
                 }
                 val insight = insightReader.read(item.measurement, zone, now, weekOverride)
-                val daily = if (points != null) {
-                    DashboardDailyValues.summarize(points, item.measurement, zone, startDate, day.date)
-                } else emptyMap()
+                val daily = series?.values ?: emptyMap()
+                val sampleCounts = series?.sampleCounts ?: emptyMap()
                 results += DashboardTileBatchResult(
-                    item.key, statistics(item, insight, daily, day.date, stepGoal),
+                    item.key, statistics(item, insight, daily, sampleCounts, day.date, stepGoal),
                 )
             } catch (_: Exception) {
                 // A single unreadable tile stays unavailable; it never blocks the other tiles.
@@ -235,15 +250,15 @@ internal class DatabaseDashboardTileBatchReadPort(
                     item.measurement, today, day, now, weekValues,
                     minutesObserved = minutes, availableMinutes = day.availableMinutes(now),
                 )
-                val daily = if (dashboardTileNeedsPeriod(item.config)) {
+                val dailySummary = if (dashboardTileNeedsPeriod(item.config)) {
                     val periodStart = startDate.atStartOfDay(zone).toInstant()
-                    DashboardDailyValues.summarize(
+                    DashboardDailyValues.summarizeDetailed(
                         points.filter { !it.first.isBefore(periodStart) && it.first.isBefore(day.start) },
                         item.measurement, zone, startDate, day.date,
                     )
-                } else emptyMap()
+                } else DashboardDailySummary(emptyMap(), emptyMap())
                 results += DashboardTileBatchResult(
-                    item.key, statistics(item, insight, daily, day.date, stepGoal),
+                    item.key, statistics(item, insight, dailySummary.values, dailySummary.sampleCounts, day.date, stepGoal),
                 )
             } catch (_: Exception) {
                 // Canonical read errors leave that tile unavailable and never fall back to other sources.
@@ -255,6 +270,7 @@ internal class DatabaseDashboardTileBatchReadPort(
         item: DashboardTileBatchItem,
         insight: TileInsight,
         daily: Map<LocalDate, Double>,
+        dailySampleCounts: Map<LocalDate, Int>,
         today: LocalDate,
         stepGoal: Int?,
     ): DashboardTileStatistics {
@@ -270,6 +286,7 @@ internal class DatabaseDashboardTileBatchReadPort(
             goalReached = progress?.let { it >= 100.0 },
             lastUpdated = item.metric.receivedAt,
             sourcesNote = item.metric.note,
+            dailySampleCounts = dailySampleCounts,
         )
     }
 }

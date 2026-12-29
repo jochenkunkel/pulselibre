@@ -65,6 +65,9 @@
     <string name="dash_coverage_unavailable">Datenabdeckung: nicht verfügbar</string>
     <string name="dash_period_coverage_value">Datenabdeckung Perioden: letzte 7 Tage %1$d/%2$d · letzte 30 Tage %3$d/%4$d</string>
     <string name="dash_period_days_suffix"> (%1$d/%2$d Tage)</string>
+    <string name="dash_period_days_suffix_single"> (%1$d/%2$d Tage, %3$d mit Einzelwert)</string>
+    <string name="dash_period_coverage_single_value">Einzelwert-Tage: 7 Tage %1$d · 30 Tage %2$d</string>
+    <string name="dash_read_error_arg">%1$s (Lesefehler)</string>
     <string name="dash_sources_value">Quelle: %1$s</string>
     <string name="dash_goal_progress_value">≈ %1$s %% des Ziels</string>
 

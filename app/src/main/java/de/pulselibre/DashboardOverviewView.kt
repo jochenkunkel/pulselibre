@@ -78,6 +78,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val cacheKey: String,
         val item: DashboardTileBatchItem,
         val render: (DashboardTileStatistics) -> Unit,
+        val renderUnavailable: (Boolean) -> Unit,
     )
 
     init {
@@ -93,6 +94,9 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
 
     fun render(allMetrics: List<DashboardMetric>, activity: StepActivityEstimate = StepActivityEstimate.UNKNOWN) {
         lastMetrics = allMetrics; lastActivity = activity
+        val batchToken = synchronized(this) {
+            ++batchGeneration to DashboardTileStatisticsCache.nextRequestSequence()
+        }
         removeAllViews()
         val metrics = applyLocalStepGoal(allMetrics,
             context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).getString("step_goal", null),
@@ -102,24 +106,27 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val keys = DashboardTileCatalog.defaultKeys(overview)
         val entries = DashboardTilePreferences.readLayout(context, keys)
         val storedConfigs = DashboardTilePreferences.readConfigs(context)
-        val configs = keys.associateWith { DashboardTilePreferences.featuresFor(storedConfigs, it) }
+        val canonicalDevice = MeasurementDeviceSelectionStore.read(context) is CanonicalDeviceSelection.Device
+        val configs = keys.associateWith { id ->
+            val features = DashboardTilePreferences.featuresFor(storedConfigs, id)
+            if (canonicalDevice) features - CANONICAL_DEVICE_UNSUPPORTED_FEATURES else features
+        }
         val pending = ArrayList<PendingTile>()
         currentBatch = pending
         try {
             addBandActivityBanner()
             if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity, configs)
             else renderCustom(overview, activity, entries, configs)
-            addCustomizeButton(entries, storedConfigs)
+            addCustomizeButton(entries, configs)
         } finally {
             currentBatch = null
         }
-        flushTileBatch(pending)
+        flushTileBatch(pending, batchToken.first, batchToken.second)
     }
 
     /** One background thread and one database session for all visible numeric tiles of this render pass (B11). */
-    private fun flushTileBatch(pending: List<PendingTile>) {
+    private fun flushTileBatch(pending: List<PendingTile>, generation: Int, requestSequence: Long) {
         if (pending.isEmpty()) return
-        val generation = ++batchGeneration
         val items = pending.map { it.item }
         val app = context.applicationContext
         val port = tileBatchReadPort ?: DatabaseDashboardTileBatchReadPort(app)
@@ -127,15 +134,32 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         Thread {
             val zone = ZoneId.systemDefault()
             val now = Instant.now()
-            val results = try { port.read(items, now, zone, goal) } catch (_: Exception) { emptyList() }
-            val byKey = results.associateBy { it.key }
-            val rendered = pending.mapNotNull { entry ->
-                val stats = byKey[entry.item.key]?.stats ?: return@mapNotNull null
-                DashboardTileStatisticsCache.put(entry.cacheKey, stats)
-                entry to stats
+            var failed = false
+            val results = try { port.read(items, now, zone, goal) } catch (_: Exception) {
+                failed = true
+                emptyList()
             }
-            if (rendered.isNotEmpty()) android.os.Handler(android.os.Looper.getMainLooper()).post {
-                if (generation == batchGeneration) rendered.forEach { (entry, stats) -> entry.render(stats) }
+            val byKey = results.associateBy { it.key }
+            val deliveries = pending.map { entry -> entry to byKey[entry.item.key]?.stats }
+            // N2: cache-write and current-generation check are atomic with render() increments; a late older batch can
+            // neither overwrite the cache entry of a newer render nor reach the UI.
+            var accepted = false
+            synchronized(this@DashboardOverviewView) {
+                if (generation == batchGeneration) {
+                    deliveries.forEach { (entry, stats) ->
+                        if (stats != null) DashboardTileStatisticsCache.put(entry.cacheKey, stats, requestSequence)
+                    }
+                    accepted = true
+                }
+            }
+            if (!accepted) return@Thread
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (generation != batchGeneration) return@post
+                deliveries.forEach { (entry, stats) ->
+                    // N3: missing/empty results and read errors render a visible unavailable state, never invisible
+                    // reserved placeholder rows. The flag distinguishes read error from missing data where possible.
+                    if (stats != null) entry.render(stats) else entry.renderUnavailable(failed)
+                }
             }
         }.start()
     }
@@ -785,8 +809,9 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     any = true
                 }
             }
-            // The day course is mandatory and therefore never removed by configuration.
-            if (includeDayCourse && stats.hourly.count { it != null } >= 2) {
+            // The day course is mandatory and therefore never removed by configuration; it is always rendered
+            // (empty track when no values) so the reserved async height never changes (N4).
+            if (includeDayCourse) {
                 box.addView(SparkView(context, accent, palette.track, unit).apply {
                     tag = "tile_day_course_${metric.title}"
                     show(stats.hourly, java.time.LocalTime.now().hour)
@@ -817,9 +842,15 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     else -> R.string.dash_month_max_value
                 }
                 val base = context.getString(res, text(stat))
-                val line = if (stat.available && period.validDays < period.windowDays) {
-                    base + context.getString(R.string.dash_period_days_suffix, period.validDays, period.windowDays)
-                } else base
+                val line = when {
+                    stat.available && period.singleSampleDays > 0 -> base + context.getString(
+                        R.string.dash_period_days_suffix_single,
+                        period.validDays, period.windowDays, period.singleSampleDays,
+                    )
+                    stat.available && period.validDays < period.windowDays ->
+                        base + context.getString(R.string.dash_period_days_suffix, period.validDays, period.windowDays)
+                    else -> base
+                }
                 addLine(line, "tile_${feature.key}_${metric.title}")
                 any = true
             }
@@ -885,6 +916,15 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     ),
                     "tile_period_coverage_${metric.title}",
                 )
+                // B7: single-measurement days are named explicitly; they still count as days with data, but are
+                // never presented as complete-day coverage.
+                addLine(
+                    context.getString(
+                        R.string.dash_period_coverage_single_value,
+                        stats.week.singleSampleDays, stats.month.singleSampleDays,
+                    ),
+                    "tile_period_single_${metric.title}",
+                )
                 any = true
             }
             if (DashboardTileFeature.SOURCES in requestedConfig) {
@@ -904,54 +944,85 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 any = true
             }
             if (DashboardTileFeature.BAND_HISTORY in requestedConfig) {
-                stats.fit?.let { fit ->
+                // N4: configured option rows are always rendered with deterministic height; absent band data is an
+                // explicit unavailable line plus an empty spark track instead of a late layout jump.
+                val fit = stats.fit
+                val fitText = if (fit == null) context.getString(R.string.dash_unavailable) else {
                     val dayLabel = if (fit.date == java.time.LocalDate.now()) context.getString(R.string.ov_today_word)
                         else fit.date.format(java.time.format.DateTimeFormatter.ofPattern(context.shortDatePattern(false), context.displayLocale()))
-                    val fitText = context.getString(R.string.ov_band_history, dayLabel, number(fit.average), number(fit.min), number(fit.max), unit, valuesText(fit.count))
-                    box.addView(label(fitText, 11f, muted).apply { tag = "tile_fit_${metric.title}" },
-                        LayoutParams(-1, -2).apply { topMargin = dp(8) })
-                    if (fit.hourly.count { it != null } >= 2) box.addView(SparkView(context, accent, palette.track, unit).apply {
-                        alpha = 0.7f; tag = "tile_fit_spark_${metric.title}"; show(fit.hourly, java.time.LocalTime.now().hour)
-                    }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
-                    any = true
+                    context.getString(R.string.ov_band_history, dayLabel, number(fit.average), number(fit.min), number(fit.max), unit, valuesText(fit.count))
                 }
+                box.addView(label(fitText, 11f, muted).apply { tag = "tile_fit_${metric.title}" },
+                    LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                box.addView(SparkView(context, accent, palette.track, unit).apply {
+                    alpha = 0.7f; tag = "tile_fit_spark_${metric.title}"
+                    show(fit?.hourly ?: List(24) { null }, java.time.LocalTime.now().hour)
+                }, LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+                any = true
             }
             if (DashboardTileFeature.BAND_DAY_TOTAL in requestedConfig) {
-                stats.bandDay?.let { d ->
+                val d = stats.bandDay
+                val line = if (d == null) context.getString(R.string.dash_unavailable) else {
                     val at = stats.bandDayLatestMs?.let {
                         java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))
                     } ?: "–"
-                    box.addView(label(context.getString(R.string.ov_band_active_kcal, number(d.total), at), 11f, muted).apply {
-                        tag = "tile_band_day_${metric.title}"
-                    }, LayoutParams(-1, -2).apply { topMargin = dp(if (stats.todayCount > 0) 8 else 0) })
-                    any = true
+                    context.getString(R.string.ov_band_active_kcal, number(d.total), at)
                 }
+                box.addView(label(line, 11f, muted).apply {
+                    tag = "tile_band_day_${metric.title}"
+                }, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                any = true
             }
             if (DashboardTileFeature.SPO2_BANDS in requestedConfig) {
-                stats.spo2Bands?.let { (hi, mid, lo) ->
-                    box.addView(object : View(context) {
-                        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-                        private val r = android.graphics.RectF()
-                        override fun onDraw(c: Canvas) {
-                            val w = width.toFloat(); var x = 0f
-                            listOf(hi to palette.indicator, mid to palette.oxygen, lo to Color.rgb(205, 57, 65)).forEach { (share, col) ->
-                                if (share <= 0.0) return@forEach
-                                val seg = (share / 100.0).toFloat() * w
-                                p.color = col; p.alpha = 200; r.set(x, 0f, x + seg, height.toFloat())
-                                c.drawRoundRect(r, height / 2f, height / 2f, p); x += seg
-                            }
+                val bands = stats.spo2Bands
+                box.addView(object : View(context) {
+                    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                    private val r = android.graphics.RectF()
+                    override fun onDraw(c: Canvas) {
+                        val w = width.toFloat()
+                        if (bands == null) {
+                            p.color = palette.track; r.set(0f, 0f, w, height.toFloat())
+                            c.drawRoundRect(r, height / 2f, height / 2f, p); return
                         }
-                    }.apply {
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                        tag = "tile_spo2_bands_${metric.title}"
-                    },
-                        LayoutParams(-1, dp(7)).apply { topMargin = dp(8) })
-                    box.addView(label(context.getString(R.string.ov_spo2_bands, hi.toInt(), mid.toInt(), lo.toInt()), 10f, muted),
-                        LayoutParams(-1, -2).apply { topMargin = dp(3) })
-                    any = true
-                }
+                        val (hi, mid, lo) = bands
+                        var x = 0f
+                        listOf(hi to palette.indicator, mid to palette.oxygen, lo to Color.rgb(205, 57, 65)).forEach { (share, col) ->
+                            if (share <= 0.0) return@forEach
+                            val seg = (share / 100.0).toFloat() * w
+                            p.color = col; p.alpha = 200; r.set(x, 0f, x + seg, height.toFloat())
+                            c.drawRoundRect(r, height / 2f, height / 2f, p); x += seg
+                        }
+                    }
+                }.apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    tag = "tile_spo2_bands_${metric.title}"
+                }, LayoutParams(-1, dp(7)).apply { topMargin = dp(8) })
+                val labelText = if (bands == null) context.getString(R.string.dash_unavailable)
+                    else context.getString(R.string.ov_spo2_bands, bands.first.toInt(), bands.second.toInt(), bands.third.toInt())
+                box.addView(label(labelText, 10f, muted),
+                    LayoutParams(-1, -2).apply { topMargin = dp(3) })
+                any = true
             }
             box.visibility = if (any) View.VISIBLE else View.GONE
+        }
+        // N3: a failed/empty batch renders an explicit unavailable state instead of staying INVISIBLE with reserved
+        // blank rows. Reusing render() keeps the configured layout height with every row saying "Nicht verfügbar".
+        // A thrown read is a read error; a missing result row is "no data available" for this tile.
+        fun renderUnavailable(failed: Boolean) {
+            render(DashboardTileStatistics(tileId = descriptor.id, kind = descriptor.kind))
+            if (box.visibility != View.VISIBLE) {
+                box.removeAllViews()
+                addLine(context.getString(R.string.dash_unavailable), "tile_unavailable_${metric.title}")
+                box.visibility = View.VISIBLE
+            }
+            if (failed) {
+                val message = context.getString(R.string.dash_read_error_arg, context.getString(R.string.dash_unavailable))
+                box.addView(label(message, 11f, muted).apply { tag = "tile_read_error_${metric.title}" },
+                    LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                box.contentDescription = message
+            } else {
+                box.contentDescription = context.getString(R.string.dash_unavailable)
+            }
         }
         val receivedAt = metric.receivedAt
         val cacheKey = dashboardTileCacheKey(
@@ -993,29 +1064,62 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 if (feature in requestedConfig) { placeholderLine(); reserved = true }
             }
             if (DashboardTileFeature.COVERAGE in requestedConfig) {
-                placeholderLine(); placeholderLine(); reserved = true
+                placeholderLine(); placeholderLine(); placeholderLine(); reserved = true
             }
             if (DashboardTileFeature.SOURCES in requestedConfig) { placeholderLine(); reserved = true }
             if (DashboardTileFeature.WEEK_SAME_TIME in requestedConfig) { placeholderLine(); reserved = true }
+            // N4: reserve dynamic option rows with the same geometry as their final render so real FIT/hourly data
+            // cannot grow the card after the background batch completes.
+            if (includeDayCourse) {
+                box.addView(View(context), LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+                reserved = true
+            }
+            if (DashboardTileFeature.BAND_HISTORY in requestedConfig && BandSeries.of(measurement) != null) {
+                box.addView(label(" ", 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                box.addView(View(context), LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+                reserved = true
+            }
+            if (DashboardTileFeature.BAND_DAY_TOTAL in requestedConfig && measurement == DashboardMeasurement.CALORIES_ACTIVE) {
+                box.addView(label(" ", 11f, muted), LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                reserved = true
+            }
+            if (DashboardTileFeature.SPO2_BANDS in requestedConfig && measurement == DashboardMeasurement.OXYGEN) {
+                box.addView(View(context), LayoutParams(-1, dp(7)).apply { topMargin = dp(8) })
+                box.addView(label(" ", 10f, muted), LayoutParams(-1, -2).apply { topMargin = dp(3) })
+                reserved = true
+            }
             if (reserved) box.visibility = View.INVISIBLE
         }
         val item = DashboardTileBatchItem(cacheKey, descriptor, measurement, metric, requestedConfig)
-        val pending = PendingTile(cacheKey, item) { stats -> render(stats) }
+        val pending = PendingTile(cacheKey, item, { stats -> render(stats) }, { failed -> renderUnavailable(failed) })
         val batch = currentBatch
         if (batch != null) {
             batch += pending
         } else {
             // Defensive single-item path if a card is ever built outside render().
+            val token = synchronized(this@DashboardOverviewView) { ++batchGeneration }
+            val requestSequence = DashboardTileStatisticsCache.nextRequestSequence()
             val app = context.applicationContext
             val port = tileBatchReadPort ?: DatabaseDashboardTileBatchReadPort(app)
             Thread {
                 val zone = ZoneId.systemDefault()
                 val now = Instant.now()
-                val stats = try { port.read(listOf(item), now, zone, stepGoal) } catch (_: Exception) { emptyList() }
-                    .firstOrNull { it.key == item.key }?.stats
-                if (stats != null) {
-                    DashboardTileStatisticsCache.put(cacheKey, stats)
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { render(stats) }
+                var failed = false
+                val stats = try { port.read(listOf(item), now, zone, stepGoal) } catch (_: Exception) {
+                    failed = true
+                    emptyList()
+                }.firstOrNull { it.key == item.key }?.stats
+                var accepted = false
+                synchronized(this@DashboardOverviewView) {
+                    if (token == batchGeneration) {
+                        if (stats != null) DashboardTileStatisticsCache.put(cacheKey, stats, requestSequence)
+                        accepted = true
+                    }
+                }
+                if (!accepted) return@Thread
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (token != batchGeneration) return@post
+                    if (stats != null) render(stats) else renderUnavailable(failed)
                 }
             }.start()
         }

@@ -6,6 +6,17 @@ import android.content.Context
 internal enum class DashboardTileKind { GAUGE, CUMULATIVE, SLEEP, NIGHT_OXYGEN, HRV, INFORMATIONAL }
 
 /**
+ * N5: options that need the FIT band/monitoring history semantics and therefore are not offered in the explicit
+ * canonical-device mode, which reads only that device's unified canonical observations (no separate band series,
+ * no FIT monitoring activity-type/rank pairing for the active-calorie day total). Default options that are hidden
+ * here never render empty rows in that mode.
+ */
+internal val CANONICAL_DEVICE_UNSUPPORTED_FEATURES: Set<DashboardTileFeature> = setOf(
+    DashboardTileFeature.BAND_HISTORY,
+    DashboardTileFeature.BAND_DAY_TOTAL,
+)
+
+/**
  * Optional per-tile display elements. The current value and the day course are intentionally absent: they are
  * mandatory on every visible tile and therefore have no switch (ticket #1418).
  */

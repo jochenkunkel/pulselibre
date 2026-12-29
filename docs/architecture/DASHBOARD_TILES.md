@@ -14,20 +14,43 @@ offenen Grenzen.
   SQLite-Helfer (CIRQA-Events bzw. kanonische Geräteauswahl). Der bestehende
   `DashboardDayReader`/`DatabaseDashboardDayReadPort` liefert den lokalen
   Tagesverlauf inklusive Rollup-Projektion und Minuten-Deduplizierung.
-- `TileInsightReader` liefert den vorhandenen Tages-Insight (Live/FIT getrennt
-  zusammengeführt, Exakt-Duplikate einmal, 7-Tage-Vergleich zur gleichen
-  Tageszeit, SpO₂-Bänder, Band-Tageswert für aktive Kalorien). Bei explizit
-  gewähltem kanonischem Gerät liest er ausschließlich dessen zugelassene
-  kanonische Beobachtungen; R1-Events oder FIT-Daten anderer Geräte werden
-  weder für den Kopfwert noch für Tages-/Periodenstatistiken verwendet.
+- `TileInsightReader` liefert den vorhandenen Tages-Insight (Live/FIT über den
+  gemeinsamen Deduplizierungsvertrag zusammengeführt, 7-Tage-Vergleich zur
+  gleichen Tageszeit, SpO₂-Bänder, Band-Tageswert für aktive Kalorien). Bei
+  explizit gewähltem kanonischem Gerät liest er ausschließlich dessen
+  zugelassene kanonische Beobachtungen; R1-Events oder FIT-Daten anderer Geräte
+  werden weder für den Kopfwert noch für Tages-/Periodenstatistiken verwendet.
+  In diesem Modus werden `BAND_HISTORY` und `BAND_DAY_TOTAL` nicht angeboten
+  (weder im Anpassungsdialog noch als leere Standardzeile), weil der
+  kanonische Pfad keine getrennte FIT-Bandserie und keine
+  FIT-Monitoring-Aktivitätstyp-/Rank-Zuordnung für den Tageswert besitzt.
 - `DashboardPeriodReader` liest vollständige lokale Vortage über den
   bestehenden `DailyValueReadPort` und die bestehende `FitHistoryReader`-
   Bandhistorie. Auf dem Standard-CIRQA-Pfad werden Live- und FIT-Beobachtungen
-  zusammengeführt; eine identische Messung aus beiden Quellen mit einem
-  Uhrzeitversatz bis 5 Minuten (Empfangs- gegenüber Messzeit) zählt einmal.
-  Unterschiedliche Werte bleiben getrennte Messungen. Bei gewähltem
-  kanonischem Gerät werden ausschließlich dessen kanonische Beobachtungen
-  gelesen.
+  über denselben `mergeLiveAndFit`-Vertrag wie heute zusammengeführt:
+  exakte `(Zeitpunkt, Wert)`-Identitäten zählen einmal; zusätzlich wird eine
+  gleichwertige Live/FIT-Beobachtung nur dann als Duplikat behandelt, wenn sie
+  zu einer instantanen Gauge-Messgröße (Puls, SpO₂, Stress, Atmung) gehört,
+  am selben lokalen Kalendertag liegt, der strikte Abstand **kleiner als**
+  5 Minuten ist und die Zuordnung beidseitig eindeutig ist (genau ein
+  Gegenkandidat je Seite). Grenzfall exakt 5 Minuten, mehrere Kandidaten,
+  Mitternachtswechsel, Ruhepuls (Tageswert, kein Rohstrom) und kumulative
+  Zähler werden nie heuristisch zusammengelegt; unklare Kandidaten bleiben
+  sichtbar erhalten und wirken auf Min/Ø/Max/Anzahl/Abdeckung. Die
+  Reihenfolge von Import/Log ändert das Ergebnis nicht; eine korrigierte
+  FIT-Beobachtung wird neu bewertet. FIT-zu-FIT-Duplikate sind bereits über
+  `display_duplicate` in der Unified-Projektion markiert und werden dort
+  einmalig geführt.
+  Sind ältere Tage durch Retention kompaktiert (keine Rohzeilen mehr), nutzt
+  der Periodenpfad ausschließlich exakt abgedeckte, tagesgenaue und
+  validierte 24-h-Rollups (kein Mischen mit Rohwerten desselben Tages):
+  Gauge-Mittel aus Summe/Anzahl, kumulative Zähler aus dem Tagesmaximum,
+  Ruhepuls nur bei mathematisch belegbarem Median (ein/zwei Werte, konstante
+  Serie) – sonst bleibt der Tag „nicht verfügbar“ statt einen Median zu
+  erfinden. Haben FIT und Live für denselben Tag Rollups, gilt für
+  Dual-Source-Messgrößen der FIT-Band-Tageswert (keine Addition beider
+  Quellen). Bei gewähltem kanonischem Gerät werden ausschließlich dessen
+  kanonische Beobachtungen gelesen.
 - Sonderkarten `Schlaf`, `Nacht-Insights` (SpO₂) und `HRV` behalten ihre
   fachlichen Diagramme/Kennzahlen und ihre verbindlichen Herkunfts-/
   Qualitätshinweise. `Ground Rules` bleibt eine reine Informationskachel ohne
@@ -51,6 +74,13 @@ offenen Grenzen.
     Teilabdeckung tragen die Periodenwerte einen entsprechenden
     Tage-Hinweis, und die Datenabdeckung zeigt sowohl die heutige
     Minutenabdeckung als auch die Periodenabdeckung (7/30 Tage).
+    **B7-Semantik:** `validDays` zählt Tage mit mindestens einem akzeptierten
+    Messwert; `singleSampleDays` weist darunter Tage mit genau einem Messwert
+    separat aus. Solche Einzelmesspunkt-Tage werden in Perioden-Suffix und
+    Abdeckungszeile ausdrücklich benannt und nie als vollständige Tage
+    dargestellt; Lücken bleiben Lücken. Mittel sind dokumentierte
+    Stichprobenmittel (nicht zeitgewichtet), Periodenmittel gewichten jeden
+    Tag mit Daten gleich.
   - Vergleich zur Vorperiode (vorherige 7 Tage) mit Trendrichtung und Delta.
   - Kumulative Zähler (Schritte, Kalorien, Intensitätsminuten) liefern
     bewusst kein Tages-Min/Ø/Max aus rohen Zählerständen: das wäre kein
@@ -108,6 +138,18 @@ vorliegt; fehlende Daten werden weder 0 noch als Erfolg/Misserfolg gewertet.
 Die Heute-Zeile jeder Gauge-Kachel ist als vertikale Liste aufgebaut; Nacht-
 und HRV-Indikatoren wechseln je nach Breite/Schriftgröße auf 1, 2 oder 4
 Spalten, damit Werte weder überlappen noch mitten im Wort umbrechen.
+Konfigurierte dynamische Zeilen (Pflicht-Tagesverlauf, Bandhistorie,
+Band-Tageswert, SpO₂-Bänder) werden während des asynchronen Reads mit
+identischer Geometrie reserviert und danach immer in derselben Höhe gerendert
+(bei fehlenden Daten mit explizitem „Nicht verfügbar“/leerer Kurvenlinie), so
+dass reale FIT-/Stundendaten die Kachelhöhe nicht nachträglich verschieben.
+Ein fehlgeschlagener/leerer Batch rendert sichtbar „Nicht verfügbar“ (bei
+Lesefehler zusätzlich als Lesefehler gekennzeichnet) statt unsichtbarer
+Platzhalterzeilen; „keine Daten“ und Lesefehler werden über Text/Tag und
+`contentDescription` unterschieden, soweit der Batch-Port sie unterscheidet.
+Im explizit gewählten kanonischen Gerätemodus werden die FIT-spezifischen
+Optionen `BAND_HISTORY` und `BAND_DAY_TOTAL` begründet nicht angeboten und
+nicht gerendert.
 
 ## Startseite anpassen
 
@@ -126,13 +168,22 @@ Kachel oder Option ändert weder Aufzeichnung noch Speicherung.
 
 - `DashboardTileStatisticsCache` hält Ergebnisse kurz (60 s TTL) und
   schlüsselt sie nach Datenbank-Namespace, Kachel-ID, lokalem Tag,
-  Empfangszeitpunkt, Konfigurationsmerkmalen, Geräteauswahl, Schritt-Ziel und
-  einer globalen Daten-/Konfigurationsgeneration. Ein Wechsel von
-  Perioden-/Trend-Optionen kann daher nie auf zwischengespeicherte leere
-  Periodenwerte eines Default-Renders zurückgreifen. Erfolgreiche
-  FIT-/Kanonisch-Importe, R1-Schreibvorgänge, Löschungen, Restore/Reset,
-  Gerätewechsel und Konfigurationsspeicherungen erhöhen die Generation und
-  leeren den Cache; Datumswechsel ändern den Tagesschlüssel.
+  Empfangszeitpunkt, Konfigurationsmerkmalen, Geräteauswahl, Schritt-Ziel,
+  globaler Daten-/Konfigurationsgeneration und – sobald der gleitende
+  7-Tage-Vergleich zur gleichen Tageszeit aktiv ist – einem Minuten-Zeitfenster
+  (begrenzt die Wiederverwendung des 30-Minuten-Fensters auf die TTL statt auf
+  einen ganzen Tag). Ein Wechsel von Perioden-/Trend-Optionen kann daher nie
+  auf zwischengespeicherte leere Periodenwerte eines Default-Renders
+  zurückgreifen. Erfolgreiche FIT-/Kanonisch-Importe, R1-Schreibvorgänge,
+  Retention-/Rollup-/Schlaf-Löschungen, Restore/Reset, Gerätewechsel und
+  Konfigurationsspeicherungen erhöhen die Generation und leeren den Cache
+  (Retention/Rollup-Abschlüsse laufen über dieselbe Invalidierung wie
+  Trend-Abschlüsse); Datumswechsel ändern den Tagesschlüssel.
+- Jeder Renderlauf erhält zusätzlich eine prozessweite Anfragereihenfolge.
+  Ein Cache-Schreiber darf nur schreiben, wenn seine Reihenfolge nicht älter
+  als der vorhandene Eintrag ist; zusammen mit der Sichtbarkeitsgeneration im
+  UI verhindert das, dass ein verspäteter älterer Batch neuere Ergebnisse
+  überschreibt (auch bei überlappenden Renders/Lebenszykluswechseln).
 - `DashboardOverviewView.render` sammelt alle sichtbaren numerischen Kacheln
   und liest ihre Statistik gebündelt in einem Hintergrund-Thread und einer
   gemeinsamen SQLite-Sitzung (`DatabaseDashboardTileBatchReadPort`). Die
@@ -156,24 +207,31 @@ Kachel oder Option ändert weder Aufzeichnung noch Speicherung.
   `DashboardTilePerformanceTest` (reiner JVM-Orientierungs-Mikrobenchmark der
   Aggregationsfunktionen, ausdrücklich kein Vorher-/Nachher-Beleg des
   produktiven Android-Pfads).
+- JVM zusätzlich: `Dashboard1418RereviewUnitTest` (übernommene unabhängige
+  Gegenfälle) und `Dashboard1418Followup2UnitTest` (B6-Reihenfolge/Korrektur/
+  Mehrfachkandidaten/Mitternacht/Ruhepuls, B7-Einzelwerttage, N1-Rollupregeln
+  ohne erfundenen Median, N5-Ausblendung).
 - Instrumentierung: `DashboardOverviewViewTest` prüft Heute-Zeile, kumulative
   Ausnahmen, Skalen-Option, aufklappbare Kachelkonfiguration,
   Zielauswahl/Bestätigung, Backup/Restore/Reset/Migration, vier Sprachen,
   große Schrift/schmale Breite sowie Hell/Dunkel. Zusätzliche
-  Regressions-/Abnahmeprüfungen liegen in `Dashboard1418IndependentReviewTest`,
-  `Dashboard1418L3ReviewInstrumentedTest`,
+  Regressions-/Abnahmeprüfungen liegen in `Dashboard1418RereviewInstrumentedTest`
+  (unabhängige Gegenfälle zu B6/N1/N2/N3 inklusive echtem SQLite-Retention-
+  Pfad), `Dashboard1418Followup2InstrumentedTest` (Live-Retention/Rollups,
+  kanonische Optionsausblendung, stabile Höhe bei befüllten dynamischen Daten,
+  B7-Einzelwerttage), `Dashboard1418L3ReviewInstrumentedTest`,
   `Dashboard1418FollowupInstrumentedTest` und
   `Dashboard1418L3ReviewScreenshotInstrumentedTest` (synthetische
   API-35-Screenshots, keine Hardware-Sichtabnahme).
 - **Evidenzgrenze Performance:** Ein belastbarer Vorher-/Nachher-Vergleich des
   vollständigen produktiven Dashboard-Pfads zwischen `main` und diesem Stand
-  auf identischem Gerät/Fixture (inkl. SQLite und UI-Rendering) liegt nicht
-  vor. Vorhanden sind: JVM-Mikrobenchmark (nur Orientierung), strukturierte
-  Batch-/Sitzungszählung (eine Sitzung pro Renderlauf) und ein synthetischer
-  API-35-Vergleich von gebündeltem Batch-Read gegen den bisherigen
-  kachelweisen Read auf demselben Fixture (Laufzeit-/Abfragezahlen im privaten
-  Abnahmebericht). Keine Aussage zu Frame-Zeiten, Energie, Hardware oder
-  Medizin.
+  auf identischem Gerät/Fixture (inkl. SQLite und UI-Rendering) liegt weiterhin
+  nicht vor; die Lücke bleibt offen dokumentiert. Vorhanden sind:
+  JVM-Mikrobenchmark (nur Orientierung), strukturierte Batch-/Sitzungszählung
+  (eine Sitzung pro Renderlauf) und ein synthetischer API-35-Vergleich von
+  gebündeltem Batch-Read gegen den bisherigen kachelweisen Read auf demselben
+  Fixture (Laufzeit-/Abfragezahlen im privaten Abnahmebericht). Keine Aussage
+  zu Frame-Zeiten, Energie, Hardware oder Medizin.
 - Nicht behauptet werden: physische Hardware-/S10/S25-Abnahme, Energie-/
   Akkulaufzeit, Frame-Zeiten, medizinische Aussagen. Hardware-Sichtabnahme
   bleibt ein separater Gate.
