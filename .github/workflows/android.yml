@@ -134,6 +134,7 @@ on:
           - de.pulselibre.ActivityDatabaseInstrumentedTest
           - de.pulselibre.ActivityRetentionReviewInstrumentedTest
           - de.pulselibre.ActivityRetentionReviewFixInstrumentedTest
+          - de.pulselibre.F1F4IndependentReviewInstrumentedTest
 
 concurrency:
   # LOCAL- und CLOUD-Läufe desselben Refs blockieren sich nicht gegenseitig.
