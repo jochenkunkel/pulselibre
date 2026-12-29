@@ -132,6 +132,23 @@ class Dashboard1418Review2InstrumentedTest {
         )
 
     @Test
+    fun b6PureMergeKeepsDistinctEqualValueMeasurementsWithoutSharedIdentity() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val day = LocalDate.of(2026, 12, 29)
+        val t = day.atTime(10, 0).atZone(zone).toInstant()
+        val merged = DashboardPeriodReader.mergeLiveAndFit(
+            DashboardMeasurement.PULSE, zone,
+            listOf(t to 70.0, t.plusSeconds(600) to 80.0),
+            listOf(t.plusSeconds(180) to 70.0),
+        )
+        assertEquals("equals value + <5 min + unique pair without shared sample/device identity must not drop a real reading",
+            3, merged.size)
+        val summary = DashboardDailyValues.summarizeDetailed(merged, DashboardMeasurement.PULSE, zone, day, day.plusDays(1))
+        assertEquals(3, summary.sampleCounts[day])
+        assertEquals(73.3333333333, summary.values[day]!!, 1e-6)
+    }
+
+    @Test
     fun b6TodayAndPeriodPathsDropDistinctEqualValueFitMeasurementWithoutSharedIdentity() {
         val ctx = isolated("b6-distinct")
         val zone = ZoneId.of("Europe/Berlin")
