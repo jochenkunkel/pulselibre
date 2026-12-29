@@ -13,6 +13,7 @@ import de.pulselibre.positiontracking.PositionTrackHealthReadRequest
 import de.pulselibre.positiontracking.PositionTrackHealthSample
 import de.pulselibre.positiontracking.PositionTrackStore
 import org.json.JSONArray
+import java.io.File
 import org.json.JSONObject
 
 internal data class ActivityMigrationInfo(
@@ -441,71 +442,207 @@ internal object ActivityMigration {
 
     private data class TrackWindow(val start: Long, val end: Long)
 
+    private data class CachedSignature(
+        val trackToken: String,
+        val trackData: String,
+        val windows: List<TrackWindow>,
+        val mainToken: String,
+        val mainSignature: String
+    )
+
+    /**
+     * Read-only source connections used only to observe SQLite's per-connection data_version. The version changes
+     * whenever another connection commits to that database, so repeated Activity list/signature checks become cheap
+     * without caching stale values. Bounded LRU entries are closed on eviction; fileKey/generation changes reopen
+     * after a file replacement. If a read-only monitor cannot be opened the caller falls back to the old one-shot path.
+     */
+    private class ReadOnlySourceMonitor(private val maxEntries: Int = 8) {
+        private data class Entry(
+            val fileKey: Any,
+            val connection: SQLiteDatabase,
+            val generation: Long
+        )
+        private val entries = LinkedHashMap<String, Entry>(4, 0.75f, true)
+        private var nextGeneration = 0L
+
+        data class Snapshot(val usable: Boolean, val connection: SQLiteDatabase?, val token: String)
+
+        fun snapshot(file: File): Snapshot {
+            val path = file.absolutePath
+            if (!file.isFile) {
+                drop(path)
+                return Snapshot(true, null, "absent")
+            }
+            val attributes = try {
+                java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+            } catch (_: Exception) {
+                drop(path)
+                return Snapshot(false, null, "unreadable")
+            }
+            val fileKey = attributes.fileKey() ?: run {
+                drop(path)
+                return Snapshot(false, null, "no-file-key")
+            }
+            var entry = entries[path]
+            if (entry != null && entry.fileKey != fileKey) {
+                drop(path)
+                entry = null
+            }
+            if (entry == null) {
+                val connection = try {
+                    SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY)
+                } catch (_: Exception) { null }
+                if (connection == null) return Snapshot(false, null, "open-failed")
+                entry = Entry(fileKey, connection, ++nextGeneration)
+                entries[path] = entry
+                trim()
+            }
+            val version = try {
+                entry.connection.rawQuery("PRAGMA data_version", null).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getLong(0) else -1L
+                }
+            } catch (_: Exception) { -1L }
+            if (version < 0L) {
+                drop(path)
+                return Snapshot(false, null, "version-failed")
+            }
+            return Snapshot(true, entry.connection, "${entry.generation}:$version")
+        }
+
+        fun drop(file: File) = drop(file.absolutePath)
+
+        private fun drop(path: String) {
+            entries.remove(path)?.connection?.close()
+        }
+
+        private fun trim() {
+            while (entries.size > maxEntries) {
+                val eldest = entries.entries.iterator().next()
+                entries.remove(eldest.key)
+                eldest.value.connection.close()
+            }
+        }
+    }
+
+    private val sourceMonitor = ReadOnlySourceMonitor()
+    private val signatureCache = object : LinkedHashMap<String, CachedSignature>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSignature>?): Boolean =
+            size > 8
+    }
+
+    private fun computeTrack(db: SQLiteDatabase): Pair<String, List<TrackWindow>> {
+        fun q(sql: String): String = try {
+            db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
+        } catch (_: Exception) { "-" }
+        val windows = db.rawQuery("""SELECT start_ms,COALESCE(end_ms,(SELECT MAX(time_ms) FROM points WHERE session_id=sessions.id),start_ms)
+            FROM sessions ORDER BY start_ms,id""", null).use { c ->
+            buildList { while (c.moveToNext()) add(TrackWindow(c.getLong(0), c.getLong(1))) }
+        }
+        val data = "s=" + q("SELECT COUNT(*)||':'||COALESCE(MAX(id),0)||':'||COALESCE(TOTAL(COALESCE(end_ms,0)),0)||':'||COALESCE(TOTAL(length(COALESCE(label,''))),0) FROM sessions") +
+            ",p=" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(lat),0)||':'||COALESCE(TOTAL(lon),0)||':'||COALESCE(TOTAL(time_ms),0) FROM points")
+        return data to windows
+    }
+
+    private fun computeMain(db: SQLiteDatabase, windows: List<TrackWindow>): String {
+        fun q(sql: String, args: Array<String>? = null): String = try {
+            db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
+        } catch (_: Exception) { "-" }
+        val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
+            FROM observations WHERE ${attributablePredicate()}""")
+        val hasUnified = try {
+            db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
+                .use { it.moveToFirst() }
+        } catch (_: Exception) { false }
+        val bandUnified = if (!hasUnified) "0:0:0.0:0.0"
+        else q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
+            FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""")
+        val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
+            FROM observations a JOIN observations o
+              ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
+             AND o.measured_at_ms >= a.measured_at_ms
+             AND o.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
+            WHERE a.metric='activity_duration' AND a.value>0""")
+        val provenance = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
+            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(length(quality)),0) FROM fit_observation_provenance""")
+        val healthFrom = windows.minOfOrNull { it.start - 60_000L }
+        val healthTo = windows.maxOfOrNull { it.end + 60_000L }
+        val trackHealth = if (healthFrom == null || healthTo == null) "none" else {
+            val metrics = "'bpm','heart_rate','spo2','spo2_percent'"
+            q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics) AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString())) +
+                "/" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString()))
+        }
+        return listOf("a=$activityObs", "u=$bandUnified", "r=$rawProfile", "p=$provenance", "th=$trackHealth").joinToString(",")
+    }
+
+    @Synchronized
     fun legacySignature(context: Context): String {
         val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
         val track = context.getDatabasePath(PositionTrackStore.NAME)
-        var windows = emptyList<TrackWindow>()
-        fun computeTrack(db: SQLiteDatabase): String {
-            fun q(sql: String): String = try {
-                db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
-            } catch (_: Exception) { "-" }
-            windows = db.rawQuery("""SELECT start_ms,COALESCE(end_ms,(SELECT MAX(time_ms) FROM points WHERE session_id=sessions.id),start_ms)
-                FROM sessions ORDER BY start_ms,id""", null).use { c ->
-                buildList { while (c.moveToNext()) add(TrackWindow(c.getLong(0), c.getLong(1))) }
+        val mainSnapshot = sourceMonitor.snapshot(main)
+        val trackSnapshot = sourceMonitor.snapshot(track)
+        if (!mainSnapshot.usable || !trackSnapshot.usable) {
+            return legacySignatureDirect(context)
+        }
+        val cacheKey = main.absolutePath + "\u0000" + track.absolutePath
+        val cached = signatureCache[cacheKey]
+        val trackChanged = cached == null || cached.trackToken != trackSnapshot.token
+        val trackData: String
+        val windows: List<TrackWindow>
+        if (!trackChanged) {
+            trackData = cached.trackData
+            windows = cached.windows
+        } else if (trackSnapshot.token == "absent") {
+            trackData = EMPTY_TRACK_SIGNATURE
+            windows = emptyList()
+        } else {
+            val computed = try { computeTrack(checkNotNull(trackSnapshot.connection)) } catch (_: Exception) {
+                sourceMonitor.drop(track)
+                return legacySignatureDirect(context)
             }
-            return "s=" + q("SELECT COUNT(*)||':'||COALESCE(MAX(id),0)||':'||COALESCE(TOTAL(COALESCE(end_ms,0)),0)||':'||COALESCE(TOTAL(length(COALESCE(label,''))),0) FROM sessions") +
-                ",p=" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(lat),0)||':'||COALESCE(TOTAL(lon),0)||':'||COALESCE(TOTAL(time_ms),0) FROM points")
+            trackData = computed.first
+            windows = computed.second
+        }
+        val mainChanged = cached == null || cached.mainToken != mainSnapshot.token || trackChanged
+        val mainSignature = if (!mainChanged) cached.mainSignature else if (mainSnapshot.token == "absent") "main:absent" else {
+            try { computeMain(checkNotNull(mainSnapshot.connection), windows) } catch (_: Exception) {
+                sourceMonitor.drop(main)
+                return legacySignatureDirect(context)
+            }
+        }
+        val signature = "$SIGNATURE_VERSION:$mainSignature|$trackData"
+        signatureCache[cacheKey] = CachedSignature(trackSnapshot.token, trackData, windows, mainSnapshot.token, mainSignature)
+        return signature
+    }
+
+    private fun legacySignatureDirect(context: Context): String {
+        val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        val track = context.getDatabasePath(PositionTrackStore.NAME)
+        var windows = emptyList<TrackWindow>()
+        fun computeTrackLegacy(db: SQLiteDatabase): String {
+            val computed = computeTrack(db)
+            windows = computed.second
+            return computed.first
         }
         // Absent and empty track stores are the same source state; opening the helper must not change the signature.
         val trackData = if (!track.isFile) EMPTY_TRACK_SIGNATURE else {
             val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
             if (raw != null) {
-                try { raw.use { computeTrack(it) } } catch (_: Exception) {
+                try { raw.use { computeTrackLegacy(it) } } catch (_: Exception) {
                     windows = emptyList()
-                    try { PositionTrackStore(context).use { computeTrack(it.readableDatabase) } } catch (_: Exception) { "track:error" }
+                    try { PositionTrackStore(context).use { computeTrackLegacy(it.readableDatabase) } } catch (_: Exception) { "track:error" }
                 }
             } else {
-                try { PositionTrackStore(context).use { computeTrack(it.readableDatabase) } } catch (_: Exception) { windows = emptyList(); "track:error" }
+                try { PositionTrackStore(context).use { computeTrackLegacy(it.readableDatabase) } } catch (_: Exception) { windows = emptyList(); "track:error" }
             }
-        }
-        fun computeMain(db: SQLiteDatabase): String {
-            fun q(sql: String, args: Array<String>? = null): String = try {
-                db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
-            } catch (_: Exception) { "-" }
-            val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
-                FROM observations WHERE ${attributablePredicate()}""")
-            val hasUnified = try {
-                db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
-                    .use { it.moveToFirst() }
-            } catch (_: Exception) { false }
-            val bandUnified = if (!hasUnified) "0:0:0.0:0.0"
-            else q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
-                FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""")
-            val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
-                FROM observations a JOIN observations o
-                  ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
-                 AND o.measured_at_ms >= a.measured_at_ms
-                 AND o.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
-                WHERE a.metric='activity_duration' AND a.value>0""")
-            val provenance = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
-                COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(length(quality)),0) FROM fit_observation_provenance""")
-            val healthFrom = windows.minOfOrNull { it.start - 60_000L }
-            val healthTo = windows.maxOfOrNull { it.end + 60_000L }
-            val trackHealth = if (healthFrom == null || healthTo == null) "none" else {
-                val metrics = "'bpm','heart_rate','spo2','spo2_percent'"
-                q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics) AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString())) +
-                    "/" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString()))
-            }
-            return listOf("a=$activityObs", "u=$bandUnified", "r=$rawProfile", "p=$provenance", "th=$trackHealth").joinToString(",")
         }
         val mainSig = if (!main.isFile) "main:absent" else {
             val raw = try { SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
             if (raw != null) {
-                try { raw.use { computeMain(it) } } catch (_: Exception) {
-                    try { CirqaDatabase(context).use { computeMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
+                try { raw.use { computeMain(it, windows) } } catch (_: Exception) {
+                    try { CirqaDatabase(context).use { computeMain(it.readableDatabase, windows) } } catch (_: Exception) { "main:error" }
                 }
             } else {
-                try { CirqaDatabase(context).use { computeMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
+                try { CirqaDatabase(context).use { computeMain(it.readableDatabase, windows) } } catch (_: Exception) { "main:error" }
             }
         }
         return "$SIGNATURE_VERSION:$mainSig|$trackData"
