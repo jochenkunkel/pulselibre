@@ -246,6 +246,71 @@ class DashboardOverviewViewTest {
         }
     }
 
+
+    @Test fun unchangedTilesReuseViewsAndOnlyChangedMetricIsRebuilt() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val ctx = context(1f, 400)
+            val view = DashboardOverviewView(ctx)
+            val t0 = java.time.Instant.parse("2026-12-29T20:00:00Z")
+            val metrics = listOf(
+                DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test", t0),
+                DashboardMetric("Sauerstoffsättigung · SpO₂", "97 %", "Quelle: Test", t0),
+                DashboardMetric("Schritte (Tageszähler)", "1000", "Quelle: Test", t0),
+                DashboardMetric("Schrittziel", "10000", "Quelle: Test", t0),
+                DashboardMetric("Atemfrequenz", "15 /min", "Quelle: Test", t0),
+            )
+            view.render(metrics)
+            val pulseBefore = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+            val spo2Before = view.findViewWithTag<View>("dashboard_metric_Sauerstoffsättigung · SpO₂")
+            val breathBefore = view.findViewWithTag<View>("dashboard_metric_Atemfrequenz")
+            val stepBefore = view.findViewWithTag<View>("dashboard_metric_Schritte heute")
+            val sleepBefore = view.findViewWithTag<View>("dashboard_metric_Schlaf")
+            val updated = metrics.map { metric ->
+                if (metric.title == "Herzfrequenz") metric.copy(value = "72 bpm", receivedAt = t0.plusSeconds(1)) else metric
+            }
+            view.render(updated)
+            val pulseAfter = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+            assertNotSame("changed pulse tile must be rebuilt", pulseBefore, pulseAfter)
+            assertTrue(pulseAfter.contentDescription.contains("72 bpm"))
+            assertSame("unchanged SpO2 tile must be reused", spo2Before, view.findViewWithTag<View>("dashboard_metric_Sauerstoffsättigung · SpO₂"))
+            assertSame("unchanged respiratory tile must be reused", breathBefore, view.findViewWithTag<View>("dashboard_metric_Atemfrequenz"))
+            assertSame("unchanged step tile must be reused", stepBefore, view.findViewWithTag<View>("dashboard_metric_Schritte heute"))
+            assertSame("unchanged sleep tile must be reused", sleepBefore, view.findViewWithTag<View>("dashboard_metric_Schlaf"))
+        }
+    }
+
+    @Test fun stepGoalChangeRebuildsOnlyStepTileAndKeepsOtherTiles() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val ctx = context(1f, 400)
+            val prefs = ctx.getSharedPreferences(SpO2DisplaySettings.STORE, android.content.Context.MODE_PRIVATE)
+            val before = prefs.getString("step_goal", null)
+            try {
+                prefs.edit().remove("step_goal").commit()
+                val metrics = listOf(
+                    DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test"),
+                    DashboardMetric("Schritte (Tageszähler)", "4000", "Quelle: Test"),
+                    DashboardMetric("Schrittziel", "10000", "Quelle: Test"),
+                    DashboardMetric("Atemfrequenz", "15 /min", "Quelle: Test"),
+                )
+                val view = DashboardOverviewView(ctx)
+                view.render(metrics)
+                val pulseBefore = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+                val breathBefore = view.findViewWithTag<View>("dashboard_metric_Atemfrequenz")
+                val stepBefore = view.findViewWithTag<View>("dashboard_metric_Schritte heute")
+                prefs.edit().putString("step_goal", "8000").commit()
+                view.render(metrics)
+                val stepAfter = view.findViewWithTag<View>("dashboard_metric_Schritte heute")
+                assertNotSame("changed local goal must rebuild the step tile", stepBefore, stepAfter)
+                val labels = descendants(stepAfter).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+                assertTrue(labels.toString(), "Ziel (eigenes): 8.000 Schritte" in labels)
+                assertSame("goal change must keep pulse tile", pulseBefore, view.findViewWithTag<View>("dashboard_metric_Herzfrequenz"))
+                assertSame("goal change must keep respiratory tile", breathBefore, view.findViewWithTag<View>("dashboard_metric_Atemfrequenz"))
+            } finally {
+                prefs.edit().apply { if (before == null) remove("step_goal") else putString("step_goal", before) }.commit()
+            }
+        }
+    }
+
     private fun cards(view: View): List<View> {
         if (view.tag?.toString()?.startsWith("dashboard_metric_") == true) return listOf(view)
         return if (view is ViewGroup) (0 until view.childCount).flatMap { cards(view.getChildAt(it)) }

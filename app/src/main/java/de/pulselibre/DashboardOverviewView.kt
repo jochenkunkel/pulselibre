@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -19,6 +20,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 
 /** Shared sleep-card projections, invalidated with the underlying SleepStages cache. */
 internal object SleepCardCache {
@@ -80,9 +82,26 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private var lastActivity: StepActivityEstimate = StepActivityEstimate.UNKNOWN
     private val displayPrefs get() = context.getSharedPreferences("dashboard_display", Context.MODE_PRIVATE)
 
+    private data class CachedTile(val dataKey: String, val view: View, val refreshHooks: List<() -> Unit>)
+
+    /** UI-owned reuse cache: unchanged tiles keep their view and async state across 5s dashboard refreshes. */
+    private val tileCache = LinkedHashMap<String, CachedTile>()
+    private val usedTileKeys = HashSet<String>()
+    private var buildingTileHooks: MutableList<() -> Unit>? = null
+    private val insightRenderers = ConcurrentHashMap<String, (TileInsight) -> Unit>()
+    private val insightLoading = ConcurrentHashMap.newKeySet<String>()
+    private val insightRequestIds = ConcurrentHashMap<String, Long>()
+    @Volatile private var stepLoading = false
+    private var stepLoadToken = 0L
+    @Volatile private var nightLoading = false
+    @Volatile private var hrvLoading = false
+    @Volatile private var sleepLoading = false
+    private var sleepLoadToken = 0L
+    private var sleepFill: ((List<SleepStages.Night>) -> Unit)? = null
+
     fun render(allMetrics: List<DashboardMetric>, activity: StepActivityEstimate = StepActivityEstimate.UNKNOWN) {
         lastMetrics = allMetrics; lastActivity = activity
-        removeAllViews()
+        usedTileKeys.clear()
         val metrics = applyLocalStepGoal(allMetrics,
             context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).getString("step_goal", null),
             StepGoalSettings.dynamicCap(context))
@@ -90,10 +109,102 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val overview = dashboardOverview(metrics)
         val keys = DashboardLayout.defaultKeys(overview.details.map { it.title })
         val entries = DashboardLayout.resolve(DashboardLayout.decode(displayPrefs.getString(LAYOUT_KEY, null)), keys)
+        val now = Instant.now()
+        detachCachedTiles()
+        removeAllViews()
         addBandActivityBanner()
-        if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity) else renderCustom(overview, activity, entries)
+        if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity, now) else renderCustom(overview, activity, entries, now)
         addCustomizeButton(entries)
+        pruneUnusedTiles()
     }
+
+    /** Detach cached tile views before their old row parents are discarded, so they can be reattached safely. */
+    private fun detachCachedTiles() {
+        tileCache.values.forEach { tile -> (tile.view.parent as? ViewGroup)?.removeView(tile.view) }
+    }
+
+    private fun pruneUnusedTiles() {
+        val iterator = tileCache.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in usedTileKeys) {
+                (entry.value.view.parent as? ViewGroup)?.removeView(entry.value.view)
+                iterator.remove()
+            }
+        }
+    }
+
+    private fun <T : View> obtainTile(key: String, dataKey: String, create: () -> T): T {
+        usedTileKeys += key
+        val existing = tileCache[key]
+        if (existing != null && existing.dataKey == dataKey) {
+            (existing.view.parent as? ViewGroup)?.removeView(existing.view)
+            existing.refreshHooks.forEach { hook ->
+                try {
+                    hook()
+                } catch (_: Exception) {
+                    // A tile refresh hook must never break the whole dashboard render.
+                }
+            }
+            @Suppress("UNCHECKED_CAST")
+            return existing.view as T
+        }
+        if (existing != null) {
+            (existing.view.parent as? ViewGroup)?.removeView(existing.view)
+            tileCache.remove(key)
+        }
+        val hooks = ArrayList<() -> Unit>()
+        val previous = buildingTileHooks
+        buildingTileHooks = hooks
+        val view = try {
+            create()
+        } finally {
+            buildingTileHooks = previous
+        }
+        tileCache[key] = CachedTile(dataKey, view, hooks)
+        return view
+    }
+
+    private fun registerTileRefresh(hook: () -> Unit) {
+        buildingTileHooks?.add(hook)
+    }
+
+    private fun metricDataKey(metric: DashboardMetric, accent: Int, now: Instant, stepGoalSensitive: Boolean = false): String = buildString {
+        append(metric.title).append('|').append(metric.value).append('|').append(metric.note).append('|')
+        append(metric.receivedAt?.toEpochMilli()).append('|').append(ReceptionFreshness.of(metric.receivedAt, now).name)
+        append('|').append(accent).append('|').append(palette.dark)
+        if (stepGoalSensitive) append('|').append(stepGoal)
+        if (metric.title == "Sauerstoffsättigung · SpO₂") append('|').append(SpO2DisplaySettings.read(context))
+    }
+
+    private fun metricTile(metric: DashboardMetric, accent: Int, now: Instant): MetricCard {
+        val key = "metric:${metric.title}"
+        val dataKey = metricDataKey(metric, accent, now, stepGoalSensitive = metric.title == "Schritte (Tageszähler)")
+        return obtainTile(key, dataKey) { metricCard(metric, accent) }
+    }
+
+    private fun pulseTile(metric: DashboardMetric, activity: StepActivityEstimate, now: Instant): MetricCard {
+        val dataKey = metricDataKey(metric, palette.pulse, now) + "|activity=" + activity.toString()
+        return obtainTile("metric:${metric.title}", dataKey) { pulseCard(metric, activity) }
+    }
+
+    private fun stepTile(steps: DashboardMetric, goal: DashboardMetric, now: Instant): View {
+        val dataKey = buildString {
+            append(steps.title).append('|').append(steps.value).append('|').append(steps.note).append('|')
+            append(steps.receivedAt?.toEpochMilli()).append('|').append(ReceptionFreshness.of(steps.receivedAt, now).name)
+            append('|').append(goal.value).append('|').append(goal.note).append('|').append(stepGoal)
+        }
+        return obtainTile("special:steps", dataKey) { stepCard(steps, goal) }
+    }
+
+    private fun sleepTile(metric: DashboardMetric, now: Instant): MetricCard {
+        val dataKey = metricDataKey(metric, violet, now)
+        return obtainTile("metric:${metric.title}", dataKey) { sleepCard(metric) }
+    }
+
+    private fun nightTile(): View = obtainTile("special:night", "night|${palette.dark}") { nightOxygenCard() }
+
+    private fun hrvTile(): View = obtainTile("special:hrv", "hrv|${palette.dark}") { hrvCard() }
 
     /** #737: while the band reports an unfinished activity it holds its files back; say so above the tiles. */
     private fun addBandActivityBanner() {
@@ -107,25 +218,25 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
     }
 
-    private fun renderDefault(overview: DashboardOverview, activity: StepActivityEstimate) {
+    private fun renderDefault(overview: DashboardOverview, activity: StepActivityEstimate, now: Instant) {
         addCardPair(overview.vitalSigns) { metric ->
-            if (metric.title == "Herzfrequenz") pulseCard(metric, activity)
-            else metricCard(metric, palette.oxygen)
+            if (metric.title == "Herzfrequenz") pulseTile(metric, activity, now)
+            else metricTile(metric, palette.oxygen, now)
         }
-        addView(sleepCard(overview.sleep),
+        addView(sleepTile(overview.sleep, now),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        addNightOxygenCard()
-        addHrvCard()
+        addView(nightTile())
+        addView(hrvTile())
         // #812: no "Heute auf einen Blick" / "Tagesstand" / "Weitere Gesundheitswerte" headings (the tiles say it)
-        addView(stepCard(overview.steps, overview.stepGoal),
+        addView(stepTile(overview.steps, overview.stepGoal, now),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         overview.details.chunked(2).forEach { pair ->
-            addCardPair(pair) { metric -> metricCard(metric, ink) }
+            addCardPair(pair) { metric -> metricTile(metric, ink, now) }
         }
     }
 
     /** User layout (#267): favourites first under "Im Fokus", hidden tiles omitted, half-width tiles pair up. */
-    private fun renderCustom(overview: DashboardOverview, activity: StepActivityEstimate, entries: List<DashboardLayout.Entry>) {
+    private fun renderCustom(overview: DashboardOverview, activity: StepActivityEstimate, entries: List<DashboardLayout.Entry>, now: Instant) {
         val byKey = (overview.vitalSigns + overview.details).associateBy { it.title }
         val order = DashboardLayout.displayOrder(entries)
         if (order.isEmpty()) {
@@ -138,15 +249,15 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             DashboardLayout.rows(part).forEach { row ->
                 val key = row.first()
                 when {
-                    key == DashboardLayout.SLEEP -> addView(sleepCard(overview.sleep), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-                    key == DashboardLayout.NIGHT -> addNightOxygenCard()
-                    key == DashboardLayout.HRV -> addHrvCard()
-                    key == DashboardLayout.STEPS -> addView(stepCard(overview.steps, overview.stepGoal), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                    key == DashboardLayout.SLEEP -> addView(sleepTile(overview.sleep, now), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                    key == DashboardLayout.NIGHT -> addView(nightTile())
+                    key == DashboardLayout.HRV -> addView(hrvTile())
+                    key == DashboardLayout.STEPS -> addView(stepTile(overview.steps, overview.stepGoal, now), LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                     else -> addCardPair(row.mapNotNull { byKey[it] }) { metric ->
                         when (metric.title) {
-                            DashboardLayout.HEART -> pulseCard(metric, activity)
-                            DashboardLayout.SPO2 -> metricCard(metric, palette.oxygen)
-                            else -> metricCard(metric, ink)
+                            DashboardLayout.HEART -> pulseTile(metric, activity, now)
+                            DashboardLayout.SPO2 -> metricTile(metric, palette.oxygen, now)
+                            else -> metricTile(metric, ink, now)
                         }
                     }
                 }
@@ -208,9 +319,22 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     trendNote.visibility = View.VISIBLE
                 }
             }
-            stepBarsTarget = ::showSteps
-            if (cachedStepSeries != null) showSteps(cachedStepSeries)
+            var seriesAppliedOnce = false
+            var appliedSeries: StepIntervals.Series? = null
+            stepBarsTarget = { series ->
+                seriesAppliedOnce = true
+                appliedSeries = series
+                showSteps(series)
+            }
+            cachedStepSeries?.let { stepBarsTarget?.invoke(it) }
             if (cachedStepSeries == null || System.currentTimeMillis() - cachedStepAt > STEP_CACHE_MS) loadStepSeries()
+            registerTileRefresh {
+                val cached = cachedStepSeries
+                if (cached != null && (!seriesAppliedOnce || cached !== appliedSeries)) {
+                    stepBarsTarget?.invoke(cached)
+                }
+                if (cached == null || System.currentTimeMillis() - cachedStepAt > STEP_CACHE_MS) loadStepSeries()
+            }
             // Layout after design/step-tile-background-bars-mockup.svg: title row with a mint percent pill,
             // big number with a smaller unit, thin goal bar, goal line.
             val titleRow = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -268,6 +392,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private fun loadStepSeries() {
         if (stepLoading) return
         stepLoading = true
+        val token = ++stepLoadToken
         val app = context.applicationContext
         Thread {
             val series = try {
@@ -277,10 +402,12 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 val read = DashboardDayReader(app).read(DashboardMeasurement.STEPS, day, now)
                 StepIntervals.compute(read.points, day)
             } catch (_: Exception) { null }
-            cachedStepSeries = series
-            cachedStepAt = System.currentTimeMillis()
-            stepLoading = false
-            post { if (isAttachedToWindow) stepBarsTarget?.invoke(series) }
+            if (token == stepLoadToken) {
+                cachedStepSeries = series
+                cachedStepAt = System.currentTimeMillis()
+                stepLoading = false
+                post { if (isAttachedToWindow && token == stepLoadToken) stepBarsTarget?.invoke(series) }
+            }
         }.start()
     }
 
@@ -311,7 +438,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         return card
     }
 
-    private fun addNightOxygenCard() {
+    private fun nightOxygenCard(): View {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
@@ -367,18 +494,30 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }
         // The overview re-renders whenever readings arrive; show the cached result at once and let the
         // single background load update whichever card is currently on screen.
-        fill(cachedNight)
+        var appliedOnce = false
+        var appliedNight: NocturnalOxygen.Summary? = null
+        fun apply(summary: NocturnalOxygen.Summary?) {
+            if (appliedOnce && summary === appliedNight) return
+            appliedOnce = true
+            appliedNight = summary
+            fill(summary)
+        }
+        fun applyAndMaybeLoad() {
+            apply(cachedNight)
+            if (cachedNight == null || System.currentTimeMillis() - cachedNightAt > NIGHT_CACHE_MS) loadNight()
+        }
+        nightFill = ::apply
         card.addView(insightRow, LayoutParams(-1, -2).apply { topMargin = dp(DesignTokens.SUB_GAP_DP) })
         card.addView(nightReason, LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        nightFill = ::fill
-        if (cachedNight == null || System.currentTimeMillis() - cachedNightAt > NIGHT_CACHE_MS) loadNight()
         card.addView(label(context.getString(R.string.ov_night_footer), 10f, muted).apply {
             gravity = Gravity.END
             contentDescription = context.getString(R.string.ov_night_footer_cd)
         }, LayoutParams(-1, -2).apply { topMargin = dp(8) })
         card.isFocusable = true
         card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
+        registerTileRefresh { applyAndMaybeLoad() }
+        applyAndMaybeLoad()
+        return card
     }
 
     /**
@@ -386,7 +525,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
      * night's average, 7-day average, status code name and the balanced baseline range. Band-only and not validated
      * (violet frame like the night tile); nothing is computed. Hidden content is replaced by an honest empty note.
      */
-    private fun addHrvCard() {
+    private fun hrvCard(): View {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
@@ -430,14 +569,26 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             note.text = context.getString(R.string.ov_hrv_footer, time)
             card.contentDescription = context.getString(R.string.ov_hrv_title)
         }
-        fill(cachedHrv)
+        var appliedOnce = false
+        var appliedHrv: HrvBandSummary.Summary? = null
+        fun apply(summary: HrvBandSummary.Summary?) {
+            if (appliedOnce && summary === appliedHrv) return
+            appliedOnce = true
+            appliedHrv = summary
+            fill(summary)
+        }
+        fun applyAndMaybeLoad() {
+            apply(cachedHrv)
+            if (!hrvLoaded || System.currentTimeMillis() - cachedHrvAt > NIGHT_CACHE_MS) loadHrv()
+        }
+        hrvFill = ::apply
         card.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(DesignTokens.SUB_GAP_DP) })
         card.addView(note.apply { gravity = Gravity.END }, LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        hrvFill = ::fill
-        if (!hrvLoaded || System.currentTimeMillis() - cachedHrvAt > NIGHT_CACHE_MS) loadHrv()
         card.isFocusable = true
         card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
+        registerTileRefresh { applyAndMaybeLoad() }
+        applyAndMaybeLoad()
+        return card
     }
 
     private fun hrvStatusText(s: HrvBandSummary.Summary): String = when (s.status) {
@@ -495,15 +646,12 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         const val STEP_CACHE_MS = 60_000L
         @Volatile var cachedStepSeries: StepIntervals.Series? = null
         @Volatile var cachedStepAt = 0L
-        @Volatile var stepLoading = false
         const val NIGHT_CACHE_MS = 5 * 60_000L
         @Volatile var cachedNight: NocturnalOxygen.Summary? = null
         @Volatile var cachedNightAt = 0L
-        @Volatile var nightLoading = false
         @Volatile var cachedHrv: HrvBandSummary.Summary? = null
         @Volatile var cachedHrvAt = 0L
         @Volatile var hrvLoaded = false
-        @Volatile var hrvLoading = false
 
     }
 
@@ -633,13 +781,37 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             box.visibility = View.VISIBLE
         }
         val key = metric.title
-        insightCache[key]?.takeIf { System.currentTimeMillis() - it.second < INSIGHT_CACHE_MS }?.let { render(it.first); return }
-        Thread {
-            val insight = try { TileInsightReader(context.applicationContext).read(measurement, java.time.ZoneId.systemDefault(), java.time.Instant.now()) }
-                catch (_: Exception) { null }
-            if (insight != null) insightCache[key] = insight to System.currentTimeMillis()
-            if (insight != null) post { if (isAttachedToWindow) render(insight) }
-        }.start()
+        var appliedInsight: TileInsight? = null
+        fun apply(insight: TileInsight) {
+            if (appliedInsight == insight) return
+            appliedInsight = insight
+            render(insight)
+        }
+        insightRenderers[key] = { insight -> apply(insight) }
+        fun maybeLoad() {
+            val cached = insightCache[key]
+            if (cached != null && System.currentTimeMillis() - cached.second < INSIGHT_CACHE_MS) {
+                apply(cached.first)
+                return
+            }
+            if (!insightLoading.add(key)) return
+            val requestId = (insightRequestIds[key] ?: 0L) + 1L
+            insightRequestIds[key] = requestId
+            Thread {
+                val insight = try { TileInsightReader(context.applicationContext).read(measurement, java.time.ZoneId.systemDefault(), java.time.Instant.now()) }
+                    catch (_: Exception) { null }
+                insightLoading.remove(key)
+                if (insightRequestIds[key] != requestId) return@Thread
+                if (insight != null) {
+                    insightCache[key] = insight to System.currentTimeMillis()
+                    post {
+                        if (isAttachedToWindow) insightRenderers[key]?.invoke(insight)
+                    }
+                }
+            }.start()
+        }
+        registerTileRefresh { maybeLoad() }
+        maybeLoad()
     }
 
     private fun valuesText(count: Int) = context.getString(if (count == 1) R.string.ov_values_one else R.string.ov_values_many, count)
@@ -651,6 +823,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val box = LinearLayout(context).apply { orientation = VERTICAL; visibility = View.GONE; tag = "sleep_band_stages" }
         content.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val app = context.applicationContext
+        var appliedOnce = false
+        var appliedNights: List<SleepStages.Night>? = null
         fun fill(nights: List<SleepStages.Night>) {
             run {
                 if (nights.isEmpty()) {
@@ -691,21 +865,50 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 box.visibility = View.VISIBLE
             }
         }
+        fun apply(nights: List<SleepStages.Night>) {
+            if (appliedOnce && nights == appliedNights) return
+            appliedOnce = true
+            appliedNights = nights
+            fill(nights)
+        }
+        fun applyAndMaybeLoad() {
+            val snapshot = SleepCardCache.snapshot()
+            val cached = snapshot.nights
+            if (cached != null) {
+                apply(cached.first)
+            } else if (appliedOnce) {
+                appliedOnce = false
+                appliedNights = null
+                box.visibility = View.GONE
+            }
+            if (cached == null || System.currentTimeMillis() - cached.second >= SLEEP_CACHE_MS) {
+                if (!sleepLoading) {
+                    sleepLoading = true
+                    val token = ++sleepLoadToken
+                    val expectedVersion = snapshot.version
+                    Thread {
+                        val nights = try { SleepStages.nights(SleepStages.read(sleepStageReadPort)) } catch (_: Exception) { emptyList() }
+                        val assessments = BandSleepAssessment.read(app)
+                        val stats = NightStats.read(app, assessments)
+                        val changed = SleepCardCache.publish(expectedVersion,
+                            nights to System.currentTimeMillis(), assessments, stats)
+                        if (token == sleepLoadToken) {
+                            sleepLoading = false
+                            if (changed != null) post {
+                                if (isAttachedToWindow && token == sleepLoadToken && SleepCardCache.snapshot().version == expectedVersion) {
+                                    sleepFill?.invoke(nights)
+                                }
+                            }
+                        }
+                    }.start()
+                }
+            }
+        }
         // #737 flicker: the overview re-renders every 5 s; reading the nights each time hid the card for a moment.
         // Show the last known nights at once; re-read them in the background at most once a minute.
-        val cachedState = SleepCardCache.snapshot()
-        val cached = cachedState.nights
-        cached?.let { fill(it.first) }
-        if (cached == null || System.currentTimeMillis() - cached.second >= SLEEP_CACHE_MS) Thread {
-            val nights = try { SleepStages.nights(SleepStages.read(sleepStageReadPort)) } catch (_: Exception) { emptyList() }
-            val assessments = BandSleepAssessment.read(app)
-            val stats = NightStats.read(app, assessments)
-            val changed = SleepCardCache.publish(cachedState.version,
-                nights to System.currentTimeMillis(), assessments, stats)
-            if (changed == true) post {
-                if (isAttachedToWindow && SleepCardCache.snapshot().version == cachedState.version) fill(nights)
-            }
-        }.start()
+        sleepFill = ::apply
+        registerTileRefresh { applyAndMaybeLoad() }
+        applyAndMaybeLoad()
     }
 
     /** One night of band sleep stages with navigation to the neighbouring nights (#762). */
