@@ -6,10 +6,10 @@ Stand: 2026-12-29. Designfreigabe siehe Ticket #1438.
 
 - Quelle: [`docs/design/assets/streak-trail.svg`](assets/streak-trail.svg), die im Ticket #1438 freigegebene dekorative
   Laufweg-/Berglandschaftsvorlage (320×200, keine Texte, keine persönlichen Daten, keine Markenassets).
-- Native Android-Umsetzung: [`app/src/main/res/drawable/streak_trail.xml`](../app/src/main/res/drawable/streak_trail.xml)
+- Native Android-Umsetzung: [`app/src/main/res/drawable/streak_trail.xml`](../../app/src/main/res/drawable/streak_trail.xml)
   ist ein lokales `VectorDrawable` mit denselben Pfaden und linearen Verläufen (minSdk 26, keine Remote-Abhängigkeit,
   kein WebView, keine neue Bibliothek). Die optionale Schuhgrafik ist das lokale, eigenständig gezeichnete
-  [`ic_streak_shoe.xml`](../app/src/main/res/drawable/ic_streak_shoe.xml); Abzeichen-/Pokal-/Zahnrad-Icons liegen
+  [`ic_streak_shoe.xml`](../../app/src/main/res/drawable/ic_streak_shoe.xml); Abzeichen-/Pokal-/Zahnrad-Icons liegen
   ebenfalls als kleine lokale Vektoren in `app/src/main/res/drawable/ic_streak_*.xml`.
 - Die Illustration ist rein dekorativ (`importantForAccessibility = NO`); Fortschritt, Status, Tageszustände,
   Rekord und Abzeichen sind dynamische native Views mit Accessibility-Semantik.

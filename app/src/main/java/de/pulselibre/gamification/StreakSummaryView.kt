@@ -378,6 +378,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
     private fun renderError(message: String) {
         dashboard = null
         content.visibility = GONE
+        shareButton.visibility = GONE
         emptyText.text = context.getString(R.string.gm_load_error, message)
         emptyText.visibility = VISIBLE
         visibility = VISIBLE
@@ -394,12 +395,14 @@ internal class StreakSummaryView @JvmOverloads constructor(
         val primary = value.primaryStreak
         if (primary == null) {
             content.visibility = GONE
+            shareButton.visibility = GONE
             emptyText.text = context.getString(R.string.gm_empty_streaks)
             emptyText.visibility = VISIBLE
             return
         }
         emptyText.visibility = GONE
         content.visibility = VISIBLE
+        shareButton.visibility = VISIBLE
         val evaluation = primary.evaluation
         val metric = primary.metric
         val history = value.state.preferences.historyFor(metric)

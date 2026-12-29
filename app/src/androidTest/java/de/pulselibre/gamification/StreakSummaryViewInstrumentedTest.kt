@@ -158,6 +158,8 @@ class StreakSummaryViewInstrumentedTest {
         }
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             assertFalse(view.get().findViewWithTag<android.widget.TextView>("streak_summary_number")?.text?.toString() == "0")
+            assertEquals(android.view.View.GONE,
+                view.get().findViewWithTag<android.view.View>("streak_summary_share").visibility)
         }
     }
     @Test fun showsExplicitRetroactiveFixedGoalAndMarksEvaluation() {
@@ -249,7 +251,6 @@ class StreakSummaryViewInstrumentedTest {
             assertTrue(share is android.widget.Button && share.isClickable && share.contentDescription.toString().isNotBlank())
             assertTrue(settings is android.widget.Button && settings.isClickable && settings.contentDescription.toString().isNotBlank())
             assertTrue(details is android.widget.Button && details.isClickable)
-            assertTrue(v.findViewWithTag<TextView>("streak_summary_share") == null)
         }
     }
 
@@ -342,7 +343,8 @@ class StreakSummaryViewInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val v = missingGoalView.get()
             assertTrue(v.findViewWithTag<TextView>("streak_summary_goal").text.toString().contains("–"))
-            assertEquals("–", v.findViewWithTag<TextView>("streak_summary_ring_goal").text.toString())
+            assertEquals(base.getString(R.string.gm_streak_ring_goal, "–"),
+                v.findViewWithTag<TextView>("streak_summary_ring_goal").text.toString())
             assertTrue(v.findViewWithTag<android.view.View>("streak_summary_ring").contentDescription.toString()
                 .contains(base.getString(R.string.gm_streak_today_unknown)))
         }
@@ -412,6 +414,23 @@ class StreakSummaryViewInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             assertEquals(base.getString(R.string.gm_streak_days),
                 view.get().findViewWithTag<TextView>("streak_summary_unit").text.toString())
+        }
+
+        port.data = data(mapOf(today to 0.0))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { view.get().refresh() }
+        waitFor {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = view.get().findViewWithTag<TextView>("streak_summary_number")?.text?.toString() == "0"
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val v = view.get()
+            assertEquals("0", v.findViewWithTag<TextView>("streak_summary_number").text.toString())
+            assertEquals(base.getString(R.string.gm_streak_days),
+                v.findViewWithTag<TextView>("streak_summary_unit").text.toString())
+            assertEquals("", v.findViewWithTag<TextView>("streak_summary_phrase").text.toString())
         }
     }
 }
