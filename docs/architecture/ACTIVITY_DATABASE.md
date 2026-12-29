@@ -90,6 +90,26 @@ Status und Ehrlichkeit:
   Aktivitätsdatenbank. Vollständiger Datenreset (`DatabaseBackup.reset`) leert Hauptdaten, GPS-Store und
   Aktivitätsdatenbank.
 
+## Quellensignatur und Read-Pfad-Performance
+
+`ActivityMigration.legacySignature` bleibt der einzige Staleness-/Resync-Vertrag: die Signatur umfasst die
+attributierbaren Observation-/Unified-Werte, FIT-Provenienz, Track-Health-Fenster und die GPS-/Track-Signatur.
+Die Read-only-Prüfung verwendet dafür gecachte `OPEN_READONLY`-Verbindungen mit SQLite `PRAGMA data_version`
+(pro Datenbankdatei, LRU-begrenzt, Schließen bei Verdrängung). Solange eine andere Verbindung nichts committet,
+ist die Signaturprüfung ein günstiger Versionsvergleich; jeder Commit einer anderen Verbindung (Observation-
+Korrektur, Löschung, neuer Track, Restore) invalidiert den Cache sofort und löst eine erneute Signaturprüfung
+und ggf. den bestehenden Resync aus. Dateiersetzung wird über `fileKey`/Generation erkannt; fehlt die
+Read-only-Verbindung, bleibt der bisherige direkte Pfad als Fallback erhalten. Die Signatur selbst, der
+Stale-Vertrag und die Archive-/Fallback-Semantik sind unverändert.
+
+Synthetischer API-35-Vergleich mit zusätzlich 100.000 Haupt-DB-Beobachtungen (30 Aktivitäten, 20 Punkte;
+isolierte Datenbank, keine Geräteaussage): vor der Cache-Optimierung war die Activity-Liste mit `45,046 ms`
+gleichauf mit Legacy (`44,985 ms`), weil `40,774 ms` auf die vollständige Quellensignatur entfielen; mit
+Read-only-Monitor-Cache blieb die Signatur warm bei `0,334 ms` und die Activity-Liste bei `9,458 ms` gegenüber
+Legacy `63,501 ms` (Lauf `52621744149`, Artefakt `18186938678` der Probe; der Regressionstest
+`ActivitySourceSignatureCacheInstrumentedTest` prüft denselben Vertrag). Die Kaltberechnung bleibt einmalig
+beim ersten Zugriff je Prozess/Datenbank; nach Prozessneustart wird sie erneut ausgeführt.
+
 ## Grenzen
 
 - Ein grafischer Aktivitätseditor mit manueller Änderung von Anfang/Ende existiert im Produkt noch nicht;

@@ -156,6 +156,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.gamification.GamificationG810Q7InstrumentedTest",
                 "de.pulselibre.RetentionSafetyInstrumentedTest",
                 "de.pulselibre.ActivityDatabaseInstrumentedTest",
+                "de.pulselibre.ActivitySourceSignatureCacheInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewFixInstrumentedTest",
                 "de.pulselibre.GarminDeviceBoundaryInstrumentedTest",
