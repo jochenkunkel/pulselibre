@@ -110,6 +110,7 @@ open class CirqaContinuousRecordingService : Service() {
     private val diagnosticSampler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "recorder-diagnostics").apply { isDaemon = true }
     }
+    private val recorderWritePhases = RecorderWritePhaseTracker()
     private var diagnosticSampleTask: ScheduledFuture<*>? = null
     @Volatile private var diagnosticsGeneration: String? = null
     @Volatile private var diagnosticsQueue: BoundedLiveWriteQueue? = null
@@ -125,8 +126,13 @@ open class CirqaContinuousRecordingService : Service() {
         val l = log
         val activeWriter = writer
         val result = activeWriter.submit(onComplete = { completion ->
-            if (completion != LiveWriteTaskResult.PERSISTED) {
-                reportStorageFault(storageFaultReason(), storageFailureCause(completion, l), droppedReadings = 0)
+            recorderWritePhases.enter(RecorderWritePhase.COMPLETION_CALLBACK)
+            try {
+                if (completion != LiveWriteTaskResult.PERSISTED) {
+                    reportStorageFault(storageFaultReason(), storageFailureCause(completion, l), droppedReadings = 0)
+                }
+            } finally {
+                recorderWritePhases.finishPhase()
             }
         }) {
             activeWriter.beginStoreCall()
@@ -152,7 +158,7 @@ open class CirqaContinuousRecordingService : Service() {
         diagnosticsGeneration = generation
         diagnosticsQueue = queue
         try {
-            RecorderLiveQueueDiagnosticsStore.begin(this, generation, queue.snapshot())
+            RecorderLiveQueueDiagnosticsStore.begin(this, generation, queue.snapshot(), recorderWritePhases.snapshot())
         } catch (_: Exception) {
             // Diagnostic availability must not affect starting a recorder generation.
         }
@@ -163,7 +169,9 @@ open class CirqaContinuousRecordingService : Service() {
             // Stale scheduled work is fenced by the store's generation check. Queue snapshot and
             // SharedPreferences serialization happen on this dedicated sampler, never the GATT thread.
             try {
-                RecorderLiveQueueDiagnosticsStore.publish(this, activeGeneration, activeQueue.snapshot())
+                RecorderLiveQueueDiagnosticsStore.publish(
+                    this, activeGeneration, activeQueue.snapshot(), recorderWritePhases.snapshot(),
+                )
             } catch (_: Exception) {
                 // A missing sample remains unknown; recorder writes continue independently.
             }
@@ -186,15 +194,20 @@ open class CirqaContinuousRecordingService : Service() {
         val generation = recordingGeneration
         val activeWriter = writer
         val result = activeWriter.submit(onComplete = { completion ->
-            if (completion == LiveWriteTaskResult.PERSISTED) {
-                if (updateFreshness && recordingGeneration == generation) {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                        .putLong(KEY_LAST_READING_MS, receivedAtMs)
-                        .putLong(KEY_LAST_READING_ELAPSED_MS, receivedElapsedMs)
-                        .apply()
+            recorderWritePhases.enter(RecorderWritePhase.COMPLETION_CALLBACK)
+            try {
+                if (completion == LiveWriteTaskResult.PERSISTED) {
+                    if (updateFreshness && recordingGeneration == generation) {
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putLong(KEY_LAST_READING_MS, receivedAtMs)
+                            .putLong(KEY_LAST_READING_ELAPSED_MS, receivedElapsedMs)
+                            .apply()
+                    }
+                } else {
+                    reportStorageFault(storageFaultReason(), storageFailureCause(completion, l), droppedReadings = 1)
                 }
-            } else {
-                reportStorageFault(storageFaultReason(), storageFailureCause(completion, l), droppedReadings = 1)
+            } finally {
+                recorderWritePhases.finishPhase()
             }
         }) {
             activeWriter.beginStoreCall()
@@ -337,12 +350,13 @@ open class CirqaContinuousRecordingService : Service() {
             ownedLogClosed = false
             factory(this)
         } else {
-            val store = recorderStoreFactoryForTest?.invoke(this) ?: CirqaDatabaseEventLineStore(this)
+            val store = recorderStoreFactoryForTest?.invoke(this) ?: CirqaDatabaseEventLineStore(this, recorderWritePhases)
             ownedLineStore = store
             ownedLogClosed = false
             recorderLineStoreObserverForTest?.invoke(store)
-            CirqaLocalLog(store)
+            CirqaLocalLog(store, recorderWritePhases)
         }
+        created.writePhases = recorderWritePhases
         val priorObserver = created.onAppendMetrics
         created.onAppendMetrics = { metrics ->
             try {
@@ -666,6 +680,7 @@ open class CirqaContinuousRecordingService : Service() {
         pendingExplicitRecovery = false
         sessionStarted = true
         running = true
+        recorderWritePhases.reset()
         recordingGeneration = UUID.randomUUID().toString()
         generationHadStorageFault = false
         recordingGeneration?.let(::beginRecorderDiagnosticsGeneration)
@@ -891,6 +906,7 @@ open class CirqaContinuousRecordingService : Service() {
     private fun completeStop() {
         if (writerDrainScheduled) return
         writerDrainScheduled = true
+        recorderWritePhases.enter(RecorderWritePhase.DRAIN_WAIT)
         writer.shutdown {
             handler.post {
                 writerDrainScheduled = false
@@ -909,9 +925,12 @@ open class CirqaContinuousRecordingService : Service() {
         }
         val generation = recordingGeneration
         if (generation != null) {
+            recorderWritePhases.enter(RecorderWritePhase.DRAINED)
             val cleanClose = !generationHadStorageFault
             try {
-                RecorderLiveQueueDiagnosticsStore.finish(this, generation, writer.snapshot(), cleanClose)
+                RecorderLiveQueueDiagnosticsStore.finish(
+                    this, generation, writer.snapshot(), cleanClose, recorderWritePhases.snapshot(),
+                )
             } catch (_: Exception) {
                 // Missing terminal diagnostics remain unknown and do not change recorder semantics.
             }

@@ -13,6 +13,7 @@ internal data class RecorderGenerationQueueSample(
     val generationFingerprint: String,
     val sampledAtMs: Long,
     val queue: RecorderQueueDiagnostics,
+    val storePhases: RecorderWritePhaseSnapshot?,
     val state: State,
 ) {
     enum class State { ACTIVE, COMPLETED, ENDED_WITH_ERROR, UNCONFIRMED }
@@ -38,23 +39,37 @@ internal object RecorderLiveQueueDiagnosticsStore {
     private const val KEY_LAST_ENDED = "last_ended"
     private val lock = Any()
 
-    fun begin(context: Context, generation: String, snapshot: BoundedLiveWriteQueue.Snapshot) =
-        begin(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot)
+    fun begin(
+        context: Context,
+        generation: String,
+        snapshot: BoundedLiveWriteQueue.Snapshot,
+        storePhases: RecorderWritePhaseSnapshot?,
+    ) = begin(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot, storePhases)
 
-    fun publish(context: Context, generation: String, snapshot: BoundedLiveWriteQueue.Snapshot) =
-        publish(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot)
+    fun publish(
+        context: Context,
+        generation: String,
+        snapshot: BoundedLiveWriteQueue.Snapshot,
+        storePhases: RecorderWritePhaseSnapshot?,
+    ) = publish(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot, storePhases)
 
     fun finish(
         context: Context,
         generation: String,
         snapshot: BoundedLiveWriteQueue.Snapshot,
         clean: Boolean,
-    ) = finish(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot, clean)
+        storePhases: RecorderWritePhaseSnapshot?,
+    ) = finish(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot, clean, storePhases)
 
     fun read(context: Context, recorderServiceAlive: Boolean): RecorderLiveQueueDiagnostics =
         read(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), recorderServiceAlive)
 
-    internal fun begin(prefs: SharedPreferences, generation: String, snapshot: BoundedLiveWriteQueue.Snapshot) =
+    internal fun begin(
+        prefs: SharedPreferences,
+        generation: String,
+        snapshot: BoundedLiveWriteQueue.Snapshot,
+        storePhases: RecorderWritePhaseSnapshot? = null,
+    ) =
         synchronized(lock) {
             val nextFingerprint = fingerprint(generation)
             val prior = decode(prefs.getString(KEY_CURRENT, null))
@@ -62,17 +77,22 @@ internal object RecorderLiveQueueDiagnosticsStore {
                 ?.copy(state = RecorderGenerationQueueSample.State.UNCONFIRMED)
             val editor = prefs.edit()
             prior?.let { editor.putString(KEY_LAST_ENDED, encode(it)) }
-            editor.putString(KEY_CURRENT, encode(sample(generation, snapshot, RecorderGenerationQueueSample.State.ACTIVE))).apply()
+            editor.putString(KEY_CURRENT, encode(sample(generation, snapshot, storePhases, RecorderGenerationQueueSample.State.ACTIVE))).apply()
         }
 
     /** Ignore a delayed sampler from an older generation after finish/restart. */
-    internal fun publish(prefs: SharedPreferences, generation: String, snapshot: BoundedLiveWriteQueue.Snapshot) =
+    internal fun publish(
+        prefs: SharedPreferences,
+        generation: String,
+        snapshot: BoundedLiveWriteQueue.Snapshot,
+        storePhases: RecorderWritePhaseSnapshot? = null,
+    ) =
         synchronized(lock) {
             val current = decode(prefs.getString(KEY_CURRENT, null)) ?: return@synchronized
             if (current.generationFingerprint != fingerprint(generation) || current.state != RecorderGenerationQueueSample.State.ACTIVE) {
                 return@synchronized
             }
-            prefs.edit().putString(KEY_CURRENT, encode(sample(generation, snapshot, RecorderGenerationQueueSample.State.ACTIVE))).apply()
+            prefs.edit().putString(KEY_CURRENT, encode(sample(generation, snapshot, storePhases, RecorderGenerationQueueSample.State.ACTIVE))).apply()
         }
 
     internal fun finish(
@@ -80,6 +100,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
         generation: String,
         snapshot: BoundedLiveWriteQueue.Snapshot,
         clean: Boolean,
+        storePhases: RecorderWritePhaseSnapshot? = null,
     ) = synchronized(lock) {
         val fingerprint = fingerprint(generation)
         val current = decode(prefs.getString(KEY_CURRENT, null)) ?: return@synchronized
@@ -87,6 +108,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
         val ended = sample(
             generation,
             snapshot,
+            storePhases,
             if (clean) RecorderGenerationQueueSample.State.COMPLETED else RecorderGenerationQueueSample.State.ENDED_WITH_ERROR,
         )
         val editor = prefs.edit().remove(KEY_CURRENT).putString(KEY_LAST_ENDED, encode(ended))
@@ -112,11 +134,13 @@ internal object RecorderLiveQueueDiagnosticsStore {
     private fun sample(
         generation: String,
         snapshot: BoundedLiveWriteQueue.Snapshot,
+        storePhases: RecorderWritePhaseSnapshot?,
         state: RecorderGenerationQueueSample.State,
     ) = RecorderGenerationQueueSample(
         generationFingerprint = fingerprint(generation),
         sampledAtMs = System.currentTimeMillis(),
         queue = RecorderQueueDiagnostics.from(snapshot),
+        storePhases = storePhases,
         state = state,
     )
 
@@ -152,13 +176,45 @@ internal object RecorderLiveQueueDiagnosticsStore {
             .put("active_phase_ms", sample.queue.activePhaseMs ?: JSONObject.NULL)
             .put("active_callback_ms", sample.queue.activeCallbackMs ?: JSONObject.NULL)
             .put("active_store_call_ms", sample.queue.activeStoreCallMs ?: JSONObject.NULL))
+        .put("store_phases", sample.storePhases?.let(::encodePhases) ?: JSONObject.NULL)
         .toString()
+
+    private fun encodePhases(snapshot: RecorderWritePhaseSnapshot): JSONObject {
+        val durationRows = JSONObject()
+        snapshot.durations.forEach { (phase, duration) ->
+            durationRows.put(phase.name, JSONObject()
+                .put("count", duration.count)
+                .put("total_ms", duration.totalMs)
+                .put("max_ms", duration.maxMs))
+        }
+        return JSONObject()
+            .put("current", snapshot.current.name)
+            .put("active_ms", snapshot.activeMs ?: JSONObject.NULL)
+            .put("gate_owner", snapshot.gateOwner?.name ?: JSONObject.NULL)
+            .put("durations", durationRows)
+    }
 
     private fun decode(raw: String?): RecorderGenerationQueueSample? = runCatching {
         if (raw == null) return null
         val root = JSONObject(raw)
         val queue = root.getJSONObject("queue")
         fun optionalLong(key: String) = if (queue.isNull(key)) null else queue.getLong(key)
+        val phaseJson = if (root.isNull("store_phases")) null else root.getJSONObject("store_phases")
+        val storePhases = phaseJson?.let { json ->
+            val durationJson = json.getJSONObject("durations")
+            val durations = RecorderWritePhase.entries.mapNotNull { phase ->
+                if (!durationJson.has(phase.name)) null else {
+                    val row = durationJson.getJSONObject(phase.name)
+                    phase to RecorderPhaseDuration(row.getLong("count"), row.getLong("total_ms"), row.getLong("max_ms"))
+                }
+            }.toMap()
+            RecorderWritePhaseSnapshot(
+                current = RecorderWritePhase.valueOf(json.getString("current")),
+                activeMs = if (json.isNull("active_ms")) null else json.getLong("active_ms"),
+                durations = durations,
+                gateOwner = if (json.isNull("gate_owner")) null else CoordinatedWriteKind.valueOf(json.getString("gate_owner")),
+            )
+        }
         RecorderGenerationQueueSample(
             generationFingerprint = root.getString("generation").takeIf { it.matches(Regex("[0-9a-f]{16}")) } ?: return null,
             sampledAtMs = root.getLong("sampled_at_ms"),
@@ -193,6 +249,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
                 activeCallbackMs = optionalLong("active_callback_ms"),
                 activeStoreCallMs = optionalLong("active_store_call_ms"),
             ),
+            storePhases = storePhases,
         )
     }.getOrNull()
 }
@@ -233,5 +290,20 @@ internal object RecorderLiveQueueDiagnosticsFormat {
         append("SQLite BUSY retries=${sample.queue.busyRetries}, Wartezeit max=${sample.queue.maxBusyRetryWaitMs} ms / gesamt=${sample.queue.totalBusyRetryWaitMs} ms; ")
         append("aktive Phase=${sample.queue.phase}, Phasenalter=${value(sample.queue.activePhaseMs)} ms, ")
         append("Taskalter=${value(sample.queue.activeTaskAgeMs)} ms, Callback=${value(sample.queue.activeCallbackMs)} ms, Store=${value(sample.queue.activeStoreCallMs)} ms")
+        appendLine()
+        val phases = sample.storePhases
+        if (phases == null) {
+            append("Store-Unterphase: UNBEKANNT (kein Phasensnapshot)")
+        } else {
+            append("Store-Unterphase=${phases.current}, Alter=${value(phases.activeMs)} ms, Gate-Eigentümer=${phases.gateOwner?.name ?: "UNBEKANNT"}")
+            if (phases.durations.isEmpty()) append("; abgeschlossene Phasen=UNBEKANNT")
+            else {
+                append("; abgeschlossene Phasen: ")
+                append(phases.durations.entries.joinToString(", ") { (phase, duration) ->
+                    "${phase.name} n=${duration.count} gesamt=${duration.totalMs}ms max=${duration.maxMs}ms"
+                })
+            }
+            append("; SQLite BEGIN/COMMIT: UNBEKANNT (Recorder-Einzelzeile nutzt Autocommit; Android-API trennt diese Zeiten nicht)")
+        }
     }
 }

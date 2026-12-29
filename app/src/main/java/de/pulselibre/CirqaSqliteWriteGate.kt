@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import java.util.concurrent.locks.ReentrantLock
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.withLock
 
 /**
@@ -24,9 +25,27 @@ import kotlin.concurrent.withLock
  */
 internal object CirqaSqliteWriteGate {
     internal val lock = ReentrantLock(true)
+    @PublishedApi internal val activeOwnerRef = AtomicReference<CoordinatedWriteKind?>(null)
 
-    internal inline fun <T> withWrite(block: () -> T): T = lock.withLock(block)
+    internal fun activeOwner(): CoordinatedWriteKind? = activeOwnerRef.get()
+
+    internal inline fun <T> withWrite(
+        operation: CoordinatedWriteKind = CoordinatedWriteKind.OTHER,
+        block: () -> T,
+    ): T {
+        val outermost = !lock.isHeldByCurrentThread
+        return lock.withLock {
+            if (outermost) activeOwnerRef.set(operation)
+            try {
+                block()
+            } finally {
+                if (outermost) activeOwnerRef.set(null)
+            }
+        }
+    }
 }
 
-internal inline fun <T> withCoordinatedSqliteWrite(block: () -> T): T =
-    CirqaSqliteWriteGate.lock.withLock(block)
+internal inline fun <T> withCoordinatedSqliteWrite(
+    operation: CoordinatedWriteKind = CoordinatedWriteKind.OTHER,
+    block: () -> T,
+): T = CirqaSqliteWriteGate.withWrite(operation, block)
