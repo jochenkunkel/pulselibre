@@ -38,12 +38,14 @@ class DiagnosticsSheetTest {
                 Thread.sleep(200)
             }
             assertTrue("App-Abschnitt geladen: $app", app.contains("App-Version:") && app.contains("quick_check"))
-            var trace = ""; var export = ""
+            var sync = ""; var trace = ""; var export = ""
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 val tv = all(dialog.window!!.decorView).filterIsInstance<android.widget.TextView>()
+                sync = tv.first { it.tag == "diagnostics_body_sync" }.text.toString()
                 trace = tv.first { it.tag == "diagnostics_body_trace" }.text.toString()
                 export = tv.first { it.tag == "diagnostics_body_export" }.text.toString()
             }
+            assertTrue("Sync-Abschnitt: $sync", sync.contains("FIT-Import-Journal") && sync.contains("Abgleich (nur Zähler"))
             assertTrue(trace, trace.contains("Keine Aufzeichnung gestartet") && trace.contains("keine eigene Bluetooth-Verbindung"))
             assertTrue(export.contains("Vorschau"))
             assertFalse("keine MAC im Export", Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}").containsMatchIn(export))
