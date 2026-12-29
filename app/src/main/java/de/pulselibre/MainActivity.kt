@@ -952,7 +952,6 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton(R.string.action_close, null)
                     .show()
             },
-            streakSummaryView = streakCard,
         ).build()
         val bodyCard = profileCard.view
         bodyBatteryAvatar = profileCard.avatar
@@ -963,6 +962,7 @@ class MainActivity : AppCompatActivity() {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
         }, DesignTokens.GROUP_GAP_DP)
         tabContent.addOverview(bodyCard, DesignTokens.GROUP_GAP_DP)
+        tabContent.addOverview(streakCard, DesignTokens.GROUP_GAP_DP)
         tabContent.addOverview(buildGamificationEntryCard(this, palette, ::dp) {
             startActivity(android.content.Intent(this@MainActivity, ChallengesActivity::class.java))
         }, DesignTokens.GROUP_GAP_DP)

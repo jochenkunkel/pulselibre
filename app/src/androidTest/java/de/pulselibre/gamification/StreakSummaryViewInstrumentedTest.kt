@@ -1,6 +1,7 @@
 package de.pulselibre.gamification
 
 import android.content.Context
+import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,6 +9,7 @@ import de.pulselibre.R
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -187,4 +189,230 @@ class StreakSummaryViewInstrumentedTest {
         }
     }
 
+
+    @Test fun newCardShowsRingWeekTilesLegendAndCompactActions() {
+        val values = (0 until 7).associate { offset ->
+            val day = today.minusDays(offset.toLong())
+            day to (if (offset == 0) 6_000.0 else 13_000.0)
+        }
+        port.data = data(values)
+        assertTrue(controller().configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        val view = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view.set(StreakSummaryView(base, controller()))
+            view.get().refresh()
+        }
+        waitFor {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = view.get().findViewWithTag<TextView>("streak_summary_number")?.text?.toString() == "6"
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val v = view.get()
+            assertEquals(base.getString(R.string.gm_streak_today_open) + " · " + GamificationFormatting.progressToday(base, StreakMetric.STEPS, 6_000.0, 12_000.0),
+                v.findViewWithTag<TextView>("streak_summary_today").text.toString())
+            assertEquals("6", v.findViewWithTag<TextView>("streak_summary_number").text.toString())
+            assertTrue(v.findViewWithTag<TextView>("streak_summary_goal").text.toString().contains(GamificationFormatting.integer(base, 12_000)))
+            assertTrue(v.findViewWithTag<TextView>("streak_summary_phrase").text.toString().isNotBlank())
+            val value6k = GamificationFormatting.integer(base, 6_000)
+            val goal12k = GamificationFormatting.integer(base, 12_000)
+            val ringDesc = v.findViewWithTag<android.view.View>("streak_summary_ring").contentDescription.toString()
+            assertTrue("ring must show actual value and goal: $ringDesc", ringDesc.contains(value6k) && ringDesc.contains(goal12k))
+            assertTrue("open ring must not claim reached: $ringDesc", !ringDesc.contains(base.getString(R.string.gm_streak_today_reached)))
+            assertEquals(value6k, v.findViewWithTag<TextView>("streak_summary_ring_value").text.toString())
+            assertEquals(base.getString(R.string.gm_streak_unit_steps), v.findViewWithTag<TextView>("streak_summary_ring_unit").text.toString())
+            assertEquals(base.getString(R.string.gm_streak_ring_goal, goal12k), v.findViewWithTag<TextView>("streak_summary_ring_goal").text.toString())
+
+            for (offset in 6 downTo 0) {
+                val day = today.minusDays(offset.toLong())
+                val tile = v.findViewWithTag<android.view.View>("streak_day_$day")
+                assertNotNull("missing day tile $day", tile)
+                val description = tile!!.contentDescription.toString()
+                assertTrue(description.contains(GamificationFormatting.formatDate(base, day)))
+                if (offset == 0) {
+                    assertTrue(description.contains(base.getString(R.string.ov_today_word)))
+                    assertTrue(description.contains(base.getString(R.string.gm_streak_today_open)))
+                } else {
+                    assertTrue(description.contains(base.getString(R.string.gm_streak_day_reached)))
+                }
+            }
+            val legend = v.findViewWithTag<TextView>("streak_summary_legend")
+            assertNotNull(legend)
+            assertTrue(legend!!.text.toString().contains("✓") && legend.text.contains("–"))
+            val share = v.findViewWithTag<android.view.View>("streak_summary_share")
+            val settings = v.findViewWithTag<android.view.View>("streak_summary_settings")
+            val details = v.findViewWithTag<android.view.View>("streak_summary_details")
+            assertTrue(share is android.widget.Button && share.isClickable && share.contentDescription.toString().isNotBlank())
+            assertTrue(settings is android.widget.Button && settings.isClickable && settings.contentDescription.toString().isNotBlank())
+            assertTrue(details is android.widget.Button && details.isClickable)
+            assertTrue(v.findViewWithTag<TextView>("streak_summary_share") == null)
+        }
+    }
+
+    @Test fun newCardClampsOverGoalAndShowsReachedOnlyForReachedToday() {
+        val values = (0 until 7).associate { offset -> today.minusDays(offset.toLong()) to 20_000.0 }
+        port.data = data(values)
+        assertTrue(controller().configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        val view = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view.set(StreakSummaryView(base, controller()))
+            view.get().refresh()
+        }
+        waitFor {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = view.get().findViewWithTag<TextView>("streak_summary_number")?.text?.toString() == "7"
+            }
+            ready
+        }
+        val eval = (controller().loadHomeStreak() as GamificationOutcome.Success).value.primaryStreak!!.evaluation
+        assertEquals(1f, StreakCardModel.progressFraction(eval)!!, 0.0f)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val v = view.get()
+            assertEquals(base.getString(R.string.gm_streak_today_reached),
+                v.findViewWithTag<TextView>("streak_summary_today").text.toString())
+            val ringDesc = v.findViewWithTag<android.view.View>("streak_summary_ring").contentDescription.toString()
+            assertTrue(ringDesc.contains(GamificationFormatting.integer(base, 20_000)) && ringDesc.contains(GamificationFormatting.integer(base, 12_000)))
+            assertEquals(GamificationFormatting.integer(base, 20_000), v.findViewWithTag<TextView>("streak_summary_ring_value").text.toString())
+            assertEquals(base.getString(R.string.gm_streak_phrase_in_a_row),
+                v.findViewWithTag<TextView>("streak_summary_phrase").text.toString())
+        }
+    }
+
+    @Test fun newCardShowsUnknownPausedAndMissingGoalOffsetsWithoutFakeSuccess() {
+        // Unknown today: value is not reliable, ring must stay empty and status must stay unknown.
+        port.data = GamificationSourceData(dailySteps = mapOf(
+            today to GamificationDailyValue(null, DayCompleteness.UNKNOWN),
+            today.minusDays(1) to GamificationDailyValue(13_000.0, DayCompleteness.COMPLETE),
+        ))
+        val setup = controller()
+        assertTrue(setup.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        val view = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view.set(StreakSummaryView(base, setup))
+            view.get().refresh()
+        }
+        waitFor {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val v = view.get()
+                ready = v.findViewWithTag<TextView>("streak_summary_today")?.text?.toString() == base.getString(R.string.gm_streak_today_unknown)
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val v = view.get()
+            assertEquals("–", v.findViewWithTag<TextView>("streak_summary_ring_value").text.toString())
+            val ringDesc = v.findViewWithTag<android.view.View>("streak_summary_ring").contentDescription.toString()
+            assertTrue(ringDesc.contains(base.getString(R.string.gm_streak_today_unknown)))
+            assertEquals(android.view.View.VISIBLE, v.findViewWithTag<TextView>("streak_summary_provisional").visibility)
+            assertTrue(v.findViewWithTag<TextView>("streak_summary_phrase").text.toString().isNotBlank())
+        }
+
+        // Missing goal (dynamic rule, no daily goal data) must not invent a goal or ring fill.
+        port.data = GamificationSourceData(dailySteps = mapOf(
+            today to GamificationDailyValue(13_000.0, DayCompleteness.PARTIAL),
+            today.minusDays(1) to GamificationDailyValue(13_000.0, DayCompleteness.COMPLETE),
+        ))
+        val dynamic = controller()
+        assertTrue(dynamic.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsDynamic(15_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        val missingGoalView = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            missingGoalView.set(StreakSummaryView(base, dynamic))
+            missingGoalView.get().refresh()
+        }
+        waitFor {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = missingGoalView.get().findViewWithTag<TextView>("streak_summary_today")?.text?.toString() ==
+                    base.getString(R.string.gm_streak_today_unknown)
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val v = missingGoalView.get()
+            assertTrue(v.findViewWithTag<TextView>("streak_summary_goal").text.toString().contains("–"))
+            assertEquals("–", v.findViewWithTag<TextView>("streak_summary_ring_goal").text.toString())
+            assertTrue(v.findViewWithTag<android.view.View>("streak_summary_ring").contentDescription.toString()
+                .contains(base.getString(R.string.gm_streak_today_unknown)))
+        }
+
+        // Paused day is neutral: ring must not show success and phrase must not claim "in a row" with a pause.
+        port.data = data((0 until 7).associate { offset -> today.minusDays(offset.toLong()) to 13_000.0 })
+        val paused = controller()
+        assertTrue(paused.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        assertTrue(paused.setPaused(today.minusDays(2), true) is GamificationOutcome.Success)
+        val pausedView = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            pausedView.set(StreakSummaryView(base, paused))
+            pausedView.get().refresh()
+        }
+        waitFor {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val v = pausedView.get()
+                ready = v.findViewWithTag<TextView>("streak_summary_phrase")?.text?.toString() == base.getString(R.string.gm_streak_phrase_paused) &&
+                    v.findViewWithTag<TextView>("streak_summary_number")?.text?.toString()?.isNotBlank() == true
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val v = pausedView.get()
+            val pausedDay = today.minusDays(2)
+            val pausedTile = v.findViewWithTag<android.view.View>("streak_day_$pausedDay")
+            assertNotNull(pausedTile)
+            assertTrue(pausedTile!!.contentDescription.toString().contains(base.getString(R.string.gm_streak_paused)))
+        }
+    }
+
+    @Test fun newCardUsesSingularDayAndPluralDays() {
+        port.data = data(mapOf(today to 13_000.0))
+        val one = controller()
+        assertTrue(one.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        val view = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view.set(StreakSummaryView(base, one))
+            view.get().refresh()
+        }
+        waitFor {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = view.get().findViewWithTag<TextView>("streak_summary_number")?.text?.toString() == "1"
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertEquals(base.getString(R.string.gm_streak_day),
+                view.get().findViewWithTag<TextView>("streak_summary_unit").text.toString())
+        }
+
+        port.data = data((0 until 2).associate { offset -> today.minusDays(offset.toLong()) to 13_000.0 })
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { view.get().refresh() }
+        waitFor {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = view.get().findViewWithTag<TextView>("streak_summary_number")?.text?.toString() == "2"
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertEquals(base.getString(R.string.gm_streak_days),
+                view.get().findViewWithTag<TextView>("streak_summary_unit").text.toString())
+        }
+    }
 }
+

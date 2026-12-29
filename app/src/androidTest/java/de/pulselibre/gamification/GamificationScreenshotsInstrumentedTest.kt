@@ -419,20 +419,27 @@ class GamificationScreenshotsInstrumentedTest {
         fontScale: Float = 1f,
         days: Int = 370,
         contentWidthDp: Int? = null,
+        customStepValues: Map<LocalDate, GamificationDailyValue>? = null,
+        goalSettings: StreakGoalSettings = StreakGoalSettings.stepsFixed(12_000),
+        pausedDays: Set<LocalDate> = emptySet(),
+        expectedNumber: String? = null,
     ) {
         val ctx = GamificationTestContext(base)
         try {
             val viewContext = configuredContext(language, uiMode, fontScale)
             val store = GamificationStore(ctx)
-            val values = (0 until days).associate { offset ->
+            val values = customStepValues ?: (0 until days).associate { offset ->
                 val day = today.minusDays(offset.toLong())
                 day to GamificationDailyValue(12_000.0, if (day == today) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE)
             }
             val port = FakeGamificationReadPort(GamificationSourceData(dailySteps = values))
             val controller = GamificationController(store, port, { zone }, { nowMs })
             assertTrue(controller.configureStreakGoal(
-                StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(2_000),
+                StreakMetric.STEPS, true, goalSettings, effectiveFrom = today.minusDays(2_000),
             ) is GamificationOutcome.Success)
+            for (pausedDay in pausedDays) {
+                assertTrue("pause must save for $pausedDay", controller.setPaused(pausedDay, true) is GamificationOutcome.Success)
+            }
             StreakDetailActivity.controllerFactoryForTest = { controller }
             val scenario = ActivityScenario.launch(StreakDetailActivity::class.java)
             try {
@@ -459,7 +466,22 @@ class GamificationScreenshotsInstrumentedTest {
                     activity.setContentView(container)
                     card.refresh()
                 }
-                assertTrue("home streak card did not render $days days", waitForText(scenario, "streak_summary_number", GamificationFormatting.integer(viewContext, days.toLong())))
+                if (expectedNumber != null) {
+                    assertTrue("home streak card did not render $expectedNumber", waitForText(scenario, "streak_summary_number", expectedNumber))
+                } else if (customStepValues == null) {
+                    assertTrue("home streak card did not render $days days", waitForText(scenario, "streak_summary_number", GamificationFormatting.integer(viewContext, days.toLong())))
+                } else {
+                    val deadline = System.currentTimeMillis() + 15_000
+                    var rendered = false
+                    while (System.currentTimeMillis() < deadline && !rendered) {
+                        scenario.onActivity { activity ->
+                            val text = findTag(activity.window.decorView, "streak_summary_number")?.let { (it as? TextView)?.text?.toString() }.orEmpty()
+                            rendered = text.isNotBlank() && text != "–"
+                        }
+                        if (!rendered) Thread.sleep(50)
+                    }
+                    assertTrue("custom home streak card did not render", rendered)
+                }
                 Thread.sleep(250)
                 capture(scenario, name)
             } finally {
@@ -593,6 +615,51 @@ class GamificationScreenshotsInstrumentedTest {
         saveHomeStreakScreenshot("screen_home_streak_card_large_font.png", language = "de", fontScale = 1.35f, days = 370)
         saveHomeStreakScreenshot("screen_home_streak_card_small_display.png", language = "de", contentWidthDp = 288, days = 370)
         saveHomeStreakScreenshot("screen_home_streak_card_four_digits.png", language = "de", days = 1000)
+        // #1438 representative state matrix (synthetic values; no health/hardware claim).
+        saveHomeStreakScreenshot(
+            "screen_home_streak_today_open.png", language = "de",
+            customStepValues = (0 until 7).associate { offset ->
+                val day = today.minusDays(offset.toLong())
+                day to GamificationDailyValue(
+                    if (offset == 0) 6_400.0 else 13_000.0,
+                    if (offset == 0) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE,
+                )
+            },
+            expectedNumber = "6",
+        )
+        saveHomeStreakScreenshot(
+            "screen_home_streak_over_goal.png", language = "de",
+            customStepValues = (0 until 7).associate { offset ->
+                val day = today.minusDays(offset.toLong())
+                day to GamificationDailyValue(15_250.0, if (offset == 0) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE)
+            },
+            expectedNumber = "7",
+        )
+        saveHomeStreakScreenshot(
+            "screen_home_streak_unknown.png", language = "de",
+            customStepValues = mapOf(
+                today to GamificationDailyValue(null, DayCompleteness.UNKNOWN),
+                today.minusDays(1) to GamificationDailyValue(13_000.0, DayCompleteness.COMPLETE),
+            ),
+        )
+        saveHomeStreakScreenshot(
+            "screen_home_streak_paused.png", language = "de",
+            customStepValues = (0 until 7).associate { offset ->
+                val day = today.minusDays(offset.toLong())
+                day to GamificationDailyValue(13_000.0, if (offset == 0) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE)
+            },
+            pausedDays = setOf(today.minusDays(2)),
+        )
+        saveHomeStreakScreenshot(
+            "screen_home_streak_missing_goal.png", language = "de",
+            customStepValues = mapOf(today to GamificationDailyValue(13_000.0, DayCompleteness.PARTIAL)),
+            goalSettings = StreakGoalSettings.stepsDynamic(15_000),
+        )
+        saveHomeStreakScreenshot(
+            "screen_home_streak_one_day.png", language = "de",
+            customStepValues = mapOf(today to GamificationDailyValue(13_000.0, DayCompleteness.PARTIAL)),
+            expectedNumber = "1",
+        )
         saveSettingsScreenshot("screen_settings_dynamic_cap_fixed_goal.png")
         val files = screenshotDir().listFiles { file -> file.name.endsWith(".png") }.orEmpty().map { it.name }.sorted()
         val expected = listOf(
@@ -610,6 +677,12 @@ class GamificationScreenshotsInstrumentedTest {
             "screen_home_streak_card_large_font.png",
             "screen_home_streak_card_small_display.png",
             "screen_home_streak_card_four_digits.png",
+            "screen_home_streak_today_open.png",
+            "screen_home_streak_over_goal.png",
+            "screen_home_streak_unknown.png",
+            "screen_home_streak_paused.png",
+            "screen_home_streak_missing_goal.png",
+            "screen_home_streak_one_day.png",
             "screen_settings_dynamic_cap_fixed_goal.png",
             "share_challenge_bronze_combined.png",
             "share_challenge_silver_combined.png",
