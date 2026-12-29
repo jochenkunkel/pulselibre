@@ -22,6 +22,12 @@ calculation. Zero means unlimited; a disabled tier is preserved and blocks raw d
 4. Only after aggregation is verified does `AggregationMaintenance.applySelectiveRetentionWithReport` (FIT) or
    `applyLiveRetentionWithReport` / `LiveRollups.thinWithReport` (live) remove raw rows. A failure aborts before the
    deletion stage; a missing, stale, extra or unverified bucket blocks the affected day/series.
+5. A protected live activity/GPS/sleep/status day can place the safe cutoff before the first live day. That range is
+   empty, not an error: verification returns no findings, the safe prefix cutoff advances only up to the protected day,
+   the report and diagnostics expose `activity-window` (with the protected-window count) and no raw row is deleted.
+   When the temporary protection is gone, a later retry (including after a process restart) verifies exact fine/coarse
+   coverage across local-day and DST boundaries before deleting only rows older than the retention cutoff; yesterday
+   and all protected intervals remain raw.
 
 ## Protection matrix
 
