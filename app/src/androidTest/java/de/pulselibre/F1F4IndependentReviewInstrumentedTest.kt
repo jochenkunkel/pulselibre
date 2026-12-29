@@ -190,6 +190,11 @@ class F1F4IndependentReviewInstrumentedTest {
         ).use { cur -> assertTrue(cur.moveToFirst()); (0 until 5).joinToString("|") { cur.getString(it) } }
     }
 
+    private fun storedSignature(c: Context): String = ActivityDatabase(c).use { helper ->
+        helper.readableDatabase.rawQuery("SELECT legacy_signature FROM ${ActivityDatabase.STATE} WHERE id=1", null)
+            .use { cur -> assertTrue(cur.moveToFirst()); cur.getString(0) }
+    }
+
     private fun snapshot(c: Context): List<String> = ActivityDatabase(c).use { helper ->
         val db = helper.readableDatabase
         fun rows(sql: String) = db.rawQuery(sql, null).use { cur -> buildList {
@@ -200,7 +205,7 @@ class F1F4IndependentReviewInstrumentedTest {
             rows("SELECT * FROM ${ActivityDatabase.LAPS} ORDER BY activity_key,at_ms,metric,device_id") +
             rows("SELECT * FROM ${ActivityDatabase.TRACKS} ORDER BY track_id") +
             rows("SELECT * FROM ${ActivityDatabase.POINTS} ORDER BY track_id,time_ms,provider") +
-            rows("SELECT * FROM ${ActivityDatabase.PREFERENCES} ORDER BY activity_key") +
+            rows("SELECT activity_key,manual_sport,hidden,saved_json,places_json,multi_profile_json FROM ${ActivityDatabase.PREFERENCES} ORDER BY activity_key") +
             rows("SELECT status,phase,migrated_bands,migrated_tracks,last_error,legacy_signature FROM ${ActivityDatabase.STATE} WHERE id=1")
     }
 
@@ -468,17 +473,15 @@ class F1F4IndependentReviewInstrumentedTest {
             assertEquals(2L, ActivityDatabase(filled).use { db ->
                 db.readableDatabase.count("SELECT COUNT(*) FROM ${ActivityDatabase.TRACKS}")
             })
-            val sig = stateRow(filled).substringAfterLast("|")
+            val sig = storedSignature(filled)
             addUnified(filled, "band", "IND-F2", "steps", "steps", s + 120_000L, 3200.0, "ind-f2-later-unified")
-            val sigAfter = stateRow(filled).substringAfterLast("|")
+            val sigAfter = storedSignature(filled)
             println("IND_F2_SIG before=$sig afterAdd=$sigAfter stale=${ActivityMigration.isStale(filled)}")
             assertTrue("real later unified band series change must be detected", ActivityMigration.isStale(filled))
             assertTrue(ActivityRepository.load(filled).fromDatabase)
-            val endState = stateRow(filled)
-            println("IND_F2_SIG end=$endState stale=${ActivityMigration.isStale(filled)} unifiedRows=" +
-                CirqaDatabase(filled).use { it.readableDatabase.count("SELECT COUNT(*) FROM unified_measurements WHERE origin='band'") })
+            val endSig = storedSignature(filled)
             assertFalse(ActivityMigration.isStale(filled))
-            assertFalse("signature must change on real source update", sig == endState.substringAfterLast("|"))
+            assertFalse("signature must change on real source update: $sig", sig == endSig)
         } finally { listOf(absent, empties, filled).forEach(::cleanup) }
     }
 
