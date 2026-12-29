@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.Context
+import de.pulselibre.datenaggregation.DailySeriesAggregation
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -29,9 +30,12 @@ internal object DailyAggregation {
      * as in the day view ([DashboardDayReader]); otherwise it would weigh twice in the resting-pulse median.
      */
     fun group(rows: List<Pair<Instant, Double>>, zone: ZoneId, steps: Boolean): Map<LocalDate, Double> =
-        rows.distinct().groupBy({ it.first.atZone(zone).toLocalDate() }, { it.second }).mapValues { (_, v) ->
-            aggregate(if (steps) DashboardMeasurement.STEPS else DashboardMeasurement.RESTING_PULSE, v)
-        }
+        DailySeriesAggregation.group(
+            rows.map { DailySeriesAggregation.Sample(it.first, it.second) },
+            zone,
+            if (steps) DailySeriesAggregation.Rule.CUMULATIVE_COUNTER_MAX
+            else DailySeriesAggregation.Rule.GAUGE_MEDIAN,
+        )
 }
 
 internal class DailyValueReader(private val port: DailyValueReadPort) {

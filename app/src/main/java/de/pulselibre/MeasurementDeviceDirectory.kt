@@ -143,11 +143,34 @@ internal object MeasurementDeviceDirectory {
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val id = cursor.getString(0)
-                    if (id.isNotBlank() && id != CirqaWearableProfile.IDENTITY_ID &&
-                        id != LiveReadingFields.DEVICE_ID) out += id
+                    if (isSelectableDeviceId(id)) out += id
+                }
+            }
+            // Garmin/multi-device FIT rows can carry an explicit device key (canonical FIT source).
+            // The legacy CIRQA FIT/file keys remain routed through the CIRQA default and never
+            // appear as separate selectable devices; explicit non-legacy FIT device keys do.
+            helper.readableDatabase.rawQuery(
+                """SELECT DISTINCT g.device_id
+                   FROM fit_generation_observations g
+                   JOIN fit_active_generations a ON a.generation_id = g.generation_id
+                   ORDER BY g.device_id""",
+                null,
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0)
+                    if (isSelectableDeviceId(id)) out += id
                 }
             }
             out
         }
     }
+
+    private val LEGACY_DEVICE_IDS = setOf(
+        LiveReadingFields.DEVICE_ID,
+        CirqaWearableProfile.IDENTITY_ID,
+        "cirqa-fit",
+    )
+
+    private fun isSelectableDeviceId(id: String): Boolean =
+        id.isNotBlank() && id !in LEGACY_DEVICE_IDS
 }

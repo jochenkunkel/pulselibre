@@ -1,7 +1,7 @@
 package de.pulselibre
 
+import de.pulselibre.datenaggregation.DailyCounterAggregation
 import de.pulselibre.datenaggregation.MetricCatalog
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -23,10 +23,14 @@ internal object MonitoringDailyTotals {
     private val ACTIVE_CALORIES_METRIC = MetricCatalog.ACTIVE_CALORIES.sourceKeys(de.pulselibre.datenaggregation.MetricSource.FIT).single()
 
     /** Local day of a counter record; exactly 00:00:00.000 is the closing record of the previous day. */
-    fun dayOf(timeMs: Long, zone: ZoneId): LocalDate {
-        val local = Instant.ofEpochMilli(timeMs).atZone(zone)
-        return if (local.toLocalTime() == java.time.LocalTime.MIDNIGHT) local.toLocalDate().minusDays(1) else local.toLocalDate()
+    fun dayOf(timeMs: Long, zone: ZoneId): LocalDate = DailyCounterAggregation.dayOf(timeMs, zone)
+
+    private fun resetSemantics(reset: Reset): DailyCounterAggregation.Reset = when (reset) {
+        Reset.LOCAL_MIDNIGHT -> DailyCounterAggregation.Reset.LOCAL_MIDNIGHT
     }
+
+    private fun sharedSamples(samples: List<Sample>): List<DailyCounterAggregation.Sample> =
+        samples.map { DailyCounterAggregation.Sample(it.timeMs, it.activityType, it.value) }
 
     /**
      * Band active-calorie samples with their activity type, from the active decoder generations. Counter and type
@@ -88,33 +92,8 @@ internal object MonitoringDailyTotals {
      * types. [DayTotal.monotonic] is false when a counter decreased within the day – then the reset assumption does
      * not hold for that day and the total must not be shown.
      */
-    fun totals(samples: List<Sample>, zone: ZoneId, reset: Reset): Map<LocalDate, DayTotal> {
-        check(reset == Reset.LOCAL_MIDNIGHT)
-        val valid = samples.filter { it.value.isFinite() && it.value >= 0.0 }
-        // Closing records stamped exactly at local midnight belong to the previous day; collect their types by
-        // their own calendar date so each requested day can prove that its cumulative counter started there.
-        val midnightTypes = valid
-            .filter { Instant.ofEpochMilli(it.timeMs).atZone(zone).toLocalTime() == java.time.LocalTime.MIDNIGHT }
-            .groupBy { Instant.ofEpochMilli(it.timeMs).atZone(zone).toLocalDate() }
-            .mapValues { (_, rows) -> rows.map { it.activityType }.toSet() }
-        return valid
-            .groupBy { dayOf(it.timeMs, zone) }
-            .mapValues { (day, daySamples) ->
-                var monotonic = true
-                val lastPerType = daySamples.groupBy { it.activityType }.mapValues { (_, s) ->
-                    val ordered = s.sortedBy { it.timeMs }
-                    if (ordered.zipWithNext().any { (a, b) -> b.value < a.value }) monotonic = false
-                    ordered.last().value
-                }
-                // #779: the band closes the file at local midnight with a record stamped exactly 00:00 carrying the
-                // finished previous day's counters. A day is complete only when every activity type seen that day
-                // has that closing record; otherwise its last observed counter is only a lower bound.
-                val closingMs = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                val closedTypes = daySamples.filter { it.timeMs == closingMs }.map { it.activityType }.toSet()
-                val closed = lastPerType.keys.isNotEmpty() && lastPerType.keys.all { it in closedTypes }
-                val startTypes = midnightTypes[day].orEmpty()
-                val startClosed = lastPerType.keys.isNotEmpty() && lastPerType.keys.all { it in startTypes }
-                DayTotal(day, lastPerType.values.sum(), lastPerType.size, monotonic, closed, startClosed)
-            }
-    }
+    fun totals(samples: List<Sample>, zone: ZoneId, reset: Reset): Map<LocalDate, DayTotal> =
+        DailyCounterAggregation.totals(sharedSamples(samples), zone, resetSemantics(reset)).mapValues { (day, value) ->
+            DayTotal(day, value.total, value.groupCount, value.monotonic, value.closed, value.startClosed)
+        }
 }
