@@ -255,13 +255,17 @@ class Dashboard1418Review2InstrumentedTest {
             )
             val stepsDay = today.minusDays(3)
             val rhrDay = today.minusDays(2)
+            fun stepsLine(steps: Long, at: Instant) =
+                """{"schema":1,"type":"reading","received_at_utc":"$at","service":7,"steps":$steps,"goal":10000}"""
+            fun rhrLine(resting: Long, at: Instant) =
+                """{"schema":1,"type":"reading","received_at_utc":"$at","service":6,"bpm":60,"resting_bpm":$resting}"""
             CirqaDatabase(ctx).use { db ->
-                assertTrue(db.insertLine(line(7, "steps", 8000L, stepsDay.atTime(9, 0).atZone(zone).toInstant())))
-                assertTrue(db.insertLine(line(7, "steps", 200L, stepsDay.atTime(10, 0).atZone(zone).toInstant())))
-                assertTrue(db.insertLine(line(7, "steps", 500L, stepsDay.atTime(11, 0).atZone(zone).toInstant())))
-                assertTrue(db.insertLine(line(6, "resting_bpm", 50L, rhrDay.atTime(9, 0).atZone(zone).toInstant())))
-                assertTrue(db.insertLine(line(6, "resting_bpm", 60L, rhrDay.atTime(10, 0).atZone(zone).toInstant())))
-                assertTrue(db.insertLine(line(6, "resting_bpm", 100L, rhrDay.atTime(11, 0).atZone(zone).toInstant())))
+                assertTrue(db.insertLine(stepsLine(8000L, stepsDay.atTime(9, 0).atZone(zone).toInstant())))
+                assertTrue(db.insertLine(stepsLine(200L, stepsDay.atTime(10, 0).atZone(zone).toInstant())))
+                assertTrue(db.insertLine(stepsLine(500L, stepsDay.atTime(11, 0).atZone(zone).toInstant())))
+                assertTrue(db.insertLine(rhrLine(50L, rhrDay.atTime(9, 0).atZone(zone).toInstant())))
+                assertTrue(db.insertLine(rhrLine(60L, rhrDay.atTime(10, 0).atZone(zone).toInstant())))
+                assertTrue(db.insertLine(rhrLine(100L, rhrDay.atTime(11, 0).atZone(zone).toInstant())))
             }
             DashboardTileStatisticsCache.clearForTest()
             val genBefore = DashboardTileStatisticsCache.currentGeneration()
@@ -449,8 +453,8 @@ class Dashboard1418Review2InstrumentedTest {
             )))
             assertTrue(MeasurementDeviceSelectionStore.select(app, "band-A"))
             ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
-                val view = DashboardOverviewView(app)
                 scenario.onActivity { activity ->
+                    val view = DashboardOverviewView(activity)
                     val frame = FrameLayout(activity)
                     frame.addView(view, FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
