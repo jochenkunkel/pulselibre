@@ -192,6 +192,93 @@ class ActivitySourceSignatureCacheInstrumentedTest {
         }
     }
 
+
+    @Test
+    fun profileLoadStaysBoundedToActiveBandsWhenArchiveSeriesGrows() {
+        val context = isolated()
+        try {
+            val base = 1_704_500_000_000L
+            val bandCount = 30
+            repeat(bandCount) { index ->
+                val start = base + index * 3_600_000L
+                addBand(context, "profile-band", start, calories = 100.0 + index)
+            }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            val bandKeys = ActivityDatabase(context).use { helper ->
+                val db = helper.writableDatabase
+                val keys = ArrayList<String>()
+                db.rawQuery("SELECT activity_key,start_ms,end_ms FROM ${ActivityDatabase.BAND} ORDER BY start_ms", null).use { c ->
+                    while (c.moveToNext()) keys += c.getString(0)
+                }
+                db.beginTransaction()
+                try {
+                    val insert = db.compileStatement("""INSERT OR REPLACE INTO ${ActivityDatabase.SERIES}(
+                        activity_key,metric,unit,measured_at_ms,value,source,device_id,sample_id,origin)
+                        VALUES(?,?,?,?,?,?,?,?,?)""")
+                    for ((index, key) in keys.withIndex()) {
+                        for (offset in 0..1) {
+                            insert.clearBindings()
+                            insert.bindString(1, key); insert.bindString(2, "heart_rate")
+                            insert.bindString(3, "bpm")
+                            insert.bindLong(4, base + index * 3_600_000L + 60_000L + offset * 60_000L)
+                            insert.bindDouble(5, 70.0 + offset * 10.0); insert.bindString(6, "FIT")
+                            insert.bindString(7, "profile-band"); insert.bindString(8, "p-$index-$offset")
+                            insert.bindString(9, "unified_band"); insert.executeInsert()
+                        }
+                    }
+                    var offset = 0
+                    while (offset < 100_000) {
+                        val count = minOf(5_000, 100_000 - offset)
+                        db.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                            INSERT OR IGNORE INTO ${ActivityDatabase.SERIES}(
+                                activity_key,metric,unit,measured_at_ms,value,source,device_id,sample_id,origin)
+                            SELECT 'archive-' || ((i + $offset) % 1000),'heart_rate','bpm',
+                                1700000000000 + (i + $offset) * 1000, 70.0 + ((i + $offset) % 30),
+                                'FIT','archive-device','arch-' || (i + $offset), 'observation' FROM seq""")
+                        offset += count
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+                keys
+            }
+            assertEquals(bandCount, bandKeys.size)
+            repeat(3) { ActivityRepository.load(context) }
+            val times = ArrayList<Long>()
+            var loaded = ActivityRepository.load(context)
+            repeat(9) {
+                val t0 = System.nanoTime()
+                loaded = ActivityRepository.load(context)
+                times += System.nanoTime() - t0
+            }
+            assertTrue(loaded.fromDatabase)
+            assertEquals("all active bands must keep their profiles", bandCount, loaded.profilesByKey.size)
+            assertEquals(bandKeys.toSet(), loaded.profilesByKey.keys)
+            assertEquals("archived non-band series must not create profiles", 0, loaded.profilesByKey.keys.count { it.startsWith("archive-") })
+            val sample = loaded.profilesByKey.getValue(bandKeys.first())
+            assertTrue("profile values must be read for active bands", sample.heart.any { it.value >= 70.0 })
+            val plan = ActivityDatabase(context).use { helper ->
+                helper.readableDatabase.rawQuery(
+                    """EXPLAIN QUERY PLAN SELECT activity_key,metric,measured_at_ms,value,origin
+                       FROM ${ActivityDatabase.SERIES}
+                       WHERE metric IN ('bpm','heart_rate','spo2','spo2_percent') AND activity_key IN (?,?)""",
+                    arrayOf("a", "b")
+                ).use { c -> buildList { while (c.moveToNext()) add(c.getString(3)) } }
+            }
+            assertTrue("profile query must search the activity index: $plan", plan.any { it.contains("SEARCH activity_series") })
+            assertTrue("profile query must not sort the archive: $plan", plan.none { it.contains("TEMP B-TREE") })
+            val p50 = times.sorted()[times.size / 2] / 1_000_000.0
+            println(
+                "ACTIVITY_PROFILE_BOUND_SCALE bands=$bandCount archiveSeries=100000 activityLoadP50Ms=${
+                    "%.3f".format(java.util.Locale.ROOT, p50)
+                } plan=${plan.joinToString(" | ")}"
+            )
+        } finally {
+            context.cleanup()
+        }
+    }
+
     @Test
     fun warmActivityListStaysFasterThanLegacyWithLargeMainDatabase() {
         val context = isolated()

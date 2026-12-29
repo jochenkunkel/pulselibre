@@ -197,12 +197,22 @@ internal object ActivityRepository {
         if (bands.isEmpty()) return emptyMap()
         data class ProfileRow(val metric: String, val ms: Long, val value: Double, val origin: String)
         val byKey = HashMap<String, MutableList<ProfileRow>>()
-        db.rawQuery("""SELECT activity_key,metric,measured_at_ms,value,origin FROM ${ActivityDatabase.SERIES}
-            WHERE metric IN ('bpm','heart_rate','spo2','spo2_percent') ORDER BY activity_key,measured_at_ms""", null).use { c ->
-            while (c.moveToNext()) {
-                val value = c.getDouble(3)
-                if (value.isFinite()) byKey.getOrPut(c.getString(0)) { mutableListOf() } +=
-                    ProfileRow(c.getString(1), c.getLong(2), value, c.getString(4) ?: "")
+        // Bound the profile scan to the active band keys: the archive may contain many more series rows
+        // (old bands, track series) and the old unfiltered query scanned the whole index plus a temp sort.
+        val keys = bands.mapTo(LinkedHashSet()) { it.sessionKey }
+        for (chunk in keys.chunked(400)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            db.rawQuery(
+                """SELECT activity_key,metric,measured_at_ms,value,origin FROM ${ActivityDatabase.SERIES}
+                   WHERE metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                     AND activity_key IN ($placeholders)""",
+                chunk.toTypedArray()
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val value = c.getDouble(3)
+                    if (value.isFinite()) byKey.getOrPut(c.getString(0)) { mutableListOf() } +=
+                        ProfileRow(c.getString(1), c.getLong(2), value, c.getString(4) ?: "")
+                }
             }
         }
         val heartMetrics = setOf("bpm", "heart_rate")
