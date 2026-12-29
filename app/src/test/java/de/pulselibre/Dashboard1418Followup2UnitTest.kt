@@ -129,6 +129,20 @@ class Dashboard1418Followup2UnitTest {
             DashboardMeasurement.RESTING_PULSE,
             listOf(row(true, 2, 120.0, 60.0, 60.0), row(true, 3, 210.0, 70.0, 70.0)),
         )!!, 0.0)
+        // N9: rollups of different origins are combined explicitly instead of dropping one source.
+        assertEquals(72.5, DashboardPeriodReader.aggregateRollupDay(
+            DashboardMeasurement.PULSE,
+            listOf(row(true, 1, 75.0, 75.0, 75.0), row(false, 1, 70.0, 70.0, 70.0)),
+        )!!, 0.0)
+        assertEquals(8000.0, DashboardPeriodReader.aggregateRollupDay(
+            DashboardMeasurement.STEPS,
+            listOf(row(true, 1, 500.0, 500.0, 500.0), row(false, 2, 8800.0, 800.0, 8000.0)),
+        )!!, 0.0)
+        // A two-sample rollup row proves its two values (min/max); combined with a raw value the median is exact.
+        assertEquals(60.0, DashboardPeriodReader.aggregateRollupDay(
+            DashboardMeasurement.RESTING_PULSE,
+            listOf(row(true, 2, 130.0, 60.0, 70.0), row(false, 1, 50.0, 50.0, 50.0)),
+        )!!, 0.0)
     }
 
     @Test

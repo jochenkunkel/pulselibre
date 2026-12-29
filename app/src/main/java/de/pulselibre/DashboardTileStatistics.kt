@@ -622,48 +622,14 @@ internal class DashboardPeriodReader(
         }
 
         /**
-         * N1: only mathematically provable day values are derived from compacted day-tier rollups; no median is
-         * invented. A resting-pulse day is usable only when all values are equal, there is one value/two values, or
-         * every device rollup itself is a constant series (then the weighted median is exact); otherwise it stays
-         * missing and the period coverage reflects the gap. If both origins have rollups, the FIT band rollup wins for
-         * dual-source metrics (mirroring the catalogue rule for resting pulse); live and FIT counts are never summed,
-         * preventing double counting. Other gauges use sum/count (exact sample mean); cumulative counters use max.
+         * N1/N9: only mathematically provable day values are derived from compacted day-tier rollups; no median is
+         * invented. Gauge mean = sum/count across all covered rows, cumulative counters = day maximum, resting pulse
+         * only when the combined weighted median is exact (one/two values, constant series or two known values per
+         * row); otherwise the day stays missing and coverage reflects the gap. Rows of different origins are combined
+         * explicitly instead of preferring one source, matching [combinedDayValue] used by the period reader.
          */
-        internal fun aggregateRollupDay(metric: DashboardMeasurement, rows: List<DashboardRollupDay>): Double? {
-            if (rows.isEmpty()) return null
-            if (metric == DashboardMeasurement.RESTING_PULSE) return exactRollupMedian(rows)
-            val totalCount = rows.sumOf { it.count }
-            if (totalCount <= 0L) return null
-            return if (metric in TileInsightCalc.CUMULATIVE) {
-                val max = rows.maxOf { it.max }
-                max.takeIf { it.isFinite() }
-            } else {
-                val sum = rows.sumOf { it.sum }
-                if (!sum.isFinite()) null else (sum / totalCount.toDouble()).takeIf { it.isFinite() }
-            }
-        }
-
-        private fun exactRollupMedian(rows: List<DashboardRollupDay>): Double? {
-            val total = rows.sumOf { it.count }
-            if (total <= 0L) return null
-            val globalMin = rows.minOf { it.min }
-            val globalMax = rows.maxOf { it.max }
-            if (total == 1L) return globalMin
-            if (total == 2L) return (globalMin + globalMax) / 2.0
-            if (globalMin == globalMax) return globalMin
-            if (rows.any { it.min != it.max }) return null
-            // Every row is a constant series (min == max), so the exact weighted median is computable.
-            val sorted = rows.sortedBy { it.min }
-            fun valueAt(index: Long): Double {
-                var seen = 0L
-                for (row in sorted) {
-                    if (index < seen + row.count) return row.min
-                    seen += row.count
-                }
-                return sorted.last().min
-            }
-            return (valueAt((total - 1) / 2) + valueAt(total / 2)) / 2.0
-        }
+        internal fun aggregateRollupDay(metric: DashboardMeasurement, rows: List<DashboardRollupDay>): Double? =
+            combinedDayValue(metric, emptyList(), rows)?.first
 
         /** Reads admitted canonical observations of one explicitly selected device for [start, end). */
         internal fun readCanonicalObservations(
