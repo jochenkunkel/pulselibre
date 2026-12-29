@@ -27,6 +27,7 @@ class DailyCounterAggregationTest {
                 sample(day, 14, 6, 761.0),
                 DailyCounterAggregation.Sample(midnight, 6, 761.0),
                 DailyCounterAggregation.Sample(midnight, 0, 717.0),
+                sample(LocalDate.of(2026, 11, 28), 7, 6, 3.0),
             ),
             berlin,
             DailyCounterAggregation.Reset.LOCAL_MIDNIGHT,
