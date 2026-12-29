@@ -44,64 +44,6 @@ class Dashboard1418RereviewUnitTest {
     }
 
     @Test
-    fun fiveMinuteRuleDropsDistinctSameValueMeasurementsAtInclusiveBoundary() {
-        val liveAt = day.atTime(10, 0).atZone(berlin).toInstant()
-        val atBoundary = liveAt.plusSeconds(300)
-        val justOutside = liveAt.plusSeconds(301)
-        // B6 requirement: equal value is NOT an identity proof; two genuine same-value measurements stay two.
-        assertEquals(
-            "distinct same-value live/FIT measurements at exactly 5 min must not be collapsed",
-            2,
-            DashboardPeriodReader.mergeLiveAndFit(listOf(liveAt to 60.0), listOf(atBoundary to 60.0)).size,
-        )
-        assertEquals(
-            "outside the window both readings remain",
-            2,
-            DashboardPeriodReader.mergeLiveAndFit(listOf(liveAt to 60.0), listOf(justOutside to 60.0)).size,
-        )
-    }
-
-    @Test
-    fun fiveMinuteRuleWithMultipleCandidatesIsOrderAsymmetric() {
-        val t = day.atTime(10, 0).atZone(berlin).toInstant()
-        val liveOneFitTwo = DashboardPeriodReader.mergeLiveAndFit(
-            listOf(t to 60.0), listOf(t.plusSeconds(120) to 60.0, t.plusSeconds(240) to 60.0),
-        )
-        val liveTwoFitOne = DashboardPeriodReader.mergeLiveAndFit(
-            listOf(t to 60.0, t.plusSeconds(240) to 60.0), listOf(t.plusSeconds(120) to 60.0),
-        )
-        assertEquals("live=1/FIT=2 keeps $liveOneFitTwo, live=2/FIT=1 keeps $liveTwoFitOne", 3, liveOneFitTwo.size)
-        assertEquals("live=2/FIT=1 must also keep all 3, got $liveTwoFitOne", 3, liveTwoFitOne.size)
-    }
-
-    @Test
-    fun fiveMinuteRuleAcrossLocalMidnightChangesNextDayAverage() {
-        val d1 = day
-        val d2 = day.plusDays(1)
-        val live = listOf(d1.atTime(23, 58).atZone(berlin).toInstant() to 60.0)
-        val fit = listOf(
-            d2.atTime(0, 2).atZone(berlin).toInstant() to 60.0,
-            d2.atTime(12, 0).atZone(berlin).toInstant() to 70.0,
-        )
-        val merged = DashboardPeriodReader.mergeLiveAndFit(live, fit)
-        val daily = DashboardDailyValues.summarize(merged, DashboardMeasurement.PULSE, berlin, d1, d2.plusDays(1))
-        assertEquals("d2 has two distinct measurements 60 and 70 -> mean 65", 65.0, daily[d2]!!, 0.0)
-    }
-
-    @Test
-    fun restingPulseMedianChangesWhenFiveMinuteRuleDropsSameValueReading() {
-        val t0 = day.atTime(10, 0).atZone(berlin).toInstant()
-        val live = listOf(t0 to 60.0, day.atTime(12, 0).atZone(berlin).toInstant() to 70.0)
-        val fit = listOf(t0.plusSeconds(120) to 60.0)
-        val rawMedian = DashboardDailyValues.summarize(live + fit, DashboardMeasurement.RESTING_PULSE, berlin, day, day.plusDays(1))[day]!!
-        val mergedMedian = DashboardDailyValues.summarize(
-            DashboardPeriodReader.mergeLiveAndFit(live, fit), DashboardMeasurement.RESTING_PULSE, berlin, day, day.plusDays(1),
-        )[day]!!
-        assertEquals("both real 60 readings -> median 60", 60.0, rawMedian, 0.0)
-        assertEquals("heuristic drop would change median to 65", 60.0, mergedMedian, 0.0)
-    }
-
-    @Test
     fun periodCoverageCountsSingleSampleDayAsFullValidDayAndMeansAreSampleMeans() {
         val today = LocalDate.of(2026, 12, 28)
         val daily = mapOf(

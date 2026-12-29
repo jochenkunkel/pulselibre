@@ -69,6 +69,8 @@ class Dashboard1418RereviewInstrumentedTest {
     }
 
     private val base: Context get() = ApplicationProvider.getApplicationContext()
+    private val berlin: ZoneId = ZoneId.of("Europe/Berlin")
+    private val reviewDay: LocalDate = LocalDate.of(2026, 12, 25)
 
     private fun isolated(label: String, configuration: Configuration? = null): IsolatedContext {
         val localized = if (configuration != null) base.createConfigurationContext(configuration) else base
@@ -461,6 +463,65 @@ class Dashboard1418RereviewInstrumentedTest {
     }
 
     @Test
+    fun b6FiveMinuteRuleDropsDistinctSameValueMeasurementsAtInclusiveBoundary() {
+        val liveAt = reviewDay.atTime(10, 0).atZone(berlin).toInstant()
+        val atBoundary = liveAt.plusSeconds(300)
+        val justOutside = liveAt.plusSeconds(301)
+        // B6 requirement: equal value is NOT an identity proof; two genuine same-value measurements stay two.
+        assertEquals(
+            "distinct same-value live/FIT measurements at exactly 5 min must not be collapsed",
+            2,
+            DashboardPeriodReader.mergeLiveAndFit(listOf(liveAt to 60.0), listOf(atBoundary to 60.0)).size,
+        )
+        assertEquals(
+            "outside the window both readings remain",
+            2,
+            DashboardPeriodReader.mergeLiveAndFit(listOf(liveAt to 60.0), listOf(justOutside to 60.0)).size,
+        )
+    }
+
+    @Test
+    fun b6FiveMinuteRuleWithMultipleCandidatesIsOrderAsymmetric() {
+        val t = reviewDay.atTime(10, 0).atZone(berlin).toInstant()
+        val liveOneFitTwo = DashboardPeriodReader.mergeLiveAndFit(
+            listOf(t to 60.0), listOf(t.plusSeconds(120) to 60.0, t.plusSeconds(240) to 60.0),
+        )
+        val liveTwoFitOne = DashboardPeriodReader.mergeLiveAndFit(
+            listOf(t to 60.0, t.plusSeconds(240) to 60.0), listOf(t.plusSeconds(120) to 60.0),
+        )
+        assertEquals("live=1/FIT=2 keeps $liveOneFitTwo, live=2/FIT=1 keeps $liveTwoFitOne", 3, liveOneFitTwo.size)
+        assertEquals("live=2/FIT=1 must also keep all 3, got $liveTwoFitOne", 3, liveTwoFitOne.size)
+    }
+
+    @Test
+    fun b6FiveMinuteRuleAcrossLocalMidnightChangesNextDayAverage() {
+        val d1 = reviewDay
+        val d2 = reviewDay.plusDays(1)
+        val live = listOf(d1.atTime(23, 58).atZone(berlin).toInstant() to 60.0)
+        val fit = listOf(
+            d2.atTime(0, 2).atZone(berlin).toInstant() to 60.0,
+            d2.atTime(12, 0).atZone(berlin).toInstant() to 70.0,
+        )
+        val merged = DashboardPeriodReader.mergeLiveAndFit(live, fit)
+        val daily = DashboardDailyValues.summarize(merged, DashboardMeasurement.PULSE, berlin, d1, d2.plusDays(1))
+        assertEquals("d2 has two distinct measurements 60 and 70 -> mean 65", 65.0, daily[d2]!!, 0.0)
+    }
+
+    @Test
+    fun restingPulseMedianChangesWhenFiveMinuteRuleDropsSameValueReading() {
+        val t0 = reviewDay.atTime(10, 0).atZone(berlin).toInstant()
+        val live = listOf(t0 to 60.0, reviewDay.atTime(12, 0).atZone(berlin).toInstant() to 70.0)
+        val fit = listOf(t0.plusSeconds(120) to 60.0)
+        val rawMedian = DashboardDailyValues.summarize(live + fit, DashboardMeasurement.RESTING_PULSE, berlin, reviewDay, reviewDay.plusDays(1))[reviewDay]!!
+        val mergedMedian = DashboardDailyValues.summarize(
+            DashboardPeriodReader.mergeLiveAndFit(live, fit), DashboardMeasurement.RESTING_PULSE, berlin, reviewDay, reviewDay.plusDays(1),
+        )[reviewDay]!!
+        assertEquals("both real 60 readings -> median 60", 60.0, rawMedian, 0.0)
+        assertEquals("heuristic drop would change median to 65", 60.0, mergedMedian, 0.0)
+    }
+
+
+    @Test
     fun nightAndHrvSpecialTileSwitchesHideAllIndicatorCells() {
         val ctx = isolated("special-off")
         val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
@@ -569,6 +630,110 @@ class Dashboard1418RereviewInstrumentedTest {
                 assertTrue(DashboardTileBatchDiagnostics.lastBatchSize >= 4)
                 assertEquals(1, DashboardTileBatchDiagnostics.lastDatabaseSessions)
             }
+        } finally {
+            prefs.edit().clear().commit()
+            DashboardTileStatisticsCache.clearForTest()
+            ctx.cleanup()
+        }
+    }
+
+
+    private fun dayStartMs(daysAgo: Long): Long =
+        LocalDate.now(ZoneId.systemDefault()).minusDays(daysAgo).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun commitFitDays(ctx: IsolatedContext, sha: String, daysAgo: List<Long>, samplesPerDay: Int) {
+        val observations = ArrayList<FitHistoricalObservations.Observation>()
+        var ordinal = 1
+        for (day in daysAgo) {
+            val start = dayStartMs(day) + 12L * 3_600_000L
+            repeat(samplesPerDay) { i ->
+                observations += FitHistoricalObservations.Observation(
+                    metric = FitHistoricalObservations.Metric.HEART_RATE,
+                    timestampEpochMillis = start + i * 5L * 60_000L,
+                    value = 60.0 + (ordinal % 20),
+                    unit = "bpm",
+                    sourceFileSha256 = sha,
+                    recordOrdinal = ordinal,
+                    globalMessageNumber = 55,
+                    fieldNumber = 27,
+                    quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+                    timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+                    idempotencyKey = "$sha-$ordinal",
+                    duplicateFingerprint = "$sha-fp-$ordinal",
+                )
+                ordinal++
+            }
+        }
+        CirqaDatabase(ctx).use { db ->
+            db.ensureHistoricalStoreCopied()
+            val written = db.commitFitFile(
+                sourceSha256 = sha,
+                fileBytes = 4096,
+                relativePath = "verified_fit/$sha.fit",
+                validatedAtEpochMillis = Instant.now().toEpochMilli(),
+                decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                observations = observations,
+                deviceMetadata = emptyList(),
+                reviewCandidates = emptyList(),
+                decodedFields = listOf(FitHistoricalObservations.DecodedField(
+                    sourceFileSha256 = sha,
+                    recordOrdinal = 1,
+                    globalMessageNumber = 0,
+                    fieldNumber = 0,
+                    fieldKind = "STANDARD",
+                    baseTypeCode = 0,
+                    fieldSize = 1,
+                    developerDataIndex = null,
+                    bigEndian = false,
+                    rawBytes = byteArrayOf(32),
+                    timestampEpochMillis = null,
+                    timestampOrigin = FitHistoricalObservations.TimestampOrigin.UNKNOWN,
+                )),
+            )
+            assertTrue("synthetic FIT source must commit observations", written > 0)
+        }
+    }
+
+    @Test
+    fun rawRetentionCompactsDataUsedByPeriodStatsAndDoesNotInvalidateCache() {
+        val ctx = isolated("retention-period")
+        val zone = ZoneId.systemDefault()
+        val now = Instant.now()
+        val today = now.atZone(zone).toLocalDate()
+        val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            val settings = AggregationPreferences.Settings(1, de.pulselibre.datenaggregation.AggregationPolicy.defaults().toMutableMap().apply {
+                put(de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
+                    de.pulselibre.datenaggregation.Retention(true, java.time.Duration.ofDays(365)))
+                put(de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES,
+                    de.pulselibre.datenaggregation.Retention(true, java.time.Duration.ofDays(365)))
+            })
+            AggregationPreferences.save(ctx, settings)
+            val sha = "a".repeat(64)
+            commitFitDays(ctx, sha, listOf(3L, 2L), samplesPerDay = 12)
+            DashboardTileStatisticsCache.clearForTest()
+            val genBefore = DashboardTileStatisticsCache.currentGeneration()
+            val outcome = AggregationMaintenance.runPostSyncMaintenance(ctx)
+            assertFalse("post-sync maintenance failed", outcome.failed)
+            val rawOld = CirqaDatabase(ctx).use { db ->
+                db.readableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms < ?",
+                    arrayOf((dayStartMs(1)).toString()),
+                ).use { it.moveToFirst(); it.getLong(0) }
+            }
+            val genAfter = DashboardTileStatisticsCache.currentGeneration()
+            val period = DashboardPeriodReader(ctx).read(DashboardMeasurement.PULSE, zone, today, 5, now)
+            val day2 = period[today.minusDays(2)]
+            val day3 = period[today.minusDays(3)]
+            // Sanity: retention must actually have compacted the raw rows.
+            assertTrue("expected compacted raw FIT observations, rawOld=$rawOld", rawOld == 0L)
+            assertTrue(
+                "retention deletion must invalidate stats cache (gen $genBefore -> $genAfter) and " +
+                    "period stats must still derive old days from rollups (day2=$day2, day3=$day3, map=$period)",
+                genAfter > genBefore && day2 != null && day3 != null,
+            )
         } finally {
             prefs.edit().clear().commit()
             DashboardTileStatisticsCache.clearForTest()
