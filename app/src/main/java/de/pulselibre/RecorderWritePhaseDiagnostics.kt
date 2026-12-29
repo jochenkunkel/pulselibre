@@ -100,6 +100,10 @@ internal class RecorderWritePhaseTracker(
     fun snapshot(): RecorderWritePhaseSnapshot {
         val current = state.get()
         val now = nanoTime()
+        val ownerCandidate = if (current.current == RecorderWritePhase.WRITE_GATE_WAIT) gateOwner() else null
+        // A gate waiter can acquire (or time out) while the sampler reads the owner. Never attach a
+        // later holder's label to an older WAIT snapshot.
+        val coherentOwner = if (state.get() === current) ownerCandidate else null
         val durations = RecorderWritePhase.entries.asSequence()
             .filter { it != RecorderWritePhase.IDLE }
             .mapNotNull { phase ->
@@ -114,7 +118,7 @@ internal class RecorderWritePhaseTracker(
             current = current.current,
             activeMs = current.startedAtNs?.let { TimeUnit.NANOSECONDS.toMillis((now - it).coerceAtLeast(0L)) },
             durations = durations,
-            gateOwner = if (current.current == RecorderWritePhase.WRITE_GATE_WAIT) gateOwner() else null,
+            gateOwner = coherentOwner,
         )
     }
 

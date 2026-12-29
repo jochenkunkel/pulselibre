@@ -50,4 +50,20 @@ class RecorderWritePhaseDiagnosticsTest {
         assertEquals(6L, metric.totalMs)
         assertEquals(4L, metric.maxMs)
     }
+
+    @Test fun samplerDoesNotAttachAChangedGateOwnerToAnOlderWaitSnapshot() {
+        var nowNs = 0L
+        lateinit var tracker: RecorderWritePhaseTracker
+        tracker = RecorderWritePhaseTracker(nanoTime = { nowNs }, gateOwner = {
+            tracker.enter(RecorderWritePhase.DATABASE_CONNECTION)
+            CoordinatedWriteKind.FIT_IMPORT
+        })
+        tracker.enter(RecorderWritePhase.WRITE_GATE_WAIT)
+        nowNs = 1_000_000L
+
+        val sampled = tracker.snapshot()
+        assertEquals(RecorderWritePhase.WRITE_GATE_WAIT, sampled.current)
+        assertNull("phase advanced during sampling, so owner is unknown rather than stale", sampled.gateOwner)
+        assertEquals(RecorderWritePhase.DATABASE_CONNECTION, tracker.snapshot().current)
+    }
 }
