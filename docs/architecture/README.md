@@ -76,6 +76,7 @@ getrennten, kleinen Schritten untersucht.
 - [Datenpersistenz-Vertrag](../protocol/data/COMPLETE_BAND_DATA_PERSISTENCE.md)
 - [Datenmodell und lokale Speicherung](../protocol/data-model/CIRQA_SQLITE_STORAGE.md)
 - [Datenaggregation und Retention](DATENAGGREGATION.md)
+- [Garmin-Gerätegrenze und gemeinsame Tagesaggregationen](GARMIN_DEVICE_BOUNDARY.md)
 
 Die Dokumentation dieses Ordners beschreibt Produkt- und Softwarestrukturen.
 Forschungsnotizen, Audits und Versuchsbelege werden nicht hier gepflegt.
