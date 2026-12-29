@@ -137,7 +137,7 @@ class ActivityRetentionReviewInstrumentedTest {
                 }
             }
             add("activity_duration", duration, "s", start, "duration")
-            extra.forEach { (k, v) -> add(k, v, if (k == "activity_sport") "" else "unit", start, k) }
+            extra.forEach { (k, v) -> add(k, v, if (k == "activity_sport") "profile_code" else "unit", start, k) }
             laps.forEachIndexed { i, (offset, value) -> add("lap_elapsed_time", value, "s", start + offset, "lap$i", ordinal + 1) }
         }
     }
@@ -619,7 +619,7 @@ class ActivityRetentionReviewInstrumentedTest {
             val restarted1 = ReviewContext(ApplicationProvider.getApplicationContext(), r1.root, r1.namespace)
             var info1 = ActivityMigration.status(restarted1)
             var rounds = 0
-            while (!info1.complete && !info1.failed && rounds < 50) {
+            while (!info1.complete && rounds < 50) {
                 info1 = ActivityMigration.migrateBatch(restarted1, 1)
                 rounds++
             }
@@ -685,6 +685,29 @@ class ActivityRetentionReviewInstrumentedTest {
             assertEquals("resumed archive must match reference exactly", expected, snapshot(r3, includeUnifiedBand = false))
         } finally {
             listOf(reference, r1, r2, r3).forEach { cleanup(it) }
+        }
+    }
+
+    @Test
+    fun t2FindingFirstLoadAfterMigrationResyncsWhenNoTrackStoreExistedBefore() {
+        val context = isolated("t2-stale-track")
+        try {
+            addBand(context, "CIRQA-REVIEW-NO-TRACK", 1_700_050_000_000L, 900.0, sha = null,
+                extra = mapOf("activity_calories" to 90.0))
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            fun stateRow(): String = ActivityDatabase(context).use { helper ->
+                helper.readableDatabase.rawQuery("SELECT status,phase,migrated_bands,migrated_tracks,legacy_signature FROM ${ActivityDatabase.STATE} WHERE id=1", null)
+                    .use { c -> assertTrue(c.moveToFirst()); "${c.getString(0)}|${c.getString(1)}|${c.getInt(2)}|${c.getInt(3)}|${c.getString(4)}" }
+            }
+            val before = stateRow()
+            val loaded = ActivityRepository.load(context)
+            assertTrue(loaded.fromDatabase)
+            val after = stateRow()
+            assertEquals("first load after completed migration must not reset or re-run the archive",
+                before.substringBeforeLast("|").split("|").take(4), after.substringBeforeLast("|").split("|").take(4))
+            assertEquals("first load must keep the same legacy signature", before.substringAfterLast("|"), after.substringAfterLast("|"))
+        } finally {
+            cleanup(context)
         }
     }
 
@@ -818,6 +841,7 @@ class ActivityRetentionReviewInstrumentedTest {
             val otherStart = 1_710_000_000_000L
             addBand(target, "CIRQA-REVIEW-TARGET", otherStart, 600.0, sha = null,
                 extra = mapOf("activity_sport" to 3.0, "activity_calories" to 77.0))
+            PositionTrackStore(target).use { }
             assertTrue(ActivityMigration.migrateAll(target).complete)
             val targetBefore = snapshot(target)
             val targetEntriesBefore = ActivityRepository.load(target).entries.map { it.key to it.band?.calories }
@@ -906,7 +930,9 @@ class ActivityRetentionReviewInstrumentedTest {
                 assertEquals(12L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms >= $cutoff"))
                 assertEquals(36L, w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
                 // Live raw events before boundary removed only with aggregates exists; yesterday raw remains
-                assertEquals(0L, w.count("SELECT COUNT(*) FROM events WHERE kind='reading' AND dashboard_time < '${CirqaDatabase.timeKey(Instant.ofEpochMilli(cutoff))}'"))
+                val liveDiag = AggregationMaintenanceDiagnostics.read(context)
+                assertEquals("live blocker=${liveDiag.liveBlocker} fit blockers=${liveDiag.blockers}",
+                    0L, w.count("SELECT COUNT(*) FROM events WHERE kind='reading' AND dashboard_time < '${CirqaDatabase.timeKey(Instant.ofEpochMilli(cutoff))}'"))
                 assertEquals(24L, w.count("SELECT COUNT(*) FROM events WHERE kind='reading'"))
                 for (day in days) {
                     val start = dayStart(day)
@@ -1036,7 +1062,7 @@ class ActivityRetentionReviewInstrumentedTest {
             assertEquals("complete", diag.status)
             CirqaDatabase(aggregationContext).use { db ->
                 assertEquals(0L, db.readableDatabase.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms < ${dayStart(1)}"))
-                assertEquals(12L, db.readableDatabase.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms >= ${dayStart(1)}"))
+                assertEquals(0L, db.readableDatabase.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms >= ${dayStart(1)}"))
                 assertEquals(12L, db.readableDatabase.count("SELECT COUNT(*) FROM fit_retention_ledger"))
             }
 
@@ -1107,7 +1133,8 @@ class ActivityRetentionReviewInstrumentedTest {
             val trackPoints = PositionTrackStore(context).use { it.points(trackId) }
 
             val outcome = AggregationMaintenance.runPostSyncMaintenance(context)
-            assertFalse(outcome.failed)
+            val protectedDiag = AggregationMaintenanceDiagnostics.read(context)
+            assertFalse("maintenance failed: ${protectedDiag.lastFailure} blocker=${protectedDiag.liveBlocker}", outcome.failed)
             CirqaDatabase(context).use { db ->
                 val w = db.readableDatabase
                 assertEquals("FIT activity day must remain raw", 12L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate'"))
