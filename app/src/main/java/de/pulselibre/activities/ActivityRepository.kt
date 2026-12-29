@@ -108,86 +108,86 @@ internal object ActivityRepository {
 
     private fun readDatabaseFrom(db: SQLiteDatabase, migration: ActivityMigrationInfo): ActivityLoadResult {
         val lapGroups = HashMap<String, LinkedHashMap<Triple<Long, String, String?>, LinkedHashMap<String, Double>>>()
-            db.rawQuery("SELECT activity_key,at_ms,metric,value,device_id,source_sha256 FROM ${ActivityDatabase.LAPS} ORDER BY activity_key,at_ms,metric",
-                null).use { c ->
-                while (c.moveToNext()) {
-                    val key = c.getString(0)
-                    val at = c.getLong(1); val device = c.getString(4)
-                    val sha = if (c.isNull(5)) null else c.getString(5)
-                    lapGroups.getOrPut(key) { LinkedHashMap() }
-                        .getOrPut(Triple(at, device, sha)) { LinkedHashMap() }[c.getString(2)] = c.getDouble(3)
-                }
+        db.rawQuery("SELECT activity_key,at_ms,metric,value,device_id,source_sha256 FROM ${ActivityDatabase.LAPS} ORDER BY activity_key,at_ms,metric",
+            null).use { c ->
+            while (c.moveToNext()) {
+                val key = c.getString(0)
+                val at = c.getLong(1); val device = c.getString(4)
+                val sha = if (c.isNull(5)) null else c.getString(5)
+                lapGroups.getOrPut(key) { LinkedHashMap() }
+                    .getOrPut(Triple(at, device, sha)) { LinkedHashMap() }[c.getString(2)] = c.getDouble(3)
             }
-            val lapsByKey = lapGroups.mapValues { (_, groups) ->
-                groups.map { (id, values) -> BandLap(id.first, values, id.second, id.third) }
-            }
-            val bands = ArrayList<BandSession>()
-            val incomplete = HashSet<String>()
-            db.rawQuery("""SELECT activity_key,legacy_key,start_ms,duration_s,end_ms,avg_hr,max_hr,calories,sport,distance_m,
-                timer_s,avg_speed_mps,training_effect,moving_s,extras_json,source_device,source_record,source_sha256,
-                completeness FROM ${ActivityDatabase.BAND} ORDER BY start_ms DESC, activity_key""", null).use { c ->
-                while (c.moveToNext()) {
-                    val key = c.getString(0)
-                    val extras = HashMap<String, Double>()
-                    runCatching { JSONObject(c.getString(14)) }.getOrNull()?.let { o ->
-                        for (k in o.keys()) {
-                            val v = o.optDouble(k, Double.NaN)
-                            if (v.isFinite()) extras[k] = v
-                        }
+        }
+        val lapsByKey = lapGroups.mapValues { (_, groups) ->
+            groups.map { (id, values) -> BandLap(id.first, values, id.second, id.third) }
+        }
+        val bands = ArrayList<BandSession>()
+        val incomplete = HashSet<String>()
+        db.rawQuery("""SELECT activity_key,legacy_key,start_ms,duration_s,end_ms,avg_hr,max_hr,calories,sport,distance_m,
+            timer_s,avg_speed_mps,training_effect,moving_s,extras_json,source_device,source_record,source_sha256,
+            completeness FROM ${ActivityDatabase.BAND} ORDER BY start_ms DESC, activity_key""", null).use { c ->
+            while (c.moveToNext()) {
+                val key = c.getString(0)
+                val extras = HashMap<String, Double>()
+                runCatching { JSONObject(c.getString(14)) }.getOrNull()?.let { o ->
+                    for (k in o.keys()) {
+                        val v = o.optDouble(k, Double.NaN)
+                        if (v.isFinite()) extras[k] = v
                     }
-                    var session = BandSession(
-                        startMs = c.getLong(2),
-                        durationSeconds = c.getDouble(3),
-                        avgHeartRate = c.nullableDouble(5),
-                        maxHeartRate = c.nullableDouble(6),
-                        calories = c.nullableDouble(7),
-                        sport = if (c.isNull(8)) null else c.getInt(8),
-                        distanceMeters = c.nullableDouble(9),
-                        timerSeconds = c.nullableDouble(10),
-                        avgSpeedMps = c.nullableDouble(11),
-                        trainingEffect = c.nullableDouble(12),
-                        extras = extras,
-                        sourceDeviceId = c.getString(15),
-                        sourceRecordId = c.getString(16),
-                        movingSeconds = c.nullableDouble(13),
-                    )
-                    session = BandLaps.assign(listOf(session), lapsByKey[key].orEmpty()).single()
-                    bands += session
-                    if (c.getString(18) != "COMPLETE") incomplete += session.sessionKey
                 }
+                var session = BandSession(
+                    startMs = c.getLong(2),
+                    durationSeconds = c.getDouble(3),
+                    avgHeartRate = c.nullableDouble(5),
+                    maxHeartRate = c.nullableDouble(6),
+                    calories = c.nullableDouble(7),
+                    sport = if (c.isNull(8)) null else c.getInt(8),
+                    distanceMeters = c.nullableDouble(9),
+                    timerSeconds = c.nullableDouble(10),
+                    avgSpeedMps = c.nullableDouble(11),
+                    trainingEffect = c.nullableDouble(12),
+                    extras = extras,
+                    sourceDeviceId = c.getString(15),
+                    sourceRecordId = c.getString(16),
+                    movingSeconds = c.nullableDouble(13),
+                )
+                session = BandLaps.assign(listOf(session), lapsByKey[key].orEmpty()).single()
+                bands += session
+                if (c.getString(18) != "COMPLETE") incomplete += session.sessionKey
             }
-            val tracks = ArrayList<PositionSession>()
-            val pointsByTrack = HashMap<Long, MutableList<PositionPoint>>()
-            db.rawQuery("SELECT track_id,start_ms,end_ms,label FROM ${ActivityDatabase.TRACKS} ORDER BY start_ms DESC, track_id",
-                null).use { c ->
-                while (c.moveToNext()) {
-                    val id = c.getLong(0)
-                    val session = PositionSession(id, c.getLong(1), if (c.isNull(2)) null else c.getLong(2),
-                        if (c.isNull(3)) null else c.getString(3))
-                    tracks += session
-                }
+        }
+        val tracks = ArrayList<PositionSession>()
+        val pointsByTrack = HashMap<Long, MutableList<PositionPoint>>()
+        db.rawQuery("SELECT track_id,start_ms,end_ms,label FROM ${ActivityDatabase.TRACKS} ORDER BY start_ms DESC, track_id",
+            null).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val session = PositionSession(id, c.getLong(1), if (c.isNull(2)) null else c.getLong(2),
+                    if (c.isNull(3)) null else c.getString(3))
+                tracks += session
             }
-            db.rawQuery("""SELECT track_id,time_ms,lat,lon,accuracy_m,provider,altitude_m,speed_mps,bearing_deg
-                FROM ${ActivityDatabase.POINTS} ORDER BY track_id,time_ms,provider""", null).use { c ->
-                while (c.moveToNext()) {
-                    pointsByTrack.getOrPut(c.getLong(0)) { mutableListOf() } += PositionPoint(
-                        c.getLong(1), c.getDouble(2), c.getDouble(3),
-                        c.nullableDouble(4)?.toFloat(), c.getString(5)?.takeIf { it.isNotEmpty() },
-                        c.nullableDouble(6), c.nullableDouble(7)?.toFloat(), c.nullableDouble(8)?.toFloat()
-                    )
-                }
+        }
+        db.rawQuery("""SELECT track_id,time_ms,lat,lon,accuracy_m,provider,altitude_m,speed_mps,bearing_deg
+            FROM ${ActivityDatabase.POINTS} ORDER BY track_id,time_ms,provider""", null).use { c ->
+            while (c.moveToNext()) {
+                pointsByTrack.getOrPut(c.getLong(0)) { mutableListOf() } += PositionPoint(
+                    c.getLong(1), c.getDouble(2), c.getDouble(3),
+                    c.nullableDouble(4)?.toFloat(), c.getString(5)?.takeIf { it.isNotEmpty() },
+                    c.nullableDouble(6), c.nullableDouble(7)?.toFloat(), c.nullableDouble(8)?.toFloat()
+                )
             }
-            val entries = ActivityCatalog.merge(bands, tracks, System.currentTimeMillis())
-            val partialBands = incomplete.toSet()
-            val resolvedIncomplete = entries.filter { entry ->
-                (entry.band?.let { it.sessionKey in partialBands } == true) || entry.track?.endMs == null
-            }.mapTo(HashSet()) { it.key }
-            incomplete.clear()
-            incomplete += resolvedIncomplete
-            val pointsByKey = HashMap<String, List<PositionPoint>>()
-            for (entry in entries) {
-                pointsByKey[entry.key] = entry.track?.let { pointsByTrack[it.id].orEmpty() }.orEmpty()
-            }
+        }
+        val entries = ActivityCatalog.merge(bands, tracks, System.currentTimeMillis())
+        val partialBands = incomplete.toSet()
+        val resolvedIncomplete = entries.filter { entry ->
+            (entry.band?.let { it.sessionKey in partialBands } == true) || entry.track?.endMs == null
+        }.mapTo(HashSet()) { it.key }
+        incomplete.clear()
+        incomplete += resolvedIncomplete
+        val pointsByKey = HashMap<String, List<PositionPoint>>()
+        for (entry in entries) {
+            pointsByKey[entry.key] = entry.track?.let { pointsByTrack[it.id].orEmpty() }.orEmpty()
+        }
         val profiles = readProfiles(db, bands)
         return ActivityLoadResult(entries, pointsByKey, profiles, incomplete, migration, fromDatabase = true)
     }
