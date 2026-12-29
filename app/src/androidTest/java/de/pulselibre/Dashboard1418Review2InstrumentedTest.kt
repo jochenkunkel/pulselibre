@@ -321,12 +321,18 @@ class Dashboard1418Review2InstrumentedTest {
                 Thread.sleep(350)
                 val unavailable = ctx.getString(R.string.dash_unavailable)
                 var textViews = emptyList<String>()
+                var boxText = ""
+                var boxVisible = false
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                    textViews = descendants(view).filterIsInstance<TextView>().map { it.text.toString() }
+                    val box = view.findViewWithTag<View>("tile_insights_Herzfrequenz")
+                    boxVisible = box?.visibility == View.VISIBLE
+                    textViews = box?.let { descendants(it).filterIsInstance<TextView>().map { tv -> tv.text.toString() } }.orEmpty()
+                    boxText = box?.contentDescription?.toString().orEmpty()
                 }
                 assertTrue(
-                    "missing result with minimal config must show a visible unavailable TextView, got texts=$textViews all=${allText(view)}",
-                    textViews.any { it.contains(unavailable) },
+                    "missing result with minimal config must show a visible unavailable TextView inside the tile, " +
+                        "visible=$boxVisible texts=$textViews contentDescription=$boxText",
+                    boxVisible && textViews.any { it.contains(unavailable) },
                 )
             }
         } finally {
