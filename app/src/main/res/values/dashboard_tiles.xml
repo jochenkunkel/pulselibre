@@ -65,8 +65,8 @@
     <string name="dash_coverage_unavailable">Data coverage: not available</string>
     <string name="dash_period_coverage_value">Period coverage: last 7 days %1$d/%2$d · last 30 days %3$d/%4$d</string>
     <string name="dash_period_days_suffix"> (%1$d/%2$d days)</string>
-    <string name="dash_period_days_suffix_single"> (%1$d/%2$d days, %3$d single-reading)</string>
-    <string name="dash_period_coverage_single_value">Single-reading days: 7 days %1$d · 30 days %2$d</string>
+    <string name="dash_period_days_suffix_single"> (%1$d/%2$d days, %3$d with 1 value)</string>
+    <string name="dash_period_coverage_single_value">Days with 1 value: 7 days %1$d · 30 days %2$d</string>
     <string name="dash_read_error_arg">%1$s (read error)</string>
     <string name="dash_sources_value">Source: %1$s</string>
     <string name="dash_goal_progress_value">≈ %1$s %% of goal</string>
