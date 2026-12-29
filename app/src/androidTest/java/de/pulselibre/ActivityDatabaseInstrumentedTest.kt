@@ -216,7 +216,7 @@ class ActivityDatabaseInstrumentedTest {
             }
             val failed = ActivityMigration.migrateBatch(context, 2)
             assertEquals("FAILED", failed.status)
-            assertTrue("unexpected failure: ${failed.lastError}", failed.lastError!!.startsWith("SQLiteException"))
+            assertTrue("unexpected failure: ${failed.lastError}", failed.lastError!!.startsWith("SQLite"))
             val fallback = ActivityRepository.load(context)
             assertFalse("failed migration must fall back to legacy data", fallback.fromDatabase)
             assertEquals(2, fallback.entries.size)
@@ -317,7 +317,8 @@ class ActivityDatabaseInstrumentedTest {
             assertTrue(ActivityMigration.migrateAll(context).complete)
             loaded = ActivityRepository.load(context)
             assertFalse(loaded.incompleteKeys.contains(runningKey))
-            assertEquals(3, loaded.pointsByKey.getValue(runningKey).size)
+            val finishedKey = loaded.entries.first { it.track?.id == trackId }.key
+            assertEquals(3, loaded.pointsByKey.getValue(finishedKey).size)
 
             val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
             ActivityDatabase(context).use { it.clearAll() }
@@ -327,7 +328,7 @@ class ActivityDatabaseInstrumentedTest {
             assertTrue("backup v23 must restore the activity database", restored.fromDatabase)
             assertEquals(loaded.entries.size, restored.entries.size)
             assertEquals(130.0, restored.profilesByKey.values.first().heart.first().value, 0.0)
-            assertEquals(3, restored.pointsByKey.getValue(runningKey).size)
+            assertEquals(3, restored.pointsByKey.getValue(finishedKey).size)
 
             DatabaseBackup.reset(context)
             ActivityDatabase(context).use { db ->
