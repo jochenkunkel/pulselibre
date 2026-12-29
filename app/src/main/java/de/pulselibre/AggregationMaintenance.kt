@@ -271,6 +271,11 @@ object AggregationMaintenance {
         FineObservationRollups.pruneExpired(db, nowMs, settings.tiers)
         if (settings.rawDays == 0) return SelectiveRetentionReport(0, 0, 0, emptyMap())
         val cutoff = de.pulselibre.datenaggregation.RetentionPolicy.calendarCutoffMs(nowMs, settings.rawDays, zone)
+        val effectiveProtected = try {
+            (protectedIntervals + LiveRetentionProtection.fromDatabase(db, protectedIntervals, zone, nowMs)).distinct()
+        } catch (_: Exception) {
+            protectedIntervals
+        }
         val metricSql = FitSelectiveRetention.METRICS.joinToString(",") { "'${it.replace("'", "''")}'" }
         val series = db.rawQuery("SELECT DISTINCT device_id,metric,unit FROM observations WHERE metric IN ($metricSql) ORDER BY device_id,metric,unit", null).use { c ->
             buildList { while (c.moveToNext()) add(FitSelectiveRetention.Series(c.getString(0),c.getString(1),c.getString(2))) }
@@ -296,8 +301,8 @@ object AggregationMaintenance {
                     java.time.Instant.ofEpochMilli(earliest),de.pulselibre.datenaggregation.Resolution.DAY,zone)
                 val start=dayStart.toEpochMilli(); val end=dayEnd.toEpochMilli()
                 if (end > cutoff) break
-                val result = if (protectedIntervals.any { (a,b) -> a < end && b >= start })
-                    FitSelectiveRetention.Outcome(0,"protected GPS activity window")
+                val result = if (effectiveProtected.any { (a,b) -> a < end && b >= start })
+                    FitSelectiveRetention.Outcome(0,"protected activity window")
                 else FitSelectiveRetention.compactDay(db,item,start,end,nowMs,zone,settings,authorized=true)
                 next = end
                 if (result.deleted <= 0) {
@@ -316,67 +321,131 @@ object AggregationMaintenance {
         return SelectiveRetentionReport(removed, examined, skipped, blockers)
     }
 
+    data class SelectiveRetentionBatchReport(val report: SelectiveRetentionReport, val pending: Boolean)
+
+    /**
+     * Bounded multi-batch selective retention. Each call keeps the per-run work limit and
+     * checkpoint; only deletion progress allows another batch, so permanently protected
+     * days cannot create an endless maintenance loop.
+     */
+    fun applySelectiveRetentionBatch(db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
+                                     settings: AggregationPreferences.Settings,
+                                     maxDaysPerCall: Int = 8, maxCalls: Int = 4,
+                                     protectedIntervals: List<Pair<Long, Long>> = emptyList()): SelectiveRetentionBatchReport {
+        require(maxDaysPerCall in 1..16 && maxCalls in 1..16)
+        var deleted = 0; var examined = 0; var skipped = 0
+        val blockers = linkedMapOf<String, Int>()
+        var pending = false
+        repeat(maxCalls) { round ->
+            val report = applySelectiveRetentionWithReport(db, zone, nowMs, settings, maxDaysPerCall, protectedIntervals)
+            deleted += report.deleted
+            examined += report.examinedDays
+            skipped += report.skippedDays
+            report.blockers.forEach { (k, v) -> blockers[k] = (blockers[k] ?: 0) + v }
+            if (report.deleted <= 0) return SelectiveRetentionBatchReport(
+                SelectiveRetentionReport(deleted, examined, skipped, blockers), false
+            )
+            if (round == maxCalls - 1) pending = true
+        }
+        return SelectiveRetentionBatchReport(SelectiveRetentionReport(deleted, examined, skipped, blockers), pending)
+    }
+
+    data class BackfillPassResult(val written: Int, val finished: Boolean)
+
     /** Bounded startup pass; release the transaction between days so another writer can proceed. */
-    fun runHistoricalPass(context: Context, db: SQLiteDatabase, zone: ZoneId,
-                          nowMs: Long = System.currentTimeMillis(), live: Boolean = false,
-                          maxDays: Int = 16, cancelled: () -> Boolean = { false }): Int {
+    fun runHistoricalPassDetailed(context: Context, db: SQLiteDatabase, zone: ZoneId,
+                                  nowMs: Long = System.currentTimeMillis(), live: Boolean = false,
+                                  maxDays: Int = 16, cancelled: () -> Boolean = { false }): BackfillPassResult {
         require(maxDays in 1..32)
         var written = 0
         repeat(maxDays) {
-            if (cancelled()) return written
-            val result = backfillOneDay(context, db, zone, nowMs, live) ?: return written
+            if (cancelled()) return BackfillPassResult(written, false)
+            val result = backfillOneDay(context, db, zone, nowMs, live)
+                ?: return BackfillPassResult(written, true)
             written += result.bucketsWritten
-            if (result.finished) return written
+            if (result.finished) return BackfillPassResult(written, true)
         }
-        return written
+        return BackfillPassResult(written, false)
+    }
+
+    fun runHistoricalPass(context: Context, db: SQLiteDatabase, zone: ZoneId,
+                          nowMs: Long = System.currentTimeMillis(), live: Boolean = false,
+                          maxDays: Int = 16, cancelled: () -> Boolean = { false }): Int =
+        runHistoricalPassDetailed(context, db, zone, nowMs, live, maxDays, cancelled).written
+
+    /** Policy-aware live raw retention: passes the full configured tier contract so fine/coarse gaps block deletion. */
+    fun applyLiveRetentionWithReport(context: Context, db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
+                                     settings: AggregationPreferences.Settings): LiveRollups.LiveRetentionReport =
+        LiveRollups.thinWithReport(db, zone, nowMs,
+            ObservationRollups.Retention(settings.rawDays, 0, 0),
+            protectedLiveActivityIntervals(context, db, zone, nowMs),
+            policy = settings.tiers)
+
+    data class PostSyncOutcome(val pendingBackfill: Boolean, val failed: Boolean)
+
+    /** Blocking body shared by [scheduleAfterSync] and the durable follow-up worker. */
+    internal fun runPostSyncMaintenance(context: Context): PostSyncOutcome {
+        val app = context.applicationContext
+        var pending = false
+        var failed = false
+        AggregationMaintenanceDiagnostics.start(app)
+        DashboardWorkerWatch.maintenanceStage = "post-sync-aggregation"
+        try {
+            CirqaDatabase(app).use { database ->
+                val zone = ZoneId.systemDefault()
+                val now = System.currentTimeMillis()
+                val settings = AggregationPreferences.read(app)
+                val db = database.writableDatabase
+                FineObservationRollups.refreshRecent(db, zone, now, settings)
+                val fitPass = runHistoricalPassDetailed(app, db, zone, now) {
+                    Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                }
+                pending = pending || !fitPass.finished
+                if (!RestoreQuiescenceGate.isExclusive())
+                    ObservationRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
+                        Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                    }
+                if (!RestoreQuiescenceGate.isExclusive()) {
+                    val sleepRowsRemoved = SleepPhaseRetention.apply(db, zone, now, settings.sleepDays)
+                    if (sleepRowsRemoved > 0) SleepStageInvalidation.invalidate()
+                    val protected = protectedLiveActivityIntervals(app, db, zone, now)
+                    val batch = applySelectiveRetentionBatch(db, zone, now, settings,
+                        protectedIntervals = protected)
+                    AggregationMaintenanceDiagnostics.recordSelectiveRetention(app, batch.report)
+                    pending = pending || batch.pending
+                    if (!RestoreQuiescenceGate.isExclusive()) {
+                        FineObservationRollups.refreshRecent(db, zone, now, settings, live = true)
+                        val livePass = runHistoricalPassDetailed(app, db, zone, now, live = true) {
+                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                        }
+                        pending = pending || !livePass.finished
+                        FineObservationRollups.pruneExpired(db, now, settings.tiers, live = true)
+                        LiveRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
+                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                        }
+                        val liveReport = applyLiveRetentionWithReport(app, db, zone, now, settings)
+                        AggregationMaintenanceDiagnostics.recordLiveRetention(app, liveReport)
+                        ObservationRollups.pruneExpired(db, now, settings, live = true)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            failed = true
+            AggregationMaintenanceDiagnostics.recordFailure(app, "post-sync-aggregation", e)
+        } finally {
+            AggregationMaintenanceDiagnostics.recordBackfillPending(app, pending)
+            AggregationMaintenanceDiagnostics.finish(app)
+        }
+        return PostSyncOutcome(pending || failed, failed)
     }
 
     /** Coalesce terminal sync work with the existing restore-aware maintenance worker. */
     internal fun scheduleAfterSync(context: Context) {
         val app = context.applicationContext
         DashboardWorkerWatch.runMaintenanceOnce("after-sync") {
-            AggregationMaintenanceDiagnostics.start(app)
-            DashboardWorkerWatch.maintenanceStage = "post-sync-aggregation"
-            try {
-                CirqaDatabase(app).use { database ->
-                    val zone = ZoneId.systemDefault()
-                    val now = System.currentTimeMillis()
-                    val settings = AggregationPreferences.read(app)
-                    val db = database.writableDatabase
-                    FineObservationRollups.refreshRecent(db, zone, now, settings)
-                    runHistoricalPass(app, db, zone, now) { Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive() }
-                    if (!RestoreQuiescenceGate.isExclusive())
-                        ObservationRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
-                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
-                        }
-                    if (!RestoreQuiescenceGate.isExclusive()) {
-                        val sleepRowsRemoved = SleepPhaseRetention.apply(db, zone, now, settings.sleepDays)
-                        if (sleepRowsRemoved > 0) SleepStageInvalidation.invalidate()
-                        val report = applySelectiveRetentionWithReport(db, zone, now, settings,
-                            protectedIntervals = protectedGpsIntervals(app))
-                        AggregationMaintenanceDiagnostics.recordSelectiveRetention(app, report)
-                        if (!RestoreQuiescenceGate.isExclusive()) {
-                            FineObservationRollups.refreshRecent(db, zone, now, settings, live = true)
-                            runHistoricalPass(app, db, zone, now, live = true) {
-                                Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
-                            }
-                            FineObservationRollups.pruneExpired(db, now, settings.tiers, live = true)
-                            LiveRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
-                                Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
-                            }
-                            val liveReport = LiveRollups.thinWithReport(db, zone, now,
-                                ObservationRollups.Retention(settings.rawDays, 0, 0),
-                                protectedLiveActivityIntervals(app, db, zone, now))
-                            AggregationMaintenanceDiagnostics.recordLiveRetention(app, liveReport)
-                            ObservationRollups.pruneExpired(db, now, settings, live = true)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                AggregationMaintenanceDiagnostics.recordFailure(app, "post-sync-aggregation", e)
-                // Raw commit already succeeded; the next scheduled maintenance resumes.
-            } finally {
-                AggregationMaintenanceDiagnostics.finish(app)
+            val outcome = runPostSyncMaintenance(app)
+            if (outcome.pendingBackfill && !outcome.failed && !RestoreQuiescenceGate.isExclusive()) {
+                AggregationMaintenanceWork.enqueue(app, 2_000L)
             }
         }
     }

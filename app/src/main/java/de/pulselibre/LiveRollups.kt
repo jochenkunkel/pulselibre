@@ -3,6 +3,8 @@ package de.pulselibre
 import android.database.sqlite.SQLiteDatabase
 import de.pulselibre.datenaggregation.AggregationMetricPolicy
 import de.pulselibre.datenaggregation.MetricKind
+import de.pulselibre.datenaggregation.Resolution
+import de.pulselibre.datenaggregation.Retention
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -216,6 +218,58 @@ object LiveRollups {
         return bad
     }
 
+    /**
+     * Read-only proof that every enabled, still-retained coarse tier is complete and
+     * matches the raw live projection for [fromMs, toMs). Missing active buckets and
+     * stale/extra stored buckets both block raw deletion.
+     */
+    fun verifyActive(db: SQLiteDatabase, zone: ZoneId, fromMs: Long, toMs: Long,
+                     policy: Map<Resolution, Retention>, nowMs: Long): List<String> {
+        ensureSchema(db)
+        val bad = mutableListOf<String>()
+        val cutoff = liveCutoff(db)
+        var day = ObservationRollups.bucketStart(fromMs, 24, zone)
+        while (day < toMs) {
+            val dayEnd = ObservationRollups.bucketEnd(day, 24, zone)
+            val active = policy.filter { (tier, rule) ->
+                val keepFor = rule.keepFor
+                tier in listOf(Resolution.HOUR, Resolution.THREE_HOURS, Resolution.DAY) &&
+                    rule.enabled && (keepFor == null || dayEnd > nowMs - keepFor.toMillis())
+            }
+            if (active.isNotEmpty() && day >= cutoff) {
+                val activeHours = active.keys.map { if (it == Resolution.DAY) 24 else it.minutes / 60 }.toSet()
+                val expected = compute(dayRows(db, day, dayEnd), zone, minOf(dayEnd, nowMs))
+                    .filter { it.tierHours in activeHours }
+                    .associateBy { Triple(it.metric, it.tierHours, it.startMs) }
+                val stored = HashMap<Triple<String, Int, Long>, ObservationRollups.Rollup>()
+                db.rawQuery("""SELECT device_id,metric,unit,tier_hours,bucket_start_ms,bucket_end_ms,value_count,value_sum,
+                    value_min,value_max,first_ms,last_ms,last_value FROM $TABLE
+                    WHERE bucket_start_ms>=? AND bucket_start_ms<? ORDER BY metric,tier_hours,bucket_start_ms""",
+                    arrayOf(day.toString(), dayEnd.toString())).use { c ->
+                    while (c.moveToNext()) {
+                        val r = ObservationRollups.Rollup(c.getString(0), c.getString(1), c.getString(2), c.getInt(3),
+                            c.getLong(4), c.getLong(5), c.getLong(6), c.getDouble(7), c.getDouble(8), c.getDouble(9),
+                            c.getLong(10), c.getLong(11), c.getDouble(12))
+                        stored[Triple(r.metric, r.tierHours, r.startMs)] = r
+                    }
+                }
+                for ((k, e) in expected) {
+                    val s = stored[k]
+                    val ok = s != null && s.endMs == e.endMs && s.count == e.count &&
+                        s.min == e.min && s.max == e.max && s.lastMs == e.lastMs && s.lastValue == e.lastValue &&
+                        kotlin.math.abs(s.sum - e.sum) <= 1e-6 * maxOf(1.0, kotlin.math.abs(e.sum))
+                    if (!ok) bad += "${k.first}/${k.second}h@${k.third}"
+                }
+                val expectedKeys = expected.keys
+                for (k in stored.keys) {
+                    if (k.second in activeHours && k !in expectedKeys) bad += "${k.first}/${k.second}h@${k.third}:orphan"
+                }
+            }
+            day = dayEnd
+        }
+        return bad
+    }
+
     // ---- #810 L2/L3 (owner 30.11.2026): display from rollups, thinning of old live readings ----
 
     private const val CUTOFF_KEY = "live_cutoff_ms"
@@ -271,8 +325,15 @@ object LiveRollups {
 
     data class LiveRetentionReport(val deletedEvents: Int, val protectedWindows: Int, val blocker: String?)
 
+    /**
+     * @param policy complete configured tier policy; when supplied, all still-retained
+     * enabled fine and coarse tiers must be complete and exact before any raw live event
+     * is removed, and a permanent day tier is required. Null keeps legacy callers/tests
+     * on the historical coarse verification path only.
+     */
     fun thinWithReport(db: SQLiteDatabase, zone: ZoneId, nowMs: Long, retention: ObservationRollups.Retention,
-                       protectedIntervals: List<Pair<Long, Long>>): LiveRetentionReport {
+                       protectedIntervals: List<Pair<Long, Long>>,
+                       policy: Map<Resolution, Retention>? = null): LiveRetentionReport {
         ensureSchema(db)
         var removed = 0
         val previous = liveCutoff(db)
@@ -283,7 +344,16 @@ object LiveRollups {
         val cutoff = LiveRetentionProtection.safeCutoff(previous, proposedCutoff, zone, protectedIntervals)
         if (cutoff <= previous) return LiveRetentionReport(0, protectedWindows, "activity-window")
         UnifiedMeasurements(db).refresh()
-        update(db, zone, nowMs)
+        val enabledHours = policy?.let { p ->
+            listOf(Resolution.HOUR to 1, Resolution.THREE_HOURS to 3, Resolution.DAY to 24)
+                .filter { (tier, _) -> p[tier]?.enabled == true }.map { it.second }.toSet()
+        }
+        val keepMs = policy?.let { p ->
+            listOf(Resolution.HOUR to 1, Resolution.THREE_HOURS to 3, Resolution.DAY to 24)
+                .associate { (tier, hours) -> hours to p[tier]?.keepFor?.toMillis() }
+        }
+        if (enabledHours != null) update(db, zone, nowMs, enabledHours, keepMs ?: emptyMap())
+        else update(db, zone, nowMs)
         val cutoffKey = CirqaDatabase.timeKey(java.time.Instant.ofEpochMilli(cutoff))
         // Every reading before the cutoff must already be projected (cursor beyond its id).
         val newestOld = db.rawQuery("SELECT COALESCE(MAX(id), 0) FROM events WHERE kind = 'reading' AND dashboard_time < ?",
@@ -292,12 +362,29 @@ object LiveRollups {
             .use { if (it.moveToFirst()) it.getString(0).toLongOrNull() ?: 0L else 0L }
         val from = if (previous > 0) previous else firstLiveDay(db, zone) ?: cutoff
         val missingDays = daysWithoutRollups(db, zone, from, cutoff)
-        val bad = verify(db, zone, from, cutoff, nowMs)
+        val bad = if (policy == null) verify(db, zone, from, cutoff, nowMs)
+            else verifyActive(db, zone, from, cutoff, policy, nowMs)
+        val permanent = policy?.let { p ->
+            p[Resolution.DAY]?.let { it.enabled && it.keepFor == null } == true
+        } ?: true
+        var fineBad = emptyList<String>()
+        if (policy != null) {
+            for (tier in listOf(Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES)) {
+                val rule = policy[tier]
+                if (rule?.enabled == true) {
+                    fineBad += FineObservationRollups.verifyActive(
+                        db, zone, from, cutoff, cutoff, mapOf(tier to rule), nowMs, live = true
+                    )
+                }
+            }
+        }
         val representable = LiveRetentionProtection.allEventsRepresentableBefore(db, cutoff)
         var blocker = when {
+            !permanent -> "no-permanent-tier"
             cursor < newestOld -> "projection-pending"
             missingDays > 0 -> "missing-rollup"
             bad.isNotEmpty() -> "rollup-verification"
+            fineBad.isNotEmpty() -> "fine-rollup-coverage"
             !representable -> "unrepresentable-reading"
             else -> null
         }

@@ -1591,7 +1591,7 @@
     <string name="dev_stats_title">Reception and storage</string>
     <string name="dev_meta_more">More band values (%1$d)</string>
     <string name="rollup_heading">Long-term compaction</string>
-    <string name="rollup_info">Choose which summaries of FIT and live measurements to keep and for how long. Existing summaries are retained when a tier is disabled. Expired summaries are removed only with complete replacement coverage. Raw retention covers only uniquely attributed FIT daily values (pulse, resting pulse, activity counters, stress, SpO₂, respiration, HRV and temperature deviations) with complete coverage in every enabled retained tier. Activity files and activity-specific readings, live, sleep, GPS and unclassified FIT data remain protected.</string>
+    <string name="rollup_info">Choose which summaries of FIT and live measurements to keep and for how long. Existing summaries are retained when a tier is disabled. Expired summaries are removed only with complete replacement coverage. Raw retention removes only uniquely attributed FIT daily values (pulse, resting pulse, activity counters, stress, SpO₂, respiration, HRV and temperature deviations) and live reading events outside protected windows, and only when every enabled retained tier for the affected day is complete and verified. Activity files and activity-specific readings, sleep, GPS and unclassified FIT data remain protected.</string>
     <string name="rollup_unlimited">Without limit</string>
     <string name="rollup_raw">Keep single values</string>
     <string name="rollup_sleep">Keep sleep phase chart</string>
@@ -1601,7 +1601,7 @@
     <string name="rollup_three">Keep 3-hour values</string>
     <string name="rollup_day_note">Daily values are always kept.</string>
     <string name="rollup_confirm_title">Change raw retention?</string>
-    <string name="rollup_confirm_msg">Set the target retention to %1$s? Raw measurements will be preserved until secure deletion is available.</string>
+    <string name="rollup_confirm_msg">Set the target retention to %1$s? Older raw measurements will be removed only by verified cleanup; protected activity, sleep, GPS and unknown data remain preserved, and missing aggregates block deletion until they are complete.</string>
     <string name="rollup_confirm_ok">Save setting</string>
     <plurals name="rollup_days">
         <item quantity="one">%d day</item>
@@ -1757,8 +1757,11 @@
     <string name="aggregation_859_live_activity_blocker">limited to protect an activity/GPS window</string>
     <string name="aggregation_859_live_projection_blocker">waiting for the live projection</string>
     <string name="aggregation_859_live_coverage_blocker">daily rollup coverage is incomplete</string>
+    <string name="aggregation_859_live_fine_coverage_blocker">5/15-minute aggregates are incomplete</string>
+    <string name="aggregation_859_live_permanent_blocker">daily aggregates must remain permanent before raw cleanup</string>
     <string name="aggregation_859_live_verification_blocker">rollup verification failed</string>
     <string name="aggregation_859_live_payload_blocker">a reading cannot be represented safely</string>
+    <string name="aggregation_859_backfill_pending">Historical aggregation is still pending; affected raw data stays protected.</string>
     <string name="ex_restore_avatar_replace">The saved profile avatar (%1$d bytes) will replace the current avatar.</string>
     <string name="ex_restore_avatar_clear">This backup records no profile avatar; restoring settings will remove the current avatar.</string>
     <string name="ex_restore_avatar_kept">This older backup has no avatar entry; restoring settings will keep the current avatar.</string>

@@ -1597,7 +1597,7 @@
     <string name="dev_stats_title">Recepción y almacenamiento</string>
     <string name="dev_meta_more">Más valores de la pulsera (%1$d)</string>
     <string name="rollup_heading">Compactación a largo plazo</string>
-    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan con una cobertura de sustitución completa. La retención de datos originales solo abarca valores FIT diarios atribuidos de forma inequívoca (pulso, pulso en reposo, contadores de actividad, estrés, SpO₂, respiración, HRV y desviaciones de temperatura) con cobertura completa en cada nivel activado y conservado. Los archivos y las mediciones propias de actividades, los datos en directo, del sueño, GPS y FIT sin clasificar siguen protegidos.</string>
+    <string name="rollup_info">Elige qué agregados de las mediciones FIT y en directo conservar y durante cuánto tiempo. Al desactivar un nivel se conservan los agregados existentes. Los agregados caducados solo se eliminan con una cobertura de sustitución completa. La retención de datos originales elimina únicamente valores FIT diarios atribuidos de forma inequívoca (pulso, pulso en reposo, contadores de actividad, estrés, SpO₂, respiración, HRV y desviaciones de temperatura) y eventos de lectura en directo fuera de ventanas protegidas, y solo cuando todos los niveles activados y conservados del día afectado están completos y verificados. Los archivos y las mediciones propias de actividades, los datos del sueño, GPS y FIT sin clasificar siguen protegidos.</string>
     <string name="rollup_unlimited">Sin límite</string>
     <string name="rollup_raw">Conservar valores individuales</string>
     <string name="rollup_sleep">Conservar el gráfico de fases del sueño</string>
@@ -1607,7 +1607,7 @@
     <string name="rollup_three">Conservar valores de 3 horas</string>
     <string name="rollup_day_note">Los valores diarios se conservan siempre.</string>
     <string name="rollup_confirm_title">¿Cambiar la conservación de datos originales?</string>
-    <string name="rollup_confirm_msg">¿Establecer la duración deseada en %1$s? Las mediciones originales se conservarán hasta que sea posible eliminarlas de forma segura.</string>
+    <string name="rollup_confirm_msg">¿Establecer la duración deseada en %1$s? Las mediciones originales antiguas solo se eliminarán mediante una limpieza verificada; los datos protegidos de actividad, sueño, GPS y desconocidos se conservan, y los agregados que falten bloquearán la eliminación hasta estar completos.</string>
     <string name="rollup_confirm_ok">Guardar ajuste</string>
     <plurals name="rollup_days">
         <item quantity="one">%d día</item>
@@ -1767,8 +1767,11 @@
     <string name="aggregation_859_live_activity_blocker">limitado para proteger un intervalo de actividad/GPS</string>
     <string name="aggregation_859_live_projection_blocker">esperando la proyección de datos en directo</string>
     <string name="aggregation_859_live_coverage_blocker">cobertura incompleta de agregados diarios</string>
+    <string name="aggregation_859_live_fine_coverage_blocker">agregados de 5/15 minutos incompletos</string>
+    <string name="aggregation_859_live_permanent_blocker">los agregados diarios deben seguir siendo permanentes antes de la limpieza de datos originales</string>
     <string name="aggregation_859_live_verification_blocker">falló la verificación de agregados</string>
     <string name="aggregation_859_live_payload_blocker">una lectura no se puede representar con seguridad</string>
+    <string name="aggregation_859_backfill_pending">La agregación histórica sigue pendiente; los datos originales afectados permanecen protegidos.</string>
     <string name="ex_restore_avatar_replace">El avatar guardado (%1$d bytes) reemplazará el actual.</string>
     <string name="ex_restore_avatar_clear">Esta copia no contiene avatar; al restaurar la configuración se quitará el actual.</string>
     <string name="ex_restore_avatar_kept">Esta copia antigua no contiene avatar; se conservará el actual.</string>

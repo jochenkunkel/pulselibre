@@ -18,6 +18,7 @@ internal object AggregationMaintenanceDiagnostics {
     private const val LIVE_DELETED = "live_raw_deleted"
     private const val LIVE_PROTECTED = "live_protected_windows"
     private const val LIVE_BLOCKER = "live_blocker"
+    private const val BACKFILL_PENDING = "backfill_pending"
 
     data class Snapshot(
         val status: String,
@@ -32,7 +33,8 @@ internal object AggregationMaintenanceDiagnostics {
         val blockers: String,
         val liveDeleted: Int,
         val liveProtectedWindows: Int,
-        val liveBlocker: String
+        val liveBlocker: String,
+        val backfillPending: Boolean = false
     )
 
     private fun store(context: Context) = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
@@ -42,7 +44,7 @@ internal object AggregationMaintenanceDiagnostics {
             .putLong(FINISHED, 0).putInt(FAILURES, 0).putString(LAST_FAILURE, "")
             .putInt(FIT_DELETED, 0).putInt(EXAMINED, 0).putInt(SKIPPED, 0)
             .putString(BLOCKERS, "").putInt(LIVE_DELETED, 0).putInt(LIVE_PROTECTED, 0)
-            .putString(LIVE_BLOCKER, "").apply()
+            .putString(LIVE_BLOCKER, "").putBoolean(BACKFILL_PENDING, false).apply()
     }
 
     fun recordSelectiveRetention(context: Context, report: AggregationMaintenance.SelectiveRetentionReport) {
@@ -56,6 +58,10 @@ internal object AggregationMaintenanceDiagnostics {
         store(context).edit().putInt(LIVE_DELETED, report.deletedEvents)
             .putInt(LIVE_PROTECTED, report.protectedWindows)
             .putString(LIVE_BLOCKER, report.blocker.orEmpty()).apply()
+    }
+
+    fun recordBackfillPending(context: Context, pending: Boolean) {
+        store(context).edit().putBoolean(BACKFILL_PENDING, pending).apply()
     }
 
     /** Store only the stage and exception type; exception messages may contain user data. */
@@ -83,7 +89,7 @@ internal object AggregationMaintenanceDiagnostics {
 
     fun finish(context: Context, nowMs: Long = System.currentTimeMillis()) {
         val p = store(context)
-        val partial = p.getInt(FAILURES, 0) > 0 || p.getInt(SKIPPED, 0) > 0 ||
+        val partial = p.getBoolean(BACKFILL_PENDING, false) || p.getInt(FAILURES, 0) > 0 || p.getInt(SKIPPED, 0) > 0 ||
             p.getString(LIVE_BLOCKER, "").orEmpty().isNotBlank()
         val editor = p.edit().putString(STATUS, if (partial) "partial" else "complete").putLong(FINISHED, nowMs)
         if (p.getInt(FAILURES, 0) == 0) editor.putLong(LAST_SUCCESS, nowMs)
@@ -100,6 +106,6 @@ internal object AggregationMaintenanceDiagnostics {
             p.getInt(FAILURES, 0), p.getString(LAST_FAILURE, "") ?: "",
             p.getInt(FIT_DELETED, 0), p.getInt(EXAMINED, 0), p.getInt(SKIPPED, 0),
             p.getString(BLOCKERS, "") ?: "", p.getInt(LIVE_DELETED, 0), p.getInt(LIVE_PROTECTED, 0),
-            p.getString(LIVE_BLOCKER, "") ?: "")
+            p.getString(LIVE_BLOCKER, "") ?: "", p.getBoolean(BACKFILL_PENDING, false))
     }
 }
