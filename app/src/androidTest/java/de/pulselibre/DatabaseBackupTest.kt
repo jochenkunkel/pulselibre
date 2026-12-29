@@ -859,6 +859,7 @@ class DatabaseBackupTest {
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "backup-v22-activity-").toFile()
         val context = isolatedContext(base, root)
         try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
             de.pulselibre.activities.ActivityDatabase(context).use { helper ->
                 helper.writableDatabase.execSQL(
                     "INSERT OR REPLACE INTO ${de.pulselibre.activities.ActivityDatabase.BAND}" +
@@ -866,10 +867,30 @@ class DatabaseBackupTest {
                         "VALUES('band:1000',1000,10.0,11000,'{}','','','PARTIAL',1)"
                 )
             }
-            val plan = DatabaseBackup.prepareRestore(context, ByteArrayInputStream(emptyVersionedBackup(22)))
-            plan.use {
-                assertEquals(22, it.version)
-                DatabaseBackup.restore(context, it)
+            val current = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            val entries = linkedMapOf<String, ByteArray>()
+            java.util.zip.ZipInputStream(ByteArrayInputStream(current)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    entries[entry.name] = zip.readBytes()
+                    zip.closeEntry()
+                }
+            }
+            val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
+            manifest.put("version", 22)
+            manifest.getJSONObject("entries").remove("activity_database.jsonl")
+            entries.remove("activity_database.jsonl")
+            entries["manifest.json"] = manifest.toString().toByteArray(Charsets.UTF_8)
+            val v22 = ByteArrayOutputStream().also { output ->
+                ZipOutputStream(output).use { zip ->
+                    entries.forEach { (name, bytes) ->
+                        zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+                    }
+                }
+            }.toByteArray()
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(v22)).use { plan ->
+                assertEquals(22, plan.version)
+                DatabaseBackup.restore(context, plan)
             }
             de.pulselibre.activities.ActivityDatabase(context).use { helper ->
                 val db = helper.readableDatabase
